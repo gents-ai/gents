@@ -80,6 +80,8 @@ describe("flags read back from storage", () => {
   const defaults: Preferences = {
     theme: "light",
     reduceMotion: "system",
+    codeThemes: { light: "pierre-light", dark: "pierre-dark" },
+    codeSize: 12,
     nav: "hover",
     navHidden: false,
     navCollapsed: "hover",

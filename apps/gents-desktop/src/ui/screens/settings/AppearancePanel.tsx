@@ -1,58 +1,25 @@
 import type { ReduceMotionPreference } from "@/motion";
-import type { ThemePreference } from "@/theme";
 import type { SidebarMode } from "@/preferences";
 import {
   preferences,
+  usePreferences,
   useReduceMotionPreference,
   useSidebarMode,
   useThemePreference,
   useZoomLevel,
 } from "@/preferences";
 import { stepZoom, type ZoomAction } from "@/lib/zoom";
+import { CODE_SIZES, DEFAULT_CODE_SIZE, type CodeSize } from "@/lib/codeAppearance";
 import { inNativeShell } from "../../../lib/nativeShell";
-import { Minus, Monitor, Moon, Plus, Sun } from "lucide-react";
-import { ToggleGroup, ToggleGroupItem } from "@gents/ui/components/toggle-group";
+import { Minus, Plus } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
 import { openCustomizeNav } from "@/app/CustomizeNav";
 import { SIDEBAR_MODES } from "@/app/sidebarModes";
 import { sidebar } from "@/app/sidebarChange";
-import { Hint } from "../Hint";
 import { ChoiceRow } from "../agent/editors";
 import { Group, Row } from "../agent/rows";
-
-const THEMES: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
-  { value: "system", label: "System", icon: Monitor },
-  { value: "light", label: "Light", icon: Sun },
-  { value: "dark", label: "Dark", icon: Moon },
-];
-
-/* the three themes side by side, the chosen one filled; the arrow keys
-   move between them */
-function ThemeChoice({ value }: { value: ThemePreference }) {
-  return (
-    <ToggleGroup
-      aria-label="Theme"
-      value={[value]}
-      onValueChange={(next) => {
-        const chosen = next[0] as ThemePreference | undefined;
-        if (chosen) preferences.setTheme(chosen);
-      }}
-      className="shrink-0 gap-0.5 rounded-xl bg-muted/60 p-0.5"
-    >
-      {THEMES.map(({ value: theme, label, icon: Icon }) => (
-        <Hint key={theme} label={label}>
-          <ToggleGroupItem
-            value={theme}
-            aria-label={label}
-            className="size-7 rounded-lg text-muted-foreground hover:bg-transparent hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
-          >
-            <Icon className="size-4" />
-          </ToggleGroupItem>
-        </Hint>
-      ))}
-    </ToggleGroup>
-  );
-}
+import { CodeColors } from "./CodeColors";
+import { ThemeToggle } from "./ThemeToggle";
 
 /* the zoom the keys set, a step down or up from it, and back to actual
    size */
@@ -91,6 +58,7 @@ export function AppearancePanel() {
   const theme = useThemePreference();
   const reduceMotion = useReduceMotionPreference();
   const sidebarShown = useSidebarMode();
+  const codeSize = usePreferences((p) => p.codeSize);
   return (
     <div>
       <Group>
@@ -98,7 +66,12 @@ export function AppearancePanel() {
           label="Theme"
           description="Follow the system, or always light or dark, for every window of the app."
         >
-          <ThemeChoice value={theme} />
+          <ThemeToggle
+            label="Theme"
+            themes={["system", "light", "dark"]}
+            value={theme}
+            onChange={preferences.setTheme}
+          />
         </Row>
         {inNativeShell() && <ZoomRow />}
         <ChoiceRow
@@ -130,6 +103,20 @@ export function AppearancePanel() {
             Customize…
           </Button>
         </Row>
+      </Group>
+      <Group title="Code">
+        <CodeColors />
+        <ChoiceRow
+          id="settings-code-size"
+          label="Text size"
+          description="Text in changes and in a chat's code blocks."
+          value={String(codeSize)}
+          onChange={(v) => preferences.setCodeSize(Number(v) as CodeSize)}
+          items={CODE_SIZES.map((size) => ({
+            value: String(size),
+            label: size === DEFAULT_CODE_SIZE ? `${size} px (default)` : `${size} px`,
+          }))}
+        />
       </Group>
     </div>
   );

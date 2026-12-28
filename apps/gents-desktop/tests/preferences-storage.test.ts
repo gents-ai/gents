@@ -16,6 +16,8 @@ import { onZoomKeys, stepZoom, zoomKey } from "../src/ui/lib/zoom";
 const defaults: Preferences = {
   theme: "light",
   reduceMotion: "system",
+  codeThemes: { light: "pierre-light", dark: "pierre-dark" },
+  codeSize: 12,
   nav: "hover",
   navHidden: false,
   navCollapsed: "hover",
@@ -64,6 +66,8 @@ describe("preferences read back from storage", () => {
     expect(restorePreferences({ theme: "dark", nav: "collapsed" }, defaults)).toEqual({
       theme: "dark",
       reduceMotion: "system",
+      codeThemes: { light: "pierre-light", dark: "pierre-dark" },
+      codeSize: 12,
       nav: "collapsed",
       navHidden: false,
       navCollapsed: "hover",
