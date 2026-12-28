@@ -15,6 +15,7 @@ import { onZoomKeys, stepZoom, zoomKey } from "../src/ui/lib/zoom";
 
 const defaults: Preferences = {
   theme: "light",
+  contrast: "system",
   reduceMotion: "system",
   codeThemes: { light: "pierre-light", dark: "pierre-dark" },
   codeSize: 12,
@@ -65,6 +66,7 @@ describe("preferences read back from storage", () => {
     expect(restorePreferences(null, defaults)).toEqual(defaults);
     expect(restorePreferences({ theme: "dark", nav: "collapsed" }, defaults)).toEqual({
       theme: "dark",
+      contrast: "system",
       reduceMotion: "system",
       codeThemes: { light: "pierre-light", dark: "pierre-dark" },
       codeSize: 12,
@@ -120,7 +122,7 @@ describe("preferences read back from storage", () => {
     ).toEqual([]);
   });
 
-  it("keeps reduce motion only as one of its choices, following the system otherwise", () => {
+  it("keeps reduce motion and contrast only as one of their choices, following the system otherwise", () => {
     expect(restorePreferences({ reduceMotion: "always" }, defaults).reduceMotion).toBe(
       "always",
     );
@@ -128,6 +130,8 @@ describe("preferences read back from storage", () => {
       "system",
     );
     expect(restorePreferences({}, defaults).reduceMotion).toBe("system");
+    expect(restorePreferences({ contrast: "more" }, defaults).contrast).toBe("more");
+    expect(restorePreferences({ contrast: "less" }, defaults).contrast).toBe("system");
   });
 
   it("keeps the shortest finished turn told only when it is one of the choices, Off otherwise", () => {

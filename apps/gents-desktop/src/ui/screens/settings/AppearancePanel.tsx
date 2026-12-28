@@ -1,3 +1,4 @@
+import type { ContrastPreference } from "@/contrast";
 import type { ReduceMotionPreference } from "@/motion";
 import type { SidebarMode } from "@/preferences";
 import {
@@ -56,6 +57,7 @@ function ZoomRow() {
 
 export function AppearancePanel() {
   const theme = useThemePreference();
+  const contrast = usePreferences((p) => p.contrast);
   const reduceMotion = useReduceMotionPreference();
   const sidebarShown = useSidebarMode();
   const codeSize = usePreferences((p) => p.codeSize);
@@ -73,6 +75,17 @@ export function AppearancePanel() {
             onChange={preferences.setTheme}
           />
         </Row>
+        <ChoiceRow
+          id="settings-contrast"
+          label="Contrast"
+          description="Stronger text and borders, always or when the system asks."
+          value={contrast}
+          onChange={(v) => preferences.setContrast(v as ContrastPreference)}
+          items={[
+            { value: "system", label: "Match system" },
+            { value: "more", label: "More" },
+          ]}
+        />
         {inNativeShell() && <ZoomRow />}
         <ChoiceRow
           id="settings-reduce-motion"

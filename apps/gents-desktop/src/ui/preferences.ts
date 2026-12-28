@@ -10,6 +10,11 @@ import {
   REDUCED_MOTION_QUERY,
   type ReduceMotionPreference,
 } from "./motion";
+import {
+  applyContrast,
+  MORE_CONTRAST_QUERY,
+  type ContrastPreference,
+} from "./contrast";
 import { stepZoom, ZOOM_STEPS, type ZoomAction } from "./lib/zoom";
 import {
   applyCodeSize,
@@ -44,6 +49,7 @@ export type FollowUp = "steer" | "queue";
 
 export type Preferences = {
   theme: ThemePreference;
+  contrast: ContrastPreference;
   reduceMotion: ReduceMotionPreference;
   /** the colors files and changes are drawn in */
   codeThemes: CodeThemes;
@@ -138,6 +144,7 @@ function restoreNotify(
 
 const initial = (): Preferences => ({
   theme: "system",
+  contrast: "system",
   reduceMotion: "system",
   codeThemes: DEFAULT_CODE_THEMES,
   codeSize: DEFAULT_CODE_SIZE,
@@ -211,6 +218,10 @@ export function restorePreferences(
       saved.theme === "system" || saved.theme === "light" || saved.theme === "dark"
         ? saved.theme
         : defaults.theme,
+    contrast:
+      saved.contrast === "system" || saved.contrast === "more"
+        ? saved.contrast
+        : defaults.contrast,
     reduceMotion:
       saved.reduceMotion === "system" || saved.reduceMotion === "always"
         ? saved.reduceMotion
@@ -296,6 +307,10 @@ export const preferences = {
   setTheme(theme: ThemePreference) {
     store.setState({ theme });
     applyTheme(theme);
+  },
+  setContrast(contrast: ContrastPreference) {
+    store.setState({ contrast });
+    applyContrast(contrast);
   },
   setReduceMotion(reduceMotion: ReduceMotionPreference) {
     store.setState({ reduceMotion });
@@ -439,8 +454,9 @@ export function followOtherWindows() {
 }
 
 export function applyChosenAppearance() {
-  const { theme, reduceMotion, codeSize } = store.getState();
+  const { theme, contrast, reduceMotion, codeSize } = store.getState();
   applyTheme(theme);
+  applyContrast(contrast);
   applyReducedMotion(reduceMotion);
   applyCodeSize(codeSize);
 }
@@ -457,6 +473,9 @@ if (typeof matchMedia === "function") {
     system.setState({ theme: systemTheme() });
     if (store.getState().theme === "system") applyTheme("system");
   });
+  matchMedia(MORE_CONTRAST_QUERY).addEventListener("change", () =>
+    applyContrast(store.getState().contrast),
+  );
   matchMedia(REDUCED_MOTION_QUERY).addEventListener("change", () =>
     applyReducedMotion(store.getState().reduceMotion),
   );
