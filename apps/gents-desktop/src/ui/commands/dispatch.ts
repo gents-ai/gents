@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { IS_MAC, keyTaken } from "@/screens/shortcutKeys";
 import { chordsOf, keysWorkHere, listCommands, type Command } from "./commands";
 import { chosenKeys, matches } from "./keys";
+import { tipTakenUp } from "./keyTips";
 
 const inField = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
@@ -32,6 +33,7 @@ export function dispatchKey(
     if (command.when && !command.when()) continue;
     if (command.run(index) === false) continue;
     e.preventDefault();
+    tipTakenUp(command.id);
     return true;
   }
   return false;

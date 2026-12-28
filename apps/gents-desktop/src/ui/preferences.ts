@@ -34,6 +34,9 @@ export type SentTurnPlacement = "follow" | "anchor";
     at its next safe step, or it waits for the turn to finish. */
 export type FollowUp = "steer" | "queue";
 
+/** How often each key tip was shown, or that its key has been used. */
+export type TipsSeen = Readonly<Record<string, number | "used">>;
+
 export type Preferences = {
   theme: ThemePreference;
   reduceMotion: ReduceMotionPreference;
@@ -78,6 +81,10 @@ export type Preferences = {
   starterPacksDismissed: string[];
   /** local nodes whose things to try were shown and closed, by node DID */
   thingsToTrySeen: string[];
+  /** whether New session shows a key worth knowing */
+  keyTips: boolean;
+  /** the tips met on this device, by command id */
+  keyTipsSeen: TipsSeen;
   /** the keys changed on this device, by command id */
   keys: KeyChoices;
 };
@@ -149,6 +156,8 @@ const initial = (): Preferences => ({
   pluginNotify: [],
   starterPacksDismissed: [],
   thingsToTrySeen: [],
+  keyTips: true,
+  keyTipsSeen: {},
   keys: {},
 });
 
@@ -263,6 +272,12 @@ export function restorePreferences(
     thingsToTrySeen: Array.isArray(saved.thingsToTrySeen)
       ? storedStrings(saved.thingsToTrySeen)
       : defaults.thingsToTrySeen,
+    keyTips: typeof saved.keyTips === "boolean" ? saved.keyTips : defaults.keyTips,
+    keyTipsSeen: Object.fromEntries(
+      Object.entries(saved.keyTipsSeen ?? {}).filter(
+        ([, times]) => times === "used" || (Number.isInteger(times) && +times > 0),
+      ),
+    ),
     keys: restoreKeys(saved.keys ?? defaults.keys),
   };
 }
@@ -322,6 +337,20 @@ export const preferences = {
   },
   setFollowUp(followUp: FollowUp) {
     store.setState({ followUp });
+  },
+  /** turned on again, tips start over, but for the keys already used */
+  setKeyTips(keyTips: boolean) {
+    const seen = Object.entries(store.getState().keyTipsSeen);
+    store.setState({
+      keyTips,
+      keyTipsSeen: Object.fromEntries(
+        seen.filter(([, times]) => !keyTips || times === "used"),
+      ),
+    });
+  },
+  keyTipsSeen: () => store.getState().keyTipsSeen,
+  setKeyTipsSeen(keyTipsSeen: TipsSeen) {
+    store.setState({ keyTipsSeen });
   },
   /** pins at the end, or at `at`, where an undone unpin puts it back */
   setPinned(sessionKey: string, pinned: boolean, at?: number) {
