@@ -1046,7 +1046,7 @@ impl HostDrivenExecutor {
         ) {
             Ok(tenant) => tenant,
             Err(error) => {
-                cluster.shutdown().await;
+                super::shutdown_trial(&cluster, spec, &locator, None).await;
                 return infrastructure(&spec.trial_id, locator, &error.into());
             }
         };
@@ -1118,19 +1118,8 @@ impl HostDrivenExecutor {
         } else {
             None
         };
-        if cancel.is_cancelled() {
-            if nuclei::time::timeout(CANCEL_SHUTDOWN_BUDGET, cluster.shutdown())
-                .await
-                .is_err()
-            {
-                tracing::warn!(
-                    trial_id = %spec.trial_id,
-                    "eval trial cluster shutdown exceeded cancel budget; dropping cluster to force cleanup"
-                );
-            }
-        } else {
-            cluster.shutdown().await;
-        }
+        let budget = cancel.is_cancelled().then_some(CANCEL_SHUTDOWN_BUDGET);
+        super::shutdown_trial(&cluster, spec, &locator, budget).await;
 
         let (usage, subject_usage) = match rows {
             Some(Ok(rows)) => (
