@@ -246,6 +246,16 @@ fn diff_tone(line: &str) -> Tone {
     }
 }
 
+/// A diff's lines, each with its colour, as the panes draw them.
+pub(super) fn diff_rows(diff: &str) -> impl Iterator<Item = (String, Tone)> + '_ {
+    // Ratatui drops control characters, a tab among them.
+    diff.lines().map(|line| {
+        let line = line.replace('\t', "    ");
+        let tone = diff_tone(&line);
+        (line, tone)
+    })
+}
+
 impl Tab {
     /// One per turn and shown path, in the order each was first changed, so a new change only
     /// appends a file or adds to one.

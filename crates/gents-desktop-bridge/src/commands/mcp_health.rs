@@ -73,7 +73,7 @@ pub async fn probe_mcp_service(
     if service_id.is_empty() {
         bail!("service_id must not be empty");
     }
-    let local_hostname = hostname::get()
+    let local_hostname = gents_protocol::host::hostname()
         .map(|host| host.to_string_lossy().to_string())
         .unwrap_or_else(|_| "unknown".to_string());
     let receipt = gents_session::mcp::probe::probe(

@@ -625,7 +625,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
                 },
             ]
         }
-        Intent::Dismiss { item } => {
+        Intent::Dismiss { item } | Intent::Approve { item, .. } => {
             let Some(session) = item.strip_prefix("sample:approval:") else {
                 return Vec::new();
             };
@@ -729,6 +729,10 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
             opening: *opening,
             text: NOT_WIRED.to_string(),
             tone: Tone::Warn,
+        }],
+        Intent::ReadApprovalDiff { item } => vec![Update::ApprovalDiff {
+            item: item.clone(),
+            diff: Err(NOT_WIRED.to_string()),
         }],
         Intent::ReadImage { tab, .. } => vec![Update::ImageRead {
             tab: *tab,

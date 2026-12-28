@@ -531,3 +531,34 @@ impl StreamGuardLifecycle for SignalledPermitFinalizer {
         })
     }
 }
+
+pub(crate) struct SingleAddressResolver(
+    Arc<nuclei::sync::Mutex<nuclei::sync::mpsc::Receiver<std::net::SocketAddr>>>,
+);
+
+impl SingleAddressResolver {
+    pub(crate) fn new(
+        address: std::net::SocketAddr,
+    ) -> (Arc<Self>, nuclei::sync::mpsc::Sender<std::net::SocketAddr>) {
+        let (hold, addresses) = nuclei::sync::mpsc::channel(1);
+        hold.try_send(address).expect("first address");
+        (
+            Arc::new(Self(Arc::new(nuclei::sync::Mutex::new(addresses)))),
+            hold,
+        )
+    }
+}
+
+impl net::http::Resolve for SingleAddressResolver {
+    type Error = std::io::Error;
+
+    fn resolve(&self, _: String, _: u16) -> net::http::ResolveFuture<Self::Error> {
+        let addresses = self.0.clone();
+        Box::pin(async move {
+            let address = addresses.lock().await.recv().await.ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::Interrupted, "lookup released")
+            })?;
+            Ok(vec![address])
+        })
+    }
+}

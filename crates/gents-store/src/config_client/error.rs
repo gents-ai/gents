@@ -639,6 +639,32 @@ impl ConfigClientError {
         }
     }
 
+    /// DefraDB refused the source projection the acting client tried to apply.
+    pub fn is_source_projection_denied(&self) -> bool {
+        match self {
+            Self::Query(error) => matches!(
+                error.as_ref(),
+                query::error::QueryError::PermissionDenied(message)
+                    if gents_protocol::database_error::is_source_projection_refusal_message(message)
+            ),
+            #[cfg(feature = "embedded-node")]
+            Self::Node(error) => native_source_projection_denied(error),
+            Self::EmbeddedGraphqlErrors { errors } => errors.iter().any(|error| {
+                error.code().is_none_or(|code| {
+                    code == gents_protocol::database_error::PERMISSION_DENIED_CODE
+                }) && gents_protocol::database_error::is_source_projection_refusal_message(
+                    &error.message,
+                )
+            }),
+            Self::Response(crate::graphql::GraphqlResponseError::Access(error))
+            | Self::StorageFailure(error)
+            | Self::HttpQuery { source: error, .. } => error.is_source_projection_denied(),
+            _ => self.database_failure().is_some_and(
+                gents_protocol::database_error::GraphqlFailure::is_source_projection_refusal,
+            ),
+        }
+    }
+
     /// The runtime answered with an HTTP authentication or node ACP refusal,
     /// so it is serving and refused this caller before reading a document.
     pub fn refused_by_runtime(&self) -> bool {
@@ -1126,7 +1152,7 @@ pub(super) fn native_relationship_denied(error: &defra_node::Error) -> bool {
 }
 
 #[cfg(feature = "embedded-node")]
-fn native_permission_denied(error: &defra_node::Error) -> bool {
+fn native_source_projection_denied(error: &defra_node::Error) -> bool {
     match (error, document_acp_cause(error)) {
         (defra_node::Error::Transaction(txn), _) | (_, Some(db::DocAcpError::Transaction(txn))) => {
             matches!(
@@ -1136,8 +1162,13 @@ fn native_permission_denied(error: &defra_node::Error) -> bool {
                 )
             )
         }
-        _ => native_relationship_denied(error),
+        _ => false,
     }
+}
+
+#[cfg(feature = "embedded-node")]
+fn native_permission_denied(error: &defra_node::Error) -> bool {
+    native_source_projection_denied(error) || native_relationship_denied(error)
 }
 
 #[cfg(all(test, feature = "embedded-node"))]
@@ -1145,14 +1176,16 @@ mod tests {
     use super::ConfigClientError;
 
     #[test]
-    fn native_source_projection_denial_is_not_a_retryable_conflict() {
+    fn native_owner_tools_source_projection_denial_is_not_a_retryable_conflict() {
         let denied = ConfigClientError::Node(Box::new(defra_node::Error::Transaction(
             query::TransactionError::Storage(storage::corekv::Error::ProjectionPermissionDenied),
         )));
         assert!(denied.is_permission_denied());
+        assert!(denied.is_source_projection_denied());
         assert!(!denied.is_retryable_database_conflict());
         let wrapped = ConfigClientError::StorageFailure(Box::new(denied));
         assert!(wrapped.is_permission_denied());
+        assert!(wrapped.is_source_projection_denied());
         assert!(!wrapped.is_retryable_database_conflict());
 
         let other = ConfigClientError::Node(Box::new(defra_node::Error::Transaction(
@@ -1161,7 +1194,56 @@ mod tests {
             )),
         )));
         assert!(!other.is_permission_denied());
+        assert!(!other.is_source_projection_denied());
         assert!(!other.is_retryable_database_conflict());
+    }
+
+    #[test]
+    fn embedded_owner_tools_refusal_respects_the_code_on_the_same_error() {
+        use gents_protocol::database_error::{PERMISSION_DENIED_CODE, TXN_CONFLICT_CODE};
+
+        let message = "source projection requires an authorized actor";
+        let mixed = ConfigClientError::EmbeddedGraphqlErrors {
+            errors: vec![
+                query::QueryResponseError::new(message).with_code(TXN_CONFLICT_CODE),
+                query::QueryResponseError::new("opaque").with_code(PERMISSION_DENIED_CODE),
+            ],
+        };
+        assert!(!mixed.is_source_projection_denied());
+        for error in [
+            query::QueryResponseError::new(message),
+            query::QueryResponseError::new(message).with_code(PERMISSION_DENIED_CODE),
+        ] {
+            let refused = ConfigClientError::EmbeddedGraphqlErrors {
+                errors: vec![error],
+            };
+            assert!(refused.is_source_projection_denied());
+        }
+    }
+
+    #[test]
+    fn graphql_owner_tools_source_projection_refusal_is_distinct_from_other_permission_denials() {
+        let projection = ConfigClientError::Database(
+            gents_protocol::database_error::GraphqlFailure::new(
+                "write",
+                serde_json::json!([{
+                    "message": "source projection requires an authorized actor; use an explicit owner-authorized repair",
+                    "extensions": {"code": gents_protocol::database_error::PERMISSION_DENIED_CODE}
+                }]),
+            ),
+        );
+        assert!(projection.is_source_projection_denied());
+        assert!(projection.is_permission_denied());
+        let plain =
+            ConfigClientError::Database(gents_protocol::database_error::GraphqlFailure::new(
+                "write",
+                serde_json::json!([{
+                    "message": "not authorized to update document",
+                    "extensions": {"code": gents_protocol::database_error::PERMISSION_DENIED_CODE}
+                }]),
+            ));
+        assert!(!plain.is_source_projection_denied());
+        assert!(plain.is_permission_denied());
     }
 
     #[test]
@@ -1176,6 +1258,7 @@ mod tests {
         ] {
             let denied = ConfigClientError::Node(Box::new(defra_node::Error::Acp(refused)));
             assert!(denied.is_permission_denied(), "{denied}");
+            assert!(!denied.is_source_projection_denied());
             assert!(!denied.is_retryable_database_conflict());
         }
         let wrapped = db::DocAcpError::RelationshipAcp {
@@ -1186,11 +1269,13 @@ mod tests {
         };
         let denied = ConfigClientError::Node(Box::new(wrapped.into()));
         assert!(denied.is_permission_denied());
+        assert!(!denied.is_source_projection_denied());
         assert!(!denied.is_retryable_database_conflict());
         let invalid = ConfigClientError::Node(Box::new(defra_node::Error::Acp(
             acp::Error::InvalidRelation("unknown".into()),
         )));
         assert!(!invalid.is_permission_denied());
+        assert!(!invalid.is_source_projection_denied());
     }
 
     #[nuclei::test]

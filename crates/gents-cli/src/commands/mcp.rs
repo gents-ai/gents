@@ -95,7 +95,7 @@ async fn mcp_probe(args: McpProbeArgs, edge: edge::Edge) -> Result<()> {
         );
     }
 
-    let local_hostname = hostname::get()
+    let local_hostname = gents_protocol::host::hostname()
         .map(|host| host.to_string_lossy().to_string())
         .unwrap_or_else(|_| "unknown".to_string());
     let snapshots = probe_services(

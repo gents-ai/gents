@@ -43,6 +43,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 semver = { version = "1", features = ["serde"] }
 sha2 = { workspace = true }
+shlex = "1.3"
 thiserror = { workspace = true }
 nuclei = { workspace = true, optional = true }
 tracing = { workspace = true }

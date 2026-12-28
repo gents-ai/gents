@@ -69,7 +69,6 @@ pub fn run() {
         .plugin(fixture_domain_plugin::init(DomainConfig {
             home: domain_home,
         }))
-        .plugin(tauri_plugin_opener::init())
         .run(tauri::generate_context!())
         .expect("error while running fixture host");
 }

@@ -86,6 +86,15 @@ COMMAND_EXECUTION = ("off", "unrestricted")
 AGENT_MEMORY = ("default", "off")
 
 
+def count(value):
+    return value if type(value) is int and value >= 0 else None
+
+
+def total_counts(values):
+    counts = [count(value) for value in values]
+    return sum(counts) if counts and None not in counts else None
+
+
 def located(explicit=None):
     """The suites directory: EXPLICIT, else GENTS_EVAL_SUITES_DIR."""
     named = explicit or os.environ.get(SUITES_DIR)

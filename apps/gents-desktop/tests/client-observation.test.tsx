@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type {
   DesktopClientSnapshot,
+  DesktopClientUpdatedHandler,
   DesktopClientUpdatedListenerFactory,
 } from "@source-inc/gents-desktop-client";
 
@@ -16,7 +17,7 @@ import * as shellPlatform from "../src/lib/shellPlatform";
 import { listedSession } from "../src/hooks/fleetStore";
 import { node, testApp } from "./app-fixture";
 import { deferred } from "./deferred";
-import { liveAssistant, sessionSnapshot } from "./timeline-fixture";
+import { liveAssistant, sessionSnapshot, userMessage } from "./timeline-fixture";
 
 const NODE_DID = "did:key:here";
 const running = {
@@ -257,6 +258,102 @@ describe("foreground refresh of a loaded session", () => {
     list.resolve(fleet());
     await vi.advanceTimersByTimeAsync(BURST);
     expect(api.fetchDesktopSnapshot).toHaveBeenCalledOnce();
+  });
+});
+
+describe("two views of the same session id on different nodes", () => {
+  const peer = "did:key:peer";
+  const sessionId = "s-1";
+  const listed = (nodeDid: string) =>
+    node({ nodeDid, sessions: [{ nodeDid, sessionId, requesterDid: null }] });
+  const fleet = (refused: boolean) => ({
+    ...running,
+    client: {
+      ...running.client!,
+      deployments: [
+        refused
+          ? node({ nodeDid: peer, runtimeConnection: "refused", operatorAccess: false })
+          : listed(peer),
+        listed(NODE_DID),
+      ],
+    },
+  });
+
+  it("withdraws only the peer's transcript when a shared notice lands during navigation", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    const listeners = new Set<DesktopClientUpdatedHandler>();
+    const listen: DesktopClientUpdatedListenerFactory = async (handler) => {
+      listeners.add(handler);
+      return () => void listeners.delete(handler);
+    };
+    const api = bridgeApi();
+    api.fetchDesktopSnapshot.mockResolvedValue(fleet(false));
+    api.fetchSessionSnapshot.mockImplementation(
+      async (sessionId: string, nodeDid: string) =>
+        sessionSnapshot({
+          sessionId,
+          nodeDid,
+          timelineItems: [userMessage({ itemKey: "first", content: nodeDid })],
+        }),
+    );
+    const open = () => {
+      const viewApi = bridgeApi();
+      viewApi.fetchDesktopSnapshot = api.fetchDesktopSnapshot;
+      viewApi.fetchSessionSnapshot = api.fetchSessionSnapshot;
+      const app = testApp({
+        api: viewApi,
+        snapshot: fleet(false),
+        selection: { nodeDid: peer, sessionId },
+      });
+      const stop = startClientObservation(app, listen);
+      return {
+        app,
+        stop,
+        setSelectedNode: viewApi.setSelectedNode,
+        shown: () => app.stores.session.getState().session,
+      };
+    };
+    const moving = open();
+    const staying = open();
+    try {
+      await vi.advanceTimersByTimeAsync(BURST_MS);
+      expect(moving.shown()?.nodeDid).toBe(peer);
+      expect(staying.shown()?.nodeDid).toBe(peer);
+
+      const notice = deferred<ReturnType<typeof fleet>>();
+      api.fetchDesktopSnapshot.mockClear().mockReturnValue(notice.promise);
+      const delivered = Promise.all(
+        [...listeners].map((handler) =>
+          handler({ reason: "store", sessionList: "changed" }),
+        ),
+      );
+      await vi.advanceTimersByTimeAsync(BURST_MS);
+      expect(api.fetchDesktopSnapshot).toHaveBeenCalledTimes(2);
+      moving.app.actions.followRoute(sessionId, false, NODE_DID);
+      await vi.advanceTimersByTimeAsync(BURST_MS);
+      expect(moving.shown()?.nodeDid).toBe(NODE_DID);
+      expect(staying.shown()?.nodeDid).toBe(peer);
+
+      notice.resolve(fleet(true));
+      await delivered;
+      expect(staying.app.stores.session.getState()).toMatchObject({
+        session: null,
+        load: { phase: "failed", nodeDid: peer },
+      });
+      expect(moving.shown()).toMatchObject({
+        sessionId,
+        nodeDid: NODE_DID,
+        timelineItems: [{ itemKey: "first", content: NODE_DID }],
+      });
+      expect(moving.app.stores.selection.getState().nodeDid).toBe(NODE_DID);
+      expect(staying.app.stores.selection.getState().nodeDid).toBe(peer);
+      expect(moving.setSelectedNode.mock.calls).toEqual([[peer], [NODE_DID]]);
+      expect(staying.setSelectedNode.mock.calls).toEqual([[peer]]);
+    } finally {
+      moving.stop();
+      staying.stop();
+      vi.useRealTimers();
+    }
   });
 });
 

@@ -1,0 +1,36 @@
+name: Rust coverage overlap
+
+on:
+  schedule:
+    - cron: "37 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coverage-overlap
+  cancel-in-progress: false
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Measure production regions per suite and per test
+        env:
+          RUST_MIN_STACK: "16777216"
+        run: |
+          scripts/ci/coverage_overlap.py --all-cases \
+            -p gents-schemas -p gents-login-ui \
+            -p gents-chatgpt-login -p gents-claude-login > overlap.json
+          jq -r '"Measured \(.runs | length) runs at `\(env.GITHUB_SHA)`. Found \(.candidates | length) candidates for review."' overlap.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage-overlap-${{ github.sha }}
+          path: overlap.json
+          if-no-files-found: error
+          retention-days: 30

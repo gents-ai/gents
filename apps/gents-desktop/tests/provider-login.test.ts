@@ -6,12 +6,12 @@ import {
 import { providerSignInState } from "../src/ui/screens/setup/inferenceSetupForm";
 import { ceilingFromInit } from "../src/ui/screens/setup/OnboardingWizard";
 
-const { listen, openUrl } = vi.hoisted(() => ({
+const { invoke, listen } = vi.hoisted(() => ({
+  invoke: vi.fn(),
   listen: vi.fn(),
-  openUrl: vi.fn(),
 }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen }));
-vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
 afterEach(() => {
   Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
   vi.clearAllMocks();
@@ -38,7 +38,7 @@ it.each([
     expect(name).toBe(event);
     handler({ payload: { url: "https://example.test/sign-in" } });
     expect(onUrl).toHaveBeenCalledWith("https://example.test/sign-in");
-    expect(openUrl).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
     expect(windowOpen).not.toHaveBeenCalled();
   },
 );

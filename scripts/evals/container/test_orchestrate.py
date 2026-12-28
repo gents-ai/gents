@@ -20,6 +20,17 @@ def write(path, value):
     path.write_text(value if isinstance(value, str) else json.dumps(value))
 
 
+def report(run_id, usage):
+    return {"report": {
+        "run": {"run_id": run_id, "split": "train", "seed_base": 1000, "trials_per_case": 1,
+                "definition": {"definition_id": "s1-definition"}},
+        "cells": [{"cell_id": "engineer", "counts": {"pass": 1}, "usage": usage, "slots": [{
+            "case_id": "s1-case", "trial_index": 0, "class": "pass", "score_bp": 10000,
+            "latest": {"trial_id": "trial-1", "attempt": 1},
+        }]}],
+    }}
+
+
 class HostDrivenOrchestrateTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory(dir="/tmp")
@@ -62,10 +73,8 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
             def wait(self, timeout=None):
                 eval_home = pathlib.Path(captured["env"]["GENTS_EVAL_HOME"])
                 write(eval_home / "batch-1.json", {"runs": [{"args": ["--run-id", "run-off-1"]}]})
-                write(eval_home / "eval/runs/run-off-1/report.json", {"report": {"cells": [{
-                    "counts": {"pass": 1}, "usage": {"input_tokens": 10, "output_tokens": 5},
-                    "slots": [{"case_id": "s1-case", "class": "pass", "score_bp": 10000}],
-                }]}})
+                write(eval_home / "eval/runs/run-off-1/report.json",
+                      report("run-off-1", {"input_tokens": 10, "output_tokens": 5}))
                 return 0
 
         def fake_popen(cmd, env=None, **kwargs):
@@ -81,6 +90,7 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
         relays.stop.assert_not_called()
         self.assertEqual(captured["env"]["GENTS_EVAL_COMMAND_EXECUTION"], "off")
         self.assertEqual(captured["env"]["GENTS_EVAL_EXECUTOR"], "child-process")
+        self.assertNotIn("GENTS_EVAL_TEMPERATURE", captured["env"])
         self.assertNotIn("SECRET_HOST_TOKEN", captured["env"])
         self.assertNotIn("GENTS_EVAL_ALLOW_HOST_BASH", captured["env"])
         self.assertNotIn("GENTS_EVAL_CONTAINER_SPEC", captured["env"])
@@ -90,7 +100,7 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
         self.assertEqual(summary["slots"][0]["class"], "pass")
 
     def test_command_execution_unrestricted_uses_container_spec_and_relay_and_grades_on_host(self):
-        write(self.run_dir / "run.json", {**self.config, "command_execution": "unrestricted"})
+        write(self.run_dir / "run.json", {**self.config, "command_execution": "unrestricted", "target_sampling": True})
         run = orchestrate.Run(self.run_dir)
         run.gents_bin = self.fake_gents
         slots = run.plan()
@@ -102,10 +112,8 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
             def wait(self, timeout=None):
                 eval_home = pathlib.Path(captured["env"]["GENTS_EVAL_HOME"])
                 write(eval_home / "batch-1.json", {"runs": [{"args": ["--run-id", "run-bash-1"]}]})
-                write(eval_home / "eval/runs/run-bash-1/report.json", {"report": {"cells": [{
-                    "counts": {"pass": 1}, "usage": {"input_tokens": 42, "output_tokens": 11},
-                    "slots": [{"case_id": "s1-case", "class": "pass", "score_bp": 10000}],
-                }]}})
+                write(eval_home / "eval/runs/run-bash-1/report.json",
+                      report("run-bash-1", {"input_tokens": 42, "output_tokens": 11}))
                 return 0
 
         def fake_popen(cmd, env=None, **kwargs):
@@ -128,6 +136,8 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
                     run.run_slot(slots[0], run.replicas[0], relays)
         relays.start.assert_called_once()
         relays.stop.assert_called_once()
+        self.assertEqual(captured["env"]["GENTS_EVAL_TEMPERATURE"], "")
+        self.assertEqual(captured["env"]["GENTS_EVAL_TOP_P"], "")
         self.assertNotIn("OPENAI_API_KEY", captured["env"])
         self.assertEqual(captured["env"]["GENTS_EVAL_ALLOW_HOST_BASH"], "1")
         self.assertEqual(
@@ -199,6 +209,36 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
         write(self.run_dir / "run.json", {**self.config, "order": "lexical"})
         self.assertEqual(orchestrate.Run(self.run_dir).plan(), ["s1.light.t0", "s1.heavy.t0"])
 
+    def test_mismatched_reports_cannot_supply_a_grade(self):
+        run = orchestrate.Run(self.run_dir)
+        (slot_id,) = run.plan()
+        slot = run.dir / "slots" / slot_id
+        export = slot / "attempts/1/eval"
+        write(slot / "state.json", {"state": "done", "run_id": "run-1", "export": str(export)})
+        path = export / "home/eval/runs/run-1/report.json"
+        for field, value in (
+            ("run_id", "another-run"), ("split", "held_out"), ("seed_base", 999),
+            ("definition", {"definition_id": "s2-definition"}), ("trials_per_case", 2),
+        ):
+            with self.subTest(field=field):
+                view = report("run-1", {})
+                view["report"]["run"][field] = value
+                write(path, view)
+                summary = orchestrate.summarize(run, [slot_id])
+                self.assertEqual(summary["totals"]["pass"], 0)
+                self.assertEqual(summary["slots"][0]["state"], "unreadable")
+        for field, value in (("case_id", "other-case"), ("trial_index", 1)):
+            with self.subTest(field=field):
+                view = report("run-1", {})
+                view["report"]["cells"][0]["slots"][0][field] = value
+                write(path, view)
+                self.assertEqual(orchestrate.slot_summary(run, slot_id)["state"], "unreadable")
+        view = report("run-1", {})
+        slots = view["report"]["cells"][0]["slots"]
+        slots.append({**slots[0], "class": "fail"})
+        write(path, view)
+        self.assertEqual(orchestrate.slot_summary(run, slot_id)["state"], "unreadable")
+
     def test_stage_usage_and_jsonl_export_on_host(self):
         write(self.run_dir / "run.json", {**self.config, "export_jsonl": True})
         run = orchestrate.Run(self.run_dir)
@@ -207,12 +247,11 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
         (run.dir / "logs" / slot_id).mkdir(parents=True)
         attempt_eval = run.dir / "slots" / slot_id / "attempts" / "1" / "eval"
         write(attempt_eval / "home/batch-1.json", {"runs": [{"args": ["--run-id", "run-1"]}]})
-        write(attempt_eval / "home/eval/runs/run-1/report.json", {"report": {"cells": [
-            {"counts": {}, "usage": {"input_tokens": 250}, "slots": [
-                {"case_id": "s1-case", "class": "pass", "score_bp": 10000}]}
-        ]}})
+        write(attempt_eval / "home/eval/runs/run-1/report.json", report("run-1", {"input_tokens": 250}))
         record = {
             "run_id": "run-1", "case_id": "s1-case", "split": "train",
+            "definition_id": "s1-definition", "cell_id": "engineer", "trial_index": 0,
+            "trial_id": "trial-1", "attempt": 1, "class": "pass",
             "stages": [{
                 "stage_id": "build",
                 "transcript": {
@@ -237,12 +276,24 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
         spec = orchestrate.load(run.dir / "slots" / slot_id / "control" / "slot.json")
         with patch.object(orchestrate.subprocess, "run", side_effect=fake_export):
             run.settle(slot_id, 1, 0, "exited", attempt_eval, spec)
-        slot = orchestrate.summarize(run, [slot_id])["slots"][0]
+        summary = orchestrate.summarize(run, [slot_id])
+        self.assertEqual(summary["totals"]["input_tokens"], 250)
+        self.assertIsNone(summary["totals"]["output_tokens"])
+        slot = summary["slots"][0]
         self.assertEqual(slot["class"], "pass")
         self.assertEqual(slot["export_jsonl"], f"exports/{slot_id}.jsonl")
         self.assertEqual(slot["stage_usage"], [{
             "stage_id": "build", "tool_calls": 5, "input_tokens": 150, "output_tokens": 50,
         }])
+
+        record["trial_id"] = "another-trial"
+        with patch.object(orchestrate.subprocess, "run", side_effect=fake_export):
+            run.settle(slot_id, 1, 0, "exited", attempt_eval, spec)
+        slot = orchestrate.slot_summary(run, slot_id)
+        self.assertEqual(slot["class"], "pass")
+        self.assertIn("export_jsonl_error", slot)
+        self.assertNotIn("stage_usage", slot)
+        self.assertFalse((run.dir / "exports" / f"{slot_id}.jsonl").exists())
 
     def test_start_script_stages_run_ladder_without_entrypoint(self):
         script = pathlib.Path(__file__).resolve().parents[1] / "run-container.sh"
@@ -264,7 +315,7 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
             ["bash", str(script), "start", "--name", "host-run", "--image", "gents-eval:abc",
              "--target", str(self.run_dir / "targets" / "replica-a.json"),
              "--suite", "s1", "--order", "lexical", "--export-jsonl", "--agent-memory", "off",
-             "--gents-bin", str(self.fake_gents)],
+             "--target-sampling", "--gents-bin", str(self.fake_gents)],
             env=env, capture_output=True, text=True,
         )
         self.assertEqual(started.returncode, 0, started.stderr)
@@ -274,6 +325,7 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
         cfg = json.loads((staged / "run.json").read_text())
         self.assertEqual(cfg["order"], "lexical")
         self.assertTrue(cfg["export_jsonl"])
+        self.assertTrue(cfg["target_sampling"])
         self.assertEqual(cfg["agent_memory"], "off")
         self.assertEqual(cfg["scope"], "auto")
         self.assertEqual(cfg["gents_bin"], str(self.fake_gents))

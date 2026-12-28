@@ -12,7 +12,7 @@
     "core:window:allow-set-title",
     "core:window:allow-set-theme",
     "core:webview:allow-set-webview-zoom",
-    "opener:default",
+    "reveal-in-folder",
     "dialog:allow-open",
     "dialog:allow-message",
     "notification:default",

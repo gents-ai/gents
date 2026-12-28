@@ -139,7 +139,9 @@ impl ConfigApplyTxn<'_> {
                         result
                     })
                     .await;
-                record_slow_native_phase(self.operation, "commit", started.elapsed());
+                let elapsed = started.elapsed();
+                crate::database_timing::DatabaseTiming::record_for_node(node, elapsed);
+                record_slow_native_phase(self.operation, "commit", elapsed);
                 match result {
                     Err(_) => {
                         if self

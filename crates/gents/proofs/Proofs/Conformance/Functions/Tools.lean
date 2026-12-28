@@ -3,6 +3,7 @@ import Proofs.Tools.Lsp.Types
 import Proofs.Tools.Lsp.ServerStart
 import Proofs.Tools.Lsp.Sandbox
 import Proofs.Tools.MCPHealth.Coupling
+import Proofs.Tools.MCPHealth.Recovery
 import Proofs.Tools.ToolPolicy.OperatorPaths
 import Proofs.Tools.ToolPolicy.PluginCalls
 import Proofs.Tools.ToolPolicy.PluginServiceLifecycle
@@ -122,6 +123,12 @@ attribute [conformance_function]
 end SourceInstall
 
 attribute [conformance_function] Proofs.MCPHealth.McpCatalog.reusable Proofs.MCPHealth.McpCatalog.publish
+
+deriving instance Lean.ToJson for Proofs.MCPHealth.Recovery.StrikeCause,
+  Proofs.MCPHealth.Recovery.Listing, Proofs.MCPHealth.Recovery.Presentation
+
+attribute [conformance_function] Proofs.MCPHealth.Recovery.probeReleasesPark
+  Proofs.MCPHealth.Recovery.presentation
 
 namespace ToolPolicy.PluginServiceLifecycle
 

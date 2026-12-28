@@ -363,8 +363,6 @@ async fn failed_parent_settles_background_completion_without_wake_and_sessions_s
         "resume request should complete cleanly: {resume_row}"
     );
 
-    // Verify no data loss: `--continue` received child 1's durable completion
-    // notification (both tool call id and stdout `"settled"`).
     let resume_bodies: Vec<String> = backend
         .observed_completion_bodies()
         .into_iter()
@@ -374,9 +372,27 @@ async fn failed_parent_settles_background_completion_without_wake_and_sessions_s
     assert!(
         resume_bodies
             .iter()
-            .any(|body| body.contains("spawn-bg-1") && body.contains("settled")),
-        "resumed `--continue` turn must observe child 1's background result in transcript: {resume_bodies:?}"
+            .any(|body| body.contains("spawn-bg-1") && body.contains(&child1_doc_id)),
+        "resumed turn must receive the exact tool reference: {resume_bodies:?}"
     );
+    assert!(resume_bodies.iter().all(|body| !body.contains("settled")));
+    let stored = home
+        .home
+        .user_access
+        .transact_readonly("test.background_output", |txn| {
+            Box::pin(
+                gents_session::tool_call::query::result::load_tool_call_read_in_txn(
+                    txn,
+                    &child1_doc_id,
+                    home.home.node_did(),
+                    session_id,
+                    Some(home.home.user.did()),
+                ),
+            )
+        })
+        .await
+        .unwrap();
+    assert!(stored.raw_result.unwrap().contains("settled"));
 
     // Once `--continue` has resumed the session, child 1's settled row is no
     // longer reported as outstanding (only the still-running child 2 is).

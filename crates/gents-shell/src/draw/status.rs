@@ -90,6 +90,9 @@ fn panel_hints(app: &App) -> Vec<Hint> {
         _ if several(prompt) => vec![(keys, "pick"), ("enter", "send")],
         _ => vec![(keys, "choose")],
     };
+    if app.d_reads_diff() && letters {
+        hints.push(("d", "full diff"));
+    }
     match app.shown_entry().filter(|_| app.item_has_keys()) {
         Some(_) => {
             if app.item_opens() && letters {
@@ -137,6 +140,9 @@ fn hints(app: &App) -> Vec<Hint> {
             let answer = app.answered().filter(|_| app.layer_answers());
             let accept = answer.and_then(|prompt| choices(prompt).first().map(|&(_, word)| word));
             let mut hints: Vec<Hint> = accept.map(|word| ("1/enter", word)).into_iter().collect();
+            if app.d_reads_diff() {
+                hints.push(("d", "full diff"));
+            }
             hints.extend([
                 ("esc", "close"),
                 (moves(set), "scroll"),

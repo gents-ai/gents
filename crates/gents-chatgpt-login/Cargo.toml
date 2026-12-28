@@ -17,11 +17,9 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 rapidhash = { workspace = true }
-tiny_http = "0.12"
 nuclei.workspace = true
 tracing.workspace = true
 url = "2"
-webbrowser = "1"
 
 [dev-dependencies]
 gents-protocol = { workspace = true, features = ["test-fixtures"] }

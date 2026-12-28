@@ -69,13 +69,15 @@ for suite, cases in runs:
                           "score_bp": 10000 if cls == "pass" else 0,
                           "verdicts": [] if cls == "pass" else [{"stage_id": "configure", "check": "crew_spec_match", "kind": "failed", "detail": "27 of 28 requirements met"}],
                           "latest": {"trial_id": trial_id, "stages": [{"stage_id": "configure", "terminal_state": "completed"}, {"stage_id": "reentry", "terminal_state": "completed"}],
-                                     "subject_usage": {"wall_ms": 1000 + index, "model_ms": 700, "tool_ms": 0}}})
+                                     "usage": {"database_ms": 42 + index}, "subject_usage": {"wall_ms": 1000 + index, "model_ms": 700, "tool_ms": 0}}})
             trials[trial_id] = {"live": {"observed_at": "2026-12-02T00:00:00Z", "elapsed_secs": 100 + index, "model_turns": 12, "tool_calls": 14, "failed_tool_calls": 1,
                                          "documents": {"Agent": 2}, "tools": {"config": {"calls": 14, "failed": 1}},
                                          "stages": {"configure": {"checks": [{"raw": {"unmet": [] if cls == "pass" else ["scout tools host.files.mode"]}}]}}}}
     definition_id = suites[suite]["definition_id"]
     view = {"report": {"run": {"run_id": run.name, "split": "train", "seed_base": int(env["GENTS_EVAL_SEED_BASE"]), "definition": {"definition_id": definition_id}},
                        "cells": [{"cell_id": "engineer", "slots": slots, "usage": {"input_tokens": 1000, "output_tokens": 50}}]}, "trials": trials}
+    if env.get("PARTIAL_USAGE") and suite == "agent-config":
+        del view["report"]["cells"][0]["usage"]["output_tokens"]
     (run / "report.json").write_text(json.dumps(view))
 sys.exit(int(env.get("LADDER_EXIT", "0")))
 '''
@@ -85,6 +87,9 @@ import json, os, pathlib, sys
 env = os.environ
 command, args = sys.argv[1], sys.argv[2:]
 options = {}
+if "--target-sampling" in args:
+    options["--target-sampling"] = True
+    args.remove("--target-sampling")
 for flag, value in zip(args[::2], args[1::2]):
     options.setdefault(flag, []).append(value)
 run_dir = pathlib.Path(env["GENTS_EVAL_CONTAINER_ROOT"]) / options["--name"][0]
@@ -104,10 +109,15 @@ def summarize(states):
             export = run_dir / "slots" / slot / "attempts/1/eval"
             report = export / "home/eval/runs/run-1/report.json"
             report.parent.mkdir(parents=True, exist_ok=True)
-            latest = {"trial_id": "t", "subject_usage": {"wall_ms": 8000, "model_ms": 5500, "tool_ms": None}}
+            latest = {"trial_id": "t", "usage": {"database_ms": 82}, "subject_usage": {"wall_ms": 8000, "model_ms": 5500, "tool_ms": None}}
             report.write_text(json.dumps({"report": {"run": {"seed_base": int((run_dir / "seed-base").read_text()) + index}, "cells": [{"slots": [{"case_id": case_id, "latest": latest}]}]},
                                           "trials": {"t": {"live": {"observed_at": "2026-12-02T00:00:00Z", "tool_calls": 7, "model_turns": 4, "elapsed_secs": 11, "input_tokens": 900, "output_tokens": 40}}}}))
             (run_dir / "slots" / slot / "state.json").write_text(json.dumps({"state": "done", "run_id": "run-1", "export": str(export)}))
+        if env.get("WRONG_SPLIT"):
+            entry["split"] = "held_out"
+        if env.get("PARTIAL_USAGE") and index == 0:
+            entry.pop("output_tokens")
+            entry["input_tokens"] = 0
         if env.get("REPEAT_INDEX"):
             entry["trial_index"] = 0
         slots.append(entry)
@@ -116,8 +126,9 @@ def summarize(states):
     totals = {"slots": len(slots), "unfinished": sum(s["state"] != "done" for s in slots),
               "input_tokens": sum(s.get("input_tokens", 0) for s in slots), "output_tokens": sum(s.get("output_tokens", 0) for s in slots)}
     mode = env.get("FAKE_MODE") or (run_dir / "mode").read_text()
-    suites_commit = json.loads(env.get("CASE_SUITES_COMMITS", "{}")).get(slots[0]["case_id"] if slots else None, "def")
+    suites_commit = json.loads(env.get("CASE_SUITES_COMMITS", "{}")).get(slots[0]["case_id"] if slots else None, env.get("SUITES_REVISION", "def"))
     (run_dir / "summary.json").write_text(json.dumps({"command_execution": mode, "results": "unauthenticated",
+                                                      "target_sampling": "--target-sampling" in (run_dir / "flags").read_text() and not env.get("IGNORE_SAMPLING"),
                                                       "image_commit": "abc", "suites_commit": suites_commit,
                                                       "totals": totals, "slots": slots}))
     (run_dir / "orchestrator.pid").unlink(missing_ok=True)
@@ -161,6 +172,7 @@ if command == "start":
         stream.write(json.dumps(record) + "\n")
     (run_dir / "plan.json").write_text(json.dumps(plan))
     (run_dir / "mode").write_text(options["--command-execution"][0])
+    (run_dir / "flags").write_text(" ".join(options))
     (run_dir / "seed-base").write_text(options["--seed-base"][0])
     (run_dir / "logs/slot").mkdir(parents=True)
     (run_dir / "logs/slot/attempt-1.log").write_text("relay to " + env["ENDPOINT_FOR_LOG"] + "\n")
@@ -308,6 +320,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual((report["gents_revision"], report["suites_revision"]), ("abc", "def"))
         self.assertEqual({run["suites_revision"] for run in report["smoke_runs"]}, {"def"})
         self.assertEqual(report["smoke_evidence"], "graded_pass")
+        self.assertEqual(report["sampling"], "target defaults (no override)")
         self.assertEqual(len(report["trials_detail"]), 9)
         expected = {
             "inference-config/val-minimal-limits",
@@ -316,6 +329,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         }
         self.assertEqual(set(report["cases"]), expected)
         for record in self.records():
+            self.assertIn("--target-sampling", record["argv"])
             self.assertIn("--case", record["argv"])
             self.assertNotIn("--definition", record["argv"])
         self.assertEqual([record["cases"] for record in self.records()], [
@@ -324,6 +338,14 @@ class LiveEngineerEvalTests(unittest.TestCase):
             ["./cases/core_data_tables_totals.json"],
         ])
         self.assertTrue(all(case["verdict"] == "pass" for case in report["cases"].values()))
+
+    def test_smoke_requires_the_registered_split_and_confirmed_sampling(self):
+        for overrides in ({"WRONG_SPLIT": "1"}, {"IGNORE_SAMPLING": "1"}):
+            with self.subTest(overrides=overrides):
+                shutil.rmtree(self.out, ignore_errors=True)
+                result = self.contained("smoke", CLASSES="pass,pass,pass", **overrides)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(self.result()["smoke_evidence"], "incomplete")
 
     def test_smoke_requires_a_majority_and_all_trials_for_each_case(self):
         result = self.contained("smoke", CLASSES="pass,pass,pass", CASE_CLASSES=json.dumps({
@@ -360,6 +382,14 @@ class LiveEngineerEvalTests(unittest.TestCase):
                 self.assertEqual((report["gents_revision"], report["suites_revision"]), ("abc", None))
                 self.assertEqual(report["smoke_evidence"], "unknown_revision")
                 self.assertIn("suites revision", report["reason"])
+
+    def test_smoke_requires_a_clean_known_revision_even_when_all_cases_agree(self):
+        for revision in ("", "def-dirty", "unknown"):
+            with self.subTest(revision=revision):
+                shutil.rmtree(self.out.parent, ignore_errors=True)
+                result = self.contained("smoke", CLASSES="pass,pass,pass", SUITES_REVISION=revision)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(self.result()["smoke_evidence"], "unknown_revision")
 
     def test_smoke_early_errors_render_summary_without_key_error(self):
         home = self.root / "existing-smoke-home"
@@ -481,7 +511,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual(verdict["sampling"], "temperature 1.0, target top_p")
         self.assertEqual(verdict["seed_base"], 3000)
         self.assertEqual([row["seed"] for row in verdict["trials_detail"]], [3000, 3001, 3002])
-        self.assertEqual(verdict["trials_detail"][0]["timings"], {"wall_ms": 8000, "model_ms": 5500, "tool_ms": None})
+        self.assertEqual(verdict["trials_detail"][0]["timings"], {"wall_ms": 8000, "model_ms": 5500, "tool_ms": None, "database_ms": 82})
         self.assertEqual(verdict["trials_detail"][0]["elapsed_secs"], 11)
         [record] = self.records()
         argv = record["argv"]
@@ -500,7 +530,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertIn("at least 50% of 3 trials", summary)
         self.assertIn("| hygiene-smoke/kiln-flag-and-question | 2 / 3 (3) | 67% (21%-94%) | 1000.0 / 50.0 | 7.0 |", summary)
         self.assertIn("both/crew_spec_match: 1 of 2 requirements met", summary)
-        self.assertIn("| hygiene-smoke / kiln-flag-and-question | 0 | 11 | 8000 | 5500 | - |", summary)
+        self.assertIn("| hygiene-smoke / kiln-flag-and-question | 0 | 11 | 8000 | 5500 | - | 82 |", summary)
 
     def test_contained_report_preserves_failed_tool_counts_and_unknowns(self):
         from live_engineer_eval import contained_row, render_summary
@@ -527,11 +557,11 @@ class LiveEngineerEvalTests(unittest.TestCase):
 
         self.assertEqual(
             trial_timings({"subject_usage": "unexpected"}),
-            {"wall_ms": None, "model_ms": None, "tool_ms": None},
+            {"wall_ms": None, "model_ms": None, "tool_ms": None, "database_ms": None},
         )
         self.assertEqual(
-            trial_timings({"subject_usage": {"wall_ms": False, "model_ms": -1, "tool_ms": 0}}),
-            {"wall_ms": None, "model_ms": None, "tool_ms": 0},
+            trial_timings({"subject_usage": {"wall_ms": False, "model_ms": -1, "tool_ms": 0}, "usage": {"database_ms": -1}}),
+            {"wall_ms": None, "model_ms": None, "tool_ms": 0, "database_ms": None},
         )
         unobserved_live = {"observed_at": "", "elapsed_secs": 0}
         ladder = trial_row(
@@ -550,16 +580,16 @@ class LiveEngineerEvalTests(unittest.TestCase):
             "suite": "example", "case_id": "sample", "trial_index": 0, "state": "timed out",
             "attempts": 1, "class": None, "score_bp": None,
             "tokens": {"input": None, "output": None},
-            "timings": {"wall_ms": None, "model_ms": None, "tool_ms": None},
+            "timings": {"wall_ms": None, "model_ms": None, "tool_ms": None, "database_ms": None},
             "failed_verdicts": [],
         }
         summary = render_summary({
             "scope": "suites", "outcome": "fail", "reason": "timed out",
             "subject": "shipped Engineer", "trials": 1, "trials_detail": [row],
         })
-        self.assertIn("| Suite / case | Trial | Live-stage elapsed (s) | Subject wall (ms) | Model turns (ms) | Tools (ms) |", summary)
-        self.assertIn("| example / sample | 0 | - | - | - | - |", summary)
-        self.assertIn("The phase measurements cover the subject. Database time has no separate measurement.", summary)
+        self.assertIn("| Suite / case | Trial | Live-stage elapsed (s) | Subject wall (ms) | Model turns (ms) | Tools (ms) | Database (ms) |", summary)
+        self.assertIn("| example / sample | 0 | - | - | - | - | - |", summary)
+        self.assertIn("Database time sums completed embedded reads, writes and transaction phases across the trial nodes while serving.", summary)
 
     def test_a_trial_without_provider_usage_reports_its_observed_tokens(self):
         result = self.run_eval("pass", "--trials", "1", NO_USAGE="1")
@@ -567,6 +597,16 @@ class LiveEngineerEvalTests(unittest.TestCase):
         case = self.result()["cases"]["hygiene-smoke/kiln-flag-and-question"]
         self.assertEqual((case["input_tokens_per_pass"], case["output_tokens_per_pass"]), (900, 40))
         self.assertEqual(self.result()["tokens"], {"input": 900, "output": 40})
+
+    def test_partial_usage_preserves_measured_zero_and_does_not_understate_totals(self):
+        result = self.run_eval("pass,pass,pass", PARTIAL_USAGE="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = self.result()
+        self.assertEqual(report["trials_detail"][0]["tokens"], {"input": 0, "output": None})
+        self.assertEqual(report["tokens"], {"input": 2000, "output": None})
+        case = report["cases"]["hygiene-smoke/kiln-flag-and-question"]
+        self.assertIsNone(case["output_tokens_per_pass"])
+        self.assertIn("2000 input, unavailable output", (self.out / "summary.md").read_text())
 
     def test_minority_fails(self):
         result = self.run_eval("pass,fail,fail")
@@ -678,7 +718,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual(self.records()[-1]["argv"][:1], ["stop"])
         self.assertIn("2 of 3 trials did not finish with a grade", verdict["reason"])
         stopped = next(row for row in verdict["trials_detail"] if row["suite"] == "hygiene-smoke")
-        self.assertEqual(stopped["timings"], {"wall_ms": None, "model_ms": None, "tool_ms": None})
+        self.assertEqual(stopped["timings"], {"wall_ms": None, "model_ms": None, "tool_ms": None, "database_ms": None})
         self.assertIn("| hygiene-smoke / kiln-flag-and-question | 0 | - | - | - |", (self.out / "summary.md").read_text())
 
     def run_full(self, *arguments, **environment):
@@ -704,10 +744,15 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual(verdict["tokens"], {"input": 4000, "output": 200})
         first_trial = verdict["cases"]["agent-config/case-a"]["trials"][0]
         self.assertEqual(first_trial["seed"], 2000)
-        self.assertEqual(first_trial["timings"], {"wall_ms": 1000, "model_ms": 700, "tool_ms": 0})
+        self.assertEqual(first_trial["timings"], {"wall_ms": 1000, "model_ms": 700, "tool_ms": 0, "database_ms": 42})
         summary = (self.out / "summary.md").read_text()
         self.assertIn("Live Engineer ladder: PASS", summary)
-        self.assertIn("| agent-config/case-a | 0 | 100 | 1000 | 700 | 0 |", summary)
+        self.assertIn("| agent-config/case-a | 0 | 100 | 1000 | 700 | 0 | 42 |", summary)
+
+    def test_ladder_reports_an_unavailable_total_when_one_rung_lacks_usage(self):
+        result = self.run_full(PARTIAL_USAGE="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.result()["tokens"], {"input": 4000, "output": None})
 
     def test_ladder_records_a_case_below_threshold_without_failing_the_job(self):
         plan = {"datastore-and-acp": {"case-a": "pass,fail,fail", "case-b": "pass,pass,pass"}}

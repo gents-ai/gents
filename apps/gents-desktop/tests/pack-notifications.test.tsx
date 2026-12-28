@@ -316,11 +316,12 @@ describe("the owner of plugins' notifications", () => {
   it("keeps a plugin's newest held notices, and counts the rest in the summary", async () => {
     const notify = notifier();
     for (let i = 0; i <= NOTIFY_HELD_MAX + 10; i += 1) {
-      await notify(BOARD, { kind: "task-assigned", title: `t${i}` });
+      await notify(BOARD, { kind: "task-assigned", title: `t${i}`, target: "games/1" });
       now += 1000;
     }
     now = PACE;
     await vi.advanceTimersByTimeAsync(PACE);
+    expect(said()[1]!.to).toEqual({ name: "plugin", pluginId: "board" });
     expect(told.map((n) => [n.title, n.body])).toEqual([
       ["acme/kit: t0", undefined],
       [

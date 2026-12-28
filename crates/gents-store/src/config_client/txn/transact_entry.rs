@@ -677,7 +677,7 @@ impl ConfigAccess {
         E: TransactionFailure + From<ConfigClientError> + Send + 'a,
         F: for<'txn> Fn(&'txn ConfigApplyTxn<'a>) -> BoxFuture<'txn, Result<T, E>> + Send + 'a,
     {
-        let native_operations = Arc::new(NativeOperationTracker::for_renewal());
+        let native_operations = Arc::new(NativeOperationTracker::for_renewal(node));
         let result = transact_committed(
             "lifecycle.renew_execution_lease",
             WriteBackend::Embedded,
