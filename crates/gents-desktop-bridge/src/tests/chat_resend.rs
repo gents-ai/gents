@@ -1,6 +1,9 @@
 use crate::commands::send_chat_message;
 use crate::tests::support::{served_desktop, submit_request};
 use crate::types::ChatSendRequest;
+use gents_protocol::request_admission::SIGNED_REQUEST_FIELDS;
+use gents_protocol::request_input::{CapturedContext, CapturedContextKind, CapturedContextSource};
+use gents_protocol::row::AgentRequestRow;
 
 fn resend(node_did: &str, session_id: &str, request_id: &str) -> ChatSendRequest {
     ChatSendRequest {
@@ -162,4 +165,65 @@ async fn a_landed_send_refuses_changed_authored_content_under_the_same_identity(
         changed_after_folder_removed.is_err(),
         "changed resend after folder removal recovered {changed_after_folder_removed:?}"
     );
+}
+
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
+async fn a_signed_capture_at_the_editor_limit_binds_even_its_last_character() {
+    let served = served_desktop().await;
+    let capture = CapturedContext {
+        kind: CapturedContextKind::File,
+        source: CapturedContextSource::Editor,
+        captured_at: "2026-10-27T00:00:00Z".into(),
+        uri: Some("file:///workspace/context.txt".into()),
+        terminal_name: None,
+        workspace_uri: None,
+        version: Some(1),
+        unsaved: true,
+        range: None,
+        content: "🌍".repeat(32_768),
+    };
+    assert_eq!(capture.content.encode_utf16().count(), 65_536);
+    let request = ChatSendRequest {
+        agent_did: Some(served.agent.agent_did.clone()),
+        captured_context: Some(vec![capture.clone()]),
+        cwd: None,
+        answer: None,
+        caused_by_source_doc_id: None,
+        ..resend(served.node_did(), "capture-session", "capture")
+    };
+    let first = send_chat_message(&served.core, request.clone())
+        .await
+        .unwrap();
+    let replay = send_chat_message(&served.core, request.clone())
+        .await
+        .unwrap();
+    assert!(matches!(
+        first.publication,
+        crate::types::ChatPublication::Delivered
+    ));
+    assert_eq!(first.request_id, replay.request_id);
+
+    let mut extended = request.clone();
+    extended.captured_context.as_mut().unwrap()[0]
+        .content
+        .push('x');
+    assert!(send_chat_message(&served.core, extended).await.is_err());
+    let mut changed = request;
+    let content = &mut changed.captured_context.as_mut().unwrap()[0].content;
+    content.pop();
+    content.push('🌎');
+    assert!(send_chat_message(&served.core, changed).await.is_err());
+
+    let response = served
+        .runtime
+        .user_access()
+        .execute(&format!("{{ AgentRequest {{ {SIGNED_REQUEST_FIELDS} }} }}"))
+        .await
+        .unwrap();
+    let rows = response["data"]["AgentRequest"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    let row: AgentRequestRow = serde_json::from_value(rows[0].clone()).unwrap();
+    gents_store::identity::request_receipt::verify_request_receipt_signature(&row).unwrap();
+    assert_eq!(row.input.unwrap().captured_context, [capture]);
+    served.shutdown().await;
 }
