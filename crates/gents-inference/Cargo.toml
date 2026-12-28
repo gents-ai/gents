@@ -77,7 +77,6 @@ gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
 db.workspace = true
 defra-core.workspace = true
-rsa = { version = "0.9", features = ["getrandom"] }
 schemars = "1"
 tempfile = "3"
 

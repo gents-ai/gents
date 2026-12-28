@@ -12,7 +12,7 @@
     "core:window:allow-set-title",
     "core:window:allow-set-theme",
     "core:webview:allow-set-webview-zoom",
-    "opener:default",
+    "reveal-in-folder",
     "dialog:allow-open",
     "dialog:allow-message",
     "notification:default",
@@ -22,14 +22,6 @@
     "open-plugin-window",
     "plugin-prompt-to-main",
     "native-browser",
-    "product-telemetry",
-    {
-      "identifier": "opener:allow-open-url",
-      "allow": [
-        {
-          "url": "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
-        }
-      ]
-    }
+    "product-telemetry"
   ]
 }

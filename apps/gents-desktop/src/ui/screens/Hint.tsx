@@ -1,11 +1,6 @@
 import type { ReactElement } from "react";
 import { Kbd } from "@gents/ui/components/kbd";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@gents/ui/components/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@gents/ui/components/tooltip";
 
 export const TOOLTIP_KBD = "ml-1.5";
 
@@ -19,14 +14,12 @@ export function Hint({
   children: ReactElement;
 }) {
   return (
-    <TooltipProvider delay={600}>
-      <Tooltip>
-        <TooltipTrigger render={children} />
-        <TooltipContent>
-          {label}
-          {keys && <Kbd className={TOOLTIP_KBD}>{keys}</Kbd>}
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+    <Tooltip>
+      <TooltipTrigger delay={600} render={children} />
+      <TooltipContent>
+        {label}
+        {keys && <Kbd className={TOOLTIP_KBD}>{keys}</Kbd>}
+      </TooltipContent>
+    </Tooltip>
   );
 }

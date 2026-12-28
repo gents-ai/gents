@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useLayoutEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { BridgeInvokeError } from "@source-inc/gents-desktop-client";
 
 import { useDraft } from "../src/ui/screens/agent/draft";
 import { DraftActions, TextRow } from "../src/ui/screens/agent/editors";
@@ -79,7 +81,13 @@ describe("configuration drafts", () => {
 
     await user.click(screen.getByRole("button", { name: "Edit text" }));
     await user.click(screen.getByRole("button", { name: "Edit choice" }));
-    await user.type(screen.getByLabelText("Name"), "{Enter}");
+    /* an input method's Enter only confirms its text */
+    const name = screen.getByLabelText("Name");
+    act(() => name.focus());
+    fireEvent.keyDown(name, { key: "Enter", keyCode: 229 });
+    expect(name).toHaveFocus();
+    await user.type(name, "{Enter}");
+    expect(name).not.toHaveFocus();
     await user.tab();
 
     expect(persist).not.toHaveBeenCalled();
@@ -115,6 +123,36 @@ describe("configuration drafts", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
+  it("shows an owner Tools refusal with its command and copy action", async () => {
+    const user = userEvent.setup();
+    const refusal = {
+      nodeDid: "did:key:node",
+      runtimeOwnerDid: "did:key:owner",
+      agentDid: "did:key:agent",
+      toolsId: "tools-yolo",
+      permissions: ["patch-collection"],
+      command: "gents config agent tools did:key:agent tools-yolo",
+    };
+    const error = new BridgeInvokeError({
+      code: "ownerToolsGrantRequired",
+      message: "Tools tools-yolo needs permissions held by the runtime owner.",
+      retryable: false,
+      endpoint: null,
+      operationCode: null,
+      nextCall: null,
+      ownerToolsRefusal: refusal,
+    });
+    render(<Harness persist={vi.fn(async () => Promise.reject(error))} />);
+
+    await user.click(screen.getByRole("button", { name: "Edit text" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(error.message);
+    expect(alert).toHaveTextContent(refusal.command);
+    expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy();
+  });
+
   it("accepts fresh snapshots without discarding an unsaved draft", async () => {
     const user = userEvent.setup();
     const persist = vi.fn(async () => undefined);
@@ -135,6 +173,22 @@ describe("configuration drafts", () => {
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getByTestId("name")).toHaveTextContent("New remote");
     expect(screen.getByTestId("enabled")).toHaveTextContent("true");
+  });
+
+  it("shows a fresh snapshot in the frame it arrives, never the previous one under it", () => {
+    const frames: string[] = [];
+    function Frames({ saved }: { saved: { name: string } }) {
+      const draft = useDraft(saved, async () => undefined);
+      useLayoutEffect(() => {
+        frames.push(
+          `${saved.name} shows ${draft.draft.name}, ${draft.dirty ? "edited" : "clean"}`,
+        );
+      });
+      return null;
+    }
+    const view = render(<Frames saved={{ name: "First" }} />);
+    view.rerender(<Frames saved={{ name: "Second" }} />);
+    expect(frames).toEqual(["First shows First, clean", "Second shows Second, clean"]);
   });
 });
 

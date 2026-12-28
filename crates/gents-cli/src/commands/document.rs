@@ -84,10 +84,43 @@ fn contains_empty_array(value: &Value) -> bool {
 
 async fn create(args: DocumentCreateArgs) -> Result<()> {
     let fields = parse_fields(&args.collection, &args.json)?;
-    let authored_schema = nuclei::fs::read_to_string(&args.schema)
+    let mut authored_schema = nuclei::fs::read_to_string(&args.schema)
         .await
         .with_context(|| format!("reading authored SDL {}", args.schema.display()))?;
-    let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
+    let (access, owner) = if args.policies.is_empty() {
+        let (access, _) =
+            resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
+        (access, None)
+    } else {
+        let (access, owner) = gents_client_ops::pack::scope::resolve_scope_owner(
+            &gents_client_ops::args::ScopeArgs {
+                home: args.home.clone(),
+                graphql: args.graphql.clone(),
+                node_did: None,
+            },
+        )
+        .await?;
+        (access, Some(owner))
+    };
+    if !args.policies.is_empty() {
+        let mut policy_files = Vec::with_capacity(args.policies.len());
+        for path in &args.policies {
+            let raw = nuclei::fs::read_to_string(path)
+                .await
+                .with_context(|| format!("reading authored policy {}", path.display()))?;
+            policy_files.push((path.display().to_string(), raw));
+        }
+        let label = args.schema.display().to_string();
+        let declared_policies =
+            gents_pack::pack::collection_policy::DeclaredPackPolicies::parse_for_access(
+                &access,
+                owner.as_deref(),
+                &label,
+                &policy_files,
+            )
+            .await?;
+        authored_schema = declared_policies.validate_and_render_sdl(&label, &authored_schema)?;
+    }
     let input_type = gents_store::graphql::escape_graphql_string(&format!(
         "{}MutationInputArg",
         args.collection

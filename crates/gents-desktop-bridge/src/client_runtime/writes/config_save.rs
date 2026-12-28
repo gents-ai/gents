@@ -1,7 +1,6 @@
 use anyhow::{Context, Result};
 use gents_store::config_client::ConfigAccess;
 
-use super::config_delete::confirm_deleted;
 use super::ClientRuntime;
 use gents_store::client_journal::records::publication;
 
@@ -341,19 +340,6 @@ impl ClientRuntime {
             .await
     }
 
-    pub async fn delete_event_source(&self, event_source_id: &str, node_did: &str) -> Result<()> {
-        let access = self.operator_access(node_did)?;
-        let deleted = gents_observe::client_operations::delete_event_source_on(
-            &access,
-            node_did,
-            event_source_id,
-        )
-        .await;
-        let result = confirm_deleted(deleted, "EventSource", "event_source_id", event_source_id);
-        self.finish_config_write(result, node_did, "delete event source")
-            .await
-    }
-
     async fn finish_config_save<T>(
         &self,
         result: Result<T>,
@@ -384,7 +370,38 @@ impl ClientRuntime {
                 self.clear_mutation_error();
                 Ok(value)
             }
-            Err(error) => Err(self.record_mutation_error(action, error)),
+            Err(error) => {
+                let error = self.describe_owner_tools_refusal(node_did, error);
+                Err(self.record_mutation_error(action, error))
+            }
         }
+    }
+
+    fn describe_owner_tools_refusal(&self, node_did: &str, error: anyhow::Error) -> anyhow::Error {
+        let Some(refusal) =
+            gents_protocol::operations::agent::OwnerToolsRefusal::in_chain(error.as_ref())
+        else {
+            return error;
+        };
+        let held_by = self.owner_tools_holder(node_did, &refusal.runtime_owner_did);
+        let bridge = gents_store::client_error::BridgeError::owner_tools_refusal(refusal, &held_by);
+        error.context(bridge)
+    }
+
+    fn owner_tools_holder(&self, node_did: &str, owner_did: &str) -> String {
+        if self.node_identity.did() == owner_did {
+            return "this desktop app".to_owned();
+        }
+        if let Ok(Some(connection)) = self.connection_for_write(node_did) {
+            if let Some(home) = connection.local_node_home.as_deref() {
+                if let Some(path) = gents_service::home_state::cli_identity_dir_for(
+                    std::path::Path::new(home),
+                    owner_did,
+                ) {
+                    return format!("the CLI identity at {}", path.display());
+                }
+            }
+        }
+        "an unidentified holder".to_owned()
     }
 }

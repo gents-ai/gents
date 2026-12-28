@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-desktop-workspace-permissions-forget-commands"
+description = "Enables the desktop_workspace_permissions_forget_commands command without any pre-configured scope."
+commands.allow = ["desktop_workspace_permissions_forget_commands"]
+
+[[permission]]
+identifier = "deny-desktop-workspace-permissions-forget-commands"
+description = "Denies the desktop_workspace_permissions_forget_commands command without any pre-configured scope."
+commands.deny = ["desktop_workspace_permissions_forget_commands"]

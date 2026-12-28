@@ -110,12 +110,23 @@ structure AccessStandingInput where
   status : Option String
   deriving ToJson
 
+structure AccessStandingOutput where
+  standing : String
+  action : String
+  deriving ToJson
+
 @[conformance_family]
-def accessStanding : Family AccessStandingInput String where
+def accessStanding : Family AccessStandingInput AccessStandingOutput where
   inputs := savedAnswers.flatMap fun saved =>
     connectionStatuses.map fun status => { saved, status }
-  model := fun i => standingToken <|
-    ClientRuntimeAccess.standing (savedAnswer i.saved) (connectionStatus i.status)
+  model := fun i =>
+    let saved := savedAnswer i.saved
+    let status := connectionStatus i.status
+    { standing := standingToken (ClientRuntimeAccess.standing saved status)
+      action := match ClientRuntimeAccess.requestAction saved status with
+        | .checkConnection => "checkConnection"
+        | .requestAgain => "requestAgain"
+        | .none => "none" }
 
 
 structure OutboxPreparationInput where

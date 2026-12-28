@@ -59,7 +59,7 @@ test("a second device resumes a pending request and needs fresh approval after r
     };
     await requestAccess();
     const pending = device.getByTestId("pending-node");
-    await expect(pending).toContainText(/Waiting for .* to accept/);
+    await expect(pending).toContainText("Access request pending");
     const [request] = await access();
     expect(request).toMatchObject({
       nodeDid: ownerNode,
@@ -114,7 +114,7 @@ test("a second device resumes a pending request and needs fresh approval after r
       .toBe("refused");
 
     await requestAccess();
-    await expect(pending).toContainText(/Waiting for .* to accept/);
+    await expect(pending).toContainText("Access request pending");
     const requests = await access();
     expect(requests).toHaveLength(2);
     expect(requests).toContainEqual({ ...request, state: "revoked" });
@@ -124,6 +124,16 @@ test("a second device resumes a pending request and needs fresh approval after r
       clientDid: deviceDid,
       state: "pending",
     });
+    const replay = await nodes.first.adapter.decideRuntimeAccess!({
+      nodeDid: ownerNode,
+      requestId: request.requestId,
+      decision: "approve",
+    });
+    expect(replay).toEqual({ ...request, state: "revoked" });
+    expect(await access()).toEqual(expect.arrayContaining(requests));
+    await device.reload();
+    await openNodes(device);
+    await expect(pending).toContainText(fresh!.requestId);
     await expect
       .poll(async () => (await deployment())?.runtimeConnection)
       .toBe("refused");

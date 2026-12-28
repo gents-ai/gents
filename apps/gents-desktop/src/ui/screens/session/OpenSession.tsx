@@ -9,7 +9,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuShortcut,
 } from "@gents/ui/components/dropdown-menu";
-import { ScrollArea } from "@gents/ui/components/scroll-area";
+import { TranscriptScrollViewport } from "../TranscriptScrollViewport";
 import { useApp, useView } from "@/app/AppContext";
 import { PanelMenu } from "@/app/PanelMenu";
 import { PaneBar } from "@/app/PaneBar";
@@ -200,17 +200,18 @@ export function OpenSession() {
       className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)]"
       data-testid="session-screen"
     >
-      <div className="relative flex min-h-0 min-w-0 flex-col">
+      {/* the fade's height, which a group's header sticks under */}
+      <div className="relative flex min-h-0 min-w-0 flex-col [--transcript-fade:2rem]">
         <div
           aria-hidden="true"
           data-testid="transcript-top-fade"
           className={cn(
-            "pointer-events-none absolute inset-x-0 top-0 z-20 h-8 bg-linear-to-b/srgb from-background to-transparent transition-opacity duration-200",
+            "pointer-events-none absolute inset-x-0 top-0 z-20 h-[var(--transcript-fade)] bg-linear-to-b/srgb from-background to-transparent transition-opacity duration-200",
             condensed ? "opacity-100" : "opacity-0",
           )}
         />
         <div ref={columnRef} className="min-h-0 flex-1">
-          <ScrollArea className="h-full">
+          <TranscriptScrollViewport>
             <div
               data-transcript-content
               className={cn(
@@ -344,18 +345,13 @@ export function OpenSession() {
                       <ParentLine work={parentWork} />
                     </div>
                   )}
-                  {summary &&
-                    (summary.taskOrigin ||
-                      summary.taskId ||
-                      (!parentWork.parent && summary.triggerId)) && (
-                      <div className="mt-1 mb-1">
-                        <StartedByAutomation
-                          summary={summary}
-                          nodeDid={deployment?.nodeDid ?? null}
-                          inherited={Boolean(parentWork.parent)}
-                        />
-                      </div>
-                    )}
+                  {summary && (
+                    <StartedByAutomation
+                      summary={summary}
+                      inherited={Boolean(parentWork.parent)}
+                      className="mt-1 mb-1"
+                    />
+                  )}
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     <NodeAgentStack nodeDid={nodeDid} agentDid={agentDid} />
                     <span className="text-sm text-muted-foreground">
@@ -416,7 +412,7 @@ export function OpenSession() {
                 />
               )}
             </div>
-          </ScrollArea>
+          </TranscriptScrollViewport>
         </div>
       </div>
     </div>

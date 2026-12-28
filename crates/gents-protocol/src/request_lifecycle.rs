@@ -67,6 +67,12 @@ impl RequestLifecycleState {
         owned && matches!(self, Self::Claimed) && matches!(target, Self::Interrupted)
     }
 
+    /// Whether the lifecycle transition table allows interrupting a request in
+    /// this state (`RequestTransition.action? state .interrupted`).
+    pub const fn is_interruptible(self) -> bool {
+        self.transition_action(Self::Interrupted).is_some()
+    }
+
     pub const fn is_claimable(self) -> bool {
         matches!(self, Self::Pending)
     }
@@ -341,7 +347,9 @@ impl RequestLifecycleState {
             (Self::Processing, Self::Failed) => Action::Fail,
             (Self::Claimed, Self::Failed) => Action::FailBeforeStream,
             (Self::Pending, Self::Dead) => Action::Expire,
-            (Self::Pending, Self::Interrupted) => Action::InterruptBeforeClaim,
+            (Self::Pending | Self::WorkspaceBindingPending, Self::Interrupted) => {
+                Action::InterruptBeforeClaim
+            }
             (Self::Claimed, Self::Interrupted) => Action::InterruptClaimed,
             (Self::Processing, Self::Interrupted) => Action::InterruptProcessing,
             _ => return None,
@@ -521,6 +529,13 @@ mod conformance {
             RequestLifecycleState,
         >(|case| {
             let classification = case.from_state.classify_transition(case.to_state);
+            if case.to_state == RequestLifecycleState::Interrupted {
+                assert_eq!(
+                    case.from_state.is_interruptible(),
+                    classification.action().is_some(),
+                    "{case:?}"
+                );
+            }
             assert_eq!(
                 case.from_state
                     .transition_to(case.to_state)

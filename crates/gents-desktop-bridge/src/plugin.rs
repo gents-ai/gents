@@ -1,5 +1,6 @@
+use gents_session::plugin_approval::watch::{watch_queue, PromptActivity, HEARTBEAT_INTERVAL};
 use tauri::plugin::{Builder, TauriPlugin};
-use tauri::{Manager, Runtime};
+use tauri::{Emitter, Manager, Runtime};
 use tauri_plugin_fs::FsExt;
 
 use crate::config::BridgeConfig;
@@ -36,11 +37,7 @@ where
                     .expect("desktop bridge lock poisoned")
                     .approvals_prompt_subscriptions
                     .changes();
-                let watch = crate::approvals_watch::spawn_plugin_approvals_watch(
-                    app.clone(),
-                    home,
-                    subscriptions,
-                );
+                let watch = spawn_plugin_approvals_watch(app.clone(), home, subscriptions);
                 state
                     .bridge
                     .lock()
@@ -109,6 +106,9 @@ where
             tauri_commands::allowed_dirs::desktop_plugin_approval_decide,
             tauri_commands::allowed_dirs::desktop_plugin_approval_subscribe,
             tauri_commands::allowed_dirs::desktop_plugin_approval_unsubscribe,
+            tauri_commands::workspace_permissions::desktop_workspace_permissions,
+            tauri_commands::workspace_permissions::desktop_workspace_permissions_save,
+            tauri_commands::workspace_permissions::desktop_workspace_permissions_forget_commands,
             tauri_commands::e2e::desktop_native_e2e_config,
             tauri_commands::e2e::desktop_native_e2e_status,
             tauri_commands::lifecycle::desktop_init_local_standard,
@@ -265,6 +265,26 @@ where
     );
     drop(reservation);
     Ok(())
+}
+
+fn spawn_plugin_approvals_watch<R>(
+    app: tauri::AppHandle<R>,
+    home: std::path::PathBuf,
+    subscriptions: PromptActivity,
+) -> edge::Task<()>
+where
+    R: Runtime,
+{
+    crate::runtime_setup::desktop_edge().spawn(watch_queue(
+        home,
+        HEARTBEAT_INTERVAL,
+        subscriptions,
+        move |changed, _| {
+            if changed {
+                let _ = app.emit(crate::contract::PLUGIN_APPROVALS_CHANGED_EVENT, ());
+            }
+        },
+    ))
 }
 
 #[cfg(test)]

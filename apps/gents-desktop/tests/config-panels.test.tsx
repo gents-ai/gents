@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import {
   act,
   fireEvent,
@@ -93,6 +94,9 @@ function harness() {
       topP: { recommended: 1, min: 0, max: 1, step: 0.05 },
       reasoningEffort: null,
       maxConcurrent: { recommended: 1, min: 1, max: null },
+    }),
+    getInferenceSetupCatalog: vi.fn().mockResolvedValue({
+      providers: [{ id: "grok", displayName: "Grok", authMethods: ["grok_oauth"] }],
     }),
     listProviderAccounts: vi.fn().mockResolvedValue([]),
     disconnectProviderAccount: vi.fn().mockResolvedValue(undefined),
@@ -562,6 +566,25 @@ describe("configuration panels", () => {
     });
     expect(screen.queryByText("stale-model")).not.toBeInTheDocument();
     expect(screen.getByText("saved-model")).toBeVisible();
+  });
+
+  it("drops a probe's result in the frame the endpoint is edited", async () => {
+    const { app } = harness();
+    const frames: boolean[] = [];
+    const result = () => screen.queryByText("reachable · 1 models");
+    renderIn(
+      app,
+      <Profiler id="backend" onRender={() => frames.push(result() !== null)}>
+        <InferencePanel item="backend-a" deployment={deployment} />
+      </Profiler>,
+    );
+    await userEvent.setup().click(screen.getByRole("button", { name: "Probe" }));
+    await waitFor(() => expect(result()).toBeVisible());
+    frames.length = 0;
+    fireEvent.change(screen.getByLabelText("Endpoint"), {
+      target: { value: "http://127.0.0.1:9000/v1" },
+    });
+    expect([...new Set(frames)]).toEqual([false]);
   });
 
   describe("subscription backends and the account each references", () => {
@@ -1618,7 +1641,11 @@ describe("configuration panels", () => {
     expect(api.saveNodeConfig).not.toHaveBeenCalled();
 
     await replace("Display name", "Acceptance Agent");
-    await replace("Tags", "acceptance{Enter}desktop{Enter}");
+    await replace("Tags", "acceptance");
+    /* an input method's Enter only confirms its text */
+    fireEvent.keyDown(screen.getByLabelText("Tags"), { key: "Enter", keyCode: 229 });
+    expect(screen.getByLabelText("Tags")).toHaveValue("acceptance");
+    await user.type(screen.getByLabelText("Tags"), "{Enter}desktop{Enter}");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(api.saveNodeConfig).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -2254,6 +2281,9 @@ describe("configuration panels", () => {
     expect(screen.getByRole("button", { name: "Delete context" })).toBeDisabled();
     await user.clear(confirm);
     await user.type(confirm, "Ops context");
+    /* an input method's Enter only confirms its text */
+    fireEvent.keyDown(confirm, { key: "Enter", keyCode: 229 });
+    expect(api.deleteContextConfig).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Delete context" }));
     expect(api.deleteContextConfig).toHaveBeenCalledWith({
       contextId: "context-b",
@@ -2344,7 +2374,11 @@ describe("configuration panels", () => {
     await user.click(screen.getByRole("button", { name: "Rename Owner agent" }));
     const field = screen.getByRole("textbox", { name: "Rename Owner agent" });
     await user.clear(field);
-    await user.type(field, "Owner tools{Enter}");
+    await user.type(field, "Owner tools");
+    /* an input method's Enter only confirms its text */
+    fireEvent.keyDown(field, { key: "Enter", keyCode: 229 });
+    expect(field).toHaveFocus();
+    await user.keyboard("{Enter}");
     await waitFor(() =>
       expect(api.patchConfigComponents).toHaveBeenCalledWith({
         nodeDid: view.nodeDid,

@@ -37,7 +37,7 @@ class LatencyPublisherTests(unittest.TestCase):
 
     def artifact(self, directory, run_id, unit, seconds):
         path = self.samples / directory
-        path.mkdir()
+        path.mkdir(parents=True)
         (path / "record.json").write_text(json.dumps({"run_id": run_id, "unit": unit}))
         (path / "latency.json").write_text(json.dumps(
             {"steps": [{"step": "build", "seconds": seconds}], "total_seconds": seconds}))
@@ -77,6 +77,18 @@ class LatencyPublisherTests(unittest.TestCase):
         self.assertIn("3 samples", report)
         self.assertTrue(self.summary.read_text().endswith(report))
 
+    def test_gate_duration_includes_queue_time_and_ignores_missing_or_invalid_observations(self):
+        start = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(days=1)
+        (self.samples / "run-dates.tsv").write_text("".join(
+            f"{run}\t{start.isoformat()}\n" for run in range(1, 6)))
+        for run, seconds in ((1, 2700), (2, 2701), (3, -1), (6, 120)):
+            (self.samples / f"{run}.gate").write_text((start + timedelta(seconds=seconds)).isoformat())
+        self.artifact("2/portable", "2", "PR workflow start-to-gate", 15)
+        (self.samples / "4.gate").write_text("")
+        self.assertIn("Appended 2", self.publish().stdout)
+        self.assertIn("including queue time): 1/2", self.summary.read_text())
+        self.assertIn("Appended 0", self.publish().stdout)
+
     def test_empty_archive_can_publish_a_summary(self):
         self.publish()
         self.assertEqual(self.from_data_branch("show", "ci-latency-data:latency.jsonl"), "")
@@ -86,12 +98,14 @@ class LatencyPublisherTests(unittest.TestCase):
         oldest = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
         newest = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
         (self.samples / "run-dates.tsv").write_text(f"123\t{newest}\n124\t{oldest}\n")
-        self.artifact("first-download", "123", "test:foundation", 90)
-        self.artifact("last-download", "124", "test:foundation", 200)
-        self.artifact("unlisted-run", "125", "test:foundation", 300)
+        self.artifact("123/another-run", "124", "test:foundation", 1)
+        self.artifact("123/first-download", "123", "test:foundation", 90)
+        self.artifact("124/last-download", "124", "test:foundation", 200)
+        self.artifact("125/unlisted-run", "125", "test:foundation", 300)
         result = self.publish()
         self.assertIn("Appended 2", result.stdout)
-        self.assertIn("skipping unlisted-run", result.stderr)
+        self.assertIn("skipping 123/another-run", result.stderr)
+        self.assertIn("skipping 125/unlisted-run", result.stderr)
         rows = [json.loads(line) for line in self.from_data_branch(
             "show", "ci-latency-data:latency.jsonl").splitlines()]
         self.assertEqual({row["run_id"]: row["timestamp"] for row in rows},

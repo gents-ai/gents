@@ -39,13 +39,18 @@ async fn drain_pending_session_requests_where_in_txn(
         let rendered = Query::select(
             Selection::doc_id()
                 .field(fields::REQUEST_ID)
+                .field(fields::LIFECYCLE_STATE)
                 .field(fields::EXECUTION_ORIGIN)
                 .field(fields::INPUT),
         )
         .filter(session_scope(node_did, session_id, requester_did))
-        .filter(Filter::eq(
+        .filter(Filter::any_of(
             fields::LIFECYCLE_STATE,
-            RequestLifecycleState::Pending.as_str(),
+            [
+                RequestLifecycleState::WorkspaceBindingPending,
+                RequestLifecycleState::Pending,
+            ]
+            .map(RequestLifecycleState::as_str),
         ))
         .render();
         txn.run(&rendered).await?
@@ -57,10 +62,12 @@ async fn drain_pending_session_requests_where_in_txn(
     );
     let rows: Vec<AgentRequestRow> = serde_json::from_value(pending.clone())?;
 
-    let transition =
-        RequestLifecycleState::Pending.transition_to(RequestLifecycleState::Interrupted)?;
     let mut drained = Vec::new();
     for row in rows.into_iter().filter(should_drain) {
+        let transition = row
+            .lifecycle_state
+            .context("pending AgentRequest row is missing its lifecycle state")?
+            .transition_to(RequestLifecycleState::Interrupted)?;
         let terminalized_at = chrono::Utc::now().to_rfc3339();
         let doc_id = row
             .doc_id
@@ -76,7 +83,7 @@ async fn drain_pending_session_requests_where_in_txn(
                         lifecycle_state: {{ _eq: "{pending}" }}
                     }},
                     input: $input
-                ) {{ _docID }}
+                ) {{ _docID request_id workspace_id workspace_owner_node_did }}
             }}"#,
             pending = transition.from().as_str(),
         );
@@ -99,23 +106,17 @@ async fn drain_pending_session_requests_where_in_txn(
         let affected = match updated {
             Value::Null => None,
             Value::Array(rows) if rows.is_empty() => None,
-            Value::Array(rows) if rows.len() == 1 => Some(
-                rows[0]["_docID"]
-                    .as_str()
-                    .context("pending AgentRequest drain receipt omitted _docID")?,
-            ),
-            Value::Object(_) => Some(
-                updated["_docID"]
-                    .as_str()
-                    .context("pending AgentRequest drain receipt omitted _docID")?,
-            ),
+            Value::Array(rows) if rows.len() == 1 => Some(&rows[0]),
+            Value::Object(_) => Some(updated),
             _ => anyhow::bail!("pending AgentRequest drain mutation returned unexpected rows"),
         };
         if let Some(affected) = affected {
             anyhow::ensure!(
-                affected == doc_id,
+                affected["_docID"].as_str() == Some(doc_id),
                 "pending AgentRequest drain mutation updated another physical request"
             );
+            crate::request::workspace_binding::release_terminal_writer_binding(txn, affected)
+                .await?;
             crate::request::hooks::points::request_terminal(
                 txn,
                 node_did,

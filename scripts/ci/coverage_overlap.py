@@ -111,19 +111,25 @@ def measure(manifest, manifest_dir, root, llvm_cov, inventory=None):
         raise ValueError("production inventory has no workspace Rust functions or lines")
     runs = []
     names = set()
+    profiles = set()
     for item in manifest["runs"]:
         binary, test, seconds = item["binary"], item.get("test"), item["seconds"]
         if not isinstance(binary, str) or not binary:
             raise ValueError("runs need a binary name")
         if test is not None and (not isinstance(test, str) or not test):
             raise ValueError("individual runs need a test name")
-        if not math.isfinite(seconds) or seconds <= 0:
+        if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds <= 0:
             raise ValueError("runs need positive elapsed seconds")
         if (binary, test) in names:
             raise ValueError(f"duplicate run: {(binary, test)}")
         names.add((binary, test))
         if not item["profile"]:
             raise ValueError(f"missing profile for {(binary, test)}")
+        info = (manifest_dir / item["profile"]).stat()
+        identity = (info.st_dev, info.st_ino)
+        if identity in profiles:
+            raise ValueError(f"reused profile for {(binary, test)}")
+        profiles.add(identity)
         observed = export(llvm_cov, manifest_dir, root, item["objects"], item["profile"])
         runs.append(Run(binary, test, seconds, observed.intersect(inventory)))
     if not runs:
@@ -144,7 +150,7 @@ def report(inventory, runs):
             (
                 other for other in ordered[:index]
                 if other.seconds < run.seconds
-                and not (other.binary == run.binary and other.test is None)
+                and not (other.binary == run.binary and (other.test is None or run.test is None))
                 and run.coverage.functions <= other.coverage.functions
                 and run.coverage.lines <= other.coverage.lines
             ),
@@ -176,7 +182,17 @@ def find_llvm_bin(root):
     return Path(result.stdout.strip()).parent / "bin"
 
 
-def collect(manifest, manifest_dir, root, profiles, llvm_profdata, *, cargo_environment=False):
+def listed_tests(executable, cwd, environment, *flags):
+    listing = subprocess.run(
+        [executable, "--list", "--format=terse", *flags], cwd=cwd,
+        env={**environment, "LLVM_PROFILE_FILE": os.devnull},
+        check=True, capture_output=True, text=True,
+    )
+    return {line.removesuffix(": test") for line in listing.stdout.splitlines()
+            if line.endswith(": test")}
+
+
+def collect(manifest, manifest_dir, root, profiles, llvm_profdata, *, cargo_environment=False, all_cases=False):
     runs = []
     binaries = set()
     for entry in manifest["binaries"]:
@@ -192,14 +208,10 @@ def collect(manifest, manifest_dir, root, profiles, llvm_profdata, *, cargo_envi
         environment = os.environ.copy()
         if cargo_environment:
             environment["CARGO_MANIFEST_DIR"] = str(cwd)
-        if tests:
-            listing = subprocess.run(
-                [executable, "--list", "--format=terse"], cwd=cwd,
-                env={**environment, "LLVM_PROFILE_FILE": os.devnull},
-                check=True, capture_output=True, text=True,
-            )
-            available = {line.removesuffix(": test") for line in listing.stdout.splitlines()
-                         if line.endswith(": test")}
+        if tests or all_cases:
+            available = listed_tests(executable, cwd, environment)
+            if all_cases:
+                tests = sorted(available - listed_tests(executable, cwd, environment, "--ignored"))
             if unknown := set(tests) - available:
                 raise ValueError(f"unknown tests in {binary}: {', '.join(sorted(unknown))}")
         for test in (None, *tests):
@@ -285,7 +297,7 @@ def cargo_test_manifest(packages, artifacts, cases):
     return {"binaries": [binaries[name] for name in sorted(binaries)]}
 
 
-def cargo_measure(root, requested, cases, target_dir, llvm_ar, llvm_cov, llvm_profdata):
+def cargo_measure(root, requested, cases, target_dir, llvm_ar, llvm_cov, llvm_profdata, all_cases):
     cargo = os.environ.get("CARGO", "cargo")
     metadata = json.loads(subprocess.check_output(
         [cargo, "metadata", "--locked", "--no-deps", "--format-version=1"], cwd=root, text=True,
@@ -305,7 +317,8 @@ def cargo_measure(root, requested, cases, target_dir, llvm_ar, llvm_cov, llvm_pr
         manifest = cargo_test_manifest(packages, tests, cases)
         profiles = directory / "profiles"
         profiles.mkdir()
-        measured = collect(manifest, directory, root, profiles, llvm_profdata, cargo_environment=True)
+        measured = collect(manifest, directory, root, profiles, llvm_profdata, cargo_environment=True,
+                           all_cases=all_cases)
         return measure(measured, directory, root, llvm_cov, inventory)
 
 
@@ -358,7 +371,10 @@ the assertions, branch behavior, or value of exercising a complete flow.
     parser.add_argument("manifest", type=Path, nargs="?")
     parser.add_argument("-p", "--package", action="append", default=[],
                         help="build and run tests for this Cargo workspace package (repeatable)")
-    parser.add_argument("--case", action="append", default=[], metavar="PACKAGE/TARGET::TEST",
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--all-cases", action="store_true",
+                           help="also measure every non-ignored Cargo test individually")
+    selection.add_argument("--case", action="append", default=[], metavar="PACKAGE/TARGET::TEST",
                         help="also measure an individual test in Cargo mode (use lib for unit tests)")
     parser.add_argument("--target-dir", type=Path,
                         help="Cargo coverage build directory (default: target/coverage-overlap)")
@@ -369,8 +385,8 @@ the assertions, branch behavior, or value of exercising a complete flow.
     args = parser.parse_args()
     if bool(args.manifest) == bool(args.package):
         parser.error("provide a manifest or one or more Cargo packages")
-    if (args.package and args.collect) or (args.manifest and (args.case or args.target_dir)):
-        parser.error("--collect takes a manifest; --case and --target-dir take Cargo packages")
+    if (args.package and args.collect) or (args.manifest and (args.case or args.all_cases or args.target_dir)):
+        parser.error("--collect takes a manifest; --case, --all-cases and --target-dir take Cargo packages")
     try:
         root = args.source_root.resolve()
         llvm_cov = args.llvm_cov.resolve() if args.llvm_cov else find_llvm_bin(root) / "llvm-cov"
@@ -379,7 +395,7 @@ the assertions, branch behavior, or value of exercising a complete flow.
         if args.package:
             target_dir = args.target_dir or root / "target/coverage-overlap"
             result = cargo_measure(root, args.package, args.case, target_dir.resolve(),
-                                   find_llvm_bin(root) / "llvm-ar", llvm_cov, llvm_profdata)
+                                   find_llvm_bin(root) / "llvm-ar", llvm_cov, llvm_profdata, args.all_cases)
         else:
             manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
             manifest_dir = args.manifest.resolve().parent

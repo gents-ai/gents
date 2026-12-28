@@ -97,9 +97,15 @@ import {
 } from "./transcript-groups";
 import { copyText } from "@/lib/clipboard";
 import type { SessionScope } from "../../lib/recordedFiles";
-import { sameChangedFiles, turnChanges, type ChangedFile } from "@/lib/turnChanges";
+import {
+  changedTurns,
+  sameChangedFiles,
+  turnChanges,
+  type ChangedFile,
+} from "@/lib/turnChanges";
 import { duration } from "@/lib/duration";
 import { LONG_TURN_MS, turnsWorked } from "@/lib/turnWorked";
+import { changesView } from "./changes";
 import { TurnChanges } from "./TurnChanges";
 import { toastFailure } from "@/lib/failure";
 import { sessionViews } from "@/app/sessionViews";
@@ -523,7 +529,7 @@ export function Reply({
         meta={settled ? sentAt(item.timestamp, worked, model) : undefined}
       >
         {ready && reasoning ? (
-          <Reasoning text={reasoning} stateKey={item.itemKey} />
+          <Reasoning text={reasoning} stateKey={item.itemKey} complete={!live} />
         ) : null}
         {item.kind === "assistantMessage" && item.reconstruction.state !== "ready" ? (
           <p
@@ -637,7 +643,12 @@ const ItemRow = memo(function ItemRow({
         kept={kept}
       />
       {changes && (
-        <TurnChanges scope={changes.scope} turn={rowKey} files={changes.files} />
+        <TurnChanges
+          scope={changes.scope}
+          turn={item.itemKey}
+          files={changes.files}
+          sequence={sequenceOf(item)}
+        />
       )}
     </div>
   );
@@ -1027,6 +1038,33 @@ export const TranscriptPanel = memo(function TranscriptPanel({
     keptChanges.current = next;
     return next;
   }, [entries, finalKeys, startLoaded, nodeDid, sessionKey]);
+  /* the Changes panel is drawn apart from the chat and moves between its turns */
+  useEffect(() => {
+    if (readOnly || !nodeDid || !sessionKey || !turnsKnown) return;
+    changesView.setLoadedTurns(
+      { nodeDid, sessionId: sessionKey },
+      {
+        turns: changedTurns(entries, finalKeys, changes),
+        earlier: !startLoaded,
+        newer: !rows.joined,
+      },
+    );
+  }, [
+    readOnly,
+    entries,
+    finalKeys,
+    changes,
+    startLoaded,
+    rows.joined,
+    turnsKnown,
+    nodeDid,
+    sessionKey,
+  ]);
+  useEffect(() => {
+    if (readOnly || !nodeDid || !sessionKey || !turnsKnown) return;
+    const scope = { nodeDid, sessionId: sessionKey };
+    return () => changesView.dropLoadedTurns(scope);
+  }, [readOnly, turnsKnown, nodeDid, sessionKey]);
   const worked = useMemo(
     () => turnsWorked(entries, finalKeys, startLoaded),
     [entries, finalKeys, startLoaded],
@@ -1227,6 +1265,10 @@ export const TranscriptPanel = memo(function TranscriptPanel({
 
   /* the reader's place, kept as they read; at the foot there is none */
   const { place } = list;
+  const placeLookup = useRef({ entries, indexOf, sequences });
+  useLayoutEffect(() => {
+    placeLookup.current = { entries, indexOf, sequences };
+  });
   useEffect(() => {
     if (!selected || !scroller || !sessionKey) return;
     let timer = 0;
@@ -1235,6 +1277,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
       timer = window.setTimeout(() => {
         timer = 0;
         const at = place();
+        const { entries, indexOf, sequences } = placeLookup.current;
         const entry = at ? entries[indexOf.get(at.key) ?? -1] : undefined;
         sessionViews.setPlace(
           sessionKey,
@@ -1247,7 +1290,17 @@ export const TranscriptPanel = memo(function TranscriptPanel({
       scroller.removeEventListener("scroll", remember);
       window.clearTimeout(timer);
     };
-  }, [selected, scroller, sessionKey, place, entries, indexOf, sequences]);
+  }, [selected, scroller, sessionKey, place]);
+
+  const findOlder = useMemo(
+    () => ({
+      more: rows.olderBefore !== null,
+      loading: rows.loading === "older",
+      load: rows.loadOlder,
+      messages: messagesRead,
+    }),
+    [rows.olderBefore, rows.loading, rows.loadOlder, messagesRead],
+  );
 
   /* sending, or going back to the foot, returns to the newest page */
   const { atBottom, toBottom, settle } = list;
@@ -1315,12 +1368,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
           keyOf={entryKey}
           goTo={list.goTo}
           opener={groupState}
-          older={{
-            more: rows.olderBefore !== null,
-            loading: rows.loading === "older",
-            load: rows.loadOlder,
-            messages: messagesRead,
-          }}
+          older={findOlder}
         />
       )}
       {rows.olderBefore !== null && (
@@ -1348,7 +1396,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
                     return (
                       <div
                         key={entryKey(entry)}
-                        {...list.attributes(index, start)}
+                        {...list.attributes(index, start, entry.kind === "group")}
                         className="grid min-w-0 grid-cols-[minmax(0,1fr)]"
                       >
                         {entry.kind === "item" ? (

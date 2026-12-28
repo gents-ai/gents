@@ -1,6 +1,6 @@
 ---- MODULE ApprovalQueueWatch ----
 \* lean: none
-\* crates: gents-tools, gents-desktop-bridge
+\* crates: gents-session
 
 \* One approval waiter (`approval::ask` calling `write_atomic`) and one test
 \* observer (`approval::testing::wait_for_question` / `observe`) watching the

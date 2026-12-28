@@ -12,8 +12,9 @@ import {
   useMailboxCause,
   useSelectedNode,
   useSelectedNodeDid,
+  useFolderOffered,
 } from "@/hooks/useClient";
-import { href } from "@/lib/router";
+import { href, navigate } from "@/lib/router";
 import { NodeSwitcher } from "@/app/NodeSwitcher";
 import { useShownNodeCount } from "@/lib/hidden";
 import { placeholderFor } from "@/lib/send-status";
@@ -24,7 +25,6 @@ import { NodeHoverCard } from "../HoverCards";
 import { AgentPicker } from "../BehaviorPicker";
 import { agentName } from "../behavior";
 import { SelectedChatFolder } from "../ChatFolderPicker";
-import { canPickDirectory } from "../../../lib/nativeShell";
 import { AccessSentence } from "../parts";
 import { ReplyingTo } from "../ReplyingTo";
 import { useMentionMenu } from "../useMentionMenu";
@@ -38,6 +38,7 @@ import {
 import { useAgentChoice, useComposerSend } from "./useComposerSend";
 import { GoalDeliveryFeedback } from "./GoalDeliveryFeedback";
 import { ChatDeliveryFeedback } from "./ChatDeliveryFeedback";
+import { SelectedAccessMode } from "./AccessModeChip";
 import { ModelChip } from "./ModelChip";
 import { useDraftField } from "../../../hooks/draftStore";
 
@@ -138,6 +139,7 @@ function NewSessionComposer() {
   const sendStatus = useView((view) => view.shellProjection.nonEmptyContentSendStatus);
   const sending = stores.chat.use.sending();
   const deployment = useSelectedNode();
+  const nodeCount = useShownNodeCount(deployment?.nodeDid ?? null);
   const choice = useAgentChoice();
   const {
     draft,
@@ -161,6 +163,9 @@ function NewSessionComposer() {
       deployment={deployment}
       agentDid={choice.agentDid}
       onChange={choice.setPicked}
+      /* with one node the heading offers no node menu, so adding one is
+         offered here; with more, that menu has it */
+      onAddNode={nodeCount === 1 ? () => navigate({ name: "nodeAdd" }) : undefined}
     />
   );
   const goalMode = useGoalMode({ draft, setDraft, onSet: setGoal });
@@ -176,9 +181,10 @@ function NewSessionComposer() {
     [slash.chipKinds, mention.chipKinds],
   );
   const [folderOpen, setFolderOpen] = useState(false);
+  const folderOffered = useFolderOffered();
   const addActions = composerActions({
     attach: { run: attachments.pick, disabled: sendStatus.kind === "disabled" },
-    folder: canPickDirectory() ? () => setFolderOpen(true) : null,
+    folder: folderOffered ? () => setFolderOpen(true) : null,
   });
   return (
     <div
@@ -284,7 +290,12 @@ function NewSessionComposer() {
         </p>
       )}
       <ComposerFooter
-        folder={<SelectedChatFolder open={folderOpen} onOpenChange={setFolderOpen} />}
+        folder={
+          <>
+            <SelectedChatFolder open={folderOpen} onOpenChange={setFolderOpen} />
+            <SelectedAccessMode deployment={deployment} agentDid={choice.agentDid} />
+          </>
+        }
         status={
           reason ? null : <SessionSubmissionStatus activityStatus={activityStatus} />
         }

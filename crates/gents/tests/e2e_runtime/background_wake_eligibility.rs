@@ -3,7 +3,8 @@ use std::collections::BTreeSet;
 use gents::runtime::agent::DocumentRuntimeOptions;
 use gents::test_support::running_runtime::{AgentRuntimeHome, BootedRuntime};
 use gents_documents::{
-    BashMode, BashTools, DesiredStateApplyDocument, DesiredStateApplyPlan, HostTools, Tools,
+    AgentTargetDocument, AgentTools, BashMode, BashTools, DesiredStateApplyDocument,
+    DesiredStateApplyPlan, HostTools, Tools,
 };
 use gents_inference::test_support::scripted_backend::{
     ScriptedBackend, StreamChunk, StreamPlan, StreamResponse,
@@ -23,7 +24,7 @@ fn read_line_args(input: &HeldProcess) -> Value {
     json!({"command": "head", "args": ["-n", "1", input.input()]})
 }
 
-fn spawn_bash_chunk(call_id: &str, input: &HeldProcess) -> StreamChunk {
+pub(super) fn spawn_bash_chunk(call_id: &str, input: &HeldProcess) -> StreamChunk {
     StreamChunk::tool_call(
         call_id,
         "process",
@@ -36,7 +37,11 @@ fn list_processes_chunk(call_id: &str) -> StreamChunk {
     StreamChunk::tool_call(call_id, "process", json!({"argv": ["list"]}).to_string())
 }
 
-async fn configure_bg_bash(home: &AgentRuntimeHome, root: &std::path::Path) {
+async fn configure_bg_bash(
+    home: &AgentRuntimeHome,
+    root: &std::path::Path,
+    targets: Vec<AgentTargetDocument>,
+) {
     crate::support::fixtures::configure_agent_tools_as(
         &home.home.user_access,
         home.home.node_did(),
@@ -56,9 +61,24 @@ async fn configure_bg_bash(home: &AgentRuntimeHome, root: &std::path::Path) {
                 }),
                 ..Default::default()
             }),
+            agents: (!targets.is_empty()).then(|| AgentTools {
+                target_ids: targets
+                    .iter()
+                    .map(|target| target.target_id.clone())
+                    .collect(),
+                enabled: Some(true),
+            }),
             ..Default::default()
         },
-        Vec::new(),
+        targets
+            .into_iter()
+            .map(|target| {
+                (
+                    Collection::AgentTarget,
+                    serde_json::to_value(target).unwrap(),
+                )
+            })
+            .collect(),
     )
     .await;
 }
@@ -120,8 +140,19 @@ async fn configure_execution_limits(
         .unwrap();
 }
 
-async fn boot_bg_runtime(home: &AgentRuntimeHome, root: &std::path::Path) -> BootedRuntime {
-    configure_bg_bash(home, root).await;
+pub(super) async fn boot_bg_runtime(
+    home: &AgentRuntimeHome,
+    root: &std::path::Path,
+) -> BootedRuntime {
+    boot_bg_runtime_with_targets(home, root, Vec::new()).await
+}
+
+pub(super) async fn boot_bg_runtime_with_targets(
+    home: &AgentRuntimeHome,
+    root: &std::path::Path,
+    targets: Vec<AgentTargetDocument>,
+) -> BootedRuntime {
+    configure_bg_bash(home, root, targets).await;
     let runtime = BootedRuntime::boot(
         home,
         DocumentRuntimeOptions {
@@ -332,8 +363,6 @@ async fn failed_parent_settles_background_completion_without_wake_and_sessions_s
         "resume request should complete cleanly: {resume_row}"
     );
 
-    // Verify no data loss: `--continue` received child 1's durable completion
-    // notification (both tool call id and stdout `"settled"`).
     let resume_bodies: Vec<String> = backend
         .observed_completion_bodies()
         .into_iter()
@@ -343,9 +372,27 @@ async fn failed_parent_settles_background_completion_without_wake_and_sessions_s
     assert!(
         resume_bodies
             .iter()
-            .any(|body| body.contains("spawn-bg-1") && body.contains("settled")),
-        "resumed `--continue` turn must observe child 1's background result in transcript: {resume_bodies:?}"
+            .any(|body| body.contains("spawn-bg-1") && body.contains(&child1_doc_id)),
+        "resumed turn must receive the exact tool reference: {resume_bodies:?}"
     );
+    assert!(resume_bodies.iter().all(|body| !body.contains("settled")));
+    let stored = home
+        .home
+        .user_access
+        .transact_readonly("test.background_output", |txn| {
+            Box::pin(
+                gents_session::tool_call::query::result::load_tool_call_read_in_txn(
+                    txn,
+                    &child1_doc_id,
+                    home.home.node_did(),
+                    session_id,
+                    Some(home.home.user.did()),
+                ),
+            )
+        })
+        .await
+        .unwrap();
+    assert!(stored.raw_result.unwrap().contains("settled"));
 
     // Once `--continue` has resumed the session, child 1's settled row is no
     // longer reported as outstanding (only the still-running child 2 is).

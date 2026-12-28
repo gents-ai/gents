@@ -13,8 +13,8 @@ serving the model. With --require-model, an unavailable model is an error.
 A run reads the suites from --suites-dir, or else GENTS_EVAL_SUITES_DIR, and
 hands that directory to the launcher of its scope.
 
-Embedded runs use the target's sampling. Contained runs use the native
-ladder's temperature of 1.0 and the target's top_p.
+Smoke and ladder runs use the target's sampling. Case and suites runs use
+the native ladder's temperature of 1.0 and the target's top_p.
 Graders read stored documents and files, and the reply where the reply is the
 answer. Each result records the command-execution mode its Engineer ran under
 and the isolation that held it.
@@ -77,12 +77,12 @@ SHIPPED_SUBJECT = "gents init --engineer"
 CELL = "engineer"
 TARGET = "live-ci"
 PROVIDER_KIND = "Vllm"
-TRIAL_TIMING_FIELDS = ("wall_ms", "model_ms", "tool_ms")
+TRIAL_TIMING_FIELDS = ("wall_ms", "model_ms", "tool_ms", "database_ms")
 MIN_FINISHED = 6
 MAX_TRANSCRIPTS = 15
 SKIPPED = 3
 PROBE_TIMEOUT_SECS = 15
-EMBEDDED_SAMPLING = "target defaults (no override)"
+TARGET_SAMPLING = "target defaults (no override)"
 CONTAINED_SAMPLING = "temperature 1.0, target top_p"
 RUN_CONTAINER = ROOT / "scripts/evals/run-container.sh"
 POLL_SECS = float(os.environ.get("LIVE_EVAL_POLL_SECS", "15"))
@@ -257,22 +257,26 @@ def trial_row(slot, trials, seed_base):
     }
 
 
-def measured_duration(value):
-    return value if type(value) is int and value >= 0 else None
-
-
 def live_elapsed_secs(live):
     observed_at = live.get("observed_at") if isinstance(live, dict) else None
     if not isinstance(observed_at, str) or not observed_at.strip():
         return None
-    return measured_duration(live.get("elapsed_secs"))
+    return suites.count(live.get("elapsed_secs"))
 
 
 def trial_timings(latest):
-    usage = (latest or {}).get("subject_usage")
+    subject = (latest or {}).get("subject_usage")
+    usage = (latest or {}).get("usage")
+    if not isinstance(subject, dict):
+        subject = {}
     if not isinstance(usage, dict):
         usage = {}
-    return {field: measured_duration(usage.get(field)) for field in TRIAL_TIMING_FIELDS}
+    return {
+        "wall_ms": suites.count(subject.get("wall_ms")),
+        "model_ms": suites.count(subject.get("model_ms")),
+        "tool_ms": suites.count(subject.get("tool_ms")),
+        "database_ms": suites.count(usage.get("database_ms")),
+    }
 
 
 def trial_tokens(latest, live):
@@ -281,7 +285,7 @@ def trial_tokens(latest, live):
     usage = (latest or {}).get("usage") or {}
     if usage.get("input_tokens") is None and usage.get("output_tokens") is None:
         usage = live or {}
-    return {"input": usage.get("input_tokens"), "output": usage.get("output_tokens")}
+    return {side: suites.count(usage.get(f"{side}_tokens")) for side in ("input", "output")}
 
 
 def report_trial(view, case_id):
@@ -305,8 +309,9 @@ def wilson(passes, n, z=1.96):
 
 
 def mean(values):
-    values = [value for value in values if isinstance(value, (int, float))]
-    return round(sum(values) / len(values), 1) if values else None
+    values = list(values)
+    summed = suites.total_counts(values)
+    return round(summed / len(values), 1) if summed is not None else None
 
 
 def case_stats(rows, planned, min_pass_rate):
@@ -338,6 +343,8 @@ def finish(result, out, base_url, started, args):
     if result["outcome"] not in ("pass", "skipped"):
         lost = probe(base_url, result.get("model"))
         if lost:
+            if result["scope"] == "smoke":
+                result["smoke_evidence"] = "model_unavailable"
             result.update(outcome=unavailable_outcome(args), reason=f"{lost} after the run started; the result is not evidence ({result['reason']})")
     result["eval_secs"] = round(time.monotonic() - started)
     if args.job_started:
@@ -438,6 +445,8 @@ def run_contained(args, out, work, result, selected, *, case=None, deadline=None
                "--seed-base", str(args.seed_base),
                "--command-execution", MODES[args.scope]["command_execution"],
                "--trial-timeout", str(args.trial_timeout)]
+    if args.scope == "smoke":
+        command.append("--target-sampling")
     for suite_id in selected:
         command += ["--suite", suite_id]
     if case is not None:
@@ -460,7 +469,10 @@ def run_contained(args, out, work, result, selected, *, case=None, deadline=None
     result.update(results=summary.get("results"), image=args.image, gents_revision=summary.get("image_commit"),
                   suites_revision=summary.get("suites_commit"),
                   divergences=summary.get("divergences"),
-                  tokens={side: sum(row["tokens"][side] or 0 for row in summary["rows"]) for side in ("input", "output")})
+                  tokens={side: suites.total_counts(row["tokens"][side] for row in summary["rows"]) for side in ("input", "output")})
+    if args.scope == "smoke" and summary.get("target_sampling") is not True:
+        result.update(outcome="error", reason="the smoke run did not confirm target sampling")
+        return None
     if summary.get("command_execution") != MODES[args.scope]["command_execution"]:
         result.update(outcome="error", reason=f"the run recorded command execution {summary.get('command_execution')!r}")
         return None
@@ -480,6 +492,28 @@ def contained_cases(rows, args):
             for key, members in cases.items()}
 
 
+def planned_slots(args, selected, case_id=None):
+    return collections.Counter(
+        (case["suite"], case["case_id"], case["split"], index)
+        for case in suites.cases(args.suites_dir)
+        if case["suite"] in selected and (case["case_id"] == case_id if case_id is not None
+                                         else case["split"] in ("train", "validation"))
+        for index in range(args.trials)
+    )
+
+
+def recorded_slots(rows):
+    return collections.Counter(
+        (row["suite"], row["case_id"], row["split"], suites.count(row["trial_index"]))
+        for row in rows
+    )
+
+
+def complete_case(args, members, suite_id, case_id, finished):
+    return (finished == args.trials
+            and recorded_slots(members) == planned_slots(args, [suite_id], case_id))
+
+
 def run_case(args, out, home, work, result):
     summary = run_contained(args, out, work, result, [SUITE], case=CASE)
     if summary is None:
@@ -487,11 +521,16 @@ def run_case(args, out, home, work, result):
     rows = summary["rows"]
     stats = case_stats(rows, args.trials, args.min_pass_rate)
     unfinished = args.trials - stats["finished"]
+    complete = complete_case(args, rows, SUITE, CASE, stats["finished"])
+    reason = (f"{stats['passes']} of {stats['finished']} graded trials passed; "
+              f"{args.min_pass_rate:.0%} of {args.trials} required")
+    if unfinished > 0:
+        reason += f"; {unfinished} of {args.trials} planned trials have no grade"
+    elif not complete:
+        reason += "; unexpected trial identities"
     result.update(cases=contained_cases(rows, args), trials_detail=rows, passes=stats["passes"],
-                  outcome="pass" if stats["verdict"] == "pass" and not unfinished else "fail",
-                  reason=f"{stats['passes']} of {stats['finished']} graded trials passed; "
-                         f"{args.min_pass_rate:.0%} of {args.trials} required"
-                         + (f"; {unfinished} of {args.trials} planned trials have no grade" if unfinished else ""))
+                  outcome="pass" if stats["verdict"] == "pass" and complete else "fail",
+                  reason=reason)
 
 
 def run_smoke(args, out, home, work, result):
@@ -516,29 +555,33 @@ def run_smoke(args, out, home, work, result):
         split = members[0]["split"] if members else None
         rows.extend(members)
         for field in REVISIONS:
-            revisions[field].add(case_result[field])
+            revision = case_result[field]
+            revisions[field].add(revision if isinstance(revision, str) and
+                                 revision and all(c in "0123456789abcdef" for c in revision) else None)
         stats = case_stats(members, args.trials, args.min_pass_rate)
-        complete = (len(members) == args.trials and stats["finished"] == args.trials
-                    and {row["trial_index"] for row in members} == set(range(args.trials))
-                    and all((row["suite"], row["case_id"], row["split"], row["state"])
-                            == (suite_id, case_id, split, "done") for row in members))
+        complete = (not case_result["stopped_at_deadline"]
+                    and complete_case(args, members, suite_id, case_id, stats["finished"]))
         stats["verdict"] = ("incomplete" if not complete else
                             "pass" if stats["passes"] > args.trials // 2 else "fail")
         cases[f"{suite_id}/{case_id}"] = dict(suite=suite_id, case_id=case_id, split=split, **stats)
-    complete = all(len(found) == 1 and None not in found for found in revisions.values()) and all(
-        cases.get(f"{suite_id}/{case_id}", {}).get("verdict") == "pass"
-        for suite_id, case_id in SMOKE_CASES
-    )
+    verdicts = [cases.get(f"{suite}/{case}", {}).get("verdict") for suite, case in SMOKE_CASES]
+    if not all(verdict in ("pass", "fail") for verdict in verdicts):
+        evidence, reason = "incomplete", "a smoke case was incomplete"
+    elif not all(len(found) == 1 and None not in found for found in revisions.values()):
+        evidence, reason = "unknown_revision", "different or unknown Gents or suites revision"
+    elif "fail" in verdicts:
+        evidence, reason = "graded_failure", "a smoke case fell below a passing majority"
+    else:
+        evidence, reason = "graded_pass", "every smoke case had a passing majority"
     result.update(cases=cases, trials_detail=rows, smoke_runs=runs, image=args.image,
                   **{field: next(iter(found)) if len(found) == 1 else None for field, found in revisions.items()},
-                  outcome="pass" if complete else "fail",
-                  reason=("every smoke case had a passing majority" if complete else
-                          "a smoke case was incomplete, fell below a passing majority, or used a different or "
-                          "unknown Gents or suites revision"))
+                  smoke_evidence=evidence, outcome="pass" if evidence == "graded_pass" else "fail",
+                  reason=reason)
 
 
 def run_suites(args, out, home, work, result):
     selected = container_suites(args)
+    expected = planned_slots(args, selected)
     summary = run_contained(args, out, work, result, selected)
     if summary is None:
         return
@@ -551,11 +594,17 @@ def run_suites(args, out, home, work, result):
         suite_rows.append({"suite": suite_id, "trials": len(members), "finished": len(graded), "passes": passes,
                            "pass_rate": round(passes / len(graded), 4) if graded else None,
                            "pass_rate_95": wilson(passes, len(graded))})
-    unfinished = len(rows) - sum(row["finished"] for row in suite_rows)
+    observed = recorded_slots(rows)
+    unfinished = sum(row["trials"] - row["finished"] for row in suite_rows)
     missing = [row["suite"] for row in suite_rows if not row["trials"]]
     failures = []
     if unfinished:
         failures.append(f"{unfinished} of {len(rows)} trials did not finish with a grade")
+    if expected != observed:
+        result["missing_trials"] = list((expected - observed).elements())
+        result["unexpected_trials"] = list((observed - expected).elements())
+        failures.append(f"{len(result['missing_trials'])} missing and "
+                        f"{len(result['unexpected_trials'])} unexpected trials")
     if missing:
         failures.append(f"suites reported no trials: {', '.join(missing)}")
     result.update(suites=suite_rows, cases=contained_cases(rows, args), trials_detail=rows,
@@ -580,7 +629,7 @@ def run_full_ladder(args, out, home, work, result):
         time.sleep(args.stagger)
     statuses = wait_all(processes, started + args.eval_timeout)
     result["launcher_exits"] = statuses
-    cases, tokens, failing_slots = {}, collections.Counter(), []
+    cases, usage, failing_slots = {}, [], []
     divergences = result.setdefault("divergences", [])
     for shard_home in homes:
         for report in sorted((shard_home / "eval" / "runs").glob("ladder-*/report.json")):
@@ -594,7 +643,7 @@ def run_full_ladder(args, out, home, work, result):
             rung = by_definition.get(run["definition"]["definition_id"], run["definition"]["definition_id"])
             shutil.copy(report, out / f"report-{run['run_id']}.json")
             for cell in view["report"]["cells"]:
-                tokens.update({key: value for key, value in (cell.get("usage") or {}).items() if isinstance(value, int)})
+                usage.append(trial_tokens(cell, {}))
                 for slot in cell["slots"]:
                     entry = cases.setdefault(f"{rung}/{slot['case_id']}", {"rung": rung, "case_id": slot["case_id"],
                                                                          "split": run["split"], "trials": []})
@@ -639,7 +688,7 @@ def run_full_ladder(args, out, home, work, result):
         reason = "every rung met its floor"
         outcome = "pass"
     result.update(outcome=outcome, reason=reason, rungs=rung_rows, cases=cases,
-                  tokens={"input": tokens.get("input_tokens"), "output": tokens.get("output_tokens")},
+                  tokens={side: suites.total_counts(cell[side] for cell in usage) for side in ("input", "output")},
                   deadline_secs=args.eval_timeout, stopped_at_deadline=sum(s is None for s in statuses))
 
 
@@ -681,8 +730,12 @@ def base_result(args, model):
     result = {"scope": args.scope, "model": model, "gents_revision": revision(), "trials": args.trials,
               "concurrency": args.concurrency, "min_pass_rate": args.min_pass_rate, "seed_base": args.seed_base,
               "agent_memory": "default", "reasoning_effort": "high",
-              "sampling": EMBEDDED_SAMPLING if args.scope == "ladder" else CONTAINED_SAMPLING,
+              "sampling": TARGET_SAMPLING if args.scope in ("smoke", "ladder") else CONTAINED_SAMPLING,
               **MODES[args.scope]}
+    if args.scope == "smoke":
+        result["smoke_evidence"] = "harness_error"
+        result["smoke_source"] = {key: os.environ.get("GITHUB_" + key.upper())
+                                  for key in ("run_id", "run_attempt", "event_name", "ref")}
     if args.scope == "case":
         result.update(suite=SUITE, case_id=CASE, subject=SHIPPED_SUBJECT)
     elif args.scope in ("smoke", "suites"):
@@ -707,7 +760,8 @@ def render_summary(result):
         lines += [f"- Case: `{result['suite']}` / `{result['case_id']}` on the shipped Engineer (`{result['subject']}`, every core pack)",
                   f"- Rule: pass when at least {result['min_pass_rate']:.0%} of {result['trials']} trials pass the grader"]
     elif scope == "smoke":
-        lines += [f"- Scope: {len(SMOKE_CASES)} fixed cases with {result['trials']} trials each",
+        lines += [f"- Evidence: {result.get('smoke_evidence', 'harness_error')}",
+                  f"- Scope: {len(SMOKE_CASES)} fixed cases with {result['trials']} trials each",
                   "- Rule: requires a passing majority of completed grades in each case"]
         for run in result.get("smoke_runs", []):
             if run.get("reason"):
@@ -731,8 +785,10 @@ def render_summary(result):
         lines.append(f"- Eval wall time: {result['eval_secs']} s"
                      + (f"; job time at report: {result['job_secs_at_report']} s" if result.get("job_secs_at_report") else ""))
     tokens = result.get("tokens") or {}
-    if tokens.get("input") is not None:
-        lines.append(f"- Tokens: {tokens['input']} input, {tokens.get('output')} output")
+    if tokens:
+        counts = {side: tokens.get(side) if tokens.get(side) is not None else "unavailable"
+                  for side in ("input", "output")}
+        lines.append(f"- Tokens: {counts['input']} input, {counts['output']} output")
     if result["outcome"] == "skipped":
         lines += ["", "This run is not evidence about the product: the model endpoint could not be used."]
     if result.get("rungs"):
@@ -784,14 +840,16 @@ def render_summary(result):
             cells = " | ".join(str(value) if value is not None else "-" for value in values)
             measured.append(f"| {name} | {row['trial_index']} | {cells} |")
     if measured:
-        lines += ["", "| Suite / case | Trial | Live-stage elapsed (s) | Subject wall (ms) | Model turns (ms) | Tools (ms) |",
-                  "|---|---|---|---|---|---|", *measured, "",
-                  "The phase measurements cover the subject. Database time has no separate measurement."]
+        lines += ["", "| Suite / case | Trial | Live-stage elapsed (s) | Subject wall (ms) | Model turns (ms) | Tools (ms) | Database (ms) |",
+                  "|---|---|---|---|---|---|---|", *measured, "",
+                  "Database time sums completed embedded reads, writes and transaction phases across the trial nodes while serving. Calls may overlap each other and the subject's model and tool time."]
     return "\n".join(lines) + "\n"
 
 
 def report_unavailable(args, result, reason):
     outcome = unavailable_outcome(args)
+    if args.scope == "smoke":
+        result["smoke_evidence"] = "model_unavailable"
     write_result(args.out, dict(result, outcome=outcome, reason=reason))
     print(f"{outcome}: {reason}")
     return SKIPPED if outcome == "skipped" else 1

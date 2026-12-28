@@ -26,9 +26,10 @@ export type FindMatch = FindPlace & {
 
 /** The part of a row a match is counted in, as the page marks it with
     data-find-part: a step's output or a reasoning, which are drawn only
-    once opened, or "" for the row's text that is always drawn. Counting in
-    the part keeps a match's number to what the page draws, wherever other
-    steps are folded. */
+    once opened (a short thought is drawn as it stands, in its own part all
+    the same), or "" for the row's other text that is always drawn. Counting
+    in the part keeps a match's number to what the page draws, wherever
+    other steps are folded. */
 export const findPart = (place: FindPlace) =>
   place.group?.step
     ? `step:${place.group.step}`

@@ -9,7 +9,7 @@ import {
   openFind,
   type FindMatch,
 } from "@/screens/session/find";
-import { FindBar, redrawn } from "@/screens/session/FindBar";
+import { FindBar, pickedAt, redrawn } from "@/screens/session/FindBar";
 import { IS_MAC } from "@/screens/shortcutKeys";
 import { useGroupState } from "@/screens/ActivityGroup";
 import { groupTranscript, type TranscriptEntry } from "@/screens/transcript-groups";
@@ -64,11 +64,13 @@ describe("finding in a session", () => {
     const { matches: found, more } = findMatches(entries, keyOf, "SNAKE");
     expect(more).toBe(false);
     expect(found.map((m) => m.rowKey)).toEqual(["u1", "g1", "g1", "a1", "a1"]);
-    /* the output is drawn once its step opens; the thought, once its reasoning does */
+    /* the output is drawn once its step opens; a thought this short is drawn
+       as it stands, a longer one once its reasoning opens */
     expect(found[1]).toMatchObject({ group: { key: "g1", step: "t1" } });
     expect(found[2]).toMatchObject({ group: { key: "g1" }, reasoning: "a0" });
     /* counted in the part the page draws it in: a step's output and a
-       reasoning each on their own, as only an opened one is drawn */
+       reasoning each on their own, short thought or not, as a folded one is
+       not drawn */
     expect(found.map((m) => m.nth)).toEqual([0, 0, 0, 0, 1]);
     expect(findMatches(entries, keyOf, "  ").matches).toEqual([]);
     /* past the limit: the newest ones, and more */
@@ -199,6 +201,9 @@ describe("finding in a session", () => {
     expect(screen.getByText("1 of 5")).toBeInTheDocument();
     expect(goTo).toHaveBeenLastCalledWith({ key: "u1", offset: 96 });
 
+    /* an input method's Enter only confirms its text */
+    fireEvent.keyDown(field, { key: "Enter", keyCode: 229 });
+    expect(screen.getByText("1 of 5")).toBeInTheDocument();
     fireEvent.keyDown(field, { key: "Enter" });
     expect(screen.getByText("2 of 5")).toBeInTheDocument();
     expect(opener.setFolded).toHaveBeenCalledWith("g1", false);
@@ -426,5 +431,20 @@ describe("counting a drawn part as the page draws it", () => {
   it("keeps the data's matches for a part the page draws none of", () => {
     const out = redrawn(data, { rowKey: "r1", counts: { "": 1, "step:s1": 0 } });
     expect(out.filter((x) => x.group?.step === "s1")).toHaveLength(3);
+  });
+
+  it("holds a pick past what its part draws at the part's last drawn match", () => {
+    const out = redrawn(data, { rowKey: "r1", counts: { "": 1, "step:s1": 2 } });
+    /* stepping back from r2 picked the data's last match in s1, its third */
+    const at = pickedAt(out, { rowKey: "r1", part: "step:s1", nth: 2 });
+    expect(at).toBe(2);
+    expect(out[at]).toMatchObject({ group: { step: "s1" }, nth: 1 });
+  });
+
+  it("finds a pick the page still draws where it is, and none for a part that is gone", () => {
+    expect(pickedAt(data, { rowKey: "r1", part: "step:s1", nth: 1 })).toBe(2);
+    expect(pickedAt(data, { rowKey: "r1", part: "step:s9", nth: 0 })).toBe(-1);
+    /* the earlier matches of a part cut off by the limit: not its last */
+    expect(pickedAt(data.slice(3), { rowKey: "r1", part: "step:s1", nth: 0 })).toBe(-1);
   });
 });

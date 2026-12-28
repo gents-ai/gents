@@ -58,6 +58,7 @@ class Cluster:
         self.nodes = [root / f"node{index}" for index in range(NODE_COUNT)]
         self.children = {}
         self.urls = []
+        self.receipts = {}
         self.genesis = self.nodes[0] / "genesis.json"
 
     def initialize(self):
@@ -66,16 +67,24 @@ class Cluster:
             str(NODE_COUNT), "--init-only",
         ))
         genesis = self.genesis.read_bytes()
+        ports = set()
         for node in self.nodes:
             if (node / self.genesis.name).read_bytes() != genesis:
                 raise RuntimeError(f"Different genesis at {node}")
             config_path = node / "config.toml"
             config = config_path.read_text().replace('"0.0.0.0:', '"127.0.0.1:')
-            rpc = re.search(r'^http_addr = "(127\.0\.0\.1:\d+)"$', config, re.MULTILINE)
-            if rpc is None or not re.search(r'^listen_addr = "127\.0\.0\.1:\d+"$', config, re.MULTILINE):
-                raise RuntimeError(f"Expected loopback-only P2P and RPC in {config_path}")
+            endpoints = {}
+            for field in ("listen_addr", "http_addr"):
+                matches = re.findall(rf'^{field} = "127\.0\.0\.1:([0-9]+)"$', config, re.MULTILINE)
+                if len(matches) != 1 or not 1 <= int(matches[0]) <= 65535:
+                    raise RuntimeError(f"Expected one loopback {field} in {config_path}")
+                port = int(matches[0])
+                if port in ports:
+                    raise RuntimeError(f"Duplicate loopback port {port} in {config_path}")
+                ports.add(port)
+                endpoints[field] = port
             config_path.write_text(config)
-            self.urls.append(f"http://{rpc[1]}")
+            self.urls.append(f"http://127.0.0.1:{endpoints['http_addr']}")
         self.chain = json.loads(genesis)["chain_id"]
         report("bootstrap", rpc_urls=self.urls, chain_id=self.chain,
                genesis_sha256=hashlib.sha256(genesis).hexdigest())
@@ -126,6 +135,18 @@ class Cluster:
             timeout=seconds + OBSERVATION_SECONDS,
         )
 
+    def endpoint_height(self, index, minimum_height):
+        status = self.client(index, "status")
+        child = self.children[index]
+        if child.poll() is not None:
+            raise RuntimeError(f"Validator {index} exited with status {child.returncode}")
+        height = status["headHeight"]
+        if (status["chainId"] != self.chain or status["validatorIndex"] != index
+                or status["validatorCount"] != NODE_COUNT or type(height) is not int
+                or height < minimum_height):
+            raise RuntimeError(f"Unexpected status at validator {index} ({self.urls[index]}): {status}")
+        return height
+
     def observe(self, index, minimum_height):
         deadline = monotonic() + OBSERVATION_SECONDS
         diagnostic = "no probe started"
@@ -135,7 +156,9 @@ class Cluster:
                 raise RuntimeError(f"Validator {index} exited with status {child.returncode}")
             probe = self.probe(index, minimum_height, max(1, int(deadline - monotonic())))
             if probe.returncode == 0:
-                return json.loads(probe.stdout)
+                certified = json.loads(probe.stdout)
+                self.endpoint_height(index, certified["height"])
+                return certified
             diagnostic = probe.stderr.strip()
         raise RuntimeError(f"Validator {index} failed certified readiness: {diagnostic}")
 
@@ -145,13 +168,10 @@ class Cluster:
         report(phase, certified=dict(zip(indexes, evidence)))
 
     def observe_quorum_loss(self, index, minimum_height):
-        status = self.client(index, "status")
-        if status["chainId"] != self.chain:
-            raise RuntimeError(f"Unexpected chain during quorum loss: {status}")
-
         deadline = monotonic() + OBSERVATION_SECONDS
         checkpoint = minimum_height
         while monotonic() + PROBE_SECONDS <= deadline:
+            before = self.endpoint_height(index, checkpoint)
             probe = self.probe(index, checkpoint, PROBE_SECONDS)
             if probe.returncode == 0:
                 # Protocol messages sent before the second departure can still finalize.
@@ -160,19 +180,24 @@ class Cluster:
             diagnostic = probe.stderr.strip()
             if "no certified advancement within the observation deadline" not in diagnostic:
                 raise RuntimeError(f"Unexpected readiness failure on validator {index}: {diagnostic}")
-            return {"last_checkpoint": checkpoint, "diagnostic": diagnostic}
+            after = self.endpoint_height(index, before)
+            if after == before:
+                return {"last_checkpoint": checkpoint, "stable_head": after,
+                        "rpc_url": self.urls[index], "diagnostic": diagnostic}
         raise RuntimeError(f"Validator {index} kept certifying with two validators stopped")
 
     def write(self, index, signer, operation, *args):
         start = monotonic()
-        receipt = self.client(index, "acp", operation, *args, signer=signer)
+        result = self.client(index, "acp", operation, *args, signer=signer)
+        receipt = result["receipt"] if operation == "create-policy" else result
         elapsed_ms = round((monotonic() - start) * 1000, 3)
-        if not receipt["success"]:
+        if receipt["success"] is not True:
             raise RuntimeError(f"{operation} on validator {index} was refused: {receipt}")
         height = int(receipt["blockNumber"], 16)
+        self.receipts[receipt["transactionHash"]] = receipt
         report("acp_write", validator=index, operation=operation, block=height,
                transaction=receipt["transactionHash"], receipt_elapsed_ms=elapsed_ms)
-        return height
+        return height, result
 
     def write_without_quorum(self, index, signer, document, reader):
         """Submit a relationship write without quorum and confirm it gets no receipt.
@@ -190,9 +215,10 @@ class Cluster:
         if result.returncode == 0 or receipt_timeout is None:
             raise RuntimeError(f"Expected an accepted but unconfirmed write without quorum: {diagnostic or result.stdout}")
         transaction = receipt_timeout[1]
-        if self.client(index, "tx", "receipt", transaction) is not None:
-            raise RuntimeError(f"Write {transaction} obtained a receipt without quorum")
-        report("write_unconfirmed_without_quorum", validator=index, transaction=transaction,
+        for survivor in self.children:
+            if self.client(survivor, "tx", "receipt", transaction) is not None:
+                raise RuntimeError(f"Validator {survivor} returned a receipt for {transaction} without quorum")
+        report("write_unconfirmed_without_quorum", validator=index, checked=list(self.children), transaction=transaction,
                elapsed_ms=round((monotonic() - start) * 1000, 3), diagnostic=receipt_timeout[0])
         return transaction
 
@@ -208,6 +234,16 @@ class Cluster:
             sleep(0.5)
         raise RuntimeError(f"Transaction {transaction} obtained no receipt on validator {index}")
 
+    def check_recovery(self, index, document, readers):
+        for transaction, expected in self.receipts.items():
+            receipt = self.client(index, "tx", "receipt", transaction)
+            if receipt != expected:
+                raise RuntimeError(f"Validator {index} returned a different receipt for {transaction}: {receipt}")
+        for reader, expected in readers.items():
+            allowed = self.client(index, "acp", "verify-access", *document, "read", reader)["allowed"]
+            if allowed is not expected:
+                raise RuntimeError(f"Validator {index} returned allowed={allowed} for {reader}, expected {expected}")
+
 
 def qualify(cluster, check_outage_write):
     cluster.initialize()
@@ -219,18 +255,20 @@ def qualify(cluster, check_outage_write):
     reader = cluster.client(0, "keys", "generate-actor")["did"]
     policy_file = cluster.root / "policy.yaml"
     policy_file.write_text(POLICY)
-    height = cluster.write(0, signer, "create-policy", "--file", policy_file)
+    height, created = cluster.write(0, signer, "create-policy", "--file", policy_file)
     cluster.observe_all("creation_replicated", [1], height)
-    policy, = cluster.client(1, "acp", "list-policies")
+    policy = created["policyId"]
+    if policy.removeprefix("0x") not in cluster.client(1, "acp", "list-policies"):
+        raise RuntimeError(f"Validator 1 did not observe the newly created policy {policy}")
     document = (policy, "documents", "loopback-document")
-    height = cluster.write(1, signer, "register-object", *document)
+    height, _ = cluster.write(1, signer, "register-object", *document)
     cluster.observe_all("registration_replicated", [2], height)
     if cluster.client(2, "acp", "verify-access", *document, "read", reader)["allowed"] is not False:
         raise RuntimeError("Ungranted reader was allowed")
 
     cluster.stop(0)
     cluster.observe_all("three_validators", [1, 2, 3], height)
-    height = cluster.write(2, signer, "set-relationship", *document, "reader", reader)
+    height, _ = cluster.write(2, signer, "set-relationship", *document, "reader", reader)
     cluster.observe_all("grant_replicated", [3], height)
     if cluster.client(3, "acp", "verify-access", *document, "read", reader)["allowed"] is not True:
         raise RuntimeError("Granted reader was refused")
@@ -240,7 +278,7 @@ def qualify(cluster, check_outage_write):
     with ThreadPoolExecutor() as pool:
         refusals = list(pool.map(lambda index: cluster.observe_quorum_loss(index, height), survivors))
     report("quorum_lost", reachable_validators=dict(zip(survivors, refusals)))
-    checkpoint = max(refusal["last_checkpoint"] for refusal in refusals)
+    checkpoint = max(refusal["stable_head"] for refusal in refusals)
     outage_write = None
     if check_outage_write:
         offline_reader = cluster.client(3, "keys", "generate-actor")["did"]
@@ -250,22 +288,27 @@ def qualify(cluster, check_outage_write):
     cluster.observe_all("quorum_restored", [0, 2, 3], checkpoint)
     if cluster.client(0, "acp", "verify-access", *document, "read", reader)["allowed"] is not True:
         raise RuntimeError("Rejoined validator did not observe the grant it missed")
-    height = cluster.write(0, signer, "delete-relationship", *document, "reader", reader)
-    cluster.start(1)
-    cluster.observe_all("four_validators_rejoined", range(NODE_COUNT), height)
-    if cluster.client(1, "acp", "verify-access", *document, "read", reader)["allowed"] is not False:
-        raise RuntimeError("Rejoined validator did not observe the revocation it missed")
+    height, _ = cluster.write(0, signer, "delete-relationship", *document, "reader", reader)
+    readers = {reader: False}
     if outage_write is not None:
-        receipt = cluster.observe_receipt(1, outage_write)
-        if not isinstance(receipt, dict) or receipt.get("success") is not True:
+        receipt = cluster.observe_receipt(3, outage_write)
+        if (not isinstance(receipt, dict) or receipt.get("transactionHash") != outage_write
+                or receipt.get("success") is not True):
             raise RuntimeError(f"Outage write did not succeed after quorum returned: {receipt}")
         receipt_height = int(receipt["blockNumber"], 16)
-        cluster.observe(1, receipt_height)
-        allowed = cluster.client(1, "acp", "verify-access", *document, "read", offline_reader)["allowed"]
-        if allowed is not True:
-            raise RuntimeError(f"Rejoined validator disagreed on the outage write receipt and access: {receipt}, {allowed}")
+        height = max(height, receipt_height)
+        cluster.receipts[outage_write] = receipt
+        readers[offline_reader] = True
+
+    cluster.start(1)
+    cluster.observe_all("four_validators_rejoined", range(NODE_COUNT), height)
+    with ThreadPoolExecutor() as pool:
+        list(pool.map(lambda index: cluster.check_recovery(index, document, readers), range(NODE_COUNT)))
+    report("recovery_verified", validators=list(range(NODE_COUNT)),
+           transactions=list(cluster.receipts), allowed=readers)
+    if outage_write is not None:
         report("outage_write_after_rejoin", validator=1, transaction=outage_write,
-               block=receipt_height, receipt=receipt, allowed=allowed)
+               block=receipt_height, receipt=receipt, allowed=readers[offline_reader])
 
 
 def main():

@@ -77,34 +77,12 @@ pub async fn prepare_access_review_task_on(
     }).await
 }
 
-pub async fn delete_task_on(access: &ConfigAccess, node_did: &str, id: &str) -> Result<usize> {
-    super::delete_scoped_document(
-        access,
-        "desktop.task.delete",
-        Collection::Task,
-        node_did,
-        id,
-    )
-    .await
-}
-
 pub async fn upsert_schedule_on(access: &ConfigAccess, document: &Schedule) -> Result<()> {
     save_document(
         access,
         "desktop.schedule.save",
         SelfConfigTarget::Schedule,
         document,
-    )
-    .await
-}
-
-pub async fn delete_schedule_on(access: &ConfigAccess, node_did: &str, id: &str) -> Result<usize> {
-    super::delete_scoped_document(
-        access,
-        "desktop.schedule.delete",
-        Collection::Schedule,
-        node_did,
-        id,
     )
     .await
 }
@@ -119,38 +97,12 @@ pub async fn upsert_trigger_on(access: &ConfigAccess, document: &Trigger) -> Res
     .await
 }
 
-pub async fn delete_trigger_on(access: &ConfigAccess, node_did: &str, id: &str) -> Result<usize> {
-    super::delete_scoped_document(
-        access,
-        "desktop.trigger.delete",
-        Collection::Trigger,
-        node_did,
-        id,
-    )
-    .await
-}
-
 pub async fn upsert_event_source_on(access: &ConfigAccess, document: &EventSource) -> Result<()> {
     save_document(
         access,
         "desktop.event_source.save",
         SelfConfigTarget::EventSource,
         document,
-    )
-    .await
-}
-
-pub async fn delete_event_source_on(
-    access: &ConfigAccess,
-    node_did: &str,
-    id: &str,
-) -> Result<usize> {
-    super::delete_scoped_document(
-        access,
-        "desktop.event_source.delete",
-        Collection::EventSource,
-        node_did,
-        id,
     )
     .await
 }

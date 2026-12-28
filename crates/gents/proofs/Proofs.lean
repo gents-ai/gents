@@ -126,6 +126,7 @@ import Proofs.Runtime.CompletionRetry
 import Proofs.Session.ManagedExec
 import Proofs.Session.NativeSpawn
 import Proofs.Tools.MCPHealth
+import Proofs.Tools.MCPHealth.Recovery
 import Proofs.Runtime.BackendHealth
 import Proofs.P2P.P2PBackpressure
 import Proofs.Session.StreamingResponse
@@ -211,6 +212,7 @@ import Proofs.Clients.InstallRepair
 import Proofs.Clients.RepairBackups
 import Proofs.Clients.DesktopConnect
 import Proofs.Clients.IdentityMetadata
+import Proofs.Clients.AcpAdapter
 import Proofs.Clients.McpAdapter
 import Proofs.Clients.PrintSignal
 import Proofs.Clients.P2pTransportConfig

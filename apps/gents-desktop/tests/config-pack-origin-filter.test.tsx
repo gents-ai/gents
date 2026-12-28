@@ -7,7 +7,31 @@ vi.mock("@/lib/router", () => ({
   navigate: vi.fn(),
 }));
 
-import { ListDetail } from "../src/ui/screens/agent/ListDetail";
+import { ListDetail, splitByPack } from "../src/ui/screens/agent/ListDetail";
+
+describe("a list's entries split by pack", () => {
+  const split = (packs: (string | null | undefined)[]) =>
+    splitByPack(
+      packs.map((pack, n) => ({ n, pack })),
+      (entry) => entry.pack,
+    );
+  const numbers = (entries: { n: number }[]) => entries.map((entry) => entry.n);
+
+  it("keeps entries with no pack out of every group, in their order", () => {
+    const { own, packs } = split([null, "alpha", undefined, ""]);
+    expect(numbers(own)).toEqual([0, 2, 3]);
+    expect(packs.map((group) => group.pack)).toEqual(["alpha"]);
+  });
+
+  it("gathers a pack's entries under one group, packs in name order", () => {
+    const { own, packs } = split(["beta", "alpha", "beta"]);
+    expect(own).toEqual([]);
+    expect(packs.map((group) => [group.pack, numbers(group.entries)])).toEqual([
+      ["alpha", [1]],
+      ["beta", [0, 2]],
+    ]);
+  });
+});
 
 describe("pack entries in configuration lists", () => {
   it("keeps the person's own entries in view and a pack's under its header", async () => {

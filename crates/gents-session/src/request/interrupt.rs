@@ -318,9 +318,14 @@ async fn interrupt_request_matching_in_txn(
         .transpose()?;
     match state {
         Some(state) if state.is_terminal() => Ok(Ok(RequestInterrupt::Settled)),
-        Some(RequestLifecycleState::Pending) => {
-            let at = interrupt_before_claim_in_txn(txn, physical, node_did, request_id, session_id)
-                .await?;
+        Some(
+            from
+            @ (RequestLifecycleState::Pending | RequestLifecycleState::WorkspaceBindingPending),
+        ) => {
+            let at = interrupt_before_claim_in_txn(
+                txn, from, physical, node_did, request_id, session_id,
+            )
+            .await?;
             Ok(Ok(RequestInterrupt::InterruptedBeforeClaim { at }))
         }
         _ => {
@@ -359,10 +364,11 @@ async fn interrupt_request_matching_in_txn(
     }
 }
 
-/// Interrupts a request this transaction read as pending, and stages its
+/// Interrupts a request this transaction read before claim, and stages its
 /// session's halt hook.
 async fn interrupt_before_claim_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    from: RequestLifecycleState,
     doc_id: &str,
     node_did: &str,
     request_id: &str,
@@ -370,6 +376,7 @@ async fn interrupt_before_claim_in_txn(
 ) -> Result<String> {
     let at = interrupt_pending_in_txn(
         txn,
+        from,
         doc_id,
         node_did,
         request_id,
@@ -381,23 +388,24 @@ async fn interrupt_before_claim_in_txn(
     Ok(at)
 }
 
-/// Moves a pending request to interrupted by a write of its own row, which a
+/// Moves a request no claim took, pending or waiting for its workspace, from
+/// `from` to interrupted by a write of its own row, which a
 /// concurrent claim also writes, and stages its terminal hook. Returns its
 /// terminal time when the row was still pending.
 pub(crate) async fn interrupt_pending_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    from: RequestLifecycleState,
     doc_id: &str,
     node_did: &str,
     request_id: &str,
     reason: &str,
 ) -> Result<Option<String>> {
-    let transition =
-        RequestLifecycleState::Pending.transition_to(RequestLifecycleState::Interrupted)?;
+    let transition = from.transition_to(RequestLifecycleState::Interrupted)?;
     let terminalized_at = Utc::now().to_rfc3339();
     let response = txn
         .execute_client_signed_update(
             &format!(
-                r#"mutation($input: AgentRequestMutationInputArg!) {{ update_AgentRequest(filter: {{ _docID: {{ _eq: "{doc}" }}, node_did: {{ _eq: "{node}" }}, lifecycle_state: {{ _eq: "{pending}" }} }}, input: $input) {{ _docID workspace_id workspace_owner_node_did }} }}"#,
+                r#"mutation($input: AgentRequestMutationInputArg!) {{ update_AgentRequest(filter: {{ _docID: {{ _eq: "{doc}" }}, node_did: {{ _eq: "{node}" }}, lifecycle_state: {{ _eq: "{pending}" }} }}, input: $input) {{ _docID request_id workspace_id workspace_owner_node_did }} }}"#,
                 doc = escape_graphql_string(doc_id),
                 node = escape_graphql_string(node_did),
                 pending = transition.from().as_str(),

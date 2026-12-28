@@ -188,6 +188,16 @@ def wakeInputProjection : Family WakeInputWire WakeInputOutput where
   inputs := wakeInputCases.map .ofCase
   model := fun i => { currentKeys := i.currentKeys, expectedOrder := i.expectedOrder }
 
+@[conformance_family]
+def wakeNoticeView : Family PromptAssembly.CurrentInput.Notice PromptAssembly.CurrentInput.NoticeView where
+  inputs := [false, true].flatMap fun ack =>
+    [false, true].flatMap fun delegated =>
+    [false, true].flatMap fun completed =>
+    ["unknown", "active", "blocked", "complete"].flatMap fun goal =>
+    [false, true].flatMap fun superseded =>
+    [false, true].map fun recovering => ⟨ack, delegated, completed, goal, superseded, recovering⟩
+  model := PromptAssembly.CurrentInput.noticeView
+
 structure WakeProviderOrderInput where
   wake : WakeInputWire
   /-- The headers whose content the served daemon's captured provider input

@@ -161,6 +161,7 @@ async fn stop_pending(
                 if step == StopStep::Interrupt {
                     interrupt_before_claim_in_txn(
                         txn,
+                        state,
                         request_doc_id,
                         node_did,
                         get(row, fields::REQUEST_ID)

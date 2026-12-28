@@ -225,6 +225,10 @@ pub trait NodeControl: Send + Sync {
         None
     }
 
+    fn database_ms(&self) -> Option<u64> {
+        None
+    }
+
     /// Whether the node runtime is currently live.
     fn is_running(&self) -> bool;
 

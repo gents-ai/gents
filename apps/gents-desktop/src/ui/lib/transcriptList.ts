@@ -27,6 +27,8 @@ import {
   observeElementRect,
   useVirtualizer,
 } from "@tanstack/react-virtual";
+import { INTENT_MS, inScrollbar, scrollKeyOf } from "./scroll";
+import { isReaderScroll, shouldLandAtTop } from "./scrollAttribution";
 import { REST_MS, STILL_FRAMES, viewRests } from "./viewRest";
 import { reducedMotion } from "@/motion";
 
@@ -34,8 +36,9 @@ import { reducedMotion } from "@/motion";
 const READING_LINE_PX = 72;
 /* back within this distance of the foot, the reader follows again */
 const REPIN_PX = 24;
-/* a scroll this soon after the reader's input is the reader's */
-const INTENT_MS = 300;
+/* minimum downward finger travel from a touch gesture's highest point before
+   leaving follow mode, so sub-pixel or 1px jitter never unpins live output */
+const TOUCH_RELEASE_SLOP_PX = 10;
 /* how far ahead of the top older rows are asked for, in views */
 const AHEAD_VIEWS = 3;
 /* a sent turn settles this far below the inset, so a line of what came
@@ -55,16 +58,6 @@ const AWAIT_PLACE_MS = 2000;
    row never measures rows above it for the first time */
 const ABOVE_READER = 2;
 const BELOW_READER = 12;
-const UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
-const DOWN_KEYS = new Set(["ArrowDown", "PageDown", " "]);
-/* keys typed into a field edit it, and keys in a dialog, menu or list move
-   within it; they never scroll the transcript behind */
-const editing = (target: EventTarget | null) =>
-  target instanceof HTMLElement &&
-  (target.isContentEditable ||
-    target.closest(
-      'input, textarea, select, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
-    ) !== null);
 /* WebKit drops a position written while the reader's fling is moving; other
    engines take it */
 const DEFERS_WRITES =
@@ -158,12 +151,15 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
      `sizing` is set while the list's own size observers deliver: rows
      drawn then would leave a size change undelivered */
   const view = useRef({ by: 0, sizing: false, redraw: () => {} });
+  const lastMeasuredHeight = useRef<number | null>(null);
   const virtual = useVirtualizer<HTMLElement, HTMLDivElement>({
     count: entries.length,
     getScrollElement: () => scroller,
     observeElementOffset: (instance, report) => {
-      /* the rows newly in view are drawn before the frame paints */
-      const tell = (offset: number, scrolling: boolean) => {
+      /* the rows newly in view are drawn before the frame paints; the owner
+         accounts for a real scroll event before flushSync runs reconcile */
+      const tell = (offset: number, scrolling: boolean, fromEvent = true) => {
+        if (fromEvent && scrolling) owner.current?.onScrollEvent();
         const before = instance.range;
         report(offset + view.current.by, scrolling);
         const after = instance.range;
@@ -175,7 +171,7 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
       };
       view.current.redraw = () => {
         const s = instance.scrollElement;
-        if (s) tell(s.scrollTop, instance.isScrolling);
+        if (s) tell(s.scrollTop, instance.isScrolling, false);
       };
       return observeElementOffset(instance, tell);
     },
@@ -189,13 +185,18 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
         }
       }),
     measureElement: (element, entry, instance) => {
-      if (entry && !view.current.sizing) {
-        view.current.sizing = true;
-        queueMicrotask(() => {
-          view.current.sizing = false;
-        });
+      if (entry) {
+        if (!view.current.sizing) {
+          view.current.sizing = true;
+          queueMicrotask(() => {
+            view.current.sizing = false;
+          });
+        }
+        return measureElement(element, entry, instance);
       }
-      return measureElement(element, entry, instance);
+      const height = Math.round(element.getBoundingClientRect().height);
+      lastMeasuredHeight.current = height;
+      return height;
     },
     estimateSize: (i) => estimateOf(entries[i]!, widthForGuess()),
     getItemKey: useCallback((i: number) => keyOf(entries[i]!), [entries, keyOf]),
@@ -279,6 +280,8 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
        before any scroll event says so */
     let lastMotionAt = -Infinity;
     let touching = false;
+    const activeTouches = new Set<number>();
+    let lastTouchMotionAt = -Infinity;
     let dragging = false;
     let readerScrolling = false;
     let restTimer = 0;
@@ -453,11 +456,13 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
     };
 
     function reconcile() {
+      reconcileNeeded = false;
+      queuedSizing = false;
       const s = el();
       if (!s) return;
       /* a position not yet accounted for is the reader's: take it first,
          so a change the list reports for their scroll never undoes it */
-      if (Math.abs(s.scrollTop - seenTop) >= 1) onScroll();
+      if (Math.abs(s.scrollTop - seenTop) >= 1) onScroll(true);
       if (roomKey !== null) {
         const next = Math.round(roomFor(roomKey));
         if (next !== live.current.room) setRoom(next);
@@ -542,6 +547,7 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
       const s = el();
       if (s) seenTop = s.scrollTop;
       lastInputAt = -Infinity;
+      lastTouchMotionAt = -Infinity;
       readerScrolling = false;
       clearWheel();
     }
@@ -553,6 +559,10 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
          after the layout shifts, it would read the reader's place wrongly */
       const s = el();
       if (s) seenTop = s.scrollTop;
+      window.clearTimeout(restTimer);
+      restPending = false;
+      readerScrolling = false;
+      lastTouchMotionAt = -Infinity;
       setHidden(0);
       lastMotionAt = -Infinity;
       lastScrollAt = -Infinity;
@@ -570,6 +580,11 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
     }
 
     function comeToRest() {
+      const s = el();
+      if (s && Math.abs(s.scrollTop - seenTop) >= 1) {
+        onScroll();
+        return;
+      }
       window.clearTimeout(restTimer);
       restPending = false;
       readerScrolling = false;
@@ -580,8 +595,8 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
     function ahead() {
       const s = el();
       if (!s) return;
-      const { options } = live.current;
-      const fromTop = s.scrollTop - listTop();
+      const { options, virtual } = live.current;
+      const fromTop = s.scrollTop - (virtual.options.scrollMargin - hidden);
       if (fromTop < s.clientHeight * AHEAD_VIEWS) options.nearTop?.();
       const toFoot = s.scrollHeight - live.current.room - s.clientHeight - s.scrollTop;
       if (toFoot < s.clientHeight * AHEAD_VIEWS) options.nearFoot?.();
@@ -598,27 +613,39 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
       onScroll();
     }
 
-    function onScroll() {
+    function onScroll(fromReconcile = false) {
       const s = el();
       if (!s) return;
-      if (Math.abs(s.scrollTop - seenTop) < 1) return;
-      const moved = s.scrollTop - seenTop;
+      const prevSeenTop = seenTop;
+      if (Math.abs(s.scrollTop - prevSeenTop) < 1) return;
+      const moved = s.scrollTop - prevSeenTop;
       const down = moved > 0;
+      const max = Math.max(0, s.scrollHeight - s.clientHeight);
+      const browserClamp = moved < 0 && s.scrollTop >= max - 1 && prevSeenTop > max;
       seenTop = s.scrollTop;
       /* A write already set seenTop. Once the view moves, a fling back to
          that exact position is new motion, not the write or its clamp. */
       lastWrite = null;
-      lastScrollAt = performance.now();
+      const now = performance.now();
+      lastScrollAt = now;
       moving();
       glide = null;
       const wheelMoved = pendingWheel !== 0 && Math.sign(moved) === pendingWheel;
       pendingWheel = 0;
-      if (
-        readerScrolling ||
-        dragging ||
-        wheelMoved ||
-        performance.now() - lastInputAt < INTENT_MS
-      ) {
+      const touchMomentum = DEFERS_WRITES && now - lastTouchMotionAt < INTENT_MS;
+      const attributed = isReaderScroll({
+        landing: landingFrames >= 0,
+        browserClamp,
+        readerScrolling,
+        touching,
+        dragging,
+        wheelMoved,
+        recentInput: now - lastInputAt < INTENT_MS,
+        touchMomentum,
+        fromReconcile,
+      });
+      if (attributed) {
+        if (touching || touchMomentum) lastTouchMotionAt = now;
         const foot = s.scrollHeight - live.current.room - s.clientHeight;
         const atFoot = s.scrollTop >= foot - REPIN_PX;
         /* coming down to the foot follows again; a scroll up that starts
@@ -644,7 +671,7 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
          with the reader's row, as their scroll left it, kept where it is,
          never taken anew from the layout it shifts. Landed on the row held
          before their scroll, a jump to the top would be sent back */
-      if (hidden && s.scrollTop <= 0) {
+      if (shouldLandAtTop(Boolean(hidden), s.scrollTop <= 0, touching, dragging)) {
         landCarried();
         ahead();
         return;
@@ -665,6 +692,7 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
       scheduleRest();
     };
     const onWheel = (event: WheelEvent) => {
+      lastTouchMotionAt = -Infinity;
       lastInputAt = performance.now();
       readerScrolling = true;
       lastMotionAt = lastInputAt;
@@ -720,40 +748,76 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
         scheduleRest();
       }
     };
-    let touchY = 0;
+    let touchMinY = 0;
+    const touchIds = (
+      list: TouchList | readonly { identifier?: number }[] | undefined,
+    ) => {
+      const ids: number[] = [];
+      if (!list) return ids;
+      for (let i = 0; i < list.length; i += 1) ids.push(list[i]?.identifier ?? i);
+      return ids;
+    };
     const onTouchStart = (event: TouchEvent) => {
       clearWheel();
-      touching = true;
+      if (event.changedTouches !== undefined) {
+        for (const id of touchIds(event.changedTouches)) activeTouches.add(id);
+      } else {
+        activeTouches.clear();
+        for (const id of touchIds(event.touches)) activeTouches.add(id);
+      }
+      touching = activeTouches.size > 0;
       readerScrolling = true;
-      touchY = event.touches[0]?.clientY ?? 0;
-      lastInputAt = performance.now();
+      const y = event.touches?.[0]?.clientY;
+      if (y !== undefined) touchMinY = y;
+      const now = performance.now();
+      lastInputAt = now;
+      lastMotionAt = now;
+      lastTouchMotionAt = now;
+      moving();
     };
     const onTouchMove = (event: TouchEvent) => {
-      lastInputAt = performance.now();
-      lastMotionAt = lastInputAt;
+      const now = performance.now();
+      lastInputAt = now;
+      lastMotionAt = now;
+      lastTouchMotionAt = now;
+      readerScrolling = true;
       moving();
-      if ((event.touches[0]?.clientY ?? 0) > touchY) release();
+      const y = event.touches?.[0]?.clientY;
+      if (y !== undefined) {
+        if (y < touchMinY) touchMinY = y;
+        if (y - touchMinY >= TOUCH_RELEASE_SLOP_PX) release();
+      }
     };
-    const onTouchEnd = () => {
-      touching = false;
+    const finishTouch = (event: TouchEvent) => {
+      if (activeTouches.size === 0) return;
+      if (event.changedTouches !== undefined) {
+        for (const id of touchIds(event.changedTouches)) activeTouches.delete(id);
+      } else {
+        activeTouches.clear();
+        for (const id of touchIds(event.touches)) activeTouches.add(id);
+      }
+      touching = activeTouches.size > 0;
+      if (touching) {
+        const y = event.touches?.[0]?.clientY;
+        if (y !== undefined) touchMinY = y;
+        return;
+      }
+      const now = performance.now();
+      lastInputAt = now;
+      lastMotionAt = now;
+      lastTouchMotionAt = now;
+      moving();
       scheduleRest();
     };
     const onKey = (event: KeyboardEvent) => {
       clearWheel();
-      if (
-        event.defaultPrevented ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.altKey ||
-        editing(event.target)
-      )
-        return;
-      /* Shift+Space pages up */
-      if (UP_KEYS.has(event.key) || (event.key === " " && event.shiftKey)) release();
-      else if (event.key === "End") {
+      const key = scrollKeyOf(event);
+      if (key) lastTouchMotionAt = -Infinity;
+      if (key === "up") release();
+      else if (key === "end") {
         setMode({ kind: "follow" });
         reconcile();
-      } else if (DOWN_KEYS.has(event.key)) {
+      } else if (key === "down") {
         lastInputAt = performance.now();
         readerScrolling = true;
         scheduleRest();
@@ -761,18 +825,28 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
     };
     const onPointerDown = (event: PointerEvent) => {
       clearWheel();
-      if (
-        (event.target as Element | null)?.closest("[data-slot=scroll-area-scrollbar]")
-      ) {
+      if (event.pointerType !== "touch") lastTouchMotionAt = -Infinity;
+      if (inScrollbar(event)) {
         dragging = true;
         readerScrolling = true;
         lastInputAt = performance.now();
       }
     };
+    const onPointerMove = (event: PointerEvent) => {
+      if (dragging && event.buttons === 0) onPointerUp();
+    };
     const onPointerUp = () => {
       if (!dragging) return;
       dragging = false;
       scheduleRest();
+    };
+    const onBlur = () => {
+      onPointerUp();
+      if (activeTouches.size > 0) {
+        activeTouches.clear();
+        touching = false;
+        scheduleRest();
+      }
     };
     const keyOfEvent = (event: Event) =>
       (event.target as Element | null)?.closest<HTMLElement>("[data-row-key]")?.dataset
@@ -786,7 +860,8 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
       const top = topOf(key);
       if (top === null) return;
       seenTop = s.scrollTop;
-      setMode({ kind: "read", key, offset: top - s.scrollTop });
+      const lower = (event as CustomEvent<number | null>).detail ?? 0;
+      setMode({ kind: "read", key, offset: top - s.scrollTop + lower });
       reconcile();
     };
     /* the turn shortcuts: from the last turn at or above the reading line
@@ -814,16 +889,24 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
     /* a change asked for while the size observers deliver is reconciled
        as one of theirs */
     let reconcileQueued = false;
+    let reconcileNeeded = false;
     let queuedSizing = false;
     const reconcileSoon = () => {
+      reconcileNeeded = true;
       queuedSizing ||= view.current.sizing;
       if (reconcileQueued) return;
       reconcileQueued = true;
       queueMicrotask(() => {
+        const run = reconcileNeeded;
         const was = view.current.sizing;
         view.current.sizing = was || queuedSizing;
         reconcileQueued = false;
+        reconcileNeeded = false;
         queuedSizing = false;
+        if (!run) {
+          view.current.sizing = was;
+          return;
+        }
         try {
           reconcile();
         } finally {
@@ -835,6 +918,7 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
     return {
       reconcile,
       reconcileSoon,
+      onScrollEvent,
       ahead,
       attach(s: HTMLElement) {
         s.style.overflowAnchor = "none";
@@ -848,25 +932,40 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
         s.addEventListener("wheel", onWheel, { passive: true });
         s.addEventListener("touchstart", onTouchStart, { passive: true });
         s.addEventListener("touchmove", onTouchMove, { passive: true });
-        s.addEventListener("touchend", onTouchEnd, { passive: true });
-        s.addEventListener("touchcancel", onTouchEnd, { passive: true });
         s.addEventListener("transcript:hold", onHold);
         s.addEventListener("transcript:step", onStep);
+        window.addEventListener("touchend", finishTouch, {
+          capture: true,
+          passive: true,
+        });
+        window.addEventListener("touchcancel", finishTouch, {
+          capture: true,
+          passive: true,
+        });
         window.addEventListener("keydown", onKey);
         window.addEventListener("pointerdown", onPointerDown, true);
+        window.addEventListener("pointermove", onPointerMove, {
+          capture: true,
+          passive: true,
+        });
         window.addEventListener("pointerup", onPointerUp, true);
+        window.addEventListener("pointercancel", onPointerUp, true);
+        window.addEventListener("blur", onBlur);
         return () => {
           s.removeEventListener("scroll", onScrollEvent);
           s.removeEventListener("wheel", onWheel);
           s.removeEventListener("touchstart", onTouchStart);
           s.removeEventListener("touchmove", onTouchMove);
-          s.removeEventListener("touchend", onTouchEnd);
-          s.removeEventListener("touchcancel", onTouchEnd);
           s.removeEventListener("transcript:hold", onHold);
           s.removeEventListener("transcript:step", onStep);
+          window.removeEventListener("touchend", finishTouch, true);
+          window.removeEventListener("touchcancel", finishTouch, true);
           window.removeEventListener("keydown", onKey);
           window.removeEventListener("pointerdown", onPointerDown, true);
+          window.removeEventListener("pointermove", onPointerMove, true);
           window.removeEventListener("pointerup", onPointerUp, true);
+          window.removeEventListener("pointercancel", onPointerUp, true);
+          window.removeEventListener("blur", onBlur);
           window.clearTimeout(restTimer);
           window.clearTimeout(awaitingPlace);
         };
@@ -1045,13 +1144,17 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
       const first =
         entry !== undefined &&
         !virtual.itemSizeCache.has(live.current.options.keyOf(entry));
+      lastMeasuredHeight.current = null;
       virtual.measureElement(node);
       if (!node || entry === undefined) return;
       /* the list skips measuring while the view moves and would place the
          row by its guess, or by a size it had before, until a later frame:
          the reader would see the gap */
-      const height = node.getBoundingClientRect().height;
-      virtual.resizeItem(index, height);
+      let height: number | null = lastMeasuredHeight.current;
+      if (height === null) {
+        height = Math.round(node.getBoundingClientRect().height);
+        virtual.resizeItem(index, height);
+      }
       if (first) live.current.options.onMeasured?.(entry, height, widthForGuess());
     },
     [virtual],
@@ -1087,20 +1190,26 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
         position: "relative",
         height: virtual.getTotalSize(),
         overflowY: "clip",
+        contain: "layout style",
         visibility: landing ? "hidden" : undefined,
       },
     } satisfies ComponentProps<"div">,
-    attributes(index: number, start: number): ComponentProps<"div"> {
+    /* `laidOut` places the row by its top, not by a transform: what sticks
+       to the view inside a row is placed from where the row is laid out,
+       and a transform does not move that */
+    attributes(index: number, start: number, laidOut = false): ComponentProps<"div"> {
+      const at = start - virtual.options.scrollMargin;
       return {
         ref: measureRow,
         "data-index": index,
         "data-row-key": keyOf(entries[index]!),
         style: {
           position: "absolute",
-          top: 0,
+          top: laidOut ? at : 0,
           left: 0,
           width: "100%",
-          transform: `translateY(${start - virtual.options.scrollMargin}px)`,
+          contain: "layout style",
+          transform: laidOut ? undefined : `translateY(${at}px)`,
         },
       } as ComponentProps<"div">;
     },

@@ -47,6 +47,44 @@ pub fn replay_tool_completion_presentation(
     .find(|(text, _)| text == published)
 }
 
+fn opening(tool_call_id: &str, tool_name: &str, status: &str) -> String {
+    format!(
+        "<tool-completion tool_call_id=\"{}\" tool_name=\"{}\" status=\"{}\">",
+        xml_escape_attr(tool_call_id),
+        xml_escape_attr(tool_name),
+        xml_escape_attr(status),
+    )
+}
+
+impl super::CompletionMetadata {
+    pub fn result_text(&self, published: &str) -> Option<String> {
+        let start = usize::try_from(self.result_start_byte).ok()?;
+        let end = usize::try_from(self.result_end_byte).ok()?;
+        published.get(start..end).map(unescape_xml_text)
+    }
+
+    pub fn provider_notice(&self, evidence: &serde_json::Value) -> String {
+        let opening = opening(&self.tool_call_id, &self.tool_name, &self.status);
+        let body = xml_escape_text(&evidence.to_string());
+        format!("{opening}\n{body}\n</tool-completion>")
+    }
+}
+
+pub fn provider_answer(raw: &str, mut bytes: usize) -> (&str, bool) {
+    for (index, ch) in raw.char_indices() {
+        let width = match ch {
+            '"' | '\\' | '\u{8}' | '\t' | '\n' | '\u{c}' | '\r' => 2,
+            '\0'..='\u{1f}' => 6,
+            _ => xml_text_replacement(ch).map_or(ch.len_utf8(), str::len),
+        };
+        let Some(remaining) = bytes.checked_sub(width) else {
+            return (&raw[..index], true);
+        };
+        bytes = remaining;
+    }
+    (raw, false)
+}
+
 struct CompletionFrame {
     prefix: String,
     suffix: String,
@@ -54,12 +92,7 @@ struct CompletionFrame {
 
 impl CompletionFrame {
     fn new(tool_call_id: &str, tool_name: &str, status: &str, reason: Option<&str>) -> Self {
-        let prefix = format!(
-            "<tool-completion tool_call_id=\"{}\" tool_name=\"{}\" status=\"{}\">\n  <result>",
-            xml_escape_attr(tool_call_id),
-            xml_escape_attr(tool_name),
-            xml_escape_attr(status),
-        );
+        let prefix = format!("{}\n  <result>", opening(tool_call_id, tool_name, status));
         let reason = reason
             .map(|reason| format!("\n  <reason>{}</reason>", xml_escape_text(reason)))
             .unwrap_or_default();
@@ -207,6 +240,21 @@ mod tests {
     }
 
     #[test]
+    fn provider_answer_follows_the_rendered_byte_budget() {
+        use gents_lean_vocab::families::tools_completion_presentation_rendered_provider_answer as model;
+        model::replay(|input| {
+            let bytes = input.bytes.try_into().unwrap();
+            let (answer, truncated) = provider_answer(&input.raw, bytes);
+            let encoded = xml_escape_text(&serde_json::to_string(answer).unwrap());
+            assert!(encoded.len() - 2 <= bytes);
+            model::ProviderAnswer {
+                answer: answer.to_owned(),
+                truncated,
+            }
+        });
+    }
+
+    #[test]
     fn replay_preserves_an_already_published_normalized_budget_notice() {
         let raw = "&".repeat(NOTIFICATION_SUMMARY_BYTES + 1);
         let frame = CompletionFrame::new("call", "shell", "failed", None);
@@ -224,5 +272,33 @@ mod tests {
             "call", "other", "failed", &raw, None, &published,
         )
         .is_none());
+    }
+
+    #[test]
+    fn result_text_and_provider_notice_avoid_double_escaping() {
+        let raw = r#"if a < b && c > d { "&lt;" }"#;
+        let (published, parts) = tool_completion_presentation(
+            "call-1",
+            "agent",
+            "completed",
+            raw,
+            None,
+            NOTIFICATION_SUMMARY_BYTES,
+        );
+        let meta = super::super::completion_metadata(&parts).unwrap();
+        let answer = meta.result_text(&published).unwrap();
+        assert_eq!(answer, raw);
+
+        let rendered = meta.provider_notice(&serde_json::json!({ "answer": answer }));
+        let body = rendered
+            .strip_prefix("<tool-completion tool_call_id=\"call-1\" tool_name=\"agent\" status=\"completed\">\n")
+            .unwrap()
+            .strip_suffix("\n</tool-completion>")
+            .unwrap();
+        assert!(body.contains("a &lt; b &amp;&amp; c &gt; d"));
+        assert!(!body.contains("a &amp;lt; b"));
+        assert!(!body.contains("&amp;amp;&amp;amp;"));
+        let decoded: serde_json::Value = serde_json::from_str(&unescape_xml_text(body)).unwrap();
+        assert_eq!(decoded["answer"], raw);
     }
 }

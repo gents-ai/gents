@@ -743,14 +743,7 @@ async fn production_request_writers_only_reach_contracted_edges() {
                     .await;
                 }
                 "bind_workspace" => {
-                    let _ =
-                        gents_session::request::lifecycle::materialize::activate_workspace_bound_request_with_identity(
-                            &db.node,
-                            &doc_id,
-                            ::identity::Did::new(agent.did()).unwrap(),
-                            Some(agent.as_ref()),
-                        )
-                        .await;
+                    let _ = activate_workspace_fixture(&actors, &doc_id).await;
                 }
                 other => panic!("unhandled writer {other}"),
             }
@@ -770,6 +763,8 @@ async fn production_request_writers_only_reach_contracted_edges() {
         ("pending", "dead"),
         ("pending", "interrupted"),
         ("pending", "superseded"),
+        ("workspaceBindingPending", "interrupted"),
+        ("workspaceBindingPending", "pending"),
         ("claimed", "processing"),
         ("claimed", "failed"),
         ("claimed", "interrupted"),
@@ -1802,11 +1797,14 @@ async fn activate_workspace_fixture(
     actors: &support::agent_requests::RequestActors,
     doc_id: &str,
 ) -> anyhow::Result<()> {
-    gents_session::request::lifecycle::materialize::activate_workspace_bound_request_with_identity(
-        &actors.node,
-        doc_id,
-        actors.agent_did().parse()?,
-        Some(actors.agent().as_ref()),
-    )
-    .await
+    actors
+        .agent_access
+        .transact_write("test.activate_workspace_bound", |txn| {
+            Box::pin(
+                gents_session::request::lifecycle::materialize::activate_workspace_bound_in_txn(
+                    txn, doc_id,
+                ),
+            )
+        })
+        .await
 }

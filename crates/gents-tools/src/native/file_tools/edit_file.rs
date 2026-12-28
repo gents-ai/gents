@@ -161,13 +161,7 @@ impl Tool for EditFileTool {
             }
         }
 
-        let match_mode = match args.match_mode.as_deref() {
-            None | Some("ladder") => MatchMode::Ladder,
-            Some("regex") => MatchMode::Regex,
-            Some(other) => {
-                return Err(anyhow!("unknown match_mode {other:?}; valid: ladder, regex").into());
-            }
-        };
+        let match_mode = match_mode(args.match_mode.as_deref())?;
 
         // A lossy conversion followed by a full-file rewrite would silently
         // replace every invalid byte with U+FFFD.
@@ -311,14 +305,24 @@ struct EditSummary {
     first_changed_line: usize,
 }
 
-struct Edited {
+pub(super) struct Edited {
     result: String,
     edits: Vec<EditSummary>,
     replacements: usize,
-    diff: String,
+    pub(super) diff: String,
 }
 
-fn edit_batch(
+pub(super) fn match_mode(named: Option<&str>) -> Result<MatchMode> {
+    match named {
+        None | Some("ladder") => Ok(MatchMode::Ladder),
+        Some("regex") => Ok(MatchMode::Regex),
+        Some(other) => Err(anyhow!(
+            "unknown match_mode {other:?}; valid: ladder, regex"
+        )),
+    }
+}
+
+pub(super) fn edit_batch(
     content: &str,
     requests: &[EditArgs],
     match_mode: MatchMode,

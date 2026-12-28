@@ -7,10 +7,10 @@ use std::time::Duration;
 use anyhow::Result;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
-use gents_session::views::requests::{RequestOrder, RequestRows};
+use gents_session::views::requests::{RequestOrder, RequestRows, RequestStateRow, RequestStates};
 use gents_session::views::transcript::Scope;
 use gents_store::config_client::ConfigAccess;
-use rapidhash::RapidHashMap;
+use rapidhash::{RapidHashMap, RapidHashSet};
 use serde::Serialize;
 
 use super::decision::{change, resume, Event, Log, Resume, Turn};
@@ -83,6 +83,14 @@ pub(super) fn current_turn<'a>(
     running.or(waiting).or(ended)
 }
 
+/// The requests to stop: the queued ones first, then the running one.
+pub(super) fn stop_order(rows: &[AgentRequestRow]) -> Vec<&AgentRequestRow> {
+    let running = current_turn(rows).map(|row| row.request_id.as_str());
+    let mut stop: Vec<_> = rows.iter().filter(|row| !row.is_terminal()).collect();
+    stop.sort_by_key(|row| Some(row.request_id.as_str()) == running);
+    stop
+}
+
 fn turn_of(state: RequestLifecycleState) -> Turn {
     match state {
         RequestLifecycleState::Pending | RequestLifecycleState::WorkspaceBindingPending => {
@@ -110,7 +118,7 @@ impl EventLog {
     /// requests and `others`. The first one is the baseline and reports
     /// nothing. So does one whose full newest page holds nothing seen before:
     /// requests may have come and gone unseen, so it starts another log.
-    fn record(&self, newest: &[AgentRequestRow], others: &[AgentRequestRow]) {
+    fn record(&self, newest: &[RequestStateRow], others: &[RequestStateRow]) {
         let mut state = self.state();
         let overtaken = newest.len() as u64 >= RECENT_REQUESTS
             && state
@@ -145,7 +153,7 @@ impl EventLog {
                                 Event::Started => "started",
                                 Event::Ended => "ended",
                             },
-                            state: state_name(row).to_owned(),
+                            state: lifecycle.as_str().to_owned(),
                         },
                     ));
                 }
@@ -208,21 +216,28 @@ impl EventLog {
         let _observing = self.observing.lock().await;
         let node = || {
             RequestRows::new(Scope::Node(node_did.to_owned()))
-                .show_unreadable()
                 .public()
                 .order(RequestOrder::Newest)
         };
-        let mut others = access.read_view(&node().nonterminal()).await?;
-        let newest = access.read_view(&node().limit(RECENT_REQUESTS)).await?;
+        let mut others = access
+            .read_view(&RequestStates(node().nonterminal()))
+            .await?;
+        let newest = access
+            .read_view(&RequestStates(node().limit(RECENT_REQUESTS)))
+            .await?;
         let mut unread = self.unfinished();
-        unread.retain(|id| {
-            newest
-                .iter()
-                .chain(&others)
-                .all(|row| row.request_id != *id)
-        });
+        let read: RapidHashSet<&str> = newest
+            .iter()
+            .chain(&others)
+            .map(|row| row.request_id.as_str())
+            .collect();
+        unread.retain(|id| !read.contains(id.as_str()));
         if !unread.is_empty() {
-            others.extend(access.read_view(&node().request_ids(unread)).await?);
+            others.extend(
+                access
+                    .read_view(&RequestStates(node().request_ids(unread)))
+                    .await?,
+            );
         }
         self.record(&newest, &others);
         Ok(())
@@ -248,7 +263,10 @@ impl EventLog {
 mod tests {
     use super::*;
 
-    fn row(session: &str, request: &str, created: &str, state: &str) -> AgentRequestRow {
+    fn row<T>(session: &str, request: &str, created: &str, state: &str) -> T
+    where
+        T: serde::de::DeserializeOwned,
+    {
         serde_json::from_value(serde_json::json!({
             "request_id": request, "session_id": session, "created_at": created,
             "lifecycle_state": state,
@@ -290,7 +308,7 @@ mod tests {
     #[test]
     fn a_queued_message_does_not_hide_the_end_of_the_turn_before_it() {
         let log = EventLog::default();
-        let queued = row("s", "queued", "2", "pending");
+        let queued: RequestStateRow = row("s", "queued", "2", "pending");
         log.record(&[], &[]);
         let start = log.since(None).cursor;
         log.record(&[queued.clone(), row("s", "first", "1", "processing")], &[]);
@@ -306,6 +324,21 @@ mod tests {
                 ("queued", "ended")
             ]
         );
+    }
+
+    #[test]
+    fn a_close_stops_the_running_turn_last() {
+        let rows: [AgentRequestRow; 4] = [
+            row("s", "running", "4", "processing"),
+            row("s", "preparing", "3", "workspaceBindingPending"),
+            row("s", "queued", "2", "pending"),
+            row("s", "done", "1", "completed"),
+        ];
+        let order: Vec<_> = stop_order(&rows)
+            .iter()
+            .map(|row| row.request_id.as_str())
+            .collect();
+        assert_eq!(order, ["preparing", "queued", "running"]);
     }
 
     #[test]

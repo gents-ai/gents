@@ -523,6 +523,9 @@ impl App {
             Update::Opened { session, lines } => {
                 let file = self.selected_file();
                 self.opened(&session, lines);
+                if let Some(tab) = self.showing(&session) {
+                    tab.mark_waiting();
+                }
                 self.keep_file_selected(file);
             }
             Update::Running { session, rows } => {
@@ -563,6 +566,7 @@ impl App {
                 let file = self.selected_file();
                 if let Some(tab) = self.showing(&session) {
                     tab.put(line);
+                    tab.mark_waiting();
                 }
                 self.settle();
                 self.keep_file_selected(file);
@@ -650,8 +654,10 @@ impl App {
             Update::Prompts { session, prompts } => {
                 if let Some(tab) = self.showing(&session) {
                     tab.prompts = prompts;
+                    tab.mark_waiting();
                 }
             }
+            Update::ApprovalDiff { item, diff } => self.approval_diff(&item, diff),
             Update::Mailbox(entries) => self.set_mailbox(entries),
             Update::Jobs { jobs, as_of } => self.set_jobs(jobs, as_of),
             Update::Background { calls, as_of } => self.set_background(calls, as_of),
@@ -1383,6 +1389,10 @@ impl App {
             Action::Insert('o') if self.ctx() == KeyCtx::Panel && self.item_opens() => {
                 self.open_item_session();
             }
+            Action::Insert('d') if self.ctx() == KeyCtx::Panel && self.d_reads_diff() => {
+                self.toggle_approval_diff();
+            }
+            Action::SecondAct if self.d_reads_diff() => self.toggle_approval_diff(),
             Action::Insert('d') if self.ctx() == KeyCtx::Panel && self.d_dismisses() => {
                 self.dismiss();
             }

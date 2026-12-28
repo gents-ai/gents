@@ -668,7 +668,7 @@ pub(crate) fn integrator_receipt_id(workspace_id: &str, request_id: &str) -> Str
     format!("receipt-integrator-{workspace_id}-{request_id}")
 }
 
-pub(crate) fn binding_id_for(workspace_id: &str, request_id: &str) -> String {
+pub fn binding_id_for(workspace_id: &str, request_id: &str) -> String {
     format!("wb-{workspace_id}-{request_id}")
 }
 

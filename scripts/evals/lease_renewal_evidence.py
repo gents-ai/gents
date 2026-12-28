@@ -11,16 +11,45 @@ import sys
 
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 TARGET = "gents_session::request::lifecycle::execution_renewal"
-LINE = re.compile(rf"^(\S+)\s+WARN\s+(?:.*?: )?{re.escape(TARGET)}: ([^:]+?)(?:\s+(?=\w+=)|$)(.*)$")
+EXECUTOR = "gents_eval::runner::embedded::executor"
+LINE = re.compile(
+    rf"^(\S+)\s+(?:WARN|DEBUG)\s+(?:.*?: )?(?:{TARGET}|{EXECUTOR}): "
+    r"([^:]+?)(?:\s+(?=\w+=)|$)(.*)$"
+)
 FIELD = re.compile(r'\b(\w+)=(?:"([^"]*)"|(\S+))')
+EXPIRY = "execution lease renewal observed an expired lease"
+START = "execution lease renewal started"
+POLL = "execution lease renewal poll started"
+GATE = "execution lease renewal gate acquired"
+FINISH = "execution lease renewal poll finished"
+SHUTDOWN = "eval trial runtime shutdown started"
+STOPPED = "eval trial runtime shutdown finished"
+CANCEL_TIMEOUT = "eval trial cluster shutdown exceeded cancel budget; dropping cluster to force cleanup"
+DEADLINES = {
+    EXPIRY: ("snapshot_read_ms", "expired_by_ms", "lease_duration_ms"),
+    "execution lease confirmed deadline already passed before renewal attempt; revoking owner": (
+        "expired_by_ms", "lease_duration_ms",
+    ),
+    "execution lease renewal did not finish before confirmed deadline passed; revoking owner": (
+        "elapsed_ms", "lease_duration_ms",
+    ),
+    "execution lease renewal failed after confirmed deadline passed": (),
+    "execution lease expired during renewal commit admission": (
+        "snapshot_read_ms", "expired_by_ms", "elapsed_ms",
+    ),
+}
 NUMBERS = {
     "execution lease renewal wake was delayed": ("poll_delay_ms", "lease_duration_ms"),
     "execution lease renewal attempt was slow": ("elapsed_ms", "lease_duration_ms"),
-    "execution lease renewal observed an expired lease": (
-        "snapshot_read_ms", "expired_by_ms", "lease_duration_ms",
-    ),
+    START: ("process_id", "lease_duration_ms", "deadline_at_ms"),
+    POLL: ("deadline_at_ms",),
+    GATE: ("gate_wait_ms",),
+    FINISH: ("deadline_at_ms", "elapsed_ms"),
+    SHUTDOWN: ("process_id",),
+    STOPPED: ("process_id",),
+    CANCEL_TIMEOUT: (),
+    **DEADLINES,
 }
-EXPIRY = "execution lease renewal observed an expired lease"
 
 
 def read_events(path):
@@ -36,7 +65,24 @@ def read_events(path):
                 if timestamp.utcoffset() is None:
                     raise ValueError("missing timestamp offset")
                 metrics = {name: int(fields[name]) for name in NUMBERS[message]}
-                key = (fields["request_doc_id"], fields["generation"])
+                if message in (SHUTDOWN, STOPPED, CANCEL_TIMEOUT):
+                    key = fields["trial_id"]
+                    metrics["trial_id"] = key
+                    if message != CANCEL_TIMEOUT:
+                        metrics["node_did"] = fields["node_did"]
+                else:
+                    key = (fields["request_doc_id"], fields["generation"])
+                if message == START:
+                    metrics.update(request_id=fields["request_id"], node_did=fields["node_did"])
+                    if "execution_origin" in fields:
+                        metrics["execution_origin"] = fields["execution_origin"]
+                if message == POLL:
+                    metrics["trigger"] = fields["trigger"]
+                    for name in ("due_at_ms", "poll_delay_ms"):
+                        if name in fields:
+                            metrics[name] = int(fields[name])
+                if message == FINISH:
+                    metrics["outcome"] = fields["outcome"]
             except (KeyError, ValueError) as error:
                 raise ValueError(f"{path}:{lineno}: malformed renewal observation: {error}") from error
             yield timestamp.astimezone(timezone.utc), lineno, key, message, metrics
@@ -49,20 +95,65 @@ def summarize(paths):
         latest = defaultdict(dict)
         counts = Counter()
         expiries = []
+        renewals = {}
+        shutdowns = []
+        pending = {}
+        by_node = defaultdict(list)
+        started = {}
         for timestamp, _, key, message, metrics in sorted(read_events(path)):
             counts[message] += 1
             observation = {"at": timestamp.isoformat(), **metrics}
-            if message != EXPIRY:
+            if message == SHUTDOWN:
+                interval = {SHUTDOWN: observation}
+                shutdowns.append(interval)
+                pending[key] = interval
+                by_node[metrics["process_id"], metrics["node_did"]].append((timestamp, interval))
+                continue
+            if message in (STOPPED, CANCEL_TIMEOUT):
+                interval = pending.get(key)
+                if interval and (message == CANCEL_TIMEOUT or all(
+                    metrics[field] == interval[SHUTDOWN][field] for field in ("process_id", "node_did")
+                )):
+                    pending.pop(key)[message] = observation
+                else:
+                    shutdowns.append({message: observation})
+                continue
+            identity = {"request_doc_id": key[0], "generation": key[1]}
+            if message == START:
+                started[key] = timestamp
+                renewals[key] = {**identity, **observation, "polls": []}
+                continue
+            if message in (POLL, GATE, FINISH):
+                polls = renewals.setdefault(key, {**identity, "polls": []})["polls"]
+                if message == POLL or not polls or "finished" in polls[-1]:
+                    polls.append({"gate_acquisitions": []})
+                if message == POLL:
+                    polls[-1]["started"] = observation
+                elif message == GATE:
+                    polls[-1]["gate_acquisitions"].append(observation)
+                else:
+                    polls[-1]["finished"] = observation
+                continue
+            if message not in DEADLINES:
                 latest[key][message] = (timestamp, observation)
                 continue
-            expiry = {"request_doc_id": key[0], "generation": key[1], **observation}
+            expiry = {**identity, "message": message, **observation}
             expiry["prior_observations"] = {
                 event: {**prior, "before_ms": round((timestamp - posted).total_seconds() * 1000, 3)}
                 for event, (posted, prior) in latest.pop(key, {}).items()
             }
             expiries.append(expiry)
             expiries_by_second[timestamp.replace(microsecond=0)].add(str(path))
-        files.append({"log": str(path), "counts": dict(counts), "expiry_observations": expiries})
+        for key, start in started.items():
+            renewal = renewals[key]
+            node = (renewal["process_id"], renewal["node_did"])
+            intervals = by_node.get(node, [])
+            if len(intervals) == 1 and start <= intervals[0][0]:
+                renewal["shutdown"] = intervals[0][1]
+        files.append({
+            "log": str(path), "counts": dict(counts), "expiry_observations": expiries,
+            "renewals": list(renewals.values()), "trial_shutdowns": shutdowns,
+        })
 
     return {
         "logs": files,
