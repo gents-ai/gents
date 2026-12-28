@@ -3,61 +3,66 @@
 //! (`hooks/keepAwake.ts`). The screen may still turn off, and closing the lid
 //! or choosing Sleep still sleeps it. The system drops the hold with the
 //! app's process.
-use std::cell::RefCell;
+use std::sync::Mutex;
 
 use objc2::rc::Retained;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
 use objc2_foundation::{ns_string, NSActivityOptions, NSProcessInfo};
+use tauri::State;
 
-type Activity = Retained<ProtocolObject<dyn NSObjectProtocol>>;
+#[derive(Default)]
+struct Held(Option<Retained<ProtocolObject<dyn NSObjectProtocol>>>);
+// SAFETY: the activity is only kept here and handed back to `NSProcessInfo`,
+// which may be used from any thread.
+unsafe impl Send for Held {}
 
-thread_local! {
-    // The command runs on the main thread, which alone holds the activity.
-    static HELD: RefCell<Option<Activity>> = const { RefCell::new(None) };
-}
+/// The hold on the system, while there is one.
+#[derive(Default)]
+pub struct KeepAwake(Mutex<Held>);
 
-fn hold(on: bool) {
-    HELD.with_borrow_mut(|held| {
-        if on == held.is_some() {
+impl KeepAwake {
+    fn hold(&self, on: bool) {
+        let mut held = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if on == held.0.is_some() {
             return;
         }
         let process = NSProcessInfo::processInfo();
-        match held.take() {
+        match held.0.take() {
             // SAFETY: the activity came from `beginActivityWithOptions_reason`
-            // and is ended once, being taken out of the cell.
+            // and is ended once, being taken out of its place.
             Some(activity) => unsafe { process.endActivity(&activity) },
             None => {
-                *held = Some(process.beginActivityWithOptions_reason(
+                held.0 = Some(process.beginActivityWithOptions_reason(
                     NSActivityOptions::IdleSystemSleepDisabled,
                     ns_string!("An agent is working"),
                 ));
             }
         }
-    });
+    }
 }
 
-// Synchronous, so it runs on the main thread.
 #[tauri::command]
-pub fn desktop_keep_awake(on: bool) {
-    hold(on);
+pub fn desktop_keep_awake(awake: State<'_, KeepAwake>, on: bool) {
+    awake.hold(on);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn held() -> bool {
-        HELD.with_borrow(Option::is_some)
-    }
-
     #[test]
     fn one_hold_is_kept_however_often_it_is_asked_for() {
-        hold(false);
+        let awake = KeepAwake::default();
+        let held = || awake.0.lock().unwrap().0.is_some();
+        awake.hold(false);
         assert!(!held());
-        hold(true);
-        hold(true);
+        awake.hold(true);
+        awake.hold(true);
         assert!(held());
-        hold(false);
+        awake.hold(false);
         assert!(!held());
     }
 }

@@ -139,6 +139,8 @@ pub fn run() {
                 app.path().app_config_dir()?.join("show-in-menu-bar"),
             ));
             #[cfg(target_os = "macos")]
+            app.manage(keep_awake::KeepAwake::default());
+            #[cfg(target_os = "macos")]
             notifications::setup(app);
             #[cfg(desktop)]
             let main_opens = {
