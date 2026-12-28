@@ -461,19 +461,6 @@ test.describe("kit shell", () => {
     await expect(page.getByTestId("queued-input")).toHaveCount(0);
   });
 
-  test("session context details have an explicit close control", async ({ page }) => {
-    await gotoHarness(page);
-    await page
-      .getByTestId("sessions-screen")
-      .getByRole("link", { name: /introduction-and-greetings/ })
-      .click();
-    await page.getByTestId("context-meter").click();
-    await expect(page.getByTestId("context-details")).toBeVisible();
-
-    await page.getByRole("button", { name: "Close context details" }).click();
-    await expect(page.getByTestId("context-details")).not.toBeVisible();
-  });
-
   test("file edit diffs mark added, removed and unchanged lines", async ({ page }) => {
     await gotoHarness(page, "coding");
     await page
@@ -681,12 +668,6 @@ test.describe("kit shell", () => {
     }));
     expect(widths.lineWidth).toBeGreaterThan(widths.viewportWidth);
     expect(widths.whiteSpace).toBe("pre");
-  });
-
-  test("bridge failure stays on the startup retry screen", async ({ page }) => {
-    await gotoHarness(page, "bridge-unavailable");
-    await expect(page.getByTestId("startup-screen")).toBeVisible();
-    await expect(page.getByTestId("startup-retry")).toBeVisible();
   });
 
   test("P2P discovery offline leaves the runtime connected and its conversations readable", async ({

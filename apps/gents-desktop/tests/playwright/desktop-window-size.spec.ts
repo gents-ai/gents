@@ -56,10 +56,6 @@ async function expectApart(
 }
 
 test.describe("half-screen window", { tag: OWN_VIEWPORT }, () => {
-  test("the window can snap to half of a 1440pt display", () => {
-    expect(mainWindow.minWidth).toBeLessThanOrEqual(HALF_SCREEN.width);
-  });
-
   for (const viewport of [MINIMUM, HALF_SCREEN]) {
     test(`shell, chat, agents and settings fit ${viewport.width}x${viewport.height}`, async ({
       page,

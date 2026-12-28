@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useNativeWindowReadiness } from "@/hooks/useNativeWindowReadiness";
@@ -42,4 +44,11 @@ describe("native window onboarding gate", () => {
     renderHook(() => useNativeWindowReadiness(true));
     expect(native.invoke).not.toHaveBeenCalled();
   });
+});
+
+it("lets the main window snap to half of a 1440pt display", () => {
+  const conf = JSON.parse(
+    readFileSync(join(__dirname, "../src-tauri/tauri.conf.json"), "utf8"),
+  ) as { app: { windows: { minWidth: number }[] } };
+  expect(conf.app.windows[0]!.minWidth).toBeLessThanOrEqual(720);
 });
