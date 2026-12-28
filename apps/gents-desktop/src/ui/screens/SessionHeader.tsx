@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type RefObject } from "react";
 import {
   failureText,
   goalStatusText,
@@ -95,14 +95,17 @@ export function RenameField({
   title,
   onRename,
   onDone,
+  typed,
   className,
 }: {
   title: string;
   onRename: (title: string) => Promise<void>;
   onDone: () => void;
+  /** what is typed so far, for a field that is drawn again elsewhere */
+  typed?: RefObject<string | null>;
   className?: string;
 }) {
-  const [draft, setDraft] = useState(title);
+  const [draft, setDraft] = useState(() => typed?.current ?? title);
   const submit = async () => {
     const next = draft.trim();
     onDone();
@@ -128,7 +131,10 @@ export function RenameField({
         autoFocus
         aria-label={`Rename ${title}`}
         value={draft}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          if (typed) typed.current = e.target.value;
+        }}
         onBlur={() => void submit()}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
@@ -147,12 +153,14 @@ export function Title({
   onRename,
   editing: held,
   onEditingChange,
+  typed,
 }: {
   title: string;
   onRename: (title: string) => Promise<void>;
   /** held by the screen where its menu can start the rename too */
   editing?: boolean;
   onEditingChange?: (editing: boolean) => void;
+  typed?: RefObject<string | null>;
 }) {
   const [own, setOwn] = useState(false);
   const editing = held ?? own;
@@ -163,6 +171,7 @@ export function Title({
         title={title}
         onRename={onRename}
         onDone={() => setEditing(false)}
+        typed={typed}
         className="h-8 w-[28rem] max-w-full font-heading text-lg font-medium text-heading"
       />
     );
