@@ -1,5 +1,9 @@
 import { useState } from "react";
 import { toast } from "sonner";
+import {
+  BridgeInvokeError,
+  type OwnerToolsRefusal,
+} from "@source-inc/gents-desktop-client";
 import { toastFailure } from "@/lib/failure";
 import { errorText } from "../../../lib/errorText";
 
@@ -58,6 +62,9 @@ export function useDraft<T extends object>(
   const [baseline, setBaseline] = useState<T>(saved);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [ownerToolsRefusal, setOwnerToolsRefusal] = useState<OwnerToolsRefusal | null>(
+    null,
+  );
   const [created, setCreated] = useState(false);
   const savedKey = JSON.stringify(saved);
   const [followedKey, setFollowedKey] = useState(savedKey);
@@ -74,6 +81,7 @@ export function useDraft<T extends object>(
     if (!dirty || saving || hasProblems(problems)) return false;
     setSaving(true);
     setError(null);
+    setOwnerToolsRefusal(null);
     try {
       const result = await persist(draft, intent);
       setBaseline(draft);
@@ -92,6 +100,7 @@ export function useDraft<T extends object>(
     } catch (e) {
       const message = errorText(e);
       setError(message);
+      setOwnerToolsRefusal(e instanceof BridgeInvokeError ? e.ownerToolsRefusal : null);
       toastFailure("save", e);
       return false;
     } finally {
@@ -100,11 +109,13 @@ export function useDraft<T extends object>(
   };
   const set = <K extends keyof T>(k: K, v: T[K]) => {
     setError(null);
+    setOwnerToolsRefusal(null);
     setDraft((d) => ({ ...d, [k]: v }));
   };
   const reset = () => {
     setDraft(baseline);
     setError(null);
+    setOwnerToolsRefusal(null);
   };
   return {
     draft,
@@ -112,6 +123,7 @@ export function useDraft<T extends object>(
     dirty,
     saving,
     error,
+    ownerToolsRefusal,
     problems,
     save,
     reset,

@@ -1,7 +1,7 @@
 use serde_json::Value;
 
 use super::{configured_node_operation_sources, configured_plugin_refs, ToolCeiling};
-use gents_documents::{strip_tenant_metadata, DatastoreToolSurfaceDocument, Tools};
+use gents_documents::{strip_tenant_metadata, Tools};
 use gents_store::local::{ProjectedOperationSource, ProjectedPluginRef, ToolSourcePolicy};
 
 impl ToolSourcePolicy for ToolCeiling {
@@ -10,23 +10,9 @@ impl ToolSourcePolicy for ToolCeiling {
         tools: &Value,
         surfaces: &[Value],
     ) -> anyhow::Result<Vec<ProjectedOperationSource>> {
-        let tools = serde_json::from_value::<Tools>(strip_tenant_metadata(tools))?;
-        let surfaces = surfaces
-            .iter()
-            .filter_map(|surface| {
-                serde_json::from_value::<DatastoreToolSurfaceDocument>(strip_tenant_metadata(
-                    surface,
-                ))
-                .ok()
-            })
-            .collect::<Vec<_>>();
-        Ok(configured_node_operation_sources(&tools, &surfaces, self)?
-            .into_iter()
-            .map(|source| ProjectedOperationSource {
-                purpose: source.purpose,
-                permission: source.permission,
-            })
-            .collect())
+        let (tools, surfaces) =
+            gents_session::surface_root::tool_operations::decode_selection(tools, surfaces)?;
+        configured_node_operation_sources(&tools, &surfaces, self)
     }
 
     fn plugin_refs(&self, tools: &Value) -> anyhow::Result<Vec<ProjectedPluginRef>> {
@@ -54,20 +40,7 @@ impl ToolSourcePolicy for ToolCeiling {
     }
 
     fn selected_surfaces(&self, node: &str, tools: &Value) -> Option<Vec<String>> {
-        let mut ids =
-            gents_documents::references_of(gents_store::collection::Collection::Tools, tools, node)
-                .ok()?
-                .into_iter()
-                .filter(|reference| {
-                    reference.collection
-                        == gents_store::collection::Collection::DatastoreToolSurface
-                })
-                .map(|reference| reference.id)
-                .filter(|id| !id.is_empty())
-                .collect::<Vec<_>>();
-        ids.sort();
-        ids.dedup();
-        Some(ids)
+        gents_session::surface_root::tool_operations::selected_surfaces(node, tools)
     }
 }
 

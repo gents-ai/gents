@@ -591,7 +591,7 @@ async fn pooled_wave_tenant_tools_fixture_survives_bootstrap_close_and_reopen() 
         FixtureDocument, InferenceBinding, TrialFixtures, TrialSpec,
     };
     use gents_pack::pack::{declared_paths, digest_declared_assets, PackManifest};
-    use gents_store::local::tool_permission_projection::TENANT_FORBIDDEN_SCHEMA_PERMISSIONS;
+    use gents_store::local::tenant_projection::TENANT_FORBIDDEN_SCHEMA_PERMISSIONS;
 
     support::init_test_tracing();
 

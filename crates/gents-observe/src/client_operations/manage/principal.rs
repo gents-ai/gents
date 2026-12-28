@@ -164,14 +164,42 @@ pub async fn patch_config_components_on(
     )],
 ) -> Result<()> {
     let admission = observe_agent_patches(access, node_did, patches).await?;
-    access
+    let result = access
         .transact_write("desktop.config.components.patch", |txn| {
             let admission = admission.as_ref();
             Box::pin(async move {
                 patch_config_components_in_txn(txn, node_did, admission, patches).await
             })
         })
-        .await
+        .await;
+    match result {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            if super::owner_tools::projection_denied(&error) {
+                match super::owner_tools::patch_candidates(access, node_did, patches).await {
+                    Ok(candidates) => {
+                        if let Some(refusal) = super::owner_tools::refusal_for_error(
+                            access,
+                            node_did,
+                            &candidates,
+                            &error,
+                            None,
+                        )
+                        .await
+                        {
+                            return Err(super::owner_tools::failure(refusal, error));
+                        }
+                    }
+                    Err(read_error) => tracing::warn!(
+                        node_did,
+                        error = %gents_protocol::error_chain::ErrorChain(read_error.as_ref()),
+                        "could not resolve affected Agents for a source-projection refusal"
+                    ),
+                }
+            }
+            Err(error)
+        }
+    }
 }
 
 /// The operations layer's observation of the actor's grants on every Agent
