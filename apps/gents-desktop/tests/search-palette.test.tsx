@@ -136,6 +136,51 @@ describe("the search palette", () => {
     expect(view.nav().route).toMatchObject({ name: "sessions" });
   });
 
+  it("reaches the preview and the scope's button from the keyboard", () => {
+    const view = open();
+    act(() =>
+      openSearch({ kind: "session", scope: { label: "Default", holds: () => true } }),
+    );
+    const box = screen.getByRole<HTMLInputElement>("combobox", { name: "Search" });
+    const key = (name: string, init = {}) =>
+      fireEvent.keyDown(document.activeElement!, { key: name, ...init });
+    const links = () =>
+      within(screen.getByRole("group", { name: "Preview" })).getAllByRole("link");
+    act(() => box.focus());
+
+    /* → acts on the text until its end is reached */
+    fireEvent.change(box, { target: { value: "r" } });
+    box.setSelectionRange(0, 0);
+    key("ArrowRight");
+    expect(box).toHaveFocus();
+    fireEvent.change(box, { target: { value: "" } });
+
+    key("ArrowRight");
+    expect(links()[0]).toHaveFocus();
+    key("Tab");
+    expect(links()[1] ?? box).toHaveFocus();
+    key("ArrowLeft");
+    expect(box).toHaveFocus();
+    key("ArrowRight");
+    key("Tab", { shiftKey: true });
+    expect(box).toHaveFocus();
+
+    key("ArrowLeft");
+    const off = screen.getByRole("button", { name: /^Search every session/ });
+    expect(off).toHaveFocus();
+    key("ArrowRight");
+    expect(box).toHaveFocus();
+    fireEvent.click(off);
+    expect(box).toHaveFocus();
+    expect(screen.queryByRole("button", { name: /^Search every session/ })).toBeNull();
+
+    /* Enter on a link is the link's, not the chosen result's */
+    key("ArrowRight");
+    const before = view.nav().route;
+    key("Enter");
+    expect(view.nav().route).toEqual(before);
+  });
+
   it("asks the system not to autocorrect the query, so ↓ reaches the results", () => {
     open();
     const field = screen.getByRole("combobox");

@@ -382,6 +382,7 @@ function PaletteBody({
     const item = flat[index];
     if (item && item.key !== choice?.key) setChoice({ key: item.key, index });
   };
+  const scopeOff = useRef<HTMLButtonElement>(null);
   const listId = useId();
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -428,7 +429,62 @@ function PaletteBody({
   const previewed =
     current && !("more" in current) && PREVIEWED.has(filter) ? current : null;
 
+  const preview = useRef<HTMLDivElement>(null);
+  const previewControls = () => [
+    ...(preview.current?.querySelectorAll<HTMLElement>(
+      'a[href], button:not(:disabled):not([tabindex="-1"])',
+    ) ?? []),
+  ];
+  /* → from the end of the field goes into the preview. There the arrows and
+     Tab step through its controls, and ← or stepping off either end comes
+     back. Focus is moved here rather than left to Tab: the webview's own Tab
+     passes over links. */
+  const onPreviewKeyDown = (ev: React.KeyboardEvent) => {
+    const step =
+      ev.key === "ArrowDown" || (ev.key === "Tab" && !ev.shiftKey)
+        ? 1
+        : ev.key === "ArrowUp" || (ev.key === "Tab" && ev.shiftKey)
+          ? -1
+          : 0;
+    if (step === 0 && ev.key !== "ArrowLeft") return;
+    ev.preventDefault();
+    const controls = previewControls();
+    const at = controls.indexOf(document.activeElement as HTMLElement);
+    const next = step === 0 || at < 0 ? undefined : controls[at + step];
+    (next ?? searchInput.current)?.focus();
+  };
+
   const onKeyDown = (ev: React.KeyboardEvent) => {
+    if (preview.current?.contains(ev.target as Node)) return onPreviewKeyDown(ev);
+    /* on the scope's button, Enter and Space press it; any other key goes on
+       from the field */
+    if (scopeOff.current && ev.target === scopeOff.current) {
+      if (isEnter(ev) || ev.key === " ") return;
+      searchInput.current?.focus();
+      if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") {
+        ev.preventDefault();
+        return;
+      }
+    }
+    if (
+      ev.key === "ArrowRight" &&
+      !ev.metaKey &&
+      !ev.ctrlKey &&
+      !ev.altKey &&
+      !ev.shiftKey
+    ) {
+      const field = searchInput.current;
+      const first = previewControls()[0];
+      if (!first || (field && field.selectionStart !== query.length)) return;
+      ev.preventDefault();
+      first.focus();
+      return;
+    }
+    if (ev.key === "ArrowLeft" && scoped && !query) {
+      ev.preventDefault();
+      scopeOff.current?.focus();
+      return;
+    }
     if (ev.key === "Backspace" && !query && scoped) setScope(null);
     if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
       ev.preventDefault();
@@ -455,6 +511,7 @@ function PaletteBody({
           <span className="flex h-6 max-w-56 shrink-0 items-center gap-1 rounded-md bg-accent pr-1 pl-2 text-xs">
             <span className="truncate">{scoped.label}</span>
             <button
+              ref={scopeOff}
               type="button"
               aria-label={`Search every session, not only ${scoped.label}`}
               onClick={() => {
@@ -546,6 +603,9 @@ function PaletteBody({
             so the list doesn't change width under the pointer */}
         {PREVIEWED.has(filter) && (
           <div
+            ref={preview}
+            role="group"
+            aria-label="Preview"
             data-testid="search-preview"
             className="w-84 shrink-0 overflow-y-auto border-l border-border p-4 max-md:hidden"
           >
@@ -569,6 +629,11 @@ function PaletteBody({
         <span className="flex items-center gap-1.5">
           Kind <Kbd>⇥</Kbd>
         </span>
+        {previewed && (
+          <span className="flex items-center gap-1.5 max-md:hidden">
+            Preview <Kbd>→</Kbd>
+          </span>
+        )}
         <span className="ml-auto flex items-center gap-1.5">
           Close <Kbd>Esc</Kbd>
         </span>
