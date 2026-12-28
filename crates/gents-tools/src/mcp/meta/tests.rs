@@ -280,6 +280,80 @@ async fn a_failed_discovery_is_shared_by_every_flat_tool_for_one_request() {
     context.node.shutdown().await.unwrap();
 }
 
+#[test]
+fn presentation_matches_lean() {
+    gents_lean_vocab::families::proofs_mcp_health_recovery_presentation::replay(
+        |input: &gents_lean_vocab::families::proofs_mcp_health_recovery_presentation::Input<
+            super::Listing,
+        >| super::presentation(input.required, input.listing),
+    );
+}
+
+/// The surface is built while the service is down and never rebuilt.
+#[nuclei::test]
+async fn an_optional_flat_service_down_at_build_is_named_and_used_once_it_returns() {
+    let (node, _runtime) = remote_node().await;
+    let up = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let serving = up.clone();
+    let pool = crate::mcp::pool::McpPool::new_with_tool_handlers(
+        move |_, _| {
+            let serving = serving.load(Ordering::SeqCst);
+            async move {
+                anyhow::ensure!(serving, "service is down");
+                Ok(catalog())
+            }
+        },
+        |_| async { Ok(make_call_result(&["executed"])) },
+    );
+    let mut context = remote_context(node, pool);
+    context.remote_tools.services[0].style = RemoteToolStyle::Flat;
+    let tools = super::build_meta_tools(context.clone()).await.unwrap();
+    let names: Vec<_> = tools.iter().map(|tool| tool.name()).collect();
+    assert_eq!(names, ["discover_tools", "describe_tool", "call_tool"]);
+    let note = tools[0].definition(String::new()).await.description;
+    assert!(
+        note.contains("did not answer") && note.contains("shared"),
+        "{note}"
+    );
+
+    up.store(true, Ordering::SeqCst);
+    let envelope = gents_loop::tool::ToolCallEnvelope::default();
+    let listed = tools[0].call("{}".into(), &envelope).await.unwrap();
+    assert!(
+        listed.contains("selected") && !listed.contains("hidden"),
+        "{listed}"
+    );
+    let call = |tool: &str| {
+        serde_json::json!({"service_id": "shared", "tool_name": tool, "arguments": {"value": 1}})
+            .to_string()
+    };
+    assert_eq!(
+        tools[2].call(call("selected"), &envelope).await.unwrap(),
+        "executed"
+    );
+    assert!(tools[2].call(call("hidden"), &envelope).await.is_err());
+
+    up.store(false, Ordering::SeqCst);
+    context.mcp_pool.remove("shared").await;
+    context.remote_tools.services[0].required = true;
+    assert!(super::build_meta_tools(context.clone()).await.is_err());
+
+    context.remote_tools.services[0].required = false;
+    let access = gents_store::config_client::ConfigAccess::local_as(
+        context.node.clone(),
+        context.actor.clone(),
+    );
+    access
+        .write("test.mcp.disable", r#"mutation { update_ToolServiceRegistry(filter: { service_id: { _eq: "shared" } }, input: { enabled: false }) { _docID } }"#)
+        .await
+        .unwrap();
+    assert!(super::build_meta_tools(context.clone())
+        .await
+        .unwrap()
+        .is_empty());
+    context.node.shutdown().await.unwrap();
+}
+
 #[nuclei::test]
 async fn flat_definitions_follow_the_connection_without_rebuilding_the_slot() {
     let (node, _runtime) = remote_node().await;

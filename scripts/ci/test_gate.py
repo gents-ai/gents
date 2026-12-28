@@ -159,6 +159,15 @@ class LocalPrerequisitePreflight(unittest.TestCase):
                         self.assertIn("ts-unit: npm", error.getvalue())
                         run.assert_not_called()
 
+    def test_lint_subjobs_declare_their_own_prerequisites(self):
+        self.assertEqual(set(gate.local_prerequisites({}, "lint:check")), {gate.HAKARI_PREREQUISITE})
+        self.assertEqual(set(gate.local_prerequisites({}, "lint:clippy")), {gate.CLIPPY_PREREQUISITE})
+        self.assertEqual(set(gate.local_prerequisites(select("clippy.toml"), "lint")), {gate.CLIPPY_PREREQUISITE})
+        self.assertEqual(
+            set(gate.local_prerequisites(select("crates/gents-loop/src/lib.rs"), "lint")),
+            {gate.HAKARI_PREREQUISITE, gate.CLIPPY_PREREQUISITE},
+        )
+
 
 class ScheduledRun(unittest.TestCase):
     def scheduled(self, **environment):
@@ -293,6 +302,50 @@ class Selection(unittest.TestCase):
             ["cargo", "check", *packages, "--profile", "ci-native"],
             ["cargo", "clippy", *packages, "--all-targets", "--profile", "ci-native", "--", "-D", "warnings"],
         ])
+
+    def test_lint_passes_dispatch_check_and_clippy_independently(self):
+        selection = select("crates/gents-loop/src/lib.rs")
+        packages = [flag for pkg in selection["built"] for flag in ("-p", pkg)]
+        self.assertEqual([entry["unit"] for entry in selection["lint_passes"]], ["lint:check", "lint:clippy"])
+        for lint_pass, expected in (
+            ("check", [
+                ["cargo", "hakari", "generate", "--diff"],
+                ["cargo", "check", *packages, "--profile", "ci-native"],
+            ]),
+            ("clippy", [
+                ["cargo", "clippy", *packages, "--all-targets", "--profile", "ci-native", "--", "-D", "warnings"],
+            ]),
+        ):
+            with self.subTest(lint_pass=lint_pass):
+                calls = []
+                with mock.patch.dict(os.environ, {"PROFILE": "ci-native"}), \
+                        mock.patch.object(gate, "keep_core_packs_fresh"), \
+                        mock.patch.object(gate, "system_preflight", return_value=True), \
+                        mock.patch.object(gate, "sh", lambda cmd, calls=calls, **_: calls.append(cmd) or True):
+                    gate.run(selection, f"lint:{lint_pass}")
+                self.assertEqual(calls, expected)
+        # clippy.toml alone selects only the clippy pass, not cargo check.
+        clippy_only = select("clippy.toml")
+        self.assertEqual([entry["unit"] for entry in clippy_only["lint_passes"]], ["lint:clippy"])
+        calls = []
+        with mock.patch.object(gate, "keep_core_packs_fresh"), \
+                mock.patch.object(gate, "system_preflight", return_value=True), \
+                mock.patch.object(gate, "sh", lambda cmd, **_: calls.append(cmd) or True), \
+                contextlib.redirect_stdout(io.StringIO()):
+            gate.run(clippy_only, "lint:check")
+        self.assertEqual(calls, [])
+        with mock.patch.object(gate, "keep_core_packs_fresh"), self.assertRaises(SystemExit):
+            gate.run(selection, "lint:nonexistent")
+        # GATE_ONLY can focus a single lint pass.
+        focused = gate.plan([], MEMBERS, everything=True, only={"lint:check"})
+        self.assertEqual(focused["jobs"], ["lint"])
+        self.assertEqual([entry["unit"] for entry in focused["lint_passes"]], ["lint:check"])
+        # Workflow runs lint as a matrix over lint_passes; hakari & graph metrics run only on check.
+        lint_block = workflow_jobs(CI)["lint"]
+        self.assertIn("matrix: ${{ fromJSON(needs.plan.outputs.lint_passes) }}", lint_block)
+        self.assertIn('make gate-run JOB="lint:${{ matrix.pass }}"', lint_block)
+        self.assertIn("if: matrix.pass == 'check'", lint_block)
+        self.assertIn("unit: ${{ matrix.unit }}", lint_block)
 
     def test_an_archive_builds_the_helpers_its_tests_run(self):
         self.assertEqual(gate.archive_packages(["gents-tools"]), ["gents-tools", "gents-fs-runner"])
@@ -670,8 +723,8 @@ class Shards(unittest.TestCase):
     def test_the_build_jobs_slice_splits_into_the_roles_partitions_on_any_runner(self):
         count = ROLES["portable"]["partitions"]
         archives = sharded(1, everything=True)["archives"]
-        slices = [entry for entry in archives if entry.get("partition") != "vera"]
-        vera_entries = [entry for entry in archives if entry.get("partition") == "vera"]
+        slices = [entry for entry in archives if not str(entry.get("partition", "")).startswith("vera")]
+        vera_entries = [entry for entry in archives if str(entry.get("partition", "")).startswith("vera")]
         self.assertEqual([(entry["partition"], entry["partitions"]) for entry in slices],
                          [(index, count) for index in range(1, count + 1)])
         self.assertEqual([entry["runs_on"] for entry in archives], [ROLES["portable"]["labels"]] * len(archives))
@@ -693,24 +746,32 @@ class Shards(unittest.TestCase):
                 self.assertIn(helper, built_pkgs)
         self.assertGreaterEqual(sum(1 for entry in slices if entry["go"]), 1)
         self.assertLessEqual(sum(1 for entry in slices if entry["go"]), len(gate.AFTERBURNER))
-        self.assertEqual(len(vera_entries), 1)
-        self.assertEqual(vera_entries[0]["packages"], "")
-        self.assertEqual(vera_entries[0]["vera"], "gents-store gents-shared-home gents-tools gents-toolcalls gents gents-cli")
-        self.assertEqual(vera_entries[0]["unit"], "build:portable:vera")
+        # Vera splits into 2 balanced disjoint shards covering 100% of VERA_TESTS.
+        self.assertEqual([(e["partition"], e["unit"]) for e in vera_entries],
+                         [("vera-1", "build:portable:vera-1"), ("vera-2", "build:portable:vera-2")])
+        self.assertTrue(all(e["packages"] == "" for e in vera_entries))
+        self.assertEqual(vera_entries[0]["vera"], "gents-store gents-shared-home gents-tools gents-toolcalls gents")
+        self.assertEqual(vera_entries[1]["vera"], "gents-cli")
 
     def test_six_portable_partitions_isolate_heavy_crates_and_deep_compile_chains(self):
         self.assertEqual(ROLES["portable"]["partitions"], 6)
         self.assertEqual(gate.BROWSER_SHARDS, 6)
         selection = sharded(1, everything=True)
-        slices = [entry for entry in selection["archives"] if entry.get("partition") != "vera"]
-        heavy = ("gents", "gents-toolcalls", "gents-cli", "gents-session", "gents-automation", "gents-eval")
+        slices = [entry for entry in selection["archives"] if not str(entry.get("partition", "")).startswith("vera")]
+        heavy = ("gents", "gents-eval", "gents-cli", "gents-session", "gents-toolcalls", "gents-lean-vocab")
         bucket_of = {
             pkg: entry["partition"]
             for entry in slices
             for pkg in entry["packages"].split()
         }
-        # Each of the 6 heaviest crates seeds its own disjoint partition.
+        # Each of the 6 compile+test-heaviest crates seeds its own disjoint partition.
         self.assertEqual(len({bucket_of[crate] for crate in heavy}), len(heavy))
+        # Heavy gents-eval and gents stay isolated from gents-lean-vocab and gents-tools.
+        self.assertEqual(
+            next(entry["packages"].split() for entry in slices if entry["partition"] == bucket_of["gents-eval"]),
+            ["gents-eval"],
+        )
+        self.assertNotEqual(bucket_of["gents"], bucket_of["gents-tools"])
         # Depth-aware packing keeps upper-layer lightweight crates out of shallower buckets.
         depths = gate.workspace_depths()
         max_depth = max(
@@ -892,7 +953,7 @@ class Shards(unittest.TestCase):
                     mock.patch.object(gate, "nextest", lambda arguments, **options: events.append(arguments[0]) or True), \
                     mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls, contract=contract: contract)):
                 os.environ.pop("GITHUB_ACTIONS", None)
-                gate.run(selection, "build:portable:vera")
+                gate.run(selection, "build:portable:vera-1")
             if built:
                 self.assertEqual((events[0], events[-1]), ("wait", "stop"))
                 self.assertEqual(set(events[1:-1]), {"run"})
@@ -1030,10 +1091,14 @@ class VeraTests(unittest.TestCase):
     def test_the_archive_runs_the_vera_tests_of_the_crates_it_holds(self):
         expected = "gents-store gents-shared-home gents-tools gents-toolcalls gents gents-cli"
         partitioned = with_event("merge_group", lambda: sharded(1, everything=True))
-        vera_entry = next(entry for entry in partitioned["archives"] if entry.get("partition") == "vera")
-        self.assertEqual(vera_entry["vera"], expected)
+        vera_entries = [entry for entry in partitioned["archives"]
+                        if str(entry.get("partition", "")).startswith("vera")]
+        self.assertEqual([entry["partition"] for entry in vera_entries], ["vera-1", "vera-2"])
+        self.assertEqual(vera_entries[0]["vera"], "gents-store gents-shared-home gents-tools gents-toolcalls gents")
+        self.assertEqual(vera_entries[1]["vera"], "gents-cli")
+        self.assertEqual(" ".join(entry["vera"] for entry in vera_entries), expected)
         self.assertTrue(all(entry["vera"] == "" for entry in partitioned["archives"]
-                            if entry.get("partition") != "vera"))
+                            if not str(entry.get("partition", "")).startswith("vera")))
         multi = with_event("merge_group", lambda: sharded(3, everything=True))
         self.assertEqual(multi["archives"][0]["vera"], expected)
         draft = with_event("push", lambda: sharded(1, "crates/gents-store/src/graphql.rs", tier="draft"))
@@ -1041,6 +1106,15 @@ class VeraTests(unittest.TestCase):
         client = with_event("push", lambda: sharded(1, "crates/gents-cli/src/lib.rs"))
         client_vera = " ".join(entry["vera"] for entry in client["archives"] if entry["vera"])
         self.assertEqual(client_vera, "gents-cli")
+        # Single-side Vera selection stays one partition instead of spawning an empty shard.
+        self.assertEqual(gate.vera_partitions(["gents-cli"]), [("vera", ["gents-cli"])])
+        self.assertEqual(gate.vera_partitions(["gents-store", "gents-shared-home"]),
+                         [("vera", ["gents-store", "gents-shared-home"])])
+        # vera_partitions consumes vera_tests() output cleanly as its single filter owner.
+        vera = gate.vera_tests(["gents-protocol", "gents-store", "gents-cli", "gents-host"])
+        self.assertEqual(vera, "gents-store gents-cli")
+        self.assertEqual(gate.vera_partitions(vera.split()), [("vera-1", ["gents-store"]), ("vera-2", ["gents-cli"])])
+        self.assertEqual(gate.vera_partitions(gate.vera_tests(["gents-protocol"]).split()), [])
 
     def test_a_pull_request_runs_them_too(self):
         pr_vera = [entry["vera"] for entry in with_event("pull_request", lambda: sharded(1, everything=True))["archives"]
@@ -1057,32 +1131,63 @@ class VeraTests(unittest.TestCase):
 
     def test_vera_partition_runs_only_vera_tests_against_shared_tree_and_sccache(self):
         selection = sharded(1, everything=True)
-        calls = []
+        for part, expected_pkgs in (
+            ("vera-1", ["gents-store", "gents-shared-home", "gents-tools", "gents-toolcalls", "gents"]),
+            ("vera-2", ["gents-cli"]),
+        ):
+            with self.subTest(partition=part):
+                calls = []
+                with tempfile.TemporaryDirectory() as directory, \
+                        mock.patch.dict(os.environ, {
+                            "CARGO_TARGET_DIR": "/cache/runner-a",
+                            "RUSTC_WRAPPER": "/usr/local/bin/sccache",
+                            "CARGO_INCREMENTAL": "0",
+                        }), \
+                        mock.patch.object(gate, "ROOT", Path(directory)), \
+                        mock.patch.object(gate, "nextest", lambda arguments, calls=calls, **options: calls.append((arguments, options)) or True), \
+                        mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls: None)), \
+                        mock.patch.object(gate, "results", []), contextlib.redirect_stdout(io.StringIO()):
+                    gate.run(selection, f"build:portable:{part}")
+                self.assertEqual(len(calls), 1)
+                [(arguments, options)] = calls
+                self.assertEqual(arguments[0], "run")
+                self.assertEqual(arguments[arguments.index("--target-dir") + 1], "/cache/runner-a")
+                self.assertIsNone(options.get("extra_env"))
+                self.assertEqual(options["drop_env"], ("CARGO_TARGET_DIR",))
+                self.assertEqual(
+                    arguments[arguments.index("--features") + 1],
+                    ",".join(f"{pkg}/vera" for pkg in expected_pkgs),
+                )
+                filterset = arguments[arguments.index("-E") + 1]
+                for package in expected_pkgs:
+                    self.assertIn(gate.vera_package_filterset(package), filterset)
+        # Cold Lean contract in a Vera partition overlaps `nextest run --no-run` with lake build.
+        events = []
+
+        class ColdLean:
+            cached = False
+
+            def wait(self):
+                events.append("lean.wait")
+                return True
+
+            def stop(self):
+                events.append("lean.stop")
+
         with tempfile.TemporaryDirectory() as directory, \
-                mock.patch.dict(os.environ, {
-                    "CARGO_TARGET_DIR": "/cache/runner-a",
-                    "RUSTC_WRAPPER": "/usr/local/bin/sccache",
-                    "CARGO_INCREMENTAL": "0",
-                }), \
                 mock.patch.object(gate, "ROOT", Path(directory)), \
-                mock.patch.object(gate, "nextest", lambda arguments, **options: calls.append((arguments, options)) or True), \
-                mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls: None)), \
+                mock.patch.object(gate, "nextest", lambda args, **_: events.append(("nextest", args[:2])) or True), \
+                mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls: ColdLean())), \
                 mock.patch.object(gate, "results", []), contextlib.redirect_stdout(io.StringIO()):
-            gate.run(selection, "build:portable:vera")
-        self.assertEqual(len(calls), 1)
-        [(arguments, options)] = calls
-        self.assertEqual(arguments[0], "run")
-        self.assertEqual(arguments[arguments.index("--target-dir") + 1], "/cache/runner-a")
-        self.assertIsNone(options.get("extra_env"))
-        self.assertEqual(options["drop_env"], ("CARGO_TARGET_DIR",))
-        self.assertEqual(
-            arguments[arguments.index("--features") + 1],
-            "gents-store/vera,gents-shared-home/vera,gents-tools/vera,gents-toolcalls/vera,gents/vera,gents-cli/vera",
-        )
-        filterset = arguments[arguments.index("-E") + 1]
-        for package in gate.VERA_TESTS:
-            self.assertIn(gate.vera_package_filterset(package), filterset)
+            gate.run(selection, "build:portable:vera-2")
+        self.assertEqual(events, [
+            ("nextest", ["run", "--no-run"]),
+            "lean.wait",
+            ("nextest", ["run", "-p"]),
+            "lean.stop",
+        ])
         # Single-package selections pass only that package's target flag and feature.
+        calls = []
         for package, expected_tail in (
             ("gents-store", ["run", "-p", "gents-store", "--lib", "--features", "gents-store/vera"]),
             ("gents-cli", ["run", "-p", "gents-cli", "--lib", "--test", "integration", "--features", "gents-cli/vera"]),
@@ -1091,7 +1196,7 @@ class VeraTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as directory, \
                     mock.patch.dict(os.environ, {"CARGO_TARGET_DIR": "/cache/runner-a"}), \
                     mock.patch.object(gate, "ROOT", Path(directory)), \
-                    mock.patch.object(gate, "nextest", lambda arguments, **options: calls.append((arguments, options)) or True), \
+                    mock.patch.object(gate, "nextest", lambda arguments, calls=calls, **options: calls.append((arguments, options)) or True), \
                     mock.patch.object(gate, "results", []):
                 gate.run_vera_tests([package])
             self.assertEqual(len(calls), 1)
@@ -1238,7 +1343,7 @@ class RepositoryVariables(unittest.TestCase):
                 with contextlib.redirect_stdout(io.StringIO()):
                     gate.emit(gate.resolve_plan(arguments))
                 lines = Path(os.environ["GITHUB_OUTPUT"]).read_text().splitlines()
-                return {key: json.loads(value) if key != "tests" else value
+                return {key: value if key in ("tests", "lean_sources_hash") else json.loads(value)
                         for key, value in (line.split("=", 1) for line in lines)}
         finally:
             for name in self.NAMES:
@@ -1253,8 +1358,10 @@ class RepositoryVariables(unittest.TestCase):
         self.assertFalse(portable & {entry["job"] for entry in outputs["matrix"]["include"]})
         archives = outputs["archives"]["include"]
         expected_partitions = list(range(1, ROLES["portable"]["partitions"] + 1))
-        if any(archive.get("vera") for archive in archives):
-            expected_partitions.append("vera")
+        vera_parts = [archive.get("partition") for archive in archives
+                      if str(archive.get("partition", "")).startswith("vera")]
+        if vera_parts:
+            expected_partitions.extend(vera_parts)
         self.assertEqual([archive.get("partition") for archive in archives], expected_partitions)
         for archive in archives:
             self.assertTrue(archive["run"])
@@ -1268,7 +1375,7 @@ class RepositoryVariables(unittest.TestCase):
 
     def test_build_and_shard_read_the_plan_outputs_gate_writes(self):
         jobs = workflow_jobs(CI)
-        for name in ("jobs", "archives", "shards", "matrix", "plan", "tests"):
+        for name in ("jobs", "archives", "shards", "matrix", "plan", "tests", "lint_passes", "lean_sources_hash"):
             self.assertIn(f"{name}: ${{{{ steps.plan.outputs.{name} }}}}", jobs["plan"])
         self.assertIn("contains(fromJSON(needs.plan.outputs.jobs), 'build:portable')", jobs["build"])
         self.assertIn("matrix: ${{ fromJSON(needs.plan.outputs.archives) }}", jobs["build"])
@@ -2153,20 +2260,159 @@ class ContractBuilds(unittest.TestCase):
 
             before = len(gate.results)
             try:
+                times = iter([1000.0, 1000.05, 1600.0])
                 with mock.patch.object(gate, "ROOT", root), \
+                        mock.patch.object(gate.time, "time", side_effect=lambda: next(times, 1600.0)), \
                         mock.patch.object(gate.shutil, "which", return_value="/usr/bin/lake"), \
                         mock.patch.object(gate.subprocess, "Popen", side_effect=AssertionError("lake must not run")):
                     contract = gate.LeanContract.start()
                     self.assertIsNotNone(contract)
                     self.assertTrue(contract.cached)
+                    self.assertFalse(hasattr(contract, "started"))
+                    # Even if 600s of Rust compile elapses between start() and wait(), cached
+                    # timing records only the ~0s check cost.
                     self.assertTrue(contract.wait())
                     contract.stop()
+                self.assertEqual(gate.results[-1][0], "lean contract (cached)")
+                self.assertLess(gate.results[-1][3], 1.0)
             finally:
                 del gate.results[before:]
 
             # Mutating any Lean file invalidates the cache immediately.
             (proofs / "Proofs/Sample.lean").write_text("def x : Nat := 2\n")
             self.assertFalse(gate.contract_cache_fresh(proofs))
+
+    def test_lean_contract_uses_verified_prebuilt_snapshot_and_rejects_stale_hash(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            proofs = root / gate.PROOFS
+            (proofs / "Proofs").mkdir(parents=True)
+            (proofs / "lean-toolchain").write_text("leanprover/lean4:v4.18.0\n")
+            (proofs / "lakefile.lean").write_text("package proofs\n")
+            (proofs / "Proofs/Sample.lean").write_text("def x : Nat := 1\n")
+            artifact_dir = root / ".gate" / "lean-contract"
+            artifact_dir.mkdir(parents=True)
+            snap = artifact_dir / gate.LEAN_CONTRACT_SNAPSHOT_NAME
+            snap.write_bytes(gate.CONTRACT_JSON_BEGIN + b"\n{\"ok\":true}\n" + gate.CONTRACT_JSON_END + b"\n")
+            sources_hash = gate.lean_sources_hash(proofs)
+            (artifact_dir / gate.LEAN_CONTRACT_HASH_NAME).write_text(sources_hash + "\n")
+
+            # Relative GATE_LEAN_CONTRACT_DIR and GITHUB_ACTIONS default both resolve against ROOT.
+            with mock.patch.object(gate, "ROOT", root), \
+                    mock.patch.dict(os.environ, {"GATE_LEAN_CONTRACT_DIR": ".gate/lean-contract"}, clear=False):
+                self.assertEqual(gate.lean_contract_artifact_dir(), artifact_dir)
+            with mock.patch.object(gate, "ROOT", root), \
+                    mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}, clear=False):
+                os.environ.pop("GATE_LEAN_CONTRACT_DIR", None)
+                self.assertEqual(gate.lean_contract_artifact_dir(), artifact_dir)
+
+            before = len(gate.results)
+            try:
+                times = iter([2000.0, 2000.05, 2600.0])
+                with mock.patch.object(gate, "ROOT", root), \
+                        mock.patch.object(gate.time, "time", side_effect=lambda: next(times, 2600.0)), \
+                        mock.patch.dict(os.environ, {"GATE_LEAN_CONTRACT_DIR": ".gate/lean-contract"}, clear=False), \
+                        mock.patch.object(gate.shutil, "which", return_value=None), \
+                        mock.patch.object(gate.subprocess, "Popen", side_effect=AssertionError("lake must not run")):
+                    os.environ.pop("GENTS_LEAN_CONTRACT_FILE", None)
+                    contract = gate.LeanContract.start()
+                    self.assertIsNotNone(contract)
+                    self.assertTrue(contract.cached)
+                    self.assertFalse(hasattr(contract, "started"))
+                    self.assertEqual(os.environ.get("GENTS_LEAN_CONTRACT_FILE"), str(snap))
+                    self.assertTrue(contract.wait())
+                    contract.stop()
+                self.assertEqual(gate.results[-1][0], "lean contract (cached)")
+                self.assertLess(gate.results[-1][3], 1.0)
+            finally:
+                os.environ.pop("GENTS_LEAN_CONTRACT_FILE", None)
+                del gate.results[before:]
+
+            # Explicit GENTS_LEAN_CONTRACT_FILE requires a matching sources_hash.txt sidecar;
+            # missing or mismatched sidecars are rejected and unset from os.environ so stale
+            # overrides cannot leak into downstream test processes.
+            external_dir = root / "external"
+            external_dir.mkdir()
+            external_snap = external_dir / "custom.snapshot"
+            external_snap.write_bytes(gate.CONTRACT_JSON_BEGIN + b"\n{\"external\":true}\n" + gate.CONTRACT_JSON_END + b"\n")
+            external_hash = external_dir / gate.LEAN_CONTRACT_HASH_NAME
+            empty_artifact_dir = root / "empty-artifact"
+            empty_artifact_dir.mkdir()
+
+            with mock.patch.object(gate, "ROOT", root), \
+                    mock.patch.dict(os.environ, {
+                        "GATE_LEAN_CONTRACT_DIR": str(empty_artifact_dir),
+                        "GENTS_LEAN_CONTRACT_FILE": str(external_snap),
+                    }, clear=False):
+                # Missing sidecar -> rejected and unset.
+                self.assertIsNone(gate.try_load_prebuilt_contract_snapshot(proofs))
+                self.assertNotIn("GENTS_LEAN_CONTRACT_FILE", os.environ)
+
+                # Mismatched sidecar -> rejected and unset.
+                external_hash.write_text("0" * 64 + "\n")
+                os.environ["GENTS_LEAN_CONTRACT_FILE"] = str(external_snap)
+                self.assertIsNone(gate.try_load_prebuilt_contract_snapshot(proofs))
+                self.assertNotIn("GENTS_LEAN_CONTRACT_FILE", os.environ)
+
+                # Matching sidecar -> accepted and preserved.
+                external_hash.write_text(sources_hash + "\n")
+                os.environ["GENTS_LEAN_CONTRACT_FILE"] = str(external_snap)
+                self.assertEqual(gate.try_load_prebuilt_contract_snapshot(proofs), external_snap)
+                self.assertEqual(os.environ.get("GENTS_LEAN_CONTRACT_FILE"), str(external_snap))
+
+            # Mutating Lean sources invalidates the prebuilt snapshot immediately.
+            (proofs / "Proofs/Sample.lean").write_text("def x : Nat := 2\n")
+            with mock.patch.object(gate, "ROOT", root), \
+                    mock.patch.dict(os.environ, {"GATE_LEAN_CONTRACT_DIR": str(artifact_dir)}, clear=False):
+                os.environ.pop("GENTS_LEAN_CONTRACT_FILE", None)
+                self.assertIsNone(gate.try_load_prebuilt_contract_snapshot(proofs))
+                self.assertIsNone(os.environ.get("GENTS_LEAN_CONTRACT_FILE"))
+
+    def test_lean_contract_cold_wait_label_and_single_export_owner(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            proofs = root / gate.PROOFS
+            (proofs / "Proofs").mkdir(parents=True)
+            (proofs / "lean-toolchain").write_text("leanprover/lean4:v4.18.0\n")
+            (proofs / "lakefile.lean").write_text("package proofs\n")
+            (proofs / "Proofs/Sample.lean").write_text("def x : Nat := 1\n")
+            artifact_dir = root / ".gate" / "lean-contract"
+
+            class FakeProc:
+                def poll(self):
+                    return 0
+
+                def wait(self):
+                    return 0
+
+            def fake_run(cmd, cwd=None, stdout=None, **kwargs):
+                if stdout is not None:
+                    stdout.write(gate.CONTRACT_JSON_BEGIN + b"\n{}\n" + gate.CONTRACT_JSON_END + b"\n")
+                return subprocess.CompletedProcess(cmd, 0)
+
+            before = len(gate.results)
+            try:
+                with mock.patch.object(gate, "ROOT", root), \
+                        mock.patch.dict(os.environ, {"GATE_LEAN_CONTRACT_DIR": str(artifact_dir)}, clear=False), \
+                        mock.patch.object(gate.shutil, "which", return_value="/usr/bin/lake"), \
+                        mock.patch.object(gate, "lean_exe_env", return_value={}), \
+                        mock.patch.object(gate.subprocess, "Popen", return_value=FakeProc()), \
+                        mock.patch.object(gate.subprocess, "run", side_effect=fake_run), \
+                        mock.patch.object(gate, "export_prebuilt_contract_snapshot",
+                                          wraps=gate.export_prebuilt_contract_snapshot) as export_spy, \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    os.environ.pop("GENTS_LEAN_CONTRACT_FILE", None)
+                    gate.run_lean_contract({})
+                self.assertEqual(export_spy.call_count, 1)
+                self.assertEqual(gate.results[-1][0], f"lake build {gate.LeanContract.TARGET} (wait)")
+                self.assertTrue((artifact_dir / gate.LEAN_CONTRACT_SNAPSHOT_NAME).is_file())
+                self.assertEqual(
+                    (artifact_dir / gate.LEAN_CONTRACT_HASH_NAME).read_text().strip(),
+                    gate.lean_sources_hash(proofs),
+                )
+            finally:
+                os.environ.pop("GENTS_LEAN_CONTRACT_FILE", None)
+                del gate.results[before:]
 
     def test_mathlib_cache_hash_and_rust_runner_fast_path(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -2197,7 +2443,29 @@ class ContractBuilds(unittest.TestCase):
         self.assertIn('lean: "true"', jobs["lean-contract"])
         self.assertIn("lean-contract: deferred", jobs["lean-contract"])
         self.assertIn("make gate-run JOB=lean-contract", jobs["lean-contract"])
+        self.assertIn("name: lean-contract-snapshot", jobs["lean-contract"])
+        self.assertIn("include-hidden-files: true", jobs["lean-contract"])
+        self.assertIn("retention-days: 7", jobs["lean-contract"])
+        self.assertIn("key: lean-contract-v1-${{ needs.plan.outputs.lean_sources_hash }}", jobs["lean-contract"])
         self.assertIn("unit: lean-contract", jobs["lean-contract"])
+
+        # Uniform workspace-relative path across all Lean contract artifact/cache steps and env vars;
+        # no actions/cache step in ci.yml may use runner.temp (which diverges across runner slots/OSes).
+        self.assertNotIn("runner.temp }}/lean-contract", CI)
+        for cache_step in re.findall(r"uses: actions/cache/(?:restore|save)@[^\n]+\n(?:\s+.*\n)*?(?=\n\s+- |\Z)", CI):
+            self.assertNotIn("runner.temp", cache_step)
+
+        for job_name in ("lean-contract", "test", "build", "shard"):
+            with self.subTest(job=job_name):
+                self.assertIn("GATE_LEAN_CONTRACT_DIR: .gate/lean-contract", jobs[job_name])
+                self.assertIn("path: .gate/lean-contract", jobs[job_name])
+
+        # Every Lean cache/save step guards on both snapshot and sources_hash.txt existing.
+        for job_name in ("lean-contract", "test", "build"):
+            with self.subTest(save_guard=job_name):
+                save_step = jobs[job_name].split("- name: Save cached Lean contract snapshot", 1)[1].split("\n      - ", 1)[0]
+                self.assertIn("hashFiles('.gate/lean-contract/contracts.snapshot') != ''", save_step)
+                self.assertIn("hashFiles('.gate/lean-contract/sources_hash.txt') != ''", save_step)
 
         for downstream in ("test", "build"):
             with self.subTest(downstream=downstream):
@@ -2210,8 +2478,20 @@ class ContractBuilds(unittest.TestCase):
                     "(needs.lean-contract.result == 'success' || needs.lean-contract.result == 'skipped')",
                     job_header,
                 )
+                self.assertIn("name: lean-contract-snapshot", jobs[downstream])
+                self.assertIn("key: lean-contract-v1-${{ needs.plan.outputs.lean_sources_hash }}", jobs[downstream])
         self.assertIn("!cancelled()", jobs["shard"].split("runs-on:", 1)[0])
         self.assertIn("needs.build.result == 'success'", jobs["shard"].split("runs-on:", 1)[0])
+        self.assertIn("name: lean-contract-snapshot", jobs["shard"])
+
+        # Resilient download: continue-on-error + fallback cache restore when download fails/expires.
+        for downstream in ("test", "build", "shard"):
+            with self.subTest(fallback=downstream):
+                download_step = jobs[downstream].split("- name: Download the Lean contract snapshot", 1)[1].split("\n      - ", 1)[0]
+                restore_step = jobs[downstream].split("- name: Restore cached Lean contract snapshot", 1)[1].split("\n      - ", 1)[0]
+                self.assertIn("id: download-lean-contract", download_step)
+                self.assertIn("continue-on-error: true", download_step)
+                self.assertIn("steps.download-lean-contract.outcome != 'success'", restore_step)
 
     def test_run_lean_contract_builds_contract_and_fails_without_lake(self):
         self.assertIn(gate.LEAN_PREREQUISITE, gate.local_prerequisites({}, "lean-contract"))
@@ -2499,11 +2779,12 @@ class ReuseKeys(unittest.TestCase):
     with what the plan asks of it and with its platform, and with nothing else."""
 
     SELECTION = select("crates/gents-store/src/lib.rs", "apps/gents-desktop/package.json")
+    LINT_PASS_UNITS = {"lint:check", "lint:clippy"}
     LINT_VARIANT_UNITS = {
         "lint-variants:live-e2e", "lint-variants:vera-cli",
         "lint-variants:desktop-capabilities",
     }
-    RUST = {"lint", *LINT_VARIANT_UNITS, "test:store", "test:session", "test:cli", "test:native"}
+    RUST = {*LINT_PASS_UNITS, *LINT_VARIANT_UNITS, "test:store", "test:session", "test:cli", "test:native"}
     TS = {"ts-packages", "ts-unit", "ts-mobile-perf", "ts-fuzz",
           *(f"ts-browser:{index}/{gate.BROWSER_SHARDS}" for index in range(1, gate.BROWSER_SHARDS + 1))}
 
@@ -2548,7 +2829,7 @@ class ReuseKeys(unittest.TestCase):
                 self.assertEqual(self.changed_units(path), units)
 
     def test_clippy_toml_and_rustfmt_toml_change_only_their_own_keys(self):
-        self.assertEqual(self.changed_units("clippy.toml"), {"lint", "lint-variants:live-e2e"})
+        self.assertEqual(self.changed_units("clippy.toml"), {"lint:clippy", "lint-variants:live-e2e"})
         before = keys_of(self.SELECTION)
         after = keys_of(self.SELECTION, [*TREE, ("rustfmt.toml", "100644", "1" * 40)])
         self.assertEqual({unit for unit in before if before[unit] != after[unit]}, {"fmt"})
@@ -2587,14 +2868,16 @@ class ReuseKeys(unittest.TestCase):
         self.assertEqual(keys_of(selection)["test:store"], base, "routing labels other than the platform")
         entry["vera"] = "" if entry["vera"] else "gents-store"
         self.assertNotEqual(keys_of(selection)["test:store"], base)
-        lint = keys_of(selection)["lint"]
+        lint_check = keys_of(selection)["lint:check"]
+        lint_clippy = keys_of(selection)["lint:clippy"]
         live = keys_of(selection)["lint-variants:live-e2e"]
         vera_cli = keys_of(selection)["lint-variants:vera-cli"]
         live_entry = next(entry for entry in selection["lint_variants"] if entry["variant"] == "live-e2e")
         live_entry["packages"] = ["gents-cli"]
         self.assertNotEqual(keys_of(selection)["lint-variants:live-e2e"], live)
         self.assertEqual(keys_of(selection)["lint-variants:vera-cli"], vera_cli)
-        self.assertEqual(keys_of(selection)["lint"], lint, "a check the lint job does not run")
+        self.assertEqual(keys_of(selection)["lint:check"], lint_check, "a check the lint job does not run")
+        self.assertEqual(keys_of(selection)["lint:clippy"], lint_clippy, "a check the lint job does not run")
 
     def test_a_pull_request_and_its_queue_entry_agree_when_nothing_else_changed(self):
         with mock.patch.dict(os.environ, {"GATE_EVENT": "pull_request"}):
@@ -2613,7 +2896,8 @@ class ReuseKeys(unittest.TestCase):
 
     def test_each_unit_names_the_platform_its_job_runs_on(self):
         keys = gate.unit_keys(select(everything=True), MEMBERS, TREE)
-        self.assertEqual(keys["lint"]["platform"], "Linux/X64")
+        for lint_pass in gate.LINT_PASSES:
+            self.assertEqual(keys[f"lint:{lint_pass}"]["platform"], "Linux/X64")
         for variant in gate.LINT_VARIANTS:
             self.assertEqual(keys[f"lint-variants:{variant}"]["platform"], "Linux/X64")
         self.assertEqual(keys["lean-contract"]["platform"], "Linux/X64")
@@ -2663,17 +2947,25 @@ class ReusePlan(unittest.TestCase):
             return gate.apply_reuse(selection, MEMBERS, True, "o/r", TREE)
 
     def test_a_reused_unit_leaves_its_matrix_and_a_wholly_reused_job_does_not_run(self):
-        selection = self.reused(sharded(1, everything=True), {"test:native", "ts-unit", "lint", "lint-variants:wasi"})
+        selection = self.reused(
+            sharded(1, everything=True), {"test:native", "ts-unit", "lint:check", "lint:clippy", "lint-variants:wasi"}
+        )
         self.assertNotIn("test:native", {entry["job"] for entry in selection["matrix"]})
         self.assertIn("test:macos-only", {entry["job"] for entry in selection["matrix"]})
         self.assertEqual([entry["unit"] for entry in selection["desktop_ui"]],
                          ["ts-mobile-perf",
                           *(f"ts-browser:{index}/{gate.BROWSER_SHARDS}" for index in range(1, gate.BROWSER_SHARDS + 1))])
+        self.assertEqual(selection["lint_passes"], [])
         self.assertEqual([entry["variant"] for entry in selection["lint_variants"]],
                          ["live-e2e", "vera-cli", "desktop-capabilities"])
         self.assertIn("lint-variants", selection["run"])
         self.assertEqual(set(selection["jobs"]) - set(selection["run"]), {"test:native", "ts-unit", "lint"})
         self.assertEqual(gate.reused_jobs(selection), {"test:native", "ts-unit", "lint"})
+        # Reusing only lint:check still runs lint:clippy.
+        partial_lint = self.reused(sharded(1, everything=True), {"lint:check"})
+        self.assertEqual([entry["unit"] for entry in partial_lint["lint_passes"]], ["lint:clippy"])
+        self.assertIn("lint", partial_lint["run"])
+        self.assertNotIn("lint", gate.reused_jobs(partial_lint))
         all_variants_reused = self.reused(
             sharded(1, everything=True), {f"lint-variants:{variant}" for variant in gate.LINT_VARIANTS})
         self.assertEqual(all_variants_reused["lint_variants"], [])
@@ -2687,13 +2979,13 @@ class ReusePlan(unittest.TestCase):
         self.assertFalse(any(info["run"] for info in selection["reuse"].values()))
 
     def test_the_gate_passes_a_skipped_job_only_when_every_unit_was_reused(self):
-        selection = self.reused(select("crates/gents-store/src/lib.rs"), {"test:store", "lint"})
+        selection = self.reused(select("crates/gents-store/src/lib.rs"), {"test:store", "lint:check", "lint:clippy"})
         needs = {name: {"result": "success"} for name in gate.ALWAYS}
         needs.update({name: {"result": "success"} for name in set(gate.WORKFLOW_JOBS.values()) | set(gate.MATRIX_JOBS)})
         needs["plan"]["outputs"] = {"plan": json.dumps(selection)}
         needs["lint"] = {"result": "skipped"}
         self.assertEqual(gate.verdict(needs), [])
-        partial = self.reused(select("crates/gents-store/src/lib.rs"), {"test:store"})
+        partial = self.reused(select("crates/gents-store/src/lib.rs"), {"test:store", "lint:check"})
         needs["plan"]["outputs"] = {"plan": json.dumps(partial)}
         self.assertEqual(gate.verdict(needs), ["lint: the plan selected lint but it was skipped"])
         needs["lint"] = {"result": "success"}
@@ -2741,10 +3033,10 @@ class LatencyArtifactName(unittest.TestCase):
     def test_plan_unit_keys_produce_safe_names(self):
         # Every unit key the plan can emit, including the colon and slash
         # forms that motivated the sanitizer.
-        for unit in ("fmt", "lint", "contract", "ts-unit", "ts-mobile-perf", "test:store", "test:cli@macos",
-                     *(f"lint-variants:{variant}" for variant in gate.LINT_VARIANTS),
-                     "build:portable", "build:portable:3", "shard:portable:2",
-                     "ts-browser:1/3", ' lint ', "ts\"fuzz", "ts<unit>", "ts|fuzz?",
+        for unit in ("fmt", "lint", "lint:check", "lint:clippy", "contract", "ts-unit", "ts-mobile-perf", "test:store",
+                     "test:cli@macos", *(f"lint-variants:{variant}" for variant in gate.LINT_VARIANTS),
+                     "build:portable", "build:portable:3", "build:portable:vera-1", "build:portable:vera-2",
+                     "shard:portable:2", "ts-browser:1/3", ' lint ', "ts\"fuzz", "ts<unit>", "ts|fuzz?",
                      "ts*fuzz\\x", "a,b", "a:b:c", "  ", "-"):
             with self.subTest(unit=unit):
                 self.assert_safe(gate.latency_artifact_name(unit))

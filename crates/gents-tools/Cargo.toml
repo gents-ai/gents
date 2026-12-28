@@ -51,7 +51,6 @@ dirs.workspace = true
 edge.workspace = true
 events.workspace = true
 futures = "0.3"
-hostname.workspace = true
 identity.workspace = true
 lens.workspace = true
 libc = "0.2"

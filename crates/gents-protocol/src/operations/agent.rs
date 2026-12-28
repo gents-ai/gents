@@ -466,90 +466,40 @@ pub const CATALOG_REFUSAL_WORDS: [&str; 2] = ["manage_agents", "administrator"];
 impl AgentOperationError {
     /// The call that lets the caller correct this failure of `operation`.
     pub fn recovery(&self, operation: AgentCreateOperation) -> NextCall {
-        match self {
-            Self::PreviewRequiresOperation
-            | Self::EditRejectsCloneFrom
-            | Self::EditRejectsToolsFields
-            | Self::DisableAcceptsOnlyTarget
-            | Self::CloneRequiresFrom
-            | Self::UnknownOperation(_)
-            | Self::IdentityBindingRequired
-            | Self::IdentityBindingMissing
-            | Self::IdentityBindingMismatch { .. }
-            | Self::NewAgentDisabled
-            | Self::AgentDidRequired
-            | Self::AgentExists(_)
-            | Self::DisplayNameRequired
-            | Self::SystemPromptRequired
-            | Self::CloneSourceNotEnabled
-            | Self::UnsupportedEditField(_)
-            | Self::DisplayNameEmpty
-            | Self::SystemPromptBlank
-            | Self::ContextIdBlank
-            | Self::GeneratedContextIdExists
-            | Self::GeneratedToolsIdExists
-            | Self::ClonePresetRefused
-            | Self::CloneContextIdRefused
-            | Self::CreateContextIdConflicts
-            | Self::UnknownPreset
-            | Self::CloneSourceGrantNotHeld { .. }
-            | Self::ObjectRequired(_)
-            | Self::ContextPatchMismatch
-            | Self::AgentHasNoContext
-            | Self::SystemPromptContextShared
-            | Self::CandidateIdentityMissing
-            | Self::AdmissionActorMismatch
-            | Self::AdmissionActorRequired
-            | Self::CandidateDoesNotResolve
-            | Self::Passthrough(_) => operation.declaration().help,
-            Self::MissingDocument {
-                collection: "AgentContext",
-                ..
-            } => NextCall::List {
-                resource: "context",
-            },
-            Self::ProfileNotPublished => NextCall::List {
-                resource: "profile",
-            },
-            Self::WorkspaceRootGrantRefused { .. } => NextCall::List {
-                resource: "workspace-root",
-            },
-            Self::MissingDocument { .. } => operation.declaration().help,
-            Self::CatalogNotHeld | Self::AgentNotHeld(_) | Self::SelfDisable => {
-                NextCall::Inspect { resource: "agent" }
-            }
-            Self::DefaultAgentDisabled(_) | Self::AgentMissing(_) => {
-                NextCall::List { resource: "agent" }
-            }
-        }
+        self.target_recovery()
+            .unwrap_or(operation.declaration().help)
     }
 
     /// The call that lets the caller correct this failure of an edit,
     /// disable or default choice on an existing Agent.
     pub fn edit_recovery(&self) -> NextCall {
+        self.target_recovery().unwrap_or(NextCall::VerbHelp {
+            resource: "agent",
+            verb: "update",
+        })
+    }
+
+    fn target_recovery(&self) -> Option<NextCall> {
         match self {
             Self::CatalogNotHeld | Self::AgentNotHeld(_) | Self::SelfDisable => {
-                NextCall::Inspect { resource: "agent" }
+                Some(NextCall::Inspect { resource: "agent" })
             }
             Self::DefaultAgentDisabled(_) | Self::AgentMissing(_) => {
-                NextCall::List { resource: "agent" }
+                Some(NextCall::List { resource: "agent" })
             }
             Self::MissingDocument {
                 collection: "AgentContext",
                 ..
-            } => NextCall::List {
+            } => Some(NextCall::List {
                 resource: "context",
-            },
-            Self::ProfileNotPublished => NextCall::List {
+            }),
+            Self::ProfileNotPublished => Some(NextCall::List {
                 resource: "profile",
-            },
-            Self::WorkspaceRootGrantRefused { .. } => NextCall::List {
+            }),
+            Self::WorkspaceRootGrantRefused { .. } => Some(NextCall::List {
                 resource: "workspace-root",
-            },
-            _ => NextCall::VerbHelp {
-                resource: "agent",
-                verb: "update",
-            },
+            }),
+            _ => None,
         }
     }
 

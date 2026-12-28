@@ -101,7 +101,6 @@ flate2 = "1"
 iana-time-zone = "0.1"
 identity.workspace = true
 query.workspace = true
-hostname.workspace = true
 hex = { version = "0.4", optional = true }
 p2p.workspace = true
 edge.workspace = true
@@ -116,7 +115,6 @@ tracing.workspace = true
 uuid.workspace = true
 zeroize = { workspace = true, optional = true }
 url = "2"
-webbrowser = "1"
 semver = "1"
 tempfile = "3"
 # `gents __docs-bundle --archive` packs the reference bundle itself so its

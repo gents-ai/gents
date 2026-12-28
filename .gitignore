@@ -28,6 +28,7 @@ __pycache__/
 *.py[cod]
 
 # Worktree-local Gents runtime, credentials, and review artifacts
+/.gate/
 /.gents/
 .gents-tmp/
 

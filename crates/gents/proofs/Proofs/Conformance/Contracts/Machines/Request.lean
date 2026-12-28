@@ -61,6 +61,7 @@ def requestContext
 
 def requestSamples : List RequestContext :=
   [ requestContext .workspaceBindingPending .released
+  , requestContext .workspaceBindingPending .released true
   , requestContext .pending .released
   , requestContext .pending .released true
   , requestContext .pending .released false (some 0) 1
