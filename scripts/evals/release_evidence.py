@@ -67,6 +67,15 @@ def trial_counts(rows, planned, label, *, contained):
     return (finished, passes), sorted(failures, key=lambda failure: failure["trial_index"])
 
 
+def evidence_rows(report, field):
+    rows = report.get(field)
+    if rows is None:
+        return []
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ValueError(f"report {field} must be a list of objects")
+    return rows
+
+
 def check(expected, reports, configuration, trials, minimum):
     selected = set().union(*expected.values())
     observed = {}
@@ -75,14 +84,13 @@ def check(expected, reports, configuration, trials, minimum):
         for field, required in configuration.items():
             if report.get(field) != required:
                 raise ValueError(f"report {field} does not match the required value")
-        smoke_runs = report.get("smoke_runs") or ()
-        if not isinstance(smoke_runs, (list, tuple)):
-            raise ValueError("report smoke_runs must be a list")
-        divergence_kinds = {
-            item.get("kind")
-            for run in (report, *smoke_runs) if isinstance(run, dict)
-            for item in run.get("divergences") or [] if isinstance(item, dict)
-        }
+        divergence_kinds = set()
+        for run in (report, *evidence_rows(report, "smoke_runs")):
+            for item in evidence_rows(run, "divergences"):
+                kind = item.get("kind")
+                if not isinstance(kind, str) or not kind.strip():
+                    raise ValueError("missing or invalid divergence kind")
+                divergence_kinds.add(kind)
         if "binary_not_checkout" in divergence_kinds:
             raise ValueError("report binary does not match the checkout")
         if overrides := divergence_kinds & {"definition_override", "subject_override"}:
