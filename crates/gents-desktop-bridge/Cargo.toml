@@ -100,6 +100,7 @@ libc = "0.2"
 tauri-plugin = { version = "2", features = ["build"], optional = true }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 gents-desktop-bridge = { path = ".", features = ["test-fixtures", "typegen"] }
 gents-store = { workspace = true, features = ["test-fixtures"] }
 gents-host = { workspace = true, features = ["test-fixtures"] }
