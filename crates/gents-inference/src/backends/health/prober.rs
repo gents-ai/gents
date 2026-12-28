@@ -91,7 +91,7 @@ pub(super) async fn run_scheduled_backend_probe_cycle(
         }
         None => None,
     };
-    let outcome = probe_selected_backends(
+    let mut outcome = probe_selected_backends(
         &node,
         client,
         &backends,
@@ -137,6 +137,7 @@ pub(super) async fn run_scheduled_backend_probe_cycle(
         }
     }
 
+    outcome.completed = cancel.is_none_or(|token| !token.is_cancelled());
     outcome
 }
 
@@ -147,7 +148,7 @@ async fn snapshot_oauth_credentials(
     node_did: &str,
 ) -> Option<RapidHashMap<String, ProviderCredentialFingerprint>> {
     let access = crate::auth::credential::runtime_credential_access(node, node_did).ok()?;
-    let accounts = crate::auth::credential::list_accounts(&access, node_did)
+    let accounts = crate::auth::credential::list_stored_accounts(&access, node_did)
         .await
         .ok()?;
     let mut grouped = RapidHashMap::<String, ProviderCredentialFingerprint>::default();
@@ -156,7 +157,7 @@ async fn snapshot_oauth_credentials(
             account.credential_id,
             account.enabled,
             account.access_token_expires_at,
-            account.connected_at,
+            account.last_refresh,
         ));
     }
     for rows in grouped.values_mut() {
@@ -226,41 +227,52 @@ pub fn spawn_backend_prober(
             .unwrap_or_default();
 
         loop {
-            let (periodic, changed_oauth_providers) = nuclei::select! {
+            let (periodic, changed_oauth_providers, next_oauth_snapshot) = nuclei::select! {
                 biased;
                 _ = cancel.cancelled() => {
                     tracing::debug!("backend prober cancelled");
                     return;
                 }
-                _ = ticker.tick() => (true, RapidHashSet::default()),
+                _ = ticker.tick() => {
+                    let (changed, next_snapshot) =
+                        match snapshot_oauth_credentials(&node, &node_did).await {
+                            Some(current) => {
+                                let diff = diff_changed_oauth_providers(&oauth_snapshot, &current);
+                                (diff, Some(current))
+                            }
+                            None => (RapidHashSet::default(), None),
+                        };
+                    (true, changed, next_snapshot)
+                }
                 batch = changes.recv() => {
                     if batch.is_none() {
                         return;
                     }
-                    (false, RapidHashSet::default())
+                    (false, RapidHashSet::default(), None)
                 }
                 batch = credential_changes.recv() => {
                     let Some(batch) = batch else {
                         return;
                     };
-                    // Ignore unrelated ACP/relationship wakeups carrying no
-                    // OAuthCredential document updates so recovery backoff is
-                    // not bypassed by ambient access-state churn.
-                    if batch.updates == 0 && batch.changes.is_empty() {
+                    // Ignore empty batches that do not ask for a resync; real
+                    // credential changes (including resync_required AccessWakes)
+                    // are filtered by diff_changed_oauth_providers so ambient
+                    // ACP churn never bypasses recovery backoff.
+                    if !batch.resync_required && batch.updates == 0 && batch.changes.is_empty() {
                         continue;
                     }
-                    let changed = match snapshot_oauth_credentials(&node, &node_did).await {
-                        Some(current) => {
-                            let diff = diff_changed_oauth_providers(&oauth_snapshot, &current);
-                            oauth_snapshot = current;
-                            diff
-                        }
-                        None => continue,
-                    };
+                    let (changed, next_snapshot) =
+                        match snapshot_oauth_credentials(&node, &node_did).await {
+                            Some(current) => {
+                                let diff = diff_changed_oauth_providers(&oauth_snapshot, &current);
+                                (diff, Some(current))
+                            }
+                            None => continue,
+                        };
                     if changed.is_empty() {
                         continue;
                     }
-                    (false, changed)
+                    (false, changed, next_snapshot)
                 }
             };
             let outcome = run_scheduled_backend_probe_cycle(
@@ -277,6 +289,11 @@ pub fn spawn_backend_prober(
                 },
             )
             .await;
+            if outcome.completed {
+                if let Some(next_snapshot) = next_oauth_snapshot {
+                    oauth_snapshot = next_snapshot;
+                }
+            }
             if !outcome.flipped.is_empty() {
                 let _ = health_events_tx.try_send(());
             }

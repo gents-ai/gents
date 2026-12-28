@@ -13,6 +13,7 @@ fn signed_runtime_requests_and_decisions_follow_the_model() -> anyhow::Result<()
                 retained_exists: input.retained_exists,
                 retained_same: input.retained_same,
                 retained_pending: input.retained_pending,
+                retained_granted: input.retained_granted,
                 fresh: input.fresh,
                 expired: input.expired,
             })
@@ -78,7 +79,7 @@ fn signed_runtime_requests_and_decisions_follow_the_model() -> anyhow::Result<()
     for case in gents_lean_vocab::families::client_delegation_access_listed_request::cases() {
         let input = &case.input;
         let state: ClientAccessState = serde_json::from_value(serde_json::json!(input.state))?;
-        case.check(state.listed(input.fresh));
+        case.check(state.listed(input.fresh, input.grant_recorded));
     }
     Ok(())
 }

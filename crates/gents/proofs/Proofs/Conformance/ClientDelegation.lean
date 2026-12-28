@@ -126,17 +126,19 @@ def accessSupersedeOnNewRequest : Family AccessSupersedeInput String where
 structure AccessListedInput where
   state : String
   fresh : Bool
+  grantRecorded : Bool
   deriving ToJson
 
 @[conformance_family]
 def accessListedRequest : Family AccessListedInput Bool where
   inputs := ["pending", "approved", "rejected", "revoked"].flatMap fun state =>
-    [false, true].map fun fresh => { state, fresh }
+    [false, true].flatMap fun fresh =>
+      [false, true].map fun grantRecorded => { state, fresh, grantRecorded }
   model := fun i =>
     let state := match i.state with
       | "approved" => ClientRuntimeAccess.AccessRequestState.approved
       | "rejected" => .rejected | "revoked" => .revoked | _ => .pending
-    ClientRuntimeAccess.listedRequest state i.fresh
+    ClientRuntimeAccess.listedRequest state i.fresh i.grantRecorded
 
 
 /-- A saved answer token, as the client journal writes it. -/

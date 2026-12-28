@@ -331,6 +331,14 @@ impl ClientAccessOwner {
         )
         .unwrap_or(false);
         let retained_pending = existing.as_ref().is_some_and(|row| row.state == "pending");
+        let retained_granted = if retained_pending {
+            load_enrollment_grant_receipts(&runtime, &request.client_did)
+                .await?
+                .iter()
+                .any(|grant| !grant.withdrawn && grant.request_id == request.request_id)
+        } else {
+            false
+        };
         if request.request_id.is_empty() || request.label.trim().is_empty() {
             return Err(ClientAccessError::Refused);
         }
@@ -341,6 +349,7 @@ impl ClientAccessOwner {
             retained_exists: existing.is_some(),
             retained_same: same,
             retained_pending,
+            retained_granted,
             fresh,
             expired,
         }) {
@@ -351,27 +360,6 @@ impl ClientAccessOwner {
                     let node_doc_id = self.node_document(&runtime).await?;
                     if existing.node_doc_id != node_doc_id {
                         return Err(ClientAccessError::Refused);
-                    }
-                    let grants =
-                        load_enrollment_grant_receipts(&runtime, &request.client_did).await?;
-                    let has_live_grant = grants
-                        .iter()
-                        .any(|grant| !grant.withdrawn && grant.request_id == request.request_id);
-                    if !has_live_grant {
-                        let retire = Update::doc(
-                            &existing.doc_id,
-                            Input::new().set(fields::STATE, "rejected"),
-                        )
-                        .render();
-                        runtime
-                            .transact_write("client_access.retire_expired", |txn| {
-                                let retire = &retire;
-                                Box::pin(async move {
-                                    txn.run(retire).await?;
-                                    Ok::<_, ClientAccessError>(())
-                                })
-                            })
-                            .await?;
                     }
                     return Err(ClientAccessError::Expired);
                 }
@@ -542,10 +530,11 @@ impl ClientAccessOwner {
         let sibling_settlements = self
             .sibling_settlement_updates(&runtime, &existing, &receipt, decision.decision, now)
             .await?;
-        let post_receipts = load_enrollment_grant_receipts(&runtime, &receipt.client_did).await?;
         for (sibling_request_id, _) in &sibling_settlements {
+            let current_receipts =
+                load_enrollment_grant_receipts(&runtime, &receipt.client_did).await?;
             if let Some(withdrawal) =
-                EnrollmentGrantWithdrawal::plan(sibling_request_id, &post_receipts)?
+                EnrollmentGrantWithdrawal::plan(sibling_request_id, &current_receipts)?
             {
                 withdrawal
                     .withdraw_as(&approver, &runtime, &runtime, &existing.node_doc_id)
@@ -674,6 +663,51 @@ impl ClientAccessOwner {
     }
 }
 
+async fn live_grant_request_ids_for_listing(
+    access: &ConfigAccess,
+    node_did: &str,
+    client_did: &str,
+) -> Result<rapidhash::RapidHashSet<String>, ClientAccessError> {
+    use gents_protocol::document_query::fields::network_enrollment_grant as grant_fields;
+    if let Ok(runtime_did) = identity::Did::new(node_did) {
+        match crate::identity::load_enrollment_grant_receipts_owned_by(
+            access,
+            &runtime_did,
+            client_did,
+        )
+        .await
+        {
+            Ok(receipts) => {
+                return Ok(receipts
+                    .into_iter()
+                    .filter(|receipt| !receipt.withdrawn)
+                    .map(|receipt| receipt.request_id)
+                    .collect());
+            }
+            Err(EnrollmentGrantError::Read(
+                ConfigClientError::OwnerObservationRequiresEmbedded,
+            )) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    let query = Query::select(
+        Selection::new()
+            .field(grant_fields::REQUEST_ID)
+            .field(grant_fields::WITHDRAWN_AT),
+    )
+    .filter(Filter::eq(grant_fields::MEMBER_DID, client_did))
+    .render();
+    let response = access.read(&query).await?;
+    Ok(gents_protocol::graphql::graphql_rows_from_response(
+        &response,
+        gents_protocol::schemas::NETWORK_ENROLLMENT_GRANT_NAME,
+    )
+    .into_iter()
+    .filter(|row| row["withdrawn_at"].is_null())
+    .filter_map(|row| row["request_id"].as_str().map(str::to_owned))
+    .collect())
+}
+
 pub async fn list_requests(
     access: &ConfigAccess,
     node_did: &str,
@@ -690,6 +724,8 @@ pub async fn list_requests(
     let retained: Vec<RetainedRequest> =
         serde_json::from_value(response["data"]["ClientRuntimeAccessRequest"].clone())?;
     let now = Utc::now();
+    let mut grants_by_client =
+        rapidhash::RapidHashMap::<String, rapidhash::RapidHashSet<String>>::default();
     let mut receipts = Vec::with_capacity(retained.len());
     for row in &retained {
         let request = row.request()?;
@@ -705,7 +741,19 @@ pub async fn list_requests(
         }
         let receipt = row.receipt()?;
         let (fresh, _) = request_freshness(&request, now);
-        if receipt.state.listed(fresh) {
+        let grant_recorded = if receipt.state == ClientAccessState::Pending && !fresh {
+            if !grants_by_client.contains_key(&request.client_did) {
+                let ids = live_grant_request_ids_for_listing(access, node_did, &request.client_did)
+                    .await?;
+                grants_by_client.insert(request.client_did.clone(), ids);
+            }
+            grants_by_client
+                .get(&request.client_did)
+                .is_some_and(|ids| ids.contains(&request.request_id))
+        } else {
+            false
+        };
+        if receipt.state.listed(fresh, grant_recorded) {
             receipts.push(receipt);
         }
     }

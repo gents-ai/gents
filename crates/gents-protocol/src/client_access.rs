@@ -45,6 +45,7 @@ pub struct RequestAdmissionInput {
     pub retained_exists: bool,
     pub retained_same: bool,
     pub retained_pending: bool,
+    pub retained_granted: bool,
     pub fresh: bool,
     pub expired: bool,
 }
@@ -55,7 +56,7 @@ pub fn admit_request(input: RequestAdmissionInput) -> RequestAdmission {
     } else if input.retained_exists {
         if !input.retained_same {
             RequestAdmission::Refused
-        } else if input.retained_pending && input.expired {
+        } else if input.retained_pending && !input.retained_granted && input.expired {
             RequestAdmission::Expired
         } else {
             RequestAdmission::Accepted
@@ -149,8 +150,8 @@ impl ClientAccessState {
         }
     }
 
-    pub fn listed(self, fresh: bool) -> bool {
-        self != Self::Pending || fresh
+    pub fn listed(self, fresh: bool, grant_recorded: bool) -> bool {
+        self != Self::Pending || fresh || grant_recorded
     }
 }
 

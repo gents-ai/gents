@@ -131,6 +131,7 @@ fn active_peer_dids_from_revisions(
     struct LatestRevision {
         sequence: i64,
         active: bool,
+        conflicted: bool,
         member_peer: String,
         expires_at: String,
     }
@@ -155,28 +156,61 @@ fn active_peer_dids_from_revisions(
         };
         let expires_at = optional_string(&row, "authorization_expires_at").unwrap_or_default();
         let key = (network_id, member_did);
-        let replace = latest_by_member.get(&key).is_none_or(|current| {
-            sequence > current.sequence || (sequence == current.sequence && !active)
-        });
-        if replace {
-            latest_by_member.insert(
-                key,
-                LatestRevision {
+        match latest_by_member.get_mut(&key) {
+            None => {
+                latest_by_member.insert(
+                    key,
+                    LatestRevision {
+                        sequence,
+                        active,
+                        conflicted: false,
+                        member_peer,
+                        expires_at,
+                    },
+                );
+            }
+            Some(current) if sequence > current.sequence => {
+                *current = LatestRevision {
                     sequence,
                     active,
+                    conflicted: false,
                     member_peer,
                     expires_at,
-                },
-            );
+                };
+            }
+            Some(current) if sequence == current.sequence => {
+                if !active {
+                    current.active = false;
+                } else if current.active
+                    && (current.member_peer != member_peer || current.expires_at != expires_at)
+                {
+                    current.conflicted = true;
+                }
+            }
+            Some(_) => {}
         }
     }
-    let mut by_peer = BTreeMap::<String, String>::new();
+    let mut resolved = BTreeMap::<String, Option<String>>::new();
     for ((_, member_did), latest) in latest_by_member {
-        if latest.active && authorization_lease_is_fresh_at(&latest.expires_at, now) {
-            by_peer.insert(latest.member_peer, member_did);
+        if latest.active
+            && !latest.conflicted
+            && authorization_lease_is_fresh_at(&latest.expires_at, now)
+        {
+            match resolved.get_mut(&latest.member_peer) {
+                None => {
+                    resolved.insert(latest.member_peer, Some(member_did));
+                }
+                Some(Some(existing)) if *existing == member_did => {}
+                Some(slot) => {
+                    *slot = None;
+                }
+            }
         }
     }
-    by_peer
+    resolved
+        .into_iter()
+        .filter_map(|(peer_id, member_did)| member_did.map(|did| (peer_id, did)))
+        .collect()
 }
 
 async fn load_active_overlays_by_peer(
@@ -523,6 +557,63 @@ mod tests {
         assert_eq!(
             resolved,
             BTreeMap::from([("peer-c-current".to_string(), "did:key:member-c".to_string())])
+        );
+    }
+
+    #[test]
+    fn active_peer_dids_fails_closed_on_equal_sequence_and_competing_member_conflicts() {
+        let now = DateTime::parse_from_rfc3339("2026-05-20T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let rows = vec![
+            // Equal-sequence conflicting active revisions for same member -> must fail closed.
+            json!({
+                "network_id": "net-1",
+                "member_did": "did:key:member-conflict",
+                "member_peer": "peer-conflict-1",
+                "sequence": 2,
+                "kind": "active",
+                "authorization_expires_at": "2026-05-20T13:00:00Z",
+            }),
+            json!({
+                "network_id": "net-1",
+                "member_did": "did:key:member-conflict",
+                "member_peer": "peer-conflict-2",
+                "sequence": 2,
+                "kind": "active",
+                "authorization_expires_at": "2026-05-20T13:00:00Z",
+            }),
+            // Two distinct members claiming the same active transport peer -> must fail closed.
+            json!({
+                "network_id": "net-1",
+                "member_did": "did:key:member-one",
+                "member_peer": "peer-shared",
+                "sequence": 1,
+                "kind": "active",
+                "authorization_expires_at": "2026-05-20T13:00:00Z",
+            }),
+            json!({
+                "network_id": "net-1",
+                "member_did": "did:key:member-two",
+                "member_peer": "peer-shared",
+                "sequence": 1,
+                "kind": "active",
+                "authorization_expires_at": "2026-05-20T13:00:00Z",
+            }),
+            // Unambiguous healthy peer still resolves.
+            json!({
+                "network_id": "net-1",
+                "member_did": "did:key:member-clean",
+                "member_peer": "peer-clean",
+                "sequence": 1,
+                "kind": "active",
+                "authorization_expires_at": "2026-05-20T13:00:00Z",
+            }),
+        ];
+        let resolved = active_peer_dids_from_revisions(rows, now);
+        assert_eq!(
+            resolved,
+            BTreeMap::from([("peer-clean".to_string(), "did:key:member-clean".to_string())])
         );
     }
 }

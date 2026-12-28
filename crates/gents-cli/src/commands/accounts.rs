@@ -190,12 +190,21 @@ async fn account_rows_with_probes(
         let serving_backends = snapshot.account_serving_backends(account);
         let matching_probe_state = |target: BackendHealthState| {
             serving_backends.iter().any(|backend| {
-                runtime_probes
+                let Some(probe) = runtime_probes
                     .get(backend.backend_id.as_str())
                     .filter(|probe| probe_matches_backend(backend, probe))
-                    .and_then(|probe| probe.get("state"))
-                    .and_then(Value::as_str)
-                    == Some(target.as_str())
+                else {
+                    return false;
+                };
+                if matches!(
+                    backend.auth,
+                    gents_documents::BackendAuth::NodeOAuthPool { .. }
+                ) && probe.get("credential_id").and_then(Value::as_str)
+                    != Some(account.credential_id.as_str())
+                {
+                    return false;
+                }
+                probe.get("state").and_then(Value::as_str) == Some(target.as_str())
             })
         };
         let status = gents_inference::auth::credential::account_status(

@@ -281,6 +281,7 @@ fn recovery_probe_schedule_follows_the_lean_model() {
                     last_probe_at: now - elapsed,
                     last_error: Some("refresh token revoked".into()),
                     configuration_fingerprint: None,
+                    credential_id: None,
                 },
             );
         }
@@ -320,6 +321,7 @@ fn credentials_required_backend_backs_off_until_interval_or_credential_change() 
             last_probe_at: now - chrono::Duration::seconds(60),
             last_error: Some("refresh token revoked".into()),
             configuration_fingerprint: None,
+            credential_id: None,
         },
     );
 
@@ -447,4 +449,32 @@ fn assert_modeled_probe(
     let (state, count) = step_backend(model, probe_event(event), threshold_k);
     assert_eq!(current.state, state);
     assert_eq!(current.failure_count, count);
+}
+
+#[test]
+fn probe_configuration_fingerprint_is_deterministic_across_processes() {
+    let mut b = backend("claude-max", "https://api.anthropic.com".into());
+    b.provider_kind = crate::backends::provider::BackendProviderKind::ClaudeCliSubscription;
+    b.auth = gents_documents::BackendAuth::NodeOAuth {
+        account_ref: Some("primary".into()),
+    };
+    let first = probe_configuration_fingerprint(&b);
+    let second = probe_configuration_fingerprint(&b);
+    assert_eq!(first, second);
+    assert!(first.starts_with("sha256:probe-v1:"));
+    assert_eq!(first.len(), "sha256:probe-v1:".len() + 64);
+    assert!(probe_matches_backend(
+        &b,
+        &serde_json::json!({ "configuration_fingerprint": first })
+    ));
+
+    // Changing a probe-relevant field changes the deterministic fingerprint.
+    let mut edited = b.clone();
+    edited.auth = gents_documents::BackendAuth::NodeOAuth {
+        account_ref: Some("secondary".into()),
+    };
+    assert!(!probe_matches_backend(
+        &edited,
+        &serde_json::json!({ "configuration_fingerprint": second })
+    ));
 }

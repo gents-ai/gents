@@ -237,38 +237,44 @@ inductive RequestAdmission where
   deriving BEq, DecidableEq, Repr
 
 /-- A signed request authenticates its exact caller, runtime and immutable
-intent. A settled retained request remains observable after its signing window
-ends, whereas an expired retained pending request can no longer be approved and
-returns `expired` so the client renews with a fresh signed request. Only a
-verified, unretained or expired-pending request whose valid window has expired
-permits renewal; neither that response nor renewal grants access. -/
+intent. A settled retained request or an expired retained pending request whose
+enrollment grant receipt is already recorded remains observable after its
+signing window ends; an ungranted expired retained pending request can no
+longer be approved and returns `expired` (retiring it from the retained set) so
+the client renews with a fresh signed request. Only a verified, unretained or
+ungranted-expired-pending request whose valid window has expired permits
+renewal; neither that response nor renewal grants access. -/
 def admitRequest (callerMatches nodeMatches signatureVerified retainedExists
-    retainedSame retainedPending fresh expired : Bool) : RequestAdmission :=
+    retainedSame retainedPending retainedGranted fresh expired : Bool) : RequestAdmission :=
   if !callerMatches || !nodeMatches || !signatureVerified then .refused
   else if retainedExists then
     if !retainedSame then .refused
-    else if retainedPending && expired then .expired
+    else if retainedPending && !retainedGranted && expired then .expired
     else .accepted
   else if fresh then .accepted
   else if expired then .expired
   else .refused
 
 theorem expired_unretained_request_can_be_renewed :
-    admitRequest true true true false false false false true = .expired := rfl
+    admitRequest true true true false false false false false true = .expired := rfl
 
 theorem retained_settled_request_is_observed_after_expiry :
-    admitRequest true true true true true false false true = .accepted := rfl
+    admitRequest true true true true true false false false true = .accepted := rfl
 
 theorem expired_retained_pending_request_can_be_renewed :
-    admitRequest true true true true true true false true = .expired := rfl
+    admitRequest true true true true true true false false true = .expired := rfl
 
-theorem another_caller_cannot_renew (node signature retained same pending fresh expired : Bool) :
-    admitRequest false node signature retained same pending fresh expired = .refused := by
+theorem expired_retained_granted_pending_request_stays_observable :
+    admitRequest true true true true true true true false true = .accepted := rfl
+
+theorem another_caller_cannot_renew
+    (node signature retained same pending granted fresh expired : Bool) :
+    admitRequest false node signature retained same pending granted fresh expired = .refused := by
   simp [admitRequest]
 
-theorem changed_retained_intent_cannot_renew (pending fresh expired : Bool) :
-    admitRequest true true true true false pending fresh expired = .refused := by
-  cases pending <;> rfl
+theorem changed_retained_intent_cannot_renew (pending granted fresh expired : Bool) :
+    admitRequest true true true true false pending granted fresh expired = .refused := by
+  cases pending <;> cases granted <;> rfl
 
 /-- The native grant owner records provenance before granting OperatorUser
 and Node administration. A decision reports success only after those owners
@@ -311,9 +317,11 @@ def supersedeOnNewRequest (existingState : AccessRequestState)
   else existingState
 
 /-- A pending request whose signing window has elapsed can no longer be
-approved, so operator listings omit it. Settled requests stay visible. -/
-def listedRequest (state : AccessRequestState) (fresh : Bool) : Bool :=
-  state != .pending || fresh
+approved unless an enrollment grant receipt is already recorded for it, so
+operator listings omit ungranted expired pending requests while keeping settled
+requests and partially-approved requests visible for completion or revocation. -/
+def listedRequest (state : AccessRequestState) (fresh grantRecorded : Bool) : Bool :=
+  state != .pending || fresh || grantRecorded
 
 def requestStateToken : AccessRequestState → String
   | .pending => "pending" | .approved => "approved"
@@ -351,7 +359,10 @@ theorem new_request_preserves_granted_prior_pending :
     supersedeOnNewRequest .pending true true true = .pending := rfl
 
 theorem expired_pending_request_is_not_listed :
-    listedRequest .pending false = false := rfl
+    listedRequest .pending false false = false := rfl
+
+theorem expired_partial_approval_remains_listed :
+    listedRequest .pending false true = true := rfl
 
 theorem replay_cannot_restore_revoked_access (decision : AccessDecision)
     (fresh grantRecorded authority completed : Bool) :

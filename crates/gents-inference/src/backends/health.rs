@@ -30,14 +30,55 @@ pub use probe::{probe_backends_cycle, ProbeCycleOutcome};
 #[cfg(feature = "embedded-node")]
 pub use prober::{run_backend_probe_cycle, spawn_backend_prober};
 
+const PROBE_CONFIG_FINGERPRINT_TAG: &str = "gents-backend-probe-config-v1";
+const PROBE_CONFIG_FINGERPRINT_PREFIX: &str = "sha256:probe-v1:";
+
+/// Cross-process deterministic, secret-free fingerprint of the connection and
+/// discovery fields that affect a backend's probe result. Inline credential
+/// values are omitted so public status reports never expose or enable testing
+/// raw secrets.
 pub fn probe_configuration_fingerprint(backend: &InferenceBackend) -> String {
-    let connection = crate::admission::backend_connection_fingerprint(
-        &crate::backends::registry::backend_fields(backend),
-    );
-    format!(
-        "{connection}:connect={:?}:discovery={:?}",
-        backend.connect_timeout_secs, backend.discovery_timeout_secs
-    )
+    use gents_documents::BackendAuth;
+    use sha2::{Digest, Sha256};
+
+    let fields = crate::backends::registry::backend_fields(backend);
+    let auth_summary = match &fields.backend_auth {
+        BackendAuth::Unauthenticated => ("unauthenticated", "", ""),
+        BackendAuth::Credential { id, version } => ("credential", id.as_str(), version.as_str()),
+        BackendAuth::Environment { variable } => ("environment", variable.as_str(), ""),
+        BackendAuth::NodeOAuth { account_ref } => {
+            ("node_oauth", account_ref.as_deref().unwrap_or(""), "")
+        }
+        BackendAuth::NodeOAuthPool { allow_overage } => (
+            "node_oauth_pool",
+            if *allow_overage { "true" } else { "false" },
+            "",
+        ),
+        BackendAuth::ApiKey { .. } => ("inline_api_key", "", ""),
+        BackendAuth::AwsCredentials { .. } => ("inline_aws_credentials", "", ""),
+        BackendAuth::GoogleCredentials { .. } => ("inline_google_credentials", "", ""),
+    };
+    let encoded = serde_json::to_vec(&(
+        PROBE_CONFIG_FINGERPRINT_TAG,
+        &fields.backend_id,
+        &fields.backend_provider_kind,
+        &fields.openai_wire_api,
+        &fields.backend_endpoint,
+        auth_summary,
+        &fields.claude_platform,
+        &fields.client_version,
+        backend.connect_timeout_secs,
+        backend.discovery_timeout_secs,
+    ))
+    .expect("probe configuration fields serialize");
+    let digest = Sha256::digest(&encoded);
+    let mut out = String::with_capacity(PROBE_CONFIG_FINGERPRINT_PREFIX.len() + 64);
+    out.push_str(PROBE_CONFIG_FINGERPRINT_PREFIX);
+    for byte in digest {
+        use std::fmt::Write as _;
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
 }
 
 /// Whether a JSON runtime probe report from `/status` matches `backend`'s
@@ -164,6 +205,7 @@ pub(crate) struct BackendHealthEntry {
     pub(crate) last_probe_at: DateTime<Utc>,
     pub(crate) last_error: Option<String>,
     pub(crate) configuration_fingerprint: Option<String>,
+    pub(crate) credential_id: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -174,6 +216,7 @@ pub struct BackendHealthSnapshot {
     pub last_probe_at: DateTime<Utc>,
     pub last_error: Option<String>,
     pub configuration_fingerprint: Option<String>,
+    pub credential_id: Option<String>,
 }
 
 impl BackendHealthSnapshot {
@@ -187,6 +230,7 @@ impl BackendHealthSnapshot {
             "last_probe_at": self.last_probe_at.to_rfc3339(),
             "last_error": self.last_error,
             "configuration_fingerprint": self.configuration_fingerprint,
+            "credential_id": self.credential_id,
         })
     }
 
@@ -336,6 +380,7 @@ impl BackendHealthMap {
                 last_probe_at: Utc::now(),
                 last_error: None,
                 configuration_fingerprint: None,
+                credential_id: None,
             },
         )
         .await;
@@ -350,6 +395,7 @@ fn snapshot_from_entry(backend_id: &str, entry: &BackendHealthEntry) -> BackendH
         last_probe_at: entry.last_probe_at,
         last_error: entry.last_error.clone(),
         configuration_fingerprint: entry.configuration_fingerprint.clone(),
+        credential_id: entry.credential_id.clone(),
     }
 }
 

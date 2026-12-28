@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use gents_documents::inference_backend::{InferenceBackend, UNKNOWN_PROBE_STATUS};
+use gents_documents::inference_defaults::{DEFAULT_MAX_CONCURRENT, DEFAULT_MAX_QUEUE_DEPTH};
 use gents_inference::admission::call_state_holds_backend_slot;
 use gents_inference::backends::health::{BackendHealthSnapshot, BackendHealthState};
 use gents_protocol::node_readiness::AgentReadinessUnavailableReason;
@@ -172,11 +173,13 @@ impl BackendRow {
     }
 
     fn max_concurrent(&self) -> i64 {
-        self.max_concurrent.unwrap_or_default().max(0)
+        self.max_concurrent.unwrap_or(DEFAULT_MAX_CONCURRENT).max(0)
     }
 
     fn max_queue_depth(&self) -> i64 {
-        self.max_queue_depth.unwrap_or_default().max(0)
+        self.max_queue_depth
+            .unwrap_or(DEFAULT_MAX_QUEUE_DEPTH)
+            .max(0)
     }
 }
 
@@ -578,11 +581,14 @@ fn backend_admission_from_readiness(
 ) -> BTreeMap<(String, String), bool> {
     let mut accepting = BTreeMap::<(String, String), bool>::new();
     let mut readiness_blocked = BTreeSet::<(String, String)>::new();
+    let mut bound_backends = BTreeSet::<(String, String)>::new();
     for ((node_did, agent_did), agent_config) in agents {
         let backend_id = agent_config.normalized_backend_id();
         if backend_id.is_empty() {
             continue;
         }
+        let key = (node_did.clone(), backend_id);
+        bound_backends.insert(key.clone());
         let readiness_row = readiness_by_agent.get(node_did);
         let projected = project_node_readiness_summary(readiness_row, node_did.as_str());
         let entry_readiness = match &projected {
@@ -598,7 +604,6 @@ fn backend_admission_from_readiness(
             }
             _ => None,
         };
-        let key = (node_did.clone(), backend_id);
         match entry_readiness {
             Some(entry) if entry.state == AgentReadinessState::Ready => {
                 accepting.insert(key, true);
@@ -618,7 +623,10 @@ fn backend_admission_from_readiness(
             accepting.insert(key.clone(), false);
             continue;
         }
-        if !accepting.contains_key(key) && !readiness_blocked.contains(key) {
+        if !accepting.contains_key(key)
+            && !readiness_blocked.contains(key)
+            && !bound_backends.contains(key)
+        {
             let local_ready_healthy = node_is_observed_ready(readiness_by_agent, node_did)
                 && live == Some(BackendHealthState::Healthy);
             accepting.insert(key.clone(), local_ready_healthy);
@@ -826,6 +834,7 @@ mod tests {
             last_probe_at: now,
             last_error: None,
             configuration_fingerprint,
+            credential_id: None,
         }
     }
 
@@ -964,5 +973,103 @@ mod tests {
         );
         assert!(!stopped_remote.accepting_admission);
         assert_eq!(stopped_remote.available, 0);
+    }
+
+    #[test]
+    fn unset_capacity_uses_inference_defaults_and_unavailable_bound_agent_is_not_promoted() {
+        let now = DateTime::parse_from_rfc3339("2026-05-20T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let mut local_health = RapidHashMap::default();
+        local_health.insert(
+            "default-capacity-unbound".to_string(),
+            health_snapshot(
+                "default-capacity-unbound",
+                BackendHealthState::Healthy,
+                now,
+                None,
+            ),
+        );
+        local_health.insert(
+            "bound-to-broken-agent".to_string(),
+            health_snapshot(
+                "bound-to-broken-agent",
+                BackendHealthState::Healthy,
+                now,
+                None,
+            ),
+        );
+        let readiness = NodeReadinessRow {
+            node_did: "did:test:local".to_string(),
+            snapshot_json: serde_json::to_string(&NodeReadinessSnapshot {
+                format_version: NODE_READINESS_FORMAT_VERSION,
+                process_state: NodeReadinessProcessState::Ready,
+                active_generation: 1,
+                router_generation: 1,
+                default_agent_did: "agent-broken".to_string(),
+                agents: vec![AgentReadinessEntry {
+                    agent_did: "agent-broken".to_string(),
+                    state: AgentReadinessState::Unavailable,
+                    reason: Some(AgentReadinessUnavailableReason::ExecutorStartFailed),
+                    effective_inference: None,
+                }],
+                router_failed: false,
+            })
+            .unwrap(),
+            updated_at: "2026-05-20T11:59:50Z".to_string(),
+        };
+        let snapshot = build_fleet_slot_snapshot(
+            now,
+            FleetSlotQueryEnvelope {
+                agents: vec![AgentRow {
+                    agent_did: "agent-broken".to_string(),
+                    node_did: "did:test:local".to_string(),
+                    inference_profile_id: Some("profile-broken".to_string()),
+                    enabled: Some(true),
+                }],
+                profiles: vec![InferenceProfileRow {
+                    profile_id: "profile-broken".to_string(),
+                    node_did: "did:test:local".to_string(),
+                    backend_id: "bound-to-broken-agent".to_string(),
+                }],
+                backends: vec![
+                    BackendRow {
+                        backend_id: "default-capacity-unbound".to_string(),
+                        node_did: "did:test:local".to_string(),
+                        enabled: Some(true),
+                        max_concurrent: None,
+                        max_queue_depth: None,
+                        probe_status: Some("healthy".to_string()),
+                        backend: None,
+                    },
+                    BackendRow {
+                        backend_id: "bound-to-broken-agent".to_string(),
+                        node_did: "did:test:local".to_string(),
+                        enabled: Some(true),
+                        max_concurrent: None,
+                        max_queue_depth: None,
+                        probe_status: Some("healthy".to_string()),
+                        backend: None,
+                    },
+                ],
+                calls: Vec::new(),
+                requests: Vec::new(),
+                node_readiness: vec![readiness],
+            },
+            Some(("did:test:local", &local_health)),
+        );
+
+        let unbound = find_backend(&snapshot, "did:test:local", "default-capacity-unbound");
+        assert!(unbound.accepting_admission);
+        assert_eq!(unbound.max_concurrent, DEFAULT_MAX_CONCURRENT);
+        assert_eq!(unbound.max_queue_depth, DEFAULT_MAX_QUEUE_DEPTH);
+        assert_eq!(unbound.available, DEFAULT_MAX_CONCURRENT);
+
+        let bound = find_backend(&snapshot, "did:test:local", "bound-to-broken-agent");
+        assert!(!bound.accepting_admission);
+        assert_eq!(bound.available, 0);
+        let agent = find_agent(&snapshot, "did:test:local", "agent-broken");
+        assert!(!agent.backend_available);
+        assert_eq!(agent.available, 0);
     }
 }
