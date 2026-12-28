@@ -248,9 +248,7 @@ async fn an_unrelated_users_rows_neither_enter_the_node_nor_take_the_names_of_it
         assert_eq!(visible["data"][collection][0]["_docID"], json!(doc));
     }
 
-    // Foreign TriggerFire squatting the victim's `fire_key` under a foreign
-    // session does not block the victim's own session from creating a
-    // TriggerFire with the same `fire_key`.
+    // Session-scoped `fire_key` isolation under a foreign session.
     let foreign_agent_did = format!("did:key:z6MkForeignAgent{}", uuid::Uuid::new_v4().simple());
     let foreign_agent = create(
         &foreign,
@@ -302,6 +300,14 @@ async fn an_unrelated_users_rows_neither_enter_the_node_nor_take_the_names_of_it
 
     let active = || gents_store::identity::is_tenant_active(&home.node, &node_did, "name");
     assert!(!active().await.unwrap());
+    assert!(!gents_store::identity::actor_tenant_active(
+        &home.node,
+        &node_did,
+        unrelated.did(),
+        Some("name"),
+    )
+    .await
+    .unwrap());
     assert!(backend_credential_in_txn(&node_access, &node_did, "name")
         .await
         .is_err());
@@ -435,11 +441,10 @@ async fn a_tenant_naming_another_node_is_not_used_by_this_one() {
         &node_did,
         owner.did(),
     )
-    .await;
-    assert!(
-        default
-            .as_ref()
-            .map_or(true, |created| created.tenant_doc_id != tenants[0]),
+    .await
+    .unwrap();
+    assert_ne!(
+        default.tenant_doc_id, tenants[0],
         "a Tenant naming another Node must never be adopted as this Node's default Tenant"
     );
 

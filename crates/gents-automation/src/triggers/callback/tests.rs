@@ -4190,6 +4190,7 @@ async fn file_agent_child(
         "CallbackInvocation" => schemas::CALLBACK_INVOCATION,
         "CallbackResult" => schemas::CALLBACK_RESULT,
         "EventGroupState" => schemas::EVENT_GROUP_STATE,
+        "ExternalImportCursor" => schemas::EXTERNAL_IMPORT_CURSOR,
         other => panic!("{other} is no Agent child"),
     };
     access
@@ -4264,9 +4265,87 @@ async fn agent_children_are_filed_by_the_agent_and_its_administrators() {
             "EventGroupState" => json!({
                 "_agentID": parent, "node_did": owner, "group_key": actor,
             }),
+            "ExternalImportCursor" => json!({
+                "_agentID": parent, "node_did": owner, "agent_did": fixture_agent_did(FIXTURE_AGENT_NONCE),
+                "cursor_key": actor, "source": "claude_code", "source_path": actor, "imported_at": "2026-01-01T00:00:00Z",
+            }),
             other => panic!("unknown modeled collection {other}"),
         };
         case.check(file_agent_child(access, collection, input).await.is_ok());
+    }
+    let user_access = authors
+        .iter()
+        .find_map(|(name, access)| (*name == "user").then_some(access))
+        .expect("modeled user");
+    let shared_cursor = file_agent_child(
+        user_access,
+        "ExternalImportCursor",
+        json!({
+            "_agentID": parent,
+            "node_did": owner,
+            "agent_did": fixture_agent_did(FIXTURE_AGENT_NONCE),
+            "cursor_key": "shared-access-cursor",
+            "source": "claude_code",
+            "source_path": "shared-access",
+            "imported_at": "2026-01-01T00:00:00Z",
+        }),
+    )
+    .await
+    .unwrap();
+    user_access
+        .add_resource_relationship(
+            "ExternalImportCursor",
+            &shared_cursor,
+            "parent",
+            "agents",
+            &parent,
+        )
+        .await
+        .unwrap();
+    for case in gents_lean_vocab::families::agent_child_access_shared_access::cases() {
+        let access = authors
+            .iter()
+            .find_map(|(name, access)| (*name == case.input.actor.as_str()).then_some(access))
+            .expect("modeled author");
+        let allowed = match case.input.permission.as_str() {
+            "read" => {
+                let query = format!(
+                    r#"{{ ExternalImportCursor(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
+                    gents_store::graphql::escape_graphql_string(&shared_cursor)
+                );
+                !access.execute(&query).await.unwrap()["data"]["ExternalImportCursor"]
+                    .as_array()
+                    .unwrap()
+                    .is_empty()
+            }
+            "update" => access
+                .transact_write("test.agent_child.shared_update", |txn| {
+                    let shared_cursor = &shared_cursor;
+                    Box::pin(async move {
+                        let mutation = format!(
+                            r#"mutation($input: ExternalImportCursorMutationInputArg!) {{ update_ExternalImportCursor(filter: {{ _docID: {{ _eq: "{}" }} }}, input: $input) {{ _docID }} }}"#,
+                            gents_store::graphql::escape_graphql_string(shared_cursor)
+                        );
+                        let updated = txn
+                            .execute_client_signed_update(
+                                &mutation,
+                                &json!({ "input": { "imported_at": "2026-01-02T00:00:00Z" } }),
+                                gents_protocol::schemas::EXTERNAL_IMPORT_CURSOR,
+                            )
+                            .await?;
+                        Ok::<_, anyhow::Error>(
+                            !updated["data"]["update_ExternalImportCursor"]
+                                .as_array()
+                                .unwrap()
+                                .is_empty(),
+                        )
+                    })
+                })
+                .await
+                .unwrap_or(false),
+            other => panic!("unknown modeled operation {other}"),
+        };
+        case.check(allowed);
     }
     node.shutdown().await.expect("node shutdown");
 }

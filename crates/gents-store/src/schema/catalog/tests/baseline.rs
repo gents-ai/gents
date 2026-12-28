@@ -13,38 +13,30 @@ use crate::schema::catalog::{
 async fn gated_keys_are_unique_only_within_their_parent_document() {
     let node = fresh_node().await;
     ensure_runtime(node.as_ref()).await.expect("ensure");
-    for (collection, fields) in [
-        ("AgentMemoryProblem", vec!["_agentID", "problem_key"]),
-        ("AgentMemoryAttempt", vec!["_agentID", "attempt_key"]),
-        ("AgentMemoryOutcome", vec!["_agentID", "outcome_key"]),
-        ("AgentMemoryAlias", vec!["_agentID", "from_problem_key"]),
-        ("AgentMemory", vec!["_agentID", "memory_key"]),
-        ("AgentMemory", vec!["_agentID", "content_hash"]),
-        ("AgentMemoryAliasGuard", vec!["_agentID"]),
+    let cross_parent_exceptions: &[(&str, &[&str])] = &[
+        ("AgentSession", &["node_did", "session_id"]),
         (
-            "CallbackInvocation",
-            vec!["owner_node_did", "invocation_id", "_agentID"],
+            "TriggerFire",
+            &["owner_did", "trigger_id", "actor_did", "fire_sequence"],
         ),
-        (
-            "CallbackInvocation",
-            vec!["owner_node_did", "idempotency_key", "_agentID"],
-        ),
-        (
-            "CallbackResult",
-            vec!["owner_node_did", "result_id", "_agentID"],
-        ),
-        (
-            "CallbackResult",
-            vec!["owner_node_did", "invocation_id", "_agentID"],
-        ),
-        ("EventGroupState", vec!["node_did", "group_key", "_agentID"]),
-        ("OwedDelivery", vec!["delivery_key", "_nodeID"]),
-    ] {
+    ];
+    let mut observed_exceptions = BTreeSet::new();
+    let mut checked_collections = 0usize;
+    for entry in baseline(schemas::HomePolicyIds::node_store()) {
         let version = node
-            .get_collection(collection)
+            .get_collection(entry.name)
             .expect("get_collection")
-            .unwrap_or_else(|| panic!("missing {collection}"));
-        let unique_fields = version
+            .unwrap_or_else(|| panic!("missing {}", entry.name));
+        let parent_fks: Vec<&str> = version
+            .fields
+            .iter()
+            .map(|field| field.name.as_str())
+            .filter(|name| name.starts_with('_') && name.ends_with("ID") && *name != "_docID")
+            .collect();
+        if parent_fks.is_empty() {
+            continue;
+        }
+        let unique_indexes: Vec<Vec<&str>> = version
             .indexes
             .iter()
             .filter(|index| index.resolved_unique())
@@ -53,20 +45,40 @@ async fn gated_keys_are_unique_only_within_their_parent_document() {
                     .fields
                     .iter()
                     .map(|field| field.name.as_str())
-                    .collect::<Vec<_>>()
+                    .collect()
             })
-            .collect::<Vec<_>>();
-        assert!(
-            unique_fields.iter().any(|actual| actual == &fields),
-            "{collection} is not unique on {fields:?}: {unique_fields:?}"
-        );
-        assert!(
-            !unique_fields
+            .collect();
+        if unique_indexes.is_empty() {
+            continue;
+        }
+        checked_collections += 1;
+        for fields in &unique_indexes {
+            if fields.iter().any(|field| parent_fks.contains(field)) {
+                continue;
+            }
+            if let Some((index, _)) = cross_parent_exceptions
                 .iter()
-                .any(|actual| !actual.contains(&"_agentID") && !actual.contains(&"_nodeID")),
-            "{collection} has a global unique key: {unique_fields:?}"
-        );
+                .enumerate()
+                .find(|(_, (name, allowed))| *name == entry.name && *allowed == fields.as_slice())
+            {
+                observed_exceptions.insert(index);
+                continue;
+            }
+            panic!(
+                "{} has unique index {fields:?} without any of its gated parent foreign keys {parent_fks:?}",
+                entry.name
+            );
+        }
     }
+    assert!(
+        checked_collections >= 40,
+        "expected derived scan to check all parent-gated collections, checked {checked_collections}"
+    );
+    assert_eq!(
+        observed_exceptions.len(),
+        cross_parent_exceptions.len(),
+        "every documented cross-parent unique index exception must stay live"
+    );
     node.shutdown().await.expect("shut down test node");
 }
 

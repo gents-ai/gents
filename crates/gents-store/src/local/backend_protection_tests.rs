@@ -913,14 +913,14 @@ async fn a_store_with_another_versions_schema_is_refused_byte_identical() -> any
 /// with a recorded `.gents-embedded-vera-deployment` and manifest is refused
 /// cleanly before any persistent reachability write can touch the deployment
 /// record, leaving the manifest, `.gents-embedded-vera-deployment`, and store
-/// 100% byte-identical.
+/// byte-identical.
 #[nuclei::test]
 async fn previous_lineage_shared_home_is_refused_without_touching_deployment_or_store(
 ) -> anyhow::Result<()> {
     use super::backend_protection::{
         refuse_other_lineage, BackendProtectionError, PROVENANCE_MARKER,
     };
-    use super::document_acp::DEPLOYMENT_RECORD;
+    use super::document_acp::{Deployment, HeldKeys, SharedDevice, DEPLOYMENT_RECORD};
     use super::store_migration::{manifest_path, read_manifest, write_manifest, LINEAGE_VERSION};
     use gents_protocol::operations::install_repair::IncompatibleStoreKind;
 
@@ -929,11 +929,29 @@ async fn previous_lineage_shared_home_is_refused_without_touching_deployment_or_
     let store = locked_fresh_store(&home, DocumentAcp::Local, &VeraConnection::default()).await?;
     let data = store.data.clone();
     let deployment_path = data.join(DEPLOYMENT_RECORD);
-    let original_deployment = br#"{"version":1,"connection":{"kind":"shared","account":"did:key:z6MkOldAccount","device":{"kind":"active"}},"listen":"127.0.0.1:41234","interface":null,"dialable":null,"devices":[]}"#;
-    std::fs::write(&deployment_path, original_deployment)?;
+    let deployment = Deployment {
+        consensus_key: "00".repeat(32),
+        keys: Some(HeldKeys::Sealed),
+        connection: VeraConnection::Shared {
+            account: identity::Did::new(store.node.did())?,
+            device: SharedDevice::Active,
+        },
+        transport: None,
+        listen: Some("127.0.0.1:41234".parse()?),
+        interface: None,
+        dialable: None,
+        devices: Vec::new(),
+        membership: None,
+        joined: false,
+        pending: None,
+        pending_handover: None,
+        pending_device_add: None,
+        pending_pairing_grants: Vec::new(),
+    };
+    std::fs::write(&deployment_path, serde_json::to_vec(&deployment)?)?;
 
-    // Case 1: Previous lineage v5 with old Household policy ID in manifest.
-    let mut old_manifest = read_manifest(&data)?.context("fresh manifest")?;
+    let original_manifest = read_manifest(&data)?.context("fresh manifest")?;
+    let mut old_manifest = original_manifest.clone();
     old_manifest.lineage = LINEAGE_VERSION - 1;
     old_manifest.policy_ids.household =
         "00000000000000000000000000000000000000000000000000000000000000v5".to_owned();
@@ -970,12 +988,8 @@ async fn previous_lineage_shared_home_is_refused_without_touching_deployment_or_
     assert_eq!(std::fs::read(&deployment_path)?, deployment_before);
     assert_eq!(store_bytes(&home)?, before);
 
-    // Case 2: Even when lineage/manifest match v6, an incompatible store schema
-    // is refused by `check_compatibility` before any reachability write to
-    // `.gents-embedded-vera-deployment`.
     std::fs::rename(&v5_marker, data.join(PROVENANCE_MARKER))?;
-    old_manifest.lineage = LINEAGE_VERSION;
-    write_manifest(&data, &old_manifest)?;
+    write_manifest(&data, &original_manifest)?;
     let builder = super::backend_protection::configure_temporary_node(
         super::store_key::persistent_builder(
             &data,
@@ -1009,10 +1023,6 @@ async fn previous_lineage_shared_home_is_refused_without_touching_deployment_or_
         data.join(super::store_compat::COMPATIBILITY_STAMP),
         "old-policy-stamp",
     )?;
-    // Remove deployment record briefly only if needed for local recorded_connection?
-    // Wait: recorded_connection reads DEPLOYMENT_RECORD; restore a valid Solo/Shared
-    // record via document_acp or keep Local without deployment for check_compatibility
-    // after verifying deployment is untouched on parse/compat refusal.
     let before_compat = store_bytes(&home)?;
     let deployment_before_compat = std::fs::read(&deployment_path)?;
     let refused_compat = ProtectedBackendStore::open(&data, &store.key, &store.lock)
@@ -1022,13 +1032,80 @@ async fn previous_lineage_shared_home_is_refused_without_touching_deployment_or_
         .err()
         .context("incompatible store must be refused by check_compatibility")?;
     assert!(
-        matches!(
-            refused_compat,
-            BackendProtectionError::Incompatible(_) | BackendProtectionError::DocumentAcp(_)
-        ),
+        matches!(refused_compat, BackendProtectionError::Incompatible(_)),
         "{refused_compat:?}"
     );
     assert_eq!(std::fs::read(&deployment_path)?, deployment_before_compat);
     assert_eq!(store_bytes(&home)?, before_compat);
+    Ok(())
+}
+
+#[cfg(feature = "vera")]
+#[nuclei::test]
+async fn incompatible_vera_home_is_refused_without_touching_recorded_deployment(
+) -> anyhow::Result<()> {
+    use super::backend_protection::BackendProtectionError;
+    use super::document_acp::DEPLOYMENT_RECORD;
+
+    let directory = tempfile::tempdir()?;
+    let home = directory.path().to_owned();
+    let store = locked_fresh_store(
+        &home,
+        DocumentAcp::Vera,
+        &VeraConnection::Solo {
+            sealed_bulletin: false,
+        },
+    )
+    .await?;
+    let data = store.data.clone();
+    let deployment_path = data.join(DEPLOYMENT_RECORD);
+    let deployment_before = std::fs::read(&deployment_path)?;
+    assert!(!deployment_before.is_empty());
+    let builder = super::backend_protection::configure_temporary_node(
+        super::store_key::persistent_builder(
+            &data,
+            &store.key,
+            super::storage_backend::StoreMemory::SERVER,
+        )?,
+        "defra-temp-vera-compat-test",
+    );
+    super::backend_protection::with_default_pool_held(
+        Box::pin(async {
+            let node = builder.build().await?;
+            let patch = serde_json::json!([{
+                "op": "add",
+                "path": "/AgentRequest/Fields/-",
+                "value": {"Name": "incompatible_vera_field", "Kind": "String"}
+            }])
+            .to_string();
+            use crate::node_scope::ContextCalls as _;
+            let node_context = defra_core::RequestContext::default()
+                .with_identity(Some(store.node.did().to_owned()));
+            node.patch_collection_as(&node_context, &patch).await?;
+            node.shutdown().await?;
+            Ok::<_, anyhow::Error>(())
+        }),
+        anyhow::Error::from,
+        |error| anyhow::anyhow!("{error}"),
+    )
+    .await?;
+    home::wait_for_engine_release(&data).await?;
+    std::fs::write(
+        data.join(super::store_compat::COMPATIBILITY_STAMP),
+        "old-vera-policy-stamp",
+    )?;
+    let before = store_bytes(&home)?;
+    let refused = ProtectedBackendStore::open(&data, &store.key, &store.lock)
+        .await?
+        .check_compatibility(&store.key, None)
+        .await
+        .err()
+        .context("incompatible Vera store must be refused by check_compatibility")?;
+    assert!(
+        matches!(refused, BackendProtectionError::Incompatible(_)),
+        "{refused:?}"
+    );
+    assert_eq!(std::fs::read(&deployment_path)?, deployment_before);
+    assert_eq!(store_bytes(&home)?, before);
     Ok(())
 }

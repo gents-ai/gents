@@ -45,17 +45,10 @@ impl<'a, 't> ConfigurationRows<'a, 't> {
         node_doc_id: &'a str,
     ) -> Result<Self> {
         let node = Did::new(node_did).map_err(ConfigClientError::RelationshipTargetIdentity)?;
-        let node_doc = node_doc_id.to_owned();
-        let observed = txn
-            .document_owners_as(&node, "Node", std::slice::from_ref(&node_doc))
+        let (resolved_doc, node_state) = txn
+            .classify_node_state(Some(node_doc_id.to_owned()), Some(&node))
             .await?;
-        let node_state = match observed.first() {
-            Some(row) if row.visible && row.owner.is_some() => NodeState::Resolved,
-            Some(row) if row.visible => NodeState::Pending,
-            _ => NodeState::Unresolved,
-        };
-        let standing = (node_state == NodeState::Resolved)
-            .then(|| NodeStanding::new(txn, node_did, node_doc_id));
+        let standing = resolved_doc.map(|_| NodeStanding::new(txn, node_did, node_doc_id));
         Ok(Self {
             txn,
             node,
@@ -334,18 +327,10 @@ impl<'a, 't> ConfigurationRows<'a, 't> {
 impl ConfigApplyTxn<'_> {
     /// Removes from `response`, before decoding, the rows of `collections` whose
     /// owner may not configure the Node this process serves, whoever reads
-    /// them.
-    ///
-    /// External premise (remote HTTP client): a transaction over the loopback
-    /// or remote GraphQL endpoint is a client's and cannot observe document
-    /// owners as the served Node in its own snapshot; the served runtime
-    /// enforces `Identity.ConfigurationAdmission` on its own reads, and direct
-    /// client reads of Node records filter through `retain_node_records`.
-    ///
-    /// On an embedded store serving `node_did`, whenever the Node document is
-    /// absent, ambiguous (0 or 2+ visible rows), or pending owner registration,
-    /// admission fails closed (`NodeState::Unresolved` / `NodeState::Pending`):
-    /// only rows owned by `node_did` itself at `Tier::Node` are retained.
+    /// them (Lean `Identity.ConfigurationAdmission.admit`, including the remote
+    /// HTTP client premise documented there). Fails closed in
+    /// `NodeState::Unresolved` / `NodeState::Pending` when the served Node
+    /// document is absent, ambiguous, or lacks a registered owner.
     /// Each row must select `_docID`, `tenant_id` when its collection has one,
     /// and `metadata_doc_id` for an observation. Returns the document IDs of
     /// the contained rows.

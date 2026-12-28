@@ -20,6 +20,19 @@ pub enum NodeState {
     Unresolved,
 }
 
+impl NodeState {
+    /// Classifies a Node document's visibility and owner-registration evidence
+    /// (Lean `Identity.ConfigurationAdmission.NodeState`). `Resolved` requires
+    /// positive evidence of both visibility and a registered owner.
+    pub(super) fn from_owner_registration(visible: bool, registered: bool) -> Self {
+        match (visible, registered) {
+            (true, true) => Self::Resolved,
+            (true, false) => Self::Pending,
+            (false, _) => Self::Unresolved,
+        }
+    }
+}
+
 /// Lean `Identity.ConfigurationAdmission.Subject`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(
@@ -325,6 +338,59 @@ impl ConfigApplyTxn<'_> {
         Ok((response, contained))
     }
 
+    /// Classifies a candidate `Node` document ID into `(Option<String>, NodeState)`
+    /// from its visibility and registered-owner observation as `reader` (or as
+    /// this transaction's actor when `reader` is `None`).
+    pub(super) async fn classify_node_state(
+        &self,
+        node_doc: Option<String>,
+        reader: Option<&Did>,
+    ) -> Result<(Option<String>, NodeState)> {
+        let Some(doc) = node_doc.filter(|id| !id.is_empty()) else {
+            return Ok((None, NodeState::Unresolved));
+        };
+        let state = match reader {
+            Some(reader) => {
+                let observed = self
+                    .document_owners_as(reader, "Node", std::slice::from_ref(&doc))
+                    .await?;
+                match observed.first() {
+                    Some(row) => {
+                        NodeState::from_owner_registration(row.visible, row.owner.is_some())
+                    }
+                    None => NodeState::Unresolved,
+                }
+            }
+            None => {
+                let observed = self
+                    .document_owner_registration("Node", std::slice::from_ref(&doc))
+                    .await?;
+                match observed.first() {
+                    Some(row) => NodeState::from_owner_registration(row.visible, row.registered),
+                    None => NodeState::Unresolved,
+                }
+            }
+        };
+        Ok((matches!(state, NodeState::Resolved).then_some(doc), state))
+    }
+
+    /// The unique `Node` document ID visible to the embedded runtime for
+    /// `node_did` in this transaction, or `None` when not on an embedded store
+    /// serving `node_did` or when no unique `Node` row is visible.
+    pub async fn registered_runtime_node_doc_id(&self, node_did: &str) -> Result<Option<String>> {
+        #[cfg(feature = "embedded-node")]
+        if let TxnBackend::Embedded { node, .. } = &self.backend {
+            if node.node_identity_did() == Some(node_did) {
+                let runtime =
+                    Did::new(node_did).map_err(ConfigClientError::RelationshipTargetIdentity)?;
+                return self.runtime_node_doc_id(&runtime).await;
+            }
+        }
+        #[cfg(not(feature = "embedded-node"))]
+        let _ = node_did;
+        Ok(None)
+    }
+
     /// Drops from `response`'s `collection` rows, before any of them is
     /// decoded, those whose document owner may not write a record of
     /// `node_did` (Lean `Identity.ConfigurationAdmission.admit`). Each row
@@ -375,25 +441,14 @@ impl ConfigApplyTxn<'_> {
             ))
             .await?;
         let node_rows = gents_protocol::graphql::graphql_rows_from_response(&node, "Node");
-        let (node_doc, node_state) = match node_rows.as_slice() {
-            [row] => match row["_docID"].as_str().filter(|id| !id.is_empty()) {
-                Some(doc) => {
-                    let doc = doc.to_owned();
-                    let pending = self
-                        .document_owner_registration("Node", std::slice::from_ref(&doc))
-                        .await?
-                        .iter()
-                        .any(|observed| observed.visible && !observed.registered);
-                    if pending {
-                        (None, NodeState::Pending)
-                    } else {
-                        (Some(doc), NodeState::Resolved)
-                    }
-                }
-                None => (None, NodeState::Unresolved),
-            },
-            _ => (None, NodeState::Unresolved),
+        let candidate = match node_rows.as_slice() {
+            [row] => row["_docID"]
+                .as_str()
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned),
+            _ => None,
         };
+        let (node_doc, node_state) = self.classify_node_state(candidate, None).await?;
         self.retain_rows_of_node(
             node_did,
             node_doc.as_deref(),
@@ -542,9 +597,6 @@ mod tests {
             .with_client_signed_agent_creates(),
         );
 
-        // Foreign actor creates a Node of its own so it can file OAuthCredential
-        // under its own Node while naming the victim's `node_did`, and also
-        // creates foreign Task and Trigger rows naming the victim's `node_did`.
         let foreign_node = foreign_access
             .transact_write("test.foreign_node", |txn| {
                 let foreign_did = foreign.did().to_owned();
@@ -639,8 +691,6 @@ mod tests {
             .await
             .unwrap();
 
-        // Legitimate Node-owned Task and Trigger exist even while the Node
-        // document itself is not yet created (unresolved state).
         let own_task = node_access
             .transact_write("test.own_task", |txn| {
                 let node_did = &node_did;
@@ -663,9 +713,6 @@ mod tests {
             .await
             .unwrap();
 
-        // 1. Unresolved Node (no victim Node document exists yet): foreign Task,
-        // Trigger, and OAuthCredential are all excluded, while Node-owned rows
-        // are retained.
         let (admitted_config, admitted_oauth) = node_access
             .transact_readonly("test.unresolved_admission", |txn| {
                 let node_did = &node_did;
@@ -718,8 +765,6 @@ mod tests {
             "foreign OAuthCredential {foreign_oauth} must be excluded while Node is unresolved: {oauths:?}"
         );
 
-        // 2. Anonymous transaction (`actor_did() == None`) also fails closed on
-        // `retain_node_records` and excludes the foreign OAuthCredential.
         let anon_access = ConfigAccess::local(store.node.clone());
         let anon_retained = anon_access
             .transact_readonly("test.anon_retain_node_records", |txn| {
@@ -745,9 +790,6 @@ mod tests {
             "anonymous retain_node_records must fail closed"
         );
 
-        // 3. Pending/unowned Node document (created without an actor so
-        // `observed.visible && observed.owner.is_none()`): `ConfigurationRows`
-        // and `retain_node_records` STILL fail closed to Node-owned-only!
         let unowned_node_doc = anon_access
             .transact_write("test.unowned_node", |txn| {
                 let node_did = &node_did;

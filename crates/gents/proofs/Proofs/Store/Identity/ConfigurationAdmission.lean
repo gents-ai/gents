@@ -9,6 +9,11 @@ runtime.
 
 External premise (defradb.rs `query::owners`): the observed document owner is
 the authenticated creator, never an authored field.
+
+External premise (remote HTTP client read path): `retain_served_configuration`
+only runs on the embedded serving runtime; remote HTTP GraphQL clients receive
+documents already filtered by the serving host's ACP and never act as the
+Node's configuration admission boundary.
 -/
 
 namespace Identity.ConfigurationAdmission

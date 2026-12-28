@@ -160,45 +160,72 @@ pub async fn provision_tenant_engineer(
     Ok(())
 }
 
+async fn find_filed_tenant_doc_id_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_doc: &str,
+    node_did: &str,
+    tenant_id: &str,
+) -> Result<Option<String>> {
+    let query = format!(
+        r#"{{ Tenant(filter: {{ _nodeID: {{ _eq: "{}" }}, node_did: {{ _eq: "{}" }}, tenant_id: {{ _eq: "{}" }} }}, limit: 2) {{ _docID }} }}"#,
+        escape_graphql_string(node_doc),
+        escape_graphql_string(node_did),
+        escape_graphql_string(tenant_id),
+    );
+    let response = txn.execute(&query).await?;
+    let rows = gents_protocol::graphql::graphql_rows_from_response(&response, "Tenant");
+    Ok(match rows.as_slice() {
+        [row] => row
+            .get("_docID")
+            .and_then(serde_json::Value::as_str)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned),
+        _ => None,
+    })
+}
+
 async fn find_node_tenant_doc_id_in_txn(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,
     tenant_id: &str,
 ) -> Result<Option<String>> {
     let node_doc = node_doc_id(txn, node_did).await?;
-    let query = format!(
-        r#"{{ Tenant(filter: {{ _nodeID: {{ _eq: "{}" }}, tenant_id: {{ _eq: "{}" }} }}, limit: 2) {{ _docID }} }}"#,
-        escape_graphql_string(&node_doc),
-        escape_graphql_string(tenant_id),
-    );
-    let response = txn.execute(&query).await?;
-    Ok(
-        gents_protocol::graphql::graphql_rows_from_response(&response, "Tenant")
-            .first()
-            .and_then(|row| row.get("_docID"))
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_owned),
-    )
+    find_filed_tenant_doc_id_in_txn(txn, &node_doc, node_did, tenant_id).await
 }
 
 async fn find_tenant_doc_id_in_txn(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,
     tenant_id: &str,
+    binding: Option<&ConfigurationNodeBinding>,
 ) -> Result<Option<String>> {
+    let node_doc = if let Some(binding) = binding {
+        Some(configuration_node_doc(txn, node_did, Some(binding)).await?)
+    } else if let Some(node_doc) = find_node_doc_id(txn, node_did).await? {
+        Some(node_doc)
+    } else {
+        txn.registered_runtime_node_doc_id(node_did).await?
+    };
+    if let Some(node_doc) = node_doc {
+        return find_filed_tenant_doc_id_in_txn(txn, &node_doc, node_did, tenant_id).await;
+    }
     let query = format!(
-        r#"{{ Tenant(filter: {{ node_did: {{ _eq: "{}" }}, tenant_id: {{ _eq: "{}" }} }}, limit: 1) {{ _docID }} }}"#,
+        r#"{{ Tenant(filter: {{ node_did: {{ _eq: "{}" }}, tenant_id: {{ _eq: "{}" }} }}, limit: 2) {{ _docID }} }}"#,
         escape_graphql_string(node_did),
         escape_graphql_string(tenant_id),
     );
     let response = txn.execute(&query).await?;
-    Ok(
-        gents_protocol::graphql::graphql_rows_from_response(&response, "Tenant")
-            .first()
-            .and_then(|row| row.get("_docID"))
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_owned),
-    )
+    let rows = gents_protocol::graphql::graphql_rows_from_response(&response, "Tenant");
+    anyhow::ensure!(
+        rows.len() <= 1,
+        "ambiguous Tenant {tenant_id:?} on node {node_did:?}"
+    );
+    Ok(rows
+        .first()
+        .and_then(|row| row.get("_docID"))
+        .and_then(serde_json::Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned))
 }
 
 pub(crate) async fn resolve_parent_resource_in_txn(
@@ -208,7 +235,7 @@ pub(crate) async fn resolve_parent_resource_in_txn(
     binding: Option<&ConfigurationNodeBinding>,
 ) -> Result<(&'static str, &'static str, String)> {
     if let Some(tid) = tenant_id.filter(|s| !s.is_empty()) {
-        let tenant_doc = find_tenant_doc_id_in_txn(txn, node_did, tid)
+        let tenant_doc = find_tenant_doc_id_in_txn(txn, node_did, tid, binding)
             .await?
             .with_context(|| format!("Tenant {tid:?} on node {node_did:?} is unavailable"))?;
         Ok(("tenant_parent", "tenants", tenant_doc))
@@ -271,17 +298,19 @@ pub(crate) async fn find_node_doc_id(
         use gents_protocol::document_query::{fields::node as fields, Filter, Query, Selection};
         Query::select(Selection::doc_id())
             .filter(Filter::eq(fields::NODE_DID, node_did))
-            .limit(1)
+            .limit(2)
             .render()
     };
     let response = txn.run(&rendered).await?;
-    Ok(
-        gents_protocol::graphql::graphql_rows_from_response(&response, "Node")
-            .first()
-            .and_then(|row| row.get("_docID"))
+    let rows = gents_protocol::graphql::graphql_rows_from_response(&response, "Node");
+    Ok(match rows.as_slice() {
+        [row] => row
+            .get("_docID")
             .and_then(serde_json::Value::as_str)
+            .filter(|id| !id.is_empty())
             .map(str::to_owned),
-    )
+        _ => None,
+    })
 }
 
 /// The runtime obtains this physical Node binding through its own native read

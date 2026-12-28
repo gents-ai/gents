@@ -222,20 +222,18 @@ pub(crate) async fn write_backend_metadata_in_txn(
         (_, None) => {}
     }
 
+    let node_doc = crate::registered_node_doc_in_txn(txn, &metadata.node_did).await?;
+    let node_doc_escaped = gents_store::graphql::escape_graphql_string(&node_doc);
     let node = gents_store::graphql::escape_graphql_string(&metadata.node_did);
     let backend = gents_store::graphql::escape_graphql_string(&metadata.backend_id);
     let query = format!(
-        r#"{{ InferenceBackendMetadata(filter: {{node_did: {{_eq: "{node}"}}, backend_id: {{_eq: "{backend}"}}}}) {{ _docID _nodeID }} }}"#
+        r#"{{ InferenceBackendMetadata(filter: {{_nodeID: {{_eq: "{node_doc_escaped}"}}, node_did: {{_eq: "{node}"}}, backend_id: {{_eq: "{backend}"}}}}, limit: 2) {{ _docID }} }}"#
     );
     let response = txn
         .execute_configuration(&metadata.node_did, &query, &["InferenceBackendMetadata"])
         .await?;
-    let mut rows =
+    let rows =
         gents_protocol::graphql::graphql_rows_from_response(&response, "InferenceBackendMetadata");
-    if rows.len() > 1 {
-        let node_doc = crate::registered_node_doc_in_txn(txn, &metadata.node_did).await?;
-        rows.retain(|row| row["_nodeID"].as_str() == Some(node_doc.as_str()));
-    }
     anyhow::ensure!(rows.len() <= 1, "ambiguous backend metadata identity");
     let mut input = serde_json::to_value(metadata)?;
     let fields = input
@@ -275,7 +273,6 @@ pub(crate) async fn write_backend_metadata_in_txn(
         );
         Ok(changed)
     } else {
-        let node_doc = crate::registered_node_doc_in_txn(txn, &metadata.node_did).await?;
         input["_nodeID"] = serde_json::Value::String(node_doc.clone());
         input["creation_nonce"] = serde_json::Value::String(uuid::Uuid::new_v4().to_string());
         let response = txn.execute_client_signed_create(

@@ -29,24 +29,7 @@ impl ConfigApplyTxn<'_> {
             .filter(|rows| !rows.is_empty())
         {
             let node_doc = self.runtime_node_doc_id(&runtime).await?;
-            let (node_doc, node_state) = match node_doc {
-                Some(doc) => {
-                    let observed = self
-                        .document_owners_as(&runtime, "Node", std::slice::from_ref(&doc))
-                        .await?;
-                    match observed.first() {
-                        Some(row) if row.visible && row.owner.is_some() => (
-                            Some(doc),
-                            super::configuration_admission::NodeState::Resolved,
-                        ),
-                        Some(row) if row.visible => {
-                            (None, super::configuration_admission::NodeState::Pending)
-                        }
-                        _ => (None, super::configuration_admission::NodeState::Unresolved),
-                    }
-                }
-                None => (None, super::configuration_admission::NodeState::Unresolved),
-            };
+            let (node_doc, node_state) = self.classify_node_state(node_doc, Some(&runtime)).await?;
             self.retain_rows_of_node(
                 node_did,
                 node_doc.as_deref(),

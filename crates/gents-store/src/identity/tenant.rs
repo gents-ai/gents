@@ -205,6 +205,7 @@ pub struct CreatedTenant {
     pub registration_doc_id: String,
 }
 
+#[cfg(feature = "embedded-node")]
 fn parse_did(did: &str) -> Result<Did, TenantError> {
     Did::new(did).map_err(|err| TenantError::InvalidDid {
         did: did.to_owned(),
@@ -212,43 +213,46 @@ fn parse_did(did: &str) -> Result<Did, TenantError> {
     })
 }
 
+#[cfg(feature = "embedded-node")]
 async fn find_node_doc_id(
     access: &ConfigAccess,
     node_did: &str,
 ) -> Result<Option<String>, TenantError> {
     let query = format!(
-        r#"{{ Node(filter: {{ node_did: {{ _eq: "{}" }} }}, limit: 1) {{ _docID }} }}"#,
+        r#"{{ Node(filter: {{ node_did: {{ _eq: "{}" }} }}, limit: 2) {{ _docID }} }}"#,
         escape_graphql_string(node_did)
     );
     let response = access.execute(&query).await?;
-    Ok(graphql_rows_from_response(&response, "Node")
-        .first()
-        .and_then(|row| row.get("_docID"))
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_owned))
+    let rows = graphql_rows_from_response(&response, "Node");
+    Ok(match rows.as_slice() {
+        [row] => row
+            .get("_docID")
+            .and_then(serde_json::Value::as_str)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned),
+        _ => None,
+    })
 }
 
+#[cfg(feature = "embedded-node")]
 async fn find_tenant_doc_id(
+    node: &Arc<EmbeddedNode>,
     access: &ConfigAccess,
     node_did: &str,
     tenant_id: &str,
 ) -> Result<Option<String>, TenantError> {
-    let query = format!(
-        r#"{{ Tenant(filter: {{ node_did: {{ _eq: "{}" }}, tenant_id: {{ _eq: "{}" }} }}, limit: 1) {{ _docID }} }}"#,
-        escape_graphql_string(node_did),
-        escape_graphql_string(tenant_id),
-    );
-    let response = access.execute(&query).await?;
-    Ok(graphql_rows_from_response(&response, "Tenant")
-        .first()
-        .and_then(|row| row.get("_docID"))
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_owned))
+    let runtime_did = parse_did(node_did)?;
+    let runtime_access = ConfigAccess::local_as(Arc::clone(node), runtime_did);
+    let Some(node_doc_id) = find_node_doc_id(&runtime_access, node_did).await? else {
+        return Ok(None);
+    };
+    find_filed_doc_id(access, "Tenant", (&node_doc_id, node_did), tenant_id).await
 }
 
 /// The `Tenant` or `TenantRegistration` filed under the Node `node_doc_id` that
 /// also names it: the `node_did` a row spells is its author's claim and alone
 /// files nothing.
+#[cfg(feature = "embedded-node")]
 async fn find_filed_doc_id(
     access: &ConfigAccess,
     collection: &str,
@@ -256,17 +260,21 @@ async fn find_filed_doc_id(
     tenant_id: &str,
 ) -> Result<Option<String>, TenantError> {
     let query = format!(
-        r#"{{ {collection}(filter: {{ _nodeID: {{ _eq: "{}" }}, node_did: {{ _eq: "{}" }}, tenant_id: {{ _eq: "{}" }} }}, limit: 1) {{ _docID }} }}"#,
+        r#"{{ {collection}(filter: {{ _nodeID: {{ _eq: "{}" }}, node_did: {{ _eq: "{}" }}, tenant_id: {{ _eq: "{}" }} }}, limit: 2) {{ _docID }} }}"#,
         escape_graphql_string(node_doc_id),
         escape_graphql_string(node_did),
         escape_graphql_string(tenant_id),
     );
     let response = access.execute(&query).await?;
-    Ok(graphql_rows_from_response(&response, collection)
-        .first()
-        .and_then(|row| row.get("_docID"))
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_owned))
+    let rows = graphql_rows_from_response(&response, collection);
+    Ok(match rows.as_slice() {
+        [row] => row
+            .get("_docID")
+            .and_then(serde_json::Value::as_str)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned),
+        _ => None,
+    })
 }
 
 pub fn validate_tenant_id(tenant_id: &str) -> Result<(), TenantError> {
@@ -540,11 +548,17 @@ mod embedded_tenant {
         node_did: &str,
         actor_did: &str,
     ) -> Result<Vec<String>, TenantError> {
+        let runtime_did = parse_did(node_did)?;
+        let runtime_access = ConfigAccess::local_as(Arc::clone(node), runtime_did);
+        let Some(node_doc_id) = find_node_doc_id(&runtime_access, node_did).await? else {
+            return Ok(Vec::new());
+        };
         let actor = parse_did(actor_did)?;
         let actor_access = ConfigAccess::local_as(Arc::clone(node), actor);
         let query = format!(
-            r#"{{ Tenant(filter: {{ node_did: {{ _eq: "{}" }} }}) {{ tenant_id }} }}"#,
-            escape_graphql_string(node_did)
+            r#"{{ Tenant(filter: {{ _nodeID: {{ _eq: "{}" }}, node_did: {{ _eq: "{}" }} }}) {{ tenant_id }} }}"#,
+            escape_graphql_string(&node_doc_id),
+            escape_graphql_string(node_did),
         );
         let response = actor_access.execute(&query).await?;
         let mut tenants = Vec::new();
@@ -576,7 +590,7 @@ mod embedded_tenant {
                 }
                 let actor = parse_did(actor_did)?;
                 let actor_access = ConfigAccess::local_as(Arc::clone(node), actor);
-                Ok(find_tenant_doc_id(&actor_access, node_did, tenant_id)
+                Ok(find_tenant_doc_id(node, &actor_access, node_did, tenant_id)
                     .await?
                     .is_some())
             }
@@ -885,7 +899,7 @@ mod embedded_tenant {
             });
         }
         let member = parse_did(member_did)?;
-        let tenant_doc_id = find_tenant_doc_id(approver_access, node_did, tenant_id)
+        let tenant_doc_id = find_tenant_doc_id(node, approver_access, node_did, tenant_id)
             .await?
             .ok_or_else(|| TenantError::TenantNotFound {
                 node_did: node_did.to_owned(),
@@ -958,7 +972,7 @@ mod embedded_tenant {
             });
         }
         let member = parse_did(member_did)?;
-        let tenant_doc_id = find_tenant_doc_id(approver_access, node_did, tenant_id)
+        let tenant_doc_id = find_tenant_doc_id(node, approver_access, node_did, tenant_id)
             .await?
             .ok_or_else(|| TenantError::TenantNotFound {
                 node_did: node_did.to_owned(),
@@ -988,7 +1002,7 @@ mod embedded_tenant {
         role: TenantRole,
     ) -> Result<(), TenantError> {
         let member = parse_did(member_did)?;
-        let tenant_doc_id = find_tenant_doc_id(nac_access, node_did, tenant_id)
+        let tenant_doc_id = find_tenant_doc_id(node, nac_access, node_did, tenant_id)
             .await?
             .ok_or_else(|| TenantError::TenantNotFound {
                 node_did: node_did.to_owned(),
@@ -1081,7 +1095,9 @@ mod embedded_tenant {
         for member_did in member_dids {
             actors.insert((*member_did).to_owned());
         }
-        if let Some(tenant_doc_id) = find_tenant_doc_id(nac_access, node_did, tenant_id).await? {
+        if let Some(tenant_doc_id) =
+            find_tenant_doc_id(node, nac_access, node_did, tenant_id).await?
+        {
             for rel in nac_access
                 .list_document_relationships("Tenant", &tenant_doc_id)
                 .await?
@@ -1320,7 +1336,8 @@ mod embedded_tenant {
         if !is_tenant_active(node, node_did, tenant_id).await? {
             return Ok((false, Vec::new(), Vec::new()));
         }
-        let Some(tenant_doc_id) = find_tenant_doc_id(caller_access, node_did, tenant_id).await?
+        let Some(tenant_doc_id) =
+            find_tenant_doc_id(node, caller_access, node_did, tenant_id).await?
         else {
             return Ok((false, Vec::new(), Vec::new()));
         };
@@ -1426,7 +1443,7 @@ mod embedded_tenant {
                 tenant_id: tenant_id.to_owned(),
             });
         }
-        let tenant_doc_id = find_tenant_doc_id(&runtime_access, node_did, tenant_id)
+        let tenant_doc_id = find_tenant_doc_id(node, &runtime_access, node_did, tenant_id)
             .await?
             .ok_or_else(|| TenantError::TenantNotFound {
                 node_did: node_did.to_owned(),
@@ -1453,6 +1470,7 @@ pub use embedded_tenant::{
     TenantEnrollmentReceipt,
 };
 
+#[cfg(feature = "embedded-node")]
 async fn grant_nac_permissions(
     nac_access: &ConfigAccess,
     subject: &Did,

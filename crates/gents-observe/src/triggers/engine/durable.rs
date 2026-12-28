@@ -316,7 +316,7 @@ pub async fn stage_fire_receipt(txn: &ConfigApplyTxn<'_>, fire: &TriggerFire) ->
 
 /// Whether the acting Agent or User already admitted this fire. A receipt
 /// someone else filed answers for nobody but its own creator.
-pub async fn fire_is_receipted(txn: &ConfigApplyTxn<'_>, fire: &TriggerFire) -> Result<bool> {
+async fn fire_is_receipted(txn: &ConfigApplyTxn<'_>, fire: &TriggerFire) -> Result<bool> {
     ensure!(
         gents_documents::event_trigger::outcome_source_allowed(
             &fire.identity.source_collection,
@@ -366,7 +366,7 @@ fn fire_doc_ids(response: &serde_json::Value) -> Result<Vec<String>> {
 
 /// File the receipt of a fire [`fire_is_receipted`] found unadmitted under
 /// the session its request joins.
-pub async fn create_fire_receipt(
+async fn create_fire_receipt(
     txn: &ConfigApplyTxn<'_>,
     fire: &TriggerFire,
     session_doc_id: &str,
@@ -1027,14 +1027,37 @@ pub async fn supersede_trigger_requests_in_txn(
     Ok(pending.len() + active.len())
 }
 
+/// Transaction-level production trigger/task admission entrypoint: validates
+/// the receipt, reserves/joins the session, files the `TriggerFire` receipt,
+/// publishes the signed `AgentRequest`, and stages session-child relationships
+/// atomically in `txn`.
+pub async fn stage_task_delivery_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    fire: &gents_protocol::trigger_delivery::TriggerFire,
+    continue_existing: bool,
+    create_session: bool,
+    create: &gents_protocol::request_admission::AgentRequestCreate,
+) -> Result<TaskDeliveryAdmission> {
+    let fresh = !fire_is_receipted(txn, fire).await?;
+    stage_task_delivery_with_receipt(
+        txn,
+        fire,
+        continue_existing,
+        create_session,
+        create,
+        fresh,
+        None,
+    )
+    .await
+}
+
 async fn stage_task_delivery(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     fire: &gents_protocol::trigger_delivery::TriggerFire,
     continue_existing: bool,
     create: &gents_protocol::request_admission::AgentRequestCreate,
 ) -> Result<TaskDeliveryAdmission> {
-    let fresh = !fire_is_receipted(txn, fire).await?;
-    stage_task_delivery_with_receipt(txn, fire, continue_existing, false, create, fresh, None).await
+    stage_task_delivery_in_txn(txn, fire, continue_existing, false, create).await
 }
 
 async fn stage_task_delivery_with_receipt(

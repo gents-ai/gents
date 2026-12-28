@@ -175,15 +175,28 @@ pub async fn fire(
         .map_err(passthrough)
 }
 
-/// Reads a manual `CommandTaskRun` document by `(node_did, run_id)` as whoever
-/// `access` acts for.
+/// Reads a manual `CommandTaskRun` document filed under the canonical `Node`
+/// for `(node_did, run_id)` as whoever `access` acts for.
 pub async fn load_command_run(
     access: &ConfigAccess,
     node_did: &str,
     run_id: &str,
 ) -> Result<Option<CommandTaskRunRecord>> {
     use gents_protocol::document_query::{
-        fields::command_task_run as fields, rows, Filter, Query, Selection,
+        fields::{command_task_run as fields, node as node_fields},
+        rows, Filter, Query, Selection,
+    };
+    let node_query = Query::select(Selection::doc_id())
+        .filter(Filter::eq(node_fields::NODE_DID, node_did))
+        .limit(2)
+        .render();
+    let node_response = access.read(&node_query).await.map_err(passthrough)?;
+    let node_rows = rows(&node_response, gents_protocol::schemas::NODE_NAME);
+    let [node_row] = node_rows else {
+        return Ok(None);
+    };
+    let Some(node_doc_id) = node_row["_docID"].as_str().filter(|id| !id.is_empty()) else {
+        return Ok(None);
     };
     let rendered = Query::select(
         Selection::doc_id()
@@ -200,12 +213,16 @@ pub async fn load_command_run(
             .field(fields::STARTED_AT)
             .field(fields::FINISHED_AT),
     )
-    .filter(Filter::eq(fields::NODE_DID, node_did).and(Filter::eq(fields::RUN_ID, run_id)))
+    .filter(
+        Filter::eq(fields::NODE_ID, node_doc_id)
+            .and(Filter::eq(fields::NODE_DID, node_did))
+            .and(Filter::eq(fields::RUN_ID, run_id)),
+    )
     .limit(2)
     .render();
     let response = access.read(&rendered).await.map_err(passthrough)?;
     let matched = rows(&response, gents_protocol::schemas::COMMAND_TASK_RUN_NAME);
-    let Some(row) = matched.first() else {
+    let [row] = matched else {
         return Ok(None);
     };
     let record: CommandTaskRunRecord = serde_json::from_value(row.clone()).map_err(passthrough)?;

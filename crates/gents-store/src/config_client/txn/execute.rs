@@ -2343,10 +2343,10 @@ fn native_observation_error(error: defra_node::Error) -> ConfigClientError {
     }
 }
 
-/// External premise: DefraDB refuses a relationship change by an actor that
-/// neither owns the document nor manages the relation with `acp::Error::NotOwner`
-/// or `acp::Error::NotManager`, on the node's own store and when staging for an
-/// external provider alike.
+/// External premise: DefraDB refuses a relationship change or gated link create
+/// by an actor without authority with `acp::Error::NotOwner`,
+/// `acp::Error::NotManager`, or `acp::Error::LinkNotAuthorized`, on the node's
+/// own store and when staging for an external provider alike.
 #[cfg(feature = "embedded-node")]
 pub(super) fn native_relationship_error(error: defra_node::Error) -> ConfigClientError {
     match error {
