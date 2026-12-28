@@ -4,7 +4,7 @@ import {
   handleExternalLinkClick,
   installExternalLinkGuard,
   isExternalUrl,
-} from "../src/lib/externalLinks";
+} from "@/lib/externalLinks";
 
 function clickAnchor(href: string): MouseEvent {
   const anchor = document.createElement("a");

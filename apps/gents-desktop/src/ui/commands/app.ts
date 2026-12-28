@@ -1,6 +1,6 @@
 import { LayoutGrid, ListTree, Package, Play, Plus, Settings } from "lucide-react";
-import { navigate } from "@/lib/router";
-import { flag } from "@/preferences";
+import { navigate } from "@/ui/lib/router";
+import { flag } from "@/ui/preferences";
 import { registerCommand } from "./commands";
 
 /* The pages every window can go to. Registered once, on load, so tooltips

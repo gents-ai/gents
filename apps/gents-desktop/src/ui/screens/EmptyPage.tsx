@@ -1,9 +1,9 @@
 import type { ComponentType, ReactNode } from "react";
 import { ArrowUpRight } from "lucide-react";
 
-import { useApp } from "@/app/AppContext";
-import { navigate } from "@/lib/router";
-import { writeDraft } from "../../hooks/draftStore";
+import { useApp } from "@/ui/app/AppContext";
+import { navigate } from "@/ui/lib/router";
+import { writeDraft } from "@/hooks/draftStore";
 
 /** Opens a new chat with a message in its composer, unsent, after anything
     already written there. */

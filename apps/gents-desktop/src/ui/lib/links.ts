@@ -1,4 +1,4 @@
-import { isValidUxPluginId } from "@/sandbox/contract";
+import { isValidUxPluginId } from "@/ui/sandbox/contract";
 import type { Route } from "./router";
 import { isPackDigest, isPackName, isPackVersion, packPreviewKey } from "./packReview";
 

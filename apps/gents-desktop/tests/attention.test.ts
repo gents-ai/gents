@@ -2,10 +2,10 @@ import { act } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 
-import { markMenuBar } from "../src/hooks/menuBarMark";
-import type { MenuBarStatus } from "../src/lib/nativeShell";
-import { sessionKeyOf } from "../src/hooks/fleetStore";
-import { resetSessionViews, seenMarks, sessionViews } from "../src/ui/app/sessionViews";
+import { markMenuBar } from "@/hooks/menuBarMark";
+import type { MenuBarStatus } from "@/lib/nativeShell";
+import { sessionKeyOf } from "@/hooks/fleetStore";
+import { resetSessionViews, seenMarks, sessionViews } from "@/ui/app/sessionViews";
 import { node, publish, testApp } from "./app-fixture";
 
 const NODE = "did:key:z6MkAgent";

@@ -1,5 +1,5 @@
-import type { SessionKey } from "../../../hooks/fleetStore";
-import { seenMarks, type SeenMark } from "@/app/sessionViews";
+import type { SessionKey } from "@/hooks/fleetStore";
+import { seenMarks, type SeenMark } from "@/ui/app/sessionViews";
 import { notShown } from "./pace";
 
 /** What one line of a notice announces: a session's request that finished

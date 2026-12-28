@@ -2,10 +2,10 @@ import { useStore } from "zustand";
 
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 
-import { nodeKeyOf, sessionKeyOf, type FleetState } from "../../hooks/fleetStore";
-import { useApp } from "../app/AppContext";
-import { isLive } from "../lib/live";
-import { liftedStates, type StartedCounts } from "../lib/session-rows";
+import { nodeKeyOf, sessionKeyOf, type FleetState } from "@/hooks/fleetStore";
+import { useApp } from "@/ui/app/AppContext";
+import { isLive } from "@/ui/lib/live";
+import { liftedStates, type StartedCounts } from "@/ui/lib/session-rows";
 
 export const NO_SESSIONS: readonly SessionSummary[] = [];
 const NO_KEYS: ReadonlySet<string> = new Set();

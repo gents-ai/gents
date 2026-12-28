@@ -14,10 +14,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@gents/ui/components/alert-dialog";
-import { useApp } from "@/app/AppContext";
-import { ManagedRuntimeAuthorityReview } from "@/components/ManagedRuntimeAuthority";
-import { authoritiesEqual } from "@/lib/managedRuntimeAuthority";
-import { errorText } from "../../../lib/errorText";
+import { useApp } from "@/ui/app/AppContext";
+import { ManagedRuntimeAuthorityReview } from "@/ui/components/ManagedRuntimeAuthority";
+import { authoritiesEqual } from "@/ui/lib/managedRuntimeAuthority";
+import { errorText } from "@/lib/errorText";
 
 const restartable = (status: ManagedServerStatus | null, nodeDid: string) =>
   status?.nodeDid === nodeDid &&

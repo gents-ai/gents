@@ -5,8 +5,8 @@ import {
 } from "@source-inc/gents-desktop-client";
 
 import { toast } from "sonner";
-import { routeMoves } from "../ui/lib/router";
-import { openOnNode } from "../ui/preferences";
+import { routeMoves } from "@/ui/lib/router";
+import { openOnNode } from "@/ui/preferences";
 import { noteActiveNode, rememberedNode, rememberNode } from "./activeNode";
 import type { DraftStore } from "./draftStore";
 import { firstNode, type FleetState, nodeOf, type NodeView } from "./fleetStore";

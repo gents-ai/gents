@@ -8,19 +8,19 @@ import type {
   RenderedToolCallView,
 } from "@source-inc/gents-desktop-client";
 
-vi.mock("../src/ui/screens/Markdown", () => ({
+vi.mock("@/ui/screens/Markdown", () => ({
   CopyButton: () => null,
   Markdown: ({ children }: { children: string }) => <div>{children}</div>,
 }));
 
-import { messagePlaces, openAt } from "../src/ui/app/messagePlaces";
-import { BackgroundToolButton } from "../src/ui/screens/BackgroundToolButton";
-import { TranscriptPanel } from "../src/ui/screens/Transcript";
-import { ToolBody } from "../src/ui/screens/tool-views";
-import { diffText, lineCount, toolSummary } from "../src/ui/screens/tool-summary";
-import { activityStatus } from "../src/ui/screens/activity-status";
-import { NO_WORKERS } from "../src/ui/screens/workers";
-import { NO_PARENT } from "../src/ui/screens/parentWork";
+import { messagePlaces, openAt } from "@/ui/app/messagePlaces";
+import { BackgroundToolButton } from "@/ui/screens/BackgroundToolButton";
+import { TranscriptPanel } from "@/ui/screens/Transcript";
+import { ToolBody } from "@/ui/screens/tool-views";
+import { diffText, lineCount, toolSummary } from "@/ui/screens/tool-summary";
+import { activityStatus } from "@/ui/screens/activity-status";
+import { NO_WORKERS } from "@/ui/screens/workers";
+import { NO_PARENT } from "@/ui/screens/parentWork";
 import { renderIn, testApp } from "./app-fixture";
 import { liveAssistant, pendingUserTurn } from "./timeline-fixture";
 

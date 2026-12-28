@@ -13,16 +13,16 @@ import { NodeAvatar, nodeAvatarOf } from "./AgentAvatar";
 import { ArrowUpRight, Copy, MessageSquarePlus, Play } from "lucide-react";
 import { toast } from "sonner";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import { nodeOf, sessionKeyOf, type NodeView } from "../../hooks/fleetStore";
+import { nodeOf, sessionKeyOf, type NodeView } from "@/hooks/fleetStore";
 import {
   HoverCard,
   HoverCardContent,
   HoverCardTrigger,
 } from "@gents/ui/components/hover-card";
 import { cn } from "@gents/ui/lib/utils";
-import { href, navigate, type Route } from "@/lib/router";
-import { useApp } from "@/app/AppContext";
-import { agentReadiness } from "@/lib/agent-readiness";
+import { href, navigate, type Route } from "@/ui/lib/router";
+import { useApp } from "@/ui/app/AppContext";
+import { agentReadiness } from "@/ui/lib/agent-readiness";
 import {
   access,
   agentName,
@@ -32,9 +32,9 @@ import {
   nameShared,
   network,
 } from "./behavior";
-import { agentOf, backendOf } from "@/lib/agents";
+import { agentOf, backendOf } from "@/ui/lib/agents";
 import { ProviderLogo } from "./ProviderLogo";
-import { useProviderUsage } from "../hooks/useProviders";
+import { useProviderUsage } from "@/ui/hooks/useProviders";
 import { closestWindow, resetsIn, usageLevel, UsageRing } from "./agent/ProviderUsage";
 import { Skeleton } from "@gents/ui/components/skeleton";
 import { SUBSCRIPTION } from "./agent/inferenceKinds";
@@ -44,17 +44,17 @@ import {
   useNodeCount,
   useNodeReach,
   useSelectedNodeDid,
-} from "@/hooks/useClient";
-import { useFleet } from "@/hooks/useFleet";
-import { stateOf, turnLabel } from "@/lib/live";
-import { useMediaQuery } from "@/lib/media";
-import { useIsNew } from "@/lib/seen";
+} from "@/ui/hooks/useClient";
+import { useFleet } from "@/ui/hooks/useFleet";
+import { stateOf, turnLabel } from "@/ui/lib/live";
+import { useMediaQuery } from "@/ui/lib/media";
+import { useIsNew } from "@/ui/lib/seen";
 import { SessionStatus } from "./SessionStatus";
 import { useMinute, when } from "./time";
-import { isLocalNode } from "@/lib/firstRun";
+import { isLocalNode } from "@/ui/lib/firstRun";
 import { useLocalServerRun } from "./agent/LocalServer";
-import { useHomeFolder } from "@/hooks/useHomeFolder";
-import { shortPath } from "@/lib/paths";
+import { useHomeFolder } from "@/ui/hooks/useHomeFolder";
+import { shortPath } from "@/ui/lib/paths";
 
 /* the card looks the same at rest; what leads somewhere underlines only
    while pointed at or focused */

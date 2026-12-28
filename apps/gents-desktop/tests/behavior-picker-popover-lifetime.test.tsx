@@ -70,8 +70,8 @@ vi.mock("@gents/ui/components/popover", async () => {
   return { Popover, PopoverTrigger, PopoverContent };
 });
 
-import { SyncHealth } from "../src/ui/app/SyncHealth";
-import { AgentPicker } from "../src/ui/screens/BehaviorPicker";
+import { SyncHealth } from "@/ui/app/SyncHealth";
+import { AgentPicker } from "@/ui/screens/BehaviorPicker";
 import { deployment } from "./config-panel-wiring/fixtures";
 
 const healthy: SyncHealthView = {

@@ -16,33 +16,33 @@ import type {
   EvalTrialDetailResponse,
 } from "@source-inc/gents-desktop-client";
 
-import { createDesktopApp } from "../src/hooks/desktopApp";
+import { createDesktopApp } from "@/hooks/desktopApp";
 import { renderIn } from "./app-fixture";
-import { createUxContext, installUxHost } from "@/contrib/plugin";
+import { createUxContext, installUxHost } from "@/ui/contrib/plugin";
 import {
   SandboxHost,
   setSandboxTransportFactory,
   type FrameTransport,
-} from "@/contrib/sandbox-host";
-import type { FrameToHost, HostToFrame } from "@/sandbox/protocol";
-import { buildUxHost } from "@/hooks/useUxHost";
-import { dockView } from "@/app/dock-scope";
-import { getSurface, listSurfaces } from "@/app/surfaces";
-import { workspace } from "@/app/workspace";
+} from "@/ui/contrib/sandbox-host";
+import type { FrameToHost, HostToFrame } from "@/ui/sandbox/protocol";
+import { buildUxHost } from "@/ui/hooks/useUxHost";
+import { dockView } from "@/ui/app/dock-scope";
+import { getSurface, listSurfaces } from "@/ui/app/surfaces";
+import { workspace } from "@/ui/app/workspace";
 import {
   MAX_EVAL_TRIAL_FANOUT,
   evalTrialTabId,
   openEvalTrialTab,
   openEvalTrialTabs,
   resetEvalTrialTabs,
-} from "@/screens/eval/evalTrialTabs";
+} from "@/ui/screens/eval/evalTrialTabs";
 import {
   buildStageSteps,
   classifyVerdictOutcome,
   extractLiveVerdicts,
   extractRunMetaForTrial,
   projectEvalTrialTimeline,
-} from "@/screens/eval/evalTranscriptAdapter";
+} from "@/ui/screens/eval/evalTranscriptAdapter";
 
 const SAMPLE_CATALOG: EvalCatalogResponse = {
   node_did: "did:key:node1",

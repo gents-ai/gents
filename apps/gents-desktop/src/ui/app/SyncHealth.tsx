@@ -7,7 +7,7 @@ import { useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@gents/ui/components/popover";
 import { Spinner } from "@gents/ui/components/spinner";
 import { cn } from "@gents/ui/lib/utils";
-import { useExclusivePopover } from "@/hooks/useExclusivePopover";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
 
 type SyncStatus = ReturnType<typeof projectSyncOperationalStatus>;
 

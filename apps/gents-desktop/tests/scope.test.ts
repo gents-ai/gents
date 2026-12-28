@@ -6,8 +6,8 @@ import {
   nodesInScope,
   recentInScope,
   sessionsInScope,
-} from "@/lib/scope";
-import { workingNode } from "@/lib/nodes";
+} from "@/ui/lib/scope";
+import { workingNode } from "@/ui/lib/nodes";
 import { fleetFor } from "./shell-fixture";
 
 const session = (id: string, nodeDid: string, agentDid: string, updatedAt: string) =>

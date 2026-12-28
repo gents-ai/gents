@@ -16,21 +16,21 @@ import {
   SlidersHorizontal,
   Waypoints,
 } from "lucide-react";
-import type { Route } from "@/lib/router";
-import type { FlagId } from "@/lib/flags";
+import type { Route } from "@/ui/lib/router";
+import type { FlagId } from "@/ui/lib/flags";
 import {
   isOn,
   usePreferences,
   useNavLayout,
   type NavLayout,
   type RecentCount,
-} from "@/preferences";
+} from "@/ui/preferences";
 import {
   isListed,
   SECTIONS,
   useAgentSections,
   type AgentSection,
-} from "@/screens/agent/sections";
+} from "@/ui/screens/agent/sections";
 import { useNavItems, type NavContext, type NavItem } from "./navRegistry";
 
 export type NavRow = NavItem & {

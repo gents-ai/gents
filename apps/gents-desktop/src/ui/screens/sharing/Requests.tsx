@@ -3,10 +3,10 @@ import { ChevronDown, UserPlus } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
 import { FieldRows } from "@gents/ui/components/field";
 import { cn } from "@gents/ui/lib/utils";
-import { DEFAULT_LEASE_SECONDS, type JoinRequest } from "../../../hooks/sharing";
+import { DEFAULT_LEASE_SECONDS, type JoinRequest } from "@/hooks/sharing";
 import { sayApproved, sayDenied } from "./decided";
-import { useSharingActions } from "@/hooks/useSharing";
-import { fullTime, shortTime } from "../TranscriptMarker";
+import { useSharingActions } from "@/ui/hooks/useSharing";
+import { fullTime, shortTime } from "@/ui/screens/TranscriptMarker";
 import {
   errorMessage,
   ItemRow,

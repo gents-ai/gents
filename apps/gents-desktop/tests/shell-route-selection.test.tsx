@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { DeploymentView } from "@source-inc/gents-desktop-client";
-import { createSelectionActions } from "../src/hooks/selectionActions";
+import { createSelectionActions } from "@/hooks/selectionActions";
 import { shellStores } from "./shell-fixture";
 
 const node = (nodeDid: string, sessionIds: string[]) =>

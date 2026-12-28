@@ -1,17 +1,17 @@
 import { ChevronRight } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { cn } from "@gents/ui/lib/utils";
-import { isLocalNode } from "@/lib/firstRun";
-import { href, navigate, reviewNavigation, type Route } from "@/lib/router";
-import { fleetNodes } from "@/lib/scope";
-import { shownNodes, useHidden } from "@/lib/hidden";
+import { isLocalNode } from "@/ui/lib/firstRun";
+import { href, navigate, reviewNavigation, type Route } from "@/ui/lib/router";
+import { fleetNodes } from "@/ui/lib/scope";
+import { shownNodes, useHidden } from "@/ui/lib/hidden";
 import {
   projectRuntimeConnectionStatus,
   runtimeConnectionBlocksAdmission,
 } from "@source-inc/gents-desktop-client";
-import { useFleet } from "@/hooks/useFleet";
-import { useHomeDid } from "@/hooks/useClient";
-import { NodeAvatar, nodeAvatarOf } from "@/screens/AgentAvatar";
+import { useFleet } from "@/ui/hooks/useFleet";
+import { useHomeDid } from "@/ui/hooks/useClient";
+import { NodeAvatar, nodeAvatarOf } from "@/ui/screens/AgentAvatar";
 import { useApp } from "./AppContext";
 import { NodeActivity } from "./NodeActivity";
 import { switchedRoute } from "./NodeSwitcher";

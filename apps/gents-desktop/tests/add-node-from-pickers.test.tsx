@@ -4,11 +4,11 @@ import { TooltipProvider } from "@gents/ui/components/tooltip";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
-import { NavPanel } from "@/app/RailFlyout";
-import { parseRoute, pathFor, type Route } from "@/lib/router";
-import { AgentsScreen } from "@/screens/AgentsScreen";
-import { NewSession } from "@/screens/session/NewSession";
-import type { DesktopApp } from "../src/hooks/desktopApp";
+import { NavPanel } from "@/ui/app/RailFlyout";
+import { parseRoute, pathFor, type Route } from "@/ui/lib/router";
+import { AgentsScreen } from "@/ui/screens/AgentsScreen";
+import { NewSession } from "@/ui/screens/session/NewSession";
+import type { DesktopApp } from "@/hooks/desktopApp";
 import { deployment } from "./config-panel-wiring/fixtures";
 import { node, renderRouted, testApp } from "./app-fixture";
 

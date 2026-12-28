@@ -8,9 +8,9 @@
    referentially stable until a mutation so useSyncExternalStore does not
    loop. */
 import { useSyncExternalStore, type ReactNode } from "react";
-import type { Route } from "@/lib/router";
-import { registry } from "@/contrib/registry";
-import { NAV_AREA, type Contribution } from "@/contrib/types";
+import type { Route } from "@/ui/lib/router";
+import { registry } from "@/ui/contrib/registry";
+import { NAV_AREA, type Contribution } from "@/ui/contrib/types";
 
 /** what a row's destination and badge may be derived from: the shell's
     current selection, read at render time, so a plugin's row can point at

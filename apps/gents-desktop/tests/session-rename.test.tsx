@@ -9,9 +9,9 @@ import {
 import type { DesktopSessionSnapshot } from "@source-inc/gents-desktop-client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { writeSession } from "../src/hooks/sessionStore";
+import { writeSession } from "@/hooks/sessionStore";
 import { MemoryNavProvider } from "@gents/shell";
-import { SessionScreen } from "../src/ui/screens/SessionScreen";
+import { SessionScreen } from "@/ui/screens/SessionScreen";
 import { node, testApp, withApp } from "./app-fixture";
 
 const NODE = node().nodeDid;

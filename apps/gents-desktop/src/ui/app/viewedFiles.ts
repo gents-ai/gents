@@ -2,9 +2,9 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { createStore } from "zustand/vanilla";
 import { useStore } from "zustand";
 
-import { browserStorage } from "@/lib/storage";
-import type { ChangedFile } from "@/lib/turnChanges";
-import type { SessionScope } from "../../lib/recordedFiles";
+import { browserStorage } from "@/ui/lib/storage";
+import type { ChangedFile } from "@/ui/lib/turnChanges";
+import type { SessionScope } from "@/lib/recordedFiles";
 
 /** A changed file marked viewed on this device, with the edit it had then:
     a later edit is a version not yet viewed. */

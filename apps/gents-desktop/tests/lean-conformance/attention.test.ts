@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 
-import { sessionKeyOf } from "../../src/hooks/fleetStore";
-import { resetSessionViews, seenMarks } from "../../src/ui/app/sessionViews";
-import { attentionCount, sessionWaits } from "../../src/ui/lib/attention";
-import type { SessionState } from "../../src/ui/lib/live";
+import { sessionKeyOf } from "@/hooks/fleetStore";
+import { resetSessionViews, seenMarks } from "@/ui/app/sessionViews";
+import { attentionCount, sessionWaits } from "@/ui/lib/attention";
+import type { SessionState } from "@/ui/lib/live";
 import { loadLeanFamilyCases } from "./leanGenerator";
 
 const NODE = "did:key:node";

@@ -3,9 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { renderIn, testApp } from "./app-fixture";
 
-vi.mock("@/lib/router", () => ({ href: () => "#", navigate: vi.fn() }));
+vi.mock("@/ui/lib/router", () => ({ href: () => "#", navigate: vi.fn() }));
 
-import { TriggersPanel } from "../src/ui/screens/agent/TriggersPanel";
+import { TriggersPanel } from "@/ui/screens/agent/TriggersPanel";
 import { deployment } from "./config-panel-wiring/fixtures";
 
 function harness() {

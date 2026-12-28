@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ComponentType } from "react";
-import { createRegistry } from "@/app/registry";
-import type { FlagId } from "@/lib/flags";
-import { IN_DESKTOP, IS_MAC } from "@/screens/shortcutKeys";
+import { createRegistry } from "@/ui/app/registry";
+import type { FlagId } from "@/ui/lib/flags";
+import { IN_DESKTOP, IS_MAC } from "@/ui/screens/shortcutKeys";
 import {
   chordAria,
   chordOn,

@@ -5,10 +5,10 @@ import { TooltipProvider } from "@gents/ui/components/tooltip";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 
-import { AppShell } from "@/app/AppShell";
-import { NavPanel } from "@/app/RailFlyout";
-import { emptyFilter, type SessionFilter } from "@/lib/session-filter";
-import { SessionFilters } from "@/screens/SessionFilters";
+import { AppShell } from "@/ui/app/AppShell";
+import { NavPanel } from "@/ui/app/RailFlyout";
+import { emptyFilter, type SessionFilter } from "@/ui/lib/session-filter";
+import { SessionFilters } from "@/ui/screens/SessionFilters";
 import { deployment } from "./config-panel-wiring/fixtures";
 import { node, renderIn, testApp } from "./app-fixture";
 

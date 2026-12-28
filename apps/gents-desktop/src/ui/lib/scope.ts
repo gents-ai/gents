@@ -1,5 +1,5 @@
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import type { FleetState, NodeView } from "../../hooks/fleetStore";
+import type { FleetState, NodeView } from "@/hooks/fleetStore";
 import { nodeDidOf, workingNode, type NodeDid, type NodeLike } from "./nodes";
 
 export type NodeScope = "selected" | "working" | "all" | readonly NodeDid[];

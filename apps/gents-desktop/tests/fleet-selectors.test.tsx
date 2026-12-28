@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 
-import { SessionsScreen } from "../src/ui/screens/SessionsScreen";
+import { SessionsScreen } from "@/ui/screens/SessionsScreen";
 import { node, publish, renderIn, testApp } from "./app-fixture";
 
 const AGENT = "did:key:here";

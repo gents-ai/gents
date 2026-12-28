@@ -1,5 +1,5 @@
 import type { ClientStore, NodeOperation } from "./clientStore";
-import { errorText } from "../lib/errorText";
+import { errorText } from "@/lib/errorText";
 
 /** ClientRuntimeAccess.rowOperation */
 export function rowOperation(running: boolean, sameIntent: boolean, failed: boolean) {

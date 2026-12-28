@@ -1,6 +1,6 @@
 import { selectedNodeReadinessDecision } from "@source-inc/gents-desktop-client";
 
-import type { NodeView } from "../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 
 const READINESS_REASON: Record<string, string> = {
   agent_disabled: "agent is disabled",

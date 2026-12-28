@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
   type RefObject,
 } from "react";
 import { createStore } from "zustand/vanilla";
@@ -23,39 +24,46 @@ import { Button } from "@gents/ui/components/button";
 import { Dialog, DialogContent, DialogTitle } from "@gents/ui/components/dialog";
 import { Kbd } from "@gents/ui/components/kbd";
 import { cn } from "@gents/ui/lib/utils";
-import { navigate, type Route } from "@/lib/router";
-import { isLocalNode } from "@/lib/firstRun";
-import { shownNodes, useHidden } from "@/lib/hidden";
+import { navigate, type Route } from "@/ui/lib/router";
+import { isLocalNode } from "@/ui/lib/firstRun";
+import { shownNodes, useHidden } from "@/ui/lib/hidden";
 import {
   projectRuntimeConnectionStatus,
   runtimeConnectionBlocksAdmission,
   type SessionSummary,
 } from "@source-inc/gents-desktop-client";
-import { switchToNode } from "@/app/NodeSwitcher";
-import { previousNode } from "../../hooks/activeNode";
+import { switchToNode } from "@/ui/app/NodeSwitcher";
+import { previousNode } from "@/hooks/activeNode";
 import { NodeAvatar } from "./AgentAvatar";
-import { NodeActivity } from "@/app/NodeActivity";
+import { NodeActivity } from "@/ui/app/NodeActivity";
 import { packOrigin } from "./agent/ListDetail";
 import {
   searchEntries,
   searchGroups,
   type SearchEntry,
   type SearchFilter,
-} from "@/lib/search";
-import { useApp } from "@/app/AppContext";
-import "@/commands/app";
+} from "@/ui/lib/search";
+import {
+  FILTER_KEYS,
+  narrow,
+  offeredFilters,
+  readQuery,
+  withFilter,
+} from "@/ui/lib/typedFilters";
+import { useApp } from "@/ui/app/AppContext";
+import "@/ui/commands/app";
 import {
   keysHint,
   registerCommand,
   useAriaKeys,
   useCommands,
   useKeysHint,
-} from "@/commands/commands";
-import { useHomeDid, useSelectedNodeDid } from "@/hooks/useClient";
-import { useFlag } from "@/preferences";
+} from "@/ui/commands/commands";
+import { useHomeDid, useSelectedNodeDid } from "@/ui/hooks/useClient";
+import { useFlag } from "@/ui/preferences";
 import { automationsOf } from "./automations/model";
-import { useExclusivePopover } from "@/hooks/useExclusivePopover";
-import { useFleet } from "../hooks/useFleet";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
+import { useFleet } from "@/ui/hooks/useFleet";
 import { isListed, useAgentSections } from "./agent/sections";
 import { shownSettingsSections } from "./settings/sections";
 import { NodeAgentStack } from "./NodeBehaviorStack";
@@ -64,7 +72,7 @@ import { agentName } from "./behavior";
 import { Hint } from "./Hint";
 import { SearchPreview } from "./SearchPreview";
 import { IS_MAC, isEnter } from "./shortcutKeys";
-import { SEARCH_FIELD } from "@/lib/textAssist";
+import { SEARCH_FIELD } from "@/ui/lib/textAssist";
 import { readInstalledPacks, shortName, useInstalledPacks } from "./packs/model";
 
 /** The part of the sessions a page asks search to keep to, until the person
@@ -339,26 +347,41 @@ function PaletteBody({
   const scoped = filter === "session" ? scope : null;
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const deferred = useDeferredValue(query);
-  const groups = useMemo(
-    () =>
-      searchGroups(
-        scoped
-          ? entries.filter((e) => e.kind === "session" && scoped.holds(e.session))
-          : entries,
-        deferred,
-        filter,
-        expanded,
-      ),
-    [entries, deferred, filter, expanded, scoped],
-  );
-  /* every row the arrows reach: a group's entries, then its "more" */
+  /* filters are of sessions: typed under All they list only sessions, and
+     under another kind they are plain text */
+  const filterable = filter === "session" || filter === "all";
+  const groups = useMemo(() => {
+    const { filters, text } = filterable
+      ? readQuery(deferred)
+      : { filters: [], text: deferred };
+    const within = scoped
+      ? entries.filter((e) => e.kind === "session" && scoped.holds(e.session))
+      : entries;
+    const found = searchGroups(
+      narrow(within, filters),
+      text,
+      filters.length ? "session" : filter,
+      expanded,
+    );
+    return filters.length ? found.filter((g) => g.entries.length > 0) : found;
+  }, [entries, deferred, filter, filterable, expanded, scoped]);
+  const offers = useMemo(() => {
+    if (!filterable) return [];
+    const named = (kind: SearchEntry["kind"]) =>
+      entries.filter((e) => e.kind === kind).map((e) => e.title);
+    return offeredFilters(deferred, { agents: named("agent"), nodes: named("node") });
+  }, [entries, deferred, filterable]);
+  /* every row the arrows reach: what completes a filter being typed, then a
+     group's entries, then its "more" */
   const flat = useMemo(
-    () =>
-      groups.flatMap((g): Item[] => [
+    () => [
+      ...offers.map((offer): Item => ({ key: `filter:${offer}`, offer })),
+      ...groups.flatMap((g): Item[] => [
         ...g.entries,
         ...(g.more > 0 ? [{ key: `more:${g.kind}`, more: g.more, group: g.kind }] : []),
       ]),
-    [groups],
+    ],
+    [offers, groups],
   );
   const [choice, setChoice] = useState<{ key: string; index: number } | null>(null);
   const found = choice ? flat.findIndex((item) => item.key === choice.key) : -1;
@@ -387,7 +410,12 @@ function PaletteBody({
       ?.scrollIntoView({ block: "nearest" });
   }, [activeKey, active]);
 
+  const addFilter = (offer: string) => {
+    setQuery(withFilter(query, offer));
+    searchInput.current?.focus();
+  };
   const run = (e: Item) => {
+    if ("offer" in e) return addFilter(e.offer);
     if ("more" in e) {
       setExpanded((was) => new Set([...was, e.group]));
       return;
@@ -412,7 +440,7 @@ function PaletteBody({
     else switchToNode(nodeDid, actions.selectNode, { name: "sessions" });
   };
   const previewed =
-    current && !("more" in current) && PREVIEWED.has(filter) ? current : null;
+    current && "kind" in current && PREVIEWED.has(filter) ? current : null;
 
   const caretAt = (at: number) => {
     const field = searchInput.current;
@@ -500,7 +528,7 @@ function PaletteBody({
       if (flat.length) setActive((active + step + flat.length) % flat.length);
     } else if (isEnter(ev) && current) {
       ev.preventDefault();
-      if ((ev.metaKey || ev.ctrlKey) && !("more" in current) && current.kind === "node")
+      if ((ev.metaKey || ev.ctrlKey) && "kind" in current && current.kind === "node")
         return openSessionsOf(current.nodeDid);
       run(current);
     } else if (ev.key === "Tab") {
@@ -546,6 +574,23 @@ function PaletteBody({
           aria-describedby={previewed ? `${listId}-to-preview` : undefined}
           className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
         />
+        {/* what can be typed to filter, until something is */}
+        {filterable && !query && (
+          <span className="flex shrink-0 gap-3 font-mono text-xs text-muted-foreground max-md:hidden">
+            {FILTER_KEYS.map((key) => (
+              <button
+                key={key}
+                type="button"
+                tabIndex={-1}
+                aria-label={`Filter sessions by ${key}`}
+                onClick={() => addFilter(`${key}:`)}
+                className="cursor-pointer hover:text-foreground"
+              >
+                {key}:
+              </button>
+            ))}
+          </span>
+        )}
       </div>
       <div role="radiogroup" aria-label="Kind" className="flex gap-1 px-3 pb-2">
         {FILTERS.map((f) => (
@@ -573,7 +618,26 @@ function PaletteBody({
           aria-label="Results"
           className="min-h-0 min-w-0 flex-1 overflow-y-auto px-2 py-2"
         >
-          {groups.length === 0 && (
+          {offers.length > 0 && (
+            <div role="group" aria-label="Filters" className="pb-1">
+              <p className="px-3 pt-2 pb-1 text-xs text-muted-foreground">Filters</p>
+              {offers.map((offer) => (
+                <SmallRow
+                  key={offer}
+                  id={`${listId}-filter:${offer}`}
+                  itemKey={`filter:${offer}`}
+                  active={current?.key === `filter:${offer}`}
+                  onHover={() =>
+                    setActive(flat.findIndex((i) => i.key === `filter:${offer}`))
+                  }
+                  onRun={() => addFilter(offer)}
+                >
+                  <span className="truncate font-mono">{offer}</span>
+                </SmallRow>
+              ))}
+            </div>
+          )}
+          {flat.length === 0 && (
             <p className="px-3 py-8 text-center text-sm text-muted-foreground">
               {deferred.trim()
                 ? `Nothing matches “${deferred.trim()}”`
@@ -594,16 +658,17 @@ function PaletteBody({
                 />
               ))}
               {g.more > 0 && (
-                <MoreRow
+                <SmallRow
                   id={`${listId}-more:${g.kind}`}
                   itemKey={`more:${g.kind}`}
-                  more={g.more}
                   active={current?.key === `more:${g.kind}`}
                   onHover={() =>
                     setActive(flat.findIndex((i) => i.key === `more:${g.kind}`))
                   }
                   onRun={() => setExpanded((was) => new Set([...was, g.kind]))}
-                />
+                >
+                  Show {g.more} more
+                </SmallRow>
               )}
             </div>
           ))}
@@ -630,7 +695,12 @@ function PaletteBody({
       </div>
       <div className="flex items-center gap-4 border-t border-border px-4 py-2 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
-          {previewed?.kind === "node" ? "Switch" : "Open"} <Kbd>↵</Kbd>
+          {current && "offer" in current
+            ? "Filter"
+            : previewed?.kind === "node"
+              ? "Switch"
+              : "Open"}{" "}
+          <Kbd>↵</Kbd>
         </span>
         {previewed?.kind === "node" && (
           <span className="flex items-center gap-1.5">
@@ -660,23 +730,28 @@ function PaletteBody({
   );
 }
 
-/** a row of the list: an entry, or a group's "Show N more" */
-type Item = SearchEntry | { key: string; more: number; group: string };
+/** a row of the list: an entry, a group's "Show N more", or a filter that
+    completes the one being typed */
+type Item =
+  | SearchEntry
+  | { key: string; more: number; group: string }
+  | { key: string; offer: string };
 
-function MoreRow({
+/* a row that acts on the list itself, quieter than a result */
+function SmallRow({
   id,
   itemKey,
-  more,
   active,
   onHover,
   onRun,
+  children,
 }: {
   id: string;
   itemKey: string;
-  more: number;
   active: boolean;
   onHover: () => void;
   onRun: () => void;
+  children: ReactNode;
 }) {
   return (
     <div
@@ -692,7 +767,7 @@ function MoreRow({
       )}
     >
       <span className="size-4 shrink-0" aria-hidden="true" />
-      Show {more} more
+      {children}
     </div>
   );
 }

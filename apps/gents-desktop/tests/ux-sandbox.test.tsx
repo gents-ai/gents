@@ -5,21 +5,21 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { isUxPluginLive } from "@/contrib/activate";
+import { isUxPluginLive } from "@/ui/contrib/activate";
 import {
   loadRuntimeUxPlugin,
   retireRuntimeUxPlugin,
   sandboxHostOf,
-} from "@/contrib/loader";
-import { navItems, navRowState } from "@/app/navRegistry";
-import { installUxHost, type UxHost, type UxDataWatchEvent } from "@/contrib/plugin";
+} from "@/ui/contrib/loader";
+import { navItems, navRowState } from "@/ui/app/navRegistry";
+import { installUxHost, type UxHost, type UxDataWatchEvent } from "@/ui/contrib/plugin";
 import {
   resetUxPluginStore,
   setUxPluginEnabled,
   uxPluginRecords,
-} from "@/contrib/plugins-store";
-import { registry } from "@/contrib/registry";
-import { Slot } from "@/contrib/react/slot";
+} from "@/ui/contrib/plugins-store";
+import { registry } from "@/ui/contrib/registry";
+import { Slot } from "@/ui/contrib/react/slot";
 import {
   AGENT_SECTIONS_AREA,
   NAV_AREA,
@@ -27,7 +27,7 @@ import {
   SESSION_HEADER_ACTIONS_AREA,
   TRANSCRIPT_DIRECTIVE_AREA,
   type TranscriptDirectiveContribution,
-} from "@/contrib/types";
+} from "@/ui/contrib/types";
 import {
   frameMount,
   frames,

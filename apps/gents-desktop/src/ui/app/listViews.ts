@@ -6,8 +6,8 @@ import {
   emptyFilter,
   restoreSessionFilter,
   type SessionFilter,
-} from "@/lib/session-filter";
-import { browserStorage } from "@/lib/storage";
+} from "@/ui/lib/session-filter";
+import { browserStorage } from "@/ui/lib/storage";
 
 /** The side nav's recent sessions leave out sessions another session started:
     they belong to the work that started them, which shows them, and a few

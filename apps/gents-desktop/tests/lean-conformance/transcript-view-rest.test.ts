@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { viewRests, type ViewMotion } from "../../src/ui/lib/viewRest";
+import { viewRests, type ViewMotion } from "@/ui/lib/viewRest";
 import { runLeanGeneratorJson } from "./leanGenerator";
 
 it("rests the transcript view exactly where the Lean owner does", async () => {

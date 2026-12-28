@@ -2,7 +2,7 @@ import type {
   InferenceAuthMethod,
   InferenceProviderId,
 } from "@source-inc/gents-desktop-client";
-import { PROVIDER_CREDENTIAL_KIND, type OauthProvider } from "@/lib/providerLogin";
+import { PROVIDER_CREDENTIAL_KIND, type OauthProvider } from "@/ui/lib/providerLogin";
 
 export const isSubscriptionKind = (kind: string) =>
   kind === "ChatGptCodex" ||

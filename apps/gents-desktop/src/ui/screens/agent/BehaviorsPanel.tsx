@@ -1,4 +1,4 @@
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import { setEnabled } from "./enabled";
 import { useState } from "react";
 import { MoreHorizontal } from "lucide-react";
@@ -13,23 +13,23 @@ import {
   DropdownMenuTrigger,
 } from "@gents/ui/components/dropdown-menu";
 import { toast } from "sonner";
-import { href, navigate } from "@/lib/router";
-import { agentReadiness } from "@/lib/agent-readiness";
-import { shortAccess } from "../behavior";
-import { AgentInitials } from "../parts";
+import { href, navigate } from "@/ui/lib/router";
+import { agentReadiness } from "@/ui/lib/agent-readiness";
+import { shortAccess } from "@/ui/screens/behavior";
+import { AgentInitials } from "@/ui/screens/parts";
 import { ListDetail } from "./ListDetail";
-import { toastFailure } from "@/lib/failure";
-import { agentOf } from "@/lib/agents";
-import { useApp } from "@/app/AppContext";
-import type { ShellActions } from "@/../hooks/shellActions";
+import { toastFailure } from "@/ui/lib/failure";
+import { agentOf } from "@/ui/lib/agents";
+import { useApp } from "@/ui/app/AppContext";
+import type { ShellActions } from "@/hooks/shellActions";
 import { listNames, newAgentView } from "./behaviorDraft";
 import { AgentEditor } from "./BehaviorEditor";
 import { NEW_ITEM } from "./draftItems";
 import { NewItemPage, sectionRoute } from "./CrudPanel";
-import { useHidden } from "@/lib/hidden";
-import { preferences } from "@/preferences";
-import { pageConnection } from "@/lib/nodeConnection";
-import { ConnectionPlaceholder, StaleNotice } from "../NodeConnectionState";
+import { useHidden } from "@/ui/lib/hidden";
+import { preferences } from "@/ui/preferences";
+import { pageConnection } from "@/ui/lib/nodeConnection";
+import { ConnectionPlaceholder, StaleNotice } from "@/ui/screens/NodeConnectionState";
 
 export async function saveDefault(
   changeConfig: ShellActions["changeConfig"],

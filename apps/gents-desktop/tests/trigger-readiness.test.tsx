@@ -3,10 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import { renderIn, testApp } from "./app-fixture";
 import type { DeploymentView } from "@source-inc/gents-desktop-client";
 
-vi.mock("@/lib/router", () => ({ href: () => "#", navigate: vi.fn() }));
+vi.mock("@/ui/lib/router", () => ({ href: () => "#", navigate: vi.fn() }));
 
-import { triggerReadiness } from "../src/ui/screens/agent/automation";
-import { TriggersPanel } from "../src/ui/screens/agent/TriggersPanel";
+import { triggerReadiness } from "@/ui/screens/agent/automation";
+import { TriggersPanel } from "@/ui/screens/agent/TriggersPanel";
 import { deployment } from "./config-panel-wiring/fixtures";
 
 const withReadiness = (
@@ -63,7 +63,7 @@ describe("trigger readiness", () => {
 
 describe("dependents", () => {
   it("counts agent targets that point at an agent", async () => {
-    const { dependents } = await import("../src/ui/screens/agent/dependents");
+    const { dependents } = await import("@/ui/screens/agent/dependents");
     const withTarget = {
       ...deployment,
       agentTargets: [

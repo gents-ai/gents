@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { FoundPack } from "@source-inc/gents-desktop-client";
-import { useApp } from "@/app/AppContext";
-import { toastFailure } from "@/lib/failure";
+import { useApp } from "@/ui/app/AppContext";
+import { toastFailure } from "@/ui/lib/failure";
 
 /** One page of the registry's answer, with the search it answers. */
 export type RegistryPage = {

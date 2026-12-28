@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ChatWorkflowState } from "@source-inc/gents-desktop-chat";
 import type { DesktopApiAdapter } from "@source-inc/gents-desktop-client";
 
-import { createDesktopApp } from "../src/hooks/desktopApp";
+import { createDesktopApp } from "@/hooks/desktopApp";
 import { node, publish } from "./app-fixture";
 
 const submitting: ChatWorkflowState = {

@@ -2,22 +2,22 @@ import { useContext, type ReactNode } from "react";
 import { Waypoints } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@gents/ui/components/tooltip";
 import { cn } from "@gents/ui/lib/utils";
-import { useMorph } from "@/lib/morph";
-import { href, type Route } from "@/lib/router";
-import { NodeAvatar, nodeAvatarOf } from "@/screens/AgentAvatar";
-import { NodeHoverCard } from "@/screens/HoverCards";
+import { useMorph } from "@/ui/lib/morph";
+import { href, type Route } from "@/ui/lib/router";
+import { NodeAvatar, nodeAvatarOf } from "@/ui/screens/AgentAvatar";
+import { NodeHoverCard } from "@/ui/screens/HoverCards";
 import { Kbd } from "@gents/ui/components/kbd";
-import { TOOLTIP_KBD } from "@/screens/Hint";
+import { TOOLTIP_KBD } from "@/ui/screens/Hint";
 import { FlyoutOpenContext } from "./RailFlyout";
 import { SyncHealth } from "./SyncHealth";
 import { navRowState, type NavContext } from "./navRegistry";
 import { drawNavRows, useNavFooter, useNavRows, type NavRow } from "./navLayout";
 import { NavMenu } from "./CustomizeNav";
-import { useKeysHint } from "@/commands/commands";
+import { useKeysHint } from "@/ui/commands/commands";
 import { NavScroll } from "./NavScroll";
-import { ContribBoundary } from "@/contrib/react/boundary";
+import { ContribBoundary } from "@/ui/contrib/react/boundary";
 import { ICON_PART } from "./sidebarChange";
-import { useOnline, useSelectedNode, useSyncHealth } from "@/hooks/useClient";
+import { useOnline, useSelectedNode, useSyncHealth } from "@/ui/hooks/useClient";
 
 function RailItem({
   id,

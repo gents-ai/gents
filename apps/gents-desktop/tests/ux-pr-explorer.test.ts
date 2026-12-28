@@ -13,21 +13,21 @@ import {
   loadRuntimeUxPlugin,
   retireRuntimeUxPlugin,
   unsupportedImports,
-} from "@/contrib/loader";
-import { installUxHost, type UxHost } from "@/contrib/plugin";
+} from "@/ui/contrib/loader";
+import { installUxHost, type UxHost } from "@/ui/contrib/plugin";
 import {
   resetUxPluginStore,
   setUxPluginEnabled,
   uxPluginRecords,
-} from "@/contrib/plugins-store";
-import { registry } from "@/contrib/registry";
+} from "@/ui/contrib/plugins-store";
+import { registry } from "@/ui/contrib/registry";
 import {
   NAV_AREA,
   PLUGIN_PAGE_AREA,
   TRANSCRIPT_DIRECTIVE_AREA,
   type TranscriptDirectiveContribution,
-} from "@/contrib/types";
-import { ALLOWED_SPECIFIERS, resetSdkImportMap } from "@/sdk/runtime";
+} from "@/ui/contrib/types";
+import { ALLOWED_SPECIFIERS, resetSdkImportMap } from "@/ui/sdk/runtime";
 
 import {
   frameMount,

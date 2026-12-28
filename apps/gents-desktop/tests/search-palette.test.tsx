@@ -12,11 +12,11 @@ import {
   openSearch,
   SearchButton,
   SearchPalette,
-} from "../src/ui/screens/SearchPalette";
+} from "@/ui/screens/SearchPalette";
 import { node, publish, renderIn, renderRouted, testApp } from "./app-fixture";
-import { useExclusivePopover } from "../src/ui/hooks/useExclusivePopover";
-import { avatarSrc } from "@/lib/avatar";
-import type { Route } from "@/lib/router";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
+import { avatarSrc } from "@/ui/lib/avatar";
+import type { Route } from "@/ui/lib/router";
 
 const NODE = "did:key:z6MkAgent";
 
@@ -381,6 +381,40 @@ describe("the search palette", () => {
       nodeDid: NODE,
     });
     expect(screen.queryByRole("combobox", { name: "Search" })).toBeNull();
+  });
+
+  it("narrows sessions by typed filters, naming them, and completes one from the list", async () => {
+    open();
+    const box = screen.getByRole<HTMLInputElement>("combobox", { name: "Search" });
+    const titles = () =>
+      screen.queryAllByRole("option").map((o) => o.textContent!.split("Default")[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Filter sessions by from" }));
+    expect(box.value).toBe("from:");
+    expect(screen.queryByRole("button", { name: /^Filter sessions by/ })).toBeNull();
+    await waitFor(() =>
+      expect(options("Filters")).toEqual(["from:me", "from:task", "from:session"]),
+    );
+    fireEvent.change(box, { target: { value: "from:session" } });
+    await waitFor(() => expect(titles()).toEqual(["Worker run"]));
+    expect(groupNames()).toContain("Sessions");
+    fireEvent.change(box, { target: { value: "from:me agent:def rel" } });
+    await waitFor(() =>
+      expect(titles()).toEqual(["Release check", "Unreleased notes"]),
+    );
+    fireEvent.change(box, { target: { value: "rel is:f" } });
+    await waitFor(() =>
+      expect(options("Filters")).toEqual(["is:failed", "is:finished"]),
+    );
+    /* the arrows and Enter complete it, without opening anything */
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(box).toHaveFocus();
+    expect(box.value).toBe("rel is:finished ");
+    await waitFor(() =>
+      expect(titles()).toEqual(["Release check", "Unreleased notes"]),
+    );
+    fireEvent.change(box, { target: { value: "is:running" } });
+    expect(await screen.findByText("Nothing matches “is:running”")).toBeTruthy();
   });
 
   it("goes to the experimental features settings", async () => {

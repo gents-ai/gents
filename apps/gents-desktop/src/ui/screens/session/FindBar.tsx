@@ -11,12 +11,12 @@ import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { useStore } from "zustand";
 import { Button } from "@gents/ui/components/button";
 import { cn } from "@gents/ui/lib/utils";
-import { holdRow } from "@/lib/scroll";
-import type { ReaderPlace } from "@/lib/transcriptList";
-import { SEARCH_FIELD } from "@/lib/textAssist";
-import { commandKey, IS_MAC, isEnter } from "../shortcutKeys";
-import { Hint } from "../Hint";
-import type { TranscriptEntry } from "../transcript-groups";
+import { holdRow } from "@/ui/lib/scroll";
+import type { ReaderPlace } from "@/ui/lib/transcriptList";
+import { SEARCH_FIELD } from "@/ui/lib/textAssist";
+import { commandKey, IS_MAC, isEnter } from "@/ui/screens/shortcutKeys";
+import { Hint } from "@/ui/screens/Hint";
+import type { TranscriptEntry } from "@/ui/screens/transcript-groups";
 import {
   findPart,
   closeFind,

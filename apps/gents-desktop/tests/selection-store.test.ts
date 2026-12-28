@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createSelectionStore, selection } from "../src/hooks/selectionStore";
+import { createSelectionStore, selection } from "@/hooks/selectionStore";
 
 describe("the selection store", () => {
   it("advances the intent on navigation, so an older async result is dropped", () => {

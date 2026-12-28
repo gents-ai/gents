@@ -5,7 +5,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
 import { ChatTranscriptPanel } from "@source-inc/gents-desktop-chat";
 import { MessageList } from "@source-inc/gents-desktop-chat";
-import { createChatActions } from "../src/hooks/chatActions";
+import { createChatActions } from "@/hooks/chatActions";
 import {
   projectDeploymentOperationalState,
   type NodeReadinessDecision,
@@ -15,7 +15,7 @@ import { projectChatShell } from "@source-inc/gents-desktop-chat";
 import { copyText } from "@source-inc/gents-desktop-ui";
 import type { DesktopSessionSnapshot } from "@source-inc/gents-desktop-client";
 import { deployment } from "./config-panel-wiring/fixtures";
-import type { ShellProjection } from "../src/hooks/shellProjection";
+import type { ShellProjection } from "@/hooks/shellProjection";
 import { shellStores } from "./shell-fixture";
 import { assistantMessage, sessionSnapshot, userMessage } from "./timeline-fixture";
 import { memorySendAttachments } from "./send-attachments-fixture";

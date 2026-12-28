@@ -6,8 +6,8 @@ const originalConsoleError = console.error.bind(console);
 
 afterEach(async () => {
   cleanup();
-  (await import("../src/ui/preferences")).resetPreferences();
-  (await import("../src/ui/app/listViews")).resetListViews();
+  (await import("@/ui/preferences")).resetPreferences();
+  (await import("@/ui/app/listViews")).resetListViews();
 });
 
 beforeAll(() => {

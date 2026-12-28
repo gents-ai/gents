@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { scrollRoom } from "../ui/lib/scrollRoom";
+import { scrollRoom } from "@/ui/lib/scrollRoom";
 
 type SwipePoint = {
   x: number;

@@ -7,8 +7,8 @@ import {
   SlidersHorizontal,
   Wrench,
 } from "lucide-react";
-import type { FlagId } from "@/lib/flags";
-import { flag, isOn, usePreferences } from "@/preferences";
+import type { FlagId } from "@/ui/lib/flags";
+import { flag, isOn, usePreferences } from "@/ui/preferences";
 import { AppearancePanel } from "./AppearancePanel";
 import { DeveloperPanel } from "./DeveloperPanel";
 import { ExperimentalPanel } from "./ExperimentalPanel";

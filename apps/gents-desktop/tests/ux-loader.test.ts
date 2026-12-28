@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { isUxPluginLive } from "@/contrib/activate";
+import { isUxPluginLive } from "@/ui/contrib/activate";
 import {
   COMPUTED_IMPORT,
   codeRanges,
@@ -8,16 +8,16 @@ import {
   retireRuntimeUxPlugin,
   rewriteSpecifiers,
   unsupportedImports,
-} from "@/contrib/loader";
-import { installUxHost, type UxHost } from "@/contrib/plugin";
+} from "@/ui/contrib/loader";
+import { installUxHost, type UxHost } from "@/ui/contrib/plugin";
 import {
   resetUxPluginStore,
   setUxPluginEnabled,
   uxPluginRecords,
-} from "@/contrib/plugins-store";
-import { registry } from "@/contrib/registry";
-import { SESSION_HEADER_ACTIONS_AREA } from "@/contrib/types";
-import { resetSdkImportMap } from "@/sdk/runtime";
+} from "@/ui/contrib/plugins-store";
+import { registry } from "@/ui/contrib/registry";
+import { SESSION_HEADER_ACTIONS_AREA } from "@/ui/contrib/types";
+import { resetSdkImportMap } from "@/ui/sdk/runtime";
 import { installInProcessSandbox, uninstallInProcessSandbox } from "./sandbox-fixture";
 
 const ALLOWED = ["@gents/ux-sdk", "react", "react/jsx-runtime"];

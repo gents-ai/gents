@@ -11,7 +11,7 @@ import type {
   PackAuthorityAsk,
   PackFolderAccess,
 } from "@source-inc/gents-desktop-client";
-import { navigate } from "@/lib/router";
+import { navigate } from "@/ui/lib/router";
 import { Skeleton } from "@gents/ui/components/skeleton";
 import { cn } from "@gents/ui/lib/utils";
 import { namespaceOf, shortName } from "./model";

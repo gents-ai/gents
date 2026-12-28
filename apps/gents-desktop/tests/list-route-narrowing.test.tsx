@@ -5,15 +5,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 
 const router = vi.hoisted(() => ({ navigate: vi.fn() }));
-vi.mock("@/lib/router", () => ({
+vi.mock("@/ui/lib/router", () => ({
   href: () => "#",
   pathFor: () => "#",
   navigate: router.navigate,
 }));
 
-import { SessionsScreen } from "../src/ui/screens/SessionsScreen";
-import { listViews, resetListViews } from "../src/ui/app/listViews";
-import { emptyFilter } from "../src/ui/lib/session-filter";
+import { SessionsScreen } from "@/ui/screens/SessionsScreen";
+import { listViews, resetListViews } from "@/ui/app/listViews";
+import { emptyFilter } from "@/ui/lib/session-filter";
 import { node, renderIn, testApp } from "./app-fixture";
 
 const summary = (nodeDid: string, sessionId: string) =>

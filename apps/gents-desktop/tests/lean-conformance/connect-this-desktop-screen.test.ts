@@ -5,7 +5,7 @@ import {
   type ConnectNodeState,
   type ConnectRefusal,
   type ConnectScreen,
-} from "../../src/lib/connectScreen";
+} from "@/lib/connectScreen";
 import { runLeanGeneratorJson } from "./leanGenerator";
 
 describe("generated connect this desktop screen", () => {

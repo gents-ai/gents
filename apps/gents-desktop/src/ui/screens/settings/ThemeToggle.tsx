@@ -1,7 +1,7 @@
 import { Monitor, Moon, Sun } from "lucide-react";
 import { ToggleGroup, ToggleGroupItem } from "@gents/ui/components/toggle-group";
-import type { ThemePreference } from "@/theme";
-import { Hint } from "../Hint";
+import type { ThemePreference } from "@/ui/theme";
+import { Hint } from "@/ui/screens/Hint";
 
 const THEMES = {
   system: { label: "System", icon: Monitor },

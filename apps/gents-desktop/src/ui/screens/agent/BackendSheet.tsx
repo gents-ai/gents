@@ -1,7 +1,7 @@
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import { EditorSheet } from "./EditorSheet";
 import { BackendEditor } from "./BackendEditor";
-import { useAccounts } from "@/hooks/useProviders";
+import { useAccounts } from "@/ui/hooks/useProviders";
 
 export function BackendSheet({
   deployment,

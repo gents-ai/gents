@@ -1,7 +1,7 @@
 import type { ComponentProps, CSSProperties } from "react";
 import { cn } from "@gents/ui/lib/utils";
 import type { AgentEnvironmentView } from "@source-inc/gents-desktop-client";
-import type { NodeView } from "../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import {
   agentHue,
   agentName,

@@ -2,24 +2,21 @@ import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeploymentView } from "@source-inc/gents-desktop-client";
-import { packPreviewKey, type PackReviewRequest } from "../src/ui/lib/packReview";
-import { pathFor, parseRoute, type Route } from "../src/ui/lib/router";
-import { resetPreferences } from "../src/ui/preferences";
-import { PacksScreen } from "../src/ui/screens/PacksScreen";
+import { packPreviewKey, type PackReviewRequest } from "@/ui/lib/packReview";
+import { pathFor, parseRoute, type Route } from "@/ui/lib/router";
+import { resetPreferences } from "@/ui/preferences";
+import { PacksScreen } from "@/ui/screens/PacksScreen";
 import {
   rememberPacksAuthor,
   rememberPacksQuery,
   rememberPacksView,
   resetInstalledPacks,
-} from "../src/ui/screens/packs/model";
-import {
-  resetPackPreviews,
-  resetSetAsideReview,
-} from "../src/ui/screens/packs/preview";
+} from "@/ui/screens/packs/model";
+import { resetPackPreviews, resetSetAsideReview } from "@/ui/screens/packs/preview";
 import { renderRouted, testApp } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 
-vi.mock("../src/ui/contrib/runtime-door", () => ({
+vi.mock("@/ui/contrib/runtime-door", () => ({
   refreshRuntimePackUxPlugins: vi.fn(async () => {}),
 }));
 vi.mock("sonner", () => ({

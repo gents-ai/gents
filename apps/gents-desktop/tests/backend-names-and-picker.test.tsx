@@ -4,12 +4,9 @@ import { toast } from "sonner";
 import { describe, expect, it, vi } from "vitest";
 import type { DesktopApiAdapter } from "@source-inc/gents-desktop-client";
 import { renderIn, testApp } from "./app-fixture";
-import { SetupScreen } from "../src/ui/screens/setup/SetupScreen";
-import {
-  ProfileEditor,
-  newProfileDocument,
-} from "../src/ui/screens/agent/ProfileEditor";
-import { InferencePanel } from "../src/ui/screens/agent/InferencePanel";
+import { SetupScreen } from "@/ui/screens/setup/SetupScreen";
+import { ProfileEditor, newProfileDocument } from "@/ui/screens/agent/ProfileEditor";
+import { InferencePanel } from "@/ui/screens/agent/InferencePanel";
 import { createDesktopUiHarness } from "./ui-harness/desktopHarness";
 import { deployment as baseDeployment } from "./config-panel-wiring/fixtures";
 

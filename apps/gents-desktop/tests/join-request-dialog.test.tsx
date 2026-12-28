@@ -3,12 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Toaster } from "@gents/ui/components/sonner";
 import { toast } from "sonner";
 import type { JoinRequestView } from "@source-inc/gents-desktop-client";
-import { JoinRequestAlerts } from "../src/ui/app/JoinRequestAlerts";
+import { JoinRequestAlerts } from "@/ui/app/JoinRequestAlerts";
 import {
   JoinRequestDialog,
   resetJoinRequestReview,
-} from "../src/ui/screens/sharing/JoinRequestDialog";
-import { resetPreferences } from "../src/ui/preferences";
+} from "@/ui/screens/sharing/JoinRequestDialog";
+import { resetPreferences } from "@/ui/preferences";
 import { node, renderIn, testApp, withFlags } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 

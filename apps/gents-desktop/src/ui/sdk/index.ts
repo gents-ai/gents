@@ -15,8 +15,8 @@ export type {
   UxOs,
   UxShell,
   UxStorage,
-} from "@/contrib/plugin";
-export { UndeclaredContributionError } from "@/contrib/plugin";
+} from "@/ui/contrib/plugin";
+export { UndeclaredContributionError } from "@/ui/contrib/plugin";
 
 /* areas and payloads */
 export {
@@ -26,7 +26,7 @@ export {
   PLUGIN_PAGE_AREA,
   SESSION_HEADER_ACTIONS_AREA,
   TRANSCRIPT_DIRECTIVE_AREA,
-} from "@/contrib/types";
+} from "@/ui/contrib/types";
 export type {
   AgentSectionData,
   AgentSectionProps,
@@ -35,26 +35,26 @@ export type {
   KnownArea,
   TranscriptDirectiveContribution,
   TranscriptDirectiveProps,
-} from "@/contrib/types";
-export type { NavContext, NavItem } from "@/app/navRegistry";
-export type { UxEvent, UxEventListener } from "@/contrib/events";
-export type { Route } from "@/lib/router";
+} from "@/ui/contrib/types";
+export type { NavContext, NavItem } from "@/ui/app/navRegistry";
+export type { UxEvent, UxEventListener } from "@/ui/contrib/events";
+export type { Route } from "@/ui/lib/router";
 
 /* react helpers */
-export { ContribBoundary } from "@/contrib/react/boundary";
-export { Slot } from "@/contrib/react/slot";
-export { useContributions } from "@/contrib/react/use-contributions";
-export { useUxPluginRecords } from "@/contrib/plugins-store";
-export type { UxPluginRecord } from "@/contrib/plugins-store";
+export { ContribBoundary } from "@/ui/contrib/react/boundary";
+export { Slot } from "@/ui/contrib/react/slot";
+export { useContributions } from "@/ui/contrib/react/use-contributions";
+export { useUxPluginRecords } from "@/ui/contrib/plugins-store";
+export type { UxPluginRecord } from "@/ui/contrib/plugins-store";
 
 /* directive parsing, for a plugin that renders prose of its own */
-export { parseTranscriptDirective } from "@/contrib/directives";
+export { parseTranscriptDirective } from "@/ui/contrib/directives";
 
 /* the app's own primitives, so a plugin's UI reads like the app's */
-export { href } from "@/lib/router";
-export { Markdown } from "@/screens/Markdown";
-export { Hint } from "@/screens/Hint";
-export { Fact, Group, Row, StackedRow } from "@/screens/agent/rows";
+export { href } from "@/ui/lib/router";
+export { Markdown } from "@/ui/screens/Markdown";
+export { Hint } from "@/ui/screens/Hint";
+export { Fact, Group, Row, StackedRow } from "@/ui/screens/agent/rows";
 export { Button } from "@gents/ui/components/button";
 export { Badge } from "@gents/ui/components/badge";
 export { Input } from "@gents/ui/components/input";

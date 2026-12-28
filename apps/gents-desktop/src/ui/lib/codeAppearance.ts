@@ -1,4 +1,4 @@
-import type { Theme } from "../theme";
+import type { Theme } from "@/ui/theme";
 
 /* what code can be colored in, by its name in the highlighter: every theme
    both highlighters ship */

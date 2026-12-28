@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-type ViewsModule = typeof import("../src/ui/app/sessionViews");
+type ViewsModule = typeof import("@/ui/app/sessionViews");
 
 const VIEWS = "gents-session-views";
 const NODE = "did:key:node";
@@ -15,7 +15,7 @@ async function windowOf<M>(load: () => Promise<M>): Promise<M> {
   return load();
 }
 const viewsWindow = () =>
-  windowOf<ViewsModule>(() => import("../src/ui/app/sessionViews"));
+  windowOf<ViewsModule>(() => import("@/ui/app/sessionViews"));
 
 const saved = (key: string) =>
   (

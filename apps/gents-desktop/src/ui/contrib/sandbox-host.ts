@@ -25,9 +25,9 @@ import { FrameViewport } from "./react/frame-viewport";
 import { parseNotificationKinds } from "./notification-kinds";
 import { DirectiveChip, HeaderActionButton } from "./react/shell-widgets";
 import { pluginIcon } from "./icons";
-import type { NavItem } from "@/app/navRegistry";
-import type { Route } from "@/lib/router";
-import { reducedMotion } from "@/motion";
+import type { NavItem } from "@/ui/app/navRegistry";
+import type { Route } from "@/ui/lib/router";
+import { reducedMotion } from "@/ui/motion";
 
 /* the row lights for the route it points at: by name, and by the field
    that tells two rows of one name apart; a node is not one of them */
@@ -66,7 +66,7 @@ import {
   type PreviewConsoleEntry,
   type ShellSnapshot,
   type WireContribution,
-} from "@/sandbox/protocol";
+} from "@/ui/sandbox/protocol";
 
 /* ---- the transport: a real frame, or whatever a test installs ---- */
 

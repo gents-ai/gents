@@ -1,8 +1,8 @@
 import { waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { recentDefault, restoreListViews } from "../src/ui/app/listViews";
-import { emptyFilter } from "../src/ui/lib/session-filter";
+import { recentDefault, restoreListViews } from "@/ui/app/listViews";
+import { emptyFilter } from "@/ui/lib/session-filter";
 import {
   applyChosenAppearance,
   followOtherWindows,
@@ -10,8 +10,8 @@ import {
   restorePreferences,
   zoomLevel,
   type Preferences,
-} from "../src/ui/preferences";
-import { onZoomKeys, stepZoom, zoomKey } from "../src/ui/lib/zoom";
+} from "@/ui/preferences";
+import { onZoomKeys, stepZoom, zoomKey } from "@/ui/lib/zoom";
 
 const defaults: Preferences = {
   theme: "light",

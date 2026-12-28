@@ -1,12 +1,12 @@
 import type { RequestAttachment } from "@source-inc/gents-desktop-client";
 import { useEffect, useRef, useState } from "react";
-import { writeAttachments } from "../../../hooks/draftStore";
+import { writeAttachments } from "@/hooks/draftStore";
 import type { QueueDelivery } from "@source-inc/gents-desktop-client/generated/QueueDelivery";
-import { useApp, useView } from "@/app/AppContext";
-import { navigate } from "@/lib/router";
-import { workspace } from "@/app/workspace";
-import { useSelectedAgentDid } from "@/hooks/useClient";
-import { useDraft } from "../../../hooks/draftStore";
+import { useApp, useView } from "@/ui/app/AppContext";
+import { navigate } from "@/ui/lib/router";
+import { workspace } from "@/ui/app/workspace";
+import { useSelectedAgentDid } from "@/ui/hooks/useClient";
+import { useDraft } from "@/hooks/draftStore";
 
 export function useAgentChoice() {
   const selectedAgentDid = useSelectedAgentDid();

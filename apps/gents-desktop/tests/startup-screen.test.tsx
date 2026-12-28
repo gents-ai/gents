@@ -9,9 +9,9 @@ import type {
   ManagedServerStatus,
 } from "@source-inc/gents-desktop-client";
 
-import App from "../src/App";
-import { StartupScreen } from "../src/components/StartupScreen";
-import { setTimingForTests } from "../src/hooks/timing";
+import App from "@/App";
+import { StartupScreen } from "@/components/StartupScreen";
+import { setTimingForTests } from "@/hooks/timing";
 import { renderIn, testApp } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 import { deferred } from "./deferred";

@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { createRegistry } from "../src/ui/app/registry";
+import { createRegistry } from "@/ui/app/registry";
 
 describe("a registry", () => {
   it("keeps registration order, replaces by id in place, and removes what it added", () => {

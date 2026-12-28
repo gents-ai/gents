@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import type { DesktopApiAdapter } from "@source-inc/gents-desktop-client";
 import type { JobView } from "@source-inc/gents-desktop-client/generated/JobView";
-import { errorText } from "../lib/errorText";
-import { useApp } from "../ui/app/AppContext";
+import { errorText } from "@/lib/errorText";
+import { useApp } from "@/ui/app/AppContext";
 
 export type JobsRequest = Parameters<DesktopApiAdapter["listJobs"]>[0];
 

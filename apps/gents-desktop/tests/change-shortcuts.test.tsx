@@ -8,17 +8,11 @@ import {
   registerCommand,
   resetting,
   useKeysHint,
-} from "../src/ui/commands/commands";
-import { CommandKeys, dispatchKey } from "../src/ui/commands/dispatch";
-import {
-  chordOf,
-  chosenKeys,
-  isKept,
-  isUsable,
-  restoreKeys,
-} from "../src/ui/commands/keys";
-import { preferences } from "../src/ui/preferences";
-import { ShortcutsPanel } from "../src/ui/screens/settings/ShortcutsPanel";
+} from "@/ui/commands/commands";
+import { CommandKeys, dispatchKey } from "@/ui/commands/dispatch";
+import { chordOf, chosenKeys, isKept, isUsable, restoreKeys } from "@/ui/commands/keys";
+import { preferences } from "@/ui/preferences";
+import { ShortcutsPanel } from "@/ui/screens/settings/ShortcutsPanel";
 import { renderIn, testApp } from "./app-fixture";
 
 const press = (init: KeyboardEventInit) =>

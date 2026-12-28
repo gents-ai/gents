@@ -7,9 +7,9 @@ import {
   type ComposerChip,
 } from "@gents/ui/conversation";
 import type { SkillView } from "@source-inc/gents-desktop-client";
-import { useSelectedNode } from "@/hooks/useClient";
-import { navigate } from "@/lib/router";
-import { SKILL_ID_PATTERN } from "@/lib/skillLines";
+import { useSelectedNode } from "@/ui/hooks/useClient";
+import { navigate } from "@/ui/lib/router";
+import { SKILL_ID_PATTERN } from "@/ui/lib/skillLines";
 import { useSessionChipKind } from "./useMentionMenu";
 
 const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;

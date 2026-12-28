@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import type { SessionKey } from "../../src/hooks/fleetStore";
-import { resetSessionViews, seenMarks } from "../../src/ui/app/sessionViews";
+import type { SessionKey } from "@/hooks/fleetStore";
+import { resetSessionViews, seenMarks } from "@/ui/app/sessionViews";
 import {
   createWithdrawals,
   sessionSeen,
   withdrawalDefaults,
   type About,
   type Settled,
-} from "../../src/ui/lib/notify/withdraw";
+} from "@/ui/lib/notify/withdraw";
 import { loadLeanFamilyCases } from "./leanGenerator";
 
 const NODE = "did:key:node";

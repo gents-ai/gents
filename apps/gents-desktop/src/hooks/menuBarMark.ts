@@ -1,7 +1,7 @@
-import { setMenuBarStatus, windowLabel, type MenuBarStatus } from "../lib/nativeShell";
-import { isMacTauriShell } from "../lib/shellPlatform";
-import { seenMarks } from "../ui/app/sessionViews";
-import { attentionCount, workingCount } from "../ui/lib/attention";
+import { setMenuBarStatus, windowLabel, type MenuBarStatus } from "@/lib/nativeShell";
+import { isMacTauriShell } from "@/lib/shellPlatform";
+import { seenMarks } from "@/ui/app/sessionViews";
+import { attentionCount, workingCount } from "@/ui/lib/attention";
 import type { FleetStore } from "./fleetStore";
 
 export type MenuBarDeps = {

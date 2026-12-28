@@ -2,8 +2,8 @@ import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { DockSheet } from "../src/ui/app/ShellDock";
-import type { ShellLayout } from "../src/ui/app/useShellLayout";
+import { DockSheet } from "@/ui/app/ShellDock";
+import type { ShellLayout } from "@/ui/app/useShellLayout";
 import { renderIn, testApp } from "./app-fixture";
 
 const layout = (docked: boolean, closeDock: () => void) =>

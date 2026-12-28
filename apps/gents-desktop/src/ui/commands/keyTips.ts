@@ -1,4 +1,4 @@
-import { preferences, usePreferences, type TipsSeen } from "../preferences";
+import { preferences, usePreferences, type TipsSeen } from "@/ui/preferences";
 import { getCommand, keysHint } from "./commands";
 
 /** What a key does for someone who hasn't met it, by command. */

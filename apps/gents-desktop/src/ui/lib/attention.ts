@@ -1,6 +1,6 @@
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import { seenMarks } from "@/app/sessionViews";
-import { sessionKeyOf, type FleetState } from "../../hooks/fleetStore";
+import { seenMarks } from "@/ui/app/sessionViews";
+import { sessionKeyOf, type FleetState } from "@/hooks/fleetStore";
 import { stateOf } from "./live";
 import { isNew } from "./seen";
 

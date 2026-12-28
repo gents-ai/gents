@@ -2,9 +2,9 @@ import type { ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { Spinner } from "@gents/ui/components/spinner";
 import { cn } from "@gents/ui/lib/utils";
-import { activityOf, useFleet } from "@/hooks/useFleet";
-import { Hint } from "@/screens/Hint";
-import { counted } from "@/screens/NodeFacts";
+import { activityOf, useFleet } from "@/ui/hooks/useFleet";
+import { Hint } from "@/ui/screens/Hint";
+import { counted } from "@/ui/screens/NodeFacts";
 
 /** What a node has going on, as marks with counts: its running sessions
     with the session rows' spinner. Each mark is named in words for its

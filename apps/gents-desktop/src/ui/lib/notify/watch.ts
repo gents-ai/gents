@@ -1,9 +1,9 @@
-import type { FleetStore } from "../../../hooks/fleetStore";
-import type { SelectionStore } from "../../../hooks/selectionStore";
-import { keepsSeen, type SessionShownStore } from "../../../hooks/sessionShown";
-import { notifyKinds, notifyMinSeconds } from "@/preferences";
-import { inNativeShell, windowLabel } from "../../../lib/nativeShell";
-import type { Route } from "../router";
+import type { FleetStore } from "@/hooks/fleetStore";
+import type { SelectionStore } from "@/hooks/selectionStore";
+import { keepsSeen, type SessionShownStore } from "@/hooks/sessionShown";
+import { notifyKinds, notifyMinSeconds } from "@/ui/preferences";
+import { inNativeShell, windowLabel } from "@/lib/nativeShell";
+import type { Route } from "@/ui/lib/router";
 import { changesBetween, type NotifyEvent, type NotifyKind } from "./events";
 import {
   createPacer,

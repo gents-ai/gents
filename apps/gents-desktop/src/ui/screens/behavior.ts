@@ -1,6 +1,6 @@
-import type { NodeView } from "../../hooks/fleetStore";
-import { agentOf } from "@/lib/agents";
-import { seedHash } from "@/lib/avatar";
+import type { NodeView } from "@/hooks/fleetStore";
+import { agentOf } from "@/ui/lib/agents";
+import { seedHash } from "@/ui/lib/avatar";
 
 const ARTICLES = new Set(["the", "a", "an"]);
 

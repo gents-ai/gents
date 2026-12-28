@@ -16,7 +16,7 @@ import {
   Wrench,
   Zap,
 } from "lucide-react";
-import { SHARING_SECTION } from "@/lib/sharingSection";
+import { SHARING_SECTION } from "@/ui/lib/sharingSection";
 
 /** Each listed section's icon, by section id: the sidebar draws it, and so
     does an item named outside its section. */

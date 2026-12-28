@@ -3,10 +3,10 @@ import { X } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
 import { Kbd } from "@gents/ui/components/kbd";
 
-import { useCommands } from "@/commands/commands";
-import { useChosenKeys } from "@/commands/keys";
-import { nextTip, tipFor, tipShown, useTipsSeen } from "@/commands/keyTips";
-import { preferences, usePreferences } from "@/preferences";
+import { useCommands } from "@/ui/commands/commands";
+import { useChosenKeys } from "@/ui/commands/keys";
+import { nextTip, tipFor, tipShown, useTipsSeen } from "@/ui/commands/keyTips";
+import { preferences, usePreferences } from "@/ui/preferences";
 
 /** One key worth knowing, on New session, the same for the whole visit. Each is
     shown a few times at most, and never again once its key is used. */

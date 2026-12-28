@@ -1,5 +1,5 @@
-import type { NodeView } from "../../../hooks/fleetStore";
-import { href } from "@/lib/router";
+import type { NodeView } from "@/hooks/fleetStore";
+import { href } from "@/ui/lib/router";
 import { AgentMarks, CompactSummary } from "./AgentCard";
 
 /** The agents a change to this item reaches, at the head of its editor: their

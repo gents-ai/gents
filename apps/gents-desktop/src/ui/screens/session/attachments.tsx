@@ -1,9 +1,9 @@
 import { File, ImageIcon, LoaderCircle, X } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
 import type { AttachmentReference } from "@source-inc/gents-desktop-client";
-import type { DraftAttachment } from "../../../hooks/draftStore";
-import { useSentAttachmentPreviews } from "../../../hooks/useAttachments";
-export { useAttachmentDraft } from "../../../hooks/useAttachments";
+import type { DraftAttachment } from "@/hooks/draftStore";
+import { useSentAttachmentPreviews } from "@/hooks/useAttachments";
+export { useAttachmentDraft } from "@/hooks/useAttachments";
 
 function attachmentDetails(type: string, size: number) {
   const label = type === "text/plain" ? "Text" : type.split("/").pop()?.toUpperCase();

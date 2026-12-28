@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { accessFailure, accessRequestRow } from "../../src/lib/accessStanding";
-import { rowOperation } from "../../src/hooks/nodeOperation";
+import { accessFailure, accessRequestRow } from "@/lib/accessStanding";
+import { rowOperation } from "@/hooks/nodeOperation";
 import { loadLeanFamilyCases } from "./leanGenerator";
 
 describe("generated client access standing", () => {

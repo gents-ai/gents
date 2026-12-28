@@ -8,7 +8,7 @@ import {
   Package,
   Sunrise,
 } from "lucide-react";
-import type { PRESETS } from "../agent/NewAutomationDialog";
+import type { PRESETS } from "@/ui/screens/agent/NewAutomationDialog";
 
 /** A starting point for a new automation: its name, when it runs, and what
     it asks the agent, filled into the New automation dialog to change

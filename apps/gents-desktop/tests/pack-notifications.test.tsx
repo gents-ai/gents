@@ -5,17 +5,17 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryNavProvider, useNav, type Nav } from "@gents/shell";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { notifierKey } from "@/contrib/activate";
-import { loadRuntimeUxPlugin, retireRuntimeUxPlugin } from "@/contrib/loader";
-import { parseNotificationKinds } from "@/contrib/notification-kinds";
-import { installUxHost, type UxHost, type UxNotifyCaller } from "@/contrib/plugin";
+import { notifierKey } from "@/ui/contrib/activate";
+import { loadRuntimeUxPlugin, retireRuntimeUxPlugin } from "@/ui/contrib/loader";
+import { parseNotificationKinds } from "@/ui/contrib/notification-kinds";
+import { installUxHost, type UxHost, type UxNotifyCaller } from "@/ui/contrib/plugin";
 import {
   publishUxPlugin,
   resetUxPluginStore,
   uxPluginRecords,
-} from "@/contrib/plugins-store";
-import { PLUGIN_PAGE_AREA } from "@/contrib/types";
-import { parseLink } from "@/lib/links";
+} from "@/ui/contrib/plugins-store";
+import { PLUGIN_PAGE_AREA } from "@/ui/contrib/types";
+import { parseLink } from "@/ui/lib/links";
 import {
   createPluginNotifier,
   NOTIFY_HELD_MAX,
@@ -25,8 +25,8 @@ import {
   type PluginNotifyDeps,
   speaksHere,
   turnOnOffer,
-} from "@/lib/notify/plugins";
-import { pluginWindowLabel } from "../src/lib/nativeShell";
+} from "@/ui/lib/notify/plugins";
+import { pluginWindowLabel } from "@/lib/nativeShell";
 import {
   CALL_HOLDS_ID,
   clickRouter,
@@ -37,8 +37,8 @@ import {
   type Notice,
   type NotifyPermission,
   type NotifyPlatform,
-} from "@/lib/notify/platform";
-import { createTeller, PACE } from "@/lib/notify/pace";
+} from "@/ui/lib/notify/platform";
+import { createTeller, PACE } from "@/ui/lib/notify/pace";
 import {
   bindNav,
   navigate,
@@ -46,8 +46,8 @@ import {
   parseRoute,
   pathFor,
   type Route,
-} from "@/lib/router";
-import { preferences, resetPreferences } from "@/preferences";
+} from "@/ui/lib/router";
+import { preferences, resetPreferences } from "@/ui/preferences";
 import { withFlags } from "./app-fixture";
 import {
   installInProcessSandbox,
@@ -1108,7 +1108,7 @@ describe("the switches for plugins' notifications", () => {
   it("list each declared kind, off until the person turns it on", async () => {
     withFlags({ "pack-notifications": true });
     const { NotificationsGroup } =
-      await import("../src/ui/screens/settings/NotificationsGroup");
+      await import("@/ui/screens/settings/NotificationsGroup");
     render(<NotificationsGroup />);
     const toggle = screen.getByRole("switch", { name: "Task assigned" });
     expect(toggle).not.toBeChecked();
@@ -1119,7 +1119,7 @@ describe("the switches for plugins' notifications", () => {
     expect(screen.queryByRole("switch", { name: /^Quiet/ })).toBeNull();
     fireEvent.click(toggle);
     expect(screen.getByRole("switch", { name: "Task assigned" })).toBeChecked();
-    const { pluginNotifyOn } = await import("../src/ui/preferences");
+    const { pluginNotifyOn } = await import("@/ui/preferences");
     expect(pluginNotifyOn("acme/kit/board", "task-assigned")).toBe(true);
     expect(pluginNotifyOn("other/kit/board", "task-assigned")).toBe(false);
     act(() => preferences.setPluginNotify("acme/kit/board", "task-assigned", false));
@@ -1129,7 +1129,7 @@ describe("the switches for plugins' notifications", () => {
   it("say beside them when the system blocks the app's notifications", async () => {
     withFlags({ "pack-notifications": true });
     const { NotificationsGroup } =
-      await import("../src/ui/screens/settings/NotificationsGroup");
+      await import("@/ui/screens/settings/NotificationsGroup");
     const permission = vi
       .spyOn(notifyPlatform, "permission")
       .mockResolvedValue("denied");
@@ -1151,7 +1151,7 @@ describe("the switches for plugins' notifications", () => {
 
   it("stay hidden until notifications from packs are on", async () => {
     const { NotificationsGroup } =
-      await import("../src/ui/screens/settings/NotificationsGroup");
+      await import("@/ui/screens/settings/NotificationsGroup");
     render(<NotificationsGroup />);
     expect(screen.getByRole("switch", { name: "Finished" })).toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: "Task assigned" })).toBeNull();

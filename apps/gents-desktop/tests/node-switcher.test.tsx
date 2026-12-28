@@ -3,12 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { NavNodes } from "@/app/NavNodes";
-import { NavPanel } from "@/app/RailFlyout";
-import { switchedRoute } from "@/app/NodeSwitcher";
-import { bindNavigationGuard } from "@/lib/router";
-import { NewSession } from "@/screens/session/NewSession";
-import { avatarSrc } from "@/lib/avatar";
+import { NavNodes } from "@/ui/app/NavNodes";
+import { NavPanel } from "@/ui/app/RailFlyout";
+import { switchedRoute } from "@/ui/app/NodeSwitcher";
+import { bindNavigationGuard } from "@/ui/lib/router";
+import { NewSession } from "@/ui/screens/session/NewSession";
+import { avatarSrc } from "@/ui/lib/avatar";
 import { deployment } from "./config-panel-wiring/fixtures";
 import { node, renderIn, testApp } from "./app-fixture";
 
