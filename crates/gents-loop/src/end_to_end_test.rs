@@ -880,6 +880,103 @@ fn scripted_echo_call(
     })
 }
 
+#[nuclei::test]
+async fn codex_input_extends_verbatim_until_compaction_and_from_the_new_checkpoint() {
+    use crate::backend_provider::BackendProviderKind;
+    use crate::loop_stream::{TurnCompactionOutcome, TurnReductionCommit};
+    use crate::openai_wire::OpenAiWireApi;
+    use crate::provider_input::ProviderInputCounter;
+
+    let model = scripted(vec![
+        vec![
+            scripted_echo_call("call_1", "first"),
+            RawStreamingChoice::FinalResponse(Default::default()),
+        ],
+        vec![
+            scripted_echo_call("call_2", &"large result ".repeat(1_000)),
+            RawStreamingChoice::FinalResponse(Default::default()),
+        ],
+        vec![
+            scripted_echo_call("call_3", "after reduction"),
+            RawStreamingChoice::FinalResponse(Default::default()),
+        ],
+        vec![
+            RawStreamingChoice::Message("done".into()),
+            RawStreamingChoice::FinalResponse(Default::default()),
+        ],
+    ]);
+    let mut config = test_loop_config();
+    let counter = Arc::new(ProviderInputCounter::new(
+        BackendProviderKind::ChatGptCodex,
+        OpenAiWireApi::Responses,
+        "test-model",
+    ));
+    config.provider_input_counter = counter.clone();
+    config.context_message = Some(Message::user("<context>initial instructions</context>"));
+    config.additional_params = Some(serde_json::json!({"prompt_cache_key": "session"}));
+    config.context_window = 2_048;
+    config.max_tokens = Some(128);
+    config.turn_compactor = Some(Arc::new(|_| {
+        Box::pin(async {
+            Ok(TurnCompactionOutcome::Reduced {
+                messages: vec![TaggedMessage::unassociated(Message::user("checkpoint"))],
+                reduction_key: "reduction".into(),
+                adopted_reduction_keys: Vec::new(),
+                commit: TurnReductionCommit::new(|| async { Ok(()) }),
+            })
+        })
+    }));
+    let tools: Vec<Box<dyn ToolDyn>> = vec![Box::new(EchoTool {
+        calls: Arc::new(Mutex::new(Vec::new())),
+        policy_allows: true,
+    })];
+    let window = config.context_window;
+    run_loop_to_text(
+        model.clone(),
+        Message::user("work"),
+        Vec::new(),
+        Arc::new(tools),
+        config,
+    )
+    .await
+    .unwrap();
+
+    let requests = model.requests();
+    let bodies = requests
+        .iter()
+        .map(|request| {
+            let input = counter.estimate_request(request).unwrap();
+            assert!(input + request.max_tokens.unwrap() as usize <= window);
+            counter.project_body(request).unwrap()
+        })
+        .collect::<Vec<_>>();
+    let [first, second, compacted, follow_up] = bodies.as_slice() else {
+        panic!("expected four dispatches");
+    };
+    for body in &bodies {
+        assert_eq!(body["instructions"], first["instructions"]);
+        assert_eq!(body["tools"], first["tools"]);
+        assert_eq!(body["prompt_cache_key"], "session");
+    }
+    let assert_extension = |previous: &serde_json::Value, next: &serde_json::Value| {
+        let prefix = previous["input"].as_array().unwrap();
+        let extended = next["input"].as_array().unwrap();
+        assert!(extended.len() > prefix.len());
+        assert_eq!(
+            serde_json::to_vec(prefix).unwrap(),
+            serde_json::to_vec(&extended[..prefix.len()]).unwrap()
+        );
+    };
+    assert!(first["input"]
+        .to_string()
+        .contains("<context>initial instructions</context>"));
+    assert_extension(first, second);
+    assert!(second["input"].to_string().contains("FIRST"));
+    assert!(compacted["input"].to_string().contains("checkpoint"));
+    assert!(!compacted["input"].to_string().contains("FIRST"));
+    assert_extension(compacted, follow_up);
+}
+
 /// Lean `Runtime.TurnProgress`: a call `admit_tool` refuses still records its
 /// print so distinct refused calls count as progress while identical refused
 /// turns trip `no_progress`.

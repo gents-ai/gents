@@ -15,6 +15,7 @@ import { Button } from "@gents/ui/components/button";
 import { cn } from "@gents/ui/lib/utils";
 import { Input } from "@gents/ui/components/input";
 import { href } from "@/lib/router";
+import { sessionTask } from "@/lib/session-task";
 import {
   Collapsible,
   CollapsibleContent,
@@ -45,26 +46,22 @@ export function ParentLine({ work }: { work: ParentWork }) {
 
 export function StartedByAutomation({
   summary,
-  nodeDid,
   inherited = false,
+  className,
 }: {
   summary: SessionSummary;
-  nodeDid: string | null;
   inherited?: boolean;
+  className?: string;
 }) {
-  const how =
-    summary.triggerKind === "schedule"
-      ? "on a schedule"
-      : summary.triggerKind === "event"
-        ? "by an event"
-        : summary.triggerKind
-          ? `by a ${summary.triggerKind}`
-          : null;
-  const name = summary.taskOrigin?.taskName ?? summary.taskName ?? "a task";
-  const taskNode = summary.taskOrigin?.nodeDid ?? nodeDid;
-  const taskId = summary.taskOrigin?.taskId ?? summary.taskId;
+  const ran = sessionTask(summary, inherited);
+  if (!ran) return null;
   return (
-    <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+    <span
+      className={cn(
+        "flex min-w-0 items-center gap-1 text-xs text-muted-foreground",
+        className,
+      )}
+    >
       {summary.triggerKind === "schedule" ? (
         <Timer className="size-3 shrink-0" />
       ) : summary.triggerKind === "event" ? (
@@ -72,23 +69,23 @@ export function StartedByAutomation({
       ) : (
         <Play className="size-3 shrink-0" />
       )}
-      {inherited ? "From task" : "Started by"}
-      {taskNode && taskId ? (
+      {ran.lead}
+      {ran.task ? (
         <a
           href={href({
             name: "agent",
-            nodeDid: taskNode,
+            nodeDid: ran.task.nodeDid,
             section: "tasks",
-            item: taskId,
+            item: ran.task.taskId,
           })}
           className="truncate hover:text-foreground hover:underline"
         >
-          {name}
+          {ran.name}
         </a>
       ) : (
-        <span className="truncate">{name}</span>
+        <span className="truncate">{ran.name}</span>
       )}
-      {how && <span className="shrink-0">· {how}</span>}
+      {ran.how && <span className="shrink-0">· {ran.how}</span>}
     </span>
   );
 }

@@ -133,18 +133,18 @@ export function useWorkers(provenance: SessionProvenanceView | null): Workers {
       : [],
   );
   const [heldOps, setHeldOps] = useState<Held<DesktopOperationsSnapshot> | null>(null);
-  const ops = heldOps?.scope === nodeDid ? heldOps.value : null;
   const tools = facts?.tools;
   const toolsRevision = facts?.toolsRevision ?? 0;
   const hasProcesses = useMemo(
     () => tools?.some(isBackgroundProcess) ?? false,
     [tools],
   );
+  const ops = hasProcesses && heldOps?.scope === nodeDid ? heldOps.value : null;
+  /* nothing is held past the last process, so one that appears later is
+     answered by its own read, not by what was read for those before it */
+  if (!hasProcesses && heldOps) setHeldOps(null);
   useEffect(() => {
-    if (!hasProcesses || !nodeDid) {
-      setHeldOps(null);
-      return;
-    }
+    if (!hasProcesses || !nodeDid) return;
     let live = true;
     void fetchOperationsSnapshot({ nodeDid }).then(
       (o) => live && setHeldOps({ scope: nodeDid, value: o }),

@@ -296,7 +296,7 @@ function NavSheet({
         showCloseButton={false}
         className="nav-sheet flex w-72 flex-col gap-2 border-border/60 bg-background pt-3 pb-2 [--nav-ground:var(--color-background)]"
         style={drag.style}
-        onTouchStart={drag.start}
+        onTouchStartCapture={drag.start}
         onTouchMove={drag.move}
         onTouchEnd={() => drag.end(() => sheet.onOpenChange(false))}
         onTouchCancel={() => drag.end(null)}

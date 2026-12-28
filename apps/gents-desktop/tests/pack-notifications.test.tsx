@@ -280,6 +280,22 @@ describe("the owner of plugins' notifications", () => {
     ]);
   });
 
+  it.each([
+    ["games/1", { name: "plugin", pluginId: "board", path: "games/1" }],
+    ["games/2", { name: "plugin", pluginId: "board" }],
+  ] as const)("routes a turn summary ending at %s", async (last, expected) => {
+    const notify = notifier();
+    for (const target of ["games/0", "games/1", last]) {
+      await notify(BOARD, { kind: "task-assigned", title: "Your turn", target });
+      await vi.advanceTimersByTimeAsync(0);
+      now += 1000;
+    }
+    now = PACE;
+    await vi.advanceTimersByTimeAsync(PACE);
+    expect(said()).toHaveLength(2);
+    expect(said()[1]!.to).toEqual(expected);
+  });
+
   it("puts a plugin's notices in one place in the system's list, the same in every window and after a reload", async () => {
     const other = { ...BOARD, id: "other", key: "acme/kit/other" };
     switched.add("acme/kit/other task-assigned");

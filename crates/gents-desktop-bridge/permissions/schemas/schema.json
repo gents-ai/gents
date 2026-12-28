@@ -2311,6 +2311,42 @@
           "markdownDescription": "Denies the desktop_workspace_list command without any pre-configured scope."
         },
         {
+          "description": "Enables the desktop_workspace_permissions command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-workspace-permissions",
+          "markdownDescription": "Enables the desktop_workspace_permissions command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_workspace_permissions command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-workspace-permissions",
+          "markdownDescription": "Denies the desktop_workspace_permissions command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the desktop_workspace_permissions_forget_commands command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-workspace-permissions-forget-commands",
+          "markdownDescription": "Enables the desktop_workspace_permissions_forget_commands command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_workspace_permissions_forget_commands command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-workspace-permissions-forget-commands",
+          "markdownDescription": "Denies the desktop_workspace_permissions_forget_commands command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the desktop_workspace_permissions_save command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-workspace-permissions-save",
+          "markdownDescription": "Enables the desktop_workspace_permissions_save command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_workspace_permissions_save command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-workspace-permissions-save",
+          "markdownDescription": "Denies the desktop_workspace_permissions_save command without any pre-configured scope."
+        },
+        {
           "description": "Minimal default: core + client-lifecycle (no runtime-admin, no config mutation)\n#### This default permission set includes:\n\n- `allow-desktop-client-snapshot`\n- `allow-desktop-observer-metrics`\n- `allow-desktop-client-start`\n- `allow-desktop-client-shutdown`\n- `allow-desktop-set-selected-node`\n- `allow-desktop-node-reconnect`\n- `allow-desktop-app-quit`\n- `allow-desktop-client-reset`",
           "type": "string",
           "const": "default",
@@ -2443,6 +2479,18 @@
           "markdownDescription": "Allow, change and remove plugin folders, and answer a plugin question\n#### This permission set includes:\n\n- `allow-desktop-allowed-dirs-add`\n- `allow-desktop-allowed-dirs-remove`\n- `allow-desktop-plugin-approval-decide`\n- `allow-desktop-plugin-approval-subscribe`\n- `allow-desktop-plugin-approval-unsubscribe`"
         },
         {
+          "description": "The access mode of a chat folder and how many commands it remembers\n#### This permission set includes:\n\n- `allow-desktop-workspace-permissions`",
+          "type": "string",
+          "const": "workspace-permissions-read",
+          "markdownDescription": "The access mode of a chat folder and how many commands it remembers\n#### This permission set includes:\n\n- `allow-desktop-workspace-permissions`"
+        },
+        {
+          "description": "Choose the access mode of a chat folder, and forget its remembered commands\n#### This permission set includes:\n\n- `allow-desktop-workspace-permissions-save`\n- `allow-desktop-workspace-permissions-forget-commands`",
+          "type": "string",
+          "const": "workspace-permissions-admin",
+          "markdownDescription": "Choose the access mode of a chat folder, and forget its remembered commands\n#### This permission set includes:\n\n- `allow-desktop-workspace-permissions-save`\n- `allow-desktop-workspace-permissions-forget-commands`"
+        },
+        {
           "description": "Runtime invitations, client access requests, decisions, removal and rename\n#### This permission set includes:\n\n- `allow-desktop-runtime-invite-create`\n- `allow-desktop-runtime-access-request`\n- `allow-desktop-runtime-access-decide`\n- `allow-desktop-home-recover`\n- `allow-desktop-runtime-remove`\n- `allow-desktop-runtime-rename`",
           "type": "string",
           "const": "fleet-admin",
@@ -2491,10 +2539,10 @@
           "markdownDescription": "Debug-only native E2E commands\n#### This permission set includes:\n\n- `allow-desktop-native-e2e-config`\n- `allow-desktop-native-e2e-status`"
         },
         {
-          "description": "Full Gents Desktop production surface (excludes native-e2e)\n#### This permission set includes:\n\n- `default`\n- `session-read`\n- `session-control`\n- `review-control`\n- `trace-read`\n- `chat-write`\n- `mailbox-read`\n- `mailbox-control`\n- `resend-control`\n- `fleet-read`\n- `workspace-read`\n- `fleet-admin`\n- `operations-read`\n- `interrupt-control`\n- `config-write`\n- `provider-accounts-read`\n- `tasks`\n- `external-links`\n- `packs-read`\n- `packs-admin`\n- `ux-plugins-read`\n- `ux-plugins-call`\n- `eval-read`\n- `eval-control`\n- `allowed-dirs-read`\n- `allowed-dirs-admin`",
+          "description": "Full Gents Desktop production surface (excludes native-e2e)\n#### This permission set includes:\n\n- `default`\n- `session-read`\n- `session-control`\n- `review-control`\n- `trace-read`\n- `chat-write`\n- `mailbox-read`\n- `mailbox-control`\n- `resend-control`\n- `fleet-read`\n- `workspace-read`\n- `fleet-admin`\n- `operations-read`\n- `interrupt-control`\n- `config-write`\n- `provider-accounts-read`\n- `tasks`\n- `external-links`\n- `packs-read`\n- `packs-admin`\n- `ux-plugins-read`\n- `ux-plugins-call`\n- `eval-read`\n- `eval-control`\n- `allowed-dirs-read`\n- `allowed-dirs-admin`\n- `workspace-permissions-read`\n- `workspace-permissions-admin`",
           "type": "string",
           "const": "full",
-          "markdownDescription": "Full Gents Desktop production surface (excludes native-e2e)\n#### This permission set includes:\n\n- `default`\n- `session-read`\n- `session-control`\n- `review-control`\n- `trace-read`\n- `chat-write`\n- `mailbox-read`\n- `mailbox-control`\n- `resend-control`\n- `fleet-read`\n- `workspace-read`\n- `fleet-admin`\n- `operations-read`\n- `interrupt-control`\n- `config-write`\n- `provider-accounts-read`\n- `tasks`\n- `external-links`\n- `packs-read`\n- `packs-admin`\n- `ux-plugins-read`\n- `ux-plugins-call`\n- `eval-read`\n- `eval-control`\n- `allowed-dirs-read`\n- `allowed-dirs-admin`"
+          "markdownDescription": "Full Gents Desktop production surface (excludes native-e2e)\n#### This permission set includes:\n\n- `default`\n- `session-read`\n- `session-control`\n- `review-control`\n- `trace-read`\n- `chat-write`\n- `mailbox-read`\n- `mailbox-control`\n- `resend-control`\n- `fleet-read`\n- `workspace-read`\n- `fleet-admin`\n- `operations-read`\n- `interrupt-control`\n- `config-write`\n- `provider-accounts-read`\n- `tasks`\n- `external-links`\n- `packs-read`\n- `packs-admin`\n- `ux-plugins-read`\n- `ux-plugins-call`\n- `eval-read`\n- `eval-control`\n- `allowed-dirs-read`\n- `allowed-dirs-admin`\n- `workspace-permissions-read`\n- `workspace-permissions-admin`"
         }
       ]
     }

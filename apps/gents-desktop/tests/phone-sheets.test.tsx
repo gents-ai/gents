@@ -57,6 +57,13 @@ describe("on a narrow window", () => {
     expect(within(sheet).queryAllByRole("menuitemradio")).toHaveLength(0);
     const juno = within(sheet).getByRole("button", { name: /Juno/ });
     expect(juno).toHaveAttribute("aria-pressed", "false");
+    /* adding a node is offered under the nodes here too, ahead of the page */
+    expect(
+      within(sheet)
+        .getAllByRole("button")
+        .map((button) => button.textContent?.trim())
+        .slice(-2),
+    ).toEqual(["Add node…", "All nodes"]);
     await user.click(juno);
     expect(app.stores.selection.getState().nodeDid).toBe("did:key:z6MkJuno");
   });
@@ -192,6 +199,51 @@ describe("on a narrow window", () => {
 
     drag(-120);
     fireEvent.touchEnd(menu);
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Sidebar" })).toBeNull(),
+    );
+  });
+
+  it("closes the sidebar sheet when a left swipe starts on a session row", async () => {
+    const app = testApp({
+      snapshot: {
+        bootstrap: {},
+        client: {
+          deployments: [
+            node({
+              sessions: [
+                {
+                  sessionId: "first",
+                  nodeDid: deployment.nodeDid,
+                  title: "First",
+                  archivedAt: null,
+                  updatedAt: "2026-10-26T11:00:00Z",
+                  turnState: "completed",
+                },
+              ],
+            }),
+          ],
+        },
+      },
+    });
+    renderIn(
+      app,
+      <TooltipProvider>
+        <AppShell route={{ name: "mailbox" }}>
+          <p>Content</p>
+        </AppShell>
+      </TooltipProvider>,
+    );
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.click(
+      within(screen.getByTestId("window-bar")).getByRole("button", { name: "Menu" }),
+    );
+    const menu = await screen.findByRole("dialog", { name: "Sidebar" });
+    const row = within(menu).getByText("First").closest("a")!;
+    fireEvent.touchStart(row, { touches: [{ clientX: 200, clientY: 300 }] });
+    fireEvent.touchMove(row, { touches: [{ clientX: 80, clientY: 302 }] });
+    expect(menu.style.transform).toBe("translateX(-120px)");
+    fireEvent.touchEnd(row);
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Sidebar" })).toBeNull(),
     );

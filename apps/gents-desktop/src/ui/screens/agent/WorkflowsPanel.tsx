@@ -5,12 +5,13 @@ import type { DynamicWorkflows } from "@source-inc/gents-desktop-client";
 import type { JobView } from "@source-inc/gents-desktop-client/generated/JobView";
 import { useApp } from "@/app/AppContext";
 import { errorText } from "../../../lib/errorText";
-import { EmptyList } from "./ListDetail";
+import { EmptyList, PackGrouped } from "./ListDetail";
 import { Group, Row } from "./rows";
 import { PromoteWorkflowDialog } from "../PromoteWorkflowDialog";
 import { WorkflowRunSheet } from "../WorkflowRunSheet";
 import { nodeKeyOf, type NodeView } from "../../../hooks/fleetStore";
 import { useBootstrap } from "@/hooks/useClient";
+import { href } from "@/lib/router";
 import { NO_SESSIONS, useFleet } from "@/hooks/useFleet";
 import { isLocalNode } from "@/lib/firstRun";
 import { ACTIVE_STATES, RunHistory, RunningRuns, observedOf } from "./WorkflowRuns";
@@ -106,26 +107,32 @@ function LocalWorkflows({
     <>
       {installed.length > 0 && (
         <Group title="Installed">
-          {installed.map((w) => (
-            <div key={w.plugin} data-testid="installed-workflow-row">
-              <Row
-                label={w.plugin}
-                description={[w.version, w.pack, w.description]
-                  .filter(Boolean)
-                  .join(" · ")}
-              >
-                {runsButton(w.plugin)}
-              </Row>
-              {expanded.has(w.plugin) && (
-                <RunHistory
-                  nodeDid={nodeDid}
-                  plugin={w.plugin}
-                  observed={observed}
-                  onOpen={onOpen}
-                />
-              )}
-            </div>
-          ))}
+          <PackGrouped
+            section="workflows"
+            items={installed}
+            packOf={(w) => w.pack}
+            packsHref={href({ name: "agent", nodeDid, section: "packs" })}
+            as="div"
+          >
+            {(w) => (
+              <div key={w.plugin} data-testid="installed-workflow-row">
+                <Row
+                  label={w.plugin}
+                  description={[w.version, w.description].filter(Boolean).join(" · ")}
+                >
+                  {runsButton(w.plugin)}
+                </Row>
+                {expanded.has(w.plugin) && (
+                  <RunHistory
+                    nodeDid={nodeDid}
+                    plugin={w.plugin}
+                    observed={observed}
+                    onOpen={onOpen}
+                  />
+                )}
+              </div>
+            )}
+          </PackGrouped>
         </Group>
       )}
       {dynamic.length === 0 ? (

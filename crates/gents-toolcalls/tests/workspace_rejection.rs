@@ -29,7 +29,10 @@ async fn malformed_pending_request_still_rejects_without_cleanup_provenance() {
             .unwrap();
         fixture.request.doc_id =
             gents_store::graphql::created_doc_id(&created, "AgentRequest").unwrap();
-        fixture.binding.binding_id = "malformed-binding".to_string();
+        fixture.binding.binding_id = gents_session::workspace::binding_id_for(
+            &fixture.binding.workspace_id,
+            &fixture.request.request_id,
+        );
         fixture.binding.request_id = fixture.request.request_id.clone();
         fixture.binding.request_doc_id = fixture.request.doc_id.clone();
         fixture.write_binding(&fixture.binding).await;
@@ -81,7 +84,7 @@ async fn pending_rejection_releases_only_its_exact_binding_and_only_once() {
         for binding in observed["WorkspaceBinding"].as_array().unwrap() {
             assert_eq!(
                 binding["lifecycle_state"],
-                if binding["binding_id"] == "exact-binding" {
+                if binding["binding_id"] == fixture.binding.binding_id.as_str() {
                     "released"
                 } else {
                     "active"
@@ -325,5 +328,53 @@ async fn pending_interrupt_and_expiry_cannot_release_a_claimed_workspace_binding
             "a claimed request lost the pending terminal CAS"
         );
         assert_eq!(fixture.observe().await, before);
+    }
+}
+
+#[nuclei::test]
+async fn an_interrupt_or_drain_of_a_pending_request_releases_its_workspace_binding() {
+    for (drained, by_user) in [(true, true), (true, false), (false, true), (false, false)] {
+        let fixture = Fixture::new().await;
+        let access = if by_user {
+            &fixture.user_access
+        } else {
+            &fixture.access
+        };
+        let request = &fixture.request;
+        if drained {
+            access
+                .transact_write("test.pending_workspace_drain", |txn| {
+                    Box::pin(async move {
+                        gents_session::request::lifecycle::queue::drain_all_pending_session_requests_in_txn(
+                            txn,
+                            &request.session_id,
+                            &request.node_did,
+                            request.requester_did.as_deref(),
+                            "session stopped",
+                        )
+                        .await
+                    })
+                })
+                .await
+                .unwrap();
+        } else {
+            gents_session::request::interrupt::interrupt_request_by_doc_id_with_access(
+                access,
+                &request.doc_id,
+                &request.node_did,
+                request.requester_did.as_deref(),
+            )
+            .await
+            .unwrap();
+        }
+        let observed = fixture.observe().await;
+        assert_eq!(
+            observed["AgentRequest"][0]["lifecycle_state"], "interrupted",
+            "drained: {drained}, by user: {by_user}"
+        );
+        assert_eq!(
+            observed["WorkspaceBinding"][0]["lifecycle_state"], "released",
+            "drained: {drained}, by user: {by_user}"
+        );
     }
 }

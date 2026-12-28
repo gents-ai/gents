@@ -155,6 +155,40 @@ describe("a pack's parts", () => {
   it("names a pack's update as available", () => {
     expect(statusOf(research)).toEqual({ text: "1.0.0 · 1.1.0 available", warn: true });
   });
+
+  it("names a newer version the store holds, after an update the registry has", () => {
+    const stored: InstalledPack = {
+      ...research,
+      latest: "1.0.0",
+      outdated: false,
+      archive_missing: false,
+      available_version: "1.1.0",
+      other_stored_versions: [{ version: "1.1.0", digest: "sha256:b" }],
+    };
+    expect(statusOf(stored)).toEqual({
+      text: "1.0.0 installed · 1.1.0 stored",
+      warn: false,
+    });
+    expect(statusOf({ ...stored, latest: "1.2.0", outdated: true })).toEqual({
+      text: "1.0.0 · 1.2.0 available",
+      warn: true,
+    });
+    /* the installed version is the newest stored: nothing to say */
+    expect(
+      statusOf({
+        ...stored,
+        available_version: "1.0.0",
+        other_stored_versions: [{ version: "0.9.0", digest: "sha256:a" }],
+      }),
+    ).toEqual({ text: "1.0.0", warn: false });
+  });
+
+  it("warns of an install whose archive is missing, before anything else", () => {
+    expect(statusOf({ ...research, archive_missing: true })).toEqual({
+      text: "1.0.0 · archive missing",
+      warn: true,
+    });
+  });
 });
 
 describe("a pack installed before origins named its namespace", () => {
@@ -588,6 +622,48 @@ describe("the Packs page", () => {
     const versions = await screen.findByRole("region", { name: "Versions" });
     expect(within(versions).getByText(/Installed/)).toBeInTheDocument();
     expect(within(versions).getByText(/Latest/)).toBeInTheDocument();
+  });
+
+  it("lists the versions the node's store holds beside the installed one, each with Install", async () => {
+    show(RESEARCH, {
+      listInstalledPacks: async () => ({
+        packs: [
+          {
+            ...research,
+            latest: "1.0.0",
+            outdated: false,
+            archive_missing: false,
+            available_version: "1.1.0",
+            other_stored_versions: [
+              { version: "1.1.0", digest: `sha256:${"b".repeat(64)}` },
+              { version: "0.9.0", digest: `sha256:${"a".repeat(64)}` },
+            ],
+          },
+        ],
+      }),
+    });
+    const stored = await screen.findByRole("region", { name: "Stored on this node" });
+    expect(within(stored).getByText("1.1.0")).toBeInTheDocument();
+    expect(within(stored).getByText("0.9.0")).toBeInTheDocument();
+    expect(within(stored).getByText("b".repeat(12))).toBeInTheDocument();
+    expect(
+      within(stored).getByRole("button", { name: "Install stored research 1.1.0" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/1\.0\.0 installed · 1\.1\.0 stored/)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("warns on a pack's page when the store no longer holds its archive", async () => {
+    show(RESEARCH, {
+      listInstalledPacks: async () => ({
+        packs: [{ ...research, archive_missing: true, other_stored_versions: [] }],
+      }),
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /no longer holds the archive of the installed version/,
+    );
+    expect(screen.getByText(/1\.0\.0 · archive missing/)).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Stored on this node" })).toBeNull();
   });
 
   it("names the file an installed pack came from when the registry has no record of it", async () => {

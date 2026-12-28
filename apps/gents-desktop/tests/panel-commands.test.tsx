@@ -107,6 +107,9 @@ describe("the panel's commands", () => {
     ]);
     fireEvent.change(find, { target: { value: "back" } });
     expect(screen.getAllByRole("option")).toHaveLength(1);
+    /* an input method's Enter only confirms its text */
+    fireEvent.keyDown(find, { key: "Enter", keyCode: 229 });
+    expect(workspace.dock(SCOPE).open).toBe(false);
     fireEvent.keyDown(find, { key: "Enter" });
     expect(workspace.dock(SCOPE)).toMatchObject({ open: true, active: "background" });
     await waitFor(() => expect(screen.queryByTestId("panel-picker")).toBeNull());

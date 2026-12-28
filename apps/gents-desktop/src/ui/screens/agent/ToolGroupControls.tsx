@@ -95,8 +95,13 @@ function WholeNumberRow({
 }) {
   const canonical = value == null ? "" : String(value);
   const [raw, setRaw] = useState(canonical);
-  useEffect(() => {
+  const showing = `${id}\u0000${canonical}`;
+  const [shownFor, setShownFor] = useState(showing);
+  if (shownFor !== showing) {
+    setShownFor(showing);
     setRaw(canonical);
+  }
+  useEffect(() => {
     onInvalid(id, null);
   }, [canonical, id, onInvalid]);
   useEffect(() => () => onInvalid(id, null), [id, onInvalid]);

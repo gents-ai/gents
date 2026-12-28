@@ -212,6 +212,17 @@ impl SnapshotReadError {
     }
 }
 
+pub async fn require_visible_node(
+    access: &ConfigAccess,
+    node_did: &str,
+) -> std::result::Result<(), SnapshotReadError> {
+    let nodes = access
+        .read_view(&root::Nodes::view(node_did))
+        .await
+        .map_err(anyhow::Error::from)?;
+    selected_node_root(!nodes.is_empty())
+}
+
 pub async fn load_node_snapshot_on(
     access: &ConfigAccess,
     node_did: &str,

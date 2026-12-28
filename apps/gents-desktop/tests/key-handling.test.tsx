@@ -22,7 +22,7 @@ vi.mock("@/screens/SearchPalette", async () => {
 
 import { useHistoryInputs } from "../src/ui/lib/history-inputs";
 import { Shortcuts } from "../src/ui/screens/Shortcuts";
-import { commandKey, IS_MAC, keyTaken } from "../src/ui/screens/shortcutKeys";
+import { commandKey, IS_MAC, isEnter, keyTaken } from "../src/ui/screens/shortcutKeys";
 import { renderIn, testApp } from "./app-fixture";
 
 const mod = IS_MAC ? "metaKey" : "ctrlKey";
@@ -32,6 +32,21 @@ afterEach(() => {
   document.body.innerHTML = "";
   navigate.mockClear();
   openSearch.mockClear();
+});
+
+describe("a field's Enter", () => {
+  const pressed = (key: string, init: KeyboardEventInit = {}) => ({
+    key,
+    nativeEvent: new KeyboardEvent("keydown", { key, ...init }),
+  });
+
+  it("is not the one that confirms what an input method composes", () => {
+    expect(isEnter(pressed("Enter"))).toBe(true);
+    expect(isEnter(pressed("Enter", { isComposing: true }))).toBe(false);
+    /* WebKit's, sent after the composition ended */
+    expect(isEnter(pressed("Enter", { keyCode: 229 }))).toBe(false);
+    expect(isEnter(pressed("a"))).toBe(false);
+  });
 });
 
 describe("the app's command key", () => {

@@ -3,6 +3,7 @@
 
 pub mod access;
 pub mod accounts;
+pub mod acp_adapter;
 pub mod afterburner_build;
 pub mod args;
 pub mod desktop_op;

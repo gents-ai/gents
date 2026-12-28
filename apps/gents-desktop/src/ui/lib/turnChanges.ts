@@ -3,6 +3,7 @@ import type {
   RenderedToolCallView,
 } from "@source-inc/gents-desktop-client";
 import type { TranscriptEntry } from "@/screens/transcript-groups";
+import { splitSkillLines } from "./skillLines";
 
 /** One applied edit by a native file tool: where its recorded before and
     after copies are read from, and the size of its reported diff. */
@@ -92,6 +93,8 @@ export function changedFiles(edits: readonly FileEdit[], whole = true): ChangedF
 }
 
 type TurnTools = {
+  /** the message the turn began with, null when its row is not loaded */
+  opener: RenderedTimelineItem | null;
   reply: RenderedTimelineItem;
   tools: RenderedToolCallView[];
   /** false when the rows begin partway through the turn */
@@ -111,6 +114,7 @@ export function turnTools(
   const byFinal = new Map<string, TurnTools>();
   let tools: RenderedToolCallView[] = [];
   let whole = startLoaded;
+  let opener: RenderedTimelineItem | null = null;
   for (const entry of entries) {
     if (entry.kind === "group") {
       for (const member of entry.members)
@@ -125,10 +129,12 @@ export function turnTools(
     ) {
       tools = [];
       whole = true;
+      opener = entry.item;
     } else if (finalKeys.has(entry.key)) {
-      byFinal.set(entry.key, { reply: entry.item, tools, whole });
+      byFinal.set(entry.key, { opener, reply: entry.item, tools, whole });
       tools = [];
       whole = true;
+      opener = null;
     }
   }
   return byFinal;
@@ -149,6 +155,59 @@ export function turnChanges(
     if (edits.length) byFinal.set(key, changedFiles(edits, whole));
   }
   return byFinal;
+}
+
+/** A turn that changed files, as the Changes panel lists it. */
+export type ChangedTurn = {
+  /** its final reply's entry key */
+  turn: string;
+  /** what began it, in one line */
+  label: string;
+  /** when it began, where that is known */
+  at: string | null;
+  files: readonly ChangedFile[];
+  /** its first edit's step in the chat, and its reply's message number */
+  step: string | null;
+  sequence: number | null;
+};
+
+/* the list is worked out again as a reply streams, so a label reads only
+   the start of its message, which may be a long paste */
+const LABEL_FROM = 300;
+
+function openerOf(
+  item: RenderedTimelineItem | null,
+): Pick<ChangedTurn, "label" | "at"> {
+  if (item?.kind === "userMessage" || item?.kind === "pendingUserTurn") {
+    const pending = item.kind === "pendingUserTurn";
+    const at = pending ? item.createdAt : item.timestamp;
+    if (pending && item.origin) return { label: "Started automatically", at };
+    const text = splitSkillLines((item.content ?? "").slice(0, LABEL_FROM)).text;
+    return { label: text.replace(/\s+/g, " ").trim() || "Message without text", at };
+  }
+  if (item?.kind === "automatedInput")
+    return { label: "Started automatically", at: item.timestamp };
+  return { label: "Message not loaded", at: null };
+}
+
+/** The turns that changed files, oldest first; `changes` holds each one's
+    files by its final reply's entry key. */
+export function changedTurns(
+  entries: readonly TranscriptEntry[],
+  finalKeys: ReadonlySet<string>,
+  changes: ReadonlyMap<string, { files: readonly ChangedFile[] }>,
+): ChangedTurn[] {
+  if (changes.size === 0) return [];
+  return [...turnTools(entries, finalKeys)].flatMap(
+    ([turn, { opener, reply, tools }]) => {
+      const files = changes.get(turn)?.files;
+      if (!files) return [];
+      const first = files[0]!.edits[0]!.toolCallDocId;
+      const step = tools.find((tool) => tool.toolCallDocId === first)?.itemKey ?? null;
+      const sequence = "sequence" in reply ? reply.sequence : null;
+      return [{ turn, ...openerOf(opener), files, step, sequence }];
+    },
+  );
 }
 
 const segments = (path: string) => path.split(/[\\/]/);

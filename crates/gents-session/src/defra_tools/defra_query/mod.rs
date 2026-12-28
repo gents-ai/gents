@@ -108,7 +108,7 @@ pub struct DefraQueryTool {
     node_did: Option<String>,
     caller_access: Option<gents_store::config_client::ConfigAccess>,
     scope: CollectionScope,
-    actor: Option<::identity::Did>,
+    actor: ::identity::Did,
     /// Whether the calling agent holds the `tools` category of `config`,
     /// which decides who a refused write verb is told can grant writes.
     holds_tools: bool,
@@ -135,13 +135,14 @@ pub fn db_query_args(args: &QueryParams) -> Value {
 
 #[cfg(feature = "embedded-node")]
 impl DefraQueryTool {
-    pub fn new(node: Arc<EmbeddedNode>, scope: CollectionScope) -> Self {
+    /// Every query runs as `actor`: a read without an identity skips document ACP.
+    pub fn new(node: Arc<EmbeddedNode>, scope: CollectionScope, actor: ::identity::Did) -> Self {
         Self {
             node,
             node_did: None,
             caller_access: None,
             scope,
-            actor: None,
+            actor,
             holds_tools: false,
             has_schema: false,
             tenant_bounded: false,
@@ -150,10 +151,6 @@ impl DefraQueryTool {
     }
     pub fn with_tools_category(mut self, held: bool) -> Self {
         self.holds_tools = held;
-        self
-    }
-    pub fn with_actor(mut self, actor: ::identity::Did) -> Self {
-        self.actor = Some(actor);
         self
     }
     pub fn with_node_did(mut self, node_did: impl Into<String>) -> Self {
@@ -183,12 +180,12 @@ impl DefraQueryTool {
         _context: &gents_loop::tool::ToolCallEnvelope,
     ) -> Result<String, DefraQueryError> {
         if let Some(verb) = command::write_verb(&args) {
-            let datastore = match (&self.caller_access, &self.node_did, &self.actor) {
-                (Some(access), Some(node_did), Some(actor)) => {
+            let datastore = match (&self.caller_access, &self.node_did) {
+                (Some(access), Some(node_did)) => {
                     crate::defra_tools::defra_write::load_caller_datastore(
                         access,
                         node_did,
-                        actor.as_str(),
+                        self.actor.as_str(),
                     )
                     .await
                 }
@@ -212,32 +209,21 @@ impl DefraQueryTool {
             holds_tools: self.holds_tools,
             tenant_bounded: self.tenant_bounded,
         };
-        let result = if let Some(actor) = &self.actor {
-            gents_store::config_client::ConfigAccess::transact_local_readonly(
-                &self.node,
-                Some(actor.clone()),
-                "application_query",
-                |txn| {
-                    Box::pin(command::execute_typed_command(
-                        txn,
-                        &args,
-                        &self.scope,
-                        None,
-                        help_caps,
-                    ))
-                },
-            )
-            .await
-        } else {
-            command::execute_typed_command(
-                &gents_store::config_client::ConfigAccess::local(self.node.clone()),
-                &args,
-                &self.scope,
-                None,
-                help_caps,
-            )
-            .await
-        };
+        let result = gents_store::config_client::ConfigAccess::transact_local_readonly(
+            &self.node,
+            Some(self.actor.clone()),
+            "application_query",
+            |txn| {
+                Box::pin(command::execute_typed_command(
+                    txn,
+                    &args,
+                    &self.scope,
+                    None,
+                    help_caps,
+                ))
+            },
+        )
+        .await;
         match result {
             Ok(value) => render_result(value).map_err(Into::into),
             Err(error @ command::QueryCommandError::Discovery(_)) => {
@@ -280,9 +266,7 @@ pub fn build_defra_query_tool(
     actor: ::identity::Did,
     holds_tools: bool,
 ) -> DefraQueryTool {
-    DefraQueryTool::new(node, scope)
-        .with_actor(actor)
-        .with_tools_category(holds_tools)
+    DefraQueryTool::new(node, scope, actor).with_tools_category(holds_tools)
 }
 
 pub use query::collect_filter_field_keys;

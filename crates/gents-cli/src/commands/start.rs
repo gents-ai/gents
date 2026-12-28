@@ -131,7 +131,11 @@ async fn chosen_agent(
     Ok(Some(default_agent(&access, &config.node_did).await?))
 }
 
-fn resolve_agent_handle(agents: &[AgentView], node_did: &str, requested: &str) -> Result<String> {
+pub(crate) fn resolve_agent_handle(
+    agents: &[AgentView],
+    node_did: &str,
+    requested: &str,
+) -> Result<String> {
     let requested = requested.trim();
     let enabled: Vec<&AgentView> = agents.iter().filter(|agent| agent.enabled).collect();
     if let Some(exact) = agents.iter().find(|agent| agent.agent_did == requested) {

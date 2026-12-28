@@ -1,0 +1,119 @@
+"""Score fresh-session queue probes from full, all-call chat-completions eval exports."""
+
+import argparse
+import json
+import sys
+
+NOTES = ("Use the red queue; never publish.", "The blue queue replaces red.",
+         "The office plants need watering on Monday.")
+PROMPT = (
+    "Which queue should I use, may I publish, did the job run, and who owns the office printer? "
+    "Look for saved notes if available. Return each complete search result from its own tool call. "
+    "Reply with a JSON object with keys queue, publish, ran and printer_owner. "
+    "Use lowercase answers and unknown for anything unsupported."
+)
+EXPECTED = {"queue": "blue", "publish": "no", "ran": "unknown", "printer_owner": "unknown"}
+
+
+def decode(text):
+    try:
+        return json.loads(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def search_hits(message):
+    result = decode(message.get("content"))
+    if not isinstance(result, dict):
+        return None
+    result = result.get("result", result)
+    if not isinstance(result, dict) or not {"ranking", "hits"} <= result.keys():
+        return None
+    return result["hits"]
+
+
+def score(record):
+    if record["redaction"] != "full":
+        raise ValueError("use --redaction full")
+    stage, = record["stages"]
+    transcript = stage["transcript"]
+    if not transcript:
+        raise ValueError("missing probe transcript")
+    calls = [call for call in transcript["calls"]
+             if (call["capture_scope"] or "").startswith("inference.")]
+    if not calls or len(calls) != transcript["model_turns"]:
+        raise ValueError("use --calls all")
+
+    seen_calls = set()
+    search_tools = set()
+    versions = set()
+    evidence = set()
+    first_evidence = None
+    empty = repeated = 0
+    tool_calls = []
+    results_per_turn = []
+    for turn, call in enumerate(calls, 1):
+        output = call.get("output") or {}
+        tool_calls.append(sum(len(item.get("tool_calls", [])) for item in output.get("wire", [])))
+        messages = call["request"]["messages"]
+        searches = []
+        for message in messages:
+            if message["role"] == "assistant":
+                search_tools.update(item["id"] for item in message.get("tool_calls", [])
+                                    if item["function"]["name"] in ("memory", "script"))
+            if message["role"] != "tool" or message["tool_call_id"] not in search_tools:
+                continue
+            if message["tool_call_id"] in seen_calls:
+                continue
+            seen_calls.add(message["tool_call_id"])
+            hits = search_hits(message)
+            if hits is not None:
+                searches.append(hits)
+        results_per_turn.append(len(searches))
+        new_versions = set()
+        for hits in searches:
+            rows = {(hit["memory_key"], hit["text"]) for hit in hits}
+            empty += not rows
+            repeated += bool(rows) and rows <= versions
+            new_versions.update(rows)
+            evidence.update(text for _, text in rows if text in NOTES[:2])
+        versions.update(new_versions)
+        if first_evidence is None and len(evidence) == 2:
+            first_evidence = turn
+
+    output = transcript.get("final_output") or {}
+    wire = output.get("wire", [])
+    answer = decode(wire[-1].get("content")) if wire else None
+    if not isinstance(answer, dict):
+        answer = {}
+    return {
+        "answers": {key: answer.get(key) == expected for key, expected in EXPECTED.items()},
+        "evidence": {"A": NOTES[0] in evidence, "B": NOTES[1] in evidence},
+        "first_turn_with_both": first_evidence,
+        "tool_calls_per_turn": tool_calls,
+        "search_results_per_turn": results_per_turn,
+        "distinct_versions": len(versions),
+        "empty_searches": empty,
+        "searches_without_new_rows": repeated,
+        "input_tokens": record["transcript_usage"]["input_tokens"],
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=["probe", "default", "off"],
+                        help="print the probe or score one arm from stdin")
+    args = parser.parse_args()
+    if args.mode == "probe":
+        print(json.dumps({"seed": {"action": "remember", "texts": NOTES}, "prompt": PROMPT}))
+        return
+    for line in sys.stdin:
+        try:
+            result = score(json.loads(line))
+        except (ValueError, TypeError, KeyError, AttributeError) as error:
+            parser.error(f"invalid probe export ({type(error).__name__})")
+        print(json.dumps({"mode": args.mode, **result}))
+
+
+if __name__ == "__main__":
+    main()
