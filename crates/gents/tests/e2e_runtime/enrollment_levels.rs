@@ -577,3 +577,38 @@ async fn an_approval_never_shares_node_administration_or_narrows_a_live_member()
         .await
         .unwrap());
 }
+
+#[nuclei::test(threads = 2)]
+async fn an_approval_retry_refuses_a_lost_independent_agent_grant() {
+    let backend = answering_backend();
+    let home = Home::start("enrollment-level-retry", &backend).await;
+    let owner = &home.runtime_home.home.user_access;
+    let member = Candidate::new("member").await;
+    let did = member.identity().did().parse().unwrap();
+    let agent = doc_id(owner, "Agent", "agent_did", &home.documents.shared_did).await;
+    owner
+        .add_actor_relationship("Agent", &agent, "session_writer", &did)
+        .await
+        .unwrap();
+    let request = home.request_to_join(&member, "first").await;
+    let level = EnrollmentLevel::Participant {
+        agents: vec![agent.clone()],
+    };
+    home.approve(&request, &level).await.unwrap();
+    owner
+        .delete_actor_relationship("Agent", &agent, "session_writer", &did)
+        .await
+        .unwrap();
+    let refused = home.approve(&request, &level).await.unwrap_err();
+    assert!(
+        matches!(
+            *refused,
+            EnrollmentApprovalError::Grant(EnrollmentGrantError::IndependentAccessLost { .. })
+        ),
+        "{refused:?}"
+    );
+    assert!(!owner
+        .observe_actor_relationship("Agent", &agent, "session_writer", &did)
+        .await
+        .unwrap());
+}

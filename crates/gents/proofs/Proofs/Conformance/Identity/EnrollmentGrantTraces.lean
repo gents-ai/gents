@@ -326,6 +326,27 @@ def levelCases : Family LevelInput LevelStep where
     levelStep { held := [], receipts := i.receipts.map receiptOf } i.request "member"
       (levelOf i.participant).tuples
 
+structure RetryInput where
+  name : String
+  requested : List String
+  recorded : List String
+  held : List String
+  deriving ToJson
+
+/-- Retry a live grant with every requested tuple recorded, or with one
+independent tuple that is still present or has since disappeared. -/
+@[conformance_family]
+def retryCases : Family RetryInput Bool where
+  inputs := [("operator", Level.operator), ("participant", Level.participant ["agent-a", "agent-b"])].flatMap
+    fun (level, grant) =>
+      let requested := grant.tuples.map Tuple.name
+      { name := level ++ "-all-recorded", requested, recorded := requested, held := [] } ::
+        requested.flatMap fun t =>
+          let recorded := requested.filter (· != t)
+          [{ name := s!"{level}-{t}-held", requested, recorded, held := [t] },
+           { name := s!"{level}-{t}-lost", requested, recorded, held := [] }]
+  model := fun i => retryAdmitted (i.requested.map tupleOf) (i.recorded.map tupleOf) (i.held.map tupleOf)
+
 structure ShareInput where
   name : String
   agents : List AgentReach

@@ -226,6 +226,17 @@ pub fn plan_membership_withdrawal(
     tuples
 }
 
+/// Lean `Identity.EnrollmentGrant.retryAdmitted`.
+fn retry_admitted(
+    requested: &[EnrollmentGrantTuple],
+    recorded: &[EnrollmentGrantTuple],
+    held: &[EnrollmentGrantTuple],
+) -> bool {
+    requested
+        .iter()
+        .all(|tuple| recorded.contains(tuple) || held.contains(tuple))
+}
+
 /// The tuples a repeated grant of a live receipt issues again (Lean
 /// `reissued`): those it recorded that this build still derives. Lean also
 /// skips tuples the member holds; issuing a held native tuple changes nothing.
@@ -470,6 +481,8 @@ pub enum EnrollmentGrantError {
          level, and the approver may not settle it; connect as the Node owner, then approve again"
     )]
     LevelUnsettled,
+    #[error("enrollment {request_id} depended on access that has since been withdrawn; deny it and approve a new request")]
+    IndependentAccessLost { request_id: String },
     #[error("settlement requires access to the same embedded Node as the runtime")]
     SettlementRequiresLocal,
     #[error("the enrollment operation stopped before it finished")]
@@ -735,21 +748,6 @@ where
 {
     let receipts = load_enrollment_grant_receipts(runtime, member.as_str()).await?;
     level_step(&receipts, request_id, member.as_str(), want).admitted(request_id)?;
-    if let Some(existing) = receipts
-        .iter()
-        .find(|receipt| receipt.request_id == request_id)
-    {
-        if existing.withdrawn {
-            return Err(EnrollmentGrantError::Withdrawn {
-                request_id: request_id.to_owned(),
-            });
-        }
-        issue_or_abandon(tuples, existing, &receipts).await?;
-        return Ok(EnrollmentGrantOutcome {
-            recorded: existing.tuples.clone(),
-            reissued: true,
-        });
-    }
     let mut held = Vec::new();
     for tuple in want {
         let Some(relation) = tuple.relation(node_doc_id) else {
@@ -776,6 +774,26 @@ where
         if matches!(provenance.via, acp::nac::PermissionVia::Direct) {
             held.push(EnrollmentGrantTuple::Permission(provenance.permission));
         }
+    }
+    if let Some(existing) = receipts
+        .iter()
+        .find(|receipt| receipt.request_id == request_id)
+    {
+        if existing.withdrawn {
+            return Err(EnrollmentGrantError::Withdrawn {
+                request_id: request_id.to_owned(),
+            });
+        }
+        if !retry_admitted(&existing.requested, &existing.tuples, &held) {
+            return Err(EnrollmentGrantError::IndependentAccessLost {
+                request_id: request_id.to_owned(),
+            });
+        }
+        issue_or_abandon(tuples, existing, &receipts).await?;
+        return Ok(EnrollmentGrantOutcome {
+            recorded: existing.tuples.clone(),
+            reissued: true,
+        });
     }
     let accounted = plan_grant(member.as_str(), want, &held, &receipts);
     held.retain(|tuple| !accounted.contains(tuple));

@@ -505,6 +505,23 @@ fn level_steps_match_lean() {
 }
 
 #[test]
+fn retries_require_the_independent_access_they_relied_on() {
+    gents_lean_vocab::families::enrollment_grant_traces_retry_cases::replay(|i| {
+        let tuples = |names: &[String]| {
+            names
+                .iter()
+                .map(|name| EnrollmentGrantTuple::parse(name).unwrap())
+                .collect::<Vec<_>>()
+        };
+        retry_admitted(
+            &tuples(&i.requested),
+            &tuples(&i.recorded),
+            &tuples(&i.held),
+        )
+    });
+}
+
+#[test]
 fn shareable_agents_match_lean() {
     use gents_lean_vocab::families::enrollment_grant_traces_share_cases as shares;
     shares::replay(|input| {

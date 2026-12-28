@@ -25,8 +25,8 @@ use crate::{
         client_authentication::ClientAuthorization, ConfigAccess, ConfigClientError, NodePermission,
     },
     identity::{
-        enrollment_grant::grant_serialized, load_enrollment_grant_receipts, EnrollmentGrantError,
-        EnrollmentGrantTuple, EnrollmentGrantWithdrawal, IdentityError, NodeIdentity,
+        load_enrollment_grant_receipts, EnrollmentGrantError, EnrollmentGrantTuple,
+        EnrollmentGrantWithdrawal, IdentityError, NodeIdentity,
     },
 };
 
@@ -373,7 +373,7 @@ impl ClientAccessOwner {
         let member = receipt.client_did.parse()?;
         match decision.decision {
             ClientAccessDecision::Approve => {
-                grant_serialized(
+                super::enrollment_grant::grant_serialized(
                     &_decision,
                     &approver,
                     &runtime,
