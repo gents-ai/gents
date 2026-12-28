@@ -58,6 +58,7 @@ class Cluster:
         self.nodes = [root / f"node{index}" for index in range(NODE_COUNT)]
         self.children = {}
         self.urls = []
+        self.receipts = {}
         self.genesis = self.nodes[0] / "genesis.json"
 
     def initialize(self):
@@ -168,9 +169,10 @@ class Cluster:
         result = self.client(index, "acp", operation, *args, signer=signer)
         receipt = result["receipt"] if operation == "create-policy" else result
         elapsed_ms = round((monotonic() - start) * 1000, 3)
-        if not receipt["success"]:
+        if receipt["success"] is not True:
             raise RuntimeError(f"{operation} on validator {index} was refused: {receipt}")
         height = int(receipt["blockNumber"], 16)
+        self.receipts[receipt["transactionHash"]] = receipt
         report("acp_write", validator=index, operation=operation, block=height,
                transaction=receipt["transactionHash"], receipt_elapsed_ms=elapsed_ms)
         return height, result
@@ -191,9 +193,10 @@ class Cluster:
         if result.returncode == 0 or receipt_timeout is None:
             raise RuntimeError(f"Expected an accepted but unconfirmed write without quorum: {diagnostic or result.stdout}")
         transaction = receipt_timeout[1]
-        if self.client(index, "tx", "receipt", transaction) is not None:
-            raise RuntimeError(f"Write {transaction} obtained a receipt without quorum")
-        report("write_unconfirmed_without_quorum", validator=index, transaction=transaction,
+        for survivor in self.children:
+            if self.client(survivor, "tx", "receipt", transaction) is not None:
+                raise RuntimeError(f"Validator {survivor} returned a receipt for {transaction} without quorum")
+        report("write_unconfirmed_without_quorum", validator=index, checked=list(self.children), transaction=transaction,
                elapsed_ms=round((monotonic() - start) * 1000, 3), diagnostic=receipt_timeout[0])
         return transaction
 
@@ -208,6 +211,16 @@ class Cluster:
                 return receipt
             sleep(0.5)
         raise RuntimeError(f"Transaction {transaction} obtained no receipt on validator {index}")
+
+    def check_recovery(self, index, document, readers):
+        for transaction, expected in self.receipts.items():
+            receipt = self.client(index, "tx", "receipt", transaction)
+            if receipt != expected:
+                raise RuntimeError(f"Validator {index} returned a different receipt for {transaction}: {receipt}")
+        for reader, expected in readers.items():
+            allowed = self.client(index, "acp", "verify-access", *document, "read", reader)["allowed"]
+            if allowed is not expected:
+                raise RuntimeError(f"Validator {index} returned allowed={allowed} for {reader}, expected {expected}")
 
 
 def qualify(cluster, check_outage_write):
@@ -254,21 +267,26 @@ def qualify(cluster, check_outage_write):
     if cluster.client(0, "acp", "verify-access", *document, "read", reader)["allowed"] is not True:
         raise RuntimeError("Rejoined validator did not observe the grant it missed")
     height, _ = cluster.write(0, signer, "delete-relationship", *document, "reader", reader)
-    cluster.start(1)
-    cluster.observe_all("four_validators_rejoined", range(NODE_COUNT), height)
-    if cluster.client(1, "acp", "verify-access", *document, "read", reader)["allowed"] is not False:
-        raise RuntimeError("Rejoined validator did not observe the revocation it missed")
+    readers = {reader: False}
     if outage_write is not None:
-        receipt = cluster.observe_receipt(1, outage_write)
-        if not isinstance(receipt, dict) or receipt.get("success") is not True:
+        receipt = cluster.observe_receipt(3, outage_write)
+        if (not isinstance(receipt, dict) or receipt.get("transactionHash") != outage_write
+                or receipt.get("success") is not True):
             raise RuntimeError(f"Outage write did not succeed after quorum returned: {receipt}")
         receipt_height = int(receipt["blockNumber"], 16)
-        cluster.observe(1, receipt_height)
-        allowed = cluster.client(1, "acp", "verify-access", *document, "read", offline_reader)["allowed"]
-        if allowed is not True:
-            raise RuntimeError(f"Rejoined validator disagreed on the outage write receipt and access: {receipt}, {allowed}")
+        height = max(height, receipt_height)
+        cluster.receipts[outage_write] = receipt
+        readers[offline_reader] = True
+
+    cluster.start(1)
+    cluster.observe_all("four_validators_rejoined", range(NODE_COUNT), height)
+    with ThreadPoolExecutor() as pool:
+        list(pool.map(lambda index: cluster.check_recovery(index, document, readers), range(NODE_COUNT)))
+    report("recovery_verified", validators=list(range(NODE_COUNT)),
+           transactions=list(cluster.receipts), allowed=readers)
+    if outage_write is not None:
         report("outage_write_after_rejoin", validator=1, transaction=outage_write,
-               block=receipt_height, receipt=receipt, allowed=allowed)
+               block=receipt_height, receipt=receipt, allowed=readers[offline_reader])
 
 
 def main():
