@@ -78,9 +78,18 @@ fn hostname_impl() -> io::Result<OsString> {
     ))
 }
 
-fn validate_browser_url(raw: &str) -> io::Result<&str> {
+/// Validates that `raw` is a safe `http://`, `https://`, or `mailto:` URL
+/// without ASCII control characters or a leading option-like `-`, returning
+/// the trimmed URL.
+pub fn validate_browser_url(raw: &str) -> io::Result<&str> {
+    if raw.bytes().any(|byte| byte.is_ascii_control()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid browser URL",
+        ));
+    }
     let url = raw.trim();
-    if url.is_empty() || url.starts_with('-') || url.bytes().any(|byte| byte.is_ascii_control()) {
+    if url.is_empty() || url.starts_with('-') {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "invalid browser URL",

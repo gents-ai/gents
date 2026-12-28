@@ -56,6 +56,9 @@ impl std::fmt::Display for OpenError {
 impl std::error::Error for OpenError {}
 
 pub async fn open_url(url: &str) -> Result<(), OpenError> {
+    let url = gents_protocol::host::validate_browser_url(url).map_err(|error| OpenError {
+        attempted: vec![error.to_string()],
+    })?;
     // macOS and Windows delegate to the system launch service on a blocking
     // thread so synchronous launcher execution never stalls an async worker.
     if cfg!(any(target_os = "macos", windows)) {
@@ -188,14 +191,7 @@ fn executable(path: &std::path::Path) -> bool {
 /// Whether `url` is safe to hand to a system opener: web or mail schemes only,
 /// no leading option-like `-`, and no ASCII control bytes.
 pub fn is_openable(url: &str) -> bool {
-    !url.starts_with('-')
-        && url.split_once(':').is_some_and(|(scheme, rest)| {
-            matches!(
-                scheme.to_ascii_lowercase().as_str(),
-                "http" | "https" | "mailto"
-            ) && !rest.is_empty()
-        })
-        && !url.bytes().any(|byte| byte.is_ascii_control())
+    gents_protocol::host::validate_browser_url(url).is_ok()
 }
 
 #[cfg(test)]
@@ -211,7 +207,12 @@ mod tests {
         assert!(!is_openable("javascript:alert(1)"));
         assert!(!is_openable("-version"));
         assert!(!is_openable("https://example.com\nrm -rf"));
+        assert!(!is_openable("https://example.com\n"));
         assert!(!is_openable("https:"));
+        assert!(!is_openable("https://"));
+        assert!(!is_openable("http:no-slashes"));
+        assert!(!is_openable("mailto:"));
+        assert!(!is_openable("mailto://invalid"));
         assert!(!is_openable("not-a-url"));
     }
 }
