@@ -4,6 +4,23 @@ import Proofs.Documents.ScopeTemplates.State
 
 namespace Eval
 
+/-- Whether an embedded trial may hold a pack's host bash. The trial shares
+this host, so its only boundary is the sandbox its commands run in: the subject
+opts in, the grant itself asks for workspace-write execution, and the host
+enforces that. A contained trial has its container instead. -/
+def embeddedHostBashAdmitted
+    (subjectOptsIn sandboxEnforced workspaceWriteGrant : Bool) : Bool :=
+  subjectOptsIn && sandboxEnforced && workspaceWriteGrant
+
+theorem embedded_bash_needs_an_enforced_sandbox (subjectOptsIn workspaceWriteGrant : Bool) :
+    embeddedHostBashAdmitted subjectOptsIn false workspaceWriteGrant = false := by
+  simp [embeddedHostBashAdmitted]
+
+theorem embedded_bash_is_never_granted_wider_than_the_workspace
+    (subjectOptsIn sandboxEnforced : Bool) :
+    embeddedHostBashAdmitted subjectOptsIn sandboxEnforced false = false := by
+  simp [embeddedHostBashAdmitted]
+
 /-- Eval evidence may retain backend configuration metadata. Backend auth must
 not enter evidence through either a projection or a filter, and other credential
 collections remain excluded. DefraDB DID/ACP authorization still governs reads. -/

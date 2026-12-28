@@ -220,6 +220,7 @@ pub struct PromptCompactionState {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SequencedMessage {
+    pub completion_notice: Option<gents_protocol::background_completion::CompletionNotice>,
     pub document_id: String,
     /// Provider source derived from this header's exact reconstructed closes,
     /// never its native bytes or provider-generated message ID.

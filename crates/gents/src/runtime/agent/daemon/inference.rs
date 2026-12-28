@@ -1258,7 +1258,11 @@ pub(super) mod tests {
                 .await;
         let admission = selected.admission;
         let wake = selected.wake;
-        let notification_text = selected.notification_text;
+        let notification_key =
+            gents_protocol::background_completion::background_completion_notification_message_key(
+                admission.tool.doc_id().unwrap(),
+                "tool",
+            );
         let node = admission.node.clone();
         assert_eq!(
             persisted_request_state(&admission.client, &wake.doc_id).await,
@@ -1376,8 +1380,9 @@ pub(super) mod tests {
             let first_input: serde_json::Value =
                 serde_json::from_str(&captured[0]).expect("decode first provider chat history");
             assert!(
-                json_contains_text(&first_input, &notification_text),
-                "exact durable notification must reach first provider input: {}",
+                json_contains_text(&first_input, &notification_key)
+                    && json_contains_text(&first_input, "durable native output"),
+                "notification identity and answer must reach first provider input: {}",
                 captured[0]
             );
         }
@@ -1437,17 +1442,15 @@ pub(super) mod tests {
                 .find("successor native output")
                 .expect("successor notification reaches provider input");
             let mut observed = [
-                (
-                    "notification-a",
-                    input.find("durable native output").unwrap(),
-                ),
+                ("notification-a", input.find(&notification_key).unwrap()),
                 ("notification-b", new_notification),
                 ("answer-0", answer),
             ];
             observed.sort_by_key(|(_, position)| *position);
             contract.check(observed.map(|(header, _)| header.to_owned()).to_vec());
             assert_eq!(input.matches("successor native output").count(), 1);
-            assert_eq!(input.matches("durable native output").count(), 1);
+            assert!(!input.contains("durable native output"));
+            assert_eq!(input.matches(&notification_key).count(), 1);
         }
         let history = gents_session::session::load_history_with_access(
             &admission.client,

@@ -159,7 +159,7 @@ jobs:
           GENTS_BUILD_GIT_DIRTY: ${{ !inputs.fresh && 'false' || '' }}
           # Target size cannot tell whether a Cargo unit's fingerprint is
           # missing or stale. Cargo reports the reason for each rebuild.
-          CARGO_LOG: ${{ !inputs.fresh && 'cargo::core::compiler::fingerprint=info' || '' }}
+          CARGO_LOG: ${{ !inputs.fresh && 'cargo::compiler::fingerprint=info' || '' }}
         run: |
           set -euo pipefail
           export GENTS_CORE_PACKS_DIR="$CARGO_TARGET_DIR/core-packs-none"

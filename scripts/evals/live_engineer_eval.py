@@ -77,7 +77,7 @@ SHIPPED_SUBJECT = "gents init --engineer"
 CELL = "engineer"
 TARGET = "live-ci"
 PROVIDER_KIND = "Vllm"
-TRIAL_TIMING_FIELDS = ("wall_ms", "model_ms", "tool_ms")
+TRIAL_TIMING_FIELDS = ("wall_ms", "model_ms", "tool_ms", "database_ms")
 MIN_FINISHED = 6
 MAX_TRANSCRIPTS = 15
 SKIPPED = 3
@@ -269,10 +269,18 @@ def live_elapsed_secs(live):
 
 
 def trial_timings(latest):
-    usage = (latest or {}).get("subject_usage")
+    subject = (latest or {}).get("subject_usage")
+    usage = (latest or {}).get("usage")
+    if not isinstance(subject, dict):
+        subject = {}
     if not isinstance(usage, dict):
         usage = {}
-    return {field: measured_duration(usage.get(field)) for field in TRIAL_TIMING_FIELDS}
+    return {
+        "wall_ms": measured_duration(subject.get("wall_ms")),
+        "model_ms": measured_duration(subject.get("model_ms")),
+        "tool_ms": measured_duration(subject.get("tool_ms")),
+        "database_ms": measured_duration(usage.get("database_ms")),
+    }
 
 
 def trial_tokens(latest, live):
@@ -531,7 +539,9 @@ def run_smoke(args, out, home, work, result):
         split = members[0]["split"] if members else None
         rows.extend(members)
         for field in REVISIONS:
-            revisions[field].add(case_result[field])
+            revision = case_result[field]
+            revisions[field].add(revision if isinstance(revision, str) and
+                                 revision and all(c in "0123456789abcdef" for c in revision) else None)
         stats = case_stats(members, args.trials, args.min_pass_rate)
         complete = complete_case(members, suite_id, case_id, args.trials, stats["finished"])
         stats["verdict"] = ("incomplete" if not complete else
@@ -818,9 +828,9 @@ def render_summary(result):
             cells = " | ".join(str(value) if value is not None else "-" for value in values)
             measured.append(f"| {name} | {row['trial_index']} | {cells} |")
     if measured:
-        lines += ["", "| Suite / case | Trial | Live-stage elapsed (s) | Subject wall (ms) | Model turns (ms) | Tools (ms) |",
-                  "|---|---|---|---|---|---|", *measured, "",
-                  "The phase measurements cover the subject. Database time has no separate measurement."]
+        lines += ["", "| Suite / case | Trial | Live-stage elapsed (s) | Subject wall (ms) | Model turns (ms) | Tools (ms) | Database (ms) |",
+                  "|---|---|---|---|---|---|---|", *measured, "",
+                  "Database time sums completed embedded reads, writes and transaction phases across the trial nodes while serving. Calls may overlap each other and the subject's model and tool time."]
     return "\n".join(lines) + "\n"
 
 

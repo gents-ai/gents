@@ -227,6 +227,7 @@ pub async fn load_sequenced_messages_using(
             &reconstructed.origin.message.message_key,
         );
         messages.push(SequencedMessage {
+            completion_notice: reconstructed.header.message.completion_notice(),
             document_id: reconstructed.header.doc_id,
             provider_source,
             canonical_header_doc_id: Some(reconstructed.origin.doc_id),
@@ -237,5 +238,6 @@ pub async fn load_sequenced_messages_using(
             message: reconstructed.message,
         });
     }
+    tracing::Span::current().record("history_message_count", messages.len() as i64);
     Ok(messages)
 }

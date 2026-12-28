@@ -191,6 +191,7 @@ mod tests {
             _ => Vec::new(),
         };
         SequencedMessage {
+            completion_notice: None,
             document_id: format!("hdr-{sequence}"),
             provider_source: None,
             canonical_header_doc_id: Some(format!("hdr-{sequence}")),

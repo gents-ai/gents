@@ -404,7 +404,7 @@ impl AgentDaemon {
                 self.agent_config.backend_provider_kind,
                 self.agent_config.openai_wire_api,
             );
-            let sequenced_history = session::load_sequenced_history_for_request(
+            let mut sequenced_history = session::load_sequenced_history_for_request(
                 &self.node,
                 request,
                 background_cutoff,
@@ -422,6 +422,14 @@ impl AgentDaemon {
                 cursor_hit = prior_cursor.is_some(),
                 history_message_count = tracing::field::Empty,
             ))
+            .await?;
+            super::super::wake_input::project_history(
+                &compaction_access,
+                request,
+                background_cutoff,
+                assembly.wake_notifications,
+                &mut sequenced_history,
+            )
             .await?;
             let protected_call_ids =
                 load_protected_plugin_call_ids(&compaction_access, request, &sequenced_history)
@@ -1159,6 +1167,7 @@ mod tests {
                 .into_iter()
                 .zip(1..)
                 .map(|(message, sequence)| session::SequencedMessage {
+                    completion_notice: None,
                     document_id: format!("header-{sequence}"),
                     provider_source: None,
                     canonical_header_doc_id: None,

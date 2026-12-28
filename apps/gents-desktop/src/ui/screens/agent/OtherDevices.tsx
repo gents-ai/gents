@@ -99,7 +99,6 @@ export function OtherDevices({ nodeDid }: { nodeDid: string }) {
   };
 
   const createInvite = async () => {
-    setInvite(null);
     setCreatingInvite(true);
     setInviteError(null);
     try {

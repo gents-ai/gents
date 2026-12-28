@@ -113,6 +113,7 @@ pub(super) fn with_usage(evidence: TrialEvidence, tokens: u64) -> TrialEvidence 
         TrialUsage {
             input_tokens: Some(tokens),
             output_tokens: Some(0),
+            database_ms: None,
         },
         evidence.anchor,
     )

@@ -116,6 +116,8 @@ pub struct ServeArgs {
         help = "Send diagnostics to the system log (os_log or journald) instead of stderr, which then carries only the exit error. The native service definition sets it"
     )]
     pub system_log: bool,
+    #[arg(long, hide = true)]
+    pub report_database_time: bool,
     #[arg(
         long,
         help = "Pack registry base URL Agents' pack commands resolve and search from. Defaults to the public registry"

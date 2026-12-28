@@ -500,6 +500,50 @@ async fn load_tool_call_read_source(
     .await
 }
 
+async fn background_output(
+    source: ReadSource<'_, '_>,
+    tool_call_doc_id: &str,
+    request_doc_id: &str,
+    node_did: &str,
+    session_id: &str,
+    requester_did: Option<&str>,
+) -> Result<Option<String>> {
+    let response = source
+        .execute(&gents_protocol::output::rows::source_output_segments_query(
+            gents_protocol::output::rows::RequestOutputScope {
+                node_did,
+                session_id,
+                request_doc_id,
+            },
+            &OutputSource::ToolCall {
+                tool_call_doc_id: tool_call_doc_id.to_owned(),
+            },
+        )?)
+        .await?;
+    let values = response
+        .pointer("/data/AgentOutputSegment")
+        .and_then(Value::as_array)
+        .context("canonical tool output query omitted segments")?;
+    let rows = gents_protocol::output::rows::decode_scoped_request_output_segments(
+        values,
+        node_did,
+        Some(session_id),
+        requester_did,
+    )?;
+    Ok(
+        match crate::session::tool_output_rows::canonical_tool_output_from_rows(
+            rows,
+            tool_call_doc_id,
+            request_doc_id,
+        )? {
+            crate::session::tool_output_rows::CanonicalToolOutputObservation::Closed(text) => {
+                Some(text)
+            }
+            crate::session::tool_output_rows::CanonicalToolOutputObservation::Open(_) => None,
+        },
+    )
+}
+
 async fn finish_tool_call_read(
     source: ReadSource<'_, '_>,
     accepted: AcceptedParts,
@@ -658,6 +702,23 @@ async fn finish_tool_call_read(
             spawned || delivery_rows.is_empty(),
             "a ToolDelivery publication exists for tool_call_doc_id={tool_call_doc_id} but carries no native tool-result invocation reply"
         );
+        let raw_result = if spawned
+            && background
+            && lifecycle_state.is_terminal()
+            && matches!(source, ReadSource::Txn(_))
+        {
+            background_output(
+                source,
+                tool_call_doc_id,
+                &expected_request_doc_id,
+                node_did,
+                session_id,
+                requester_did,
+            )
+            .await?
+        } else {
+            None
+        };
         return Ok(CanonicalToolCallRead {
             accepted_header_doc_id,
             execution_generation,
@@ -666,7 +727,7 @@ async fn finish_tool_call_read(
             lifecycle_state,
             arguments: accepted_arguments,
             result: None,
-            raw_result: None,
+            raw_result,
         });
     };
     let header = &row.message;
@@ -731,38 +792,15 @@ async fn finish_tool_call_read(
     let raw_result = if background && matches!(source, ReadSource::Txn(_)) {
         // A background call's ToolResult reply is its acceptance receipt, an
         // authored payload; its output lives on the call's tool_call segment.
-        let response = source
-            .execute(&gents_protocol::output::rows::source_output_segments_query(
-                gents_protocol::output::rows::RequestOutputScope {
-                    node_did,
-                    session_id,
-                    request_doc_id: &expected_request_doc_id,
-                },
-                &OutputSource::ToolCall {
-                    tool_call_doc_id: tool_call_doc_id.to_owned(),
-                },
-            )?)
-            .await?;
-        let values = response
-            .pointer("/data/AgentOutputSegment")
-            .and_then(Value::as_array)
-            .context("canonical tool output query omitted segments")?;
-        let rows = gents_protocol::output::rows::decode_scoped_request_output_segments(
-            values,
-            node_did,
-            Some(session_id),
-            requester_did,
-        )?;
-        match crate::session::tool_output_rows::canonical_tool_output_from_rows(
-            rows,
+        background_output(
+            source,
             tool_call_doc_id,
             &expected_request_doc_id,
-        )? {
-            crate::session::tool_output_rows::CanonicalToolOutputObservation::Closed(text) => {
-                Some(text)
-            }
-            crate::session::tool_output_rows::CanonicalToolOutputObservation::Open(_) => None,
-        }
+            node_did,
+            session_id,
+            requester_did,
+        )
+        .await?
     } else if let (ReadSource::Txn(txn), [ToolResultPart::Text { text }]) =
         (source, parts.as_slice())
     {

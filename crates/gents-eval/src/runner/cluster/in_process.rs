@@ -52,6 +52,7 @@ pub struct InProcessNodeControl {
     drop_shutdown: Arc<Mutex<Option<watch::Sender<bool>>>>,
     shared: Mutex<SharedState>,
     live: nuclei::sync::Mutex<Option<LiveRuntime>>,
+    timing: Mutex<Option<Arc<gents_store::database_timing::DatabaseTiming>>>,
 }
 
 impl Drop for InProcessNodeControl {
@@ -103,6 +104,9 @@ impl InProcessNodeControl {
                 exited_rx,
                 ready_rx,
             }),
+            timing: Mutex::new(Some(
+                gents_store::database_timing::DatabaseTiming::for_node(&home.node),
+            )),
             live: nuclei::sync::Mutex::new(Some(LiveRuntime {
                 home,
                 shutdown_tx,
@@ -128,6 +132,7 @@ impl InProcessNodeControl {
                 exited_rx,
                 ready_rx,
             }),
+            timing: Mutex::new(None),
             live: nuclei::sync::Mutex::new(Some(LiveRuntime {
                 home,
                 shutdown_tx,
@@ -150,6 +155,14 @@ impl InProcessNodeControl {
 
 #[async_trait]
 impl NodeControl for InProcessNodeControl {
+    fn database_ms(&self) -> Option<u64> {
+        self.timing
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .map(|timing| timing.elapsed().as_millis() as u64)
+    }
+
     fn graphql_url(&self) -> String {
         self.shared().graphql_url.clone()
     }
@@ -225,6 +238,10 @@ impl NodeControl for InProcessNodeControl {
             });
         };
         self.kill().await?;
+        self.timing
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
         let home = EmbeddedHome::open_retained(&spec.home_dir)
             .await
             .map_err(|error| ClusterError::Control {

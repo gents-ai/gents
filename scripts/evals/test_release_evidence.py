@@ -220,6 +220,17 @@ class ReleaseEvidenceTests(unittest.TestCase):
         null_smoke = self.report((*case, 3, 3), smoke_runs=None)
         self.assertTrue(check({"first": {case}}, [null_smoke], self.configuration, 3, Decimal("1"))["passed"])
 
+    def test_malformed_evidence_cannot_hide_a_checkout_mismatch(self):
+        case = ("first", "case-a", "train")
+        mismatch = {"kind": "binary_not_checkout"}
+        for fields in ({"smoke_runs": {}}, {"smoke_runs": [None]},
+                       {"divergences": mismatch}, {"divergences": [{}]},
+                       {"smoke_runs": [{"divergences": [None]}]},
+                       {"smoke_runs": [{"divergences": mismatch}]}):
+            report = self.report((*case, 3, 3), **fields)
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                check({"first": {case}}, [report], self.configuration, 3, Decimal("1"))
+
     def test_failure_evidence_includes_losing_trials_in_a_passing_case(self):
         case = ("first", "case-a", "train")
         embedded = self.report((*case, 3, 2))

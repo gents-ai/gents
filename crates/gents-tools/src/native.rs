@@ -46,6 +46,7 @@ mod tests;
 use bash_tools::{ReadOnlyBashTool, UnrestrictedBashTool};
 use cli_tool::CliTool;
 use file_tools::edit_file::EditFileTool;
+pub use file_tools::preview::{preview_file_mutation, previews_file_mutation};
 use file_tools::read_tools::{GlobTool, GrepTool, ListFilesTool, ReadFileTool};
 use file_tools::write_file::WriteFileTool;
 use session_message::{AgentTool, ProcessTool};
