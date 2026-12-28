@@ -152,6 +152,7 @@ impl Rows {
                 usage: TrialUsage {
                     input_tokens: Some(10),
                     output_tokens: Some(10),
+                    database_ms: None,
                 },
                 anchor: Anchor {
                     terminal_states: Vec::new(),

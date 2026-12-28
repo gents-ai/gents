@@ -1776,6 +1776,7 @@ mod tests {
         let usage = |input, output| TrialUsage {
             input_tokens: input,
             output_tokens: output,
+            database_ms: None,
         };
         assert_eq!(
             trial_tokens(&[trial(Some(usage(Some(3), None))), trial(None)]),

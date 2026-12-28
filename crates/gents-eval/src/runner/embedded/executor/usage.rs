@@ -365,6 +365,7 @@ pub(in crate::runner::embedded) fn trial_charge(rows: &TrialRows) -> TrialCharge
         usage: TrialUsage {
             input_tokens: total(calls.iter().map(|call| call.prompt_tokens)),
             output_tokens: total(calls.iter().map(|call| call.completion_tokens)),
+            database_ms: None,
         },
         reported_input_tokens: reported(|call| call.prompt_tokens),
         reported_output_tokens: reported(|call| call.completion_tokens),

@@ -1150,6 +1150,11 @@ impl HostDrivenExecutor {
         let anchor = anchor(&stages);
         let mut evidence = TrialEvidence::new(locator, stages, usage, anchor);
         evidence.subject_usage = subject_usage;
+        evidence.usage.database_ms = cluster
+            .nodes()
+            .iter()
+            .map(|node| node.control().database_ms())
+            .sum();
         evidence.trial_scope = Some(final_scope_record);
         evidence
     }
