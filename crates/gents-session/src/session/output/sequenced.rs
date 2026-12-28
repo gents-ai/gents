@@ -107,13 +107,16 @@ pub async fn load_sequenced_messages_using(
         .iter()
         .map(|row| decode_transcript_message_row(row).map_err(anyhow::Error::from))
         .collect::<Result<Vec<_>>>()?;
+    drop(response);
     let mut cache = ReadCache {
         reuse_node_scans: true,
         ..ReadCache::default()
     };
     let mut sequences = BTreeSet::new();
     let mut keys = BTreeSet::new();
-    for row in &headers {
+    let mut selected = Vec::with_capacity(headers.len());
+    let mut output_requests = Vec::new();
+    for row in headers {
         anyhow::ensure!(
             row.message.session_id == session_id
                 && row.message.node_did == node_did
@@ -130,16 +133,16 @@ pub async fn load_sequenced_messages_using(
             "ambiguous canonical session message key {}",
             row.message.message_key
         );
-        cache.headers.insert(row.doc_id.clone(), row.clone());
+        if exclude_request_doc_id.is_none_or(|id| !is_current_admission_input(&row.message, id)) {
+            selected.push((row.doc_id.clone(), row.message.sequence));
+            if !row.message.payload_references().is_empty() {
+                output_requests.extend(row.message.request_doc_id.iter().cloned());
+            }
+        }
+        cache.headers.insert(row.doc_id.clone(), row);
     }
-    let output_requests = headers
-        .iter()
-        .filter(|row| {
-            exclude_request_doc_id.is_none_or(|id| !is_current_admission_input(&row.message, id))
-                && !row.message.payload_references().is_empty()
-        })
-        .filter_map(|row| row.message.request_doc_id.clone())
-        .collect::<Vec<_>>();
+    drop(keys);
+    drop(sequences);
     preload_request_output_segments(
         access,
         &output_requests,
@@ -148,24 +151,19 @@ pub async fn load_sequenced_messages_using(
         &mut cache,
     )
     .await?;
-    let mut messages = Vec::new();
-    for row in headers.into_iter().filter(|row| {
-        exclude_request_doc_id.is_none_or(|id| !is_current_admission_input(&row.message, id))
-    }) {
-        let sequence = row.message.sequence;
+    drop(output_requests);
+    let mut messages = Vec::with_capacity(selected.len());
+    for (doc_id, sequence) in selected {
         let reconstructed = reconstruct_scoped_message_with_facts(
             access,
-            &row.doc_id,
+            &doc_id,
             node_did,
             requester_did,
             &mut cache,
         )
         .await
         .with_context(|| {
-            format!(
-                "reconstructing canonical message {} at sequence {sequence}",
-                row.doc_id
-            )
+            format!("reconstructing canonical message {doc_id} at sequence {sequence}")
         })?;
         let mut block_indices = match &reconstructed.message {
             gents_protocol::message::Message::Assistant { content, .. } => {
@@ -214,7 +212,7 @@ pub async fn load_sequenced_messages_using(
                 }
                 Ok(None) => None,
                 Err(error) => {
-                    tracing::debug!(header_doc_id = %row.doc_id, error = %error,
+                    tracing::debug!(header_doc_id = %doc_id, error = %error,
                         "canonical assistant has no usable provider replay coordinate");
                     None
                 }
