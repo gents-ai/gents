@@ -15,15 +15,21 @@ import {
 } from "../src/ui/screens/session/ProviderRecovery";
 
 const api = vi.hoisted(() => ({
+  signInToProvider: vi.fn(),
   fetchProviderRecovery: vi.fn(),
   applyProviderRecovery: vi.fn(),
 }));
 vi.mock("@/app/AppContext", () => ({
-  useApp: () => ({ api, actions: { signInToProvider: vi.fn() } }),
+  useApp: () => ({ api, actions: { signInToProvider: api.signInToProvider } }),
 }));
 /* no node in the fleet unless a test lists one's operator access: the card
    names nothing it can't find */
-const fleet = vi.hoisted(() => ({ operatorAccess: null as boolean | null }));
+const fleet = vi.hoisted(() => ({
+  operatorAccess: null as boolean | null,
+  providerKind: "ChatGptCodex",
+}));
+const useSetupCatalog = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/useProviders", () => ({ useSetupCatalog }));
 vi.mock("@/hooks/useFleet", () => ({
   useFleet: (select: (state: unknown) => unknown) =>
     fleet.operatorAccess === null
@@ -33,8 +39,12 @@ vi.mock("@/hooks/useFleet", () => ({
           nodes: {
             "node-1": {
               operatorAccess: fleet.operatorAccess,
-              inferenceProfiles: [],
-              inferenceBackends: [],
+              inferenceProfiles: [
+                { profile_id: "profile-main", backend_id: "primary" },
+              ],
+              inferenceBackends: [
+                { backendId: "primary", providerKind: fleet.providerKind },
+              ],
             },
           },
         }),
@@ -75,9 +85,50 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   fleet.operatorAccess = null;
+  fleet.providerKind = "ChatGptCodex";
+  useSetupCatalog.mockReset();
 });
 
 describe("provider account recovery", () => {
+  it("waits for the catalog and directs mobile Codex recovery to desktop", async () => {
+    fleet.operatorAccess = true;
+    api.fetchProviderRecovery.mockResolvedValue(plan({ candidates: [] }));
+    useSetupCatalog.mockReturnValue({ catalog: null });
+    const view = mount();
+    await screen.findByText(/Work has reached/);
+    expect(screen.queryByRole("button", { name: /Add a Codex account/ })).toBeNull();
+    useSetupCatalog.mockReturnValue({
+      catalog: { providers: [{ id: "openai", authMethods: ["api_key"] }] },
+    });
+    view.rerender(
+      <ProviderRecovery
+        nodeDid="node-1"
+        sessionId="session-1"
+        requestId="request-1"
+        turnState="failed"
+      />,
+    );
+    expect(screen.getByText("Sign in from the desktop app.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Add a Codex account/ })).toBeNull();
+  });
+
+  it.each([
+    ["ChatGptCodex", "openai", "chat_gpt_oauth", "Codex"],
+    ["XaiGrokOAuth", "grok", "grok_oauth", "xAI"],
+  ])("offers supported %s recovery", async (kind, id, method, title) => {
+    fleet.operatorAccess = true;
+    fleet.providerKind = kind;
+    api.fetchProviderRecovery.mockResolvedValue(plan({ candidates: [] }));
+    useSetupCatalog.mockReturnValue({
+      catalog: { providers: [{ id, authMethods: [method] }] },
+    });
+    mount();
+    await userEvent.click(
+      await screen.findByRole("button", { name: `Add a ${title} account` }),
+    );
+    expect(api.signInToProvider).toHaveBeenCalledWith("node-1", id);
+  });
+
   it("isn't read on a node whose operator endpoint this app doesn't hold", async () => {
     fleet.operatorAccess = false;
     const { container } = mount();

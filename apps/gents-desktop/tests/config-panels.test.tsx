@@ -95,6 +95,9 @@ function harness() {
       reasoningEffort: null,
       maxConcurrent: { recommended: 1, min: 1, max: null },
     }),
+    getInferenceSetupCatalog: vi.fn().mockResolvedValue({
+      providers: [{ id: "grok", displayName: "Grok", authMethods: ["grok_oauth"] }],
+    }),
     listProviderAccounts: vi.fn().mockResolvedValue([]),
     disconnectProviderAccount: vi.fn().mockResolvedValue(undefined),
     saveInferenceProfileConfig: vi.fn().mockResolvedValue({}),
