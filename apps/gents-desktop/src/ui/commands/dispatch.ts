@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { IS_MAC, keyTaken } from "@/screens/shortcutKeys";
 import { chordsOf, keysWorkHere, listCommands, type Command } from "./commands";
-import { matches } from "./keys";
+import { chosenKeys, matches } from "./keys";
 
 const inField = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
@@ -17,7 +17,13 @@ export function dispatchKey(
   mac = IS_MAC,
 ): boolean {
   if (e.defaultPrevented || e.isComposing) return false;
-  for (const command of commands) {
+  /* a key a person chose goes to its command before another that came with it */
+  const chosen = chosenKeys();
+  const ordered = [
+    ...commands.filter((c) => c.id in chosen),
+    ...commands.filter((c) => !(c.id in chosen)),
+  ];
+  for (const command of ordered) {
     const index = chordsOf(command, mac).findIndex((c) => c && matches(c, e, mac));
     if (index < 0) continue;
     if (!keysWorkHere(command)) return false;

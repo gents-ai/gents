@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button } from "@gents/ui/components/button";
 import {
   Dialog,
   DialogContent,
@@ -7,8 +8,9 @@ import {
   DialogTitle,
 } from "@gents/ui/components/dialog";
 import { Kbd } from "@gents/ui/components/kbd";
+import { useChosenKeys } from "@/commands/keys";
 import { currentRoute, navigate } from "@/lib/router";
-import { isMacTauriShell } from "../../lib/shellPlatform";
+import { COMMAND_GROUPS, fixedKeys } from "./fixedKeys";
 import { useHomeDid, useSelectedNodeDid } from "@/hooks/useClient";
 import { ArrowLeft, ArrowRight, BellDot, History, PanelLeft } from "lucide-react";
 import { sidebar } from "@/app/sidebarChange";
@@ -21,24 +23,10 @@ import { isNew } from "@/lib/seen";
 import { defaultScope, recentInScope, scopeContextOf } from "@/lib/scope";
 import { nodeOf, sessionKeyOf } from "../../hooks/fleetStore";
 import "@/commands/app";
-import {
-  keysTextOf,
-  useCommand,
-  useCommands,
-  type Command,
-  type CommandGroup,
-} from "@/commands/commands";
+import { keysTextOf, useCommand, useCommands, type Command } from "@/commands/commands";
 import { useCommandKeys } from "@/commands/dispatch";
 import "./SearchPalette";
-import { IN_DESKTOP, IS_MAC, MOD } from "./shortcutKeys";
-
-/* keys handled where they apply rather than as commands, named here so the
-   reference is whole */
-const ELSEWHERE: [string, string][] = [
-  [`${MOD}↵`, "Send a follow-up the other way: steer or queue"],
-];
-
-const GROUPS: CommandGroup[] = ["Pages", "Nodes", "Panel", "Session", "Help"];
+import { IN_DESKTOP, IS_MAC } from "./shortcutKeys";
 
 /* Turn steps: ⌥⌘↑/↓ on a Mac. Elsewhere Ctrl+Alt+↑/↓ rotates the screen on
    many Windows PCs (Intel graphics) and switches workspace on some Linux
@@ -237,6 +225,7 @@ export function Shortcuts() {
     run: () => setOpen((o) => !o),
   });
   const commands = useCommands();
+  useChosenKeys();
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="sm:max-w-md" data-testid="shortcuts-help">
@@ -249,26 +238,28 @@ export function Shortcuts() {
           </DialogDescription>
         </DialogHeader>
         <div className="grid max-h-[60vh] gap-4 overflow-y-auto">
-          {GROUPS.map((group) => (
+          {COMMAND_GROUPS.map((group) => (
             <KeyRows
               key={group}
               title={group}
               rows={rowsOf(commands.filter((c) => c.group === group))}
             />
           ))}
-          <KeyRows title="Composer" rows={ELSEWHERE} />
-          {isMacTauriShell() && (
-            <KeyRows
-              title="Window"
-              rows={[
-                ["⌘T", "New tab"],
-                ["⌘⇧N", "New window"],
-                ["⌘W", "Close tab or window"],
-                ["⌃Tab / ⌃⇧Tab", "Next / previous tab"],
-              ]}
-            />
-          )}
+          {fixedKeys().map(({ title, rows }) => (
+            <KeyRows key={title} title={title} rows={rows} />
+          ))}
         </div>
+        <Button
+          variant="outline"
+          size="sm"
+          className="justify-self-end"
+          onClick={() => {
+            setOpen(false);
+            navigate({ name: "settings", section: "shortcuts" });
+          }}
+        >
+          Change shortcuts
+        </Button>
       </DialogContent>
     </Dialog>
   );

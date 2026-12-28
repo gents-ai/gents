@@ -35,6 +35,7 @@ const defaults: Preferences = {
   pluginNotify: [],
   starterPacksDismissed: [],
   thingsToTrySeen: [],
+  keys: {},
 };
 
 describe("preferences read back from storage", () => {

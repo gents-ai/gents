@@ -12,6 +12,7 @@ import {
 } from "./motion";
 import { stepZoom, ZOOM_STEPS, type ZoomAction } from "./lib/zoom";
 import type { NotifyKind } from "./lib/notify/events";
+import { restoreKeys, setChosenKeys, type KeyChoices } from "./commands/keys";
 import { NOTIFY_MINIMUMS, type NotifyMinimum } from "./lib/notify/length";
 
 export type NavMode = "hover" | "expanded" | "collapsed";
@@ -77,6 +78,8 @@ export type Preferences = {
   starterPacksDismissed: string[];
   /** local nodes whose things to try were shown and closed, by node DID */
   thingsToTrySeen: string[];
+  /** the keys changed on this device, by command id */
+  keys: KeyChoices;
 };
 
 /** The side nav's items and sections in the order chosen, and which are
@@ -146,6 +149,7 @@ const initial = (): Preferences => ({
   pluginNotify: [],
   starterPacksDismissed: [],
   thingsToTrySeen: [],
+  keys: {},
 });
 
 /* only flags this build knows survive, so an unknown id is dropped on the
@@ -259,6 +263,7 @@ export function restorePreferences(
     thingsToTrySeen: Array.isArray(saved.thingsToTrySeen)
       ? storedStrings(saved.thingsToTrySeen)
       : defaults.thingsToTrySeen,
+    keys: restoreKeys(saved.keys ?? defaults.keys),
   };
 }
 
@@ -270,6 +275,12 @@ const store = createStore<Preferences>()(
     merge: (stored, current) => restorePreferences(stored, current),
   }),
 );
+
+/* the commands answer to the keys chosen, here and in another window */
+setChosenKeys(store.getState().keys);
+store.subscribe((next, prev) => {
+  if (next.keys !== prev.keys) setChosenKeys(next.keys);
+});
 
 const navChoice = (nav: NavMode): Partial<Preferences> =>
   nav === "expanded" ? { nav } : { nav, navCollapsed: nav };
@@ -375,6 +386,10 @@ export const preferences = {
     store.setState({
       thingsToTrySeen: toggled(store.getState().thingsToTrySeen, nodeDid, true),
     });
+  },
+  /** the keys changed on this device, all of them */
+  setKeys(keys: KeyChoices) {
+    store.setState({ keys });
   },
   setPluginNotify(key: string, kind: string, on: boolean) {
     store.setState({
