@@ -236,5 +236,6 @@ pub async fn load_sequenced_messages_using(
             message: reconstructed.message,
         });
     }
+    tracing::Span::current().record("history_message_count", messages.len() as i64);
     Ok(messages)
 }
