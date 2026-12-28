@@ -55,14 +55,6 @@ import { cn } from "@gents/ui/lib/utils";
 import { useMediaQuery } from "@/lib/media";
 import { AgentInitials } from "./parts";
 
-export const matchesView = (
-  c: SessionSummary,
-  f: SessionFilter,
-  query: string | null,
-) =>
-  passes(c, f) &&
-  (!query || (c.title ?? "").toLowerCase().includes(query.toLowerCase()));
-
 export type Option<V extends string> = {
   value: V;
   label: string;

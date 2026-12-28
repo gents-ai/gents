@@ -18,6 +18,7 @@ import {
   Search,
   Waypoints,
   Workflow,
+  X,
 } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
 import { Dialog, DialogContent, DialogTitle } from "@gents/ui/components/dialog";
@@ -29,6 +30,7 @@ import { shownNodes, useHidden } from "@/lib/hidden";
 import {
   projectRuntimeConnectionStatus,
   runtimeConnectionBlocksAdmission,
+  type SessionSummary,
 } from "@source-inc/gents-desktop-client";
 import { switchToNode } from "@/app/NodeSwitcher";
 import { previousNode } from "../../hooks/activeNode";
@@ -63,18 +65,40 @@ import { NodeAgentStack } from "./NodeBehaviorStack";
 import { SessionStatus } from "./SessionStatus";
 import { agentName } from "./behavior";
 import { Hint } from "./Hint";
-import { isEnter } from "./shortcutKeys";
+import { SearchPreview } from "./SearchPreview";
+import { IS_MAC, isEnter } from "./shortcutKeys";
 import { SEARCH_FIELD } from "@/lib/textAssist";
 import { readInstalledPacks, shortName, useInstalledPacks } from "./packs/model";
 
-const store = createStore<{ open: boolean; kind: SearchFilter; asked: number }>(() => ({
+/** The part of the sessions a page asks search to keep to, until the person
+    takes it off. */
+export type SearchScope = {
+  label: string;
+  holds: (session: SessionSummary) => boolean;
+};
+
+const store = createStore<{
+  open: boolean;
+  kind: SearchFilter;
+  scope: SearchScope | null;
+  asked: number;
+}>(() => ({
   open: false,
   kind: "all",
+  scope: null,
   asked: 0,
 }));
-/** Opens the palette, on one kind of result if `kind` is given. */
-export const openSearch = (opts: { kind?: SearchFilter } = {}) =>
-  store.setState((s) => ({ open: true, kind: opts.kind ?? "all", asked: s.asked + 1 }));
+/** Opens the palette, on one kind of result if `kind` is given, and on part
+    of the sessions if `scope` is. */
+export const openSearch = (
+  opts: { kind?: SearchFilter; scope?: SearchScope | null } = {},
+) =>
+  store.setState((s) => ({
+    open: true,
+    kind: opts.kind ?? "all",
+    scope: opts.scope ?? null,
+    asked: s.asked + 1,
+  }));
 const closeSearch = () => store.setState({ open: false });
 
 registerCommand({
@@ -103,6 +127,13 @@ const FILTERS: { id: SearchFilter; label: string }[] = [
   { id: "setting", label: "Settings" },
   { id: "action", label: "Actions" },
 ];
+
+/* the kinds whose results say more beside the list than a row can */
+const PREVIEWED: ReadonlySet<SearchFilter> = new Set(["session", "node"]);
+const PLACEHOLDER: Partial<Record<SearchFilter, string>> = {
+  session: "Search sessions",
+  node: "Search nodes",
+};
 
 /** The title bar's way in, beside the history it shares a scope with: search
     covers every node the app holds, not the one selected in the rail. */
@@ -144,7 +175,7 @@ export function SearchPalette() {
         ref={palette.popupRef}
         initialFocus={searchInput}
         showCloseButton={false}
-        className="flex flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
+        className="flex flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(56rem,calc(100%-4rem))]"
         style={{
           top: "calc(var(--viewport-top) + var(--viewport-height) * 0.12)",
           /* a steady frame: results scroll inside it, so the field doesn't
@@ -306,14 +337,28 @@ function PaletteBody({
   const entries = useEntries();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<SearchFilter>(() => store.getState().kind);
+  const [scope, setScope] = useState(() => store.getState().scope);
   /* asked again while open, as the node key does, it turns to that kind */
   const asked = useStore(store, (s) => s.asked);
-  useEffect(() => setFilter(store.getState().kind), [asked]);
+  useEffect(() => {
+    setFilter(store.getState().kind);
+    setScope(store.getState().scope);
+  }, [asked]);
+  /* a scope is of sessions, so it holds only while they are the kind listed */
+  const scoped = filter === "session" ? scope : null;
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const deferred = useDeferredValue(query);
   const groups = useMemo(
-    () => searchGroups(entries, deferred, filter, expanded),
-    [entries, deferred, filter, expanded],
+    () =>
+      searchGroups(
+        scoped
+          ? entries.filter((e) => e.kind === "session" && scoped.holds(e.session))
+          : entries,
+        deferred,
+        filter,
+        expanded,
+      ),
+    [entries, deferred, filter, expanded, scoped],
   );
   /* every row the arrows reach: a group's entries, then its "more" */
   const flat = useMemo(
@@ -342,7 +387,7 @@ function PaletteBody({
   useEffect(() => {
     setChoice(null);
     setExpanded((was) => (was.size ? new Set() : was));
-  }, [deferred, filter]);
+  }, [deferred, filter, scoped]);
   useEffect(() => {
     if (!activeKey) return;
     list.current
@@ -374,13 +419,25 @@ function PaletteBody({
     else navigate(e.route);
   };
 
+  /* a node's sessions: the list shows the node in use, so it changes with it */
+  const openSessionsOf = (nodeDid: string) => {
+    closeSearch();
+    if (nodeDid === selected) navigate({ name: "sessions" });
+    else switchToNode(nodeDid, actions.selectNode, { name: "sessions" });
+  };
+  const previewed =
+    current && !("more" in current) && PREVIEWED.has(filter) ? current : null;
+
   const onKeyDown = (ev: React.KeyboardEvent) => {
+    if (ev.key === "Backspace" && !query && scoped) setScope(null);
     if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
       ev.preventDefault();
       const step = ev.key === "ArrowDown" ? 1 : -1;
       if (flat.length) setActive((active + step + flat.length) % flat.length);
     } else if (isEnter(ev) && current) {
       ev.preventDefault();
+      if ((ev.metaKey || ev.ctrlKey) && !("more" in current) && current.kind === "node")
+        return openSessionsOf(current.nodeDid);
       run(current);
     } else if (ev.key === "Tab") {
       ev.preventDefault();
@@ -394,12 +451,28 @@ function PaletteBody({
     <div className="flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
       <div className="flex items-center gap-2 px-4 pt-4 pb-3">
         <Search className="size-4 shrink-0 text-muted-foreground" />
+        {scoped && (
+          <span className="flex h-6 max-w-56 shrink-0 items-center gap-1 rounded-md bg-accent pr-1 pl-2 text-xs">
+            <span className="truncate">{scoped.label}</span>
+            <button
+              type="button"
+              aria-label={`Search every session, not only ${scoped.label}`}
+              onClick={() => {
+                setScope(null);
+                searchInput.current?.focus();
+              }}
+              className="grid size-4 shrink-0 cursor-pointer place-items-center rounded text-muted-foreground hover:text-foreground"
+            >
+              <X className="size-3" />
+            </button>
+          </span>
+        )}
         <input
           ref={searchInput}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           {...SEARCH_FIELD}
-          placeholder="Search sessions, agents and settings"
+          placeholder={PLACEHOLDER[filter] ?? "Search sessions, agents and settings"}
           role="combobox"
           aria-expanded
           aria-controls={listId}
@@ -426,52 +499,69 @@ function PaletteBody({
           </button>
         ))}
       </div>
-      <div
-        ref={list}
-        id={listId}
-        role="listbox"
-        aria-label="Results"
-        className="min-h-0 flex-1 overflow-y-auto border-t border-border px-2 py-2"
-      >
-        {groups.length === 0 && (
-          <p className="px-3 py-8 text-center text-sm text-muted-foreground">
-            {deferred.trim()
-              ? `Nothing matches “${deferred.trim()}”`
-              : "Nothing here yet"}
-          </p>
-        )}
-        {groups.map((g) => (
-          <div key={g.kind} role="group" aria-label={g.label} className="pb-1">
-            <p className="px-3 pt-2 pb-1 text-xs text-muted-foreground">{g.label}</p>
-            {g.entries.map((e) => (
-              <Row
-                key={e.key}
-                id={`${listId}-${e.key}`}
-                entry={e}
-                active={e === current}
-                onHover={() => setActive(flat.indexOf(e))}
-                onRun={() => run(e)}
-              />
-            ))}
-            {g.more > 0 && (
-              <MoreRow
-                id={`${listId}-more:${g.kind}`}
-                itemKey={`more:${g.kind}`}
-                more={g.more}
-                active={current?.key === `more:${g.kind}`}
-                onHover={() =>
-                  setActive(flat.findIndex((i) => i.key === `more:${g.kind}`))
-                }
-                onRun={() => setExpanded((was) => new Set([...was, g.kind]))}
-              />
-            )}
+      <div className="flex min-h-0 flex-1 border-t border-border">
+        <div
+          ref={list}
+          id={listId}
+          role="listbox"
+          aria-label="Results"
+          className="min-h-0 min-w-0 flex-1 overflow-y-auto px-2 py-2"
+        >
+          {groups.length === 0 && (
+            <p className="px-3 py-8 text-center text-sm text-muted-foreground">
+              {deferred.trim()
+                ? `Nothing matches “${deferred.trim()}”`
+                : "Nothing here yet"}
+            </p>
+          )}
+          {groups.map((g) => (
+            <div key={g.kind} role="group" aria-label={g.label} className="pb-1">
+              <p className="px-3 pt-2 pb-1 text-xs text-muted-foreground">{g.label}</p>
+              {g.entries.map((e) => (
+                <Row
+                  key={e.key}
+                  id={`${listId}-${e.key}`}
+                  entry={e}
+                  active={e === current}
+                  onHover={() => setActive(flat.indexOf(e))}
+                  onRun={() => run(e)}
+                />
+              ))}
+              {g.more > 0 && (
+                <MoreRow
+                  id={`${listId}-more:${g.kind}`}
+                  itemKey={`more:${g.kind}`}
+                  more={g.more}
+                  active={current?.key === `more:${g.kind}`}
+                  onHover={() =>
+                    setActive(flat.findIndex((i) => i.key === `more:${g.kind}`))
+                  }
+                  onRun={() => setExpanded((was) => new Set([...was, g.kind]))}
+                />
+              )}
+            </div>
+          ))}
+        </div>
+        {/* the kinds with a preview keep its place while nothing is chosen,
+            so the list doesn't change width under the pointer */}
+        {PREVIEWED.has(filter) && (
+          <div
+            data-testid="search-preview"
+            className="w-84 shrink-0 overflow-y-auto border-l border-border p-4 max-md:hidden"
+          >
+            {previewed && <SearchPreview entry={previewed} onLeave={closeSearch} />}
           </div>
-        ))}
+        )}
       </div>
       <div className="flex items-center gap-4 border-t border-border px-4 py-2 text-xs text-muted-foreground">
         <span className="flex items-center gap-1.5">
-          Open <Kbd>↵</Kbd>
+          {previewed?.kind === "node" ? "Switch" : "Open"} <Kbd>↵</Kbd>
         </span>
+        {previewed?.kind === "node" && (
+          <span className="flex items-center gap-1.5">
+            Its sessions <Kbd>{IS_MAC ? "⌘↵" : "Ctrl ↵"}</Kbd>
+          </span>
+        )}
         <span className="flex items-center gap-1.5">
           Move <Kbd>↑</Kbd>
           <Kbd>↓</Kbd>
@@ -557,8 +647,15 @@ function Row({
           <EntryIcon entry={e} />
           <span className="min-w-0 flex-1 truncate">
             {e.title}
+            {/* a session's agent and node are its badge at the row's end */}
             {e.subtitle && (
-              <span className="ml-2 text-muted-foreground">{e.subtitle}</span>
+              <span
+                className={
+                  e.kind === "session" ? "sr-only" : "ml-2 text-muted-foreground"
+                }
+              >
+                {e.subtitle}
+              </span>
             )}
           </span>
         </>

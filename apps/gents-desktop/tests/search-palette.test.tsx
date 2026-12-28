@@ -17,6 +17,7 @@ import { node, publish, renderIn, renderRouted, testApp } from "./app-fixture";
 import { useExclusivePopover } from "../src/ui/hooks/useExclusivePopover";
 import { MailboxStack } from "../src/ui/screens/MailboxStack";
 import { avatarSrc } from "@/lib/avatar";
+import type { Route } from "@/lib/router";
 
 const NODE = "did:key:z6MkAgent";
 
@@ -75,7 +76,7 @@ const question = {
   createdAt: "2026-10-26T10:00:00Z",
 } satisfies MailboxItemView;
 
-function open() {
+function open(from: Route = { name: "sessions" }) {
   const app = testApp({
     deployments: [
       node({
@@ -104,7 +105,7 @@ function open() {
     ],
     selection: { nodeDid: NODE },
   });
-  const view = renderRouted(app, { name: "sessions" }, () => <SearchPalette />);
+  const view = renderRouted(app, from, () => <SearchPalette />);
   act(() => openSearch());
   return view;
 }
@@ -117,6 +118,24 @@ const options = (group: string) =>
     .map((o) => o.textContent);
 
 describe("the search palette", () => {
+  it("previews the chosen session or node beside the list, and nothing for other kinds", () => {
+    const view = open({ name: "session", sessionId: "release", nodeDid: NODE });
+    expect(screen.queryByTestId("search-preview")).toBeNull();
+    act(() => openSearch({ kind: "session" }));
+    const preview = () => within(screen.getByTestId("search-preview"));
+    expect(preview().getByRole("link", { name: "Worker run" })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowDown" });
+    expect(
+      preview().getByRole("link", { name: "Unreleased notes" }),
+    ).toBeInTheDocument();
+    act(() => openSearch({ kind: "node" }));
+    expect(preview().getByRole("link", { name: /Release check/ })).toBeInTheDocument();
+    /* Enter would switch to the node; with the command key it leads to its
+       sessions, and the palette closes behind it */
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter", metaKey: true });
+    expect(view.nav().route).toMatchObject({ name: "sessions" });
+  });
+
   it("asks the system not to autocorrect the query, so ↓ reaches the results", () => {
     open();
     const field = screen.getByRole("combobox");
