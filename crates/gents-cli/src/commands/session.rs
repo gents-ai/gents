@@ -33,42 +33,20 @@ fn session_access_role(value: &str) -> Result<SessionAccessRole> {
 async fn session_access(command: SessionAccessCommand) -> Result<()> {
     match command {
         SessionAccessCommand::Grant(args) => {
-            let (access, session) = session_access_target(&args).await?;
-            let receipt = gents_session::operations::session_access::grant(
-                &access,
-                &SessionAccessInput {
-                    session,
-                    subject_did: args.subject_did,
-                    role: session_access_role(&args.role)?,
-                },
-            )
-            .await
-            .map_err(OperationFailure::from)?;
-            close_offline_access(access).await;
+            let (access, input) = session_access_target(args).await?;
+            let receipt = gents_session::operations::session_access::grant(&access, &input)
+                .await
+                .map_err(OperationFailure::from)?;
             print_json(&receipt)
         }
         SessionAccessCommand::Revoke(args) => {
-            let (access, session) = session_access_target(&args).await?;
-            let receipt = gents_session::operations::session_access::revoke(
-                &access,
-                &SessionAccessInput {
-                    session,
-                    subject_did: args.subject_did,
-                    role: session_access_role(&args.role)?,
-                },
-            )
-            .await
-            .map_err(OperationFailure::from)?;
-            close_offline_access(access).await;
+            let (access, input) = session_access_target(args).await?;
+            let receipt = gents_session::operations::session_access::revoke(&access, &input)
+                .await
+                .map_err(OperationFailure::from)?;
             print_json(&receipt)
         }
         SessionAccessCommand::List(args) => {
-            let (access, _) = resolve_config_access_for(
-                args.home.as_deref(),
-                args.graphql.as_deref(),
-                Some("gents sessions access"),
-            )
-            .await?;
             let session = match args.session.as_deref() {
                 Some(session_id) => Some(SessionRef {
                     node_did: resolve_node_did(args.home.as_deref(), args.node_did.as_deref())?,
@@ -77,6 +55,12 @@ async fn session_access(command: SessionAccessCommand) -> Result<()> {
                 }),
                 None => None,
             };
+            let (access, _) = resolve_config_access_for(
+                args.home.as_deref(),
+                args.graphql.as_deref(),
+                Some("gents sessions access"),
+            )
+            .await?;
             let grants = gents_session::operations::session_access::list(
                 &access,
                 &SessionAccessListInput {
@@ -85,29 +69,41 @@ async fn session_access(command: SessionAccessCommand) -> Result<()> {
                 },
             )
             .await
-            .map_err(OperationFailure::from)?;
+            .map_err(OperationFailure::from);
             close_offline_access(access).await;
+            let grants = grants?;
             print_json(&json!({"count": grants.len(), "items": grants}))
         }
     }
 }
 
 async fn session_access_target(
-    args: &SessionAccessArgs,
-) -> Result<(gents_store::config_client::ConfigAccess, SessionRef)> {
+    args: SessionAccessArgs,
+) -> Result<(gents_store::config_client::ConfigAccess, SessionAccessInput)> {
+    let role = session_access_role(&args.role)?;
+    let node_did = resolve_node_did(args.home.as_deref(), args.node_did.as_deref())?;
     let (access, _) = resolve_config_access_for(
         args.home.as_deref(),
         args.graphql.as_deref(),
         Some("gents sessions access"),
     )
     .await?;
-    let node_did = resolve_node_did(args.home.as_deref(), args.node_did.as_deref())?;
+    if access.local_node().is_some() {
+        close_offline_access(access).await;
+        anyhow::bail!(
+            "start `gents runtime server` for this home or pass --graphql to manage session access"
+        );
+    }
     Ok((
         access,
-        SessionRef {
-            node_did,
-            session_id: args.session.clone(),
-            requester_did: args.requester_did.clone(),
+        SessionAccessInput {
+            session: SessionRef {
+                node_did,
+                session_id: args.session,
+                requester_did: args.requester_did,
+            },
+            subject_did: args.subject_did,
+            role,
         },
     ))
 }

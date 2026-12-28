@@ -70,18 +70,6 @@ async fn load_session_in_txn(
     })
 }
 
-async fn node_doc_in_txn(txn: &ConfigApplyTxn<'_>, node_did: &str) -> Result<String> {
-    let (doc_id, _) = gents_documents::read_desired_state_record_in_txn(
-        txn,
-        gents_store::collection::Collection::Node,
-        node_did,
-        node_did,
-    )
-    .await?
-    .with_context(|| format!("node {node_did} is unavailable"))?;
-    Ok(doc_id)
-}
-
 async fn grants_in_txn(
     txn: &ConfigApplyTxn<'_>,
     session_doc_id: &str,
@@ -173,11 +161,6 @@ async fn grant_in_txn(
             )
             .await?;
         let doc_id = created_doc_id(&created, COLLECTION)?;
-        if publisher_node.is_none() {
-            let node_doc = node_doc_in_txn(txn, &session.node_did).await?;
-            txn.add_resource_relationship(COLLECTION, &doc_id, "parent", "nodes", &node_doc)
-                .await?;
-        }
         txn.add_resource_relationship(COLLECTION, &doc_id, "session", "sessions", &session.doc_id)
             .await?;
         SessionAccessGrantView {

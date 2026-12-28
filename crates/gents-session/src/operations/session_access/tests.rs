@@ -57,7 +57,7 @@ async fn session_access_grants_lists_revokes_and_revives_native_roles() {
         "2026-12-01T00:00:00Z",
         AgentRequestAdmissionRecord::client(home.user.did()),
     );
-    let (session_doc, _) =
+    let (session_doc, agent_doc) =
         crate::request::lifecycle::client::reserve_client_targets(&home.user_access, &seed)
             .await
             .map_err(|error| anyhow::anyhow!("{error}"))
@@ -76,6 +76,25 @@ async fn session_access_grants_lists_revokes_and_revives_native_roles() {
     .await;
     let owner_local = delegated_local_access(&home, &home.user).await;
     let grantee_access = home.store.client_access(&grantee);
+    let manager = KeyIdentity::load_or_create(directory.path().join("manager.key"), None).unwrap();
+    grant_operator_user(
+        &home.store.node,
+        home.store.node_identity.as_ref(),
+        &manager,
+    )
+    .await;
+    home.user_access
+        .add_actor_relationship(
+            "Agent",
+            &agent_doc,
+            "administrator",
+            &manager.did().parse().unwrap(),
+        )
+        .await
+        .unwrap();
+    let manager_local = delegated_local_access(&home, &manager).await;
+    let nodes = manager_local.execute("{ Node { _docID } }").await.unwrap();
+    assert!(nodes["data"]["Node"].as_array().unwrap().is_empty());
     let list_input = SessionAccessListInput {
         session: Some(reference.clone()),
         include_revoked: false,
@@ -125,7 +144,7 @@ async fn session_access_grants_lists_revokes_and_revives_native_roles() {
     assert_eq!(grantee_active.len(), 1);
 
     let revoked = revoke(
-        &owner_local,
+        &manager_local,
         &access_input(reference.clone(), grantee.did(), SessionAccessRole::Reader),
     )
     .await
@@ -148,7 +167,7 @@ async fn session_access_grants_lists_revokes_and_revives_native_roles() {
     .unwrap();
     assert_eq!(history.len(), 1);
     assert!(history[0].revoked_at.is_some());
-    assert_eq!(history[0].revoked_by_did.as_deref(), Some(home.user.did()));
+    assert_eq!(history[0].revoked_by_did.as_deref(), Some(manager.did()));
 
     let revived = grant(
         &owner_local,
@@ -162,7 +181,7 @@ async fn session_access_grants_lists_revokes_and_revives_native_roles() {
     assert!(session_visible(&grantee_access, &session_doc).await);
 
     let replier = grant(
-        &owner_local,
+        &manager_local,
         &access_input(reference.clone(), grantee.did(), SessionAccessRole::Replier),
     )
     .await

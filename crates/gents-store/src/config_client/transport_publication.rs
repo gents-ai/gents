@@ -231,32 +231,31 @@ pub async fn project_transport_document(
         system.set(&key, b"pending").await?;
         changed = true;
     }
-    let (owner, local_publisher) =
-        if shared && collection_name != gents_protocol::schemas::SESSION_ACCESS_GRANT_NAME {
-            // Registration already bound this document to the publisher's Node.
-            let parent = document
-                .get(gents_protocol::schemas::PUBLISHER_NODE_ID_FIELD)
-                .and_then(|value| value.as_str())
-                .filter(|id| !id.is_empty())
-                .ok_or_else(|| failure("transport document has no publisher Node"))?;
-            let owner = context
-                .projected_owner(ids.id(BuiltInPolicy::Household), "nodes", parent)
+    let (owner, local_publisher) = if shared {
+        // Registration already bound this document to the publisher's Node.
+        let parent = document
+            .get(gents_protocol::schemas::PUBLISHER_NODE_ID_FIELD)
+            .and_then(|value| value.as_str())
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| failure("transport document has no publisher Node"))?;
+        let owner = context
+            .projected_owner(ids.id(BuiltInPolicy::Household), "nodes", parent)
+            .await?
+            .ok_or_else(|| failure("publisher Node has no registered owner"))?;
+        let local_publisher = collection_name == PEER_REGISTRY_NAME
+            && local_node(context, ids, runtime)
                 .await?
-                .ok_or_else(|| failure("publisher Node has no registered owner"))?;
-            let local_publisher = collection_name == PEER_REGISTRY_NAME
-                && local_node(context, ids, runtime)
-                    .await?
-                    .is_some_and(|(node, _)| node == parent);
-            (owner, local_publisher)
-        } else {
-            let Some((node, owner)) = local_node(context, ids, runtime).await? else {
-                return Ok(changed);
-            };
-            grant
-                .change("parent", Subject::entity_set("nodes", node, ""), false)
-                .await?;
-            (owner, true)
+                .is_some_and(|(node, _)| node == parent);
+        (owner, local_publisher)
+    } else {
+        let Some((node, owner)) = local_node(context, ids, runtime).await? else {
+            return Ok(changed);
         };
+        grant
+            .change("parent", Subject::entity_set("nodes", node, ""), false)
+            .await?;
+        (owner, true)
+    };
     if collection_name == PEER_REGISTRY_NAME
         && local_publisher
         && document.get("node_did").and_then(|value| value.as_str()) == Some(runtime.as_str())
