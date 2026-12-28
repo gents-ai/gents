@@ -12,6 +12,7 @@ import type { DraftState } from "./draft";
 import { focusField, Group, Unfold } from "./rows";
 import type { Draft, DraftMode } from "./behaviorDraft";
 import { AgentSummaryCards } from "./AgentCard";
+import { tagsInUse } from "./tags";
 
 export function AgentAbout({
   deployment,
@@ -162,6 +163,7 @@ export function AgentAbout({
             label="Tags"
             value={d.draft.tags}
             onChange={(v) => d.set("tags", v)}
+            suggestions={tagsInUse(deployment)}
           />
         </Group>
       </Unfold>

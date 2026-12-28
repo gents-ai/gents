@@ -5,6 +5,7 @@ import { cn } from "@gents/ui/lib/utils";
 import { excerptPatch } from "@/lib/excerptPatch";
 import { thinScrollbar } from "@/lib/scrollbar";
 import { useTheme } from "@/preferences";
+import type { Theme } from "@/theme";
 import { DiffWorkers } from "./diffWorkers";
 import { optionsFor, TOKENS } from "./pierreDiff";
 
@@ -15,11 +16,15 @@ const INLINE = { ...TOKENS, "--diff-view-bg": "transparent" } as CSSProperties;
 export default function InlineDiff({
   path,
   lines,
+  theme: fixed,
 }: {
   path: string;
   lines: readonly ToolDiffLineView[];
+  /** drawn in this theme rather than the app's */
+  theme?: Theme;
 }) {
-  const theme = useTheme();
+  const followed = useTheme();
+  const theme = fixed ?? followed;
   const patch = useMemo(() => excerptPatch(path, lines), [path, lines]);
   return (
     <DiffWorkers>

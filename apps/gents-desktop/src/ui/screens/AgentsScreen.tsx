@@ -52,6 +52,7 @@ import { href, replace, type Route } from "@/lib/router";
 import { RuntimeInviteReview } from "@/components/RuntimeInviteReview";
 import { NodeAvatar, nodeAvatarOf } from "./AgentAvatar";
 import { NodeHoverCard } from "./HoverCards";
+import { SharedWith } from "./SharedWith";
 import { StateDot, statusTone } from "./NodeFacts";
 import { isWorkingNode } from "@/lib/nodes";
 import { toastFailure } from "@/lib/failure";
@@ -215,6 +216,8 @@ export function AgentsScreen({
     };
     return <SetupScreen localOnly onCancel={close} onDone={close} />;
   }
+  /* on the way to that node's page */
+  if (setUpLocal && localNodeDid) return null;
 
   const groups = [
     {
@@ -682,6 +685,7 @@ const AgentRow = memo(function AgentRow({
           )}
         </span>
       </a>
+      {isWorkingNode(d, homeDid) && <SharedWith node={d} />}
       {needsSetup(d, configRead) && (
         <Button
           size="sm"

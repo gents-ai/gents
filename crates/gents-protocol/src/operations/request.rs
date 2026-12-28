@@ -238,6 +238,59 @@ pub struct RequestInterruptReceipt {
     pub already_interrupted: bool,
 }
 
+/// Stops a node's pending requests that an event or schedule trigger caused:
+/// those of a trigger, of an Agent, or of both.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BacklogStopInput {
+    pub node_did: String,
+    pub trigger_id: Option<String>,
+    pub agent_did: Option<String>,
+    /// The most requests one call attempts to stop.
+    pub limit: u64,
+}
+
+impl BacklogStopInput {
+    pub const DEFAULT_LIMIT: u64 = 1000;
+    pub const MAX_LIMIT: u64 = 10_000;
+
+    pub fn validate(mut self) -> Result<Self, RequestOperationError> {
+        self.trigger_id = self
+            .trigger_id
+            .map(|id| id.trim().to_owned())
+            .filter(|id| !id.is_empty());
+        self.agent_did = self
+            .agent_did
+            .map(|id| id.trim().to_owned())
+            .filter(|id| !id.is_empty());
+        if self.trigger_id.is_none() && self.agent_did.is_none() {
+            return Err(RequestOperationError::FieldRequired(
+                "trigger_id or agent_did",
+            ));
+        }
+        if !(1..=Self::MAX_LIMIT).contains(&self.limit) {
+            return Err(RequestOperationError::BacklogLimit(Self::MAX_LIMIT));
+        }
+        Ok(self)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BacklogStopRefusal {
+    pub request_doc_id: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BacklogStopReceipt {
+    pub node_did: String,
+    pub stopped: u64,
+    /// Requests whose stop did not return a confirmed outcome.
+    pub refused: Vec<BacklogStopRefusal>,
+    /// Whether pending requests are left that this call did not reach; the
+    /// same call continues.
+    pub more: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MailboxCauseRefusal {
@@ -272,6 +325,8 @@ impl std::fmt::Display for MailboxCauseRefusal {
 pub enum RequestOperationError {
     #[error("{0} is required")]
     FieldRequired(&'static str),
+    #[error("limit must be from 1 to {0}")]
+    BacklogLimit(u64),
     #[error("a message needs content, captured context or an attachment")]
     ContentRequired,
     #[error("this operation needs an authenticated client identity")]
@@ -410,6 +465,7 @@ impl RequestOperationError {
     pub fn code(&self) -> &'static str {
         match self {
             Self::FieldRequired(_) => "field_required",
+            Self::BacklogLimit(_) => "backlog_limit",
             Self::ContentRequired => "content_required",
             Self::IdentityRequired => "identity_required",
             Self::QueueEntryOwned => "queue_entry_owned",
@@ -440,6 +496,9 @@ impl RequestOperationError {
 
     pub fn next_call(&self) -> NextCall {
         match self {
+            Self::BacklogLimit(_) => NextCall::Inspect {
+                resource: "request",
+            },
             Self::FieldRequired(_)
             | Self::ContentRequired
             | Self::QueueEntryOwned

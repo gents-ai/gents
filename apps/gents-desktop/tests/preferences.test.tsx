@@ -9,6 +9,9 @@ import * as nativeShell from "../src/lib/nativeShell";
 import { usePlatformSetup } from "../src/ui/app/platform";
 import { preferences, resetPreferences, zoomLevel } from "../src/ui/preferences";
 
+/* jsdom has no constructed style sheets, which the drawn sample needs */
+vi.mock("../src/ui/screens/InlineDiff", () => ({ default: () => null }));
+
 afterEach(() => {
   vi.restoreAllMocks();
   resetPreferences();

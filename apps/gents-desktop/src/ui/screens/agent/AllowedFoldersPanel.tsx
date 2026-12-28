@@ -3,7 +3,6 @@ import { useHomeFolder } from "@/hooks/useHomeFolder";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@gents/ui/components/button";
 import { Input } from "@gents/ui/components/input";
-import { toast } from "sonner";
 import type {
   AllowedFolderAccess,
   AllowedFolders,
@@ -11,7 +10,7 @@ import type {
 import { useApp } from "@/app/AppContext";
 import { canPickDirectory, pickDirectory } from "../../../lib/nativeShell";
 import { Group, Row } from "./rows";
-import { errorText } from "../../../lib/errorText";
+import { toastFailure } from "@/lib/failure";
 
 const ACCESS_LABEL: Record<AllowedFolderAccess, string> = {
   read: "Read only",
@@ -31,7 +30,7 @@ export function AllowedFoldersPanel() {
       setFolders(await command());
       return true;
     } catch (error) {
-      toast.error(errorText(error));
+      toastFailure("change the allowed folders", error);
       return false;
     } finally {
       setBusy(false);
