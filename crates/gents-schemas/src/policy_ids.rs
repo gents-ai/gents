@@ -72,9 +72,9 @@ impl HomePolicyIds {
     /// home holds the same IDs. gents-store checks them against the seeds.
     pub fn embedded_vera() -> &'static Self {
         const EMBEDDED_VERA: HomePolicyIds = HomePolicyIds {
-            household: "602540c730e3f6265c8573071733b619c4faccfd6a66df47cfb74078a2ee95a9",
-            client_journal: "892a0e58078046d272f53661a1d1ec4091d13948122b4dc82a14eeddb3955618",
-            tool_file_change: "da40747a0af6694036fad9782e338525e2ad60b41e1eebd234c22916c2beff53",
+            household: "26d1165bd1cc3a14ba22a3636b3b169e222c3b46dcccec5a8db1a87ae70243ed",
+            client_journal: "3069ff3160b8a3ed61b522b0e1dff69612fcb309375601269fc41a52d8a603d5",
+            tool_file_change: "6188973832f38c37031c02018f41d408e0a442c059c87fe677fb9dd6a632ff97",
             transport_v2: false,
         };
         &EMBEDDED_VERA
@@ -82,9 +82,9 @@ impl HomePolicyIds {
 
     pub fn embedded_vera_transport_v2() -> &'static Self {
         static V2: HomePolicyIds = HomePolicyIds {
-            household: "f7a4194016563faccdc13a7f80834f43d1e52ddcef47d250a1acf0eedd7c55d1",
-            client_journal: "892a0e58078046d272f53661a1d1ec4091d13948122b4dc82a14eeddb3955618",
-            tool_file_change: "da40747a0af6694036fad9782e338525e2ad60b41e1eebd234c22916c2beff53",
+            household: "024f4b9059b76fcfe63751e6ead1ff2cd50105ff2532fc25922d0eac747afeeb",
+            client_journal: "3069ff3160b8a3ed61b522b0e1dff69612fcb309375601269fc41a52d8a603d5",
+            tool_file_change: "6188973832f38c37031c02018f41d408e0a442c059c87fe677fb9dd6a632ff97",
             transport_v2: true,
         };
         &V2
@@ -108,7 +108,12 @@ impl HomePolicyIds {
                 "@policy(id: \"$household\", resource: \"nodes\") {\n    node_did: String @index(unique: true)",
                 "@policy(id: \"$household\", resource: \"nodes\") {\n    node_did: String @index(unique: true) @immutable",
             );
-            for resource in ["discovery", "scoped_discovery", "enrollment_records"] {
+            for resource in [
+                "discovery",
+                "scoped_discovery",
+                "enrollment_records",
+                "session_access_grants",
+            ] {
                 let before =
                     format!("@policy(id: \"$household\", resource: \"{resource}\") @branchable {{");
                 let after = format!(
@@ -143,9 +148,9 @@ mod tests {
         for (path, sdl) in bundled_sdl() {
             let v2_sdl = v2.render(&sdl);
             let old_sdl = legacy.render(&sdl);
-            let transport = ["discovery", "scoped_discovery", "enrollment_records"]
+            let transport = crate::REPLICATED_PROTOCOL_COLLECTION_NAMES
                 .iter()
-                .any(|resource| sdl.contains(&format!("resource: \"{resource}\") @branchable {{")));
+                .any(|name| sdl.contains(&format!("type {name} ")));
             gated += usize::from(transport);
             let binding = "publisher_node: Node @immutable @policy(relation: \"parent\")";
             assert_eq!(v2_sdl.contains(binding), transport, "{}", path.display());
@@ -157,7 +162,7 @@ mod tests {
                 path.display()
             );
         }
-        assert_eq!(gated, 9);
+        assert_eq!(gated, crate::REPLICATED_PROTOCOL_COLLECTION_NAMES.len());
     }
 
     #[test]

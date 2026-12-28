@@ -514,6 +514,8 @@ resources:
         expr: writer + session->manage_access
       - name: delete
         expr: writer
+    collection:
+      create: parent->transport_publisher
   - name: sessions
     relations:
       - name: parent
