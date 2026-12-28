@@ -395,6 +395,8 @@ jobs:
           done
           tar -C release-source/apps/gents-desktop --exclude=./src-tauri --exclude=./tests -cf - . \
             | tar -C release-eval-context/apps/gents-desktop -xf -
+          mkdir -p release-eval-context/apps/gents-desktop/src-tauri
+          cp release-source/apps/gents-desktop/src-tauri/tauri.conf.json release-eval-context/apps/gents-desktop/src-tauri/
           cp -a release-source/third_party/gents-design release-eval-context/third_party/
           cp release-source/scripts/clean-desktop-package-dist.mjs release-eval-context/scripts/
           install -m 0644 release-source/LICENSE release-eval-context/LICENSE
