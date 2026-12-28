@@ -92,9 +92,9 @@ attribute [conformance_function] ClientAuthoredOutbox.withdraw
 
 namespace ClientRuntimeAccess
 
-deriving instance Lean.ToJson for RequestAdmission
+deriving instance Lean.ToJson for RequestAdmission, RowOperation
 
-attribute [conformance_function] admitRequest useRecorded
+attribute [conformance_function] admitRequest useRecorded rowOperation
 
 end ClientRuntimeAccess
 

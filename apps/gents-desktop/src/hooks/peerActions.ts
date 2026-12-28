@@ -109,6 +109,7 @@ export function createPeerActions({
   }
 
   return {
+    canReconnectNode: Boolean(api.reconnectNode),
     reconnectNode,
     requestRuntimeAccess,
     createRuntimeInvite,
