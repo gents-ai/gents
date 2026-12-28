@@ -366,6 +366,8 @@ fn export_all(dir: &Path) -> Result<(), String> {
         DesktopSessionSnapshot,
         SessionLiveDeltaRequest,
         SessionLiveDeltaView,
+        SessionOutlineMessage,
+        SessionOutlineView,
         SessionRowsView,
         SessionRowsWindow,
         MessageView,

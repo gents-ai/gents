@@ -152,6 +152,7 @@ where
             tauri_commands::chat::desktop_session_reload,
             tauri_commands::chat::desktop_session_live_delta,
             tauri_commands::chat::desktop_session_rows,
+            tauri_commands::chat::desktop_session_outline,
             tauri_commands::chat::desktop_tool_file_changes,
             tauri_commands::chat::desktop_session_review,
             tauri_commands::chat::desktop_review_undo,

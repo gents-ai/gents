@@ -34,6 +34,7 @@ permissions = [
   "allow-desktop-session-context-details",
   "allow-desktop-session-live-delta",
   "allow-desktop-session-rows",
+  "allow-desktop-session-outline",
   "allow-desktop-tool-file-changes",
   "allow-desktop-session-review",
   "allow-desktop-session-goal",

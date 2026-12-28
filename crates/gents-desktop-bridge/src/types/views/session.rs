@@ -782,6 +782,31 @@ pub struct SessionRowsView {
     pub query_count: i64,
 }
 
+/// One message the person sent: its number in the session, its first words
+/// and when it was sent. `text` is empty for one of only attachments.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SessionOutlineMessage {
+    pub sequence: i64,
+    pub text: String,
+    pub selected_skill_ids: Option<Vec<String>>,
+    pub timestamp: Option<String>,
+}
+
+/// The messages the person sent in a session, oldest first, without the
+/// replies or tool calls between them. A very long session gives its newest.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SessionOutlineView {
+    pub session_id: String,
+    pub node_did: String,
+    pub messages: Vec<SessionOutlineMessage>,
+    /// Why this client cannot read the session; no messages come with it.
+    pub unreadable: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]

@@ -160,6 +160,7 @@ import type { SessionForkResult } from "./SessionForkResult.js";
 import type { SessionGoalState } from "./SessionGoalState.js";
 import type { SessionLiveDeltaRequest } from "./SessionLiveDeltaRequest.js";
 import type { SessionLiveDeltaView } from "./SessionLiveDeltaView.js";
+import type { SessionOutlineView } from "./SessionOutlineView.js";
 import type { SessionProvenanceView } from "./SessionProvenanceView.js";
 import type { SessionRenameRequest } from "./SessionRenameRequest.js";
 import type { SessionReview } from "./SessionReview.js";
@@ -330,6 +331,7 @@ export type DesktopCommands = {
   desktop_session_fork_before_message: { args: { request: SessionForkBeforeRequest }; result: SessionForkResult };
   desktop_session_goal: { args: { nodeDid: string; sessionId: string }; result: SessionGoalState | null };
   desktop_session_live_delta: { args: { request: SessionLiveDeltaRequest }; result: SessionLiveDeltaView | null };
+  desktop_session_outline: { args: { sessionId: string; nodeDid?: string | null }; result: SessionOutlineView | null };
   desktop_session_provenance: { args: { request: DesktopSessionProvenanceRequest }; result: SessionProvenanceView };
   desktop_session_reload: { args: { sessionId: string; nodeDid?: string | null }; result: void };
   desktop_session_rename: { args: { request: SessionRenameRequest }; result: void };
