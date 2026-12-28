@@ -49,21 +49,82 @@ pub fn validate_datastore_surface(surface: &DatastoreToolSurfaceDocument) -> Res
     Ok(())
 }
 
+#[derive(Debug, Clone, thiserror::Error)]
+#[error(
+    "datastore tool `{tool_name}` from surface `{surface_id}` is no longer selected on this agent's Tools"
+)]
+pub struct DeselectedDatastoreTool {
+    pub tool_name: String,
+    pub surface_id: String,
+}
+
+impl DeselectedDatastoreTool {
+    pub fn in_error<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<&'a Self> {
+        gents_protocol::error_chain::find_source::<Self>(error)
+    }
+
+    pub fn recovery_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "ok": false,
+            "error": self.to_string(),
+            "recovery": {
+                "next_call": {
+                    "tool": gents_protocol::tool_names::CONFIG_TOOL_NAME,
+                    "args": { "argv": ["tools", "get"] }
+                },
+                "hint": format!(
+                    "Surface `{}` or tool `{}` was deselected or changed. Inspect Tools.datastore.datastore_tool_surface_ids with config tools get, or exit script / continue to the next turn so the refreshed tool surface takes effect.",
+                    self.surface_id, self.tool_name
+                )
+            }
+        })
+    }
+}
+
 pub fn confirm_visible_datastore_tool(
     surface: Option<&DatastoreToolSurfaceDocument>,
     expected: &SurfaceToolDecl,
 ) -> Result<()> {
-    let surface = surface.ok_or_else(|| anyhow!("datastore surface is unavailable"))?;
+    confirm_visible_datastore_tool_for(
+        surface,
+        surface.map(|doc| doc.surface_id.as_str()).unwrap_or(""),
+        expected,
+    )
+}
+
+fn confirm_visible_datastore_tool_for(
+    surface: Option<&DatastoreToolSurfaceDocument>,
+    surface_id: &str,
+    expected: &SurfaceToolDecl,
+) -> Result<()> {
+    let Some(surface) = surface else {
+        return Err(DeselectedDatastoreTool {
+            tool_name: expected.tool_name().to_owned(),
+            surface_id: surface_id.to_owned(),
+        }
+        .into());
+    };
+    if !surface.enabled {
+        return Err(DeselectedDatastoreTool {
+            tool_name: expected.tool_name().to_owned(),
+            surface_id: surface.surface_id.clone(),
+        }
+        .into());
+    }
     validate_datastore_surface(surface)?;
-    anyhow::ensure!(
-        surface
-            .entries
-            .as_deref()
-            .unwrap_or(&[])
-            .iter()
-            .any(|entry| entry == expected),
-        "datastore tool declaration is no longer present"
-    );
+    if !surface
+        .entries
+        .as_deref()
+        .unwrap_or(&[])
+        .iter()
+        .any(|entry| entry == expected)
+    {
+        return Err(DeselectedDatastoreTool {
+            tool_name: expected.tool_name().to_owned(),
+            surface_id: surface.surface_id.clone(),
+        }
+        .into());
+    }
     Ok(())
 }
 
@@ -84,7 +145,7 @@ pub(crate) async fn revalidate_visible_datastore_tool_in_txn(
         surface_id,
     )
     .await?;
-    confirm_visible_datastore_tool(surface.as_ref(), expected)
+    confirm_visible_datastore_tool_for(surface.as_ref(), surface_id, expected)
 }
 
 #[async_trait::async_trait]
@@ -220,7 +281,13 @@ pub async fn revalidate_datastore_tool_in_txn(
         .actor_did()
         .ok_or_else(|| anyhow!("datastore tool actor is required"))?;
     let (_, tools) = super::load_agent_context_and_tools_in_txn(txn, owner, actor).await?;
-    let tools = tools.ok_or_else(|| anyhow!("Agent has no selected Tools"))?;
+    let Some(tools) = tools else {
+        return Err(DeselectedDatastoreTool {
+            tool_name: expected.tool_name().to_owned(),
+            surface_id: surface_id.to_owned(),
+        }
+        .into());
+    };
     let ids = tools
         .datastore
         .as_ref()
@@ -264,6 +331,21 @@ pub(super) fn confirm_cached_datastore_tool(
     surface_id: &str,
     expected: &SurfaceToolDecl,
 ) -> Result<()> {
+    let still_linked = tools
+        .datastore
+        .as_ref()
+        .and_then(|datastore| datastore.datastore_tool_surface_ids.as_deref())
+        .is_some_and(|ids| ids.iter().any(|id| id == surface_id));
+    let target_surface = surfaces
+        .iter()
+        .find(|surface| surface.node_did == tools.node_did && surface.surface_id == surface_id);
+    if !still_linked || target_surface.is_none_or(|surface| !surface.enabled) {
+        return Err(DeselectedDatastoreTool {
+            tool_name: expected.tool_name().to_owned(),
+            surface_id: surface_id.to_owned(),
+        }
+        .into());
+    }
     let merged = merge_datastore_tool_surfaces(tools, surfaces)?;
     let matching_source = merged
         .surface_of_tool
@@ -274,10 +356,13 @@ pub(super) fn confirm_cached_datastore_tool(
         SurfaceToolDecl::Update(decl) => merged.update_tools.contains(decl),
         SurfaceToolDecl::Query(decl) => merged.query_tools.contains(decl),
     };
-    anyhow::ensure!(
-        matching_source && matching_declaration,
-        "datastore tool source or declaration is no longer selected"
-    );
+    if !(matching_source && matching_declaration) {
+        return Err(DeselectedDatastoreTool {
+            tool_name: expected.tool_name().to_owned(),
+            surface_id: surface_id.to_owned(),
+        }
+        .into());
+    }
     Ok(())
 }
 

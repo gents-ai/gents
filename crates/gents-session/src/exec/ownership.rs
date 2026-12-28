@@ -49,7 +49,9 @@ pub(crate) fn native_terminal_intent(
     match outcome {
         Some(ToolOutcome::Completed(_)) => NativeTerminalIntent::Completed,
         Some(ToolOutcome::Cancelled) => NativeTerminalIntent::Cancelled,
-        Some(ToolOutcome::TimedOut { .. }) => NativeTerminalIntent::TimedOut,
+        Some(ToolOutcome::TimedOut { .. } | ToolOutcome::CommandTimedOut { .. }) => {
+            NativeTerminalIntent::TimedOut
+        }
         Some(ToolOutcome::Failed { .. }) => NativeTerminalIntent::Failed,
         None => NativeTerminalIntent::Panicked,
     }

@@ -32,7 +32,7 @@ tool_name, and arguments object.
 Workflow: discover_tools -> describe_tool -> call_tool
 ";
 
-const SCRIPT_TOOL_DISCOVERY_POINTER: &str = "Additional granted tools are available inside `script`; discover them with `listTools()`, `searchTools(query)`, `describeTool(name)` (or `{\"discover\": \"list\"}`), and invoke them via `await tools.NAME({...})` or chained `await tools.NAME.sub(...)`.";
+const SCRIPT_TOOL_DISCOVERY_POINTER: &str = "Additional granted tools are available inside `script`; discover them with `listTools()`, `searchTools(query)`, `describeTool(name)` (or `{\"discover\": \"list\"}`), and invoke them via `await tools.NAME({...})` or chained `await tools.NAME.sub(...)` (JSON tool results are already returned as parsed JS objects/arrays; do not wrap objects in `JSON.parse()`).";
 
 const SOURCE_HEADER_GUIDANCE: &str = "\
 ## Message sources

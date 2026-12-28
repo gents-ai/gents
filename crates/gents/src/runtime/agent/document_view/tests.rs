@@ -2367,4 +2367,45 @@ async fn document_view_resolves_and_executes_update_surface_entries() {
     assert_eq!(parsed["document_id"], doc_id);
     assert_eq!(parsed["document"]["status"], "approved");
     assert_eq!(parsed["document"]["notes"], "ship it");
+
+    let gents_inference::resolved::ResolvedConfiguration::Documents(selection) =
+        &resolved_agent.configuration
+    else {
+        panic!("expected Documents configuration");
+    };
+    assert!(
+        selection
+            .current_in(Collection::DatastoreToolSurface)
+            .await
+            .unwrap(),
+        "freshly resolved DatastoreToolSurface must be current"
+    );
+    let mut updated_surface = surface_doc.clone();
+    updated_surface["display_name"] = serde_json::json!("Tickets v2");
+    env.access
+        .transact_write("test.docview.edit_surface_only", |txn| {
+            let updated_surface = updated_surface.clone();
+            Box::pin(async move {
+                let plan = DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
+                    collection: Collection::DatastoreToolSurface,
+                    add: updated_surface.clone(),
+                    update: updated_surface,
+                }])?;
+                apply_desired_state_plan(
+                    txn,
+                    &plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+    assert!(
+        !selection
+            .current_in(Collection::DatastoreToolSurface)
+            .await
+            .unwrap(),
+        "editing only DatastoreToolSurface must invalidate SelectedConfiguration::current_in(DatastoreToolSurface) so live tool rebinding fires"
+    );
 }

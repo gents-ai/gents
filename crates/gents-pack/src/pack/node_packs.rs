@@ -934,8 +934,8 @@ impl<'a> NodePacks<'a> {
     /// reads (`Identity.Tenant.blob_cache` / non-admin catalog isolation).
     pub async fn list_acp_scoped(&self, limit: usize, cursor: Option<&str>) -> Result<PackListing> {
         anyhow::ensure!(
-            (1..=50).contains(&limit),
-            "--limit must be between 1 and 50"
+            (1..=100).contains(&limit),
+            "--limit must be between 1 and 100"
         );
         let readable = super::readable_pack_installations(self.access, self.node_did).await?;
         let total = readable.len();
@@ -977,8 +977,8 @@ impl<'a> NodePacks<'a> {
     /// One page of the packs installed on this node or held by its store.
     pub async fn list(&self, limit: usize, cursor: Option<&str>) -> Result<PackListing> {
         anyhow::ensure!(
-            (1..=50).contains(&limit),
-            "--limit must be between 1 and 50"
+            (1..=100).contains(&limit),
+            "--limit must be between 1 and 100"
         );
         let store = self.home().map(PackStore::new);
         let mut names: BTreeMap<_, _> = match &store {

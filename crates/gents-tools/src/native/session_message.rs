@@ -264,10 +264,10 @@ pub fn render_process_help(topic: Option<&str>, allowlist: &[String]) -> String 
         None | Some("") | Some("help") => json!({
             "ok": true,
             "tool": PROCESS_TOOL_NAME,
-            "summary": "Spawn and manage session-scoped background processes (stopped on runtime exit; not for detached daemons). Completed processes notify you automatically — end your turn instead of polling.",
+            "summary": "Spawn and manage session-scoped background processes (stopped on runtime exit; not for detached daemons). Completed processes notify you automatically — for long-running builds/tests (>30-60s), end your turn to yield to the automatic background-completion wake rather than chaining repeated process wait calls (which risks request lease expiry).",
             "verbs": {
                 "spawn": "argv=[\"spawn\", \"<tool>\"] options={arguments?: object} — run an allowlisted tool in the background and return a process handle.",
-                "wait": "argv=[\"wait\", \"<handle>\"] options={timeout_secs?|timeout_ms?} — bounded wait for a spawned process handle (never cancels on timeout).",
+                "wait": "argv=[\"wait\", \"<handle>\"] options={timeout_secs?|timeout_ms?} — short bounded wait for a spawned process handle (never cancels on timeout; do not chain waits for long builds/tests — end your turn for the async wake).",
                 "read": "argv=[\"read\", \"<handle>\"] options={offset?, max_tokens?} — read an incremental byte-addressed slice of combined stdout+stderr.",
                 "list": "argv=[\"list\"] options={status?, limit?} — list manageable background processes in this session.",
                 "cancel": "argv=[\"cancel\", \"<handle>\"] options={reason?} — cancel a running background process, agent session-message call, or plugin job."
@@ -291,7 +291,7 @@ pub fn render_process_help(topic: Option<&str>, allowlist: &[String]) -> String 
             "verb": "wait",
             "usage": { "argv": ["wait", "<handle>"], "options": { "timeout_secs": DEFAULT_WAIT_PROCESS_TIMEOUT_SECS } },
             "description": format!(
-                "Wait up to timeout_secs for a background process started by process spawn to finish. Rejects handles from agent new, agent message, or workflow calls (inspect delegated sessions with sessions or agent read instead). Wait timeout, caller interruption, or caller deadline returns status \"running\" without cancelling the process. Default {DEFAULT_WAIT_PROCESS_TIMEOUT_SECS}s, max {MAX_WAIT_PROCESS_TIMEOUT_SECS}s."
+                "Wait up to timeout_secs for a background process started by process spawn to finish. Rejects handles from agent new, agent message, or workflow calls (inspect delegated sessions with sessions or agent read instead). Wait timeout, caller interruption, or caller deadline returns status \"running\" without cancelling the process. Default {DEFAULT_WAIT_PROCESS_TIMEOUT_SECS}s, max {MAX_WAIT_PROCESS_TIMEOUT_SECS}s. For long-running builds/tests, avoid chaining multiple wait calls (which burns turn budget and risks lease expiry); end your turn and let the automatic background-completion wake resume you."
             ),
             "options": {
                 "handle": "Process handle returned by process spawn (may also be passed positionally as argv[1]).",
@@ -465,7 +465,7 @@ impl Tool for ProcessTool {
         ToolDefinition {
             name: Self::NAME.to_owned(),
             description: format!(
-                "Session-scoped background processes (stopped on runtime exit, not detached daemons). Verbs: spawn <tool> (allowed: {allowed}; options={{arguments}}), wait|read|cancel <handle>, list, help [verb]. Completions notify automatically; end your turn instead of polling."
+                "Session-scoped background processes (stopped on runtime exit, not detached daemons). Verbs: spawn <tool> (allowed: {allowed}; options={{arguments}}), wait|read|cancel <handle>, list, help [verb]. For long builds/tests, end your turn for the automatic completion wake instead of chaining waits."
             ),
             parameters: argv_options_parameters(),
         }
