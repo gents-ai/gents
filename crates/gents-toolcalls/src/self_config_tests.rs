@@ -146,7 +146,7 @@ async fn pack_list_pages_the_packs_the_home_store_holds() {
     .unwrap();
     assert!(after["items"].as_array().unwrap().is_empty());
 
-    let error = config_call(&tools, &["pack", "list", "--limit", "51"])
+    let error = config_call(&tools, &["pack", "list", "--limit", "101"])
         .await
         .unwrap_err();
     assert!(error.contains("between 1 and 100"), "{error}");

@@ -39,8 +39,8 @@ Create a continuation checkpoint as one JSON object: a crisp living working-stat
 history of handoffs or just the latest changes. It replaces all earlier checkpoints so the next \
 turn can continue immediately without re-scanning old session transcripts. \
 Preserve the user's original intent, the active user prompt or ask, still-applicable constraints \
-and preferences, and explicit changes of direction. Preserve any unanswered user request or \
-question verbatim in critical_context. \
+and preferences, and explicit changes of direction. Preserve an unanswered user request or \
+question exactly in critical_context. \
 Reconcile earlier state with newer evidence. Keep decisions and rationale, concrete findings \
 from files and tools, key active identifiers (branch/PR/issue numbers, session/request/doc/config \
 IDs, open background process handles, exact failing test names), errors and fixes, and \

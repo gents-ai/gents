@@ -93,6 +93,10 @@ impl RepeatedToolProgress {
                 error_identity(*class, text, command_envelope)
                     .map(|identity| (StreakKind::Failure, identity, text))
             }
+            ToolOutcome::CommandTimedOut { text } => {
+                error_identity(FailureClass::External, text, command_envelope)
+                    .map(|identity| (StreakKind::Failure, identity, text))
+            }
             _ => None,
         };
         let Some((kind, identity, text)) = identity else {

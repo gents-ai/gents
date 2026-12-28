@@ -128,6 +128,7 @@ const ADAPTER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-loop/src/error.rs", &["ProviderReport::classify_failure_text"]),
     ("crates/gents-loop/src/tool.rs", &["schema_args_error"]),
     ("crates/gents-loop/src/tool_call_lifecycle/runtime.rs", &["classify_error_text"]),
+    ("crates/gents-plugin-exec/src/tool.rs", &["is_script_object_json_parse_error"]),
     ("crates/gents-observe/src/observe/trace_export.rs", &["looks_like_deadline_or_inference_failure"]),
     ("crates/gents-pack/src/plugin/http_calls.rs", &["InternalAddress::in_chain"]),
     ("crates/gents-pack/src/plugin/store.rs", &["is_not_found"]),

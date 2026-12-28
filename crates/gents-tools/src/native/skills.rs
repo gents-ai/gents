@@ -1,37 +1,26 @@
-use std::collections::VecDeque;
-use std::sync::{Arc, Mutex};
-
 use gents_documents::skills::{
     find_skill, render_activated_skill, skill_label, Skill, SkillToolCeiling,
 };
 use gents_loop::tool_call_lifecycle::FailureClass;
 
-const MAX_TRACKED_REQUESTS: usize = 32;
-
-#[derive(Debug)]
-pub struct LoadSkillError(pub String);
-
-impl std::fmt::Display for LoadSkillError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
+#[derive(Debug, thiserror::Error)]
+pub enum LoadSkillError {
+    #[error("{0}")]
+    NotFound(String),
+    #[error("{0}")]
+    Unavailable(String),
 }
-
-impl std::error::Error for LoadSkillError {}
 
 #[derive(Debug, serde::Deserialize)]
 pub struct LoadSkillArgs {
     pub name: String,
 }
 
-type LoadedSkillsByRequest = Arc<Mutex<VecDeque<(String, Vec<String>)>>>;
-
 #[derive(Clone)]
 pub struct LoadSkillTool {
     skills: Vec<Skill>,
     ceiling: SkillToolCeiling,
     selection: Option<gents_inference::resolved::SelectedConfiguration>,
-    loaded_by_request: LoadedSkillsByRequest,
 }
 
 impl LoadSkillTool {
@@ -41,7 +30,6 @@ impl LoadSkillTool {
             skills,
             ceiling,
             selection: None,
-            loaded_by_request: Arc::new(Mutex::new(VecDeque::new())),
         }
     }
 
@@ -60,28 +48,7 @@ impl LoadSkillTool {
             skills,
             ceiling,
             selection,
-            loaded_by_request: Arc::new(Mutex::new(VecDeque::new())),
         }
-    }
-
-    fn record_load(&self, request_id: &str, skill_id: &str) -> (bool, Vec<String>) {
-        let mut guard = self
-            .loaded_by_request
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some((_, loaded)) = guard.iter_mut().find(|(id, _)| id == request_id) {
-            let already_loaded = loaded.iter().any(|existing| existing == skill_id);
-            if !already_loaded {
-                loaded.push(skill_id.to_owned());
-            }
-            return (already_loaded, loaded.clone());
-        }
-        if guard.len() >= MAX_TRACKED_REQUESTS {
-            guard.pop_front();
-        }
-        let loaded = vec![skill_id.to_owned()];
-        guard.push_back((request_id.to_owned(), loaded.clone()));
-        (false, loaded)
     }
 }
 
@@ -115,31 +82,16 @@ impl gents_loop::tool::Tool for LoadSkillTool {
     async fn call(
         &self,
         args: Self::Args,
-        context: &gents_loop::tool::ToolCallEnvelope,
+        _context: &gents_loop::tool::ToolCallEnvelope,
     ) -> std::result::Result<Self::Output, Self::Error> {
         match find_skill(&self.skills, &args.name) {
             Some(skill) => {
                 if let Some(selection) = &self.selection {
-                    selection
-                        .check_skill(&skill.skill_id)
-                        .await
-                        .map_err(|_| LoadSkillError("selected skill is unavailable".into()))?;
+                    selection.check_skill(&skill.skill_id).await.map_err(|_| {
+                        LoadSkillError::Unavailable("selected skill is unavailable".into())
+                    })?;
                 }
-                let body = render_activated_skill(skill, &self.ceiling);
-                if let Some(request_id) = context
-                    .runtime()
-                    .and_then(|runtime| runtime.request_id.clone())
-                {
-                    let (already_loaded, loaded) = self.record_load(&request_id, &skill.skill_id);
-                    if already_loaded {
-                        return Ok(format!(
-                            "[Note: `{}` was already loaded earlier in this request (loaded skills: {}). Loaded skill instructions remain verbatim in context unless compacted; avoid reloading unnecessarily.]\n\n{body}",
-                            skill_label(skill),
-                            loaded.join(", "),
-                        ));
-                    }
-                }
-                Ok(body)
+                Ok(render_activated_skill(skill, &self.ceiling))
             }
             None => {
                 if let Some(selection) = &self.selection {
@@ -152,7 +104,9 @@ impl gents_loop::tool::Tool for LoadSkillTool {
                                 .collect::<Vec<_>>(),
                         )
                         .await
-                        .map_err(|_| LoadSkillError("selected skill is unavailable".into()))?;
+                        .map_err(|_| {
+                            LoadSkillError::Unavailable("selected skill is unavailable".into())
+                        })?;
                 }
                 let available = self
                     .skills
@@ -167,7 +121,7 @@ impl gents_loop::tool::Tool for LoadSkillTool {
                     })
                     .collect::<Vec<_>>()
                     .join(", ");
-                Err(LoadSkillError(format!(
+                Err(LoadSkillError::NotFound(format!(
                     "No skill named {:?}. Available skills: {available}.",
                     args.name.trim()
                 )))
@@ -176,10 +130,11 @@ impl gents_loop::tool::Tool for LoadSkillTool {
     }
 
     fn into_dyn_error(error: Self::Error) -> gents_loop::tool::ToolError {
-        gents_loop::tool::ToolError::ReportedFailure {
-            class: FailureClass::ToolReturnedError,
-            text: error.0,
-        }
+        let (class, text) = match error {
+            LoadSkillError::NotFound(text) => (FailureClass::ToolReturnedError, text),
+            LoadSkillError::Unavailable(text) => (FailureClass::ServiceUnavailable, text),
+        };
+        gents_loop::tool::ToolError::ReportedFailure { class, text }
     }
 }
 
@@ -187,9 +142,6 @@ impl gents_loop::tool::Tool for LoadSkillTool {
 mod tests {
     use super::*;
     use gents_loop::tool::Tool;
-    use gents_loop::tool_call_lifecycle::runtime::{
-        CurrentToolRuntimeContext, ToolRequestIdentity, ToolScopeEntry,
-    };
     use gents_loop::tool_call_lifecycle::ToolOutcome;
 
     fn sample_tool() -> LoadSkillTool {
@@ -234,41 +186,49 @@ mod tests {
     }
 
     #[nuclei::test]
-    async fn duplicate_load_in_same_request_notes_already_loaded() {
+    async fn unavailable_skill_error_classifies_as_service_unavailable() {
+        let outcome = ToolOutcome::from_dispatch(
+            "load_skill",
+            Err(LoadSkillTool::into_dyn_error(LoadSkillError::Unavailable(
+                "selected skill is unavailable".into(),
+            ))),
+        );
+        match outcome {
+            ToolOutcome::Failed { class, .. } => {
+                assert_eq!(class, FailureClass::ServiceUnavailable);
+            }
+            other => panic!("expected Failed, got {other:?}"),
+        }
+    }
+
+    #[nuclei::test]
+    async fn load_skill_accepts_slug_short_name_and_display_name() {
         let tool = sample_tool();
-        let mut entry = ToolScopeEntry::new(None, nuclei::sync::CancellationToken::new());
-        entry.identity = Some(ToolRequestIdentity::new(
-            None,
-            None,
-            None,
-            Some("req-42".into()),
-        ));
-        let envelope = gents_loop::tool::ToolCallEnvelope::new(Some(
-            CurrentToolRuntimeContext::entered(None, entry),
-        ));
-        let first = tool
+        let by_slug = tool
             .call(
                 LoadSkillArgs {
                     name: "living-knowledge".into(),
                 },
-                &envelope,
+                &gents_loop::tool::ToolCallEnvelope::default(),
             )
             .await
             .expect("slug matches Living knowledge");
-        assert!(!first.contains("already loaded earlier"), "{first}");
-        let second = tool
+        assert!(
+            by_slug.contains("Follow the living knowledge rules."),
+            "{by_slug}"
+        );
+        let by_name = tool
             .call(
                 LoadSkillArgs {
                     name: "Living knowledge".into(),
                 },
-                &envelope,
+                &gents_loop::tool::ToolCallEnvelope::default(),
             )
             .await
-            .expect("second load succeeds");
-        assert!(second.contains("already loaded earlier"), "{second}");
+            .expect("display name matches Living knowledge");
         assert!(
-            second.contains("Follow the living knowledge rules."),
-            "{second}"
+            by_name.contains("Follow the living knowledge rules."),
+            "{by_name}"
         );
     }
 }

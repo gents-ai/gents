@@ -664,15 +664,7 @@ impl gents_loop::tool::Tool for BoundedWriteTool {
     }
 
     fn into_dyn_error(error: Self::Error) -> gents_loop::tool::ToolError {
-        if let Some(deselected) =
-            gents_documents::DeselectedDatastoreTool::in_error(error.0.as_ref())
-        {
-            return gents_loop::tool::ToolError::ReportedFailure {
-                class: gents_loop::tool_call_lifecycle::FailureClass::ToolReturnedError,
-                text: deselected.recovery_json().to_string(),
-            };
-        }
-        gents_loop::tool::ToolError::ToolCallError(Box::new(error))
+        crate::defra_tools::into_datastore_tool_error(error, |err| &err.0)
     }
 }
 

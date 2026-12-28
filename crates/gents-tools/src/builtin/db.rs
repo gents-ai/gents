@@ -31,8 +31,14 @@ pub struct DbParams {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("{0}")]
-pub struct DbError(String);
+pub enum DbError {
+    #[error("{0}")]
+    Refusal(String),
+    #[error("{0}")]
+    Unavailable(String),
+    #[error(transparent)]
+    Tool(#[from] gents_loop::tool::ToolError),
+}
 
 /// Canonical help text for `db mutate` (`argv: ["help", "mutate", COMMAND?]`),
 /// shared by `DbTool` and `WriteTool`.
@@ -304,7 +310,7 @@ impl DbTool {
             "examples": Value::Object(self.advertised_examples()),
             "topics": topics
         });
-        serde_json::to_string(&payload).map_err(|error| DbError(error.to_string()))
+        serde_json::to_string(&payload).map_err(|error| DbError::Refusal(error.to_string()))
     }
 
     fn dispatch_query_help(
@@ -426,7 +432,7 @@ impl DbTool {
             ));
         }
         crate::builtin::p2p::help_reply(topic.first().copied(), p2p.mutates_enabled())
-            .map_err(|error| DbError(error.to_string()))
+            .map_err(|error| DbError::Refusal(error.to_string()))
     }
 
     fn dispatch_help(&self, args: DbParams) -> Result<String, DbError> {
@@ -492,7 +498,7 @@ impl DbTool {
                     ));
                 }
                 crate::builtin::schema_help::help_page_for_db(&words, &self.skill_pointers)
-                    .map_err(|error| DbError(error.to_string()))
+                    .map_err(|error| DbError::Refusal(error.to_string()))
             }
             "query" => {
                 self.dispatch_query_help(None, rest, via_domain_prefix, dash_help, &args.options)
@@ -602,7 +608,7 @@ impl DbTool {
                     ));
                 }
                 crate::builtin::schema_help::help_page_for_db(&words, &self.skill_pointers)
-                    .map_err(|error| DbError(error.to_string()))
+                    .map_err(|error| DbError::Refusal(error.to_string()))
             }
             other => {
                 let verbs = self.advertised_verbs().join(", ");
@@ -623,7 +629,7 @@ impl DbTool {
 }
 
 fn db_error(message: impl Into<String>, recovery: Value) -> DbError {
-    DbError(json!({"error": message.into(), "recovery": recovery}).to_string())
+    DbError::Refusal(json!({"error": message.into(), "recovery": recovery}).to_string())
 }
 
 fn extract_schema_params(
@@ -839,10 +845,13 @@ impl Tool for DbTool {
                     ));
                 }
                 let params = extract_schema_params(sub_argv, args.options)?;
-                schema
-                    .call_schema(params, context)
-                    .await
-                    .map_err(|error| DbError(error.to_string()))
+                schema.call_schema(params, context).await.map_err(|error| {
+                    if error.is_store_unavailable() {
+                        DbError::Unavailable(error.to_string())
+                    } else {
+                        DbError::Refusal(error.to_string())
+                    }
+                })
             }
             "query" => {
                 let Some(query) = &self.query else {
@@ -862,10 +871,13 @@ impl Tool for DbTool {
                     ));
                 }
                 let params = extract_query_params(sub_argv, args.options)?;
-                query
-                    .call_query(params, context)
-                    .await
-                    .map_err(|error| DbError(error.to_string()))
+                query.call_query(params, context).await.map_err(|error| {
+                    if error.is_store_unavailable() {
+                        DbError::Unavailable(error.to_string())
+                    } else {
+                        DbError::Refusal(error.to_string())
+                    }
+                })
             }
             "mutate" => {
                 let Some(mutate) = &self.mutate else {
@@ -903,12 +915,9 @@ impl Tool for DbTool {
                         json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "mutate"]}}),
                     ));
                 }
-                let payload =
-                    serde_json::to_string(&args).map_err(|error| DbError(error.to_string()))?;
-                mutate
-                    .call(payload, context)
-                    .await
-                    .map_err(|error| DbError(error.to_string()))
+                let payload = serde_json::to_string(&args)
+                    .map_err(|error| DbError::Refusal(error.to_string()))?;
+                mutate.call(payload, context).await.map_err(DbError::Tool)
             }
             "p2p" => {
                 let Some(p2p) = &self.p2p else {
@@ -938,7 +947,13 @@ impl Tool for DbTool {
                     context,
                 )
                 .await
-                .map_err(|error| DbError(error.to_string()))
+                .map_err(|error| {
+                    if error.is_store_unavailable() {
+                        DbError::Unavailable(error.to_string())
+                    } else {
+                        DbError::Refusal(error.to_string())
+                    }
+                })
             }
             other => {
                 let granted = self.granted_subcommands();
@@ -971,9 +986,16 @@ impl Tool for DbTool {
     }
 
     fn into_dyn_error(error: Self::Error) -> gents_loop::tool::ToolError {
-        gents_loop::tool::ToolError::ReportedFailure {
-            class: gents_loop::tool_call_lifecycle::FailureClass::ToolReturnedError,
-            text: error.0,
+        match error {
+            DbError::Refusal(text) => gents_loop::tool::ToolError::ReportedFailure {
+                class: gents_loop::tool_call_lifecycle::FailureClass::ToolReturnedError,
+                text,
+            },
+            DbError::Unavailable(text) => gents_loop::tool::ToolError::ReportedFailure {
+                class: gents_loop::tool_call_lifecycle::FailureClass::ServiceUnavailable,
+                text,
+            },
+            DbError::Tool(tool_error) => tool_error,
         }
     }
 }

@@ -186,30 +186,42 @@ pub fn find_skill<'a>(skills: &'a [Skill], needle: &str) -> Option<&'a Skill> {
     skills
         .iter()
         .find(|skill| {
-            skill.name == needle
-                || skill.skill_id == needle
-                || display_name(skill) == needle
-                || skill_short_name(&skill.skill_id) == needle
+            skill.name == needle || skill.skill_id == needle || display_name(skill) == needle
         })
         .or_else(|| {
             skills.iter().find(|skill| {
                 skill.name.eq_ignore_ascii_case(needle)
                     || skill.skill_id.eq_ignore_ascii_case(needle)
                     || display_name(skill).eq_ignore_ascii_case(needle)
-                    || skill_short_name(&skill.skill_id).eq_ignore_ascii_case(needle)
             })
+        })
+        .or_else(|| {
+            skills
+                .iter()
+                .find(|skill| skill_short_name(&skill.skill_id) == needle)
+        })
+        .or_else(|| {
+            skills
+                .iter()
+                .find(|skill| skill_short_name(&skill.skill_id).eq_ignore_ascii_case(needle))
         })
         .or_else(|| {
             let norm = normalize_skill_key(needle);
             if norm.is_empty() {
                 return None;
             }
-            skills.iter().find(|skill| {
-                normalize_skill_key(&skill.name) == norm
-                    || normalize_skill_key(&skill.skill_id) == norm
-                    || normalize_skill_key(&display_name(skill)) == norm
-                    || normalize_skill_key(skill_short_name(&skill.skill_id)) == norm
-            })
+            skills
+                .iter()
+                .find(|skill| {
+                    normalize_skill_key(&skill.name) == norm
+                        || normalize_skill_key(&skill.skill_id) == norm
+                        || normalize_skill_key(&display_name(skill)) == norm
+                })
+                .or_else(|| {
+                    skills.iter().find(|skill| {
+                        normalize_skill_key(skill_short_name(&skill.skill_id)) == norm
+                    })
+                })
         })
 }
 
@@ -469,6 +481,41 @@ mod tests {
         }
         assert!(find_skill(&skills, "   ").is_none());
         assert!(find_skill(&skills, "unknown-skill").is_none());
+
+        let shadowed = vec![
+            Skill {
+                skill_id: "acme::review".into(),
+                node_did: "did:node".into(),
+                name: "Acme review".into(),
+                description: "Namespaced review".into(),
+                instructions: "Acme".into(),
+                source_directory: None,
+                tool_refs: Vec::new(),
+                covers: Vec::new(),
+                display_name: None,
+                enabled: true,
+            },
+            Skill {
+                skill_id: "review".into(),
+                node_did: "did:node".into(),
+                name: "review".into(),
+                description: "Exact review".into(),
+                instructions: "Exact".into(),
+                source_directory: None,
+                tool_refs: Vec::new(),
+                covers: Vec::new(),
+                display_name: None,
+                enabled: true,
+            },
+        ];
+        assert_eq!(
+            find_skill(&shadowed, "review").map(|skill| skill.skill_id.as_str()),
+            Some("review")
+        );
+        assert_eq!(
+            find_skill(&shadowed, "acme::review").map(|skill| skill.skill_id.as_str()),
+            Some("acme::review")
+        );
     }
 
     #[test]

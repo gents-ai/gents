@@ -810,14 +810,84 @@ def validReasoningCandidate (issuer : ReplayIssuer) (wire : ReplayWire)
         | _ => false
   | _, _ => false
 
-/-- A row needs canonical replay evidence on `wire` only if it carries at least
-one reasoning block whose payload shape is replayable on `wire`. Cross-provider
-or summary-only reasoning rows are always stripped without consulting storage. -/
-def rowNeedsReplayEvidence (wire : ReplayWire) (row : TaggedReplayRow) : Bool :=
+/-- True when `row` carries at least one reasoning block whose payload shape is
+replayable on `wire`. -/
+def hasReplayableReasoning (wire : ReplayWire) (row : TaggedReplayRow) : Bool :=
   row.blocks.any fun block =>
     match block with
     | .reasoning _ parts => replayableReasoning wire parts
     | _ => false
+
+/-- True when `row` carries a reasoning block at or past its contiguous
+`blockIndices` prefix, so `projectRecoveredPrefix` can drop that reasoning
+block if canonical storage identifies `row` as a recovered turn. -/
+def hasPostGapReasoning (row : TaggedReplayRow) : Bool :=
+  replayRowIndicesValid row &&
+    let cutoff := sourcePrefixLength row
+    (row.blockIndices.zip row.blocks).any fun pair => !keepRecoveredBlock cutoff pair
+
+/-- A row needs canonical replay evidence on `wire` iff it carries reasoning
+replayable on `wire`, or carries post-gap reasoning that recovery projection
+could drop (keeping preceding valid turns intact). -/
+def rowNeedsReplayEvidence (wire : ReplayWire) (row : TaggedReplayRow) : Bool :=
+  hasReplayableReasoning wire row || hasPostGapReasoning row
+
+/-- Distinct canonical replay tags required from storage for `rows` on `wire`.
+When no row carries any reasoning block replayable on `wire`, no candidate can
+be valid and storage need not be consulted at all. -/
+def neededReplayTags (wire : ReplayWire) (rows : List TaggedReplayRow) : List ReplayTag :=
+  if !rows.any (hasReplayableReasoning wire) then []
+  else
+    rows.foldl (fun acc row =>
+      if rowNeedsReplayEvidence wire row then
+        match row.source with
+        | some tag => if acc.contains tag then acc else acc ++ [tag]
+        | none => acc
+      else acc) []
+
+theorem projectRecoveredPrefix_eq_self_of_no_post_gap
+    (resolve : ReplayTag → List ResolvedReplayEvidence) (row : TaggedReplayRow)
+    (h : hasPostGapReasoning row = false) :
+    projectRecoveredPrefix resolve row = row := by
+  cases row with
+  | mk source physicalHeader blockIndices blocks =>
+      unfold projectRecoveredPrefix
+      cases source with
+      | none => rfl
+      | some tag =>
+          dsimp only
+          cases resolve tag with
+          | nil => rfl
+          | cons evidence rest =>
+              cases rest with
+              | nil =>
+                  dsimp only
+                  split
+                  · rfl
+                  · rename_i hcond
+                    have hvalid : replayRowIndicesValid
+                        { source := some tag, physicalHeader, blockIndices, blocks } = true := by
+                      simp only [Bool.or_eq_true, bne_iff_ne, ne_eq, Bool.not_eq_true',
+                        not_or] at hcond
+                      exact Bool.eq_true_of_not_eq_false hcond.right
+                    have hall : ∀ p ∈ blockIndices.zip blocks,
+                        keepRecoveredBlock (sourcePrefixLength
+                          { source := some tag, physicalHeader, blockIndices, blocks }) p = true := by
+                      unfold hasPostGapReasoning at h
+                      simp only [hvalid, Bool.true_and, List.any_eq_false, Bool.not_eq_true,
+                        Bool.not_eq_false'] at h
+                      exact h
+                    have hfilt : (blockIndices.zip blocks).filter
+                        (keepRecoveredBlock (sourcePrefixLength
+                          { source := some tag, physicalHeader, blockIndices, blocks })) =
+                        blockIndices.zip blocks :=
+                      List.filter_eq_self.mpr hall
+                    have hlen : blockIndices.length = blocks.length := by
+                      unfold replayRowIndicesValid at hvalid
+                      simp only [Bool.and_eq_true, beq_iff_eq] at hvalid
+                      exact hvalid.1
+                    rw [hfilt, List.map_fst_zip _ _ hlen.le, List.map_snd_zip _ _ hlen.ge]
+              | cons _ _ => rfl
 
 theorem nonReplayableCandidate_never_valid (issuer : ReplayIssuer) (wire : ReplayWire)
     (resolve : ReplayTag → List ResolvedReplayEvidence)

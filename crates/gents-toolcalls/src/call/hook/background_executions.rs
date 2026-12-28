@@ -1035,7 +1035,7 @@ impl BackgroundExecutionRegistry {
                         RetainedStopReceipt::Timeout => {
                             ("failed", String::new(), Some("deadline_exceeded"))
                         }
-                        RetainedStopReceipt::Failure(_) => {
+                        RetainedStopReceipt::Failure(outcome) => {
                             let request_doc = lifecycle.request_doc_id().ok_or_else(|| {
                                 anyhow::anyhow!(
                                     "settled tool invocation lacks its physical request"
@@ -1051,7 +1051,13 @@ impl BackgroundExecutionRegistry {
                             )
                             .await?
                             .into_text();
-                            ("failed", raw, Some("tool_failed"))
+                            let reason = match outcome {
+                                gents_loop::tool_call_lifecycle::ToolOutcome::CommandTimedOut {
+                                    ..
+                                } => Some("deadline_exceeded"),
+                                _ => Some("tool_failed"),
+                            };
+                            ("failed", raw, reason)
                         }
                     };
                     crate::background::completion::append_background_tool_completion(lifecycle.node(), &lifecycle.access()?, &crate::background::completion::BackgroundToolCompletion { parent_session_id: lifecycle.session_id(), parent_request_id: &calling_request_id, tool_call_doc_id: &doc, tool_name: lifecycle.tool_name(), status, result: &output, reason, wake: gents_protocol::request_lifecycle::RequestHopCause::Continuation })

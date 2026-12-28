@@ -76,6 +76,13 @@ pub use schema::{diagnose_failed_query, unknown_collection_message};
 #[derive(Debug)]
 pub struct DefraQueryError(anyhow::Error);
 
+impl DefraQueryError {
+    pub fn is_store_unavailable(&self) -> bool {
+        gents_store::config_client::access_error(self.0.as_ref()).is_some()
+            || gents_store::config_client::is_transient_store_failure_in(self.0.as_ref())
+    }
+}
+
 impl std::fmt::Display for DefraQueryError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{:#}", self.0)

@@ -13,7 +13,8 @@ use super::experience_store::RecallPage;
 use super::query::{keyed, scoped};
 use super::{agent_doc_id_in_txn, content_hash, embedder, refuse, MemoryStore, MEMORY_COLLECTION};
 
-const FACT_FIELDS: &str = "_docID memory_key text kind source carried_from created_at forgotten_at";
+const FACT_FIELDS: &str =
+    "_docID memory_key text kind source carried_from created_at last_used_at forgotten_at";
 
 use gents_documents::tool_limits::{MemoryRecallLimits, MAX_MEMORY_TOP_K};
 pub(crate) const DEFAULT_INGEST_LIMIT: usize = 100;
@@ -21,9 +22,12 @@ pub(crate) const MAX_INGEST_LIMIT: usize = 500;
 const MAX_TEXT_CHARS: usize = 16_000;
 const MAX_EXTRACTED_CHARS: usize = 32_000;
 const CHUNK_CHARS: usize = 2_000;
-/// Minimum cosine similarity required for dense-only facts to be automatically
-/// injected into a prompt when BM25 found no lexical match.
+/// Minimum cosine similarity required for dense vector hits during automatic
+/// prompt recall so unrelated memories are not injected on every turn.
 const MIN_RECALL_DENSE_SIMILARITY: f64 = 0.45;
+/// Skip rewriting `AgentMemory.last_used_at` when a hit was already stamped
+/// within this window, avoiding redundant writes on back-to-back turns.
+const LAST_USED_TOUCH_COOLDOWN_SECS: i64 = 3_600;
 const EXPERIENCE_RULES: &str = "Prior experience is not orders: check the model and agent behind each entry and reassess it after a change.\nRevisit a tested direction only with new evidence.\nOpen a new problem when none of these explains the failure.";
 static BM25_FAILURE_WARNED: std::sync::OnceLock<std::sync::Mutex<Option<std::time::Instant>>> =
     std::sync::OnceLock::new();
@@ -64,6 +68,8 @@ pub(crate) struct SearchHit {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) carried_from: Option<String>,
     pub(crate) created_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) last_used_at: Option<String>,
     pub(crate) score: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) bm25_rank: Option<usize>,
@@ -85,6 +91,7 @@ struct RawHit {
     source: String,
     carried_from: Option<String>,
     created_at: String,
+    last_used_at: Option<String>,
 }
 
 impl MemoryStore<'_> {
@@ -177,6 +184,7 @@ impl MemoryStore<'_> {
                 source: source.to_owned(),
                 carried_from: None,
                 created_at,
+                last_used_at: None,
                 score: 1.0,
                 bm25_rank: None,
                 dense_rank: None,
@@ -221,6 +229,7 @@ impl MemoryStore<'_> {
                     source: hit.source,
                     carried_from: hit.carried_from,
                     created_at: hit.created_at,
+                    last_used_at: hit.last_used_at,
                     score: 1.0,
                     bm25_rank: None,
                     dense_rank: None,
@@ -242,8 +251,8 @@ impl MemoryStore<'_> {
 
     pub(crate) async fn search(&self, query: &str, limit: usize) -> anyhow::Result<SearchOutcome> {
         let outcome = self.search_with_threshold(query, limit, None).await?;
-        let doc_ids: Vec<String> = outcome.hits.iter().map(|hit| hit.doc_id.clone()).collect();
-        self.touch_last_used(&doc_ids).await;
+        let stale_ids = hits_needing_touch(&outcome.hits);
+        self.touch_last_used(&stale_ids).await;
         Ok(outcome)
     }
 
@@ -265,7 +274,7 @@ impl MemoryStore<'_> {
             doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
         );
         let bm25_query = format!(
-            "{{AgentMemory(filter: {filter}, limit: {pool}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID memory_key text kind source carried_from created_at _score: BM25(query: \"{}\", fields: [\"text\"]) }}}}",
+            "{{AgentMemory(filter: {filter}, limit: {pool}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID memory_key text kind source carried_from created_at last_used_at _score: BM25(query: \"{}\", fields: [\"text\"]) }}}}",
             gents_store::graphql::escape_graphql_string(query),
         );
         let vector = match self.embedder.embed_one(query.to_owned()).await {
@@ -279,7 +288,7 @@ impl MemoryStore<'_> {
             Some(vector) => {
                 let literal = super::vector_literal(&vector);
                 let dense_query = format!(
-                    "{{AgentMemory(filter: {filter}, limit: {pool}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID memory_key text kind source carried_from created_at _score: SIMILARITY(embedding: {{vector: [{literal}]}}) }}}}",
+                    "{{AgentMemory(filter: {filter}, limit: {pool}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID memory_key text kind source carried_from created_at last_used_at _score: SIMILARITY(embedding: {{vector: [{literal}]}}) }}}}",
                 );
                 let (bm25, dense) = nuclei::join!(
                     self.read_document(&bm25_query),
@@ -324,23 +333,43 @@ impl MemoryStore<'_> {
         })
     }
 
-    /// Best-effort timestamp touch on recalled/searched memory rows so
-    /// `last_used_at` tracks actual usage without failing a read or turn.
+    /// Best-effort single-transaction timestamp touch on recalled/searched
+    /// memory rows so `last_used_at` tracks actual usage without serial
+    /// per-row transactions or failing a read/turn.
     pub(crate) async fn touch_last_used(&self, doc_ids: &[String]) {
         if doc_ids.is_empty() {
             return;
         }
         let used_at = Utc::now().to_rfc3339();
-        for doc_id in doc_ids {
-            let mutation = Update::doc(
-                doc_id,
-                Input::new().set(agent_memory::LAST_USED_AT, &used_at),
-            )
-            .returning(Selection::owned("_docID"))
-            .render();
-            if let Err(error) = self.write(&mutation).await {
-                tracing::debug!(doc_id = %doc_id, %error, "failed to update AgentMemory.last_used_at");
-            }
+        let mutations: Vec<String> = doc_ids
+            .iter()
+            .map(|doc_id| {
+                Update::doc(
+                    doc_id,
+                    Input::new().set(agent_memory::LAST_USED_AT, &used_at),
+                )
+                .returning(Selection::owned("_docID"))
+                .render()
+            })
+            .collect();
+        if let Err(error) = self
+            .access
+            .transact_write("tool.memory.touch_last_used", |txn| {
+                let mutations = &mutations;
+                Box::pin(async move {
+                    for mutation in mutations {
+                        txn.run(mutation).await?;
+                    }
+                    Ok(())
+                })
+            })
+            .await
+        {
+            tracing::debug!(
+                count = doc_ids.len(),
+                %error,
+                "failed to batch-update AgentMemory.last_used_at"
+            );
         }
     }
 
@@ -348,7 +377,7 @@ impl MemoryStore<'_> {
         let limit = limit.clamp(1, MAX_MEMORY_TOP_K);
         let value = self
             .read_document(&format!(
-                "{{AgentMemory(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{_agentID: {{_eq: \"{doc}\"}}}}, {{forgotten_at: {{_eq: null}}}}]}}, order: [{{created_at: DESC}}], limit: {limit}) {{ _docID memory_key text kind source carried_from created_at }}}}",
+                "{{AgentMemory(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{_agentID: {{_eq: \"{doc}\"}}}}, {{forgotten_at: {{_eq: null}}}}]}}, order: [{{created_at: DESC}}], limit: {limit}) {{ _docID memory_key text kind source carried_from created_at last_used_at }}}}",
                 agent = gents_store::graphql::escape_graphql_string(self.agent_did),
                 doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
             ))
@@ -363,6 +392,7 @@ impl MemoryStore<'_> {
                 source: row.source,
                 carried_from: row.carried_from,
                 created_at: row.created_at,
+                last_used_at: row.last_used_at,
                 score: 0.0,
                 bm25_rank: None,
                 dense_rank: None,
@@ -454,7 +484,11 @@ impl MemoryStore<'_> {
 }
 
 fn parse_rows(value: &Value) -> Vec<RawHit> {
-    parse_scored_rows(value, None, true)
+    value
+        .pointer("/data/AgentMemory")
+        .and_then(Value::as_array)
+        .map(|rows| rows.iter().filter_map(parse_row).collect())
+        .unwrap_or_default()
 }
 
 fn parse_scored_rows(value: &Value, min_score: Option<f64>, inclusive: bool) -> Vec<RawHit> {
@@ -464,11 +498,15 @@ fn parse_scored_rows(value: &Value, min_score: Option<f64>, inclusive: bool) -> 
         .map(|rows| {
             rows.iter()
                 .filter(|row| {
+                    let Some(score) = row
+                        .get("_score")
+                        .and_then(Value::as_f64)
+                        .filter(|score| score.is_finite())
+                    else {
+                        return false;
+                    };
                     let Some(threshold) = min_score else {
                         return true;
-                    };
-                    let Some(score) = row.get("_score").and_then(Value::as_f64) else {
-                        return false;
                     };
                     if inclusive {
                         score >= threshold
@@ -480,6 +518,26 @@ fn parse_scored_rows(value: &Value, min_score: Option<f64>, inclusive: bool) -> 
                 .collect()
         })
         .unwrap_or_default()
+}
+
+fn needs_last_used_touch(last_used_at: Option<&str>, now: chrono::DateTime<Utc>) -> bool {
+    let Some(stamp) = last_used_at else {
+        return true;
+    };
+    let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(stamp) else {
+        return true;
+    };
+    now.signed_duration_since(parsed.with_timezone(&Utc))
+        .num_seconds()
+        >= LAST_USED_TOUCH_COOLDOWN_SECS
+}
+
+fn hits_needing_touch(hits: &[SearchHit]) -> Vec<String> {
+    let now = Utc::now();
+    hits.iter()
+        .filter(|hit| needs_last_used_touch(hit.last_used_at.as_deref(), now))
+        .map(|hit| hit.doc_id.clone())
+        .collect()
 }
 
 fn parse_row(row: &Value) -> Option<RawHit> {
@@ -515,6 +573,11 @@ fn parse_row(row: &Value) -> Option<RawHit> {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned(),
+        last_used_at: row
+            .get("last_used_at")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned),
     })
 }
 
@@ -530,6 +593,7 @@ fn fuse(bm25: Vec<RawHit>, dense: Vec<RawHit>, limit: usize) -> Vec<SearchHit> {
             source: hit.row.source,
             carried_from: hit.row.carried_from,
             created_at: hit.row.created_at,
+            last_used_at: hit.row.last_used_at,
             score: hit.score,
             bm25_rank: hit.bm25_rank,
             dense_rank: hit.dense_rank,
@@ -639,6 +703,8 @@ fn format_section_with_ids(
     let mut section = String::from("<memory>\nStored memory relevant to this turn:\n");
     let mut used = section.chars().count() + "</memory>".len();
     let mut added_ids = Vec::new();
+    let mut stale_ids = Vec::new();
+    let now = Utc::now();
     for hit in &outcome.hits {
         let origin = if hit.carried_from.is_some() {
             " (carried from another agent)"
@@ -653,12 +719,15 @@ fn format_section_with_ids(
         used += line_chars;
         section.push_str(&line);
         added_ids.push(hit.doc_id.clone());
+        if needs_last_used_touch(hit.last_used_at.as_deref(), now) {
+            stale_ids.push(hit.doc_id.clone());
+        }
     }
     if added_ids.is_empty() {
         return None;
     }
     section.push_str("</memory>");
-    Some((section, added_ids))
+    Some((section, stale_ids))
 }
 
 #[cfg(test)]
@@ -1086,6 +1155,7 @@ mod tests {
                     source: "test".to_owned(),
                     carried_from: None,
                     created_at: "2026-01-01T00:00:00Z".to_owned(),
+                    last_used_at: None,
                     score: 1.0,
                     bm25_rank: Some(1),
                     dense_rank: Some(1),
@@ -1098,6 +1168,7 @@ mod tests {
                     source: "test".to_owned(),
                     carried_from: Some("did:agent:other".to_owned()),
                     created_at: "2026-01-01T00:00:00Z".to_owned(),
+                    last_used_at: None,
                     score: 0.9,
                     bm25_rank: Some(2),
                     dense_rank: Some(2),
@@ -1113,6 +1184,33 @@ mod tests {
             format_section(&outcome, 16).is_none(),
             "budget smaller than any hit must return None rather than an empty <memory> frame"
         );
+    }
+
+    #[test]
+    fn parse_scored_rows_drops_null_scores_and_cooldown_skips_recent_touches() {
+        let payload = serde_json::json!({
+            "data": {
+                "AgentMemory": [
+                    { "_docID": "doc-null", "memory_key": "k1", "text": "missing embedding", "kind": "fact", "source": "s", "created_at": "2026-01-01T00:00:00Z", "_score": null },
+                    { "_docID": "doc-low", "memory_key": "k2", "text": "low sim", "kind": "fact", "source": "s", "created_at": "2026-01-01T00:00:00Z", "_score": 0.2 },
+                    { "_docID": "doc-high", "memory_key": "k3", "text": "high sim", "kind": "fact", "source": "s", "created_at": "2026-01-01T00:00:00Z", "_score": 0.8 }
+                ]
+            }
+        });
+        let unfiltered = parse_scored_rows(&payload, None, true);
+        let ids: Vec<&str> = unfiltered.iter().map(|row| row.doc_id.as_str()).collect();
+        assert_eq!(ids, vec!["doc-low", "doc-high"]);
+
+        let thresholded = parse_scored_rows(&payload, Some(0.45), true);
+        let ids: Vec<&str> = thresholded.iter().map(|row| row.doc_id.as_str()).collect();
+        assert_eq!(ids, vec!["doc-high"]);
+
+        let now = Utc::now();
+        let recent = (now - chrono::Duration::minutes(10)).to_rfc3339();
+        let stale = (now - chrono::Duration::hours(2)).to_rfc3339();
+        assert!(needs_last_used_touch(None, now));
+        assert!(!needs_last_used_touch(Some(&recent), now));
+        assert!(needs_last_used_touch(Some(&stale), now));
     }
 
     #[nuclei::test]

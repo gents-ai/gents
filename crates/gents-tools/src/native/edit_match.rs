@@ -151,11 +151,13 @@ pub fn match_edit(content: &str, req: &EditRequest<'_>) -> EditMatch {
 /// Lean: `Proofs.EditMatch.Batch.decideBatch`.
 pub fn decide_batch(content: &str, edits: &[EditMatch]) -> BatchOutcome {
     let mut refusals = Vec::new();
+    let mut matched = Vec::new();
     let mut active = Vec::new();
     let mut skipped_noops = Vec::new();
     for (index, edit) in edits.iter().enumerate() {
         match edit {
             EditMatch::Matched { splices, .. } => {
+                matched.push((index, splices));
                 if splices
                     .iter()
                     .all(|splice| content[splice.start..splice.end] == splice.text)
@@ -170,8 +172,8 @@ pub fn decide_batch(content: &str, edits: &[EditMatch]) -> BatchOutcome {
             | EditMatch::InvalidRegex { .. } => refusals.push(Refusal::Failed { index }),
         }
     }
-    for (position, (first, a)) in active.iter().enumerate() {
-        for (second, b) in &active[position + 1..] {
+    for (position, (first, a)) in matched.iter().enumerate() {
+        for (second, b) in &matched[position + 1..] {
             if a.iter().any(|x| b.iter().any(|y| conflicts(x, y))) {
                 refusals.push(Refusal::Overlap {
                     first: *first,

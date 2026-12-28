@@ -126,8 +126,24 @@ fn apply_call(args: &SchemaParams, digest: &str) -> SchemaParams {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("{0}")]
-pub struct SchemaError(String);
+#[error("{message}")]
+pub struct SchemaError {
+    message: String,
+    store_unavailable: bool,
+}
+
+impl SchemaError {
+    fn refusal(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            store_unavailable: false,
+        }
+    }
+
+    pub(crate) fn is_store_unavailable(&self) -> bool {
+        self.store_unavailable
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum SchemaIdentityError {
@@ -1047,30 +1063,34 @@ impl SchemaTool {
 
     async fn call_unpointed(&self, args: SchemaParams) -> std::result::Result<String, SchemaError> {
         if serde_json::to_vec(&args).map_or(true, |v| v.len() > 32 * 1024 * 1024) {
-            return Err(SchemaError(
-                "schema call exceeds 32 MiB; submit smaller schemas or modules".into(),
+            return Err(SchemaError::refusal(
+                "schema call exceeds 32 MiB; submit smaller schemas or modules",
             ));
         }
         if args.argv == ["batch"] {
             if args.target_id.is_some() || args.options.len() != 1 {
-                return Err(SchemaError(
-                    "batch accepts only options.operations; each item is a schema command".into(),
+                return Err(SchemaError::refusal(
+                    "batch accepts only options.operations; each item is a schema command",
                 ));
             }
             let operations = args.options.get("operations").and_then(Value::as_array).filter(|ops|!ops.is_empty()&&ops.len()<=64)
-                .ok_or_else(||SchemaError("options.operations must be an array of 1–64 schema calls; nested batches are not supported".into()))?;
+                .ok_or_else(||SchemaError::refusal("options.operations must be an array of 1–64 schema calls; nested batches are not supported"))?;
             let mut results = Vec::new();
             for (index, operation) in operations.iter().enumerate() {
                 let result = match parse_batch_operation(operation.clone()) {
                     Ok(call) if call.argv != ["batch"] => self.call_one(call).await,
-                    Ok(_) => Err(SchemaError("nested batches are not supported".into())),
-                    Err(error) => Err(SchemaError(error.to_string())),
+                    Ok(_) => Err(SchemaError::refusal("nested batches are not supported")),
+                    Err(error) => Err(SchemaError::refusal(error.to_string())),
                 };
                 match result {
                     Ok(result) => results.push(json!({"index":index,"ok":true,"result":serde_json::from_str::<Value>(&result).unwrap_or(Value::String(result))})),
                     Err(error) => {
-                        results.push(json!({"index":index,"ok":false,"error":serde_json::from_str::<Value>(&error.0).unwrap_or(Value::String(error.0))}));
-                        return Err(SchemaError(json!({"error":format!("batch stopped at item {index}; earlier operations retain their results"),"atomic":false,"results":results,"unattempted":operations.len()-index-1}).to_string()));
+                        let store_unavailable = error.store_unavailable;
+                        results.push(json!({"index":index,"ok":false,"error":serde_json::from_str::<Value>(&error.message).unwrap_or(Value::String(error.message))}));
+                        return Err(SchemaError {
+                            message: json!({"error":format!("batch stopped at item {index}; earlier operations retain their results"),"atomic":false,"results":results,"unattempted":operations.len()-index-1}).to_string(),
+                            store_unavailable,
+                        });
                     }
                 }
             }
@@ -1205,7 +1225,7 @@ impl SchemaTool {
                 } else {
                     serde_json::to_string(&value)
                 };
-                encoded.map_err(|error| SchemaError(error.to_string()))
+                encoded.map_err(|error| SchemaError::refusal(error.to_string()))
             }
             Err(failure) => {
                 let recovery = if let Some(refusal) = &refused {
@@ -1343,7 +1363,7 @@ fn pointed_page_with(
 
 impl SchemaError {
     fn with_skill(self, line: String) -> Self {
-        let Ok(mut failure) = serde_json::from_str::<Value>(&self.0) else {
+        let Ok(mut failure) = serde_json::from_str::<Value>(&self.message) else {
             return self;
         };
         failure["skill"] = Value::String(line);
@@ -1353,12 +1373,20 @@ impl SchemaError {
                 &["error", "skill"],
             ),
         ) {
-            Ok(text) => Self(text),
+            Ok(message) => Self {
+                message,
+                store_unavailable: self.store_unavailable,
+            },
             Err(_) => self,
         }
     }
 }
 
 fn schema_error(error: anyhow::Error, recovery: Value) -> SchemaError {
-    SchemaError(json!({"error":format!("{error:#}"),"recovery":recovery}).to_string())
+    let store_unavailable = gents_store::config_client::access_error(error.as_ref()).is_some()
+        || gents_store::config_client::is_transient_store_failure_in(error.as_ref());
+    SchemaError {
+        message: json!({"error":format!("{error:#}"),"recovery":recovery}).to_string(),
+        store_unavailable,
+    }
 }

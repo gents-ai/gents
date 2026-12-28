@@ -130,8 +130,8 @@ impl ConfigCommandTool {
         if let Some((slot, _profile_id, compatible_profiles)) =
             gents_pack::pack::SlotBindingError::incompatible_plugin_slot(error.as_ref())
         {
-            let next_call = if self.categories.contains("inference") {
-                json!({"argv": ["inference-profile", "list"]})
+            let next_call = if self.categories.contains("profile") {
+                json!({"argv": ["profile", "list"]})
             } else {
                 json!({"argv": ["pack", "list"]})
             };
@@ -141,15 +141,7 @@ impl ConfigCommandTool {
                     "next_call": next_call,
                     "slot": slot,
                     "compatible_profiles": compatible_profiles,
-                    "supported_backends": [
-                        "OpenRouter",
-                        "OpenAiCompatible",
-                        "Vllm",
-                        "ChatGptCodex",
-                        "ClaudeCliSubscription",
-                        "AnthropicApiKey",
-                        "AnthropicCompatible"
-                    ],
+                    "supported_backends": gents_pack::plugin::model_binding::PLUGIN_SLOT_SUPPORTED_PROVIDERS,
                 }),
             );
         }

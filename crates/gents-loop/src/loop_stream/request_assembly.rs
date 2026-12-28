@@ -357,19 +357,12 @@ pub async fn assemble_provider_request(
             .iter()
             .any(|block| matches!(block, AssistantContent::Reasoning(_)))
     });
-    let row_has_replayable =
-        |row: &TaggedAssistantRow, wire: crate::claude_messages_body::ReplayWire| {
-            row.content.iter().any(|block| match block {
-                AssistantContent::Reasoning(reasoning) => {
-                    crate::claude_messages_body::replayable_reasoning(wire, &reasoning.content)
-                }
-                _ => false,
-            })
-        };
     let selection = match (has_reasoning, profile_wire, replay.issuer.as_ref()) {
         (true, Some(wire), Some(issuer))
             if replay.wire == Some(wire)
-                && rows.iter().any(|row| row_has_replayable(row, wire)) =>
+                && rows.iter().any(|row| {
+                    crate::claude_messages_body::has_replayable_reasoning(row, wire)
+                }) =>
         {
             Some((wire, issuer))
         }
@@ -384,13 +377,7 @@ pub async fn assemble_provider_request(
         drop_empty_assistants_preserving_prompt(history, new_messages)?;
         return build_core(history, new_messages, tools, config).await;
     };
-    // Lean `PromptAssembly.ClaudeMap.rowNeedsReplayEvidence`: only request
-    // canonical evidence for rows carrying reasoning replayable on `wire`.
-    let tags = rows
-        .iter()
-        .filter(|row| row_has_replayable(row, wire))
-        .filter_map(|row| row.source.clone())
-        .collect::<Vec<_>>();
+    let tags = crate::claude_messages_body::needed_replay_tags(&rows, wire);
     let evidence = resolve_replay_evidence(replay, &tags).await?;
     let resolve = |tag: &ReplayTag| -> Vec<ResolvedReplayEvidence> {
         evidence

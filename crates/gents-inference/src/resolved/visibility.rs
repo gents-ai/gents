@@ -95,6 +95,7 @@ impl SelectedConfiguration {
                         gents_store::collection::Collection::Agent
                             | gents_store::collection::Collection::AgentContext
                             | gents_store::collection::Collection::Tools
+                            | gents_store::collection::Collection::DatastoreToolSurface
                             | gents_store::collection::Collection::Compaction
                             | gents_store::collection::Collection::InferenceProfile
                             | gents_store::collection::Collection::InferenceBackend

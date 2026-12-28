@@ -93,6 +93,58 @@ pub fn project_recovered_prefix(
         .collect()
 }
 
+/// Lean `PromptAssembly.ClaudeMap.hasReplayableReasoning`.
+pub fn has_replayable_reasoning(row: &TaggedAssistantRow, wire: ReplayWire) -> bool {
+    row.content.iter().any(|block| match block {
+        AssistantContent::Reasoning(reasoning) => replayable_reasoning(wire, &reasoning.content),
+        _ => false,
+    })
+}
+
+/// Lean `PromptAssembly.ClaudeMap.hasPostGapReasoning`.
+pub fn has_post_gap_reasoning(row: &TaggedAssistantRow) -> bool {
+    let valid = row.block_indices.len() == row.content.len()
+        && row.block_indices.windows(2).all(|pair| pair[0] < pair[1]);
+    if !valid {
+        return false;
+    }
+    let cutoff = row
+        .block_indices
+        .iter()
+        .copied()
+        .enumerate()
+        .take_while(|(expected, actual)| expected == actual)
+        .count();
+    row.block_indices
+        .iter()
+        .copied()
+        .zip(&row.content)
+        .any(|(index, block)| index >= cutoff && matches!(block, AssistantContent::Reasoning(_)))
+}
+
+/// Lean `PromptAssembly.ClaudeMap.rowNeedsReplayEvidence`.
+pub fn row_needs_replay_evidence(row: &TaggedAssistantRow, wire: ReplayWire) -> bool {
+    has_replayable_reasoning(row, wire) || has_post_gap_reasoning(row)
+}
+
+/// Lean `PromptAssembly.ClaudeMap.neededReplayTags`.
+pub fn needed_replay_tags(rows: &[TaggedAssistantRow], wire: ReplayWire) -> Vec<ReplayTag> {
+    if !rows.iter().any(|row| has_replayable_reasoning(row, wire)) {
+        return Vec::new();
+    }
+    let mut tags = Vec::new();
+    for row in rows {
+        if row_needs_replay_evidence(row, wire) {
+            if let Some(tag) = &row.source {
+                if !tags.contains(tag) {
+                    tags.push(tag.clone());
+                }
+            }
+        }
+    }
+    tags
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReplayCheckpoint {
     pub required: Vec<ReplayTag>,

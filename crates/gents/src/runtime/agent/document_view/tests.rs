@@ -2367,4 +2367,66 @@ async fn document_view_resolves_and_executes_update_surface_entries() {
     assert_eq!(parsed["document_id"], doc_id);
     assert_eq!(parsed["document"]["status"], "approved");
     assert_eq!(parsed["document"]["notes"], "ship it");
+
+    let gents_inference::resolved::ResolvedConfiguration::Documents(selection) =
+        &resolved_agent.configuration
+    else {
+        panic!("expected Documents configuration");
+    };
+    assert_eq!(
+        selection
+            .current_in(Collection::DatastoreToolSurface)
+            .await
+            .unwrap(),
+        true,
+        "freshly resolved DatastoreToolSurface must be current"
+    );
+    let updated_surface = serde_json::json!({
+        "surface_id": "tickets",
+        "node_did": node_did,
+        "display_name": "Tickets v2",
+        "enabled": true,
+        "entries": [
+            {
+                "kind": "update",
+                "tool_name": "approve_ticket",
+                "collection": "Ticket",
+                "description": "Approve a ticket (updated)",
+                "match_fields": [{"name": "slug", "kind": "string"}],
+                "set_fields": [
+                    {"name": "status", "kind": "string", "fill": {"fixed": "approved"}},
+                    {"name": "notes", "kind": "string", "required": false}
+                ],
+                "return_fields": ["slug", "status", "notes"]
+            }
+        ],
+        "created_at": "2026-01-01T00:00:00Z"
+    });
+    env.user_access
+        .transact_write("test.docview.edit_surface_only", |txn| {
+            let updated_surface = updated_surface.clone();
+            Box::pin(async move {
+                let plan = DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
+                    collection: Collection::DatastoreToolSurface,
+                    add: updated_surface.clone(),
+                    update: updated_surface,
+                }])?;
+                apply_desired_state_plan(
+                    txn,
+                    &plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        selection
+            .current_in(Collection::DatastoreToolSurface)
+            .await
+            .unwrap(),
+        false,
+        "editing only DatastoreToolSurface must invalidate SelectedConfiguration::current_in(DatastoreToolSurface) so live tool rebinding fires"
+    );
 }

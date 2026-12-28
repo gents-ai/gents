@@ -898,7 +898,8 @@ fn native_replay_resolution(
 #[test]
 fn generated_reasoning_suffix_cases_bind_native_selection() {
     use crate::claude_messages_body::{
-        project_recovered_prefix, replay_stage, select_replay, ReplayIssuer, TaggedAssistantRow,
+        needed_replay_tags, project_recovered_prefix, replay_stage, select_replay, ReplayIssuer,
+        TaggedAssistantRow,
     };
     gents_lean_vocab::families::contracts_prompt_assembly_reasoning_suffix::replay::<String>(
         |case| {
@@ -928,6 +929,7 @@ fn generated_reasoning_suffix_cases_bind_native_selection() {
                     )
                 })
                 .collect::<Vec<_>>();
+            let needed = needed_replay_tags(&native_rows, wire);
             let resolve = |tag: &crate::claude_messages_body::ReplayTag| {
                 resolutions
                     .iter()
@@ -935,14 +937,30 @@ fn generated_reasoning_suffix_cases_bind_native_selection() {
                     .map(|(_, evidence)| evidence.clone())
                     .collect::<Vec<_>>()
             };
+            let resolve_needed = |tag: &crate::claude_messages_body::ReplayTag| {
+                if needed.contains(tag) {
+                    resolve(tag)
+                } else {
+                    Vec::new()
+                }
+            };
+            let assembled = native_flat_items(&recode::<_, Vec<FlatItem>>(&case.assembled));
             let projected = project_recovered_prefix(&native_rows, resolve);
             let stage = replay_stage(&projected, &issuer, wire, resolve);
-            let replayed = select_replay(
-                &projected,
-                &issuer,
-                wire,
-                resolve,
-                &native_flat_items(&recode::<_, Vec<FlatItem>>(&case.assembled)),
+            let replayed = select_replay(&projected, &issuer, wire, resolve, &assembled);
+            let projected_needed = project_recovered_prefix(&native_rows, resolve_needed);
+            let stage_needed = replay_stage(&projected_needed, &issuer, wire, resolve_needed);
+            let replayed_needed =
+                select_replay(&projected_needed, &issuer, wire, resolve_needed, &assembled);
+            assert_eq!(
+                stage_needed, stage,
+                "{}: restricting resolution to needed_replay_tags must preserve replay_stage",
+                case.name
+            );
+            assert_eq!(
+                replayed_needed, replayed,
+                "{}: restricting resolution to needed_replay_tags must preserve select_replay",
+                case.name
             );
             let mut tags = known_tags(&rows);
             tags.extend(entries.iter().map(|entry| entry.tag.clone()));
@@ -955,10 +973,15 @@ fn generated_reasoning_suffix_cases_bind_native_selection() {
                     })
                     .collect::<Vec<_>>()
             };
+            let needed_wire = needed
+                .iter()
+                .map(|tag| tag_of(tag, &tags))
+                .collect::<Vec<_>>();
             gents_lean_vocab::families::contracts_prompt_assembly_reasoning_suffix::ReasoningSuffixOutput {
-            stage: recode(&wire_rows(&stage)),
-            replay: recode(&wire_rows(&replayed)),
-        }
+                needed_tags: recode(&needed_wire),
+                stage: recode(&wire_rows(&stage)),
+                replay: recode(&wire_rows(&replayed)),
+            }
         },
     );
 }

@@ -14,28 +14,17 @@ use gents_store::config_client::ConfigAccess;
 pub(crate) use gents_documents::pack_origin::PackInferenceProfileOption;
 
 fn compatible_profiles_suffix(compatible: &[String]) -> String {
+    let supported = crate::plugin::model_binding::PLUGIN_SLOT_SUPPORTED_PROVIDERS.join(", ");
     if compatible.is_empty() {
-        " (no compatible profiles found on this node; plugin model slots support OpenRouter, OpenAiCompatible, Vllm, ChatGptCodex, ClaudeCliSubscription, AnthropicApiKey, and AnthropicCompatible backends)".to_owned()
+        format!(
+            " (no compatible profiles found on this node; plugin model slots support {supported} backends)"
+        )
     } else {
         format!(
-            " (compatible profiles on this node: {}; supported backends: OpenRouter, OpenAiCompatible, Vllm, ChatGptCodex, ClaudeCliSubscription, AnthropicApiKey, AnthropicCompatible)",
+            " (compatible profiles on this node: {}; supported backends: {supported})",
             compatible.join(", ")
         )
     }
-}
-
-fn provider_supports_plugin_slot(kind: gents_loop::backend_provider::BackendProviderKind) -> bool {
-    use gents_loop::backend_provider::BackendProviderKind::*;
-    matches!(
-        kind,
-        OpenRouter
-            | OpenAiCompatible
-            | Vllm
-            | ChatGptCodex
-            | ClaudeCliSubscription
-            | AnthropicApiKey
-            | AnthropicCompatible
-    )
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -293,17 +282,24 @@ pub(crate) async fn preview_pack_inference_bindings_with_node_binding(
                 })
                 .await
             {
-                let compatible_profiles = preview
-                    .profiles
-                    .iter()
-                    .filter(|profile| {
-                        profile.usable
-                            && profile
-                                .provider_kind
-                                .is_some_and(provider_supports_plugin_slot)
-                    })
-                    .map(|profile| profile.profile_id.clone())
-                    .collect();
+                if gents_store::config_client::access_error(error.as_ref()).is_some()
+                    || gents_store::config_client::is_transient_store_failure_in(error.as_ref())
+                {
+                    return Err(SlotBindingError::Other(error));
+                }
+                let mut compatible_profiles = Vec::new();
+                for profile in preview.profiles.iter().filter(|profile| profile.usable) {
+                    if models
+                        .validate_binding(&ModelBinding {
+                            node_did: node_did.to_owned(),
+                            profile_id: profile.profile_id.clone(),
+                        })
+                        .await
+                        .is_ok()
+                    {
+                        compatible_profiles.push(profile.profile_id.clone());
+                    }
+                }
                 return Err(SlotBindingError::IncompatiblePluginSlot {
                     slot: slot.clone(),
                     profile_id: profile_id.clone(),

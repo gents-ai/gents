@@ -85,7 +85,32 @@ pub fn confirm_visible_datastore_tool(
     surface: Option<&DatastoreToolSurfaceDocument>,
     expected: &SurfaceToolDecl,
 ) -> Result<()> {
-    let surface = surface.ok_or_else(|| anyhow!("datastore surface is unavailable"))?;
+    confirm_visible_datastore_tool_for(
+        surface,
+        surface.map(|doc| doc.surface_id.as_str()).unwrap_or(""),
+        expected,
+    )
+}
+
+fn confirm_visible_datastore_tool_for(
+    surface: Option<&DatastoreToolSurfaceDocument>,
+    surface_id: &str,
+    expected: &SurfaceToolDecl,
+) -> Result<()> {
+    let Some(surface) = surface else {
+        return Err(DeselectedDatastoreTool {
+            tool_name: expected.tool_name().to_owned(),
+            surface_id: surface_id.to_owned(),
+        }
+        .into());
+    };
+    if !surface.enabled {
+        return Err(DeselectedDatastoreTool {
+            tool_name: expected.tool_name().to_owned(),
+            surface_id: surface.surface_id.clone(),
+        }
+        .into());
+    }
     validate_datastore_surface(surface)?;
     if !surface
         .entries
@@ -120,7 +145,7 @@ pub(crate) async fn revalidate_visible_datastore_tool_in_txn(
         surface_id,
     )
     .await?;
-    confirm_visible_datastore_tool(surface.as_ref(), expected)
+    confirm_visible_datastore_tool_for(surface.as_ref(), surface_id, expected)
 }
 
 #[derive(Clone)]
@@ -238,7 +263,13 @@ pub async fn revalidate_datastore_tool_in_txn(
         .actor_did()
         .ok_or_else(|| anyhow!("datastore tool actor is required"))?;
     let (_, tools) = super::load_agent_context_and_tools_in_txn(txn, owner, actor).await?;
-    let tools = tools.ok_or_else(|| anyhow!("Agent has no selected Tools"))?;
+    let Some(tools) = tools else {
+        return Err(DeselectedDatastoreTool {
+            tool_name: expected.tool_name().to_owned(),
+            surface_id: surface_id.to_owned(),
+        }
+        .into());
+    };
     let ids = tools
         .datastore
         .as_ref()
@@ -282,6 +313,21 @@ pub(super) fn confirm_cached_datastore_tool(
     surface_id: &str,
     expected: &SurfaceToolDecl,
 ) -> Result<()> {
+    let still_linked = tools
+        .datastore
+        .as_ref()
+        .and_then(|datastore| datastore.datastore_tool_surface_ids.as_deref())
+        .is_some_and(|ids| ids.iter().any(|id| id == surface_id));
+    let target_surface = surfaces
+        .iter()
+        .find(|surface| surface.node_did == tools.node_did && surface.surface_id == surface_id);
+    if !still_linked || target_surface.is_none_or(|surface| !surface.enabled) {
+        return Err(DeselectedDatastoreTool {
+            tool_name: expected.tool_name().to_owned(),
+            surface_id: surface_id.to_owned(),
+        }
+        .into());
+    }
     let merged = merge_datastore_tool_surfaces(tools, surfaces)?;
     let matching_source = merged
         .surface_of_tool

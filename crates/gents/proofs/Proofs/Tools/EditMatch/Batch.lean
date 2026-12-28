@@ -68,10 +68,12 @@ def noopIndices (doc : List Char) (edits : List EditResult) : List Nat :=
   (edits.zipIdx.filter (fun p => isNoopEdit doc p.1)).map Prod.snd
 
 /-- Hard refusals that abort the whole batch: any failed match or any overlap
-between two active (non-no-op) edits. No-op hunks in a mixed batch are skipped
-with a warning rather than aborting the batch; an all-no-op batch is refused. -/
-def hardRefusals (doc : List Char) (edits : List EditResult) : List Refusal :=
-  edits.zipIdx.flatMap failedRefusal ++ overlaps (activeIndexed doc edits)
+between any two matched edits (active or no-op). Checking overlaps across all
+matched edits guarantees that a skipped no-op hunk is never overwritten by an
+overlapping active edit; non-overlapping no-op hunks in a mixed batch are
+skipped with a warning while an all-no-op batch is refused. -/
+def hardRefusals (_doc : List Char) (edits : List EditResult) : List Refusal :=
+  edits.zipIdx.flatMap failedRefusal ++ overlaps edits.zipIdx
 
 /-- Premises: the splices of one edit pairwise do not conflict, and every
 splice has `start ≤ stop ≤ doc.length`; the matcher guarantees both. -/
@@ -152,10 +154,10 @@ theorem activeIndexed_map_fst (doc : List Char) (es : List EditResult) :
 theorem hardRefusals_eq_nil :
     hardRefusals doc es = [] ↔
       (∀ e ∈ es, ∃ ss, e = .matched ss) ∧
-        (es.filter (isActiveEdit doc)).Pairwise fun e f => editsConflict e f = false := by
+        es.Pairwise fun e f => editsConflict e f = false := by
   have hfst := List.zipIdx_map_fst 0 es
   simp only [hardRefusals, List.append_eq_nil_iff, List.flatMap_eq_nil_iff, failedRefusal_eq_nil,
-    overlaps_eq_nil, activeIndexed_map_fst]
+    overlaps_eq_nil, hfst]
   conv => rhs; lhs; rw [← hfst]
   rw [List.forall_mem_map]
 
@@ -183,9 +185,13 @@ theorem applied_all_matched (h : decideBatch doc es = .applied r sk) :
     ∀ e ∈ es, ∃ ss, e = .matched ss :=
   (hardRefusals_eq_nil.mp (decideBatch_applied h).1).1
 
+theorem applied_no_conflict (h : decideBatch doc es = .applied r sk) :
+    es.Pairwise fun e f => editsConflict e f = false :=
+  (hardRefusals_eq_nil.mp (decideBatch_applied h).1).2
+
 theorem applied_no_active_conflict (h : decideBatch doc es = .applied r sk) :
     (es.filter (isActiveEdit doc)).Pairwise fun e f => editsConflict e f = false :=
-  (hardRefusals_eq_nil.mp (decideBatch_applied h).1).2
+  (applied_no_conflict h).filter (isActiveEdit doc)
 
 theorem applied_changes (h : decideBatch doc es = .applied r sk) : r ≠ doc :=
   (decideBatch_applied h).2.2.2.1
@@ -241,7 +247,7 @@ theorem applied_order_independent (hd : editsSelfDisjoint es) (hp : es.Perm es')
     hp.filter (isActiveEdit doc)
   have hr' : hardRefusals doc es' = [] := hardRefusals_eq_nil.mpr
     ⟨fun e he => hall e (hp.mem_iff.mpr he),
-      hpw.perm hfp fun hef => by rwa [editsConflict_comm]⟩
+      hpw.perm hp fun hef => by rwa [editsConflict_comm]⟩
   have hact_ne' : activeIndexed doc es' ≠ [] := by
     intro hempty
     have hfilt' : es'.filter (isActiveEdit doc) = [] := by
@@ -261,7 +267,7 @@ theorem applied_order_independent (hd : editsSelfDisjoint es) (hp : es.Perm es')
     rw [activeIndexed_map_fst, ← hspliced]
     unfold spliceAll
     rw [mergeSort_start_eq (hfp.flatMap_right splicesOf)
-      (starts_distinct (editsSelfDisjoint_filter hd _) hpw)]
+      (starts_distinct (editsSelfDisjoint_filter hd _) (hpw.filter (isActiveEdit doc)))]
   unfold decideBatch
   rw [hr']
   cases ha : activeIndexed doc es' with
