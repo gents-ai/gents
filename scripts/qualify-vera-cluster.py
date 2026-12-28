@@ -265,7 +265,7 @@ def qualify(cluster, check_outage_write):
     with ThreadPoolExecutor() as pool:
         refusals = list(pool.map(lambda index: cluster.observe_quorum_loss(index, height), survivors))
     report("quorum_lost", reachable_validators=dict(zip(survivors, refusals)))
-    checkpoint = max(refusal["last_checkpoint"] for refusal in refusals)
+    checkpoint = max(refusal["stable_head"] for refusal in refusals)
     outage_write = None
     if check_outage_write:
         offline_reader = cluster.client(3, "keys", "generate-actor")["did"]
