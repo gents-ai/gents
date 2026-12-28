@@ -197,13 +197,14 @@ const NOTIFICATION_SETTINGS_URL: &str =
     "x-apple.systempreferences:com.apple.Notifications-Settings.extension";
 
 #[tauri::command]
-pub fn desktop_open_notification_settings() -> Result<(), String> {
-    let status = std::process::Command::new("open")
+pub async fn desktop_open_notification_settings() -> Result<(), String> {
+    let status = tokio::process::Command::new("open")
         .arg(NOTIFICATION_SETTINGS_URL)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()
+        .await
         .map_err(|error| format!("could not launch System Settings: {error}"))?;
     if status.success() {
         Ok(())

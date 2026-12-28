@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 fn validate_reveal_path(raw: &str) -> Result<PathBuf, String> {
     let trimmed = raw.trim();
@@ -41,14 +41,15 @@ fn windows_explorer_select_raw_arg(path: &str) -> Result<String, String> {
 }
 
 #[cfg(target_os = "macos")]
-fn reveal_in_os_file_manager(path: &Path) -> Result<(), String> {
-    let status = Command::new("open")
+async fn reveal_in_os_file_manager(path: PathBuf) -> Result<(), String> {
+    let status = tokio::process::Command::new("open")
         .arg("-R")
-        .arg(path)
+        .arg(&path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
+        .await
         .map_err(|error| format!("could not launch Finder: {error}"))?;
     if status.success() {
         Ok(())
@@ -58,89 +59,61 @@ fn reveal_in_os_file_manager(path: &Path) -> Result<(), String> {
 }
 
 #[cfg(target_os = "windows")]
-fn reveal_in_os_file_manager(path: &Path) -> Result<(), String> {
+async fn reveal_in_os_file_manager(path: PathBuf) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
 
     let display = path.to_string_lossy();
     let raw_select = windows_explorer_select_raw_arg(&display)?;
-    // `explorer.exe` delegates to an existing shell process and often exits
-    // with status 1 even on success, so only verify that spawning succeeded.
-    Command::new("explorer.exe")
-        .raw_arg(raw_select)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map(|_| ())
-        .map_err(|error| format!("could not launch Explorer: {error}"))
+    tauri::async_runtime::spawn_blocking(move || {
+        // `explorer.exe` delegates to an existing shell process and often exits
+        // with status 1 even on success, so only verify that spawning succeeded.
+        std::process::Command::new("explorer.exe")
+            .raw_arg(raw_select)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| format!("could not launch Explorer: {error}"))
+    })
+    .await
+    .map_err(|error| format!("reveal task failed: {error}"))?
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-fn strip_appimage_env(command: &mut Command) {
-    if std::env::var_os("APPIMAGE").is_some() || std::env::var_os("APPDIR").is_some() {
-        for key in [
-            "LD_LIBRARY_PATH",
-            "LD_PRELOAD",
-            "PYTHONHOME",
-            "PYTHONPATH",
-            "APPIMAGE",
-            "APPDIR",
-            "OWD",
-        ] {
-            command.env_remove(key);
-        }
-    }
-}
-
-#[cfg(all(unix, not(target_os = "macos")))]
-fn reveal_in_os_file_manager(path: &Path) -> Result<(), String> {
-    use std::time::{Duration, Instant};
+async fn reveal_in_os_file_manager(path: PathBuf) -> Result<(), String> {
+    use std::time::Duration;
 
     const SETTLE: Duration = Duration::from_millis(1500);
-    const POLL_INTERVAL: Duration = Duration::from_millis(25);
 
     let folder = if path.is_dir() {
-        path
+        path.as_path()
     } else {
-        path.parent().unwrap_or(path)
+        path.parent().unwrap_or(path.as_path())
     };
     let mut last_error = None;
     for (program, prefix) in [("xdg-open", &[][..]), ("gio", &["open"][..])] {
-        let mut command = Command::new(program);
+        let mut command = std::process::Command::new(program);
         command
             .args(prefix)
             .arg(folder)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        strip_appimage_env(&mut command);
-        match command.spawn() {
-            Ok(mut child) => {
-                let deadline = Instant::now() + SETTLE;
-                loop {
-                    match child.try_wait() {
-                        Ok(Some(status)) if status.success() => return Ok(()),
-                        Ok(Some(status)) => {
-                            last_error = Some(format!("{program} exited with status {status}"));
-                            break;
-                        }
-                        Ok(None) => {
-                            if Instant::now() >= deadline {
-                                return Ok(());
-                            }
-                            #[expect(
-                                clippy::disallowed_methods,
-                                reason = "runs inside spawn_blocking while polling a spawned Linux file manager launcher"
-                            )]
-                            std::thread::sleep(POLL_INTERVAL);
-                        }
-                        Err(error) => {
-                            last_error = Some(format!("could not wait for {program}: {error}"));
-                            break;
-                        }
-                    }
+        gents_service::host_environment::prepare_host_command(&mut command);
+        // A dropped tokio child is reaped by the runtime, so a long-lived file
+        // manager leaves no zombie.
+        match tokio::process::Command::from(command).spawn() {
+            Ok(mut child) => match tokio::time::timeout(SETTLE, child.wait()).await {
+                Ok(Ok(status)) if status.success() => return Ok(()),
+                Ok(Ok(status)) => {
+                    last_error = Some(format!("{program} exited with status {status}"));
                 }
-            }
+                Ok(Err(error)) => {
+                    last_error = Some(format!("could not wait for {program}: {error}"));
+                }
+                Err(_) => return Ok(()),
+            },
             Err(error) => {
                 last_error = Some(format!("could not launch {program}: {error}"));
             }
@@ -151,12 +124,10 @@ fn reveal_in_os_file_manager(path: &Path) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn desktop_reveal_in_folder(path: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let resolved = validate_reveal_path(&path)?;
-        reveal_in_os_file_manager(&resolved)
-    })
-    .await
-    .map_err(|error| format!("reveal task failed: {error}"))?
+    let resolved = tauri::async_runtime::spawn_blocking(move || validate_reveal_path(&path))
+        .await
+        .map_err(|error| format!("reveal task failed: {error}"))??;
+    reveal_in_os_file_manager(resolved).await
 }
 
 #[cfg(test)]

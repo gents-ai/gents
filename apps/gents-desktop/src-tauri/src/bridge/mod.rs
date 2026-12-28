@@ -664,10 +664,10 @@ where
 /// Opens an external URL via the native mobile opener on iOS/Android and via
 /// the desktop bridge browser launcher on desktop targets.
 #[tauri::command]
-async fn desktop_open_url<R: tauri::Runtime>(
-    app: tauri::AppHandle<R>,
-    url: String,
-) -> Result<(), String> {
+async fn desktop_open_url<R>(app: tauri::AppHandle<R>, url: String) -> Result<(), String>
+where
+    R: tauri::Runtime,
+{
     let url = url.trim();
     if !gents_desktop_bridge::host_browser::is_openable(url) {
         return Err("Only web and mail links can be opened.".to_owned());
