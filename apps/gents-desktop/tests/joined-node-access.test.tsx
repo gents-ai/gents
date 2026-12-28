@@ -1,6 +1,6 @@
 import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   ClientAccessRequestView,
   DesktopClientSnapshot,
@@ -90,6 +90,8 @@ function pair(connection: string, otherConnection: string) {
 }
 
 describe("runtime access recovery", () => {
+  afterEach(() => localStorage.removeItem("gents.config.packGroups.nodes"));
+
   it.each([
     [null, "Connecting"],
     ["connecting", "Connecting"],
@@ -195,7 +197,6 @@ describe("runtime access recovery", () => {
   });
 
   it("keeps a hidden deployment out of Remote until shown", async () => {
-    localStorage.removeItem("gents.config.packGroups.nodes");
     preferences.setNodeHidden(other, true);
     const app = testApp({
       api: { reconnectNode: vi.fn() },
@@ -218,7 +219,6 @@ describe("runtime access recovery", () => {
   });
 
   it("keeps connection management for a hidden, refused node", async () => {
-    localStorage.removeItem("gents.config.packGroups.nodes");
     preferences.setNodeHidden(remote, true);
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     const api = { removeRuntime: vi.fn(), requestRuntimeAccess: vi.fn() };
@@ -358,22 +358,29 @@ describe("runtime access recovery", () => {
     expect(api.requestRuntimeAccess).not.toHaveBeenCalled();
   });
 
-  it("does not carry a late check error over to a revoked request", async () => {
-    const answer = deferred<string>();
-    const api = {
-      reconnectNode: vi.fn(() => answer.promise),
-      requestRuntimeAccess: vi.fn(),
-    };
-    const app = testApp({ api, snapshot: snapshot("pending") });
-    renderIn(app, <AgentsScreen />);
-    await userEvent.click(screen.getByRole("button", { name: "Check connection" }));
-    act(() => publishSnapshot(app, snapshot("revoked", "refused")));
-    expect(screen.queryByText("Requesting…")).toBeNull();
-    await act(async () => answer.reject(new Error("Late failure")));
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByRole("button", { name: "Request access again" })).toBeEnabled();
-    expect(api.requestRuntimeAccess).not.toHaveBeenCalled();
-  });
+  it.each([
+    ["revoked", "refused", "Request access again"],
+    ["approved", "connecting", "Check connection"],
+    ["pending", "disconnected", "Check connection"],
+  ])(
+    "does not carry a late check error over to %s / %s",
+    async (state, status, next) => {
+      const answer = deferred<string>();
+      const api = {
+        reconnectNode: vi.fn(() => answer.promise),
+        requestRuntimeAccess: vi.fn(),
+      };
+      const app = testApp({ api, snapshot: snapshot("pending") });
+      renderIn(app, <AgentsScreen />);
+      await userEvent.click(screen.getByRole("button", { name: "Check connection" }));
+      act(() => publishSnapshot(app, snapshot(state, status)));
+      expect(screen.queryByText("Requesting…")).toBeNull();
+      await act(async () => answer.reject(new Error("Late failure")));
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getByRole("button", { name: next })).toBeEnabled();
+      expect(api.requestRuntimeAccess).not.toHaveBeenCalled();
+    },
+  );
 
   it("keeps the last snapshot if the read after a check fails", async () => {
     const api = {

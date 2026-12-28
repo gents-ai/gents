@@ -72,7 +72,8 @@ export function createClientStore(
       const request = after?.accessRequests?.find(matches);
       if (
         !request ||
-        request.requestId !== prior?.requestId ||
+        !prior ||
+        request.requestId !== prior.requestId ||
         request.clientDid !== prior.clientDid ||
         request.state !== prior.state ||
         before?.deployments.find(matches)?.runtimeConnection !==

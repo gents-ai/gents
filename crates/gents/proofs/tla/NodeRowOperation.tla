@@ -1,7 +1,7 @@
 ---- MODULE NodeRowOperation ----
 \* lean: ClientRuntimeAccess.rowOperation
 \* crates: none
-\* paths: apps/gents-desktop/src/ui/screens/AgentsScreen.tsx, apps/gents-desktop/src/hooks/nodeOperation.ts
+\* paths: apps/gents-desktop/src/ui/screens/AgentsScreen.tsx, apps/gents-desktop/src/hooks/nodeOperation.ts, apps/gents-desktop/src/hooks/clientStore.ts
 \* The retained row’s Request access again resolves an address before saving.
 \* A navigation or ready snapshot can replace the row in between. A removal
 \* from the ordinary node row must not be undone by that outstanding request.

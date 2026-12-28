@@ -806,9 +806,8 @@ function PendingNodeRow({
   row: ReturnType<typeof accessRequestRow>;
 }) {
   const {
-    api,
     stores,
-    actions: { reconnectNode, refreshSnapshot, requestRuntimeAccess },
+    actions: { canReconnectNode, reconnectNode, refreshSnapshot, requestRuntimeAccess },
   } = useApp();
   const bootstrap = useBootstrap();
   const saved = bootstrap?.savedRuntimes.find(
@@ -821,10 +820,14 @@ function PendingNodeRow({
   const nodeDid = r.nodeDid;
   const available =
     Boolean(nodeDid.trim()) &&
-    (check
-      ? Boolean(api.reconnectNode)
-      : action === "requestAgain" && Boolean(address));
-  const intent = JSON.stringify([r.clientDid, r.requestId, action, address]);
+    (check ? canReconnectNode : action === "requestAgain" && Boolean(address));
+  const intent = JSON.stringify([
+    r.clientDid,
+    r.requestId,
+    r.state,
+    action,
+    check ? connection.reason : address,
+  ]);
   const operation = useStore(stores.client, (state) =>
     state.nodeOperations.get(nodeDid),
   );
