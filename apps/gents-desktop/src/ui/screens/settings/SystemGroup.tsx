@@ -48,7 +48,7 @@ function KeepAwakeRow() {
     <SwitchRow
       id="settings-keep-awake"
       label="Keep awake while agents work"
-      description="This Mac doesn't go to sleep on its own while an agent on it is working. The screen may still turn off."
+      description="While Gents is open and an agent on this Mac is working, the Mac doesn't go to sleep on its own, even on battery. The screen may still turn off."
       checked={on}
       onChange={preferences.setKeepAwake}
     />

@@ -1,20 +1,25 @@
+import { runtimeConnectionBlocksAdmission } from "@source-inc/gents-desktop-client";
+
 import { keepAwake, windowLabel } from "../lib/nativeShell";
 import { isMacTauriShell } from "../lib/shellPlatform";
 import { stateOf } from "../ui/lib/live";
 import { followPreferences, keepAwakeChosen } from "../ui/preferences";
 import type { ClientStore } from "./clientStore";
-import type { FleetState, FleetStore } from "./fleetStore";
+import { type FleetState, type FleetStore, nodeOf } from "./fleetStore";
 
 /** Whether an agent of this computer's own node is working. Work on another
-    node goes on whether this computer sleeps or not. */
-export const worksHere = (
-  fleet: Pick<FleetState, "sessions">,
-  ownNodeDid: string | null,
-) =>
-  ownNodeDid !== null &&
-  Object.values(fleet.sessions).some(
-    (s) => s.nodeDid === ownNodeDid && stateOf(s.turnState) === "working",
+    node goes on whether this computer sleeps or not. A node that stopped still
+    lists its sessions as they were, so it must be connected too. */
+function worksHere(fleet: FleetState, ownNodeDid: string | null) {
+  const own = nodeOf(fleet, ownNodeDid);
+  return (
+    own !== null &&
+    !runtimeConnectionBlocksAdmission(own.runtimeConnection) &&
+    Object.values(fleet.sessions).some(
+      (s) => s.nodeDid === own.nodeDid && stateOf(s.turnState) === "working",
+    )
   );
+}
 
 export type KeepAwakeDeps = {
   /** one window speaks for the app */

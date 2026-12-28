@@ -17,8 +17,10 @@ function start() {
   const app = testApp({ snapshot: { bootstrap: { initNodeDid: OWN }, client: null } });
   const tell = vi.fn(async () => {});
   stop = keepAwakeWhileWorking(app.stores, { speaks: () => true, tell });
-  const work = (nodeDid: string, turnState: string) =>
-    publish(app, [node({ nodeDid, sessions: [session(nodeDid, turnState)] })]);
+  const work = (nodeDid: string, turnState: string, runtimeConnection = "connected") =>
+    publish(app, [
+      node({ nodeDid, runtimeConnection, sessions: [session(nodeDid, turnState)] }),
+    ]);
   return { tell, work };
 }
 
@@ -34,6 +36,16 @@ it("holds this computer awake only while its own agents work", () => {
   expect(tell).toHaveBeenLastCalledWith(false);
   work("did:key:other", "running");
   expect(tell).toHaveBeenCalledTimes(3);
+});
+
+it("lets go when its own node stops in the middle of a turn", () => {
+  const { tell, work } = start();
+  work(OWN, "running");
+  expect(tell).toHaveBeenLastCalledWith(true);
+  work(OWN, "running", "disconnected");
+  expect(tell).toHaveBeenLastCalledWith(false);
+  work(OWN, "running");
+  expect(tell).toHaveBeenLastCalledWith(true);
 });
 
 it("lets go when turned off, or when the view stops", () => {

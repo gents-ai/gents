@@ -12,8 +12,8 @@ use tauri::State;
 
 #[derive(Default)]
 struct Held(Option<Retained<ProtocolObject<dyn NSObjectProtocol>>>);
-// SAFETY: the activity is only kept here and handed back to `NSProcessInfo`,
-// which may be used from any thread.
+// SAFETY: the activity is opaque: it is only kept here and handed back to
+// `endActivity`, which may be called from any thread.
 unsafe impl Send for Held {}
 
 /// The hold on the system, while there is one.
