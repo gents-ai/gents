@@ -103,6 +103,33 @@ async fn a_gateway_reusing_one_index_starts_each_call_with_a_new_id_and_name() {
 }
 
 #[nuclei::test]
+async fn deepseek_cache_hits_survive_without_nested_chat_usage_details() {
+    use crate::provider::streaming::RawStreamingChoice;
+    use gents_protocol::usage::TokenUsageSummary;
+
+    for hits in [0, 8] {
+        let stream = body(&[json!({
+            "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+            "usage": {
+                "prompt_tokens": 32,
+                "completion_tokens": 9,
+                "total_tokens": 41,
+                "prompt_cache_hit_tokens": hits,
+                "prompt_cache_miss_tokens": 32 - hits
+            }
+        })]);
+        let read = items(&stream, 7, ChatStream::default()).await;
+        let [Ok(RawStreamingChoice::FinalResponse(end))] = read.as_slice() else {
+            panic!("expected a final Chat Completions response");
+        };
+        assert_eq!(end.token_usage.cached_input_tokens, Some(hits));
+        let summary = TokenUsageSummary::from_observations([end.token_usage]).unwrap();
+        assert_eq!(summary.fresh_input(), Some(32 - hits));
+        assert_eq!(summary.charged_total(), Some(41));
+    }
+}
+
+#[nuclei::test]
 async fn plaintext_reasoning_is_read_from_either_field_ahead_of_the_text() {
     let read = chat(
         &[
