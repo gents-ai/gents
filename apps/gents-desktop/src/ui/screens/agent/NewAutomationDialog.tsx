@@ -1,5 +1,5 @@
-import type { NodeView } from "../../../hooks/fleetStore";
-import { agentReadiness } from "@/lib/agent-readiness";
+import type { NodeView } from "@/hooks/fleetStore";
+import { agentReadiness } from "@/ui/lib/agent-readiness";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Hand, Timer, Zap } from "lucide-react";
 import type {
@@ -34,15 +34,15 @@ import {
 } from "@gents/ui/components/select";
 import { Textarea } from "@gents/ui/components/textarea";
 import { cn } from "@gents/ui/lib/utils";
-import { navigate } from "@/lib/router";
+import { navigate } from "@/ui/lib/router";
 import { cadenceInWords, eventInWords } from "./automation";
 import { newId, validateCronSchedule } from "./draft";
-import { defaultAgentOf } from "@/lib/agents";
-import { agentOf } from "@/lib/agents";
-import { useApp } from "@/app/AppContext";
-import { errorText } from "../../../lib/errorText";
-import { AgentPicker } from "../BehaviorPicker";
-import { Hint } from "../Hint";
+import { defaultAgentOf } from "@/ui/lib/agents";
+import { agentOf } from "@/ui/lib/agents";
+import { useApp } from "@/ui/app/AppContext";
+import { errorText } from "@/lib/errorText";
+import { AgentPicker } from "@/ui/screens/BehaviorPicker";
+import { Hint } from "@/ui/screens/Hint";
 import { CollectionPicker } from "./CollectionPicker";
 
 const NEW = "new:";

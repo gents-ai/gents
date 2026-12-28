@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import type { NodeView } from "../../../hooks/fleetStore";
-import type { Route } from "@/lib/router";
+import type { NodeView } from "@/hooks/fleetStore";
+import type { Route } from "@/ui/lib/router";
 import { ProfileSheet } from "./ProfileSheet";
 import { toolsInWords, toolsLabel } from "./automation";
 import { ToolsSheet } from "./ToolsSheet";

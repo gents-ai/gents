@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Route } from "@/lib/router";
-import type { ShellLayout } from "@/app/useShellLayout";
+import type { Route } from "@/ui/lib/router";
+import type { ShellLayout } from "@/ui/app/useShellLayout";
 
 const Nothing = () => null;
 const SCOPE = "session:a";
@@ -16,16 +16,16 @@ const desktop = (on: boolean) => {
    graph */
 async function load(route: Route = SESSION, withSearch = false) {
   vi.resetModules();
-  const router = await import("../src/ui/lib/router");
+  const router = await import("@/ui/lib/router");
   vi.spyOn(router, "currentRoute").mockReturnValue(route);
-  const surfaces = await import("../src/ui/app/surfaces");
-  const { workspace } = await import("../src/ui/app/workspace");
-  const { PanelPicker, usePanelCommands } = await import("../src/ui/app/panelCommands");
-  const { DockTabs } = await import("../src/ui/app/Dock");
-  const { CommandKeys } = await import("../src/ui/commands/dispatch");
-  const commands = await import("../src/ui/commands/commands");
+  const surfaces = await import("@/ui/app/surfaces");
+  const { workspace } = await import("@/ui/app/workspace");
+  const { PanelPicker, usePanelCommands } = await import("@/ui/app/panelCommands");
+  const { DockTabs } = await import("@/ui/app/Dock");
+  const { CommandKeys } = await import("@/ui/commands/dispatch");
+  const commands = await import("@/ui/commands/commands");
   const fixture = await import("./app-fixture");
-  const search = await import("../src/ui/screens/SearchPalette");
+  const search = await import("@/ui/screens/SearchPalette");
   surfaces.clearSurfaces();
   workspace.reset();
   for (const [id, title] of [
@@ -56,7 +56,7 @@ async function load(route: Route = SESSION, withSearch = false) {
     );
   }
   fixture.renderIn(fixture.testApp(), <Shell />);
-  const dispatch = await import("../src/ui/commands/dispatch");
+  const dispatch = await import("@/ui/commands/dispatch");
   return {
     workspace,
     divider,

@@ -6,7 +6,7 @@ import type {
   DesktopApiAdapter,
   ManagedServerStatus,
 } from "@source-inc/gents-desktop-client";
-import { LocalServer } from "../src/ui/screens/agent/LocalServer";
+import { LocalServer } from "@/ui/screens/agent/LocalServer";
 import { deployment } from "./config-panel-wiring/fixtures";
 
 // Match the existing switch-control harness: jsdom has no PointerEvent.

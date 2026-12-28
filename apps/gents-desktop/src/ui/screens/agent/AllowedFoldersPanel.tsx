@@ -1,5 +1,5 @@
-import { shortPath } from "@/lib/paths";
-import { useHomeFolder } from "@/hooks/useHomeFolder";
+import { shortPath } from "@/ui/lib/paths";
+import { useHomeFolder } from "@/ui/hooks/useHomeFolder";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@gents/ui/components/button";
 import { Input } from "@gents/ui/components/input";
@@ -8,10 +8,10 @@ import type {
   AllowedFolderAccess,
   AllowedFolders,
 } from "@source-inc/gents-desktop-client";
-import { useApp } from "@/app/AppContext";
-import { canPickDirectory, pickDirectory } from "../../../lib/nativeShell";
+import { useApp } from "@/ui/app/AppContext";
+import { canPickDirectory, pickDirectory } from "@/lib/nativeShell";
 import { Group, Row } from "./rows";
-import { errorText } from "../../../lib/errorText";
+import { errorText } from "@/lib/errorText";
 
 const ACCESS_LABEL: Record<AllowedFolderAccess, string> = {
   read: "Read only",

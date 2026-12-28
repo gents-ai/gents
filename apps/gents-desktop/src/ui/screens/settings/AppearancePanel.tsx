@@ -1,24 +1,24 @@
-import type { ReduceMotionPreference } from "@/motion";
-import type { ThemePreference } from "@/theme";
-import type { SidebarMode } from "@/preferences";
+import type { ReduceMotionPreference } from "@/ui/motion";
+import type { ThemePreference } from "@/ui/theme";
+import type { SidebarMode } from "@/ui/preferences";
 import {
   preferences,
   useReduceMotionPreference,
   useSidebarMode,
   useThemePreference,
   useZoomLevel,
-} from "@/preferences";
-import { stepZoom, type ZoomAction } from "@/lib/zoom";
-import { inNativeShell } from "../../../lib/nativeShell";
+} from "@/ui/preferences";
+import { stepZoom, type ZoomAction } from "@/ui/lib/zoom";
+import { inNativeShell } from "@/lib/nativeShell";
 import { Minus, Monitor, Moon, Plus, Sun } from "lucide-react";
 import { ToggleGroup, ToggleGroupItem } from "@gents/ui/components/toggle-group";
 import { Button } from "@gents/ui/components/button";
-import { openCustomizeNav } from "@/app/CustomizeNav";
-import { SIDEBAR_MODES } from "@/app/sidebarModes";
-import { sidebar } from "@/app/sidebarChange";
-import { Hint } from "../Hint";
-import { ChoiceRow } from "../agent/editors";
-import { Group, Row } from "../agent/rows";
+import { openCustomizeNav } from "@/ui/app/CustomizeNav";
+import { SIDEBAR_MODES } from "@/ui/app/sidebarModes";
+import { sidebar } from "@/ui/app/sidebarChange";
+import { Hint } from "@/ui/screens/Hint";
+import { ChoiceRow } from "@/ui/screens/agent/editors";
+import { Group, Row } from "@/ui/screens/agent/rows";
 
 const THEMES: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
   { value: "system", label: "System", icon: Monitor },

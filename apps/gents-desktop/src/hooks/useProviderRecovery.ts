@@ -3,8 +3,8 @@ import type {
   ProviderRecoveryAction,
   ProviderRecoveryPlan,
 } from "@source-inc/gents-desktop-client";
-import { useApp } from "@/app/AppContext";
-import { setupErrorMessage } from "../lib/setupErrors";
+import { useApp } from "@/ui/app/AppContext";
+import { setupErrorMessage } from "@/lib/setupErrors";
 
 export function useProviderRecovery({
   nodeDid,

@@ -1,4 +1,4 @@
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import { deleteBlocker } from "./dependents";
 import type { SkillView } from "@source-inc/gents-desktop-client";
 import {
@@ -16,8 +16,8 @@ import { CrudPanel, sectionRoute, type ItemDraft } from "./CrudPanel";
 import { Group, Unfold } from "./rows";
 import { RowMenu } from "./RowMenu";
 import { usersOf } from "./behaviorDraft";
-import { useApp } from "@/app/AppContext";
-import { href } from "@/lib/router";
+import { useApp } from "@/ui/app/AppContext";
+import { href } from "@/ui/lib/router";
 import { cn } from "@gents/ui/lib/utils";
 import { Badge } from "@gents/ui/components/badge";
 import { Button } from "@gents/ui/components/button";

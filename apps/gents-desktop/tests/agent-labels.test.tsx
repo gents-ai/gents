@@ -4,13 +4,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 
-import { fleetNodes } from "../src/ui/lib/scope";
-import { AgentPicker } from "../src/ui/screens/BehaviorPicker";
-import { AgentHoverCard } from "../src/ui/screens/HoverCards";
-import { NodeAgentStack } from "../src/ui/screens/NodeBehaviorStack";
-import { WorkerAgents } from "../src/ui/screens/WorkerAgents";
-import { agentHue, agentName, didTail } from "../src/ui/screens/behavior";
-import { AgentInitials } from "../src/ui/screens/parts";
+import { fleetNodes } from "@/ui/lib/scope";
+import { AgentPicker } from "@/ui/screens/BehaviorPicker";
+import { AgentHoverCard } from "@/ui/screens/HoverCards";
+import { NodeAgentStack } from "@/ui/screens/NodeBehaviorStack";
+import { WorkerAgents } from "@/ui/screens/WorkerAgents";
+import { agentHue, agentName, didTail } from "@/ui/screens/behavior";
+import { AgentInitials } from "@/ui/screens/parts";
 import { node, renderIn, testApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 

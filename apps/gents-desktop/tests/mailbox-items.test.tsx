@@ -9,20 +9,20 @@ import {
   within,
 } from "@testing-library/react";
 import type { ReactElement } from "react";
-import type { Route } from "../src/ui/lib/router";
+import type { Route } from "@/ui/lib/router";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
 import type { MailboxItemView } from "@source-inc/gents-desktop-client";
-import type { DesktopApp } from "../src/hooks/desktopApp";
-import { MailboxScreen } from "../src/ui/screens/MailboxScreen";
-import { CommandKeys } from "../src/ui/commands/dispatch";
-import { MailboxStack, openInStack } from "../src/ui/screens/MailboxStack";
-import { mailboxSeen } from "../src/ui/app/mailboxSeen";
-import { listViews } from "../src/ui/app/listViews";
-import { IS_MAC } from "../src/ui/screens/shortcutKeys";
+import type { DesktopApp } from "@/hooks/desktopApp";
+import { MailboxScreen } from "@/ui/screens/MailboxScreen";
+import { CommandKeys } from "@/ui/commands/dispatch";
+import { MailboxStack, openInStack } from "@/ui/screens/MailboxStack";
+import { mailboxSeen } from "@/ui/app/mailboxSeen";
+import { listViews } from "@/ui/app/listViews";
+import { IS_MAC } from "@/ui/screens/shortcutKeys";
 import { node, publish, testApp, withApp } from "./app-fixture";
 
-vi.mock("../src/ui/screens/HoverCards", () => ({
+vi.mock("@/ui/screens/HoverCards", () => ({
   NodeHoverCard: ({ children }: { children: ReactElement }) => children,
   AgentHoverCard: ({ children }: { children: ReactElement }) => children,
 }));

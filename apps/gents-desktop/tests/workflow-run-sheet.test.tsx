@@ -4,9 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 import type { RenderedToolCallView } from "@source-inc/gents-desktop-client";
 import type { JobView } from "@source-inc/gents-desktop-client/generated/JobView";
 
-import { sessionDraftKey } from "../src/hooks/shellView";
-import { href } from "../src/ui/lib/router";
-import { JobProgressCell } from "../src/ui/screens/JobProgressCell";
+import { sessionDraftKey } from "@/hooks/shellView";
+import { href } from "@/ui/lib/router";
+import { JobProgressCell } from "@/ui/screens/JobProgressCell";
 import { node, renderIn, testApp } from "./app-fixture";
 import {
   createDesktopUiHarness,

@@ -1,4 +1,4 @@
-import { errorText } from "../lib/errorText";
+import { errorText } from "@/lib/errorText";
 
 export function actionFailure(label: string, error: unknown): string {
   return `Couldn’t ${label}: ${errorText(error)}`;

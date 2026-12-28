@@ -1,14 +1,14 @@
 import { useCallback } from "react";
 import { toast } from "sonner";
 import type { MailboxItemView } from "@source-inc/gents-desktop-client";
-import { currentRoute, pathFor, type Route } from "@/lib/router";
-import type { MailboxOpen } from "@/app/listViews";
-import { defaultScope, mailboxInScope } from "@/lib/scope";
-import { useInScope, useSelectedNodeDid } from "@/hooks/useClient";
-import { listViews, useListViews } from "@/app/listViews";
+import { currentRoute, pathFor, type Route } from "@/ui/lib/router";
+import type { MailboxOpen } from "@/ui/app/listViews";
+import { defaultScope, mailboxInScope } from "@/ui/lib/scope";
+import { useInScope, useSelectedNodeDid } from "@/ui/hooks/useClient";
+import { listViews, useListViews } from "@/ui/app/listViews";
 import { groupItems, matches, type TriageGroup } from "./mailbox-triage";
 import { ItemDialog } from "./MailboxItem";
-import { useCommand } from "@/commands/commands";
+import { useCommand } from "@/ui/commands/commands";
 import { useMinute } from "./time";
 
 const SCOPE = defaultScope("mailbox");

@@ -21,7 +21,7 @@ const { windowListeners, unlisten, registration, environment, forward } = vi.hoi
     };
   },
 );
-vi.mock("../src/lib/nativeShell", () => ({
+vi.mock("@/lib/nativeShell", () => ({
   inNativeShell: () => environment.native,
   windowLabel: () => environment.label,
   bringPluginPromptForward: forward,
@@ -36,7 +36,7 @@ vi.mock("../src/lib/nativeShell", () => ({
   },
 }));
 
-import { PluginAccessPrompt } from "../src/ui/screens/PluginAccessPrompt";
+import { PluginAccessPrompt } from "@/ui/screens/PluginAccessPrompt";
 import { renderIn, testApp } from "./app-fixture";
 
 const pending = vi.fn();

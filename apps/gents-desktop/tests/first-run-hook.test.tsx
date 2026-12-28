@@ -2,12 +2,12 @@ import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DesktopClientSnapshot } from "@source-inc/gents-desktop-client";
 
-import { useFirstRun } from "../src/ui/app/useFirstRun";
-import { supportsLocalManagedServer } from "../src/lib/shellPlatform";
+import { useFirstRun } from "@/ui/app/useFirstRun";
+import { supportsLocalManagedServer } from "@/lib/shellPlatform";
 import { node, publishSnapshot, testApp, withApp } from "./app-fixture";
 import { bootstrap } from "./config-panel-wiring/fixtures";
 
-vi.mock("../src/lib/shellPlatform", () => ({
+vi.mock("@/lib/shellPlatform", () => ({
   supportsLocalManagedServer: vi.fn(() => false),
 }));
 

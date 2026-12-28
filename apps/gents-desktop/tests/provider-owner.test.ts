@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ProviderAccountView } from "@source-inc/gents-desktop-client";
 
-import { createClientStore } from "../src/hooks/clientStore";
-import { createProviders } from "../src/hooks/providers";
-import { createProviderStore } from "../src/hooks/providerStore";
+import { createClientStore } from "@/hooks/clientStore";
+import { createProviders } from "@/hooks/providers";
+import { createProviderStore } from "@/hooks/providerStore";
 
 const AGENT = "did:key:agent";
 const account = (credentialId: string) => ({ credentialId }) as ProviderAccountView;

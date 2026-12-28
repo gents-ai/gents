@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { newestWins, newestWinsBy, singleFlight } from "../src/lib/reads";
+import { newestWins, newestWinsBy, singleFlight } from "@/lib/reads";
 
 function later<T>() {
   let resolve!: (value: T) => void;

@@ -3,19 +3,19 @@ import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check, Copy } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
-import { useCopied } from "@/lib/clipboard";
-import { ContribBoundary } from "@/contrib/react/boundary";
-import { useContributions } from "@/contrib/react/use-contributions";
-import { isAppLink } from "@/lib/links";
+import { useCopied } from "@/ui/lib/clipboard";
+import { ContribBoundary } from "@/ui/contrib/react/boundary";
+import { useContributions } from "@/ui/contrib/react/use-contributions";
+import { isAppLink } from "@/ui/lib/links";
 import {
   parseTranscriptDirective,
   resolveDirective,
   type ParsedTranscriptDirective,
-} from "@/contrib/directives";
+} from "@/ui/contrib/directives";
 import {
   TRANSCRIPT_DIRECTIVE_AREA,
   type TranscriptDirectiveContribution,
-} from "@/contrib/types";
+} from "@/ui/contrib/types";
 
 function language(children: ReactNode) {
   if (!isValidElement<{ className?: string }>(children)) return null;

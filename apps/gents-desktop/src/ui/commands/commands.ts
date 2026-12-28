@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ComponentType } from "react";
-import { createRegistry } from "@/app/registry";
-import { IN_DESKTOP, IS_MAC } from "@/screens/shortcutKeys";
+import { createRegistry } from "@/ui/app/registry";
+import { IN_DESKTOP, IS_MAC } from "@/ui/screens/shortcutKeys";
 import { chordAria, chordText, effectiveChord, type Chord, type KeySpec } from "./keys";
 
 export type CommandGroup = "Pages" | "Nodes" | "Panel" | "Session" | "Help";

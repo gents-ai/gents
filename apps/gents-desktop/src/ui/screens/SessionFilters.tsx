@@ -1,4 +1,4 @@
-import { useExclusivePopover } from "@/hooks/useExclusivePopover";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
 import {
   Activity,
   Check,
@@ -24,9 +24,9 @@ import {
   type SessionFilter,
   type SessionSource,
   type SessionState,
-} from "@/lib/session-filter";
-import { nodeKeyOf } from "../../hooks/fleetStore";
-import { useFleet } from "@/hooks/useFleet";
+} from "@/ui/lib/session-filter";
+import { nodeKeyOf } from "@/hooks/fleetStore";
+import { useFleet } from "@/ui/hooks/useFleet";
 import { agentName, didTail, isShared, sharedNames } from "./behavior";
 import { Button } from "@gents/ui/components/button";
 import {
@@ -52,7 +52,7 @@ import {
   SheetTrigger,
 } from "@gents/ui/components/sheet";
 import { cn } from "@gents/ui/lib/utils";
-import { useMediaQuery } from "@/lib/media";
+import { useMediaQuery } from "@/ui/lib/media";
 import { AgentInitials } from "./parts";
 
 export const matchesView = (

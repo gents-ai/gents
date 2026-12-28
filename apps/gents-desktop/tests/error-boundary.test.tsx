@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import App from "../src/App";
-import { ErrorBoundary } from "../src/components/ErrorBoundary";
+import App from "@/App";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 
 function Thrower(): never {
   throw new Error("boom from render");

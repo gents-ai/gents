@@ -12,14 +12,14 @@ import type { ProviderRecoveryPlan } from "@source-inc/gents-desktop-client";
 import {
   ProviderRecovery,
   resetDescription,
-} from "../src/ui/screens/session/ProviderRecovery";
+} from "@/ui/screens/session/ProviderRecovery";
 
 const api = vi.hoisted(() => ({
   signInToProvider: vi.fn(),
   fetchProviderRecovery: vi.fn(),
   applyProviderRecovery: vi.fn(),
 }));
-vi.mock("@/app/AppContext", () => ({
+vi.mock("@/ui/app/AppContext", () => ({
   useApp: () => ({ api, actions: { signInToProvider: api.signInToProvider } }),
 }));
 /* no node in the fleet unless a test lists one's operator access: the card
@@ -29,8 +29,8 @@ const fleet = vi.hoisted(() => ({
   providerKind: "ChatGptCodex",
 }));
 const useSetupCatalog = vi.hoisted(() => vi.fn());
-vi.mock("@/hooks/useProviders", () => ({ useSetupCatalog }));
-vi.mock("@/hooks/useFleet", () => ({
+vi.mock("@/ui/hooks/useProviders", () => ({ useSetupCatalog }));
+vi.mock("@/ui/hooks/useFleet", () => ({
   useFleet: (select: (state: unknown) => unknown) =>
     fleet.operatorAccess === null
       ? null

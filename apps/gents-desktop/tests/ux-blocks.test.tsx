@@ -14,7 +14,7 @@ import {
   Stat,
   Table,
   Tabs,
-} from "@/sandbox/sdk-exports";
+} from "@/ui/sandbox/sdk-exports";
 import {
   barModel,
   barPath,
@@ -23,7 +23,7 @@ import {
   linePath,
   niceTicks,
   valueTicks,
-} from "@/sandbox/blocks/chart-scale";
+} from "@/ui/sandbox/blocks/chart-scale";
 
 describe("Table", () => {
   const rows = [

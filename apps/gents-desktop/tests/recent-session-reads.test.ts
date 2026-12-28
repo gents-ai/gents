@@ -6,12 +6,12 @@ import type {
   DesktopSessionSnapshot,
 } from "@source-inc/gents-desktop-client";
 import { BridgeInvokeError } from "@source-inc/gents-desktop-client";
-import { startClientObservation } from "../src/hooks/clientObservation";
-import { BURST_MS } from "../src/hooks/projectionController";
-import { RECENT_READS, createSessionReads } from "../src/hooks/sessionReads";
-import { createSelectionStore } from "../src/hooks/selectionStore";
-import { createSessionStore, readSession } from "../src/hooks/sessionStore";
-import { projectSessionLoadingStatus } from "../src/lib/loadingStatus";
+import { startClientObservation } from "@/hooks/clientObservation";
+import { BURST_MS } from "@/hooks/projectionController";
+import { RECENT_READS, createSessionReads } from "@/hooks/sessionReads";
+import { createSelectionStore } from "@/hooks/selectionStore";
+import { createSessionStore, readSession } from "@/hooks/sessionStore";
+import { projectSessionLoadingStatus } from "@/lib/loadingStatus";
 import { node, testApp } from "./app-fixture";
 import { assistantMessage, sessionSnapshot, userMessage } from "./timeline-fixture";
 

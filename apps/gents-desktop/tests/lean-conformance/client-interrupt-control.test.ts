@@ -8,9 +8,9 @@ import {
   steerAction,
   staleTip,
   refreshSoon,
-} from "../../src/hooks/turnControl";
-import { acceptsEscape } from "../../src/ui/screens/activity-status";
-import { placement } from "../../src/ui/screens/pendingInputs";
+} from "@/hooks/turnControl";
+import { acceptsEscape } from "@/ui/screens/activity-status";
+import { placement } from "@/ui/screens/pendingInputs";
 import { loadLeanFamilyCases } from "./leanGenerator";
 
 const phases = {

@@ -6,10 +6,13 @@ import { AsciiLoader } from "@gents/ui/components/ascii-loader";
 import { Button } from "@gents/ui/components/button";
 import { ScrollArea } from "@gents/ui/components/scroll-area";
 import { cn } from "@gents/ui/lib/utils";
-import { useApp } from "../app/AppContext";
-import { getSurface, type SurfaceContext } from "@/app/surfaces";
-import { dockScopeOf, workspace } from "@/app/workspace";
-import { useSelectedSessionValue, useSessionFacts } from "@/hooks/useSelectedSession";
+import { useApp } from "@/ui/app/AppContext";
+import { getSurface, type SurfaceContext } from "@/ui/app/surfaces";
+import { dockScopeOf, workspace } from "@/ui/app/workspace";
+import {
+  useSelectedSessionValue,
+  useSessionFacts,
+} from "@/ui/hooks/useSelectedSession";
 import { isTerminalJob, JobStateMark, JobStatePill, LiveAgents } from "./jobParts";
 import { PanelEmpty } from "./PanelEmpty";
 import { runTitle, useWorkflowRun, WorkflowRunView } from "./WorkflowRun";

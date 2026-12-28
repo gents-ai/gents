@@ -11,13 +11,13 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { webcrypto, randomUUID } from "node:crypto";
 import { MemoryNavProvider } from "@gents/shell";
-import { SessionScreen } from "../src/ui/screens/SessionScreen";
-import { SentAttachments } from "../src/ui/screens/session/attachments";
+import { SessionScreen } from "@/ui/screens/SessionScreen";
+import { SentAttachments } from "@/ui/screens/session/attachments";
 import { node, testApp, withApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 
 const drop = vi.hoisted(() => ({ fails: false }));
-vi.mock("../src/lib/nativeShell", async (importOriginal) => ({
+vi.mock("@/lib/nativeShell", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   inNativeShell: () => false,
   listenFileDrop: async () => {
@@ -25,11 +25,11 @@ vi.mock("../src/lib/nativeShell", async (importOriginal) => ({
     return () => {};
   },
 }));
-vi.mock("../src/ui/screens/Markdown", () => ({
+vi.mock("@/ui/screens/Markdown", () => ({
   CopyButton: () => null,
   Markdown: ({ children }: { children: string }) => <div>{children}</div>,
 }));
-vi.mock("../src/ui/screens/BehaviorPicker", () => ({ AgentPicker: () => null }));
+vi.mock("@/ui/screens/BehaviorPicker", () => ({ AgentPicker: () => null }));
 vi.stubGlobal(
   "IntersectionObserver",
   class {

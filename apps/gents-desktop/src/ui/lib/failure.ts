@@ -1,6 +1,6 @@
 import { toast } from "sonner";
 
-import { actionFailure, wasShown } from "../../hooks/actionFailure";
+import { actionFailure, wasShown } from "@/hooks/actionFailure";
 
 export function toastFailure(label: string, error: unknown) {
   if (!wasShown(error)) {

@@ -2,15 +2,15 @@ import { useEffect, useState } from "react";
 
 import { Button } from "@gents/ui/components/button";
 
-import { connectNodeState, connectScreen } from "../lib/connectScreen";
-import { errorText } from "../lib/errorText";
-import { projectStartupLoadingStatus, startupSteps } from "../lib/loadingStatus";
-import type { StartupGate } from "../lib/startupGate";
-import { continueLabel } from "../lib/remoteNodes";
-import { useApp } from "../ui/app/AppContext";
-import { Mark } from "../ui/app/Mark";
-import { useStartup } from "../ui/hooks/useClient";
-import { StartupProgress } from "../ui/screens/setup/StartupProgress";
+import { connectNodeState, connectScreen } from "@/lib/connectScreen";
+import { errorText } from "@/lib/errorText";
+import { projectStartupLoadingStatus, startupSteps } from "@/lib/loadingStatus";
+import type { StartupGate } from "@/lib/startupGate";
+import { continueLabel } from "@/lib/remoteNodes";
+import { useApp } from "@/ui/app/AppContext";
+import { Mark } from "@/ui/app/Mark";
+import { useStartup } from "@/ui/hooks/useClient";
+import { StartupProgress } from "@/ui/screens/setup/StartupProgress";
 
 /** `gate`: a ready app's screen that asks something of the person (see
     `projectStartupGate`); without one, the startup progress until ready. */

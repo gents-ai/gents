@@ -3,9 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 
-import { fleetNodes } from "../src/ui/lib/scope";
-import { AgentHoverCard, NodeHoverCard } from "../src/ui/screens/HoverCards";
-import { avatarSrc } from "@/lib/avatar";
+import { fleetNodes } from "@/ui/lib/scope";
+import { AgentHoverCard, NodeHoverCard } from "@/ui/screens/HoverCards";
+import { avatarSrc } from "@/ui/lib/avatar";
 import { deployment } from "./config-panel-wiring/fixtures";
 import { node, renderIn, renderRouted, testApp } from "./app-fixture";
 

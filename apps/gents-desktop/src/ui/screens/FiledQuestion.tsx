@@ -4,7 +4,7 @@ import {
   type MailboxQuestion,
   type RenderedToolCallView,
 } from "@source-inc/gents-desktop-client";
-import { useFleet } from "../hooks/useFleet";
+import { useFleet } from "@/ui/hooks/useFleet";
 
 function mailboxVerb(input: string | null): string | null {
   try {

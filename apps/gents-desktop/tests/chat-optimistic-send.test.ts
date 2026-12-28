@@ -5,19 +5,19 @@ import type {
   DesktopApiAdapter,
   DesktopClientSnapshot,
 } from "@source-inc/gents-desktop-client";
-import { createChatActions } from "../src/hooks/chatActions";
+import { createChatActions } from "@/hooks/chatActions";
 import {
   CHAT_SEND_DEADLINE_MS,
   createChatDelivery,
   observeLandedChatSends,
-} from "../src/hooks/chatDelivery";
-import { createChatStore } from "../src/hooks/chatStore";
-import { loadChatDrafts } from "../src/hooks/chatDrafts";
+} from "@/hooks/chatDelivery";
+import { createChatStore } from "@/hooks/chatStore";
+import { loadChatDrafts } from "@/hooks/chatDrafts";
 import {
   deliveryAffordances,
   resendRefused,
   sendStatus,
-} from "../src/hooks/chatDeliveryView";
+} from "@/hooks/chatDeliveryView";
 import { admittingProjection, shellStores } from "./shell-fixture";
 import { goalDeliveryStorage } from "./goal-delivery-storage";
 import { acceptedChat } from "./chat-delivery-fixture";

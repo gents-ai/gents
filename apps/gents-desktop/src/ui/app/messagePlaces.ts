@@ -1,7 +1,7 @@
 import { createStore } from "zustand/vanilla";
 import { useStore } from "zustand";
 
-import { navigate } from "@/lib/router";
+import { navigate } from "@/ui/lib/router";
 
 /** A place in a session that anything can send the app to: a message, by
     its number, and optionally the row to show there (a compaction marker, a

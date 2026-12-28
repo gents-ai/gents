@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useId, useMemo, useRef } from "react";
 import { flushSync } from "react-dom";
-import { reducedMotion } from "@/motion";
+import { reducedMotion } from "@/ui/motion";
 
 type PartRef = (element: HTMLElement | null) => (() => void) | undefined;
 

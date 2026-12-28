@@ -25,11 +25,11 @@ import {
   useFlag,
   useStarterPacksDismissed,
   useThingsToTrySeen,
-} from "@/preferences";
-import { useApp } from "@/app/AppContext";
-import { href, navigate } from "@/lib/router";
-import { writeDraft } from "../../../hooks/draftStore";
-import { ThingsToTry } from "../ThingsToTry";
+} from "@/ui/preferences";
+import { useApp } from "@/ui/app/AppContext";
+import { href, navigate } from "@/ui/lib/router";
+import { writeDraft } from "@/hooks/draftStore";
+import { ThingsToTry } from "@/ui/screens/ThingsToTry";
 import { shortName } from "./model";
 import { ErrorDetail, Section } from "./PackCard";
 import {

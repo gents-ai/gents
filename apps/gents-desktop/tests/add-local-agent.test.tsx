@@ -1,9 +1,9 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DesktopApp } from "../src/hooks/desktopApp";
+import type { DesktopApp } from "@/hooks/desktopApp";
 import { renderIn, renderRouted, testApp } from "./app-fixture";
-import { navigate, parseRoute, pathFor } from "../src/ui/lib/router";
+import { navigate, parseRoute, pathFor } from "@/ui/lib/router";
 
 const toast = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast }));
@@ -14,8 +14,8 @@ import type {
   ManagedServerStatus,
 } from "@source-inc/gents-desktop-client";
 import { DEFAULT_NODE_NAME } from "@source-inc/gents-desktop-fleet";
-import { AgentsScreen, LocalNodeSettings } from "../src/ui/screens/AgentsScreen";
-import { SetupScreen } from "../src/ui/screens/setup/SetupScreen";
+import { AgentsScreen, LocalNodeSettings } from "@/ui/screens/AgentsScreen";
+import { SetupScreen } from "@/ui/screens/setup/SetupScreen";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 
 const FORGE_DID = "did:key:z6MkForgeIdentity0123456789";

@@ -2,12 +2,12 @@ import { act, within, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { AppearancePanel } from "../src/ui/screens/settings/AppearancePanel";
-import { GeneralPanel } from "../src/ui/screens/settings/GeneralPanel";
+import { AppearancePanel } from "@/ui/screens/settings/AppearancePanel";
+import { GeneralPanel } from "@/ui/screens/settings/GeneralPanel";
 import { renderIn, testApp } from "./app-fixture";
-import * as nativeShell from "../src/lib/nativeShell";
-import { usePlatformSetup } from "../src/ui/app/platform";
-import { preferences, resetPreferences, zoomLevel } from "../src/ui/preferences";
+import * as nativeShell from "@/lib/nativeShell";
+import { usePlatformSetup } from "@/ui/app/platform";
+import { preferences, resetPreferences, zoomLevel } from "@/ui/preferences";
 
 afterEach(() => {
   vi.restoreAllMocks();

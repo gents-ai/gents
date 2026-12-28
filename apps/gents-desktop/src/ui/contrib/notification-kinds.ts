@@ -2,7 +2,7 @@
    declaration crosses from the frame as data and is checked here, once,
    when the plugin loads: a malformed one fails the load on the plugin's
    row, as an undeclared area does. */
-import type { UxNotificationKind } from "@/sandbox/contract";
+import type { UxNotificationKind } from "@/ui/sandbox/contract";
 
 export const NOTIFICATION_KIND_RE = /^[a-z][a-z0-9-]{0,31}$/;
 export const MAX_NOTIFICATION_KINDS = 8;

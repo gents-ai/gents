@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { DesktopBridge } from "../src/hooks/desktopApp";
+import type { DesktopBridge } from "@/hooks/desktopApp";
 
 const toast = vi.hoisted(() => vi.fn());
 vi.mock("sonner", async (original) => ({
@@ -10,8 +10,8 @@ vi.mock("sonner", async (original) => ({
 }));
 
 const received = vi.hoisted(() => ({ reportFailure: undefined as unknown }));
-vi.mock("../src/hooks/desktopApp", async (original) => {
-  const actual = await original<typeof import("../src/hooks/desktopApp")>();
+vi.mock("@/hooks/desktopApp", async (original) => {
+  const actual = await original<typeof import("@/hooks/desktopApp")>();
   return {
     ...actual,
     createDesktopApp: (params: Parameters<typeof actual.createDesktopApp>[0]) => {
@@ -21,7 +21,7 @@ vi.mock("../src/hooks/desktopApp", async (original) => {
   };
 });
 
-import App from "../src/App";
+import App from "@/App";
 
 describe("the app's failure reporter", () => {
   it("is the app's toast", () => {

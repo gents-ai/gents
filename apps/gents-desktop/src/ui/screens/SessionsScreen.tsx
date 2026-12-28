@@ -46,24 +46,24 @@ import {
 import { cn } from "@gents/ui/lib/utils";
 import { ScrollArea } from "@gents/ui/components/scroll-area";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import { href } from "@/lib/router";
-import { reducedMotion } from "@/motion";
+import { href } from "@/ui/lib/router";
+import { reducedMotion } from "@/ui/motion";
 import { useListWindow } from "@source-inc/gents-desktop-ui";
 import { Age } from "./time";
-import { defaultScope, sessionsInScope, type Scope } from "@/lib/scope";
-import { useInScope, useSelectedNode, useSelectedNodeDid } from "@/hooks/useClient";
-import { pageConnection, type PageConnection } from "@/lib/nodeConnection";
-import { sessionKeyOf } from "../../hooks/fleetStore";
+import { defaultScope, sessionsInScope, type Scope } from "@/ui/lib/scope";
+import { useInScope, useSelectedNode, useSelectedNodeDid } from "@/ui/hooks/useClient";
+import { pageConnection, type PageConnection } from "@/ui/lib/nodeConnection";
+import { sessionKeyOf } from "@/hooks/fleetStore";
 import { Hint } from "./Hint";
 import { pinSession } from "./SessionMenu";
-import { nodeOfSession } from "@/lib/nodes";
+import { nodeOfSession } from "@/ui/lib/nodes";
 import { NodeAgentStack } from "./NodeBehaviorStack";
 import { ListedSessionStatus } from "./SessionStatus";
 import { StartedCount, startedCount } from "./StartedCount";
 import { SessionFilters, matchesView } from "./SessionFilters";
-import { emptyFilter, hasFilter } from "@/lib/session-filter";
-import { sessionTask } from "@/lib/session-task";
-import { sessionRows, type SessionRow as Row } from "@/lib/session-rows";
+import { emptyFilter, hasFilter } from "@/ui/lib/session-filter";
+import { sessionTask } from "@/ui/lib/session-task";
+import { sessionRows, type SessionRow as Row } from "@/ui/lib/session-rows";
 import {
   REVEAL_EVENT,
   SessionRowActions,
@@ -71,13 +71,13 @@ import {
   takeReveal,
 } from "./SessionRowMenu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@gents/ui/components/tooltip";
-import { listViews, useListViews } from "@/app/listViews";
-import { useApp } from "@/app/AppContext";
-import { scrollPlaceInMemory, useKeptScroll } from "@/hooks/useKeptScroll";
-import { usePinnedSessions } from "@/preferences";
-import { useFleet } from "../hooks/useFleet";
+import { listViews, useListViews } from "@/ui/app/listViews";
+import { useApp } from "@/ui/app/AppContext";
+import { scrollPlaceInMemory, useKeptScroll } from "@/ui/hooks/useKeptScroll";
+import { usePinnedSessions } from "@/ui/preferences";
+import { useFleet } from "@/ui/hooks/useFleet";
 import { RenameField } from "./SessionHeader";
-import { SEARCH_FIELD } from "@/lib/textAssist";
+import { SEARCH_FIELD } from "@/ui/lib/textAssist";
 import { ConnectionPlaceholder, StaleNotice } from "./NodeConnectionState";
 
 /* a session, and after an open group that leaves some out, the way to all

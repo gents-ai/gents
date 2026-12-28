@@ -3,17 +3,17 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { RenderedToolCallView } from "@source-inc/gents-desktop-client";
 
-import { revealInFolder } from "../src/lib/nativeShell";
+import { revealInFolder } from "@/lib/nativeShell";
 
-import { ToolBody } from "../src/ui/screens/tool-views";
+import { ToolBody } from "@/ui/screens/tool-views";
 import { node, renderIn, testApp } from "./app-fixture";
 
-vi.mock("../src/lib/shellPlatform", async (original) => ({
-  ...(await original<typeof import("../src/lib/shellPlatform")>()),
+vi.mock("@/lib/shellPlatform", async (original) => ({
+  ...(await original<typeof import("@/lib/shellPlatform")>()),
   revealInFolderLabel: () => "Reveal in Finder",
 }));
 
-vi.mock("../src/lib/nativeShell", () => ({
+vi.mock("@/lib/nativeShell", () => ({
   revealInFolder: vi.fn().mockResolvedValue(undefined),
   homeFolder: vi.fn().mockResolvedValue(null),
 }));

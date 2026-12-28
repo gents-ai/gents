@@ -12,18 +12,18 @@ import {
 } from "@gents/ui/components/alert-dialog";
 import { Button } from "@gents/ui/components/button";
 import type { SessionReview } from "@source-inc/gents-desktop-client";
-import { keptFiles } from "@/app/keptFiles";
-import { useHomeDid } from "@/hooks/useClient";
-import { useSelectedSessionValue } from "@/hooks/useSelectedSession";
-import type { PendingFile } from "@/lib/sessionReview";
+import { keptFiles } from "@/ui/app/keptFiles";
+import { useHomeDid } from "@/ui/hooks/useClient";
+import { useSelectedSessionValue } from "@/ui/hooks/useSelectedSession";
+import type { PendingFile } from "@/ui/lib/sessionReview";
 import {
   pendingUnder,
   usePendingReview,
   useReloadSessionReview,
   useReviewUndo,
-} from "../../hooks/sessionReview";
-import { errorText } from "../../lib/errorText";
-import type { SessionScope } from "../../lib/recordedFiles";
+} from "@/hooks/sessionReview";
+import { errorText } from "@/lib/errorText";
+import type { SessionScope } from "@/lib/recordedFiles";
 import { TurnDiffs, type ReviewActions } from "./TurnDiffs";
 import { PanelEmpty } from "./PanelEmpty";
 import { fileName } from "./TurnChanges";

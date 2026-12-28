@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isNewItem, restoreMailboxSeen } from "../src/ui/app/mailboxSeen";
+import { isNewItem, restoreMailboxSeen } from "@/ui/app/mailboxSeen";
 
 const item = (
   over: { nodeDid?: string; itemId?: string; createdAt?: string } = {},

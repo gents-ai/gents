@@ -9,9 +9,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@gents/ui/components/alert-dialog";
-import { nodeIsUnknown, nodeOf } from "../../hooks/fleetStore";
-import { sessionDestination } from "../../hooks/selectionActions";
-import { bindNavigationGuard, type Route } from "../lib/router";
+import { nodeIsUnknown, nodeOf } from "@/hooks/fleetStore";
+import { sessionDestination } from "@/hooks/selectionActions";
+import { bindNavigationGuard, type Route } from "@/ui/lib/router";
 import { useApp } from "./AppContext";
 
 type Review = {

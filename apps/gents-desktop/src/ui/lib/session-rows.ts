@@ -1,5 +1,5 @@
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import { sessionKeyOf } from "../../hooks/fleetStore";
+import { sessionKeyOf } from "@/hooks/fleetStore";
 import { isLive, stateOf, turnLabel } from "./live";
 
 export type StartedCounts = {

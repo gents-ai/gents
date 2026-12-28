@@ -3,10 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import { renderIn, testApp } from "./app-fixture";
 import type { InferenceBackend } from "@source-inc/gents-desktop-client";
 
-vi.mock("@/lib/router", () => ({ href: () => "#", navigate: vi.fn() }));
+vi.mock("@/ui/lib/router", () => ({ href: () => "#", navigate: vi.fn() }));
 
 import { createDesktopUiHarness } from "./ui-harness/desktopHarness";
-import { InferencePanel } from "../src/ui/screens/agent/InferencePanel";
+import { InferencePanel } from "@/ui/screens/agent/InferencePanel";
 
 const backendDocument = (backend_id: string): InferenceBackend =>
   ({

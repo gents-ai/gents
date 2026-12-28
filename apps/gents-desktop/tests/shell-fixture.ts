@@ -5,19 +5,19 @@ import type {
   DesktopClientSnapshot,
 } from "@source-inc/gents-desktop-client";
 
-import { createClientLifecycle } from "../src/hooks/clientLifecycle";
-import { createLocalServer } from "../src/hooks/localServer";
-import { createLocalServerStore } from "../src/hooks/localServerStore";
-import { createChatStore, type ChatState } from "../src/hooks/chatStore";
-import { createClientStore } from "../src/hooks/clientStore";
-import { applyFleetSnapshot, createFleetStore } from "../src/hooks/fleetStore";
+import { createClientLifecycle } from "@/hooks/clientLifecycle";
+import { createLocalServer } from "@/hooks/localServer";
+import { createLocalServerStore } from "@/hooks/localServerStore";
+import { createChatStore, type ChatState } from "@/hooks/chatStore";
+import { createClientStore } from "@/hooks/clientStore";
+import { applyFleetSnapshot, createFleetStore } from "@/hooks/fleetStore";
 import {
   createSelectionStore,
   type SelectionState,
   type SelectionStore,
-} from "../src/hooks/selectionStore";
-import { createSessionStore } from "../src/hooks/sessionStore";
-import type { ShellProjection, ShellStores } from "../src/hooks/shellProjection";
+} from "@/hooks/selectionStore";
+import { createSessionStore } from "@/hooks/sessionStore";
+import type { ShellProjection, ShellStores } from "@/hooks/shellProjection";
 
 export function fleetFor(deployments: unknown[] = []) {
   const fleet = createFleetStore();

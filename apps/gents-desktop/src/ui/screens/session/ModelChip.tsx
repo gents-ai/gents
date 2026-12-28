@@ -1,11 +1,11 @@
 import { Button, buttonVariants } from "@gents/ui/components/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@gents/ui/components/popover";
 import { cn } from "@gents/ui/lib/utils";
-import type { NodeView } from "../../../hooks/fleetStore";
-import { useNodeConfigReadOnly } from "@/hooks/useClient";
-import { useExclusivePopover } from "@/hooks/useExclusivePopover";
-import { href } from "@/lib/router";
-import { ProviderLogo } from "../ProviderLogo";
+import type { NodeView } from "@/hooks/fleetStore";
+import { useNodeConfigReadOnly } from "@/ui/hooks/useClient";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
+import { href } from "@/ui/lib/router";
+import { ProviderLogo } from "@/ui/screens/ProviderLogo";
 import { type ComposerModel, composerModel } from "./composerModel";
 
 /** a chip on the composer: muted at rest, full on hover, focus or while open */

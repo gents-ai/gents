@@ -1,10 +1,7 @@
-import {
-  restoredAttachment,
-  useRequestAttachments,
-} from "../../../hooks/useAttachments";
-import { useApp } from "@/app/AppContext";
-import { writeAttachments } from "../../../hooks/draftStore";
-import { withCommandLines, withSkillLines } from "../../lib/skillLines";
+import { restoredAttachment, useRequestAttachments } from "@/hooks/useAttachments";
+import { useApp } from "@/ui/app/AppContext";
+import { writeAttachments } from "@/hooks/draftStore";
+import { withCommandLines, withSkillLines } from "@/ui/lib/skillLines";
 import type {
   RequestAttachment,
   AttachmentReference,

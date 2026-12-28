@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pendingInputs } from "../src/ui/screens/pendingInputs";
+import { pendingInputs } from "@/ui/screens/pendingInputs";
 import type {
   PendingQueueEntryView,
   PendingTurnView,

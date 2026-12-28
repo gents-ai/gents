@@ -1,6 +1,6 @@
-import { useExclusivePopover } from "@/hooks/useExclusivePopover";
-import { SEARCH_FIELD } from "@/lib/textAssist";
-import { reducedMotion } from "@/motion";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
+import { SEARCH_FIELD } from "@/ui/lib/textAssist";
+import { reducedMotion } from "@/ui/motion";
 import {
   useEffect,
   useLayoutEffect,
@@ -22,9 +22,9 @@ import {
 } from "lucide-react";
 import type { OwnerToolsRefusal } from "@source-inc/gents-desktop-client";
 import { ToggleGroup, ToggleGroupItem } from "@gents/ui/components/toggle-group";
-import { CopyButton, Markdown } from "../Markdown";
-import { isEnter } from "../shortcutKeys";
-import { canPickDirectory, pickDirectory } from "../../../lib/nativeShell";
+import { CopyButton, Markdown } from "@/ui/screens/Markdown";
+import { isEnter } from "@/ui/screens/shortcutKeys";
+import { canPickDirectory, pickDirectory } from "@/lib/nativeShell";
 import { Input } from "@gents/ui/components/input";
 import { Button } from "@gents/ui/components/button";
 import {
@@ -49,11 +49,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@gents/ui/components/select";
-import { href, type Route } from "@/lib/router";
+import { href, type Route } from "@/ui/lib/router";
 import { Switch } from "@gents/ui/components/switch";
 import { Textarea } from "@gents/ui/components/textarea";
 import { Fact, Row, StackedRow } from "./rows";
-import { errorText } from "../../../lib/errorText";
+import { errorText } from "@/lib/errorText";
 import { focusFirstProblem } from "./draft";
 import { usePackGroups } from "./ListDetail";
 

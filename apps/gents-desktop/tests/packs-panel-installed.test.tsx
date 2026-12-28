@@ -1,8 +1,8 @@
 import { act, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PacksPanel } from "../src/ui/screens/agent/PacksPanel";
-import { resetInstalledPacks } from "../src/ui/screens/packs/model";
+import { PacksPanel } from "@/ui/screens/agent/PacksPanel";
+import { resetInstalledPacks } from "@/ui/screens/packs/model";
 import { deferred } from "./deferred";
 import { renderIn, testApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";

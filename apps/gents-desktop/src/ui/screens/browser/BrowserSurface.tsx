@@ -15,7 +15,7 @@ import {
 import { Button } from "@gents/ui/components/button";
 import { Input } from "@gents/ui/components/input";
 import { cn } from "@gents/ui/lib/utils";
-import { inNativeShell, pickFile } from "../../../lib/nativeShell";
+import { inNativeShell, pickFile } from "@/lib/nativeShell";
 import { seeThrough } from "./seeThrough";
 import {
   activeTab,

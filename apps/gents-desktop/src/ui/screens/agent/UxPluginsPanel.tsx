@@ -5,17 +5,17 @@ import { useState } from "react";
 import { Button } from "@gents/ui/components/button";
 import { Switch } from "@gents/ui/components/switch";
 import { toast } from "sonner";
-import { revealInFolder } from "../../../lib/nativeShell";
-import { revealInFolderLabel } from "../../../lib/shellPlatform";
-import { listedOn, reloadRuntimeUxPlugins } from "@/contrib/runtime-door";
+import { revealInFolder } from "@/lib/nativeShell";
+import { revealInFolderLabel } from "@/lib/shellPlatform";
+import { listedOn, reloadRuntimeUxPlugins } from "@/ui/contrib/runtime-door";
 import {
   setUxPluginEnabled,
   uxDecisionKey,
   useUxDecisions,
   useUxPluginRecords,
   type UxPluginRecord,
-} from "@/contrib/plugins-store";
-import { href } from "@/lib/router";
+} from "@/ui/contrib/plugins-store";
+import { href } from "@/ui/lib/router";
 import { PackGrouped } from "./ListDetail";
 import { Group, Row } from "./rows";
 

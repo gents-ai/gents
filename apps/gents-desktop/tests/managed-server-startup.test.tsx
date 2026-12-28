@@ -10,8 +10,8 @@ import type {
 } from "@source-inc/gents-desktop-client";
 import type { ManagedServerRepairResult } from "@source-inc/gents-desktop-client/generated/ManagedServerRepairResult";
 
-import { StartupScreen } from "../src/components/StartupScreen";
-import { restoreManagedServer } from "../src/hooks/managedServerLifecycle";
+import { StartupScreen } from "@/components/StartupScreen";
+import { restoreManagedServer } from "@/hooks/managedServerLifecycle";
 import { BridgeInvokeError } from "@source-inc/gents-desktop-client";
 import {
   awaitManagedServerSettled,
@@ -22,8 +22,8 @@ import {
   observeManagedServerOperation,
   unsettledManagedServerError,
   type ManagedServerWait,
-} from "../src/lib/managedServerStartup";
-import { SetupScreen } from "../src/ui/screens/setup/SetupScreen";
+} from "@/lib/managedServerStartup";
+import { SetupScreen } from "@/ui/screens/setup/SetupScreen";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 
 function managedStatus(

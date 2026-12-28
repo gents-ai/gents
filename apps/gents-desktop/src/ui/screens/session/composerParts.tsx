@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { SendStatus } from "@source-inc/gents-desktop-chat";
-import type { ShellView } from "@/../hooks/shellView";
+import type { ShellView } from "@/hooks/shellView";
 
 export function presentedComposerSendStatus(
   draft: string,

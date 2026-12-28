@@ -1,4 +1,4 @@
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import { setEnabled } from "./enabled";
 import { useState } from "react";
 import { Timer, Zap } from "lucide-react";
@@ -32,8 +32,8 @@ import { TaskEditor } from "./TasksPanel";
 import { ScheduleEditor } from "./SchedulesPanel";
 import { EventSourceEditor } from "./EventSourcesPanel";
 import { RowMenu } from "./RowMenu";
-import { agentOf } from "@/lib/agents";
-import { useApp } from "@/app/AppContext";
+import { agentOf } from "@/ui/lib/agents";
+import { useApp } from "@/ui/app/AppContext";
 
 const SECTION = "triggers";
 const when = (iso: string | null | undefined) =>

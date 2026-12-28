@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { uxPluginRecords, useUxPluginRecords } from "@/contrib/plugins-store";
-import { uxScanSettled } from "@/contrib/runtime-door";
+import { uxPluginRecords, useUxPluginRecords } from "@/ui/contrib/plugins-store";
+import { uxScanSettled } from "@/ui/contrib/runtime-door";
 import {
   inNativeShell,
   listenToWindow,
@@ -11,8 +11,8 @@ import {
   windowOpen,
   type MainNavigation,
   type PluginWindowChange,
-} from "../../lib/nativeShell";
-import { navigate, parseRoute, type Route } from "../lib/router";
+} from "@/lib/nativeShell";
+import { navigate, parseRoute, type Route } from "@/ui/lib/router";
 
 /** A UX plugin's page in a window of its own opens on that page, with its
     data calls going to the node it was opened from. The shell opens the

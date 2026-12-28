@@ -1,7 +1,7 @@
 import { useStore } from "zustand";
 
-import { earliest, sharedStore } from "@/lib/sharedStore";
-import type { SessionKey } from "../../hooks/fleetStore";
+import { earliest, sharedStore } from "@/ui/lib/sharedStore";
+import type { SessionKey } from "@/hooks/fleetStore";
 
 /** Where the reader left a session: the row read, its distance below the
     top of the view, and its message number, for reading the page around it

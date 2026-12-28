@@ -10,7 +10,7 @@ import {
   listedSession,
   nodeOrFirst,
   sessionKeyOf,
-} from "../src/hooks/fleetStore";
+} from "@/hooks/fleetStore";
 
 const session = (
   nodeDid: string,

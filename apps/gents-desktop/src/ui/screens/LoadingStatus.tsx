@@ -2,11 +2,11 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@gents/ui/components/button";
 import { Spinner } from "@gents/ui/components/spinner";
 import { cn } from "@gents/ui/lib/utils";
-import { navigate } from "@/lib/router";
-import { toastFailure } from "@/lib/failure";
-import { useApp, useView } from "@/app/AppContext";
-import { Notice } from "@/components/Notice";
-import { useBootstrap, useSelectedNodeDid, useWorkingNode } from "@/hooks/useClient";
+import { navigate } from "@/ui/lib/router";
+import { toastFailure } from "@/ui/lib/failure";
+import { useApp, useView } from "@/ui/app/AppContext";
+import { Notice } from "@/ui/components/Notice";
+import { useBootstrap, useSelectedNodeDid, useWorkingNode } from "@/ui/hooks/useClient";
 
 const LABEL = {
   retryLocal: "Try again",

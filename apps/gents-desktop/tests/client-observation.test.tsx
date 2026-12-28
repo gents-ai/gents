@@ -7,14 +7,14 @@ import type {
   DesktopClientUpdatedListenerFactory,
 } from "@source-inc/gents-desktop-client";
 
-import { useClientRuntime } from "../src/hooks/useClientRuntime";
+import { useClientRuntime } from "@/hooks/useClientRuntime";
 import {
   UNREGISTERED_READ_MS,
   startClientObservation,
-} from "../src/hooks/clientObservation";
-import { BURST_MS } from "../src/hooks/projectionController";
-import * as shellPlatform from "../src/lib/shellPlatform";
-import { listedSession } from "../src/hooks/fleetStore";
+} from "@/hooks/clientObservation";
+import { BURST_MS } from "@/hooks/projectionController";
+import * as shellPlatform from "@/lib/shellPlatform";
+import { listedSession } from "@/hooks/fleetStore";
 import { node, testApp } from "./app-fixture";
 import { deferred } from "./deferred";
 import { liveAssistant, sessionSnapshot, userMessage } from "./timeline-fixture";

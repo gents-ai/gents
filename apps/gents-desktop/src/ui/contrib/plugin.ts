@@ -17,8 +17,8 @@ import type {
   EvalRunsListResponse,
   EvalTrialDetailResponse,
 } from "@source-inc/gents-desktop-client";
-import type { Route } from "@/lib/router";
-import type { NodeView } from "../../hooks/fleetStore";
+import type { Route } from "@/ui/lib/router";
+import type { NodeView } from "@/hooks/fleetStore";
 import { onUxEvent, type UxEventListener } from "./events";
 import { registry } from "./registry";
 import { TRANSCRIPT_DIRECTIVE_AREA, type Contribution } from "./types";
@@ -31,7 +31,7 @@ import type {
   UxNotificationKind,
   UxNotifyOutcome,
   UxNotifyRequest,
-} from "@/sandbox/contract";
+} from "@/ui/sandbox/contract";
 
 export type {
   UxEval,
@@ -618,9 +618,9 @@ export function createUxContext(
   };
 }
 
-export { UX_PLUGIN_ID_RE, isValidUxPluginId } from "@/sandbox/contract";
+export { UX_PLUGIN_ID_RE, isValidUxPluginId } from "@/ui/sandbox/contract";
 
 /** a contribution's local id: one segment, legal in a route */
 const CONTRIBUTION_ID_RE = /^[^\s/?#:]{1,128}$/;
 
-export { isGentsUxPlugin } from "@/sandbox/contract";
+export { isGentsUxPlugin } from "@/ui/sandbox/contract";

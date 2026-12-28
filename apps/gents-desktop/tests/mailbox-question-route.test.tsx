@@ -6,8 +6,8 @@ import type {
   DesktopApiAdapter,
   MailboxItemView,
 } from "@source-inc/gents-desktop-client";
-import { createMailboxActions } from "../src/hooks/mailboxActions";
-import { loadChatDrafts } from "../src/hooks/chatDrafts";
+import { createMailboxActions } from "@/hooks/mailboxActions";
+import { loadChatDrafts } from "@/hooks/chatDrafts";
 import { shellStores } from "./shell-fixture";
 import { memorySendAttachments } from "./send-attachments-fixture";
 

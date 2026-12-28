@@ -1,12 +1,12 @@
-import type { NodeView } from "../../../hooks/fleetStore";
-import { agentReadiness } from "@/lib/agent-readiness";
+import type { NodeView } from "@/hooks/fleetStore";
+import { agentReadiness } from "@/ui/lib/agent-readiness";
 import type {
   EventSource,
   Schedule,
   Tools,
   TriggerView,
 } from "@source-inc/gents-desktop-client";
-import { agentOf } from "@/lib/agents";
+import { agentOf } from "@/ui/lib/agents";
 
 const DAYS = [
   "Sunday",

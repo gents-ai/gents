@@ -24,8 +24,8 @@ import { Button } from "@gents/ui/components/button";
 import { cn } from "@gents/ui/lib/utils";
 import { toast } from "sonner";
 
-import { copyText } from "@/lib/clipboard";
-import { revealInFolder } from "../../../lib/nativeShell";
+import { copyText } from "@/ui/lib/clipboard";
+import { revealInFolder } from "@/lib/nativeShell";
 import {
   classifyVerdictOutcome,
   type EvalStageStep,

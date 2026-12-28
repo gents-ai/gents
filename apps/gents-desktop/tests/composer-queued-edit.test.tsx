@@ -3,15 +3,15 @@ import { createRef } from "react";
 import { RichComposer, type ComposerHandle } from "@gents/ui/conversation";
 import { describe, expect, it, vi } from "vitest";
 import type { PendingQueueEntryView } from "@source-inc/gents-desktop-client";
-import { chipSkills } from "../src/ui/lib/skillLines";
-import { useComposerEditing } from "../src/ui/screens/session/composerEdit";
+import { chipSkills } from "@/ui/lib/skillLines";
+import { useComposerEditing } from "@/ui/screens/session/composerEdit";
 
 const loadAttachments = vi.hoisted(() => vi.fn());
-vi.mock("../src/hooks/useAttachments", () => ({
+vi.mock("@/hooks/useAttachments", () => ({
   useRequestAttachments: () => loadAttachments,
   restoredAttachment: (content: unknown) => ({ content }),
 }));
-vi.mock("../src/ui/app/AppContext", () => ({
+vi.mock("@/ui/app/AppContext", () => ({
   useApp: () => ({ drafts: {}, project: () => ({ draftKey: "draft" }) }),
 }));
 

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import type { PackReviewRequest } from "@/lib/packReview";
-import { packReviewApproved } from "../../src/ui/screens/packs/review";
+import type { PackReviewRequest } from "@/ui/lib/packReview";
+import { packReviewApproved } from "@/ui/screens/packs/review";
 import { loadLeanFamilyCases } from "./leanGenerator";
 
 it("carries authority only for the request and preview approved by the person", async () => {

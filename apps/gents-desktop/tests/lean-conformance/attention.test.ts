@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
 
-import { sessionKeyOf } from "../../src/hooks/fleetStore";
-import { mailboxSeen, resetMailboxSeen } from "../../src/ui/app/mailboxSeen";
-import { resetSessionViews, seenMarks } from "../../src/ui/app/sessionViews";
-import { attentionCount, itemWaits, sessionWaits } from "../../src/ui/lib/attention";
-import type { SessionState } from "../../src/ui/lib/live";
+import { sessionKeyOf } from "@/hooks/fleetStore";
+import { mailboxSeen, resetMailboxSeen } from "@/ui/app/mailboxSeen";
+import { resetSessionViews, seenMarks } from "@/ui/app/sessionViews";
+import { attentionCount, itemWaits, sessionWaits } from "@/ui/lib/attention";
+import type { SessionState } from "@/ui/lib/live";
 import { loadLeanFamilyCases } from "./leanGenerator";
 
 const NODE = "did:key:node";

@@ -7,28 +7,28 @@ import {
   DialogTitle,
 } from "@gents/ui/components/dialog";
 import { Kbd } from "@gents/ui/components/kbd";
-import { currentRoute, navigate } from "@/lib/router";
-import { isMacTauriShell } from "../../lib/shellPlatform";
-import { useHomeDid, useSelectedNodeDid } from "@/hooks/useClient";
+import { currentRoute, navigate } from "@/ui/lib/router";
+import { isMacTauriShell } from "@/lib/shellPlatform";
+import { useHomeDid, useSelectedNodeDid } from "@/ui/hooks/useClient";
 import { ArrowLeft, ArrowRight, BellDot, History, PanelLeft } from "lucide-react";
-import { sidebar } from "@/app/sidebarChange";
-import { useApp } from "@/app/AppContext";
-import { switchToNode } from "@/app/NodeSwitcher";
-import { previousNode } from "../../hooks/activeNode";
-import { sessionBack, sessionForward, stepTo } from "../../hooks/sessionTrail";
-import { seenMarks } from "@/app/sessionViews";
-import { isNew } from "@/lib/seen";
-import { defaultScope, recentInScope, scopeContextOf } from "@/lib/scope";
-import { nodeOf, sessionKeyOf } from "../../hooks/fleetStore";
-import "@/commands/app";
+import { sidebar } from "@/ui/app/sidebarChange";
+import { useApp } from "@/ui/app/AppContext";
+import { switchToNode } from "@/ui/app/NodeSwitcher";
+import { previousNode } from "@/hooks/activeNode";
+import { sessionBack, sessionForward, stepTo } from "@/hooks/sessionTrail";
+import { seenMarks } from "@/ui/app/sessionViews";
+import { isNew } from "@/ui/lib/seen";
+import { defaultScope, recentInScope, scopeContextOf } from "@/ui/lib/scope";
+import { nodeOf, sessionKeyOf } from "@/hooks/fleetStore";
+import "@/ui/commands/app";
 import {
   keysTextOf,
   useCommand,
   useCommands,
   type Command,
   type CommandGroup,
-} from "@/commands/commands";
-import { useCommandKeys } from "@/commands/dispatch";
+} from "@/ui/commands/commands";
+import { useCommandKeys } from "@/ui/commands/dispatch";
 import "./SearchPalette";
 import { IN_DESKTOP, IS_MAC, MOD } from "./shortcutKeys";
 

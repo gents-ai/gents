@@ -1,5 +1,5 @@
-import { shortPath } from "@/lib/paths";
-import { useHomeFolder } from "@/hooks/useHomeFolder";
+import { shortPath } from "@/ui/lib/paths";
+import { useHomeFolder } from "@/ui/hooks/useHomeFolder";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@gents/ui/components/button";
 import {
@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from "@gents/ui/components/dialog";
 import { toast } from "sonner";
-import { newestWins } from "../../lib/reads";
+import { newestWins } from "@/lib/reads";
 import type {
   PluginApprovalDecision,
   PluginApprovalRequest,
@@ -21,9 +21,9 @@ import {
   inNativeShell,
   listenToWindow,
   windowLabel,
-} from "../../lib/nativeShell";
-import { useApp } from "@/app/AppContext";
-import { errorText } from "../../lib/errorText";
+} from "@/lib/nativeShell";
+import { useApp } from "@/ui/app/AppContext";
+import { errorText } from "@/lib/errorText";
 
 const PLUGIN_APPROVALS_CHANGED_EVENT = "desktop://plugin-approvals-changed";
 

@@ -1,4 +1,4 @@
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import type { ToolServiceRegistry } from "@source-inc/gents-desktop-client";
 import { deleteBlocker } from "./dependents";
 import { Button } from "@gents/ui/components/button";
@@ -17,8 +17,8 @@ import { CrudPanel, sectionRoute, type ItemDraft } from "./CrudPanel";
 import { DeleteButton } from "./ListDetail";
 import { Group } from "./rows";
 import { RowMenu } from "./RowMenu";
-import { useApp } from "@/app/AppContext";
-import { errorText } from "../../../lib/errorText";
+import { useApp } from "@/ui/app/AppContext";
+import { errorText } from "@/lib/errorText";
 
 function Editor({
   deployment,

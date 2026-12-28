@@ -1,7 +1,7 @@
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
-import { href } from "@/lib/router";
-import { systemReducedMotion } from "@/motion";
+import { href } from "@/ui/lib/router";
+import { systemReducedMotion } from "@/ui/motion";
 
 const FRAMES = [
   "⠁⠀⠀⠀",

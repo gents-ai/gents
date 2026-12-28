@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import type { NodeView } from "../../../hooks/fleetStore";
-import { isLocalNode } from "@/lib/firstRun";
+import type { NodeView } from "@/hooks/fleetStore";
+import { isLocalNode } from "@/ui/lib/firstRun";
 import { DraftActions, NumberRow, RefRow, TagsRow, TextRow } from "./editors";
 import { useDraft } from "./draft";
 import { Fact, focusField, Group, PathFact, Row, Unfold } from "./rows";
@@ -10,10 +10,14 @@ import { AgentCard } from "./AgentCard";
 import { CONNECTION_GROUP, ConnectionGroup } from "./ConnectionGroup";
 import { saveDefault } from "./BehaviorsPanel";
 import { packOrigin } from "./ListDetail";
-import { useApp } from "@/app/AppContext";
-import { settleAvatar } from "@/lib/avatarRoll";
-import { useBootstrap, useNodeConfigReadOnly, useNodeReach } from "@/hooks/useClient";
-import { href } from "@/lib/router";
+import { useApp } from "@/ui/app/AppContext";
+import { settleAvatar } from "@/ui/lib/avatarRoll";
+import {
+  useBootstrap,
+  useNodeConfigReadOnly,
+  useNodeReach,
+} from "@/ui/hooks/useClient";
+import { href } from "@/ui/lib/router";
 
 export function AgentPanel({
   deployment,

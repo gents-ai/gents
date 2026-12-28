@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
-import { ChipsRow, RefRow, type Choice } from "../src/ui/screens/agent/editors";
+import { ChipsRow, RefRow, type Choice } from "@/ui/screens/agent/editors";
 import { renderIn, testApp } from "./app-fixture";
 
 const items: Choice[] = [

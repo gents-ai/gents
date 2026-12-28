@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { IS_MAC, keyTaken } from "@/screens/shortcutKeys";
+import { IS_MAC, keyTaken } from "@/ui/screens/shortcutKeys";
 import { chordsOf, keysWorkHere, listCommands, type Command } from "./commands";
 import { matches } from "./keys";
 

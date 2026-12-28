@@ -1,4 +1,4 @@
-import { splitSkillLines } from "@/lib/skillLines";
+import { splitSkillLines } from "@/ui/lib/skillLines";
 import type {
   RequestAttachment,
   SessionSummary,

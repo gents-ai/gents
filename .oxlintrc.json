@@ -19,6 +19,22 @@
   },
   "overrides": [
     {
+      "files": ["apps/gents-desktop/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^\\.\\./",
+                "message": "Write a path above this folder from the app's src, as \"@/…\"."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["apps/gents-desktop/tests/playwright/**"],
       "rules": { "react/rules-of-hooks": "off", "no-empty-pattern": "off" }
     }

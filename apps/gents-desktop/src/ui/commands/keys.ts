@@ -1,4 +1,4 @@
-import { IS_MAC } from "@/screens/shortcutKeys";
+import { IS_MAC } from "@/ui/screens/shortcutKeys";
 
 /** A key and the modifiers held with it. `mod` is the app's command key: ⌘
     on a Mac, Ctrl elsewhere. `ctrl` is the Control key itself, which on a

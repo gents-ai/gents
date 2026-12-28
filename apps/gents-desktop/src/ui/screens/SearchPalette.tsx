@@ -23,38 +23,38 @@ import { Button } from "@gents/ui/components/button";
 import { Dialog, DialogContent, DialogTitle } from "@gents/ui/components/dialog";
 import { Kbd } from "@gents/ui/components/kbd";
 import { cn } from "@gents/ui/lib/utils";
-import { navigate, type Route } from "@/lib/router";
-import { isLocalNode } from "@/lib/firstRun";
-import { shownNodes, useHidden } from "@/lib/hidden";
+import { navigate, type Route } from "@/ui/lib/router";
+import { isLocalNode } from "@/ui/lib/firstRun";
+import { shownNodes, useHidden } from "@/ui/lib/hidden";
 import {
   projectRuntimeConnectionStatus,
   runtimeConnectionBlocksAdmission,
 } from "@source-inc/gents-desktop-client";
-import { switchToNode } from "@/app/NodeSwitcher";
-import { previousNode } from "../../hooks/activeNode";
+import { switchToNode } from "@/ui/app/NodeSwitcher";
+import { previousNode } from "@/hooks/activeNode";
 import { NodeAvatar } from "./AgentAvatar";
-import { NodeActivity } from "@/app/NodeActivity";
+import { NodeActivity } from "@/ui/app/NodeActivity";
 import { packOrigin } from "./agent/ListDetail";
 import {
   searchEntries,
   searchGroups,
   type SearchEntry,
   type SearchFilter,
-} from "@/lib/search";
-import { useApp } from "@/app/AppContext";
-import "@/commands/app";
+} from "@/ui/lib/search";
+import { useApp } from "@/ui/app/AppContext";
+import "@/ui/commands/app";
 import {
   keysHint,
   registerCommand,
   useAriaKeys,
   useCommands,
   useKeysHint,
-} from "@/commands/commands";
-import { useHomeDid, useSelectedNodeDid } from "@/hooks/useClient";
-import { useFlag } from "@/preferences";
+} from "@/ui/commands/commands";
+import { useHomeDid, useSelectedNodeDid } from "@/ui/hooks/useClient";
+import { useFlag } from "@/ui/preferences";
 import { automationsOf } from "./automations/model";
-import { useExclusivePopover } from "@/hooks/useExclusivePopover";
-import { useFleet } from "../hooks/useFleet";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
+import { useFleet } from "@/ui/hooks/useFleet";
 import { isListed, useAgentSections } from "./agent/sections";
 import { shownSettingsSections } from "./settings/sections";
 import { KIND, openItem } from "./MailboxItem";
@@ -64,7 +64,7 @@ import { SessionStatus } from "./SessionStatus";
 import { agentName } from "./behavior";
 import { Hint } from "./Hint";
 import { isEnter } from "./shortcutKeys";
-import { SEARCH_FIELD } from "@/lib/textAssist";
+import { SEARCH_FIELD } from "@/ui/lib/textAssist";
 import { readInstalledPacks, shortName, useInstalledPacks } from "./packs/model";
 
 const store = createStore<{ open: boolean; kind: SearchFilter; asked: number }>(() => ({

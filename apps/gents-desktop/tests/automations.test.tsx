@@ -8,13 +8,13 @@ import {
   inTab,
   runsOf,
   type Automation,
-} from "../src/ui/screens/automations/model";
-import { AutomationsScreen } from "../src/ui/screens/AutomationsScreen";
-import { TasksPanel } from "../src/ui/screens/agent/TasksPanel";
+} from "@/ui/screens/automations/model";
+import { AutomationsScreen } from "@/ui/screens/AutomationsScreen";
+import { TasksPanel } from "@/ui/screens/agent/TasksPanel";
 import {
   collectionGroups,
   collectionInWords,
-} from "../src/ui/screens/agent/CollectionPicker";
+} from "@/ui/screens/agent/CollectionPicker";
 import { renderIn, renderRouted, testApp, withFlags } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 
@@ -390,7 +390,7 @@ describe("the Automations page", () => {
 
 describe("the page's route and command", () => {
   it("round-trips its path, with and without an open automation", async () => {
-    const { parseRoute, pathFor } = await import("../src/ui/lib/router");
+    const { parseRoute, pathFor } = await import("@/ui/lib/router");
     expect(parseRoute(pathFor({ name: "automations" }))).toEqual({
       name: "automations",
     });
@@ -401,8 +401,8 @@ describe("the page's route and command", () => {
   });
 
   it("offers Go to automations only while the feature is on", async () => {
-    await import("../src/ui/commands/app");
-    const { getCommand } = await import("../src/ui/commands/commands");
+    await import("@/ui/commands/app");
+    const { getCommand } = await import("@/ui/commands/commands");
     const go = getCommand("page.automations")!;
     withFlags({ automations: false });
     expect(go.when!()).toBe(false);

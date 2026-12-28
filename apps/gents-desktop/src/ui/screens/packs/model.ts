@@ -2,19 +2,19 @@ import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { createStore } from "zustand/vanilla";
 import type { InstalledPack, PackInfo } from "@source-inc/gents-desktop-client";
-import type { UxPluginRecord } from "@/contrib/plugins-store";
-import type { Contribution } from "@/contrib/types";
-import type { NodeView } from "../../../hooks/fleetStore";
-import type { ScrollPlace } from "@/hooks/useKeptScroll";
-import { errorText } from "../../../lib/errorText";
-import type { RegistryPage } from "../agent/useRegistrySearch";
+import type { UxPluginRecord } from "@/ui/contrib/plugins-store";
+import type { Contribution } from "@/ui/contrib/types";
+import type { NodeView } from "@/hooks/fleetStore";
+import type { ScrollPlace } from "@/ui/hooks/useKeptScroll";
+import { errorText } from "@/lib/errorText";
+import type { RegistryPage } from "@/ui/screens/agent/useRegistrySearch";
 import {
   kindOf,
   PACK_KINDS,
   packContents,
   SETTING_KINDS,
   type PackItem,
-} from "../agent/packContents";
+} from "@/ui/screens/agent/packContents";
 
 type PackApi = {
   listInstalledPacks: (nodeDid?: string) => Promise<{ packs: InstalledPack[] }>;

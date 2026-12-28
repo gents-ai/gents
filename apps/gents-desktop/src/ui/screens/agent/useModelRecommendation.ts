@@ -6,7 +6,7 @@ import type {
   InferenceBackendView,
   InferenceModelRecommendation,
 } from "@source-inc/gents-desktop-client";
-import { errorText } from "../../../lib/errorText";
+import { errorText } from "@/lib/errorText";
 
 type AdvertisedModel = NonNullable<InferenceBackendView["advertisedModels"]>[number];
 

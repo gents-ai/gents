@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import { toast } from "sonner";
-import { useKeptScroll } from "@/hooks/useKeptScroll";
+import { useKeptScroll } from "@/ui/hooks/useKeptScroll";
 import { Check } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
 import { Input } from "@gents/ui/components/input";
@@ -23,20 +23,20 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@gents/ui/components/tabs";
 import { ScrollArea } from "@gents/ui/components/scroll-area";
 import type { FoundPack } from "@source-inc/gents-desktop-client";
-import { useApp } from "@/app/AppContext";
-import { useUxPluginRecords } from "@/contrib/plugins-store";
-import { useContributions } from "@/contrib/react/use-contributions";
-import { PLUGIN_PAGE_AREA } from "@/contrib/types";
+import { useApp } from "@/ui/app/AppContext";
+import { useUxPluginRecords } from "@/ui/contrib/plugins-store";
+import { useContributions } from "@/ui/contrib/react/use-contributions";
+import { PLUGIN_PAGE_AREA } from "@/ui/contrib/types";
 import { usePackInventory } from "./packs/usePackInventory";
-import { href, navigate, pathFor, type Route } from "@/lib/router";
-import { SEARCH_FIELD } from "@/lib/textAssist";
-import { useSelectedNode } from "@/hooks/useClient";
-import { inNativeShell, listenFileDrop, pickPackFile } from "../../lib/nativeShell";
-import { errorText } from "../../lib/errorText";
+import { href, navigate, pathFor, type Route } from "@/ui/lib/router";
+import { SEARCH_FIELD } from "@/ui/lib/textAssist";
+import { useSelectedNode } from "@/ui/hooks/useClient";
+import { inNativeShell, listenFileDrop, pickPackFile } from "@/lib/nativeShell";
+import { errorText } from "@/lib/errorText";
 import { usePackActions } from "./agent/usePackActions";
 import { StarterPacksSection } from "./packs/DefaultPacksReview";
 import { PackInstallReview } from "./packs/PackInstallReview";
-import { type PackReviewRequest, usePackPreviewRequest } from "@/lib/packReview";
+import { type PackReviewRequest, usePackPreviewRequest } from "@/ui/lib/packReview";
 import { PackItemView } from "./packs/PackItemView";
 import {
   asideFor,
