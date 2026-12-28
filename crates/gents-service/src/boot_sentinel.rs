@@ -26,11 +26,7 @@ pub const BOOT_SENTINEL_SCHEMA_VERSION: u32 = 1;
 /// Schema version for `recovery/crash-history.json`.
 pub const CRASH_HISTORY_SCHEMA_VERSION: u32 = 1;
 
-/// File name of the boot sentinel stored in the gents home directory.
-pub const BOOT_SENTINEL_FILE_NAME: &str = "runtime-boot.json";
-
-/// Subdirectory under the gents home directory holding recovery state.
-pub const RECOVERY_DIR_NAME: &str = "recovery";
+pub use gents_store::local::home::{BOOT_SENTINEL_FILE_NAME, RECOVERY_DIR_NAME};
 
 /// File name of the rolling crash history stored inside [`RECOVERY_DIR_NAME`].
 pub const CRASH_HISTORY_FILE_NAME: &str = "crash-history.json";
