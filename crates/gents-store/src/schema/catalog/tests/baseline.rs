@@ -1003,7 +1003,7 @@ async fn unbound_mailbox_is_rejected_without_changing_data() {
     let directive = format!(
         "@policy(id: \"{}\", resource: \"{}\")",
         schemas::HomePolicyIds::node_store().id(schemas::BuiltInPolicy::Household),
-        schemas::"mailbox_items"
+        "mailbox_items"
     );
     let unbound = gents_protocol::schemas::HomePolicyIds::node_store()
         .render(schemas::MAILBOX_ITEM)

@@ -187,15 +187,12 @@ fn main() -> Result<()> {
     }
     let id_path = root.join("crates/gents-schemas/src/policy_ids.rs");
     let id_source = fs::read_to_string(&id_path)?;
-    let mut id_updated = id_source.clone();
-    for (policy, new) in [(BuiltInPolicy::Household, &id)] {
-        let old = format!("\"{}\"", shared.id(policy));
-        ensure!(
-            id_updated.matches(&old).count() == 1,
-            "{policy:?} policy ID is missing or duplicated in its owner"
-        );
-        id_updated = id_updated.replacen(&old, &format!("\"{new}\""), 1);
-    }
+    let old = format!("\"{}\"", shared.id(BuiltInPolicy::Household));
+    ensure!(
+        id_source.matches(&old).count() == 1,
+        "Household policy ID is missing or duplicated in its owner"
+    );
+    let id_updated = id_source.replacen(&old, &format!("\"{id}\""), 1);
     changes.push((id_path, id_source, id_updated));
     changes.push((yaml_path, previous_yaml, yaml));
     changes.push((v2_yaml_path, previous_v2_yaml, v2_yaml));
