@@ -111,7 +111,7 @@ export function SectionedScreen({
                         .map((s) => (
                           <SelectItem key={s.id} value={s.id}>
                             <span className="flex items-center gap-2">
-                              <s.icon className="size-4 text-muted-foreground" />
+                              <s.icon className="text-muted-foreground" />
                               {s.label}
                               {s.count ? (
                                 <span className="ml-auto pl-3 text-xs text-muted-foreground">

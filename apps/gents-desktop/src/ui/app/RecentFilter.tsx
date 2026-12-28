@@ -180,7 +180,7 @@ function Axis({
               onCheckedChange={onToggle}
               closeOnClick={false}
             >
-              {Icon && <Icon className={cn("size-4 shrink-0", tint)} />}
+              {Icon && <Icon className={tint} />}
               <span className="min-w-0 flex-1 truncate">{text}</span>
               {count > 0 && (
                 <span className="text-xs tabular-nums text-muted-foreground">
