@@ -10,7 +10,21 @@ import {
   REDUCED_MOTION_QUERY,
   type ReduceMotionPreference,
 } from "./motion";
+import {
+  applyContrast,
+  MORE_CONTRAST_QUERY,
+  type ContrastPreference,
+} from "./contrast";
 import { stepZoom, ZOOM_STEPS, type ZoomAction } from "./lib/zoom";
+import {
+  applyCodeSize,
+  CODE_SIZES,
+  DEFAULT_CODE_SIZE,
+  DEFAULT_CODE_THEMES,
+  restoreCodeThemes,
+  type CodeSize,
+  type CodeThemes,
+} from "./lib/codeAppearance";
 import type { NotifyKind } from "./lib/notify/events";
 import { NOTIFY_MINIMUMS, type NotifyMinimum } from "./lib/notify/length";
 
@@ -35,7 +49,11 @@ export type FollowUp = "steer" | "queue";
 
 export type Preferences = {
   theme: ThemePreference;
+  contrast: ContrastPreference;
   reduceMotion: ReduceMotionPreference;
+  /** the colors files and changes are drawn in */
+  codeThemes: CodeThemes;
+  codeSize: CodeSize;
   nav: NavMode;
   /** the rail and sidebar put away entirely on a wide window, whatever
       `nav` is; the phone's menu is unaffected */
@@ -126,7 +144,10 @@ function restoreNotify(
 
 const initial = (): Preferences => ({
   theme: "system",
+  contrast: "system",
   reduceMotion: "system",
+  codeThemes: DEFAULT_CODE_THEMES,
+  codeSize: DEFAULT_CODE_SIZE,
   nav: "hover",
   navHidden: false,
   navCollapsed: "hover",
@@ -197,10 +218,18 @@ export function restorePreferences(
       saved.theme === "system" || saved.theme === "light" || saved.theme === "dark"
         ? saved.theme
         : defaults.theme,
+    contrast:
+      saved.contrast === "system" || saved.contrast === "more"
+        ? saved.contrast
+        : defaults.contrast,
     reduceMotion:
       saved.reduceMotion === "system" || saved.reduceMotion === "always"
         ? saved.reduceMotion
         : defaults.reduceMotion,
+    codeThemes: restoreCodeThemes(saved.codeThemes, defaults.codeThemes),
+    codeSize: (CODE_SIZES as readonly unknown[]).includes(saved.codeSize)
+      ? (saved.codeSize as CodeSize)
+      : defaults.codeSize,
     nav:
       typeof saved.nav === "string" && NAV_MODES.includes(saved.nav)
         ? (saved.nav as NavMode)
@@ -279,9 +308,20 @@ export const preferences = {
     store.setState({ theme });
     applyTheme(theme);
   },
+  setContrast(contrast: ContrastPreference) {
+    store.setState({ contrast });
+    applyContrast(contrast);
+  },
   setReduceMotion(reduceMotion: ReduceMotionPreference) {
     store.setState({ reduceMotion });
     applyReducedMotion(reduceMotion);
+  },
+  setCodeThemes(changed: Partial<CodeThemes>) {
+    store.setState(({ codeThemes }) => ({ codeThemes: { ...codeThemes, ...changed } }));
+  },
+  setCodeSize(codeSize: CodeSize) {
+    store.setState({ codeSize });
+    applyCodeSize(codeSize);
   },
   /** a mode chosen; open on hover or icons only is also what the sidebar
       collapses back to from now on */
@@ -414,9 +454,11 @@ export function followOtherWindows() {
 }
 
 export function applyChosenAppearance() {
-  const { theme, reduceMotion } = store.getState();
+  const { theme, contrast, reduceMotion, codeSize } = store.getState();
   applyTheme(theme);
+  applyContrast(contrast);
   applyReducedMotion(reduceMotion);
+  applyCodeSize(codeSize);
 }
 
 export function usePreferences<T>(select: (preferences: Preferences) => T): T {
@@ -431,6 +473,9 @@ if (typeof matchMedia === "function") {
     system.setState({ theme: systemTheme() });
     if (store.getState().theme === "system") applyTheme("system");
   });
+  matchMedia(MORE_CONTRAST_QUERY).addEventListener("change", () =>
+    applyContrast(store.getState().contrast),
+  );
   matchMedia(REDUCED_MOTION_QUERY).addEventListener("change", () =>
     applyReducedMotion(store.getState().reduceMotion),
   );

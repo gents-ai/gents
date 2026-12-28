@@ -7,8 +7,8 @@ import type { useTheme } from "@/preferences";
 export const TOKENS = {
   "--diffs-font-family": "var(--font-mono)",
   "--diffs-header-font-family": "var(--font-sans)",
-  "--diffs-font-size": "12px",
-  "--diffs-line-height": "18px",
+  "--diffs-font-size": "var(--code-size, 12px)",
+  "--diffs-line-height": "calc(var(--code-size, 12px) * 1.5)",
   "--diffs-bg-addition-override": "var(--diff-added)",
   "--diffs-bg-deletion-override": "var(--diff-removed)",
   "--diffs-addition-color-override": "var(--diff-added-fg)",

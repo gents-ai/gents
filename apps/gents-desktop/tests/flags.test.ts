@@ -79,7 +79,10 @@ describe("reading a flag", () => {
 describe("flags read back from storage", () => {
   const defaults: Preferences = {
     theme: "light",
+    contrast: "system",
     reduceMotion: "system",
+    codeThemes: { light: "pierre-light", dark: "pierre-dark" },
+    codeSize: 12,
     nav: "hover",
     navHidden: false,
     navCollapsed: "hover",
