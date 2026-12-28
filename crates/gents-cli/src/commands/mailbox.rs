@@ -8,7 +8,6 @@ use gents_session::operations::mailbox as operations;
 use gents_store::config_client::ConfigAccess;
 
 use crate::cli::args::{MailboxCommand, MailboxItemArgs, MailboxListArgs, MailboxReplyArgs};
-use crate::cli::output_format::OutputFormat;
 use crate::operation_failure::OperationFailure;
 use crate::{print_json, resolve_config_access};
 
@@ -22,9 +21,6 @@ pub(crate) async fn dispatch(command: MailboxCommand) -> Result<()> {
 }
 
 async fn reply(args: MailboxReplyArgs) -> Result<()> {
-    args.item
-        .output
-        .ensure_supported("automation mailbox reply", &[OutputFormat::Json])?;
     let home = args.item.access.home.as_deref();
     let graphql = gents_service::home_state::resolve_graphql_endpoint(
         args.item.access.graphql.as_deref(),
@@ -51,8 +47,6 @@ async fn reply(args: MailboxReplyArgs) -> Result<()> {
 }
 
 async fn list(args: MailboxListArgs) -> Result<()> {
-    args.output
-        .ensure_supported("automation mailbox list", &[OutputFormat::Json])?;
     let (access, _) =
         resolve_config_access(args.access.home.as_deref(), args.access.graphql.as_deref()).await?;
     let scope = if args.all {
@@ -73,8 +67,6 @@ async fn list(args: MailboxListArgs) -> Result<()> {
 }
 
 async fn show(args: MailboxItemArgs) -> Result<()> {
-    args.output
-        .ensure_supported("automation mailbox show", &[OutputFormat::Json])?;
     let (access, _) =
         resolve_config_access(args.access.home.as_deref(), args.access.graphql.as_deref()).await?;
     let item = operations::get(&access, &args.doc_id)
@@ -84,8 +76,6 @@ async fn show(args: MailboxItemArgs) -> Result<()> {
 }
 
 async fn dismiss(args: MailboxItemArgs) -> Result<()> {
-    args.output
-        .ensure_supported("automation mailbox dismiss", &[OutputFormat::Json])?;
     let (access, _) =
         resolve_config_access(args.access.home.as_deref(), args.access.graphql.as_deref()).await?;
     let item = operations::dismiss(&access, &args.doc_id)

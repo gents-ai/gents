@@ -800,19 +800,27 @@ async fn status_liveness_progress_counts_completed_tools_and_inference() -> Resu
             .iter()
             .find(|row| row.get("request_id").and_then(Value::as_str) == Some(request_id.as_str()))
             .with_context(|| format!("missing liveness row for {request_id}: {output}"))?;
-        let expected = match row["progress_observation"].as_str() {
-            Some("observed") => progress_at,
-            Some("unavailable") => at(-600),
+        match row["progress_observation"].as_str() {
+            Some("observed") => {
+                let timestamp = row["last_progress_at"]
+                    .as_str()
+                    .context("missing progress timestamp")?;
+                assert_eq!(
+                    timestamp.parse::<chrono::DateTime<chrono::Utc>>()?,
+                    progress_at.parse::<chrono::DateTime<chrono::Utc>>()?,
+                    "{request_id}: {row}",
+                );
+                assert!(
+                    row["last_progress_age_ms"].as_i64().is_some(),
+                    "{request_id}: {row}"
+                );
+            }
+            Some("unavailable") => {
+                assert!(row["last_progress_at"].is_null(), "{request_id}: {row}");
+                assert!(row["last_progress_age_ms"].is_null(), "{request_id}: {row}");
+            }
             other => panic!("unexpected progress observation {other:?}: {row}"),
         };
-        let timestamp = row["last_progress_at"]
-            .as_str()
-            .context("missing progress timestamp")?;
-        assert_eq!(
-            timestamp.parse::<chrono::DateTime<chrono::Utc>>()?,
-            expected.parse::<chrono::DateTime<chrono::Utc>>()?,
-            "{request_id}: {row}",
-        );
     }
 
     Ok(())

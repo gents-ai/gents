@@ -8,7 +8,7 @@ use gents_protocol::operations::pack::InstalledPack;
 use serde_json::{json, Value};
 
 use super::registry::{resolve_registry_url_for_home, RegistryClient};
-use crate::args::{OutputFormat, PackInstallArgs, PackOutdatedArgs, PackUpdateArgs, ScopeArgs};
+use crate::args::{JsonOutputFormat, PackInstallArgs, PackOutdatedArgs, PackUpdateArgs, ScopeArgs};
 
 pub async fn outdated_packs(scope: &ScopeArgs, registry: Option<&str>) -> Result<Vec<Value>> {
     let home = gents_service::home_state::resolve_home_dir(scope.home.as_deref());
@@ -384,7 +384,7 @@ async fn update_report(
             bind_agents: Vec::new(),
             preview: false,
             scope: args.scope.clone(),
-            output: OutputFormat::Json,
+            output: JsonOutputFormat::Json,
             force_rebind_concrete_did: false,
             registry: args.registry.clone(),
             drift: args.drift,
@@ -569,7 +569,7 @@ mod tests {
             bind_agents: Vec::new(),
             preview: false,
             scope: scope.clone(),
-            output: OutputFormat::Json,
+            output: JsonOutputFormat::Json,
             force_rebind_concrete_did: false,
             registry: Some(registry_a),
             drift: crate::args::PackDriftArgs::default(),
@@ -873,7 +873,7 @@ mod tests {
                 bind_agents: Vec::new(),
                 preview: false,
                 scope: scope.clone(),
-                output: OutputFormat::Json,
+                output: JsonOutputFormat::Json,
                 force_rebind_concrete_did: false,
                 registry: Some("http://127.0.0.1:9".to_owned()),
                 drift: crate::args::PackDriftArgs::default(),
@@ -924,7 +924,7 @@ mod tests {
             inference_slots: Vec::new(),
             preview: false,
             scope: scope.clone(),
-            output: OutputFormat::Json,
+            output: JsonOutputFormat::Json,
             force_rebind_concrete_did: false,
             registry: None,
             drift: crate::args::PackDriftArgs::default(),
@@ -976,7 +976,7 @@ mod tests {
             bind_agents: Vec::new(),
             preview: false,
             scope: scope.clone(),
-            output: OutputFormat::Json,
+            output: JsonOutputFormat::Json,
             force_rebind_concrete_did: false,
             registry,
             drift: crate::args::PackDriftArgs::default(),
@@ -1190,7 +1190,7 @@ mod tests {
             bind_agents: Vec::new(),
             preview: false,
             scope: scope.clone(),
-            output: OutputFormat::Json,
+            output: JsonOutputFormat::Json,
             force_rebind_concrete_did: false,
             registry: None,
             drift: crate::args::PackDriftArgs::default(),

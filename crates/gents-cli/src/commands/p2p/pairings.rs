@@ -10,7 +10,7 @@ use crate::cli::args::{
     P2pAccessArgs, P2pPairingsListArgs, P2pPairingsReaderArgs, P2pPairingsRemoveArgs,
     PairingObservationArg, PairingReadReasonArg,
 };
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::TableJsonOutputFormat;
 use crate::{print_json, resolve_config_access};
 
 use gents_host::p2p_status::fetch_connected_peer_ids;
@@ -26,8 +26,8 @@ pub(super) async fn application_pairings(args: P2pPairingsListArgs) -> Result<()
         .await
         .context("loading DataPlanePairingDesired rows")?;
     match args.output {
-        OutputFormat::Json | OutputFormat::Ndjson => print_json(&json!({"pairings": pairings})),
-        OutputFormat::Text | OutputFormat::Table | OutputFormat::Tree => {
+        TableJsonOutputFormat::Json => print_json(&json!({"pairings": pairings})),
+        TableJsonOutputFormat::Table => {
             let mut out = io::stdout().lock();
             if pairings.is_empty() {
                 writeln!(out, "no application pairings")?;
@@ -109,19 +109,15 @@ pub(super) async fn p2p_pairings_list(args: P2pPairingsListArgs) -> Result<()> {
     if let Some(warning) = renewal_warning(&pairings) {
         eprintln!("{warning}");
     }
-    match args.output.ensure_supported(
-        "runtime p2p pairings list",
-        &[OutputFormat::Json, OutputFormat::Table],
-    )? {
-        OutputFormat::Json => print_json(&json!({
+    match args.output {
+        TableJsonOutputFormat::Json => print_json(&json!({
             "status": "ok",
             "home": home_dir,
             "access_mode": access.mode(),
             "pairings": pairings,
             "count": count,
         })),
-        OutputFormat::Table => print_pairings_table(&pairings),
-        _ => unreachable!("ensure_supported restricts p2p pairings list output formats"),
+        TableJsonOutputFormat::Table => print_pairings_table(&pairings),
     }
 }
 

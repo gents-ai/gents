@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use clap::{ArgAction, Subcommand};
 
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::{TableJsonOutputFormat, TextJsonOutputFormat};
 use crate::{BACKGROUND_AFTER_HELP, FLEET_AFTER_HELP, MCP_AFTER_HELP};
 
 #[derive(Subcommand)]
@@ -81,8 +81,8 @@ pub(crate) struct McpProbeArgs {
     pub(crate) all: bool,
     #[arg(long, default_value = "5s", value_name = "DURATION")]
     pub(crate) timeout: String,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = TextJsonOutputFormat::Text)]
+    pub(crate) output: TextJsonOutputFormat,
     #[arg(value_name = "SERVICE")]
     pub(crate) service: Option<String>,
 }
@@ -121,8 +121,8 @@ pub(crate) struct BackgroundListArgs {
         help = "Only show calls older than this duration, e.g. 30s, 5m, 2h"
     )]
     pub(crate) age_gt: Option<String>,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Table)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = TableJsonOutputFormat::Table)]
+    pub(crate) output: TableJsonOutputFormat,
 }
 
 #[derive(clap::Args)]

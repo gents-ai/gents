@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use clap::Subcommand;
 
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::TableJsonOutputFormat;
 
 #[derive(clap::Args)]
 pub(crate) struct CodexAuthProbeArgs {
@@ -46,8 +46,8 @@ pub(crate) enum AccountsCommand {
     List {
         #[command(flatten)]
         target: AccountsTargetArgs,
-        #[arg(long, value_enum, default_value_t = OutputFormat::Table)]
-        output: OutputFormat,
+        #[arg(long, value_enum, default_value_t = TableJsonOutputFormat::Table)]
+        output: TableJsonOutputFormat,
         #[arg(
             long,
             help = "Read current usage even after a recent read; fail when usage cannot be read, as without a running runtime"

@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::cli::args::P2pTemplatesListArgs;
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::TableJsonOutputFormat;
 use crate::print_json;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -45,16 +45,12 @@ fn template_rows() -> Vec<TemplateRow> {
 pub(super) async fn p2p_templates_list(args: P2pTemplatesListArgs) -> Result<()> {
     let rows = template_rows();
 
-    match args.output.ensure_supported(
-        "runtime p2p templates list",
-        &[OutputFormat::Json, OutputFormat::Table],
-    )? {
-        OutputFormat::Json => print_json(&json!({
+    match args.output {
+        TableJsonOutputFormat::Json => print_json(&json!({
             "templates": rows,
             "count": rows.len(),
         })),
-        OutputFormat::Table => print_templates_table(&rows),
-        _ => unreachable!("ensure_supported restricts p2p templates list output formats"),
+        TableJsonOutputFormat::Table => print_templates_table(&rows),
     }
 }
 

@@ -9,7 +9,7 @@ async fn load_request_rows(access: &ConfigAccess, query: &str) -> Result<Vec<Tim
         .collect())
 }
 
-pub(super) async fn load_timeline_request_by_id(
+pub async fn load_timeline_request_by_id(
     access: &ConfigAccess,
     request_id: &str,
 ) -> Result<TimelineRequestRow> {

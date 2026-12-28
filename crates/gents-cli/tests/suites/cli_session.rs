@@ -149,10 +149,19 @@ async fn session_list_and_show_include_request_count() -> Result<()> {
 
     let implicit = run_cli_json(&home_dir, &["sessions", "list", "--output", "json"])?;
     let table = run_cli_text(&home_dir, &["sessions", "list"])?;
+    let ndjson = run_cli_text(&home_dir, &["sessions", "list", "--output", "ndjson"])?;
     let items = implicit["items"]
         .as_array()
         .context("missing session items")?;
     assert_eq!(implicit["count"], items.len());
+    let ndjson_items = ndjson
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).context("parsing sessions list ndjson"))
+        .collect::<Result<Vec<_>>>()?;
+    assert_eq!(
+        ndjson_items, *items,
+        "ndjson must emit one session per line"
+    );
     for id in expected {
         assert!(
             items.iter().any(|row| row["session_id"] == id),
