@@ -2,7 +2,7 @@
 """The pull request gate, shared by CI and `make gate`.
 
   gate.py plan [--base REF | --files FILE]   select jobs for a change
-  gate.py run JOB                            run one job (fmt, lint, lint-variants[:<variant>], lean-contract,
+  gate.py run JOB                            run one job (fmt, lint[:<pass>], lint-variants[:<variant>], lean-contract,
                                              contract, ts-*, test:<group>, build:<archive>, shard:<archive>[:<index>])
   gate.py all [--base REF] [--skip-missing]  preflight, then run the selected jobs
   gate.py packages GROUP...                  list the crates of test groups
@@ -840,42 +840,87 @@ def scope(tags, members, everything=False, tier="full"):
             "ts_packages": ts or "ts-packages" in tags, "proofs": everything or "proofs" in tags}
 
 
-# Measured test CPU-seconds per crate (averaged across main CI runs 48836978827
-# and 48858135050) for LPT bin-packing of disjoint portable crate partitions.
+# Measured test CPU-seconds per crate (from CI run 52114971282, 2026-12-27)
+# for compile+test-aware LPT bin-packing of disjoint portable crate partitions.
 # Any unlisted tested crate (under ~10 CPU-s) defaults to
 # DEFAULT_PARTITION_WEIGHT so adding a crate balances automatically.
 PORTABLE_PARTITION_WEIGHTS = {
-    "gents-toolcalls": 2360,
-    "gents": 2350,
-    "gents-cli": 1800,
-    "gents-session": 1670,
-    "gents-automation": 1490,
-    "gents-eval": 1290,
-    "gents-tools": 890,
-    "gents-inference": 540,
-    "gents-store": 415,
-    "gents-pack": 410,
-    "gents-documents": 265,
-    "gents-observe": 220,
-    "gents-plugin-exec": 220,
-    "gents-lean-vocab": 205,
-    "gents-loop": 130,
-    "gents-protocol": 125,
-    "gents-host": 90,
-    "gents-client-ops": 90,
-    "gents-p2p": 85,
-    "gents-shared-home": 80,
-    "gents-claude": 60,
-    "gents-lean-contract": 25,
-    "gents-client-host": 25,
-    "gents-shell": 15,
+    "gents": 2166,
+    "gents-cli": 1167,
+    "gents-session": 1080,
+    "gents-eval": 1072,
+    "gents-toolcalls": 881,
+    "gents-automation": 464,
+    "gents-pack": 453,
+    "gents-tools": 361,
+    "gents-observe": 333,
+    "gents-store": 299,
+    "gents-inference": 285,
+    "gents-lean-vocab": 254,
+    "gents-client-ops": 230,
+    "gents-loop": 149,
+    "gents-protocol": 149,
+    "gents-documents": 147,
+    "gents-plugin-exec": 117,
+    "gents-host": 94,
+    "gents-p2p": 67,
+    "gents-claude": 23,
+    "gents-lean-contract": 22,
+    "gents-shared-home": 22,
+    "gents-voice": 20,
+    "gents-client-host": 13,
+    "gents-shell": 12,
 }
+# Measured test-target compile wall-seconds for crates whose own lib/test
+# targets add significant compile work on top of their dependency chain
+# (Cargo --timings in CI run 52114971282). Converted to test-CPU-second
+# equivalents via PARTITION_COMPILE_WEIGHT_SCALE so compile-heavy crates
+# (gents-eval, gents-lean-vocab) are not stacked into the same partition.
+PORTABLE_COMPILE_SECONDS = {
+    "gents-eval": 250,
+    "gents-lean-vocab": 195,
+    "gents-session": 145,
+    "gents": 120,
+    "gents-toolcalls": 110,
+    "gents-store": 95,
+    "gents-observe": 90,
+    "gents-p2p": 84,
+    "gents-tools": 75,
+    "gents-pack": 53,
+    "gents-host": 49,
+    "gents-cli": 47,
+    "gents-documents": 47,
+    "gents-inference": 42,
+    "gents-plugin-exec": 40,
+    "gents-automation": 31,
+}
+PARTITION_COMPILE_WEIGHT_SCALE = 4
 DEFAULT_PARTITION_WEIGHT = 5
-# Test-CPU-second equivalent penalty per extra serial workspace dependency
-# layer added to a bucket: keeps lightweight upper-layer crates (e.g.
-# gents-client-host, gents-host, gents-desktop) in buckets that already compile
-# deep dependency chains instead of dragging lower-layer buckets up the DAG.
-PARTITION_DEPTH_PENALTY = 150
+# Test-CPU-second equivalent compile-floor cost per serial workspace dependency
+# layer in a bucket (keeps deep buckets like gents-cli, gents-eval and gents
+# from absorbing medium shallow crates) plus extra penalty for deepening an
+# existing bucket (keeps lightweight upper-layer crates like gents-client-host
+# in a bucket that already compiles the deep chain).
+PARTITION_DEPTH_FLOOR_WEIGHT = 450
+PARTITION_DEPTH_PENALTY = 200
+# Two balanced Vera partitions when `gents-cli` (depth 13, pulls in gents-eval
+# and the full workspace stack) is selected alongside lower-layer Vera crates
+# (depth <= 9, led by gents-shared-home's ~2,100 test CPU-s): isolating
+# `gents-cli` keeps the deep compile chain off the heavy store/shared-home/runtime
+# test shard without doubling the deep build.
+VERA_UPPER_PACKAGES = frozenset({"gents-cli"})
+
+
+def vera_partitions(packages):
+    """Split selected Vera packages into 1 or 2 balanced (partition_name, packages) tuples."""
+    selected = vera_tests(packages).split()
+    if not selected:
+        return []
+    lower = [package for package in selected if package not in VERA_UPPER_PACKAGES]
+    upper = [package for package in selected if package in VERA_UPPER_PACKAGES]
+    if lower and upper:
+        return [("vera-1", lower), ("vera-2", upper)]
+    return [("vera", selected)]
 
 
 def parse_depths(metadata):
@@ -916,40 +961,36 @@ def workspace_depths():
 def partition_crates(packages, count, depths=None):
     """Split `packages` into `count` disjoint, load-balanced crate buckets.
 
-    Each tested crate (not in NO_TESTS) is placed by Longest-Processing-Time
-    bin-packing; when `depths` (crate -> non-dev workspace dependency depth) is
-    provided, placing a crate into a shallower bucket incurs
-    PARTITION_DEPTH_PENALTY per extra compile layer so lightweight upper-layer
-    crates stay with buckets already compiling deep chains. Helper crates from
-    TEST_HELPER_PACKAGES stay with their owner when both are selected so helper
-    binaries and tests are not built twice; NO_TESTS crates are assigned to the
-    lightest compatible bucket so `check_listing` still verifies every package
-    once. Original package order is preserved inside each bucket.
+    Each tested crate (not in NO_TESTS) is placed by compile+test-aware
+    Longest-Processing-Time bin-packing; when `depths` (crate -> non-dev
+    workspace dependency depth) is provided, a bucket's score includes its
+    compile-depth floor (PARTITION_DEPTH_FLOOR_WEIGHT per layer) plus
+    PARTITION_DEPTH_PENALTY per extra layer added, so deep heavy crates stay
+    isolated while lightweight upper-layer crates stay with buckets already
+    compiling deep chains. Each helper crate from TEST_HELPER_PACKAGES attaches
+    to at most one selected owner (never transitively merging distinct heavy
+    owners; `archive_packages` still builds helpers for any other owner's
+    bucket); NO_TESTS crates are assigned to the lightest compatible bucket so
+    `check_listing` still verifies every package once. Original package order
+    is preserved inside each bucket.
     """
     if count <= 1:
         return [list(packages)]
     order = {package: index for index, package in enumerate(packages)}
     present = set(packages)
-    groups = []
+    helper_owner = {}
     for owner, helpers in TEST_HELPER_PACKAGES.items():
-        selected_helpers = present.intersection(helpers)
-        if owner not in present or not selected_helpers:
+        if owner not in present:
             continue
-        group = {owner, *selected_helpers}
-        separate = []
-        for previous in groups:
-            if group.intersection(previous):
-                group.update(previous)
-            else:
-                separate.append(previous)
-        groups = [*separate, group]
+        for helper in helpers:
+            if helper in present and helper != owner and helper not in helper_owner:
+                helper_owner[helper] = owner
     co_located = {}
-    bundled = set()
-    for group in groups:
-        anchor = min(group.difference(NO_TESTS), key=order.__getitem__)
-        peers = group - {anchor}
-        co_located[anchor] = sorted(peers, key=order.__getitem__)
-        bundled.update(peers)
+    for helper, owner in helper_owner.items():
+        co_located.setdefault(owner, []).append(helper)
+    for owner in co_located:
+        co_located[owner].sort(key=order.__getitem__)
+    bundled = set(helper_owner)
     units = []
     no_tests = []
     for package in packages:
@@ -959,7 +1000,11 @@ def partition_crates(packages, count, depths=None):
             no_tests.append(package)
             continue
         members = [package, *co_located.get(package, ())]
-        weight = sum(PORTABLE_PARTITION_WEIGHTS.get(member, DEFAULT_PARTITION_WEIGHT) for member in members)
+        weight = sum(
+            PORTABLE_PARTITION_WEIGHTS.get(member, DEFAULT_PARTITION_WEIGHT)
+            + PORTABLE_COMPILE_SECONDS.get(member, 0) * PARTITION_COMPILE_WEIGHT_SCALE
+            for member in members
+        )
         depth = max((depths.get(member, 0) for member in members), default=0) if depths else 0
         units.append((weight, depth, order[package], members))
     bucket_count = min(count, len(units))
@@ -968,14 +1013,18 @@ def partition_crates(packages, count, depths=None):
     buckets = [[] for _ in range(bucket_count)]
     loads = [0] * bucket_count
     max_depths = [-1] * bucket_count
+
+    def bucket_score(idx, depth):
+        if not depths:
+            return loads[idx], 0, loads[idx], idx
+        new_depth = max(max_depths[idx], depth)
+        extra = max(0, depth - max_depths[idx])
+        score = loads[idx] + new_depth * PARTITION_DEPTH_FLOOR_WEIGHT + extra * PARTITION_DEPTH_PENALTY
+        return score, extra, loads[idx], idx
+
     for weight, depth, _, members in sorted(units, key=lambda item: (-item[0], -item[1], item[2])):
         _, _, _, target = min(
-            (0, 0, 0, idx) if loads[idx] == 0 else (
-                loads[idx] + (extra := max(0, depth - max_depths[idx]) if depths else 0) * PARTITION_DEPTH_PENALTY,
-                extra,
-                loads[idx],
-                idx,
-            )
+            (0, 0, 0, idx) if loads[idx] == 0 else bucket_score(idx, depth)
             for idx in range(bucket_count)
         )
         buckets[target].extend(members)
@@ -983,12 +1032,8 @@ def partition_crates(packages, count, depths=None):
         max_depths[target] = max(max_depths[target], depth)
     for package in no_tests:
         depth = depths.get(package, 0) if depths else 0
-        _, _, target = min(
-            (
-                loads[idx] + (max(0, depth - max_depths[idx]) * PARTITION_DEPTH_PENALTY if depths else 0),
-                len(buckets[idx]),
-                idx,
-            )
+        _, _, _, target = min(
+            (bucket_score(idx, depth)[0], len(buckets[idx]), loads[idx], idx)
             for idx in range(bucket_count)
         )
         buckets[target].append(package)
@@ -1033,9 +1078,14 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
     if "gents-desktop-tauri" in built:
         lint_variants.append({"variant": "desktop-capabilities", "unit": "lint-variants:desktop-capabilities",
                               "runs_on": linux_runs_on})
+    lint_passes = []
+    if rust:
+        lint_passes.append({"pass": "check", "unit": "lint:check"})
+    if rust or lint_config:
+        lint_passes.append({"pass": "clippy", "unit": "lint:clippy"})
     jobs = {
         "fmt": rust or "fmt" in tags,
-        "lint": rust or lint_config,
+        "lint": bool(lint_passes),
         "lint-variants": bool(lint_variants),
         "lean-contract": proofs,
         "contract": rust or ts or proofs or "contract" in tags or bool(tla),
@@ -1110,10 +1160,10 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
                               "vera": "",
                               "partition": index, "partitions": len(buckets)}
                              for index, bucket in enumerate(buckets, 1)]
-                if vera:
+                for vera_partition, vera_pkgs in vera_partitions(vera.split()):
                     archives.append({
-                        "archive": ARCHIVE, "run": True, "packages": "", "vera": vera,
-                        "timeout": 60, "go": False, "partition": "vera", **placement("portable"),
+                        "archive": ARCHIVE, "run": True, "packages": "", "vera": " ".join(vera_pkgs),
+                        "timeout": 60, "go": False, "partition": vera_partition, **placement("portable"),
                     })
             else:
                 archives.append({**entry, **placement("portable"), "vera": vera})
@@ -1124,9 +1174,13 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
                 for index in range(1, count + 1)]
     balance([entry for entry in matrix if entry["role"] == "portable"])
     if only:
+        if "lint" not in only:
+            lint_passes = [entry for entry in lint_passes if entry["unit"] in only]
         if "lint-variants" not in only:
             lint_variants = [entry for entry in lint_variants if entry["unit"] in only]
         jobs = {job: wanted and job in only for job, wanted in jobs.items()}
+        if lint_passes:
+            jobs["lint"] = True
         if lint_variants:
             jobs["lint-variants"] = True
         matrix = [entry for entry in matrix if entry["job"] in only]
@@ -1156,6 +1210,7 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
         "archives": archives,
         "shards": shards,
         "desktop_ui": desktop_ui,
+        "lint_passes": lint_passes,
         "lint_variants": lint_variants,
         "contract": {
             # write_owner_structure scans every crate's sources from
@@ -1420,22 +1475,37 @@ def run_fmt(selection):
     sh(["cargo", "fmt", "--all", "--check"])
 
 
-def run_lint(selection):
+LINT_PASSES = ("check", "clippy")
+
+
+def run_lint(selection, lint_pass=None):
+    if lint_pass is not None and lint_pass not in LINT_PASSES:
+        fail(f"unknown lint pass {lint_pass}")
+    configured = [entry["pass"] for entry in selection.get("lint_passes", [])]
+    if lint_pass is not None:
+        if configured and lint_pass not in configured:
+            print(f"gate: lint:{lint_pass} is not selected by this plan; nothing to do")
+            return
+        passes = [lint_pass]
+    else:
+        passes = configured or list(LINT_PASSES)
     if not system_preflight():
         return
     packages, profile = package_flags(selection), profile_flags()
-    # gents-workspace-hack keeps per-crate and joint test builds on one feature
-    # set (the archive builds every portable crate in one invocation). `verify`
-    # and `manage-deps` do not fit its dev-dependency-only, unify-target-host =
-    # "none" setup, so the check is that the generated hack is current.
-    sh(["cargo", "hakari", "generate", "--diff"])
-    # The product build: no test targets, so no dev-dependency features.
-    # Dev-dependencies (gents-workspace-hack, test-fixtures) flip features for
-    # --all-targets, so the two passes share no workspace clippy artifacts;
-    # keep Pass 1 as plain cargo check to verify production compilation without
-    # paying clippy-driver's lint overhead twice.
-    sh(["cargo", "check", *packages, *profile])
-    sh(["cargo", "clippy", *packages, "--all-targets", *profile, "--", "-D", "warnings"])
+    if "check" in passes:
+        # gents-workspace-hack keeps per-crate and joint test builds on one feature
+        # set (the archive builds every portable crate in one invocation). `verify`
+        # and `manage-deps` do not fit its dev-dependency-only, unify-target-host =
+        # "none" setup, so the check is that the generated hack is current.
+        sh(["cargo", "hakari", "generate", "--diff"])
+        # The product build: no test targets, so no dev-dependency features.
+        # Dev-dependencies (gents-workspace-hack, test-fixtures) flip features for
+        # --all-targets, so the two passes share no workspace clippy artifacts;
+        # keep Pass 1 as plain cargo check to verify production compilation without
+        # paying clippy-driver's lint overhead twice.
+        sh(["cargo", "check", *packages, *profile])
+    if "clippy" in passes:
+        sh(["cargo", "clippy", *packages, "--all-targets", *profile, "--", "-D", "warnings"])
 
 
 LINT_VARIANTS = ("live-e2e", "vera-cli", "wasi", "desktop-capabilities")
@@ -1492,6 +1562,103 @@ CONTRACT_JSON_BEGIN = b"---BEGIN GENTS LEAN CONTRACT JSON---"
 CONTRACT_JSON_END = b"---END GENTS LEAN CONTRACT JSON---"
 CONTRACT_CACHE_TARGET = "Proofs.Conformance.Contracts:olean"
 LEAN_ROOT_CONFIG_FILES = ("lakefile.lean", "lakefile.toml", "lake-manifest.json", "lean-toolchain")
+LEAN_CONTRACT_SNAPSHOT_NAME = "contracts.snapshot"
+LEAN_CONTRACT_HASH_NAME = "sources_hash.txt"
+LEAN_CONTRACT_ARTIFACT_SUBDIR = Path(".gate") / "lean-contract"
+
+
+def lean_contract_artifact_dir():
+    """Directory where `lean-contract` stages its snapshot and downstream jobs
+    download or restore it (`.gate/lean-contract` in CI)."""
+    if os.environ.get("GATE_LEAN_CONTRACT_DIR"):
+        path = Path(os.environ["GATE_LEAN_CONTRACT_DIR"])
+        return path if path.is_absolute() else ROOT / path
+    if os.environ.get("GITHUB_ACTIONS"):
+        return ROOT / LEAN_CONTRACT_ARTIFACT_SUBDIR
+    return None
+
+
+def verified_contract_snapshot(snapshot_path, hash_path, expected_hash):
+    """True when `snapshot_path` has valid sentinels and `hash_path` matches `expected_hash`."""
+    if not (snapshot_path.is_file() and hash_path.is_file()):
+        return False
+    try:
+        recorded_hash = hash_path.read_text().strip()
+    except OSError:
+        return False
+    return recorded_hash == expected_hash and snapshot_has_sentinels(snapshot_path)
+
+
+def try_load_prebuilt_contract_snapshot(proofs):
+    """Return a verified pre-built contract snapshot path (and bind
+    GENTS_LEAN_CONTRACT_FILE) when one matching `lean_sources_hash(proofs)` was
+    supplied via GENTS_LEAN_CONTRACT_FILE or `lean_contract_artifact_dir()`.
+
+    An explicit GENTS_LEAN_CONTRACT_FILE must have a matching `sources_hash.txt`
+    sidecar beside it; any missing, unverified, or stale explicit override is
+    unset from `os.environ` so it cannot leak into downstream test processes."""
+    if not proofs.is_dir():
+        return None
+    expected_hash = lean_sources_hash(proofs)
+    explicit = os.environ.get("GENTS_LEAN_CONTRACT_FILE")
+    if explicit is not None:
+        explicit_trimmed = explicit.strip()
+        if explicit_trimmed:
+            explicit_path = Path(explicit_trimmed)
+            hash_sidecar = explicit_path.with_name(LEAN_CONTRACT_HASH_NAME)
+            if verified_contract_snapshot(explicit_path, hash_sidecar, expected_hash):
+                return explicit_path
+        os.environ.pop("GENTS_LEAN_CONTRACT_FILE", None)
+    directory = lean_contract_artifact_dir()
+    if directory is None:
+        return None
+    snapshot_path = directory / LEAN_CONTRACT_SNAPSHOT_NAME
+    hash_path = directory / LEAN_CONTRACT_HASH_NAME
+    if not verified_contract_snapshot(snapshot_path, hash_path, expected_hash):
+        return None
+    os.environ["GENTS_LEAN_CONTRACT_FILE"] = str(snapshot_path)
+    return snapshot_path
+
+
+def export_prebuilt_contract_snapshot(proofs, source_path=None):
+    """Stage the verified contract snapshot and its sources hash into
+    `lean_contract_artifact_dir()` for CI artifact upload / cache save."""
+    directory = lean_contract_artifact_dir()
+    if directory is None or not proofs.is_dir():
+        return False
+    expected_hash = lean_sources_hash(proofs)
+    directory.mkdir(parents=True, exist_ok=True)
+    snapshot_path = directory / LEAN_CONTRACT_SNAPSHOT_NAME
+    hash_path = directory / LEAN_CONTRACT_HASH_NAME
+    staged_snapshot = directory / f".{LEAN_CONTRACT_SNAPSHOT_NAME}.staged.{os.getpid()}"
+    staged_hash = directory / f".{LEAN_CONTRACT_HASH_NAME}.staged.{os.getpid()}"
+    try:
+        if source_path is not None:
+            if not snapshot_has_sentinels(source_path):
+                print(f"::warning::lean-contract: refusing to export snapshot without sentinels: {source_path}",
+                      flush=True)
+                return False
+            if Path(source_path).resolve() == snapshot_path.resolve():
+                if verified_contract_snapshot(snapshot_path, hash_path, expected_hash):
+                    return True
+                print(f"::warning::lean-contract: staged snapshot in {directory} failed hash verification", flush=True)
+                return False
+            shutil.copyfile(source_path, staged_snapshot)
+            os.replace(staged_snapshot, snapshot_path)
+        else:
+            if not try_copy_fresh_contract_cache(proofs, staged_snapshot):
+                print(f"::warning::lean-contract: failed to export prebuilt snapshot into {directory}: "
+                      "persistent contract cache unavailable or stale", flush=True)
+                return False
+            os.replace(staged_snapshot, snapshot_path)
+        staged_hash.write_text(expected_hash + "\n")
+        os.replace(staged_hash, hash_path)
+    except OSError as error:
+        staged_snapshot.unlink(missing_ok=True)
+        staged_hash.unlink(missing_ok=True)
+        print(f"::warning::lean-contract: failed to export prebuilt snapshot into {directory}: {error}", flush=True)
+        return False
+    return True
 
 
 def mathlib_cache_hash(proofs):
@@ -1876,6 +2043,7 @@ def run_test(selection, name):
         return
     if not system_preflight():
         return
+    try_load_prebuilt_contract_snapshot(ROOT / PROOFS)
     options = group_options(group)
     # One crate per build: a crate that compiles only through the features
     # another selected crate turns on must fail here.
@@ -1952,7 +2120,7 @@ def vera_package_filterset(package):
     return target_filterset(package, VERA_TESTS[package])
 
 
-def run_vera_tests(packages):
+def run_vera_tests(packages, lean=None):
     """The `vera` tests of an archive's packages, built apart from the archive in
     one unified `cargo nextest run` against the runner's shared target tree and
     compiler cache: enabling the feature in the archive would build every
@@ -1969,7 +2137,7 @@ def run_vera_tests(packages):
     expected = {binary_id(package, target) for package in packages for target in VERA_TESTS[package]}
     native_tests(f"{' '.join(packages)} (vera)", packages, [*target_flags, "--features", features],
                  filterset, expected, profile=os.environ.get("PROFILE") or ARCHIVE_PROFILE,
-                 exact_binaries=True)
+                 lean=lean, exact_binaries=True)
 
 
 def native_tests(label, packages, flags, filterset, expected, profile=None, extra_features=(), lean=None,
@@ -2005,7 +2173,7 @@ def native_tests(label, packages, flags, filterset, expected, profile=None, extr
     if os.environ.get("RUST_TEST_THREADS"):
         run_args += ["--test-threads", os.environ["RUST_TEST_THREADS"]]
     if lean is not None:
-        if lean.cached:
+        if getattr(lean, "cached", True):
             if not lean.wait():
                 return
         else:
@@ -2264,37 +2432,49 @@ class LeanContract:
     TARGET = "contracts"
     FALLBACK_TARGET = "Proofs.Conformance.Contracts:olean"
 
-    def __init__(self, process, log, cached=False, started=None):
+    def __init__(self, process, log, cached=False, check_seconds=0.0, prebuilt_path=None):
         self.process = process
         self.log = log
         self.cached = cached
-        self.started = time.time() if started is None else started
+        self.check_seconds = check_seconds
+        self.prebuilt_path = prebuilt_path
 
     @classmethod
     def start(cls):
-        if not shutil.which("lake"):
-            return None
         started = time.time()
         proofs = ROOT / PROOFS
+        prebuilt = try_load_prebuilt_contract_snapshot(proofs)
+        if prebuilt is not None:
+            print(f"\n$ Using prebuilt Lean contract snapshot -> {prebuilt}; skipping lake build", flush=True)
+            return cls(None, None, cached=True, check_seconds=time.time() - started, prebuilt_path=prebuilt)
+        if not shutil.which("lake"):
+            return None
         if contract_cache_fresh(proofs):
             print("\n$ Lean contract snapshot cache is fresh; skipping lake build", flush=True)
-            return cls(None, None, cached=True, started=started)
+            return cls(None, None, cached=True, check_seconds=time.time() - started)
         log = tempfile.NamedTemporaryFile(prefix="gate-lean-contract-", suffix=".log", delete=False)
         print(f"\n$ lake build {cls.TARGET} (beside the Rust compile; output in {log.name})", flush=True)
         process = subprocess.Popen(["lake", "build", cls.TARGET], cwd=proofs, env=lean_exe_env(proofs),
                                    stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-        return cls(process, log, cached=False, started=started)
+        return cls(process, log, cached=False)
 
     def wait(self):
         """True once the contract snapshot is warm; falls back to the olean target if native linking fails."""
+        proofs = ROOT / PROOFS
         if self.cached:
-            results.append(("lean contract (cached)", "ok", "", time.time() - self.started))
+            if self.prebuilt_path is None:
+                export_prebuilt_contract_snapshot(proofs)
+            else:
+                directory = lean_contract_artifact_dir()
+                if directory is not None and self.prebuilt_path.resolve() != (directory / LEAN_CONTRACT_SNAPSHOT_NAME).resolve():
+                    export_prebuilt_contract_snapshot(proofs, source_path=self.prebuilt_path)
+            results.append(("lean contract (cached)", "ok", "", self.check_seconds))
             return True
+        wait_started = time.time()
         code = self.process.wait()
         self.log.close()
         target = self.TARGET
         exe_built = code == 0
-        proofs = ROOT / PROOFS
         if code != 0:
             print(f"gate: lake build {self.TARGET} exited {code}; falling back to {self.FALLBACK_TARGET}", flush=True)
             with open(self.log.name, "ab") as handle:
@@ -2323,20 +2503,23 @@ class LeanContract:
                     emitted = ran.returncode == 0 and snapshot_has_sentinels(snap_path)
                 if emitted:
                     write_contract_cache(proofs, snap_path)
+                    export_prebuilt_contract_snapshot(proofs, source_path=snap_path)
                 else:
                     emit_failed = True
             finally:
                 snap_path.unlink(missing_ok=True)
+        elif code == 0:
+            export_prebuilt_contract_snapshot(proofs)
         if code != 0:
             verdict = f"exit {code}"
         elif emit_failed:
             verdict = "failed to emit lean contract snapshot"
         else:
             verdict = "ok"
-        results.append((f"lake build {target}", verdict, "", time.time() - self.started))
+        results.append((f"lake build {target} (wait)", verdict, "", time.time() - wait_started))
         if verdict != "ok":
             sys.stdout.write(Path(self.log.name).read_text(errors="replace")[-20000:])
-            print(f"::error::lake build {target}: {verdict}", flush=True)
+            print(f"::error::lake build {target} (wait): {verdict}", flush=True)
         return verdict == "ok"
 
     def stop(self):
@@ -2390,9 +2573,11 @@ def build_and_run(entry, name, lean):
 
 def build_here(entry, name, lean, packages):
     if not packages:
-        built = lean is None or lean.wait()
-        if built:
-            run_vera_tests(entry.get("vera", "").split())
+        vera_pkgs = entry.get("vera", "").split()
+        if vera_pkgs:
+            run_vera_tests(vera_pkgs, lean=lean)
+        elif lean is not None:
+            lean.wait()
         return
     selection = build_arguments(packages)
     # One `cargo nextest list --message-format json` builds every test binary
@@ -2513,6 +2698,7 @@ def run_shard(selection, name, index=None):
     if threads:
         arguments += ["--test-threads", threads]
     # Tests that would otherwise `cargo build` a helper binary use the archived one.
+    try_load_prebuilt_contract_snapshot(ROOT / PROOFS)
     os.environ["GENTS_TEST_BINARIES_PREBUILT"] = "1"
     nextest(arguments, label=label)
 
@@ -2577,11 +2763,20 @@ def node_prerequisites():
 LEAN_PREREQUISITE = "Lean (install elan and use the repository toolchain)"
 NEXTEST_PREREQUISITE = "cargo nextest (cargo install cargo-nextest --locked)"
 
+HAKARI_PREREQUISITE = "cargo hakari (cargo install cargo-hakari)"
+CLIPPY_PREREQUISITE = "cargo clippy"
+
 DIRECT_JOBS = {
     "fmt": (run_fmt, {"cargo fmt": (("cargo", "fmt", "--version"),)}),
     "lint": (run_lint, {
-        "cargo hakari (cargo install cargo-hakari)": (("cargo", "hakari", "--version"),),
-        "cargo clippy": (("cargo", "clippy", "--version"),),
+        HAKARI_PREREQUISITE: (("cargo", "hakari", "--version"),),
+        CLIPPY_PREREQUISITE: (("cargo", "clippy", "--version"),),
+    }),
+    "lint:check": (lambda selection: run_lint(selection, "check"), {
+        HAKARI_PREREQUISITE: (("cargo", "hakari", "--version"),),
+    }),
+    "lint:clippy": (lambda selection: run_lint(selection, "clippy"), {
+        CLIPPY_PREREQUISITE: (("cargo", "clippy", "--version"),),
     }),
     "lint-variants": (run_lint_variants, {}),
     "lean-contract": (run_lean_contract, {}),
@@ -2594,6 +2789,10 @@ DIRECT_JOBS = {
 
 def local_prerequisites(selection, job):
     tools = dict(DIRECT_JOBS.get(job, (None, {}))[1])
+    if job == "lint" and selection.get("lint_passes"):
+        tools = {}
+        for entry in selection["lint_passes"]:
+            tools.update(DIRECT_JOBS.get(entry["unit"], (None, {}))[1])
     if job in TS_JOBS or (job == "contract" and selection["contract"].get("ts_lean")):
         tools.update(node_prerequisites())
     if job in ("contract", "lean-contract") or job.startswith(("build:", "test:")):
@@ -2607,7 +2806,7 @@ def local_prerequisites(selection, job):
         if variants & {"live-e2e", "vera-cli", "wasi"}:
             tools["cargo"] = (("cargo", "--version"),)
         if "live-e2e" in variants:
-            tools["cargo clippy"] = DIRECT_JOBS["lint"][1]["cargo clippy"]
+            tools[CLIPPY_PREREQUISITE] = DIRECT_JOBS["lint:clippy"][1][CLIPPY_PREREQUISITE]
         if "wasi" in variants:
             tools["wasm32-wasip1 (rustup target add wasm32-wasip1)"] = (
                 ("rustup", "target", "list", "--installed"), r"(?m)^wasm32-wasip1$")
@@ -2651,6 +2850,12 @@ def run(selection, job):
             return
         index = int(raw_index) if raw_index.isdigit() else raw_index
         (run_shard if prefix == "shard" else run_build)(selection, name, index)
+        return
+    if job.startswith("lint:"):
+        if job in DIRECT_JOBS and "lint" not in selection["jobs"]:
+            print(f"gate: {job} is not selected by this plan; nothing to do")
+            return
+        run_lint(selection, job.split(":", 1)[1])
         return
     if job.startswith("lint-variants:"):
         variant = job.split(":", 1)[1]
@@ -2729,7 +2934,10 @@ def reuse_units(selection):
     if "lint" in jobs:
         lint_all = bool(selection.get("everything") or selection.get("lint_workspace"))
         lint = {"workspace": True} if lint_all else {"built": selection.get("built")}
-        units.append({"unit": "lint", "job": "lint", "slice": lint, "closure": "lint", "runs_on": routed("lint")})
+        for entry in selection.get("lint_passes", []):
+            closure = "lint" if entry["pass"] == "clippy" else "gated"
+            units.append({"unit": entry["unit"], "job": "lint", "slice": {**placed(entry), **lint},
+                          "closure": closure, "runs_on": routed("lint")})
     for entry in selection.get("lint_variants", []):
         closure = "lint" if entry["variant"] == "live-e2e" else "gated"
         units.append({"unit": entry["unit"], "job": "lint-variants", "slice": placed(entry),
@@ -2815,7 +3023,7 @@ def apply_reuse(selection, members, lookup, repository=None, entries=None):
         info["run"] = found.get(info["key"])
     reused = {unit for unit, info in keys.items() if info["run"]}
     selection["reuse"] = keys
-    for name in ("matrix", "archives", "desktop_ui", "lint_variants"):
+    for name in ("matrix", "archives", "desktop_ui", "lint_passes", "lint_variants"):
         selection[name] = [entry for entry in selection[name] if entry["unit"] not in reused]
     selection["run"] = sorted(job for job in selection["jobs"] if job not in reused_jobs(selection))
     return selection
@@ -2890,7 +3098,11 @@ def emit(selection):
             handle.write(f"archives={json.dumps({'include': selection['archives']})}\n")
             handle.write(f"shards={json.dumps({'include': selection['shards']})}\n")
             handle.write(f"desktop_ui={json.dumps({'include': selection['desktop_ui']})}\n")
+            handle.write(f"lint_passes={json.dumps({'include': selection['lint_passes']})}\n")
             handle.write(f"lint_variants={json.dumps({'include': selection['lint_variants']})}\n")
+            proofs_dir = ROOT / PROOFS
+            sources_hash = lean_sources_hash(proofs_dir) if proofs_dir.is_dir() else ""
+            handle.write(f"lean_sources_hash={sources_hash}\n")
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a") as handle:
@@ -2899,6 +3111,8 @@ def emit(selection):
             if selection["tier"] == "draft":
                 scope += "; draft: tests cover the changed crates, dependents are tested when ready for review"
             handle.write(f"### Gate plan\n\nScope: {scope}\n\nJobs: {', '.join(selection['jobs']) or 'none'}\n\n")
+            for entry in selection.get("lint_passes", []):
+                handle.write(f"- `{entry['unit']}`\n")
             for entry in selection.get("lint_variants", []):
                 detail = f": {' '.join(entry['packages'])}" if entry.get("packages") else ""
                 handle.write(f"- `{entry['unit']}`{detail}\n")
@@ -2944,14 +3158,23 @@ def main():
                                                "sanitized artifact name, NUL-separated").add_argument("unit")
     commands.add_parser("runners", help="reserve runners for the merge queue (.github/ci-runners.json `reserve`)") \
         .add_argument("--apply", action="store_true")
-    commands.add_parser("contract-fresh", help="exit 0 when the persistent Lean contract snapshot cache is fresh")
+    commands.add_parser("contract-fresh", help="exit 0 when a prebuilt or persistent Lean contract snapshot is fresh")
+    lean_hash_cmd = commands.add_parser(
+        "lean-sources-hash", help="print the SHA-256 fingerprint of Lean sources and root build config"
+    )
+    lean_hash_cmd.add_argument("proofs_dir", nargs="?", type=Path, default=ROOT / PROOFS)
     mathlib_hash_cmd = commands.add_parser(
         "mathlib-cache-hash", help="print the SHA-256 stamp for the pinned Mathlib cache"
     )
     mathlib_hash_cmd.add_argument("proofs_dir", nargs="?", type=Path, default=ROOT / PROOFS)
     arguments = parser.parse_args()
     if arguments.command == "contract-fresh":
-        sys.exit(0 if contract_cache_fresh(ROOT / PROOFS) else 1)
+        proofs_dir = ROOT / PROOFS
+        fresh = try_load_prebuilt_contract_snapshot(proofs_dir) is not None or contract_cache_fresh(proofs_dir)
+        sys.exit(0 if fresh else 1)
+    if arguments.command == "lean-sources-hash":
+        print(lean_sources_hash(arguments.proofs_dir))
+        return
     if arguments.command == "mathlib-cache-hash":
         print(mathlib_cache_hash(arguments.proofs_dir))
         return
