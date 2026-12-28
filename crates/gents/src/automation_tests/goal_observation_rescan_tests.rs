@@ -27,13 +27,13 @@ async fn generated_goal_rescans_recover_lost_notifications() {
             let identity: Arc<dyn NodeIdentity> = f.identity.clone();
             let access = f.agent_access();
             let cancel = CancellationToken::new();
-            let observed = ObservedTickChanges::new();
+            let feed = ObservedTickChanges::new();
             let (changes_tx, changes) = futures::channel::mpsc::unbounded();
-            let changes = observed.changes(changes);
+            let changes = feed.changes(changes);
             let changes_tx = (!closed_feed).then_some(changes_tx);
             let (ticks_tx, ticks) = futures::channel::mpsc::unbounded();
-            let ticks = observed.ticks(ticks);
-            let waiting = observed.waiting();
+            let ticks = feed.ticks(ticks);
+            let waiting = feed.waiting();
             let unavailable = gents_automation::triggers::runtime_snapshot::UnavailableAgent::new(
                 gents_protocol::node_readiness::AgentReadinessUnavailableReason::BackendNotConfigured,
                 "fixture",
