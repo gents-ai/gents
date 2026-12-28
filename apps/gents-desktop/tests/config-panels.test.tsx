@@ -3217,6 +3217,7 @@ describe("configuration panels", () => {
     await user.click(await screen.findByRole("menuitem", { name: /Delete/ }));
     const dialog = screen.getByRole("alertdialog");
     const button = within(dialog).getByRole("button", { name: /^Delete / });
+    await waitFor(() => expect(within(dialog).getByRole("textbox")).toHaveFocus());
     expect(button).toBeDisabled();
     await user.type(within(dialog).getByRole("textbox"), name);
     await user.click(button);
@@ -3224,6 +3225,30 @@ describe("configuration panels", () => {
       taskId: deployment.tasks[0]!.taskId,
       nodeDid: deployment.nodeDid,
     });
+  });
+
+  it("deletes nothing when a delete is cancelled after its name was typed", async () => {
+    const { api, app } = harness();
+    const user = userEvent.setup();
+    renderIn(
+      app,
+      <AgentsPanel
+        deployment={{
+          ...deployment,
+          node: { ...deployment.node, defaultAgentDid: null },
+          agentTargets: [],
+          tasks: [],
+        }}
+        agentDid="ops"
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Delete agent" }));
+    const dialog = screen.getByRole("alertdialog");
+    await user.type(within(dialog).getByRole("textbox"), "Ops");
+    expect(within(dialog).getByRole("button", { name: "Delete agent" })).toBeEnabled();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(api.deleteAgentConfig).not.toHaveBeenCalled();
   });
 
   describe("routes every destructive panel action through its typed delete command", () => {

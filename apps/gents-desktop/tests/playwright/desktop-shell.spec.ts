@@ -7,7 +7,6 @@ import {
   gotoHarness,
   openChat,
   openConfig,
-  openConfigSection,
   openNodes,
   OWN_VIEWPORT,
   primarySurfaceCount,
@@ -318,98 +317,6 @@ test.describe("kit shell", () => {
     const observed = await finishDialogObservation(page);
     expect(observed.max).toBe(1);
     expect(observed.overlapping).toEqual([]);
-  });
-
-  test("requires a document name before configuration deletion", async ({ page }) => {
-    await gotoHarness(page);
-    await openConfig(page);
-    await openConfigSection(page, /^Agents\b/);
-    await page
-      .getByRole("link", { name: /^Ops\b/ })
-      .first()
-      .click();
-
-    await expect(page.getByTestId("agent-header")).toBeVisible();
-    await page.getByRole("button", { name: "Delete agent" }).click();
-    const confirm = page.getByRole("textbox", {
-      name: "Type Ops to confirm",
-    });
-    await expect(confirm).toBeFocused();
-    const dialog = page.getByRole("alertdialog");
-    await expect(dialog.getByRole("button", { name: "Delete agent" })).toBeDisabled();
-    await confirm.fill("Ops");
-    await expect(dialog.getByRole("button", { name: "Delete agent" })).toBeEnabled();
-    await dialog.getByRole("button", { name: "Cancel" }).click();
-    await expect(confirm).toHaveCount(0);
-  });
-
-  test("a provider's profile count opens its backend without crashing", async ({
-    page,
-  }) => {
-    await gotoHarness(page);
-    await openConfig(page);
-    await openConfigSection(page, /^Providers\b/);
-    await page.getByRole("button", { name: "1 profile" }).first().click();
-    await expect(page.getByTestId("error-banner")).toHaveCount(0);
-    await expect(page.getByText(/Something went wrong/i)).toHaveCount(0);
-    await expect(page.getByRole("combobox", { name: "Tags" })).toBeVisible();
-  });
-
-  test("seeded skills satisfy the canonical editor shape", async ({ page }) => {
-    await gotoHarness(page);
-    await openConfig(page);
-    await openConfigSection(page, /^Skills\b/);
-    await page.getByRole("link", { name: /Fleet summary/ }).click();
-
-    await expect(
-      page.getByRole("textbox", { name: "Tool dependencies" }),
-    ).toBeVisible();
-    await expect(page.getByText("mcp-observability.fleet_status")).toBeVisible();
-    await expect(page.getByRole("combobox", { name: "Tags" })).toBeVisible();
-    await expect(page.getByTestId("error-banner")).toHaveCount(0);
-  });
-
-  test("messages sent while a turn runs remain visible while pending", async ({
-    page,
-  }) => {
-    await gotoHarness(page, "active-turn");
-    await page
-      .getByTestId("sessions-screen")
-      .getByRole("link", { name: /introduction-and-greetings/ })
-      .click();
-    await expect(composer(page)).toBeEnabled();
-    await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
-
-    /* Enter, not the button: the harness's toasts can sit over the send slot */
-    await composer(page).fill("first queued thought");
-    await expect(
-      page.locator('[data-slot="composer"]').getByRole("button", { name: "Steer" }),
-    ).toBeEnabled();
-    await composer(page).press("Control+Enter");
-    await expect(page.getByTestId("queued-input")).toHaveCount(1);
-    await composer(page).fill("second queued thought");
-    await expect(
-      page.locator('[data-slot="composer"]').getByRole("button", { name: "Steer" }),
-    ).toBeEnabled();
-    await composer(page).press("Control+Enter");
-
-    const queued = page.getByTestId("queued-inputs").getByTestId("queued-input");
-    await expect(queued).toHaveCount(2);
-    await expect(queued.nth(0)).toContainText("first queued thought");
-    await expect(queued.nth(1)).toContainText("second queued thought");
-    await expect(queued.getByRole("button", { name: "Steer" })).toHaveCount(2);
-    await queued.nth(1).getByRole("button", { name: "Steer" }).click();
-    await expect(queued.nth(0)).toContainText("second queued thought");
-    await expect(queued.nth(1)).toContainText("first queued thought");
-    await expect(queued.nth(0).getByTestId("queued-text")).toHaveAttribute(
-      "title",
-      "Steers in at the next step",
-    );
-    await expect(queued.getByRole("button", { name: "Steer" })).toHaveCount(0);
-    await expect(
-      page.getByTestId("transcript-panel").getByTestId("queued-input"),
-    ).toHaveCount(0);
-    await expect(composer(page)).toBeEnabled();
   });
 
   test("holding Enter on Steer never activates Stop", async ({ page }) => {

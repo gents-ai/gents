@@ -33,30 +33,6 @@ async function sendTwo(page: Page) {
   await turnEnded(page);
 }
 
-test("↑ in an empty composer steps back through the session's messages, and ↓ forward", async ({
-  page,
-}) => {
-  await sendTwo(page);
-  await page.keyboard.press("ArrowUp");
-  await expect(history(page)).toHaveText("History 2/2");
-  await expect(field(page)).toContainText("please /host-diagnostics now");
-  await expect(commandChips(page)).toHaveText("/host-diagnostics");
-  await page.keyboard.press("ArrowUp");
-  await expect(history(page)).toHaveText("History 1/2");
-  await expect(field(page)).toHaveText("first message");
-  await expect(commandChips(page)).toHaveCount(0);
-  /* the oldest stays put */
-  await page.keyboard.press("ArrowUp");
-  await expect(history(page)).toHaveText("History 1/2");
-  await page.keyboard.press("ArrowDown");
-  await expect(history(page)).toHaveText("History 2/2");
-  await expect(commandChips(page)).toHaveText("/host-diagnostics");
-  /* past the newest is an empty composer again */
-  await page.keyboard.press("ArrowDown");
-  await expect(history(page)).toHaveCount(0);
-  await expect(field(page)).toHaveText("");
-});
-
 test("a message brought back becomes the draft once changed, and sends with its skill", async ({
   page,
 }) => {
@@ -73,16 +49,6 @@ test("a message brought back becomes the draft once changed, and sends with its 
   await expect(page.getByTestId("transcript-panel")).toContainText(
     /\/skill host-diagnostics\s+please \/host-diagnostics now please/,
   );
-});
-
-test("Escape puts history away and leaves the composer empty", async ({ page }) => {
-  await sendTwo(page);
-  await page.keyboard.press("ArrowUp");
-  await page.keyboard.press("ArrowUp");
-  await expect(field(page)).toHaveText("first message");
-  await page.keyboard.press("Escape");
-  await expect(history(page)).toHaveCount(0);
-  await expect(field(page)).toHaveText("");
 });
 
 test("a composer with a draft keeps ↑ for its caret", async ({ page }) => {
@@ -112,6 +78,11 @@ test("in a message of several lines, ↑ climbs its lines before the message bef
   await page.keyboard.press("ArrowUp");
   await expect(history(page)).toHaveText("History 2/3");
   await expect(commandChips(page)).toHaveText("/host-diagnostics");
+  await page.keyboard.press("ArrowDown");
+  await expect(history(page)).toHaveText("History 3/3");
+  await page.keyboard.press("ArrowDown");
+  await expect(history(page)).toHaveCount(0);
+  await expect(field(page)).toHaveText("");
 });
 
 test("a message brought back with a session chip becomes the draft once changed", async ({

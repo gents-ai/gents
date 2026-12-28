@@ -402,9 +402,10 @@ describe("SessionScreen canonical composer admission", () => {
   });
 
   it("steers a follow-up by default, and queues one sent with the modified Enter", async () => {
-    for (const [metaKey, delivery] of [
-      [false, "steer"],
-      [true, "queue"],
+    for (const [modifier, delivery] of [
+      [{}, "steer"],
+      [{ metaKey: true }, "queue"],
+      [{ ctrlKey: true }, "queue"],
     ] as const) {
       let release!: () => void;
       const pending = new Promise<void>((resolve) => (release = resolve));
@@ -420,7 +421,7 @@ describe("SessionScreen canonical composer admission", () => {
       const message = screen.getByLabelText("Message");
       typeInComposer(message, "and this");
       await act(async () => {
-        fireEvent.keyDown(message, { key: "Enter", metaKey });
+        fireEvent.keyDown(message, { key: "Enter", ...modifier });
       });
       await waitFor(() => expect(loadChatDrafts().chatDrafts).toHaveLength(1));
       expect(JSON.parse(loadChatDrafts().chatDrafts[0]!.requestJson)).toMatchObject({
