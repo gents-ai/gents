@@ -45,9 +45,31 @@ export function scrollKeyOf(event: KeyboardEvent): "up" | "down" | "end" | null 
   return DOWN_KEYS.has(event.key) ? "down" : null;
 }
 
-export const inScrollbar = (event: Event) =>
-  (event.target as Element | null)?.closest("[data-slot=scroll-area-scrollbar]") !=
-  null;
+export const inScrollbar = (event: Event) => {
+  const target = event.target as Element | null;
+  if (target?.closest("[data-slot=scroll-area-scrollbar]") != null) return true;
+  if (
+    event instanceof PointerEvent &&
+    event.button === 0 &&
+    target instanceof HTMLElement &&
+    target.dataset.slot === "scroll-area-viewport" &&
+    target.offsetWidth > target.clientWidth
+  ) {
+    const rect = target.getBoundingClientRect();
+    if (
+      event.clientX < rect.left ||
+      event.clientX > rect.right ||
+      event.clientY < rect.top ||
+      event.clientY > rect.bottom
+    )
+      return false;
+    return (
+      event.clientX >= rect.left + target.clientLeft + target.clientWidth ||
+      event.clientX < rect.left + target.clientLeft
+    );
+  }
+  return false;
+};
 
 export function useScrollEdges(owner: RefObject<HTMLElement | null>) {
   const [edges, setEdges] = useState({ above: false, below: false });

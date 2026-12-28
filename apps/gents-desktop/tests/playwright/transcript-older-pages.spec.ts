@@ -438,6 +438,7 @@ test("each wheel keeps its whole travel while frames come further apart than the
   await page.evaluate(() => window.__GENTS_MOBILE_PERFORMANCE__!.holdOlderPages());
   const scroller = page.locator('[data-slot="scroll-area-viewport"][data-following]');
   await scroller.hover();
+  await scrollAtRest(scroller);
 
   /* the row under the reading line, then that same row by its key: rows the
      wheel brings into view measure as they are drawn and the owner puts the

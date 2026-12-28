@@ -9,7 +9,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuShortcut,
 } from "@gents/ui/components/dropdown-menu";
-import { ScrollArea } from "@gents/ui/components/scroll-area";
+import { TranscriptScrollViewport } from "../TranscriptScrollViewport";
 import { useApp, useView } from "@/app/AppContext";
 import { PanelMenu } from "@/app/PanelMenu";
 import { PaneBar } from "@/app/PaneBar";
@@ -211,7 +211,7 @@ export function OpenSession() {
           )}
         />
         <div ref={columnRef} className="min-h-0 flex-1">
-          <ScrollArea className="h-full">
+          <TranscriptScrollViewport>
             <div
               data-transcript-content
               className={cn(
@@ -412,7 +412,7 @@ export function OpenSession() {
                 />
               )}
             </div>
-          </ScrollArea>
+          </TranscriptScrollViewport>
         </div>
       </div>
     </div>
