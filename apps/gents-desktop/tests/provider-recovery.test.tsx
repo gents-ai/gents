@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderRecoveryPlan } from "@source-inc/gents-desktop-client";
 import {
@@ -135,6 +136,32 @@ describe("provider account recovery", () => {
     await act(async () => {});
     expect(api.fetchProviderRecovery).not.toHaveBeenCalled();
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("drops one request's plan in the frame another request is shown", async () => {
+    const frames: boolean[] = [];
+    const shown = (requestId: string) => (
+      <Profiler
+        id="recovery"
+        onRender={() => frames.push(screen.queryByText(/Work has reached/) !== null)}
+      >
+        <ProviderRecovery
+          nodeDid="node-1"
+          sessionId="session-1"
+          requestId={requestId}
+          turnState="failed"
+        />
+      </Profiler>
+    );
+    const view = render(shown("request-1"));
+    expect(await screen.findByText(/Work has reached/)).toBeVisible();
+    api.fetchProviderRecovery.mockReturnValue(new Promise(() => {}));
+    frames.length = 0;
+    view.rerender(shown("request-2"));
+    expect([...new Set(frames)]).toEqual([false]);
+    expect(api.fetchProviderRecovery).toHaveBeenLastCalledWith(
+      expect.objectContaining({ requestId: "request-2" }),
+    );
   });
 
   it.each([
