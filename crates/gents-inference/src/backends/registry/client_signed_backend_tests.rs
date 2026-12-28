@@ -68,19 +68,17 @@ async fn user_signed_backend_separates_metadata_and_private_credential() -> anyh
         0,
     )
     .await?;
-    for schema in [
-        gents_protocol::schemas::NODE,
-        gents_protocol::schemas::INFERENCE_BACKEND,
-        gents_protocol::schemas::INFERENCE_BACKEND_METADATA,
-        gents_protocol::schemas::INFERENCE_BACKEND_OBSERVATION,
-        gents_protocol::schemas::BACKEND_CREDENTIAL,
-    ] {
-        node.add_collection_as(
-            &context,
-            &gents_protocol::schemas::HomePolicyIds::node_store().render(schema),
-        )
-        .await?;
-    }
+    let batch = gents_protocol::schemas::HomePolicyIds::node_store().render(
+        &[
+            gents_protocol::schemas::NODE,
+            gents_protocol::schemas::INFERENCE_BACKEND,
+            gents_protocol::schemas::INFERENCE_BACKEND_METADATA,
+            gents_protocol::schemas::INFERENCE_BACKEND_OBSERVATION,
+            gents_protocol::schemas::BACKEND_CREDENTIAL,
+        ]
+        .join("\n"),
+    );
+    node.add_collection_as(&context, &batch).await?;
     // Configuration reference loading reads every configuration collection
     // on each apply, so the node must declare them all.
     for (name, schema) in gents_protocol::schemas::ALL_COLLECTION_NAMES

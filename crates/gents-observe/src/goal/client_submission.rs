@@ -134,20 +134,37 @@ async fn retained_control(
 }
 
 /// Whether the home holds the acting client's Goal command of this identity,
+/// filed under `(node_did, session_id)` and owned by the acting client,
 /// answered or not.
-pub async fn holds_session_goal_control(access: &ConfigAccess, command_id: &str) -> Result<bool> {
+pub async fn holds_session_goal_control(
+    access: &ConfigAccess,
+    node_did: &str,
+    session_id: &str,
+    command_id: &str,
+) -> Result<bool> {
     use gents_protocol::document_query::{
-        fields::agent_session_goal_control as fields, Filter, Query, Selection,
+        fields::agent_session_goal_control as fields, filed_under_session, Filter, Query, Selection,
     };
     let actor = access
         .actor_did()
         .context("goal command observation requires its client")?;
     let query = Query::select(Selection::<fields::Doc>::doc_id())
+        .filter(filed_under_session(node_did, session_id))
         .filter(Filter::eq(fields::COMMAND_ID, command_id))
         .filter(Filter::eq(fields::REQUESTER_DID, actor))
-        .limit(1)
+        .limit(2)
         .render();
-    let response = access.read(&query).await?;
+    let response = access
+        .transact_readonly("goal.holds_session_control", |txn| {
+            let query = &query;
+            Box::pin(async move {
+                let mut response = txn.run(query).await?;
+                txn.retain_rows_owned_by_actor(&mut response, "AgentSessionGoalControl")
+                    .await?;
+                Ok::<_, gents_store::config_client::ConfigClientError>(response)
+            })
+        })
+        .await?;
     let rows = response["data"]["AgentSessionGoalControl"]
         .as_array()
         .context("goal command observation omitted its records")?;

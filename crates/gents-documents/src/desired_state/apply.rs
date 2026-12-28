@@ -103,7 +103,9 @@ pub async fn provision_admin_engineer(
 ) -> Result<()> {
     grant_selected_self_configuration(txn, node_did, agent_did).await?;
     grant_node_administration(txn, node_did, agent_did).await?;
-    if let Some(default_tenant_doc) = find_tenant_doc_id_in_txn(txn, node_did, "default").await? {
+    if let Some(default_tenant_doc) =
+        find_node_tenant_doc_id_in_txn(txn, node_did, "default").await?
+    {
         let target = identity::Did::new(agent_did)?;
         txn.add_actor_relationship("Tenant", &default_tenant_doc, "administrator", &target)
             .await?;
@@ -146,7 +148,7 @@ pub async fn provision_tenant_engineer(
         !tenant_id.trim().is_empty(),
         "provision_tenant_engineer requires a non-empty tenant_id"
     );
-    let tenant_doc = find_tenant_doc_id_in_txn(txn, node_did, tenant_id)
+    let tenant_doc = find_node_tenant_doc_id_in_txn(txn, node_did, tenant_id)
         .await?
         .with_context(|| {
             format!("Tenant {tenant_id:?} on node {node_did:?} is unavailable to provision_tenant_engineer")
@@ -156,6 +158,27 @@ pub async fn provision_tenant_engineer(
     txn.add_actor_relationship("Tenant", &tenant_doc, "administrator", &target)
         .await?;
     Ok(())
+}
+
+async fn find_node_tenant_doc_id_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+    tenant_id: &str,
+) -> Result<Option<String>> {
+    let node_doc = node_doc_id(txn, node_did).await?;
+    let query = format!(
+        r#"{{ Tenant(filter: {{ _nodeID: {{ _eq: "{}" }}, tenant_id: {{ _eq: "{}" }} }}, limit: 2) {{ _docID }} }}"#,
+        escape_graphql_string(&node_doc),
+        escape_graphql_string(tenant_id),
+    );
+    let response = txn.execute(&query).await?;
+    Ok(
+        gents_protocol::graphql::graphql_rows_from_response(&response, "Tenant")
+            .first()
+            .and_then(|row| row.get("_docID"))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
+    )
 }
 
 async fn find_tenant_doc_id_in_txn(

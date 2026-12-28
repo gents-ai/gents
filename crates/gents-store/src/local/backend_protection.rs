@@ -23,12 +23,12 @@ use crate::identity::NodeIdentity;
 /// This build's lineage marker (Lean `BackendPreflight.markerPrefix`):
 /// [`MARKER_PREFIX`] followed by [`VERSION`]. A new lineage bumps this name,
 /// [`VERSION`] and [`DOMAIN`] together.
-const MARKER: &str = ".gents-private-backend-v5";
+const MARKER: &str = ".gents-private-backend-v6";
 pub(crate) use super::store_migration::MARKER_PREFIX;
 const VERSION: u64 = super::store_migration::LINEAGE_VERSION;
 pub const LINEAGE_VERSION: u64 = VERSION;
 pub const PROVENANCE_MARKER: &str = MARKER;
-const DOMAIN: &[u8] = b"gents private backend fresh store v5\0";
+const DOMAIN: &[u8] = b"gents private backend fresh store v6\0";
 type MarkerMac = Hmac<Sha256>;
 
 #[derive(Debug, thiserror::Error)]
@@ -957,6 +957,7 @@ pub struct ProtectedBackendStore<'a> {
     release_wait: std::time::Duration,
     owing: Owing,
     shared_home: Option<Arc<dyn document_acp::SharedHomeLifecycle>>,
+    copy_checked: bool,
 }
 
 impl<'a> ProtectedBackendStore<'a> {
@@ -988,6 +989,7 @@ impl<'a> ProtectedBackendStore<'a> {
             release_wait: super::home::STORE_RELEASE_WAIT,
             owing: Owing::default(),
             shared_home: None,
+            copy_checked: false,
         })
     }
 
@@ -1021,6 +1023,34 @@ impl<'a> ProtectedBackendStore<'a> {
     pub fn owing_requests(mut self, owing: Arc<std::sync::atomic::AtomicBool>) -> Self {
         self.owing = Owing::stated(owing);
         self
+    }
+
+    /// Read-only store compatibility check on a temporary copy outside the
+    /// home, writing nothing to `self.data`. Callers that update persistent
+    /// deployment metadata (such as shared-home reachability) run this first
+    /// so any incompatible home is refused cleanly and left byte-untouched.
+    pub async fn check_compatibility(
+        mut self,
+        key: &StoreKey,
+        account: Option<&identity::Did>,
+    ) -> Result<Self> {
+        let connection = document_acp::recorded_connection(&self.data)?;
+        let shared_account = connection
+            .as_ref()
+            .and_then(document_acp::VeraConnection::shared_account);
+        if matches!((account, shared_account), (Some(requested), Some(bound)) if requested != bound)
+        {
+            return Err(BackendProtectionError::WrongTransportAccount);
+        }
+        let ids = document_acp::policy_ids_for_connection(connection.as_ref());
+        if !self.copy_checked && !super::store_compat::stamped(&self.data, ids) {
+            checked_copy(
+                &self.data,
+                super::store_compat::check_copy(&self.data, key, ids).await,
+            )?;
+            self.copy_checked = true;
+        }
+        Ok(self)
     }
 
     /// Check the current binding before opening any network listener.
@@ -1057,7 +1087,7 @@ impl<'a> ProtectedBackendStore<'a> {
         let account = shared_account.or(account);
         let ids = document_acp::policy_ids_for_connection(connection.as_ref());
         let stamped = super::store_compat::stamped(&self.data, ids);
-        if !stamped {
+        if !stamped && !self.copy_checked {
             checked_copy(
                 &self.data,
                 super::store_compat::check_copy(&self.data, key, ids).await,

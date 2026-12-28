@@ -71,7 +71,7 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
     (
         "crates/gents-documents/src/inference_backend/metadata.rs::write_backend_metadata_in_txn",
         1,
-        "UniqueIndex(InferenceBackendMetadata(node_did, backend_id)): a backend is created only under its unique identity on the registered Node, otherwise updated by document id",
+        "UniqueIndex(InferenceBackendMetadata(_nodeID, backend_id)): a backend is created only under its unique identity on the registered Node, otherwise updated by document id",
     ),
     (
         "crates/gents-inference/src/rendered_request/sink.rs::persist_inference_call_context_accounting_in_txn",
@@ -236,7 +236,7 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
     (
         "crates/gents-tools/src/external_import/watermark.rs::upsert_cursor_in_txn",
         1,
-        "UniqueIndex(ExternalImportCursor(node_did, agent_did, cursor_key)): each agent cursor is created only under its unique key, so a concurrent upsert conflicts and rebuilds its lookup",
+        "UniqueIndex(ExternalImportCursor(cursor_key, _agentID)): each agent cursor is created only under its unique key, so a concurrent upsert conflicts and rebuilds its lookup",
     ),
     (
         "crates/gents-tools/src/memory/experience_store.rs::ensure_problem_in_txn",

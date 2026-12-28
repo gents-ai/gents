@@ -3,7 +3,7 @@ import Proofs.Conformance.Family
 
 namespace Identity.ConfigurationAdmission
 
-deriving instance Lean.ToJson for Subject, Tier, Author, Admission, Row,
+deriving instance Lean.ToJson for NodeState, Subject, Tier, Author, Admission, Row,
   ObservationFault
 
 attribute [conformance_function] admit observationFault

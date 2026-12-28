@@ -127,7 +127,9 @@ fn parse_baseline(ids: &gents_protocol::schemas::HomePolicyIds) -> Vec<schema::C
     parsed
 }
 
-fn build_catalog(ids: &gents_protocol::schemas::HomePolicyIds) -> Catalog<'static> {
+fn build_catalog(
+    ids: &gents_protocol::schemas::HomePolicyIds,
+) -> (Catalog<'static>, Vec<schema::CollectionVersion>) {
     let parsed = parse_baseline(ids);
     assert_eq!(
         parsed.len(),
@@ -156,19 +158,48 @@ fn build_catalog(ids: &gents_protocol::schemas::HomePolicyIds) -> Catalog<'stati
             }
         })
         .collect();
-    Catalog {
-        baseline: Box::leak(baseline.into_boxed_slice()),
-        ordinary_indexes: ORDINARY_INDEXES,
-    }
+    (
+        Catalog {
+            baseline: Box::leak(baseline.into_boxed_slice()),
+            ordinary_indexes: ORDINARY_INDEXES,
+        },
+        parsed,
+    )
 }
 
-static NODE_STORE_CATALOG: LazyLock<Catalog<'static>> =
+/// The exact [`schema::CollectionVersion`] the runtime's baseline installs for
+/// a bundled SDL rendered under `ids`, preserving Go-compatible headstore
+/// prefix ordering across the baseline batch.
+pub(crate) fn baseline_collection_for_rendered_sdl(
+    ids: &gents_protocol::schemas::HomePolicyIds,
+    rendered_sdl: &str,
+) -> Option<schema::CollectionVersion> {
+    let name = BASELINE_SCHEMAS
+        .iter()
+        .find_map(|(name, raw)| (ids.render(raw) == rendered_sdl).then_some(*name))?;
+    let versions: &[schema::CollectionVersion] =
+        if ids == gents_protocol::schemas::HomePolicyIds::embedded_vera_transport_v2() {
+            &EMBEDDED_VERA_TRANSPORT_V2_CATALOG.1
+        } else if ids == gents_protocol::schemas::HomePolicyIds::embedded_vera() {
+            &EMBEDDED_VERA_CATALOG.1
+        } else if ids == gents_protocol::schemas::HomePolicyIds::node_store() {
+            &NODE_STORE_CATALOG.1
+        } else {
+            return None;
+        };
+    versions.iter().find(|cv| cv.name == name).cloned()
+}
+
+static NODE_STORE_CATALOG: LazyLock<(Catalog<'static>, Vec<schema::CollectionVersion>)> =
     LazyLock::new(|| build_catalog(gents_protocol::schemas::HomePolicyIds::node_store()));
 
-static EMBEDDED_VERA_CATALOG: LazyLock<Catalog<'static>> =
+static EMBEDDED_VERA_CATALOG: LazyLock<(Catalog<'static>, Vec<schema::CollectionVersion>)> =
     LazyLock::new(|| build_catalog(gents_protocol::schemas::HomePolicyIds::embedded_vera()));
 
-static EMBEDDED_VERA_TRANSPORT_V2_CATALOG: LazyLock<Catalog<'static>> = LazyLock::new(|| {
+static EMBEDDED_VERA_TRANSPORT_V2_CATALOG: LazyLock<(
+    Catalog<'static>,
+    Vec<schema::CollectionVersion>,
+)> = LazyLock::new(|| {
     build_catalog(gents_protocol::schemas::HomePolicyIds::embedded_vera_transport_v2())
 });
 
@@ -176,12 +207,12 @@ static EMBEDDED_VERA_TRANSPORT_V2_CATALOG: LazyLock<Catalog<'static>> = LazyLock
 /// set of IDs.
 pub fn runtime_catalog(ids: &gents_protocol::schemas::HomePolicyIds) -> &'static Catalog<'static> {
     if ids == gents_protocol::schemas::HomePolicyIds::embedded_vera_transport_v2() {
-        &EMBEDDED_VERA_TRANSPORT_V2_CATALOG
+        &EMBEDDED_VERA_TRANSPORT_V2_CATALOG.0
     } else if ids == gents_protocol::schemas::HomePolicyIds::embedded_vera() {
-        &EMBEDDED_VERA_CATALOG
+        &EMBEDDED_VERA_CATALOG.0
     } else {
         assert_eq!(ids, gents_protocol::schemas::HomePolicyIds::node_store());
-        &NODE_STORE_CATALOG
+        &NODE_STORE_CATALOG.0
     }
 }
 

@@ -75,13 +75,11 @@ pub(crate) async fn load_document_runtime_view_as(
                 .records(Collection::Node)?
                 .remove(&owner)
                 .context("scoped principal is missing")?;
-                let contained = match (
-                    ConfigurationRows::begin(txn, &owner, &principal.doc_id)
-                    .await?,
-                    response.get_mut("data"),
-                ) {
-                    (Some(mut admission), Some(data)) => admit_view(&mut admission, data).await?,
-                    _ => RapidHashSet::new(),
+                let mut admission =
+                    ConfigurationRows::begin(txn, &owner, &principal.doc_id).await?;
+                let contained = match response.get_mut("data") {
+                    Some(data) => admit_view(&mut admission, data).await?,
+                    None => RapidHashSet::new(),
                 };
                 let mut decode = ViewDecoder {
                     data: response.get("data"),

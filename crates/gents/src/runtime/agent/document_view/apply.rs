@@ -99,13 +99,13 @@ pub(crate) async fn trigger_config_changed(
                 let mut ignored_unknown_kinds = RapidHashMap::default();
                 for query in &queries {
                     let mut response = txn.execute(query).await?;
-                    let contained = match (&mut admission, response.get_mut("data")) {
-                        (Some(admission), Some(data)) => {
+                    let contained = match response.get_mut("data") {
+                        Some(data) => {
                             admission
                                 .admit(Collection::Trigger.graphql_type(), data)
                                 .await?
                         }
-                        _ => RapidHashSet::default(),
+                        None => RapidHashSet::default(),
                     };
                     let decoded = super::load::decode_collection_records::<Trigger>(
                         response.get("data"),

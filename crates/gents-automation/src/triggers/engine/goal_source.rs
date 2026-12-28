@@ -1455,16 +1455,22 @@ impl GoalSource {
         actor: &identity::Did,
         goal: &GoalDocument,
     ) -> Result<gents_protocol::goal::GoalStopPolicy> {
+        let agent_did = actor.as_str().to_owned();
         let goal_doc_id = goal.doc_id.clone();
         ConfigAccess::transact_local_readonly(
             &self.node,
             Some(actor.clone()),
             "goal.stop_policy",
             move |txn| {
+                let agent_did = agent_did.clone();
                 let goal_doc_id = goal_doc_id.clone();
                 Box::pin(async move {
+                    let agent_doc_id =
+                        gents_observe::goal::stop_policy::agent_doc_id_in_txn(txn, &agent_did)
+                            .await?;
                     gents_observe::goal::stop_policy::load_goal_stop_policy_in_txn(
                         txn,
+                        &agent_doc_id,
                         &goal_doc_id,
                     )
                     .await

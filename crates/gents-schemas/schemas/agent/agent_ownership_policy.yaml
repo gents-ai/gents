@@ -580,9 +580,9 @@ resources:
         types: [agents]
     permissions:
       - name: read
-        expr: parent->session_read
+        expr: parent->session_read + parent->memory_write
       - name: update
-        expr: parent->session_admin
+        expr: parent->memory_write
       - name: delete
         expr: parent->session_admin
     collection:

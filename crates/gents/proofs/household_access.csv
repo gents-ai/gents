@@ -748,8 +748,8 @@ Household,goal_receipts,other,goal_controls,hold,reader,,no,no,no,no,no,no
 Household,goal_receipts,other,goal_controls,grant,reader,actor,no,no,no,no,no,no
 Household,goal_receipts,other,goal_controls,revoke,reader,actor,no,no,no,no,no,no
 Household,agent_children,other,agents,create,parent->memory_write,,yes,no,yes,yes,yes,yes
-Household,agent_children,other,agents,permission,read,,yes,no,yes,no,yes,no
-Household,agent_children,other,agents,permission,update,,yes,no,yes,no,yes,no
+Household,agent_children,other,agents,permission,read,,yes,no,yes,yes,yes,yes
+Household,agent_children,other,agents,permission,update,,yes,no,yes,yes,yes,yes
 Household,agent_children,other,agents,permission,delete,,yes,no,yes,no,yes,no
 Household,agent_children,other,agents,hold,parent,,no,no,no,no,no,no
 Household,agent_children,other,agents,grant,parent,agents,no,no,no,no,no,no

@@ -83,6 +83,10 @@ fn row(collection: &str, node_did: &str, id: &str) -> Value {
             "backend_id": id, "name": id, "provider_kind": "OpenAiCompatible",
             "endpoint": "http://127.0.0.1:9/v1", "auth_kind": "unauthenticated",
         }),
+        "InferenceBackend" => json!({
+            "backend_id": id, "name": id, "provider_kind": "OpenAiCompatible",
+            "endpoint": "http://127.0.0.1:9/v1", "auth": { "kind": "unauthenticated" },
+        }),
         "OAuthCredential" => json!({ "credential_id": id, "provider": "xai-oauth" }),
         "BackendCredential" => json!({ "credential_id": id, "version": "foreign" }),
         "PackSecret" => json!({ "secret_id": id, "tenant_id": "tenant" }),
@@ -205,11 +209,28 @@ async fn an_unrelated_users_rows_neither_enter_the_node_nor_take_the_names_of_it
         }
     }
     let runtime = node_did.parse().unwrap();
-    for collection in ["TenantRegistration", "OAuthCredential", "BackendCredential"] {
+    for collection in [
+        "Tenant",
+        "TenantRegistration",
+        "InferenceBackendMetadata",
+        "InferenceBackend",
+        "OAuthCredential",
+        "BackendCredential",
+    ] {
         let mut input = row(collection, &node_did, "name");
         input["_nodeID"] = json!(foreign_node);
-        let doc = create(&foreign, collection, input).await.unwrap();
-        if collection == "TenantRegistration" {
+        let doc = create(&foreign, collection, input)
+            .await
+            .unwrap_or_else(|error| panic!("foreign create of {collection} failed: {error:?}"));
+        if collection == "Tenant" {
+            foreign
+                .add_actor_relationship("Tenant", &doc, "member", &runtime)
+                .await
+                .unwrap();
+        } else if matches!(
+            collection,
+            "TenantRegistration" | "InferenceBackendMetadata"
+        ) {
             foreign
                 .add_actor_relationship("Node", &foreign_node, "runtime_reader", &runtime)
                 .await
@@ -226,6 +247,58 @@ async fn an_unrelated_users_rows_neither_enter_the_node_nor_take_the_names_of_it
             .unwrap();
         assert_eq!(visible["data"][collection][0]["_docID"], json!(doc));
     }
+
+    // Foreign TriggerFire squatting the victim's `fire_key` under a foreign
+    // session does not block the victim's own session from creating a
+    // TriggerFire with the same `fire_key`.
+    let foreign_agent_did = format!("did:key:z6MkForeignAgent{}", uuid::Uuid::new_v4().simple());
+    let foreign_agent = create(
+        &foreign,
+        "Agent",
+        json!({
+            "node_did": unrelated.did(),
+            "agent_did": foreign_agent_did,
+            "display_name": "ForeignAgent",
+            "enabled": true,
+        }),
+    )
+    .await
+    .unwrap();
+    let foreign_session = create(
+        &foreign,
+        "AgentSession",
+        json!({
+            "_agentID": foreign_agent,
+            "node_did": unrelated.did(),
+            "agent_did": foreign_agent_did,
+            "session_id": "foreign-sess",
+            "created_at": "2026-01-01T00:00:00Z",
+        }),
+    )
+    .await
+    .unwrap();
+    create(
+        &foreign,
+        "TriggerFire",
+        json!({
+            "_filed_underID": foreign_session,
+            "fire_key": "squat-key",
+            "owner_did": node_did,
+            "trigger_id": "trig-1",
+            "source_collection": "Schedule",
+            "source_doc_id": "src-1",
+            "task_id": "task-1",
+            "request_id": "req-1",
+            "session_id": "victim-sess",
+            "emit_outcome": false,
+            "queued_serial": false,
+            "created_at": "2026-01-01T00:00:00Z",
+            "actor_did": unrelated.did(),
+            "fire_sequence": 0,
+        }),
+    )
+    .await
+    .unwrap();
 
     let active = || gents_store::identity::is_tenant_active(&home.node, &node_did, "name");
     assert!(!active().await.unwrap());
@@ -280,6 +353,61 @@ async fn an_unrelated_users_rows_neither_enter_the_node_nor_take_the_names_of_it
     crate::write_inference_backend_document(&home.user_access, &backend, &AdmitAllProfiles)
         .await
         .unwrap();
+    let mut legacy_backend = row("InferenceBackend", &node_did, "name");
+    legacy_backend["_nodeID"] = json!(node);
+    assert!(admitted(
+        create(&home.user_access, "InferenceBackend", legacy_backend).await
+    ));
+    let victim_agent = home
+        .create_agent("VictimTriggerAgent", &AdmitAllProfiles)
+        .await;
+    let victim_agent_doc = home
+        .user_access
+        .execute(&format!(
+            r#"{{ Agent(filter: {{ agent_did: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
+            victim_agent.agent_did
+        ))
+        .await
+        .unwrap()["data"]["Agent"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let victim_session = create(
+        &home.user_access,
+        "AgentSession",
+        json!({
+            "_agentID": victim_agent_doc,
+            "node_did": node_did,
+            "agent_did": victim_agent.agent_did,
+            "session_id": "victim-sess",
+            "created_at": "2026-01-01T00:00:00Z",
+        }),
+    )
+    .await
+    .unwrap();
+    assert!(admitted(
+        create(
+            &home.user_access,
+            "TriggerFire",
+            json!({
+                "_filed_underID": victim_session,
+                "fire_key": "squat-key",
+                "owner_did": node_did,
+                "trigger_id": "trig-1",
+                "source_collection": "Schedule",
+                "source_doc_id": "src-1",
+                "task_id": "task-1",
+                "request_id": "req-1",
+                "session_id": "victim-sess",
+                "emit_outcome": false,
+                "queued_serial": false,
+                "created_at": "2026-01-01T00:00:00Z",
+                "actor_did": node_did,
+                "fire_sequence": 0,
+            }),
+        )
+        .await
+    ));
 }
 
 /// A Tenant filed under this Node that names another one is neither the Node's
@@ -307,9 +435,13 @@ async fn a_tenant_naming_another_node_is_not_used_by_this_one() {
         &node_did,
         owner.did(),
     )
-    .await
-    .unwrap();
-    assert_ne!(default.tenant_doc_id, tenants[0]);
+    .await;
+    assert!(
+        default
+            .as_ref()
+            .map_or(true, |created| created.tenant_doc_id != tenants[0]),
+        "a Tenant naming another Node must never be adopted as this Node's default Tenant"
+    );
 
     let manager = key("tenant-names-another-node-manager").await;
     let manager_did = manager.did().parse().unwrap();

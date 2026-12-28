@@ -22,6 +22,34 @@ enum Filing {
     AnothersSession,
 }
 
+#[derive(Clone, Copy, PartialEq, Debug, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Resource {
+    Children,
+    GoalControls,
+    SessionInterrupts,
+    DeliveredRequests,
+}
+
+impl Resource {
+    const fn policy_name(self) -> &'static str {
+        match self {
+            Self::Children => "children",
+            Self::GoalControls => "goal_controls",
+            Self::SessionInterrupts => "session_interrupts",
+            Self::DeliveredRequests => "delivered_requests",
+        }
+    }
+}
+
+fn gated_relation_of(collection: &str) -> &'static str {
+    if sdl_of(collection).is_some_and(|sdl| sdl.contains(r#"@policy(relation: "session")"#)) {
+        "session"
+    } else {
+        "parent"
+    }
+}
+
 struct Scope {
     home: AgentRuntimeHome,
     backend: ScriptedBackend,
@@ -176,7 +204,7 @@ impl Scope {
         relation: &str,
         resource: &str,
         parent: &str,
-    ) -> Result<(), String> {
+    ) -> Result<(), gents_store::config_client::ConfigClientError> {
         resource_in_txn(
             &self.access,
             collection,
@@ -187,7 +215,6 @@ impl Scope {
             false,
         )
         .await
-        .map_err(short)
     }
 
     async fn session_doc(&self, session: &str) -> String {
@@ -368,7 +395,9 @@ impl FiledScope {
 async fn session_rows_are_filed_as_the_lean_model_accepts_them() {
     let other_agent = FiledScope::start(Actor::OtherAgent).await;
     let session_writer = FiledScope::start(Actor::SessionWriter).await;
-    for case in gents_lean_vocab::families::session_filing_accepts::cases::<Filing, Actor>() {
+    for case in
+        gents_lean_vocab::families::session_filing_accepts::cases::<Filing, Resource, Actor>()
+    {
         let home = match case.input.writer {
             Actor::OtherAgent => &other_agent,
             Actor::SessionWriter => &session_writer,
@@ -377,8 +406,22 @@ async fn session_rows_are_filed_as_the_lean_model_accepts_them() {
             Filing::Nowhere | Filing::OwnSession => &home.own,
             Filing::AnothersSession => &home.other,
         };
+        let target_resource = case.input.resource.policy_name();
+        let collections: Vec<&'static str> = gents_protocol::schemas::IDENTITY_POLICY_BINDINGS
+            .iter()
+            .filter_map(|(collection, resource)| {
+                (*resource == target_resource
+                    && sdl_of(collection)
+                        .is_some_and(|sdl| sdl.contains("filed_under: AgentSession")))
+                .then_some(*collection)
+            })
+            .collect();
+        assert!(
+            !collections.is_empty(),
+            "resource {target_resource} must bind at least one session-filed collection"
+        );
         let mut accepted = rapidhash::RapidHashSet::default();
-        for collection in filed_collections() {
+        for collection in collections {
             let mut input = home
                 .scope
                 .filled(collection, "other", session, &home.request);
@@ -391,12 +434,19 @@ async fn session_rows_are_filed_as_the_lean_model_accepts_them() {
                     .as_ref()
                     .err()
                     .is_none_or(|error| error.starts_with("denied=true")),
-                "{:?} {:?} {collection}: {filed:?}",
+                "{:?} {:?} {:?} {collection}: {filed:?}",
                 case.input.writer,
-                case.input.filing
+                case.input.filing,
+                case.input.resource
             );
             accepted.insert(filed.is_ok());
-            assert_eq!(accepted.len(), 1, "{:?} {collection}", case.input.filing);
+            assert_eq!(
+                accepted.len(),
+                1,
+                "{:?} {:?} {collection}",
+                case.input.filing,
+                case.input.resource
+            );
         }
         case.check(accepted.contains(&true));
     }
@@ -410,19 +460,21 @@ async fn a_row_under_ones_own_session_is_not_relinked(actor: Actor) {
     let (request, _) = scope.turn("other", "r-other", "first").await;
     let other = scope.session_doc("other").await;
     let own = scope.own_session().await;
-    let mut relinked = Vec::new();
     for collection in filed_collections() {
         let input = scope.filled(collection, "other", &own, &request);
         let doc = scope.create(collection, input).await.unwrap();
-        if scope
-            .link(collection, &doc, "parent", "sessions", &other)
+        let relation = gated_relation_of(collection);
+        let error = scope
+            .link(collection, &doc, relation, "sessions", &other)
             .await
-            .is_ok()
-        {
-            relinked.push(collection);
-        }
+            .expect_err(&format!(
+                "{collection} must not relink {relation} to another session"
+            ));
+        assert!(
+            error.is_permission_denied() || error.is_create_refused(),
+            "{collection} ({relation}) failed for non-authorization reason: {error:#}"
+        );
     }
-    assert!(relinked.is_empty(), "{relinked:?}");
     runtime.shutdown().await.unwrap();
 }
 

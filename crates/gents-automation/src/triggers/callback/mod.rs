@@ -395,8 +395,17 @@ pub(crate) fn test_snapshot(
 
 #[cfg(any(test, feature = "test-fixtures"))]
 pub async fn seed_test_agent(node: &std::sync::Arc<defra_node::Node>, owner: &str) {
-    use gents_store::test_support::{fixture_agent_did, FIXTURE_AGENT_NONCE};
-    let agent = fixture_agent_did(FIXTURE_AGENT_NONCE);
+    seed_test_agent_with_nonce(node, owner, gents_store::test_support::FIXTURE_AGENT_NONCE).await;
+}
+
+#[cfg(any(test, feature = "test-fixtures"))]
+pub async fn seed_test_agent_with_nonce(
+    node: &std::sync::Arc<defra_node::Node>,
+    owner: &str,
+    nonce: &str,
+) {
+    use gents_store::test_support::fixture_agent_did;
+    let agent = fixture_agent_did(nonce);
     let local = node
         .node_identity_did()
         .expect("test node runtime identity");
@@ -419,7 +428,8 @@ pub async fn seed_test_agent(node: &std::sync::Arc<defra_node::Node>, owner: &st
             let node_doc = gents_store::graphql::created_doc_id(&created, "Node")?;
             let created = txn.execute(&format!(
                 "mutation {{ create_Agent(input: {{node_did: \"{owner}\", agent_did: \"{}\", creation_nonce: \"{}\", inference_profile_id: \"fixture-profile\", enabled: true}}) {{ _docID }} }}",
-                gents_store::graphql::escape_graphql_string(agent), FIXTURE_AGENT_NONCE,
+                gents_store::graphql::escape_graphql_string(agent),
+                gents_store::graphql::escape_graphql_string(nonce),
             )).await?;
             let agent_doc = gents_store::graphql::created_doc_id(&created, "Agent")?;
             txn.add_resource_relationship("Agent", &agent_doc, "parent", "nodes", &node_doc).await?;

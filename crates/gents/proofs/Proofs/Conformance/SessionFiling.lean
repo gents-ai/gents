@@ -16,9 +16,23 @@ inductive Filing where
   | anothersSession
   deriving ToJson
 
+inductive Resource where
+  | children
+  | goalControls
+  | sessionInterrupts
+  | deliveredRequests
+  deriving ToJson
+
+def Resource.policyName : Resource → String
+  | .children => "children"
+  | .goalControls => "goal_controls"
+  | .sessionInterrupts => "session_interrupts"
+  | .deliveredRequests => "delivered_requests"
+
 structure Input where
   writer : Writer
   filing : Filing
+  resource : Resource
   deriving ToJson
 
 def Writer.actor : Writer → String
@@ -29,15 +43,20 @@ def Writer.session : Writer → String
   | .otherAgent => "other-session"
   | .sessionWriter => "guest-session"
 
-/-- Whether a writer who holds a session of its own may create a row under it,
-under another's session, or under none, over `sessionTierFixture`. A gated
-create without its relation is refused. -/
+/-- Whether a writer who holds a session of its own may create a row of each
+session-tier resource (`children`, `goal_controls`, `session_interrupts`,
+`delivered_requests`) under its own session, under another's session, or under
+none, over `sessionTierFixture`. A gated create without its relation is
+refused. -/
 @[conformance_family]
 def accepts : Family Input Bool where
   inputs := [.otherAgent, .sessionWriter].flatMap fun writer =>
-    [.nowhere, .ownSession, .anothersSession].map fun filing => { writer, filing }
+    [.nowhere, .ownSession, .anothersSession].flatMap fun filing =>
+      [.children, .goalControls, .sessionInterrupts, .deliveredRequests].map fun resource =>
+        { writer, filing, resource }
   model := fun i =>
-    let creates := gatedCreateAllowed policy sessionTierFixture i.writer.actor "children" "sessions"
+    let creates :=
+      gatedCreateAllowed policy sessionTierFixture i.writer.actor i.resource.policyName "sessions"
     match i.filing with
     | .nowhere => false
     | .ownSession => creates i.writer.session

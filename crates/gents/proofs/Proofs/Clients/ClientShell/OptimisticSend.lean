@@ -16,13 +16,15 @@ message is confirmed or the person discards it.
 Code owners of each action:
 * `create` is `gents::request::lifecycle::send_client_request`. It requires
   the create's `retry_key` to be `client_request_key` of its signer and
-  request identity (`AgentRequest.retry_key` is `@index(unique: true)`, so two
-  concurrent creates of one identity commit once), returns the request the
+  request identity (`AgentRequest` has `@index(fields: ["retry_key", "_filed_underID"], unique: true)`,
+  so two concurrent creates of one identity in the target session commit once,
+  while another session cannot squat its `retry_key`), returns the request the
   runtime already holds under that `request_id` before it validates anything
   else (`held_client_request`, which also finds requests committed before the
   key existed), and `stage_client_request_in_txn` refuses any client create
   whose `request_id` is already held. `AgentRequest.request_id` itself is only
-  `@index`; these three checks are what make the identity idempotent.
+  `@index`; these three checks are what make the identity idempotent within its
+  session.
 * `refuse` is a runtime refusal (a closed question, an unavailable Agent). It
   never applies to an identity the runtime holds: the held lookup runs before
   the mailbox cause or any other admission check

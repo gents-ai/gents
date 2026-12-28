@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use super::apply_txn::TxnBackend;
 use super::configuration_admission::{
-    admit, subject, Admission, Author, NodeStanding, Subject, Tier,
+    admit, subject, Admission, Author, NodeStanding, NodeState, Subject, Tier,
 };
 use super::{ConfigApplyTxn, ConfigClientError};
 use crate::collection::Collection;
@@ -17,7 +17,8 @@ use crate::graphql::escape_graphql_string;
 pub struct ConfigurationRows<'a, 't> {
     txn: &'a ConfigApplyTxn<'t>,
     node: Did,
-    standing: NodeStanding<'a, 't>,
+    node_state: NodeState,
+    standing: Option<NodeStanding<'a, 't>>,
     tenants: Option<RapidHashMap<String, String>>,
     agents: RapidHashMap<(String, Did), bool>,
 }
@@ -34,27 +35,54 @@ fn rows<'v>(data: &'v Value, collection: &str) -> &'v [Value] {
 }
 
 impl<'a, 't> ConfigurationRows<'a, 't> {
-    /// `None` on a home whose Node document has no recorded owner: it has no
-    /// document access control to decide with.
+    /// Begins configuration admission for `node_did` backed by `node_doc_id`.
+    /// When the Node document has no recorded owner yet or is not visible to
+    /// the Node, admission fails closed in `NodeState::Pending` /
+    /// `NodeState::Unresolved` (Node-owned rows only, never unfiltered).
     pub async fn begin(
         txn: &'a ConfigApplyTxn<'t>,
         node_did: &'a str,
         node_doc_id: &'a str,
-    ) -> Result<Option<Self>> {
+    ) -> Result<Self> {
         let node = Did::new(node_did).map_err(ConfigClientError::RelationshipTargetIdentity)?;
         let node_doc = node_doc_id.to_owned();
-        let unowned = txn
+        let observed = txn
             .document_owners_as(&node, "Node", std::slice::from_ref(&node_doc))
-            .await?
-            .iter()
-            .any(|observed| observed.visible && observed.owner.is_none());
-        Ok((!unowned).then(|| Self {
+            .await?;
+        let node_state = match observed.first() {
+            Some(row) if row.visible && row.owner.is_some() => NodeState::Resolved,
+            Some(row) if row.visible => NodeState::Pending,
+            _ => NodeState::Unresolved,
+        };
+        let standing = (node_state == NodeState::Resolved)
+            .then(|| NodeStanding::new(txn, node_did, node_doc_id));
+        Ok(Self {
             txn,
-            standing: NodeStanding::new(txn, node_did, node_doc_id),
             node,
+            node_state,
+            standing,
             tenants: None,
             agents: RapidHashMap::default(),
-        }))
+        })
+    }
+
+    /// Fails closed when no unique Node document could be resolved (zero or
+    /// multiple visible Node rows). Only rows owned by `node_did` itself at
+    /// `Tier::Node` are admitted.
+    pub(crate) fn begin_unresolved(
+        txn: &'a ConfigApplyTxn<'t>,
+        node_did: &'a str,
+        node_state: NodeState,
+    ) -> Result<Self> {
+        let node = Did::new(node_did).map_err(ConfigClientError::RelationshipTargetIdentity)?;
+        Ok(Self {
+            txn,
+            node,
+            node_state,
+            standing: None,
+            tenants: None,
+            agents: RapidHashMap::default(),
+        })
     }
 
     /// Removes the refused rows of `collection` from `data` and returns the
@@ -83,7 +111,11 @@ impl<'a, 't> ConfigurationRows<'a, 't> {
         for row in rows(data, collection) {
             let doc_id = text(row, "_docID");
             let tenant_id = text(row, "tenant_id");
-            let tenant_doc = self.tenant_document(tenant_id).await?;
+            let tenant_doc = if self.node_state == NodeState::Resolved {
+                self.tenant_document(tenant_id).await?
+            } else {
+                None
+            };
             let tier = match (&tenant_doc, tenant_id.is_empty()) {
                 (_, true) => Tier::Node,
                 (Some(_), false) => Tier::RegisteredTenant,
@@ -96,22 +128,25 @@ impl<'a, 't> ConfigurationRows<'a, 't> {
             let mut author = self
                 .author_without_agents(owner, tenant_doc.as_deref())
                 .await?;
-            if let Some(owner) = owner.filter(|_| {
-                author == Author::Unrelated
-                    && !matches!(subject, Subject::AgentCatalog | Subject::NodeRecord)
-            }) {
-                if self
-                    .is_agent(owner, tenant_id, tenant_doc.as_deref())
-                    .await?
-                {
-                    author = Author::Agent;
+            if self.node_state == NodeState::Resolved {
+                if let Some(owner) = owner.filter(|_| {
+                    author == Author::Unrelated
+                        && !matches!(subject, Subject::AgentCatalog | Subject::NodeRecord)
+                }) {
+                    if self
+                        .is_agent(owner, tenant_id, tenant_doc.as_deref())
+                        .await?
+                    {
+                        author = Author::Agent;
+                    }
                 }
             }
-            let admission = admit(subject, tier, author);
+            let admission = admit(self.node_state, subject, tier, author);
             if admission == Admission::Refused {
                 tracing::warn!(
                     collection,
                     doc_id,
+                    node_state = ?self.node_state,
                     ?tier,
                     ?author,
                     "leaving out a configuration row whose owner may not write it"
@@ -180,16 +215,19 @@ impl<'a, 't> ConfigurationRows<'a, 't> {
         owner: Option<&Did>,
         tenant_doc: Option<&str>,
     ) -> Result<Author> {
-        let author = self.standing.author(owner).await?;
+        let Some(standing) = self.standing.as_mut() else {
+            return Ok(match owner {
+                None => Author::Unknown,
+                Some(owner) if owner == &self.node => Author::Node,
+                Some(_) => Author::Unrelated,
+            });
+        };
+        let author = standing.author(owner).await?;
         let (Author::Unrelated, Some(owner), Some(tenant_doc)) = (author, owner, tenant_doc) else {
             return Ok(author);
         };
         Ok(
-            if self
-                .standing
-                .holds_update(owner, "Tenant", tenant_doc)
-                .await?
-            {
+            if standing.holds_update(owner, "Tenant", tenant_doc).await? {
                 Author::TenantManager
             } else {
                 author
@@ -232,7 +270,8 @@ impl<'a, 't> ConfigurationRows<'a, 't> {
             let author = self
                 .author_without_agents(owners.get(text(row, "_docID")), tenant_doc)
                 .await?;
-            known |= admit(Subject::AgentCatalog, tier, author) != Admission::Refused;
+            known |=
+                admit(self.node_state, Subject::AgentCatalog, tier, author) != Admission::Refused;
         }
         self.agents.insert(key, known);
         Ok(known)
@@ -267,7 +306,13 @@ impl<'a, 't> ConfigurationRows<'a, 't> {
             let author = self
                 .author_without_agents(owners.get(text(row, "_docID")), None)
                 .await?;
-            if admit(subject(collection, row, false), Tier::Node, author) != Admission::Refused {
+            if admit(
+                self.node_state,
+                subject(collection, row, false),
+                Tier::Node,
+                author,
+            ) != Admission::Refused
+            {
                 tenants.insert(
                     text(row, "tenant_id").to_owned(),
                     text(row, "tenant_doc_id").to_owned(),
@@ -289,10 +334,21 @@ impl<'a, 't> ConfigurationRows<'a, 't> {
 impl ConfigApplyTxn<'_> {
     /// Removes from `response`, before decoding, the rows of `collections` whose
     /// owner may not configure the Node this process serves, whoever reads
-    /// them. A transaction over the loopback endpoint of the served Node is a
-    /// client's: it cannot observe owners as the Node in its own snapshot. Each row must select `_docID`, `tenant_id` when its collection
-    /// has one, and `metadata_doc_id` for an observation. Returns the document
-    /// IDs of the contained rows.
+    /// them.
+    ///
+    /// External premise (remote HTTP client): a transaction over the loopback
+    /// or remote GraphQL endpoint is a client's and cannot observe document
+    /// owners as the served Node in its own snapshot; the served runtime
+    /// enforces `Identity.ConfigurationAdmission` on its own reads, and direct
+    /// client reads of Node records filter through `retain_node_records`.
+    ///
+    /// On an embedded store serving `node_did`, whenever the Node document is
+    /// absent, ambiguous (0 or 2+ visible rows), or pending owner registration,
+    /// admission fails closed (`NodeState::Unresolved` / `NodeState::Pending`):
+    /// only rows owned by `node_did` itself at `Tier::Node` are retained.
+    /// Each row must select `_docID`, `tenant_id` when its collection has one,
+    /// and `metadata_doc_id` for an observation. Returns the document IDs of
+    /// the contained rows.
     pub(in crate::config_client) async fn retain_served_configuration(
         &self,
         node_did: &str,
@@ -313,13 +369,13 @@ impl ConfigApplyTxn<'_> {
             return Ok(contained);
         }
         let node = Did::new(node_did).map_err(ConfigClientError::RelationshipTargetIdentity)?;
-        let Some(node_doc) = self.runtime_node_doc_id(&node).await? else {
-            return Ok(contained);
+        let node_doc = self.runtime_node_doc_id(&node).await?;
+        let mut admission = match node_doc.as_deref() {
+            Some(node_doc) => ConfigurationRows::begin(self, node_did, node_doc).await?,
+            None => ConfigurationRows::begin_unresolved(self, node_did, NodeState::Unresolved)?,
         };
-        if let Some(mut admission) = ConfigurationRows::begin(self, node_did, &node_doc).await? {
-            for collection in collections {
-                contained.extend(admission.admit(collection, data).await?);
-            }
+        for collection in collections {
+            contained.extend(admission.admit(collection, data).await?);
         }
         Ok(contained)
     }

@@ -316,7 +316,7 @@ pub async fn stage_fire_receipt(txn: &ConfigApplyTxn<'_>, fire: &TriggerFire) ->
 
 /// Whether the acting Agent or User already admitted this fire. A receipt
 /// someone else filed answers for nobody but its own creator.
-async fn fire_is_receipted(txn: &ConfigApplyTxn<'_>, fire: &TriggerFire) -> Result<bool> {
+pub async fn fire_is_receipted(txn: &ConfigApplyTxn<'_>, fire: &TriggerFire) -> Result<bool> {
     ensure!(
         gents_documents::event_trigger::outcome_source_allowed(
             &fire.identity.source_collection,
@@ -366,7 +366,7 @@ fn fire_doc_ids(response: &serde_json::Value) -> Result<Vec<String>> {
 
 /// File the receipt of a fire [`fire_is_receipted`] found unadmitted under
 /// the session its request joins.
-async fn create_fire_receipt(
+pub async fn create_fire_receipt(
     txn: &ConfigApplyTxn<'_>,
     fire: &TriggerFire,
     session_doc_id: &str,

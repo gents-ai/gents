@@ -663,7 +663,9 @@ async fn resolve_config_access_inner(
         &data_dir, &store_key, &claim,
     )
     .await?
-    .with_shared_home(gents_shared_home::lifecycle());
+    .with_shared_home(gents_shared_home::lifecycle())
+    .check_compatibility(&store_key, None)
+    .await?;
     let runtime_identity = load_initialized_home_identity(&home_dir, &config)?;
     #[cfg(feature = "vera")]
     let p2p = match channel {

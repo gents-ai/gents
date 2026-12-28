@@ -150,13 +150,17 @@ holding it grants nothing: the receiving node reads it only as a certified
 assignment whose creator is the issuer it trusts
 (`only_the_owner_places_an_agent`, `a_host_grants_no_permission`).
 
-`agent_children` holds what an Agent's automation records under its own Agent:
-callback invocations and results, and event groups. Decision: its create gate
-is the Agent's `memory_write`, which the Agent itself and whoever administers it
-hold and a `session_writer` or `reader` does not, and every unique index of its
-collections is composite with the gated parent, so no other author files a row
-under the Agent or takes one of its keys (`Identity.AgentChildAccess`). The
-parent is stored with the row, so a committed row is linked.
+`agent_children` holds what an Agent's automation and import state record under
+its own Agent: callback invocations and results, event groups, and external
+import cursors. Decision: its create gate is the Agent's `memory_write`, which
+the Agent itself (`executor`) and whoever administers it hold and a
+`session_writer` or `reader` does not; its `read` and `update` permissions also
+inherit `parent->memory_write` so the Agent and its administrators share cursor
+and child state regardless of which of them created the row, while `delete`
+remains `parent->session_admin` and every unique index of its collections is
+composite with the gated parent, so no other author files a row under the Agent
+or takes one of its keys (`Identity.AgentChildAccess`). The parent is stored
+with the row, so a committed row is linked.
 
 `agent_memory` holds an Agent's experience: its problems, attempts, outcomes,
 alias rows and alias guard (`Tools.Memory.Experience`); `agent_memory_facts`
@@ -415,8 +419,8 @@ def policy : List ResourceDefinition :=
       create := some ("parent", "update") }
   , { name := "agent_children"
       relations := [⟨"parent", ["agents"], []⟩]
-      permissions := [permission "read" [] [("parent", "session_read")],
-        permission "update" [] [("parent", "session_admin")],
+      permissions := [permission "read" [] [("parent", "session_read"), ("parent", "memory_write")],
+        permission "update" [] [("parent", "memory_write")],
         permission "delete" [] [("parent", "session_admin")]]
       create := some ("parent", "memory_write") }
   , { name := "agent_memory"
@@ -866,13 +870,11 @@ def gatedCreateAllowed (definitions : List ResourceDefinition) (state : State)
 relationship): on a resource with a create gate `(relation, required)`, a
 `relation` relationship names an object on which its requester holds
 `required`, as at creation, so a gated document is filed under a parent only by
-whoever may create under it, its owner included. Any other relationship
-passes. The embedded store meets this from the defradb.rs release that
-checks later relationships; the pinned one checks none. On an external provider
-only the provider can decide it: it holds once vera.rs decides a later
-relationship of a gated object as a create, so a shared home needs a Vera
-release with that rule. Until then an owner there may link its document under a
-parent it cannot write, and no reader detects it. -/
+whoever may create under it, its owner included. Any other relationship passes.
+The pinned embedded store enforces this on every relationship addition. On an
+external provider only the provider can decide it: it holds once vera.rs decides
+a later relationship of a gated object as a create, so a shared home needs a
+Vera release with that rule. -/
 def parentLinkAllowed (definitions : List ResourceDefinition) (state : State) (actor : DID)
     (relation : Relation) : Bool :=
   match (definitions.find? (·.name == relation.resource)).bind (·.create) with
@@ -1803,12 +1805,15 @@ def policyYaml : String := policyYamlOf policy
 def transportV2PolicyYaml : String := policyYamlOf transportV2Policy
 
 /-- The Go-compatible ID input deliberately excludes relation types and
-management metadata. Equality of this projection is sufficient for a collision
-when the policy name and registration counter are unchanged. -/
+management metadata, while including each resource's `collection.create` gate.
+Equality of this projection is sufficient for a collision when the policy name
+and registration counter are unchanged. -/
 def policyIdInput (definitions : List ResourceDefinition) :
-    List (String × List String × List (String × List String × List (String × String))) :=
+    List (String × List String × List (String × List String × List (String × String)) ×
+      Option (String × String)) :=
   definitions.map fun resource => (resource.name, resource.relations.map (·.name),
-    resource.permissions.map fun permission => (permission.name, permission.relations, permission.parents))
+    resource.permissions.map fun permission => (permission.name, permission.relations, permission.parents),
+    resource.create)
 
 def policyWithDifferentManagement : List ResourceDefinition := policy.map fun resource =>
   if resource.name == "agents" then
