@@ -7,7 +7,6 @@ pub(super) struct Picks {
     item: String,
     pub(super) selected: usize,
     pub(super) scroll: usize,
-    pub(super) number: String,
     pub(super) diff: DiffRead,
 }
 
@@ -24,7 +23,6 @@ static UNPICKED: Picks = Picks {
     item: String::new(),
     selected: 0,
     scroll: 0,
-    number: String::new(),
     diff: DiffRead::Hidden,
 };
 
@@ -64,6 +62,5 @@ impl App {
         let (item, last) = (prompt.item.clone(), choices(prompt).len() - 1);
         let picks = self.picks_for(&item);
         picks.selected = stepped(picks.selected, forward, last);
-        picks.number.clear();
     }
 }

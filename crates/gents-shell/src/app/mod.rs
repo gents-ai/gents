@@ -9,7 +9,7 @@ pub(crate) mod markdown;
 mod mouse;
 mod picks;
 pub(crate) mod pin;
-pub(crate) mod prompt;
+pub mod prompt;
 pub mod search;
 pub(crate) mod selection;
 pub(crate) mod sent;
@@ -187,8 +187,10 @@ pub struct App {
     pub notice: Option<String>,
     pub tabs: Vec<Tab>,
     pub active: usize,
-    /// Open approvals not belonging to any open session (unscoped or closed-session).
+    /// Open approvals not claimed by any open session or its tracked subagents.
     pub global_prompts: Vec<crate::source::Prompt>,
+    /// The approval prompt identity last rendered on screen (Lean `ClientShell.ApprovalKeyGuard`).
+    rendered_prompt: Option<String>,
     /// The subagent the Subagent view shows, from the active tab's running rows. Held only
     /// while that view is the sidebar's.
     pub subagent: Option<Tab>,
@@ -370,6 +372,7 @@ impl App {
             tabs: Vec::new(),
             active: 0,
             global_prompts: Vec::new(),
+            rendered_prompt: None,
             subagent: None,
             before_subagent: (false, View::Diff),
             diff: None,
@@ -900,14 +903,28 @@ impl App {
         }
     }
 
+    fn waiting_sessions(&self) -> Vec<&str> {
+        self.tabs
+            .iter()
+            .filter(|tab| !tab.prompts.is_empty())
+            .filter_map(|tab| tab.session.as_deref())
+            .collect()
+    }
+
     pub fn session_rows(&self) -> Vec<SidebarRow> {
         let open = self.tabs[self.active].session.as_deref();
-        session_rows(&self.sessions, open, &[])
+        let waiting = self.waiting_sessions();
+        session_rows(&self.sessions, open, &waiting)
     }
 
     /// The names of the sessions the sessions list marks `!`, in its order.
     pub(crate) fn needing_you(&self) -> Vec<String> {
-        Vec::new()
+        let waiting = self.waiting_sessions();
+        self.sessions
+            .iter()
+            .filter(|session| waiting.contains(&session.id.as_str()))
+            .map(|session| session.name.clone())
+            .collect()
     }
 
     pub fn wanted(&self) -> Wanted {
@@ -1052,7 +1069,8 @@ impl App {
             ..Tab::new_session()
         };
         let agent = shown.agent_id.clone();
-        self.subagent = Some(shown);
+        let prev = self.subagent.replace(shown).and_then(|tab| tab.session);
+        self.emit_close_if_unused(prev);
         self.show_beside(View::Subagent);
         self.emit(Intent::Open { session, agent });
     }
@@ -1334,9 +1352,6 @@ impl App {
     fn act(&mut self, action: Action) {
         if let Some(own) = self.panel_keys(action) {
             return self.act(own);
-        }
-        if !matches!(action, Action::None | Action::Choose(_) | Action::Submit) {
-            self.clear_question_number();
         }
         match action {
             Action::Sideways(right) if self.sidebar_has_keys() => {
@@ -1651,6 +1666,7 @@ impl App {
                     self.notice = Some(STARTING.to_string());
                 } else {
                     self.drop_runs(tab.id);
+                    let closed = self.tabs[self.active].session.clone();
                     let tab = &self.tabs[self.active];
                     self.tabs[self.active] = Tab {
                         id: tab.id,
@@ -1663,6 +1679,7 @@ impl App {
                     if self.subagent.is_some() {
                         self.set_view(View::Diff);
                     }
+                    self.emit_close_if_unused(closed);
                     self.activate_tab(self.active);
                 }
             }
@@ -2234,13 +2251,28 @@ impl App {
         }
     }
 
+    /// Tells the source when no remaining tab or subagent view displays `session`.
+    fn emit_close_if_unused(&mut self, session: Option<String>) {
+        if let Some(session) = session {
+            let still_open = self
+                .tabs
+                .iter()
+                .chain(&self.subagent)
+                .any(|tab| tab.session.as_deref() == Some(session.as_str()));
+            if !still_open {
+                self.emit(Intent::Close { session });
+            }
+        }
+    }
+
     /// A diff belongs to the Diff view, and a subagent to the Subagent view, so each closes when
     /// the view changes. The source rereads a work view, or the working tree, as it is shown.
     pub fn set_view(&mut self, view: View) {
         self.view = view;
         self.diff = None;
         if view != View::Subagent {
-            self.subagent = None;
+            let closed = self.subagent.take().and_then(|tab| tab.session);
+            self.emit_close_if_unused(closed);
         }
         self.search.take_if(|search| search.pane == Pane::Sidebar);
         let lost = matches!(self.connection, Connection::Lost(_));

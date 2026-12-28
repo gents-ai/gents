@@ -15,11 +15,7 @@ import {
 } from "@/ui/lib/notify/platform";
 import { FOLLOW_WITHIN, MISSED_KEPT, PACE, type PaceDeps } from "@/ui/lib/notify/pace";
 import { createPluginNotifier } from "@/ui/lib/notify/plugins";
-import {
-  BURST_MOST,
-  BURST_QUIET,
-  watchNotifications,
-} from "@/ui/lib/notify/watch";
+import { BURST_MOST, BURST_QUIET, watchNotifications } from "@/ui/lib/notify/watch";
 import {
   notifyMinSeconds,
   notifyOffered,

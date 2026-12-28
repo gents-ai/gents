@@ -207,18 +207,35 @@ pub(super) fn clock(time: DateTime<Local>) -> String {
     time.format("%H:%M").to_string()
 }
 
+/// Formats originating provenance for an approval shown outside its own session tab.
+fn origin_summary(request: &Request, origin: &super::approvals::PromptOrigin) -> String {
+    let folder = request
+        .binding()
+        .map(|binding| binding.scope.workspace.path.display().to_string());
+    let head = match (origin.session.as_deref(), origin.agent.as_deref()) {
+        (Some(session), Some(agent)) => format!("From session {session} ({agent})"),
+        (Some(session), None) => format!("From session {session}"),
+        (None, Some(agent)) => format!("From {agent} (no session)"),
+        (None, None) => "Background approval (no session)".to_owned(),
+    };
+    match folder {
+        Some(folder) => format!("{head} — {folder}"),
+        None => head,
+    }
+}
+
 /// A tool approval as the prompt that answers it. It has no dismissal: denying it is one.
-fn approval(request: &Request) -> Prompt {
+fn approval(request: &Request, origin: Option<&super::approvals::PromptOrigin>) -> Prompt {
     let action = request.binding().map(|binding| &binding.action);
     let changes = action.is_some_and(gents_tools::native::previews_file_mutation);
     Prompt {
         item: request.id.clone(),
         kind: "approval".to_string(),
         title: request.prompt(),
-        summary: None,
+        summary: origin.map(|origin| origin_summary(request, origin)),
         answer: Answer::Approve {
             tool: request.tool_call_doc_id.clone(),
-            always: super::approvals::always(request).map(|(_, covers)| covers),
+            always: super::approvals::always_for(request, origin).map(|(_, covers)| covers),
             diff: changes && request.tool_call_doc_id.is_some(),
         },
     }
@@ -265,33 +282,35 @@ pub(super) async fn approval_diff(
     .await
 }
 
-/// `session`'s tool `approvals`, oldest first.
-pub(super) fn prompts(approvals: &[Request], session: &str) -> Vec<Prompt> {
+/// Tool `approvals` matching `include`, oldest first, with optional originating
+/// provenance for approvals displayed outside their own conversation tab.
+pub(super) fn prompts_where<P, O>(
+    approvals: &[Request],
+    mut include: P,
+    mut origin_for: O,
+) -> Vec<Prompt>
+where
+    P: FnMut(&Request) -> bool,
+    O: FnMut(&Request) -> Option<super::approvals::PromptOrigin>,
+{
     let approvals = approvals
         .iter()
-        .filter(|request| request.session_id.as_deref() == Some(session))
-        .map(|request| (asked_at(request), approval(request)))
+        .filter(|request| include(request))
+        .map(|request| {
+            let origin = origin_for(request);
+            (asked_at(request), approval(request, origin.as_ref()))
+        })
         .collect();
     oldest_first(approvals)
 }
 
-/// Tool `approvals` not claimed by any session in `open` (unscoped or belonging
-/// to a closed session), oldest first.
-pub(super) fn unclaimed_prompts(
-    approvals: &[Request],
-    open: &rapidhash::RapidHashSet<String>,
-) -> Vec<Prompt> {
-    let approvals = approvals
-        .iter()
-        .filter(|request| {
-            request
-                .session_id
-                .as_deref()
-                .is_none_or(|session| !open.contains(session))
-        })
-        .map(|request| (asked_at(request), approval(request)))
-        .collect();
-    oldest_first(approvals)
+/// `session`'s tool `approvals`, oldest first.
+pub(super) fn prompts(approvals: &[Request], session: &str) -> Vec<Prompt> {
+    prompts_where(
+        approvals,
+        |request| request.session_id.as_deref() == Some(session),
+        |_| None,
+    )
 }
 
 #[cfg(test)]
@@ -587,7 +606,44 @@ mod tests {
     }
 
     #[test]
-    fn unclaimed_prompts_surfaces_unscoped_and_closed_session_approvals() {
+    fn approval_key_guard_matches_lean() {
+        use gents_shell::app::prompt::{decide_approval_key, KeyDecision, PromptRenderMatch};
+
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum LeanMatch {
+            NoActivePrompt,
+            Unrendered,
+            SamePrompt,
+            DifferentPrompt,
+        }
+
+        #[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum LeanDecision {
+            Authorize,
+            DropUntilRedraw,
+        }
+
+        gents_lean_vocab::families::client_shell_approval_key_guard_decide_approval_key::replay::<
+            LeanDecision,
+            LeanMatch,
+        >(|input| {
+            let matched = match input.prompt_render_match {
+                LeanMatch::NoActivePrompt => PromptRenderMatch::NoActivePrompt,
+                LeanMatch::Unrendered => PromptRenderMatch::Unrendered,
+                LeanMatch::SamePrompt => PromptRenderMatch::SamePrompt,
+                LeanMatch::DifferentPrompt => PromptRenderMatch::DifferentPrompt,
+            };
+            match decide_approval_key(matched) {
+                KeyDecision::Authorize => LeanDecision::Authorize,
+                KeyDecision::DropUntilRedraw => LeanDecision::DropUntilRedraw,
+            }
+        });
+    }
+
+    #[test]
+    fn prompts_where_surfaces_unclaimed_with_origin_and_excludes_open_and_subagents() {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("notes.txt");
         std::fs::write(&target, "notes").unwrap();
@@ -608,11 +664,14 @@ mod tests {
         };
         let approvals = vec![
             make("open-req", Some("s-open"), 1_000),
+            make("sub-req", Some("s-sub"), 1_500),
             make("closed-req", Some("s-closed"), 3_000),
             make("unscoped-req", None, 2_000),
         ];
         let mut open = rapidhash::RapidHashSet::default();
         open.insert("s-open".to_owned());
+        let mut parents = rapidhash::RapidHashMap::default();
+        parents.insert("s-sub".to_owned(), "s-open".to_owned());
 
         let open_prompts: Vec<_> = prompts(&approvals, "s-open")
             .into_iter()
@@ -620,10 +679,32 @@ mod tests {
             .collect();
         assert_eq!(open_prompts, vec!["open-req"]);
 
-        let unclaimed: Vec<_> = unclaimed_prompts(&approvals, &open)
-            .into_iter()
-            .map(|p| p.item)
-            .collect();
-        assert_eq!(unclaimed, vec!["unscoped-req", "closed-req"]);
+        let unclaimed = prompts_where(
+            &approvals,
+            |request| {
+                request.session_id.as_deref().is_none_or(|session| {
+                    !open.contains(session)
+                        && !parents
+                            .get(session)
+                            .is_some_and(|parent| open.contains(parent))
+                })
+            },
+            |request| {
+                Some(super::super::approvals::PromptOrigin {
+                    agent: Some("Reviewer".to_owned()),
+                    session: request.session_id.clone(),
+                })
+            },
+        );
+        let ids: Vec<_> = unclaimed.iter().map(|p| p.item.as_str()).collect();
+        assert_eq!(ids, vec!["unscoped-req", "closed-req"]);
+        assert_eq!(
+            unclaimed[0].summary.as_deref(),
+            Some("From Reviewer (no session)")
+        );
+        assert_eq!(
+            unclaimed[1].summary.as_deref(),
+            Some("From session s-closed (Reviewer)")
+        );
     }
 }

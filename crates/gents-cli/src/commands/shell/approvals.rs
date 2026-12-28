@@ -98,10 +98,28 @@ fn is_mine(request: &Request, session: Option<&str>) -> bool {
     }
 }
 
+/// Originating identity for an approval shown outside its own conversation tab
+/// (unscoped or closed-session), so the prompt never reuses misleading "this
+/// agent" / "in this session" wording in an unrelated active conversation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct PromptOrigin {
+    pub(super) agent: Option<String>,
+    pub(super) session: Option<String>,
+}
+
 /// The widest answer the shell offers for `request` beside allowing it once,
 /// and what it covers: the narrowest the queue's owner remembers for it. A
 /// file change has none, as its answer binds to that one change.
 pub(super) fn always(request: &Request) -> Option<(approval::Answer, String)> {
+    always_for(request, None)
+}
+
+/// Same as [`always`], naming the originating agent/session explicitly when
+/// `origin` is supplied for an approval shown outside its own session tab.
+pub(super) fn always_for(
+    request: &Request,
+    origin: Option<&PromptOrigin>,
+) -> Option<(approval::Answer, String)> {
     let answers = request.answers();
     let offered = [
         approval::Answer::AlwaysInvocation,
@@ -110,16 +128,25 @@ pub(super) fn always(request: &Request) -> Option<(approval::Answer, String)> {
     ];
     let answer = offered.into_iter().find(|each| answers.contains(each))?;
     let workspace = request.binding().map(|binding| &binding.scope.workspace);
+    let agent_label = origin
+        .and_then(|o| o.agent.as_deref())
+        .unwrap_or("this agent");
     let within = workspace.map(|key| {
-        let session = match key.session_id {
-            Some(_) => ", in this session",
-            None => "",
+        let session = match (&key.session_id, origin) {
+            (Some(id), Some(o)) => {
+                let label = o.session.as_deref().unwrap_or(id.as_str());
+                format!(", in session {label}")
+            }
+            (Some(_), None) => ", in this session".to_owned(),
+            (None, _) => String::new(),
         };
         (key.path.as_path(), session)
     });
-    let covers = if let Some((folder, session)) = within.filter(|_| request.command().is_some()) {
+    let covers = if let Some((folder, session)) =
+        within.as_ref().filter(|_| request.command().is_some())
+    {
         let folder = folder.display();
-        format!("always: this agent may run this exact command for {folder}{session}")
+        format!("always: {agent_label} may run this exact command for {folder}{session}")
     } else {
         let file = request.filesystem()?;
         let verb = match file.access {
@@ -133,7 +160,9 @@ pub(super) fn always(request: &Request) -> Option<(approval::Answer, String)> {
         match within {
             Some((folder, session)) => {
                 let folder = folder.display();
-                format!("always: plugins this agent runs for {folder} may {verb} {target}{session}")
+                format!(
+                    "always: plugins {agent_label} runs for {folder} may {verb} {target}{session}"
+                )
             }
             None => format!("always: every plugin on this computer may {verb} {target}"),
         }

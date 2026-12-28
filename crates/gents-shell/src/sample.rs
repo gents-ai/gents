@@ -562,6 +562,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
                 },
             ]
         }
+        Intent::Close { .. } => Vec::new(),
         Intent::Send {
             tab, session, text, ..
         }

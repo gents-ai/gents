@@ -28,7 +28,11 @@ import { ComposerReasonBox, composerReason } from "./ComposerReason";
 import { RichComposer } from "@gents/ui/conversation";
 import { cn } from "@gents/ui/lib/utils";
 import { useApp, useView } from "@/ui/app/AppContext";
-import { useFolderOffered, useTurnInFlight, useSelectedNode } from "@/ui/hooks/useClient";
+import {
+  useFolderOffered,
+  useTurnInFlight,
+  useSelectedNode,
+} from "@/ui/hooks/useClient";
 import { focusDraft, useDraftField, writeAttachments } from "@/hooks/draftStore";
 import { agentOf } from "@/ui/lib/agents";
 import { placeholderFor } from "@/ui/lib/send-status";

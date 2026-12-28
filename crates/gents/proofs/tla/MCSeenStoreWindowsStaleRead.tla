@@ -1,4 +1,0 @@
----- MODULE MCSeenStoreWindowsStaleRead ----
-EXTENDS SeenStoreWindows
-
-====

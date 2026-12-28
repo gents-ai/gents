@@ -164,7 +164,7 @@ impl StartupRecoveryReport {
     }
 
     /// Lean `Recovery.CrashAwareness.decideStartupRecovery.emitNotice`:
-    /// emit an operator/XO notice iff the prior run ended uncleanly, recovery
+    /// surface an operator notice iff the prior run ended uncleanly, recovery
     /// repaired stuck work, or a recovery pass failed.
     pub const fn should_notify(&self) -> bool {
         self.previous_exit.is_unclean() || self.recovered_any || self.recovery_failed
@@ -176,7 +176,7 @@ impl StartupRecoveryReport {
         self.recovered_any || self.recovery_failed
     }
 
-    /// Concise single-line summary for operator status and XO notices.
+    /// Concise single-line summary for operator status and startup logs.
     pub fn format_summary(
         previous_exit: PreviousRunExit,
         previous_process_state: Option<NodeReadinessProcessState>,

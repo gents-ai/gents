@@ -22,6 +22,34 @@ const NO_AGENT: &str = "No agent can answer yet. Press enter to connect a model.
 /// The message box on a new tab.
 const WELCOME: &str = "What should we work on?";
 
+/// Lean `ClientShell.ApprovalKeyGuard.PromptRenderMatch`: relationship between
+/// the approval prompt last rendered on screen and the currently active prompt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptRenderMatch {
+    NoActivePrompt,
+    Unrendered,
+    SamePrompt,
+    DifferentPrompt,
+}
+
+/// Lean `ClientShell.ApprovalKeyGuard.KeyDecision`: pure decision for an
+/// approval shortcut keypress.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyDecision {
+    Authorize,
+    DropUntilRedraw,
+}
+
+/// Lean `ClientShell.ApprovalKeyGuard.decideApprovalKey`.
+pub const fn decide_approval_key(render_match: PromptRenderMatch) -> KeyDecision {
+    match render_match {
+        PromptRenderMatch::SamePrompt => KeyDecision::Authorize,
+        PromptRenderMatch::NoActivePrompt
+        | PromptRenderMatch::Unrendered
+        | PromptRenderMatch::DifferentPrompt => KeyDecision::DropUntilRedraw,
+    }
+}
+
 /// What picking a choice does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Choice {
@@ -204,16 +232,11 @@ impl App {
             return (None, rows);
         };
         let mut panel = waiting(self.panel(prompt), asked.prompts.len());
-        if !self.active_prompts().is_empty() {
+        if !tab.prompts.is_empty() {
             panel.choices.clear();
-            let who = if tab.prompts.is_empty() {
-                "the pending approval".to_string()
-            } else {
-                format!("{}'s prompt", tab.agent)
-            };
             panel
                 .body
-                .push((format!("answer {who} first"), Tone::Label));
+                .push((format!("answer {}'s prompt first", tab.agent), Tone::Label));
         }
         let top = (panel::height(&panel, rows.width) + 1).min(rows.height);
         let below = Rect {
@@ -287,14 +310,35 @@ impl App {
         self.clipboard.take()
     }
 
-    /// The prompt the keys answer: the active panel's first prompt while the panel or box has the
-    /// keys, or the subagent's while the view that shows it has them and the panel asks nothing.
-    pub(super) fn shown_prompt(&self) -> Option<&Prompt> {
-        let keys = match self.subagent_has_keys() {
-            true => self.active_prompts().is_empty(),
-            false => self.box_has_keys() || (self.layers.is_empty() && self.focus == Pane::Panel),
+    /// Records the approval prompt identity currently rendered on screen
+    /// (Lean `ClientShell.ApprovalKeyGuard`).
+    pub fn note_rendered_prompt(&mut self) {
+        self.rendered_prompt = self.answered().map(|prompt| prompt.item.clone());
+    }
+
+    fn prompt_render_match(&self) -> PromptRenderMatch {
+        let Some(active) = self.answered() else {
+            return PromptRenderMatch::NoActivePrompt;
         };
-        self.answered().filter(|_| keys)
+        match self.rendered_prompt.as_deref() {
+            None => PromptRenderMatch::Unrendered,
+            Some(rendered) if rendered == active.item => PromptRenderMatch::SamePrompt,
+            Some(_) => PromptRenderMatch::DifferentPrompt,
+        }
+    }
+
+    /// The prompt the keys answer: the focused subagent's own prompt (unless
+    /// the active tab itself asks first), else the active panel's first prompt
+    /// while the panel or box has the keys.
+    pub(super) fn shown_prompt(&self) -> Option<&Prompt> {
+        if self.subagent_has_keys() {
+            if !self.tabs[self.active].prompts.is_empty() {
+                return None;
+            }
+            return self.subagent_shown()?.prompts.first();
+        }
+        let keys = self.box_has_keys() || (self.layers.is_empty() && self.focus == Pane::Panel);
+        self.active_prompts().first().filter(|_| keys)
     }
 
     /// Whether a Sidebar layer's keys answer the shown prompt.
@@ -338,8 +382,18 @@ impl App {
         self.choices_have_keys()
     }
 
-    /// The prompt an answer goes to.
+    /// The prompt an answer goes to. When the right-pane subagent has focus
+    /// and the active tab itself has no prompt, the subagent's own prompt
+    /// answers rather than an unrelated global prompt.
     pub(crate) fn answered(&self) -> Option<&Prompt> {
+        if self.subagent_has_keys() && self.tabs[self.active].prompts.is_empty() {
+            if let Some(prompt) = self
+                .subagent_shown()
+                .and_then(|shown| shown.prompts.first())
+            {
+                return Some(prompt);
+            }
+        }
         self.active_prompts().first().or_else(|| {
             self.subagent_shown()
                 .and_then(|shown| shown.prompts.first())
@@ -370,7 +424,13 @@ impl App {
     }
 
     /// Choice `n`, counted from 1, becomes the selected one and is picked.
+    /// Guarded by Lean `ClientShell.ApprovalKeyGuard.decideApprovalKey` so a
+    /// prompt arriving or surfacing before a redraw cannot be authorized by a
+    /// stale keypress.
     pub(super) fn choose(&mut self, n: usize) {
+        if decide_approval_key(self.prompt_render_match()) != KeyDecision::Authorize {
+            return;
+        }
         let Some(prompt) = self.answered() else {
             return;
         };
@@ -384,7 +444,6 @@ impl App {
         let answer = prompt.answer.clone();
         let picks = self.picks_for(&item);
         picks.selected = n - 1;
-        picks.number.clear();
         match choice {
             Choice::Approve(ApprovalChoice::Always)
                 if matches!(answer, Answer::Approve { always: None, .. }) =>
@@ -403,15 +462,6 @@ impl App {
     pub(super) fn choose_digit(&mut self, digit: u8) {
         if digit != 0 {
             self.choose(usize::from(digit));
-        }
-    }
-
-    pub(super) fn clear_question_number(&mut self) {
-        let Some(item) = self.answered().map(|prompt| prompt.item.clone()) else {
-            return;
-        };
-        if !self.picks_of(&item).number.is_empty() {
-            self.picks_for(&item).number.clear();
         }
     }
 
@@ -469,6 +519,7 @@ mod tests {
             session: "s1".to_string(),
             prompts,
         });
+        app.note_rendered_prompt();
         (app, intended)
     }
 
@@ -659,10 +710,94 @@ mod tests {
         assert!(app.panel_shown());
         assert_eq!(app.focus, Pane::Panel);
         assert_eq!(panel(&app).title, "Edit /srv/notes.txt?");
+        // Before redraw, the newly arrived global prompt drops keypresses.
+        press(&mut app, "1");
+        assert!(sent(&intended).is_empty());
+        // Once rendered on screen, the keypress authorizes it.
+        app.note_rendered_prompt();
         press(&mut app, "1");
         assert_eq!(sent(&intended), [approve("g1", ApprovalChoice::Allow)]);
         app.apply(Update::GlobalPrompts(Vec::new()));
         assert!(!app.panel_shown());
         assert_eq!(app.focus, Pane::Agent);
+    }
+
+    #[test]
+    fn global_prompt_preempted_by_session_prompt_before_redraw_drops_keypress() {
+        let (mut app, intended) = showing(Regular, Vec::new());
+        app.apply(Update::GlobalPrompts(vec![approval(
+            "global-a",
+            Some(COVERS),
+            false,
+        )]));
+        app.note_rendered_prompt();
+        // Session approval B arrives in the same drain before the next redraw.
+        app.apply(Update::Prompts {
+            session: "s1".to_string(),
+            prompts: vec![approval("session-b", Some(COVERS), false)],
+        });
+        // Keypress intended for global-a must NOT authorize session-b.
+        press(&mut app, "1");
+        assert!(sent(&intended).is_empty());
+        // After redraw shows session-b, pressing 1 authorizes session-b.
+        app.note_rendered_prompt();
+        press(&mut app, "1");
+        assert_eq!(
+            sent(&intended),
+            [approve("session-b", ApprovalChoice::Allow)]
+        );
+    }
+
+    #[test]
+    fn session_prompt_clearing_to_reveal_global_prompt_before_redraw_drops_keypress() {
+        let (mut app, intended) =
+            showing(Regular, vec![approval("session-b", Some(COVERS), false)]);
+        app.apply(Update::GlobalPrompts(vec![approval(
+            "global-a",
+            Some(COVERS),
+            false,
+        )]));
+        app.note_rendered_prompt();
+        // Session approval B disappears before redraw, revealing global-a behind it.
+        app.apply(Update::Prompts {
+            session: "s1".to_string(),
+            prompts: Vec::new(),
+        });
+        // Keypress intended for session-b must NOT authorize global-a.
+        press(&mut app, "1");
+        assert!(sent(&intended).is_empty());
+        // After redraw shows global-a, pressing 1 authorizes global-a.
+        app.note_rendered_prompt();
+        press(&mut app, "1");
+        assert_eq!(
+            sent(&intended),
+            [approve("global-a", ApprovalChoice::Allow)]
+        );
+    }
+
+    #[test]
+    fn unrelated_global_prompt_does_not_clobber_focused_subagent_panel() {
+        let (mut app, intended) = showing(Regular, Vec::new());
+        app.apply(Update::GlobalPrompts(vec![approval(
+            "global-a",
+            Some(COVERS),
+            false,
+        )]));
+        let mut sub = crate::app::transcript::Tab::new_session();
+        sub.session = Some("sub-1".to_string());
+        sub.prompts = vec![approval("sub-p1", Some(COVERS), false)];
+        app.subagent = Some(sub);
+        app.tabs[0].sidebar = true;
+        app.focus = Pane::Sidebar;
+        app.note_rendered_prompt();
+        assert_eq!(app.answered().map(|p| p.item.as_str()), Some("sub-p1"));
+        assert_eq!(app.shown_prompt().map(|p| p.item.as_str()), Some("sub-p1"));
+        let (sub_panel, _) = app.subagent_panel(ratatui::layout::Rect::new(0, 0, 50, 20));
+        assert!(
+            !sub_panel.expect("subagent panel").choices.is_empty(),
+            "unrelated global prompt must not disable subagent choices"
+        );
+        press(&mut app, "1");
+        assert_eq!(sent(&intended), [approve("sub-p1", ApprovalChoice::Allow)]);
     }
 }

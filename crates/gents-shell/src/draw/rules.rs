@@ -515,7 +515,7 @@ fn below_20_rows_a_panel_takes_the_box_place() {
     assert_eq!(find(&s, "> Message"), None, "{s:#?}");
     let (choice, column) = find(&s, "› 1 allow").expect("the gate's choice");
     assert_eq!(
-        choice, 14,
+        choice, 12,
         "the panel ends a blank row above the status row"
     );
     assert_eq!(buf[(column - 2, 15)].symbol(), FOCUS_BAR);

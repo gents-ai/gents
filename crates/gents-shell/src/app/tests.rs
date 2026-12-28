@@ -1588,7 +1588,15 @@ fn a_subagent_streams_into_the_sidebar_beside_its_parent() {
     assert_eq!(sends, [send]);
 
     press(&mut app, "esc j j enter");
-    assert_eq!(sent(&intents), [open("c2")]);
+    assert_eq!(
+        sent(&intents),
+        [
+            Intent::Close {
+                session: "c1".to_string()
+            },
+            open("c2")
+        ]
+    );
     let pane = right_pane(&app);
     assert!(find(&pane, "Subagent: triage").is_some(), "{pane:#?}");
     assert_eq!(find(&pane, "looking"), None);
@@ -2773,7 +2781,13 @@ fn clear_starts_a_fresh_session_with_the_same_agent() {
     press(&mut app, "enter");
     let sent = sent(&intents);
     assert!(
-        matches!(&sent[..], [Intent::Send { session: None, agent, .. }] if agent == "local:reviewer"),
+        matches!(
+            &sent[..],
+            [
+                Intent::Close { session },
+                Intent::Send { session: None, agent, .. }
+            ] if session == "s1" && agent == "local:reviewer"
+        ),
         "{sent:?}"
     );
 }
@@ -4867,18 +4881,15 @@ fn a_lost_source_keeps_the_draft_and_says_why() {
 
 #[test]
 fn the_sample_prompt_takes_its_keys() {
-    for (key, notice, gone) in [
-        ("1", Some("acknowledged"), true),
-        ("enter", Some("acknowledged"), true),
-        ("esc", None, false),
-    ] {
+    for (key, gone) in [("1", true), ("enter", true), ("esc", false)] {
         let mut app = with_right_pane(App::new(Vim, 132, 36));
         enter_on_session(&mut app, "flaky");
         press(&mut app, "f6");
+        app.note_rendered_prompt();
         assert_eq!(app.focus, Pane::Panel);
         assert!(find(&screen(&app), "Allow Reviewer").is_some());
         press(&mut app, key);
-        assert_eq!(app.notice.as_deref(), notice, "{key}");
+        assert_eq!(app.notice, None, "{key}");
         let shown = find(&screen(&app), "Allow Reviewer").is_some();
         assert_eq!(shown, !gone, "{key}");
     }
@@ -5346,6 +5357,7 @@ fn prompted(app: &mut App, prompt: crate::source::Prompt) {
         session: "s1".to_string(),
         prompts: vec![prompt],
     });
+    app.note_rendered_prompt();
 }
 
 fn gate() -> crate::source::Prompt {
@@ -5431,7 +5443,7 @@ fn a_digit_picks_that_approval_choice() {
         app.tabs[0].session = Some("s1".to_string());
         prompted(&mut app, gate());
         press(&mut app, "4 3");
-        assert_eq!(sent(&intended), [denied.clone()], "{set:?}");
+        assert_eq!(sent(&intended), std::slice::from_ref(&denied), "{set:?}");
     }
 }
 

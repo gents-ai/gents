@@ -8,11 +8,7 @@ import {
 } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import {
-  openSearch,
-  SearchButton,
-  SearchPalette,
-} from "@/ui/screens/SearchPalette";
+import { openSearch, SearchButton, SearchPalette } from "@/ui/screens/SearchPalette";
 import { node, publish, renderIn, renderRouted, testApp } from "./app-fixture";
 import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
 import { avatarSrc } from "@/ui/lib/avatar";

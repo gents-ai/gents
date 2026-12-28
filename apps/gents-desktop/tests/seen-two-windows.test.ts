@@ -14,8 +14,7 @@ async function windowOf<M>(load: () => Promise<M>): Promise<M> {
   vi.resetModules();
   return load();
 }
-const viewsWindow = () =>
-  windowOf<ViewsModule>(() => import("@/ui/app/sessionViews"));
+const viewsWindow = () => windowOf<ViewsModule>(() => import("@/ui/app/sessionViews"));
 
 const saved = (key: string) =>
   (

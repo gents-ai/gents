@@ -50,6 +50,10 @@ pub enum Intent {
         session: String,
         agent: String,
     },
+    /// The shell no longer displays `session` in any tab or subagent view.
+    Close {
+        session: String,
+    },
     /// Read the end of these requests the shell sent, which this source did not send.
     Watch {
         requests: Vec<String>,
@@ -461,7 +465,7 @@ pub enum Update {
         session: String,
         prompts: Vec<Prompt>,
     },
-    /// Open approvals not owned by any open session (unscoped or closed-session), oldest first.
+    /// Open approvals not claimed by any open session or its tracked subagents, oldest first.
     GlobalPrompts(Vec<Prompt>),
     /// The unified diff the approval `item` would make, or why it could not be read.
     ApprovalDiff {

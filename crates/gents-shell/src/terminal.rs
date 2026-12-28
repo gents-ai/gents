@@ -234,6 +234,7 @@ where
 {
     app.tick(Instant::now());
     render(&app)?;
+    app.note_rendered_prompt();
     loop {
         let tick = app.tick_every();
         let tick = tick.or(app.waiting().then_some(Duration::from_secs(1)));
@@ -261,6 +262,7 @@ where
         if changed {
             app.tick(Instant::now());
             render(&app)?;
+            app.note_rendered_prompt();
         }
     }
 }

@@ -65,7 +65,7 @@ mod tests {
     use crate::keys::KeySet::{Regular, Vim};
     use crate::sample::START_SESSION;
     use crate::source::{Day, Session, SessionState};
-    use crate::testing::{buffer, connected, find, press, screen, shows_words};
+    use crate::testing::{buffer, find, press, screen, shows_words};
     use ratatui::style::{Color, Modifier};
 
     #[test]
@@ -117,7 +117,7 @@ mod tests {
 
     #[test]
     fn no_heading_and_no_new_session_row() {
-        let (app, _) = connected(Regular, 132, 36);
+        let app = App::new(Regular, 132, 36);
         for row in screen(&app) {
             let list: String = row.chars().take(26).collect();
             assert!(!list.contains("Sessions") && !list.contains("New session"));

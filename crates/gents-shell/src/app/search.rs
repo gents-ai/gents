@@ -624,7 +624,7 @@ mod tests {
         press(&mut app, "enter n N");
         assert_eq!(
             find(&screen(&app), "search: zzz (no match)"),
-            Some((18, 30))
+            Some((16, 30))
         );
 
         let mut app = App::new(Vim, 60, 16);

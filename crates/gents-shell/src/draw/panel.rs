@@ -417,6 +417,7 @@ mod tests {
             session: "s1".to_string(),
             prompts: vec![prompt],
         });
+        app.note_rendered_prompt();
         (app, intended)
     }
 

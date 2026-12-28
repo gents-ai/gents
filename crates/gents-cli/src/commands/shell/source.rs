@@ -970,7 +970,7 @@ struct Source {
     tree_again: bool,
     /// The prompts each open session was last told.
     told: RapidHashMap<String, Vec<Prompt>>,
-    /// The unclaimed prompts (unscoped or closed-session) last told globally.
+    /// Open approvals not claimed by any open session or its tracked subagents, last told globally.
     told_global: Vec<Prompt>,
     /// Listed subagents with an open approval, which their parent's row names.
     waiting: RapidHashSet<String>,
@@ -1243,6 +1243,11 @@ impl Source {
         }
         match intent {
             Intent::Open { session, .. } => self.open(session).await,
+            Intent::Close { session } => {
+                self.open.remove(&session);
+                self.told.remove(&session);
+                self.tell_prompts();
+            }
             Intent::Watch { requests } => {
                 self.unended.extend(requests);
                 self.read_ended();
@@ -2112,6 +2117,27 @@ impl Source {
         approvals.map(Approvals::waiting).unwrap_or_default()
     }
 
+    /// Resolves originating agent and session labels for an approval shown
+    /// outside its own session tab.
+    fn prompt_origin(&self, request: &Request) -> approvals::PromptOrigin {
+        let agent = request.binding().map(|binding| {
+            let did = &binding.scope.workspace.agent_did;
+            self.told_agents
+                .iter()
+                .find(|agent| agent.id == *did)
+                .map(|agent| agent.name.clone())
+                .unwrap_or_else(|| did.clone())
+        });
+        let session = request.session_id.as_deref().map(|id| {
+            self.listed
+                .iter()
+                .find(|session| session.id == id)
+                .map(|session| session.name.clone())
+                .unwrap_or_else(|| id.to_owned())
+        });
+        approvals::PromptOrigin { agent, session }
+    }
+
     /// The waiting tool approvals, as each session's prompts and its subagents' rows, each where
     /// it changed.
     fn tell_prompts(&mut self) {
@@ -2128,7 +2154,19 @@ impl Source {
                 });
             }
         }
-        let global = work::unclaimed_prompts(&approvals, &self.open);
+        let global = work::prompts_where(
+            &approvals,
+            |request| {
+                request.session_id.as_deref().is_none_or(|session| {
+                    !self.open.contains(session)
+                        && !self
+                            .parents
+                            .get(session)
+                            .is_some_and(|parent| self.open.contains(parent))
+                })
+            },
+            |request| Some(self.prompt_origin(request)),
+        );
         if self.told_global != global {
             self.told_global = global.clone();
             self.tell(Update::GlobalPrompts(global));
@@ -2720,7 +2758,6 @@ impl Source {
         self.edits.extend(read.edits);
         if self.open.insert(session.clone()) {
             self.reread_work();
-            self.tell_prompts();
         }
         let chat = self.chats.entry(session.clone()).or_default();
         chat.opened += 1;
@@ -4379,5 +4416,98 @@ mod tests {
         let rows = Err(closed(None));
         let menu = MenuId::Packs;
         assert_eq!(next(&told).await, Update::Menu { menu, rows });
+    }
+
+    #[nuclei::test]
+    async fn closing_a_session_surfaces_its_approval_globally_while_open_subagent_is_not_duplicated(
+    ) {
+        let (mut source, told, _watched, _dirs) = without_runtime().await;
+        let home = tempfile::tempdir().unwrap();
+        let docs = home.path().join("docs");
+        std::fs::create_dir_all(&docs).unwrap();
+        let file = docs.join("notes.txt");
+        std::fs::write(&file, "notes").unwrap();
+        let target = file.canonicalize().unwrap();
+        let write_req = |id: &str, session: Option<&str>| {
+            let req = gents_session::plugin_approval::Request::new(
+                "team/notes",
+                &gents_documents::plugin_allowed::Resolved {
+                    target: target.clone(),
+                    is_dir: false,
+                },
+                gents_protocol::operations::pack::BindAccess::ReadWrite,
+                session.map(str::to_owned),
+            );
+            let mut val = serde_json::to_value(&req).unwrap();
+            val["id"] = id.into();
+            let q = gents_session::plugin_approval::queue_dir(home.path());
+            std::fs::create_dir_all(&q).unwrap();
+            std::fs::write(
+                q.join(format!("{id}.json")),
+                serde_json::to_vec(&val).unwrap(),
+            )
+            .unwrap();
+        };
+        write_req("parent1", Some("s-parent"));
+        write_req("sub1", Some("s-sub"));
+        assert_eq!(
+            gents_session::plugin_approval::pending_requests(home.path())
+                .unwrap()
+                .len(),
+            2
+        );
+        let approvals = approvals::follow(home.path());
+        let mut watch = approvals.watch();
+        let ceiling = gents_store::test_support::STALL_CEILING;
+        drop(
+            nuclei::time::timeout(ceiling, watch.wait_for(|reqs| reqs.len() == 2))
+                .await
+                .expect("approvals watch stalled")
+                .expect("watch open"),
+        );
+        source.approvals = Some(approvals);
+        source.open.insert("s-parent".to_owned());
+        source
+            .parents
+            .insert("s-sub".to_owned(), "s-parent".to_owned());
+        source.tell_prompts();
+
+        let initial: Vec<_> = told.lock().unwrap().try_iter().collect();
+        // Neither s-parent (open) nor s-sub (tracked subagent of open s-parent) appears globally.
+        assert!(
+            !initial
+                .iter()
+                .any(|u| matches!(u, Input::Runtime(Update::GlobalPrompts(p)) if !p.is_empty())),
+            "open session and its tracked subagent must not be duplicated into GlobalPrompts: {initial:?}"
+        );
+
+        // Closing s-parent (/clear) removes it from Source.open, surfacing both approvals globally.
+        source
+            .handle(Intent::Close {
+                session: "s-parent".to_owned(),
+            })
+            .await;
+        let after_close: Vec<_> = told.lock().unwrap().try_iter().collect();
+        let global = after_close
+            .iter()
+            .rev()
+            .find_map(|u| match u {
+                Input::Runtime(Update::GlobalPrompts(prompts)) => Some(prompts),
+                _ => None,
+            })
+            .expect("closing s-parent publishes GlobalPrompts");
+        let ids: Vec<_> = global.iter().map(|p| p.item.as_str()).collect();
+        assert!(ids.contains(&"parent1"), "expected parent1 in {ids:?}");
+        assert!(ids.contains(&"sub1"), "expected sub1 in {ids:?}");
+        assert!(
+            global.iter().all(|p| p
+                .summary
+                .as_deref()
+                .is_some_and(|s| s.starts_with("From session "))),
+            "global prompts must name originating session: {global:?}"
+        );
+        if let Some(approvals) = source.approvals.take() {
+            approvals.stop().await;
+        }
     }
 }

@@ -100,7 +100,6 @@ async fn assert_native_pages(
     opening_key: Option<&str>,
 ) {
     use gents_observe::client_projection::query::TranscriptWindow;
-    use gents_observe::client_projection::store::ClientStore;
     let mut cursor = None;
     let mut keys = BTreeSet::new();
     let mut markers = Vec::new();

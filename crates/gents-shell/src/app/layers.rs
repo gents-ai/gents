@@ -401,9 +401,6 @@ impl App {
     }
 
     pub(super) fn act_on_layer(&mut self, action: Action) {
-        if !matches!(action, Action::None | Action::Choose(_) | Action::Submit) {
-            self.clear_question_number();
-        }
         let took = match self.layers.last().map(|top| top.kind) {
             Some(LayerKind::Setup) => self.act_on_setup(action),
             Some(LayerKind::Form) => self.act_on_form(action),
