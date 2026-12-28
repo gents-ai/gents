@@ -1,4 +1,11 @@
-import { expect, gotoHarness, openChat, test, type Page } from "./desktopTest";
+import {
+  expect,
+  gotoHarness,
+  openChat,
+  sendButton,
+  test,
+  type Page,
+} from "./desktopTest";
 
 const field = (page: Page) => page.getByRole("textbox", { name: "Message" });
 const history = (page: Page) => page.getByTestId("composer-history");
@@ -6,31 +13,31 @@ const history = (page: Page) => page.getByTestId("composer-history");
    the transcript too, until the session's read brings the stored message */
 const commandChips = (page: Page) => field(page).locator('[data-slot="command-chip"]');
 
-/* a send's turn is shown ended once the session's read brings it, which
-   starts after the projection's burst window; until then Enter sends nothing */
-const turnEnded = (page: Page) =>
-  expect(page.getByTestId("activity-status")).toHaveCount(0);
+/* Enter sends only while Send is offered: a message just sent closes it until
+   the session's read holds that message, and an Enter before then leaves the
+   text in the field */
+async function send(page: Page) {
+  await expect(sendButton(page)).toBeEnabled();
+  await page.keyboard.press("Enter");
+  await expect(field(page)).toHaveText("");
+}
 
 async function sendTwo(page: Page) {
   await gotoHarness(page);
   await openChat(page);
   await field(page).click();
   await page.keyboard.type("first message");
-  await page.keyboard.press("Enter");
+  await send(page);
   const transcript = page.getByTestId("transcript-panel");
   await expect(transcript).toContainText("first message");
-  await expect(field(page)).toHaveText("");
-  await turnEnded(page);
   /* the new chat becomes its session's page, and the composer its own */
   await field(page).click();
   await page.keyboard.type("please /host");
   await page.keyboard.press("Enter");
   await expect(commandChips(page)).toHaveText("/host-diagnostics");
   await page.keyboard.type("now");
-  await page.keyboard.press("Enter");
+  await send(page);
   await expect(transcript).toContainText("please /host-diagnostics now");
-  await expect(field(page)).toHaveText("");
-  await turnEnded(page);
 }
 
 test("a message brought back becomes the draft once changed, and sends with its skill", async ({
@@ -45,7 +52,7 @@ test("a message brought back becomes the draft once changed, and sends with its 
   await page.keyboard.press("ArrowUp");
   await expect(history(page)).toHaveCount(0);
   await expect(field(page)).toContainText("please /host-diagnostics now please");
-  await page.keyboard.press("Enter");
+  await send(page);
   await expect(page.getByTestId("transcript-panel")).toContainText(
     /\/skill host-diagnostics\s+please \/host-diagnostics now please/,
   );
@@ -66,9 +73,8 @@ test("in a message of several lines, ↑ climbs its lines before the message bef
   await page.keyboard.type("line one");
   await page.keyboard.press("Shift+Enter");
   await page.keyboard.type("line two");
-  await page.keyboard.press("Enter");
+  await send(page);
   await expect(page.getByTestId("transcript-panel")).toContainText("line two");
-  await expect(field(page)).toHaveText("");
   await page.keyboard.press("ArrowUp");
   await expect(history(page)).toHaveText("History 3/3");
   await expect(field(page)).toContainText("line two");
@@ -97,10 +103,9 @@ test("a message brought back with a session chip becomes the draft once changed"
   ).toContainText("introduction-and-greetings");
   await page.keyboard.press("Enter");
   await page.keyboard.type("first");
-  await page.keyboard.press("Enter");
+  await send(page);
   const transcript = page.getByTestId("transcript-panel");
   await expect(transcript).toContainText("see introduction-and-greetings first");
-  await expect(field(page)).toHaveText("");
   await field(page).click();
   await page.keyboard.press("ArrowUp");
   await expect(history(page)).toHaveText("History 1/1");
@@ -123,8 +128,7 @@ test("history observes the native caret before selectionchange has reached the e
   await page.keyboard.type("line one");
   await page.keyboard.press("Shift+Enter");
   await page.keyboard.type("line two");
-  await page.keyboard.press("Enter");
-  await expect(field(page)).toHaveText("");
+  await send(page);
   await page.keyboard.press("ArrowUp");
   await expect(history(page)).toHaveText("History 3/3");
   await expect(field(page)).toContainText("line two");
