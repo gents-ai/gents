@@ -41,6 +41,7 @@ import { Badge } from "@gents/ui/components/badge";
 import { Summary } from "./AgentCard";
 import { StateDot } from "../NodeFacts";
 import { useApp } from "@/app/AppContext";
+import { tagsInUse } from "./tags";
 
 const when = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString() : "—";
@@ -260,6 +261,7 @@ export function TaskEditor({
                 label="Tags"
                 value={d.draft.tags}
                 onChange={(v) => d.set("tags", v)}
+                suggestions={tagsInUse(deployment)}
               />
             </Group>
           </Unfold>
@@ -389,6 +391,7 @@ export function TaskEditor({
             label="Tags"
             value={d.draft.tags}
             onChange={(v) => d.set("tags", v)}
+            suggestions={tagsInUse(deployment)}
           />
         )}
       </Group>

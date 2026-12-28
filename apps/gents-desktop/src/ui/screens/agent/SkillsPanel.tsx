@@ -25,6 +25,7 @@ import { Switch } from "@gents/ui/components/switch";
 import { Pencil } from "lucide-react";
 import { Fragment, useState } from "react";
 import { SKILL_FILE_TYPES, useSkillFileImport } from "./skillFile";
+import { tagsInUse } from "./tags";
 
 export function SkillEditor({
   deployment,
@@ -243,6 +244,7 @@ export function SkillEditor({
           label="Tags"
           value={d.draft.tags}
           onChange={(v) => d.set("tags", v)}
+          suggestions={tagsInUse(deployment)}
         />
       </Group>
       <DraftActions

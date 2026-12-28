@@ -14,6 +14,7 @@ import { useApp } from "@/app/AppContext";
 import { settleAvatar } from "@/lib/avatarRoll";
 import { useBootstrap, useNodeConfigReadOnly, useNodeReach } from "@/hooks/useClient";
 import { href } from "@/lib/router";
+import { tagsInUse } from "./tags";
 
 export function AgentPanel({
   deployment,
@@ -137,6 +138,7 @@ export function AgentPanel({
                 description="Optional discovery labels."
                 value={d.draft.tags}
                 onChange={(v) => d.set("tags", v)}
+                suggestions={tagsInUse(deployment)}
               />
             </Group>
           </Unfold>

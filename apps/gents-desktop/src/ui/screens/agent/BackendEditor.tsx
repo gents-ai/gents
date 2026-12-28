@@ -47,6 +47,7 @@ import {
   movedCredential,
   poolAccounts,
 } from "./backendRotation";
+import { tagsInUse } from "./tags";
 
 export function backendSave(
   nodeDid: string,
@@ -455,6 +456,7 @@ export function BackendEditor({
                 label="Tags"
                 value={d.draft.tags}
                 onChange={(v) => d.set("tags", v)}
+                suggestions={tagsInUse(deployment)}
               />
             </Group>
           </Unfold>
@@ -671,6 +673,7 @@ export function BackendEditor({
               label="Tags"
               value={d.draft.tags}
               onChange={(v) => d.set("tags", v)}
+              suggestions={tagsInUse(deployment)}
             />
           </>
         )}
