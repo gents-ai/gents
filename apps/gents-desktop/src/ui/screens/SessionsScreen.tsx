@@ -3,11 +3,13 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
-  type ComponentProps,
   type CSSProperties,
 } from "react";
+import { shallow } from "zustand/shallow";
 import { toast } from "sonner";
 import {
   ChevronsDownUp,
@@ -62,7 +64,7 @@ import { openSearch, type SearchScope } from "./SearchPalette";
 import { SessionFilters } from "./SessionFilters";
 import { emptyFilter, hasFilter, passes } from "@/lib/session-filter";
 import { sessionTask } from "@/lib/session-task";
-import { sessionRows, type SessionRow as Row } from "@/lib/session-rows";
+import { sameRow, sessionRows, type SessionRow as Row } from "@/lib/session-rows";
 import {
   REVEAL_EVENT,
   SessionRowActions,
@@ -481,6 +483,22 @@ function SessionList({
     return steps;
   }, [rows, fresh]);
 
+  /* one for every row, whatever rows are listed now */
+  const shownRows = useRef(rows);
+  useLayoutEffect(() => {
+    shownRows.current = rows;
+  }, [rows]);
+  const toggle = useCallback(
+    (key: string) => {
+      const rows = shownRows.current;
+      const at = rows.findIndex((row) => sessionKeyOf(row.session) === key);
+      if (at < 0) return;
+      if (!rows[at]!.open) setFresh(new Set([key]));
+      onToggle(key, openedUnder(rows, at));
+    },
+    [onToggle],
+  );
+
   const unlisted =
     rows.length === 0 && connection?.kind !== "stale" ? connection : null;
   const empty = rows.length === 0 && !unlisted;
@@ -560,30 +578,28 @@ function SessionList({
           );
         }
         return (
-          <SessionRow
+          /* what places a row changes as the list scrolls; the row doesn't */
+          <li
             key={itemKey(item)}
-            attributes={attributes}
-            row={row}
-            /* under a level its starter is the trail; a top row names the
-               one the list leaves out */
-            parent={level || row.path || row.depth ? null : parentOf(row.session)}
-            starter={
-              row.starter
-                ? (listed.get(row.starter.key) ?? null)
-                : parentOf(row.session)
-            }
-            onToggle={
-              row.path
-                ? null
-                : () => {
-                    const key = sessionKeyOf(row.session);
-                    if (!row.open) setFresh(new Set([key]));
-                    onToggle(key, openedUnder(rows, rows.indexOf(row)));
-                  }
-            }
-            flash={flash === row.session.sessionId}
-            enter={entering.get(sessionKeyOf(row.session)) ?? null}
-          />
+            {...attributes}
+            data-depth={row.depth}
+            className={cn(attributes.className, "group/row relative")}
+          >
+            <SessionRow
+              row={row}
+              /* under a level its starter is the trail; a top row names the
+                 one the list leaves out */
+              parent={level || row.path || row.depth ? null : parentOf(row.session)}
+              starter={
+                row.starter
+                  ? (listed.get(row.starter.key) ?? null)
+                  : parentOf(row.session)
+              }
+              onToggle={toggle}
+              flash={flash === row.session.sessionId}
+              enter={entering.get(sessionKeyOf(row.session)) ?? null}
+            />
+          </li>
         );
       })}
       {unlisted && (
@@ -647,24 +663,32 @@ function UnpinButton({ sessionKey }: { sessionKey: string }) {
   );
 }
 
+type RowProps = {
+  row: Row;
+  parent: SessionSummary | null;
+  starter: SessionSummary | null;
+  onToggle: (key: string) => void;
+  flash: boolean;
+  /** its place in a group just opened, for a short staggered entrance */
+  enter: number | null;
+};
+
+/* the rows are made anew whenever any session changes; one whose own facts
+   are the same has nothing to redraw */
+function sameRowProps(was: RowProps, now: RowProps): boolean {
+  return (
+    sameRow(was.row, now.row) && shallow({ ...was, row: null }, { ...now, row: null })
+  );
+}
+
 const SessionRow = memo(function SessionRow({
   row,
   parent,
   starter,
-  onToggle,
+  onToggle: toggle,
   flash,
   enter,
-  attributes = {},
-}: {
-  attributes?: ComponentProps<"li">;
-  row: Row;
-  parent: SessionSummary | null;
-  starter: SessionSummary | null;
-  onToggle: (() => void) | null;
-  flash: boolean;
-  /** its place in a group just opened, for a short staggered entrance */
-  enter: number | null;
-}) {
+}: RowProps) {
   const { session, path, depth, started, running, failed, stopped, open } = row;
   const { actions } = useApp();
   const [renaming, setRenaming] = useState(false);
@@ -672,12 +696,10 @@ const SessionRow = memo(function SessionRow({
   const condensed = depth > 0;
   const count = startedCount({ started, running, failed, stopped });
   const ran = sessionTask(session, Boolean(parent));
+  /* a match in a narrowed list doesn't open out */
+  const onToggle = path ? null : () => toggle(sessionKeyOf(session));
   return (
-    <li
-      {...attributes}
-      data-depth={depth}
-      className={cn(attributes.className, "group/row relative")}
-    >
+    <>
       <SessionRowMenu
         row={row}
         starter={starter}
@@ -851,9 +873,9 @@ const SessionRow = memo(function SessionRow({
           </TooltipContent>
         </Tooltip>
       )}
-    </li>
+    </>
   );
-});
+}, sameRowProps);
 
 /* rows a person opened out on a level, held by the history entry that
    shows it: a level opened afresh starts closed, and going back to one
