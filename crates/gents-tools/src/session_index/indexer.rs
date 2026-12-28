@@ -484,22 +484,16 @@ async fn load_request_activity_in_txn(
     node_did: &str,
     session_id: &str,
 ) -> anyhow::Result<RequestActivity> {
-    const ACTIVE_STATES: &[&str] = &[
-        RequestLifecycleState::WorkspaceBindingPending.as_str(),
-        RequestLifecycleState::Pending.as_str(),
-        RequestLifecycleState::Claimed.as_str(),
-        RequestLifecycleState::Processing.as_str(),
-        RequestLifecycleState::WaitingForBackend.as_str(),
-        RequestLifecycleState::ResumingBackend.as_str(),
-    ];
+    let active_states = RequestLifecycleState::ALL
+        .iter()
+        .copied()
+        .filter(|state| !state.is_terminal())
+        .map(RequestLifecycleState::as_str);
     let rendered = Query::select(Selection::owned("lifecycle_state"))
         .filter(Filter::all([
             Filter::eq(agent_request::NODE_DID, node_did),
             Filter::eq(agent_request::SESSION_ID, session_id),
-            Filter::any_of(
-                agent_request::LIFECYCLE_STATE,
-                ACTIVE_STATES.iter().copied(),
-            ),
+            Filter::any_of(agent_request::LIFECYCLE_STATE, active_states),
         ]))
         .limit(1)
         .render();

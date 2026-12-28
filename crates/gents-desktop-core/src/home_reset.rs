@@ -859,6 +859,17 @@ fn plan_reset(
         for path in &delete_home_entries {
             if keys.as_deref() == path.parent() {
                 archive_keys.push(path.clone());
+            } else if path
+                .file_name()
+                .and_then(std::ffi::OsStr::to_str)
+                .is_some_and(|name| {
+                    gents_store::local::home::COLD_BACKUP_EXCLUDED_ENTRIES.contains(&name)
+                })
+            {
+                // Ephemeral artifact trees (eval/, ux-preview/, scratch/,
+                // plugin-services/) are still deleted by full reset, but are
+                // omitted from the reset backup archive to avoid copying tens
+                // of gigabytes of rebuildable artifacts.
             } else {
                 archive_home_entries.push(path.clone());
             }

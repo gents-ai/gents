@@ -154,6 +154,17 @@ def isSettled : EpochDisposition → Bool
   | .acknowledged | .acknowledgedBySuccessor | .interrupted | .superseded => true
   | _ => false
 
+/-- Whether an epoch's unacknowledged notifications count toward
+`pending_notifications` and `oldest_pending_age_seconds`. Settled epochs
+(acknowledged, intentionally interrupted, or superseded) never count as pending
+or inflate pending age. -/
+def countsAsPending (d : EpochDisposition) : Bool :=
+  !isSettled d
+
+theorem settled_never_counts_as_pending (d : EpochDisposition) (h : isSettled d = true) :
+    countsAsPending d = false := by
+  simp [countsAsPending, h]
+
 theorem interrupted_is_not_stranded (completedInChain retryCountGtZero budgetExhausted isLatest : Bool) :
     let d := classifyEpoch false completedInChain .interrupted retryCountGtZero budgetExhausted isLatest
     d = .interrupted ∧ isStranded d = false ∧ isSettled d = true := by
@@ -261,6 +272,84 @@ theorem retainEpochsWithin_preserves_total_count
     (retainEpochsWithin limit entries).keptIds.length +
       (retainEpochsWithin limit entries).omittedSettled = entries.length := by
   simpa [retainEpochsWithin] using retainEpochs_go_total limit [] 0 entries
+
+/-- Agreement between the full classifier (`classifyEpoch`) and the legacy
+failed-epoch classifier (`failedEpochState` / `strandedNotifications`). -/
+theorem classifyEpoch_agrees_with_failedEpochState (epoch : FailedEpoch) :
+    let d := classifyEpoch false false .failed
+      (decide (0 < epoch.retryCount))
+      (decide (epoch.maxRetries ≤ epoch.retryCount))
+      epoch.isLatest
+    (match failedEpochState epoch with
+     | .exhausted => d = .exhausted
+     | .retryIneligibleNotLatest => d = .retryIneligibleNotLatest
+     | .retryBackoff => d = .retryBackoff) ∧
+    (0 < epoch.notifications →
+      (isStranded d = true ↔ 0 < strandedNotifications epoch)) := by
+  dsimp only
+  by_cases hexh : epoch.maxRetries ≤ epoch.retryCount
+  · simp [failedEpochState, strandedNotifications, pendingNotifications, acknowledgedNotifications,
+      hexh, classifyEpoch, isStranded]
+  · cases hlat : epoch.isLatest <;>
+      simp [failedEpochState, strandedNotifications, pendingNotifications, acknowledgedNotifications,
+        hexh, hlat, classifyEpoch, isStranded]
+
+/-- Count of settled entries retained by `retainEpochsWithin.go`. -/
+private def countKeptSettled (rem : Nat) : List (Nat × Bool) → Nat
+  | [] => 0
+  | (_, false) :: rest => countKeptSettled rem rest
+  | (_, true) :: rest =>
+      match rem with
+      | 0 => countKeptSettled 0 rest
+      | rem' + 1 => 1 + countKeptSettled rem' rest
+
+private theorem countKeptSettled_le (rem : Nat) (entries : List (Nat × Bool)) :
+    countKeptSettled rem entries ≤ rem := by
+  induction entries generalizing rem with
+  | nil => simp [countKeptSettled]
+  | cons hd tl ih =>
+      rcases hd with ⟨_, settled⟩
+      cases settled with
+      | false => simpa [countKeptSettled] using ih rem
+      | true =>
+          cases rem with
+          | zero => simpa [countKeptSettled] using ih 0
+          | succ rem' =>
+              simp only [countKeptSettled]
+              have h := ih rem'
+              omega
+
+private theorem retainEpochs_go_settled_partition
+    (rem : Nat) (acc : List Nat) (omitted : Nat) (entries : List (Nat × Bool)) :
+    countKeptSettled rem entries + (retainEpochsWithin.go rem acc omitted entries).omittedSettled =
+      omitted + (entries.filter (·.2)).length := by
+  induction entries generalizing rem acc omitted with
+  | nil => simp [countKeptSettled, retainEpochsWithin.go]
+  | cons hd tl ih =>
+      rcases hd with ⟨eid, settled⟩
+      cases settled with
+      | false =>
+          simp only [countKeptSettled, retainEpochsWithin.go, List.filter_cons]
+          exact ih rem (eid :: acc) omitted
+      | true =>
+          cases rem with
+          | zero =>
+              simp [countKeptSettled, retainEpochsWithin.go]
+              rw [ih 0 acc (omitted + 1)]
+              omega
+          | succ rem' =>
+              simp [countKeptSettled, retainEpochsWithin.go]
+              have h := ih rem' (eid :: acc) omitted
+              omega
+
+/-- Upper bound on settled epochs retained: `retainEpochsWithin` keeps at most
+`limit` settled entries (`keptSettled = totalSettled - omittedSettled ≤ limit`). -/
+theorem retainEpochsWithin_bounds_settled (limit : Nat) (entries : List (Nat × Bool)) :
+    (entries.filter (·.2)).length - (retainEpochsWithin limit entries).omittedSettled ≤ limit := by
+  have hpart := retainEpochs_go_settled_partition limit [] 0 entries
+  have hle := countKeptSettled_le limit entries
+  simp only [retainEpochsWithin, Nat.zero_add] at hpart ⊢
+  omega
 
 end BackgroundCompletion.Diagnostics
 

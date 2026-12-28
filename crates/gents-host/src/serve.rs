@@ -572,6 +572,28 @@ async fn serve_foreground(
         data_dir.display()
     );
     gents_store::local::backend_protection::refuse_other_lineage(&data_dir)?;
+    let prune_home = home_dir.clone();
+    match nuclei::task::spawn_blocking(move || {
+        gents_service::service_update::prune_stale_updates_on_startup(&prune_home)
+    })
+    .await
+    {
+        Ok(0) => {}
+        Ok(pruned) => {
+            tracing::info!(
+                pruned,
+                home = %home_dir.display(),
+                "pruned stale service-update backup payloads on startup"
+            );
+        }
+        Err(error) => {
+            tracing::warn!(
+                home = %home_dir.display(),
+                error = %format!("{error:#}"),
+                "could not prune stale service-update backup payloads on startup"
+            );
+        }
+    }
     let watched_home = home_dir.clone();
     let (_held_home, home_identity) =
         nuclei::task::spawn_blocking(move || home_watch::hold_home(&watched_home)).await?;

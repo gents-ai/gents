@@ -56,49 +56,149 @@ struct Plan {
 
 impl Plan {
     fn is_same_build(&self) -> bool {
-        !self.intent.executable_update && self.intent.digest == self.prior_build
+        gents_protocol::serve_lifecycle::update::is_same_build(
+            self.intent.executable_update,
+            self.intent.digest == self.prior_build,
+        )
     }
 }
 
 /// Lean `RuntimeReconcile.UpdateHandoff.finishedUpdateLimit`.
 pub(super) const FINISHED_UPDATE_LIMIT: usize = 2;
 
+/// Minimum age before an unlocked, non-terminal operation directory whose
+/// acceptance deadline has passed is treated as abandoned.
+const ABANDONED_OPERATION_GRACE: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+/// Heavy payload entries reclaimed when pruning old finished or abandoned
+/// update directories while preserving `plan.json` and `receipt.json` so CLI
+/// idempotency keys remain intact.
+const PRUNABLE_UPDATE_PAYLOAD_ENTRIES: &[&str] = &[
+    "backup",
+    "before-stop",
+    "gents",
+    "gents.app",
+    "prior-gents",
+    "prior-gents.app",
+    "helper",
+    "helper.app",
+];
+
+/// Lean `RuntimeReconcile.UpdateHandoff.UpdateRetentionStatus`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum UpdateRetentionStatus {
+    Active,
+    Finished,
+    AbandonedUnlocked,
+}
+
 pub(super) struct UpdateRetentionEntry<I> {
     pub(super) id: I,
-    pub(super) finished: bool,
+    pub(super) status: UpdateRetentionStatus,
 }
 
 /// Lean `RuntimeReconcile.UpdateHandoff.retainedUpdates`.
+/// Fails closed when `in_use_known` is `false` so an unreadable service
+/// definition can never cause the live executable to be pruned.
 pub(super) fn retained_updates<'a, I>(
     newest_first: &'a [UpdateRetentionEntry<I>],
     current: Option<&I>,
     in_use: Option<&I>,
+    in_use_known: bool,
 ) -> Vec<&'a I>
 where
     I: PartialEq,
 {
+    if !in_use_known {
+        return newest_first.iter().map(|entry| &entry.id).collect();
+    }
     let kept_newest_finished: Vec<&I> = newest_first
         .iter()
-        .filter(|entry| entry.finished)
+        .filter(|entry| entry.status == UpdateRetentionStatus::Finished)
         .take(FINISHED_UPDATE_LIMIT)
         .map(|entry| &entry.id)
         .collect();
     newest_first
         .iter()
         .filter(|entry| {
-            !entry.finished
+            entry.status == UpdateRetentionStatus::Active
                 || current == Some(&entry.id)
                 || in_use == Some(&entry.id)
-                || kept_newest_finished.contains(&&entry.id)
+                || (entry.status == UpdateRetentionStatus::Finished
+                    && kept_newest_finished.contains(&&entry.id))
         })
         .map(|entry| &entry.id)
         .collect()
 }
 
-/// Prunes older finished (`Phase::Healthy` / `Phase::Failed`) `service-updates/<uuid>`
-/// directories beyond [`FINISHED_UPDATE_LIMIT`], preserving any unfinished
-/// operation, any operation whose `helper.lock` is held, `current`, and any
-/// directory holding the currently installed service executable (`in_use`).
+fn classify_update_dir_status(
+    canonical_path: &Path,
+    stamp: std::time::SystemTime,
+) -> UpdateRetentionStatus {
+    let Ok(receipt) = files::read_json::<Receipt>(&canonical_path.join("receipt.json")) else {
+        return UpdateRetentionStatus::Active;
+    };
+    if matches!(receipt.phase, Phase::Healthy | Phase::Failed) {
+        return UpdateRetentionStatus::Finished;
+    }
+    let expired_by_plan = files::read_json::<Plan>(&canonical_path.join("plan.json"))
+        .ok()
+        .and_then(|plan| chrono::DateTime::parse_from_rfc3339(&plan.accepted_deadline).ok())
+        .is_some_and(|deadline| {
+            chrono::Utc::now() > deadline.with_timezone(&chrono::Utc) + chrono::Duration::hours(1)
+        });
+    let expired_by_mtime = std::time::SystemTime::now()
+        .duration_since(stamp)
+        .is_ok_and(|age| age >= ABANDONED_OPERATION_GRACE);
+    if !expired_by_plan && !expired_by_mtime {
+        return UpdateRetentionStatus::Active;
+    }
+    let lock_path = canonical_path.join("helper.lock");
+    let unlocked = match files::try_lock(&lock_path) {
+        Ok(Some(_guard)) => true,
+        Ok(None) | Err(_) => false,
+    };
+    if unlocked {
+        UpdateRetentionStatus::AbandonedUnlocked
+    } else {
+        UpdateRetentionStatus::Active
+    }
+}
+
+fn prune_update_dir_payloads(dir: &Path) -> bool {
+    let mut removed_any = false;
+    for name in PRUNABLE_UPDATE_PAYLOAD_ENTRIES {
+        let target = dir.join(name);
+        let Ok(meta) = std::fs::symlink_metadata(&target) else {
+            continue;
+        };
+        let result = if meta.is_dir() && !meta.file_type().is_symlink() {
+            std::fs::remove_dir_all(&target)
+        } else {
+            std::fs::remove_file(&target)
+        };
+        match result {
+            Ok(()) => removed_any = true,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                tracing::warn!(
+                    path = %target.display(),
+                    %error,
+                    "failed pruning service-update payload entry"
+                );
+            }
+        }
+    }
+    removed_any
+}
+
+/// Prunes heavy payloads (`backup/`, staged executables/bundles) from older
+/// finished (`Phase::Healthy` / `Phase::Failed`) and expired unlocked
+/// abandoned `service-updates/<uuid>` directories while preserving `plan.json`
+/// and `receipt.json` for CLI idempotency, and preserving `current`, `in_use`,
+/// active/locked operations, and the newest [`FINISHED_UPDATE_LIMIT`] finished
+/// operations. Fails closed when `installed_program` cannot be resolved.
 pub(super) fn prune_finished_updates(
     root: &Path,
     current: Option<&Path>,
@@ -107,16 +207,29 @@ pub(super) fn prune_finished_updates(
     let Ok(canonical_root) = std::fs::canonicalize(root) else {
         return Ok(0);
     };
-    let current_canonical = current.and_then(|path| std::fs::canonicalize(path).ok());
-    let in_use = installed_program
-        .and_then(|program| std::fs::canonicalize(program).ok())
-        .and_then(|canonical| {
-            canonical
+    let Some(program) = installed_program else {
+        return Ok(0);
+    };
+    let (in_use, in_use_known) = match std::fs::canonicalize(program) {
+        Ok(canonical) => {
+            let dir = canonical
                 .strip_prefix(&canonical_root)
                 .ok()
                 .and_then(|relative| relative.components().next())
-                .map(|component| canonical_root.join(component.as_os_str()))
-        });
+                .map(|component| canonical_root.join(component.as_os_str()));
+            (dir, true)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (None, true),
+        Err(error) => {
+            tracing::warn!(
+                program = %program.display(),
+                %error,
+                "could not resolve installed service executable; failing closed and skipping service-update pruning"
+            );
+            return Ok(0);
+        }
+    };
+    let current_canonical = current.and_then(|path| std::fs::canonicalize(path).ok());
     let mut found = Vec::new();
     for entry in std::fs::read_dir(&canonical_root)? {
         let entry = entry?;
@@ -131,23 +244,25 @@ pub(super) fn prune_finished_updates(
         let Ok(canonical_path) = std::fs::canonicalize(&path) else {
             continue;
         };
-        let receipt_path = canonical_path.join("receipt.json");
-        let finished = files::read_json::<Receipt>(&receipt_path)
-            .ok()
-            .is_some_and(|receipt| matches!(receipt.phase, Phase::Healthy | Phase::Failed));
         let stamp = entry
             .metadata()
             .and_then(|meta| meta.modified().or_else(|_| meta.created()))
             .unwrap_or(std::time::UNIX_EPOCH);
-        found.push((stamp, canonical_path, finished));
+        let status = classify_update_dir_status(&canonical_path, stamp);
+        found.push((stamp, canonical_path, status));
     }
     found.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| right.1.cmp(&left.1)));
     let entries: Vec<UpdateRetentionEntry<PathBuf>> = found
         .into_iter()
-        .map(|(_, path, finished)| UpdateRetentionEntry { id: path, finished })
+        .map(|(_, path, status)| UpdateRetentionEntry { id: path, status })
         .collect();
-    let kept = retained_updates(&entries, current_canonical.as_ref(), in_use.as_ref());
-    let mut removed = 0usize;
+    let kept = retained_updates(
+        &entries,
+        current_canonical.as_ref(),
+        in_use.as_ref(),
+        in_use_known,
+    );
+    let mut pruned = 0usize;
     for entry in &entries {
         if kept.contains(&&entry.id) {
             continue;
@@ -155,17 +270,30 @@ pub(super) fn prune_finished_updates(
         let Ok(Some(_helper_lock)) = files::try_lock(&entry.id.join("helper.lock")) else {
             continue;
         };
-        if let Err(error) = std::fs::remove_dir_all(&entry.id) {
-            tracing::warn!(
-                path = %entry.id.display(),
-                %error,
-                "failed pruning finished service-update backup directory"
-            );
-        } else {
-            removed += 1;
+        if prune_update_dir_payloads(&entry.id) {
+            pruned += 1;
         }
     }
-    Ok(removed)
+    Ok(pruned)
+}
+
+/// Startup sweep of stale `service-updates/<uuid>` payloads for a serving home.
+/// Returns `Ok(0)` immediately if `service-updates/` does not exist or if the
+/// installed native service executable cannot be resolved (fail-closed).
+pub fn prune_stale_updates_on_startup(home: &Path) -> Result<usize> {
+    let root = home.join(gents_store::local::home::SERVICE_UPDATES_DIR_NAME);
+    if !root.is_dir() {
+        return Ok(0);
+    }
+    let current_exe = std::env::current_exe()?;
+    let config = NativeServiceConfig::new(home.to_path_buf(), current_exe)?;
+    let manager = NativeServiceManager::new(config)?;
+    let definition = match manager.installed_definition() {
+        Ok(def) => def,
+        Err(_) => return Ok(0),
+    };
+    let installed = manager.definition_executable(&definition)?;
+    prune_finished_updates(&root, None, Some(&installed))
 }
 
 #[derive(Serialize, Deserialize)]

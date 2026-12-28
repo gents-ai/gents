@@ -443,7 +443,8 @@ async fn execute(
             if !indexed.hits.is_empty() {
                 let mut lexical_hits: Vec<(Value, Option<String>)> = Vec::new();
                 let mut dense_only_hits: Vec<(Value, Option<String>)> = Vec::new();
-                let mut indexed_lexical_sessions = rapidhash::RapidHashSet::default();
+                let mut indexed_lexical_ranges: rapidhash::RapidHashMap<String, Vec<(i64, i64)>> =
+                    rapidhash::RapidHashMap::default();
                 for chunk_hit in indexed.hits {
                     let Some(session_row) =
                         authorized_filtered_session(txn, agent, &filter, &chunk_hit.session_id)
@@ -457,7 +458,10 @@ async fn execute(
                         .map(str::to_owned);
                     let has_bm25 = chunk_hit.bm25_rank.is_some();
                     if has_bm25 {
-                        indexed_lexical_sessions.insert(chunk_hit.session_id.clone());
+                        indexed_lexical_ranges
+                            .entry(chunk_hit.session_id.clone())
+                            .or_default()
+                            .push((chunk_hit.turn_start, chunk_hit.turn_end));
                     }
                     let mut hit = json!({
                         "session_id": chunk_hit.session_id,
@@ -488,8 +492,10 @@ async fn execute(
                 let mut native_hits: Vec<(Value, Option<String>)> = Vec::new();
                 let mut native_sessions_scanned = 0usize;
                 let mut scan_cursor = None;
+                let mut native_scan_truncated = false;
                 'native_scan: loop {
                     if native_sessions_scanned >= MAX_NATIVE_SUPPLEMENT_SESSIONS {
+                        native_scan_truncated = true;
                         break;
                     }
                     let page = txn
@@ -499,7 +505,8 @@ async fn execute(
                         break;
                     }
                     let exhausted = page.len() < 100;
-                    for row in page {
+                    let page_len = page.len();
+                    for (idx, row) in page.into_iter().enumerate() {
                         let position = Cursor {
                             hit_sequence: None,
                             indexed_offset: None,
@@ -511,18 +518,15 @@ async fn execute(
                         if row_val.pointer("/provenance/external_import").is_some() {
                             continue;
                         }
-                        if indexed_lexical_sessions.contains(
-                            row_val
-                                .get("session_id")
-                                .and_then(Value::as_str)
-                                .unwrap_or_default(),
-                        ) {
-                            continue;
-                        }
                         if !matches_text(&row_val, filter.text.as_deref()) {
                             continue;
                         }
                         native_sessions_scanned += 1;
+                        let session_id = row_val
+                            .get("session_id")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default();
+                        let covered_ranges = indexed_lexical_ranges.get(session_id);
                         let row_requester = row_val
                             .get("requester_did")
                             .and_then(Value::as_str)
@@ -537,13 +541,26 @@ async fn execute(
                             native_target.saturating_sub(native_hits.len()),
                         )
                         .await?;
-                        for (_, hit) in session_hits {
+                        for (sequence, hit) in session_hits {
+                            // Deduplicate only sequences already covered by a
+                            // BM25 chunk hit so an unindexed recent tail in the
+                            // same session is never suppressed.
+                            if covered_ranges.is_some_and(|ranges| {
+                                ranges
+                                    .iter()
+                                    .any(|&(start, end)| sequence >= start && sequence <= end)
+                            }) {
+                                continue;
+                            }
                             native_hits.push((hit, row_requester.clone()));
                             if native_hits.len() == native_target {
                                 break 'native_scan;
                             }
                         }
                         if native_sessions_scanned >= MAX_NATIVE_SUPPLEMENT_SESSIONS {
+                            if idx + 1 < page_len || !exhausted {
+                                native_scan_truncated = true;
+                            }
                             break 'native_scan;
                         }
                     }
@@ -572,6 +589,11 @@ async fn execute(
                             hit_sequence: None,
                             indexed_offset: Some(next_offset),
                         })?)
+                    } else if native_scan_truncated {
+                        scan_cursor
+                            .as_ref()
+                            .map(serde_json::to_string)
+                            .transpose()?
                     } else {
                         None
                     };

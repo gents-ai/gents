@@ -69,6 +69,7 @@ pub enum StateDirDisposition {
 #[serde(rename_all = "snake_case")]
 pub enum StaleRunDirAction {
     SkipLocked,
+    SkipUnsafeProcess,
     TerminateProcessAndRemove,
     RemoveOnly,
 }
@@ -129,11 +130,16 @@ pub fn stale_run_dir_action(
     lock_acquired: bool,
     has_recorded_process: bool,
     process_matches_identity: bool,
+    safe_own_group: bool,
 ) -> StaleRunDirAction {
     if !lock_acquired {
         StaleRunDirAction::SkipLocked
     } else if has_recorded_process && process_matches_identity {
-        StaleRunDirAction::TerminateProcessAndRemove
+        if safe_own_group {
+            StaleRunDirAction::TerminateProcessAndRemove
+        } else {
+            StaleRunDirAction::SkipUnsafeProcess
+        }
     } else {
         StaleRunDirAction::RemoveOnly
     }
@@ -190,6 +196,7 @@ mod conformance {
                 i.lock_acquired,
                 i.has_recorded_process,
                 i.process_matches_identity,
+                i.safe_own_group,
             )
         });
     }

@@ -37,6 +37,20 @@ pub fn preflight(
     (verified && (!keychain_custody || key_readable_without_interaction)).then_some(Phase::Staged)
 }
 
+/// Lean `RuntimeReconcile.UpdateHandoff.isSameBuild`.
+pub fn is_same_build(executable_update: bool, digests_match: bool) -> bool {
+    !executable_update && digests_match
+}
+
+/// Lean `RuntimeReconcile.UpdateHandoff.installAction`.
+pub fn install_action(executable_update: bool, digests_match: bool, unchanged: bool) -> Action {
+    if is_same_build(executable_update, digests_match) {
+        Action::InstallSameBuild(unchanged)
+    } else {
+        Action::Install(unchanged)
+    }
+}
+
 impl Phase {
     pub fn can_restore_prior(self, candidate_may_have_opened: bool, same_build: bool) -> bool {
         (!candidate_may_have_opened || same_build)
@@ -88,6 +102,18 @@ mod conformance {
             gents_lean_vocab::families::update_handoff_transitions::HandoffVerdict {
                 can_restore: i.phase.can_restore_prior(i.flag, false),
                 can_restore_same_build: i.phase.can_restore_prior(i.flag, true),
+                next: i.phase.step(action),
+            }
+        });
+    }
+
+    #[test]
+    fn update_handoff_install_selection_matches_lean() {
+        gents_lean_vocab::families::update_handoff_install_selection::replay::<Phase>(|i| {
+            let same_build = is_same_build(i.executable_update, i.digests_match);
+            let action = install_action(i.executable_update, i.digests_match, i.unchanged);
+            gents_lean_vocab::families::update_handoff_install_selection::InstallSelectionVerdict {
+                same_build,
                 next: i.phase.step(action),
             }
         });

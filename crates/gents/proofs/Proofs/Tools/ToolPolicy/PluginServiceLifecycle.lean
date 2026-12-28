@@ -181,33 +181,46 @@ theorem retiring_runtime_rejects_recycle (ready : Bool) :
 theorem starting_runtime_rejects_recycle :
     controlRecycleDecision true false false = .rejectStarting := rfl
 
-/-- Action taken by startup stale-run-dir sweeping for each `run-*` directory
-on disk. A directory whose advisory `.owner.lock` is held belongs to a live
-runtime and is never touched. An unlocked directory whose recorded OS process
-identity still matches a live process group terminates that orphaned group
-before removing the directory; PID reuse (identity mismatch) never signals an
-unrelated process. -/
+/-- Action taken by startup stale-run-dir sweeping and diagnostic pruning for
+each `run-*` directory on disk. A directory whose advisory `.owner.lock` is
+held belongs to a live runtime and is never touched. An unlocked directory
+whose daemon-owned `HostRecordStore` entry names an isolated process group
+(`pid == pgid`, distinct from the daemon's own PID/PGID) whose OS start
+identity still matches a live process terminates that orphaned group before
+removing the directory; PID reuse or an unsafe group never signals any process. -/
 inductive StaleRunDirAction where
   | skipLocked
+  | skipUnsafeProcess
   | terminateProcessAndRemove
   | removeOnly
   deriving DecidableEq, Repr
 
 def staleRunDirAction
-    (lockAcquired hasRecordedProcess processMatchesIdentity : Bool) : StaleRunDirAction :=
+    (lockAcquired hasRecordedProcess processMatchesIdentity safeOwnGroup : Bool) :
+    StaleRunDirAction :=
   if !lockAcquired then .skipLocked
-  else if hasRecordedProcess && processMatchesIdentity then .terminateProcessAndRemove
+  else if hasRecordedProcess && processMatchesIdentity then
+    if safeOwnGroup then .terminateProcessAndRemove
+    else .skipUnsafeProcess
   else .removeOnly
 
-theorem locked_run_dir_is_never_touched (hasRecorded matchesIdentity : Bool) :
-    staleRunDirAction false hasRecorded matchesIdentity = .skipLocked := rfl
+theorem locked_run_dir_is_never_touched (hasRecorded matchesIdentity safeOwnGroup : Bool) :
+    staleRunDirAction false hasRecorded matchesIdentity safeOwnGroup = .skipLocked := rfl
 
 theorem matching_orphan_is_terminated_before_removal :
-    staleRunDirAction true true true = .terminateProcessAndRemove := rfl
+    staleRunDirAction true true true true = .terminateProcessAndRemove := rfl
 
-theorem mismatched_pid_is_never_signalled (hasRecorded : Bool) :
-    staleRunDirAction true hasRecorded false = .removeOnly := by
-  cases hasRecorded <;> rfl
+theorem mismatched_pid_is_never_signalled (hasRecorded safeOwnGroup : Bool) :
+    staleRunDirAction true hasRecorded false safeOwnGroup = .removeOnly := by
+  cases hasRecorded <;> cases safeOwnGroup <;> rfl
+
+theorem unsafe_group_is_never_signalled (hasRecorded matchesIdentity : Bool) :
+    staleRunDirAction true hasRecorded matchesIdentity false ≠ .terminateProcessAndRemove := by
+  cases hasRecorded <;> cases matchesIdentity <;> decide
+
+theorem live_matching_process_is_never_removed_without_reap (safeOwnGroup : Bool) :
+    staleRunDirAction true true true safeOwnGroup ≠ .removeOnly := by
+  cases safeOwnGroup <;> decide
 
 /-- Maximum number of unlocked diagnostic `run-*` directories retained after
 startup failures or unexpected crashes so repeated bind failures cannot leak

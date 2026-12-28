@@ -79,6 +79,14 @@ impl DefraRenderedRequestSink {
         node: Arc<EmbeddedNode>,
         identity: &dyn gents_store::identity::NodeIdentity,
     ) -> Result<Self> {
+        Self::new_managed_with_cache(node, identity, Arc::default())
+    }
+
+    pub fn new_managed_with_cache(
+        node: Arc<EmbeddedNode>,
+        identity: &dyn gents_store::identity::NodeIdentity,
+        block_pins: Arc<BlockPinCache>,
+    ) -> Result<Self> {
         let signer = identity
             .managed_agent_signer()
             .context("rendered request capture requires a managed Agent signer")?;
@@ -89,7 +97,7 @@ impl DefraRenderedRequestSink {
         Ok(Self {
             node,
             agent_signer: Some(signer),
-            block_pins: Arc::default(),
+            block_pins,
         })
     }
 
@@ -596,11 +604,18 @@ struct BlockPin {
 /// Committed pins, so a follow-up capture reads commits only for the blocks it
 /// adds. A stored block's `payload` field commit never changes.
 #[derive(Default)]
-struct BlockPinCache {
-    sessions: std::sync::Mutex<RapidHashMap<String, RapidHashMap<String, BlockPin>>>,
+pub struct BlockPinCache {
+    state: std::sync::Mutex<BlockPinCacheState>,
+}
+
+#[derive(Default)]
+struct BlockPinCacheState {
+    next_seq: u64,
+    sessions: RapidHashMap<String, RapidHashMap<String, (u64, BlockPin)>>,
 }
 
 const PIN_CACHE_MAX_PINS: usize = 8192;
+const PIN_CACHE_TRIM_TARGET: usize = (PIN_CACHE_MAX_PINS * 3) / 4;
 
 impl BlockPinCache {
     fn take(
@@ -608,8 +623,8 @@ impl BlockPinCache {
         session_doc_id: &str,
         blocks: &[&super::encoding::ChunkedBlock],
     ) -> std::collections::BTreeMap<String, BlockPin> {
-        let sessions = self.lock();
-        let Some(session) = sessions.get(session_doc_id) else {
+        let state = self.lock();
+        let Some(session) = state.sessions.get(session_doc_id) else {
             return std::collections::BTreeMap::new();
         };
         blocks
@@ -617,38 +632,60 @@ impl BlockPinCache {
             .filter_map(|block| {
                 session
                     .get(&block.content_key)
-                    .map(|pin| (block.content_key.clone(), pin.clone()))
+                    .map(|(_, pin)| (block.content_key.clone(), pin.clone()))
             })
             .collect()
     }
 
     fn record(&self, session_doc_id: &str, pins: std::collections::BTreeMap<String, BlockPin>) {
-        let mut sessions = self.lock();
-        sessions
-            .entry(session_doc_id.to_owned())
-            .or_default()
-            .extend(pins);
-        while sessions.values().map(RapidHashMap::len).sum::<usize>() > PIN_CACHE_MAX_PINS {
-            let victim = sessions
+        let mut state = self.lock();
+        let mut next_seq = state.next_seq;
+        {
+            let entry = state.sessions.entry(session_doc_id.to_owned()).or_default();
+            for (key, pin) in pins {
+                next_seq = next_seq.wrapping_add(1);
+                entry.insert(key, (next_seq, pin));
+            }
+        }
+        state.next_seq = next_seq;
+        while state
+            .sessions
+            .values()
+            .map(RapidHashMap::len)
+            .sum::<usize>()
+            > PIN_CACHE_MAX_PINS
+        {
+            let victim = state
+                .sessions
                 .keys()
                 .find(|session| session.as_str() != session_doc_id)
                 .cloned();
             match victim {
                 Some(victim) => {
-                    sessions.remove(&victim);
+                    state.sessions.remove(&victim);
                 }
                 None => {
-                    sessions.remove(session_doc_id);
+                    if let Some(active) = state.sessions.get_mut(session_doc_id) {
+                        if active.len() > PIN_CACHE_TRIM_TARGET {
+                            let mut by_age: Vec<(u64, String)> = active
+                                .iter()
+                                .map(|(key, (seq, _))| (*seq, key.clone()))
+                                .collect();
+                            by_age.sort_unstable_by_key(|(seq, _)| *seq);
+                            let evict = active.len().saturating_sub(PIN_CACHE_TRIM_TARGET);
+                            for (_, key) in by_age.into_iter().take(evict) {
+                                active.remove(&key);
+                            }
+                        }
+                    }
                     break;
                 }
             }
         }
     }
 
-    fn lock(
-        &self,
-    ) -> std::sync::MutexGuard<'_, RapidHashMap<String, RapidHashMap<String, BlockPin>>> {
-        self.sessions
+    fn lock(&self) -> std::sync::MutexGuard<'_, BlockPinCacheState> {
+        self.state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -1051,9 +1088,17 @@ pub fn defra_rendered_request_capture_factory_for_agent(
     node: Arc<EmbeddedNode>,
     identity: &dyn gents_store::identity::NodeIdentity,
 ) -> Result<RenderedRequestCaptureFactory> {
-    Ok(capture_factory(DefraRenderedRequestSink::new_managed(
-        node, identity,
-    )?))
+    defra_rendered_request_capture_factory_for_agent_with_cache(node, identity, Arc::default())
+}
+
+pub fn defra_rendered_request_capture_factory_for_agent_with_cache(
+    node: Arc<EmbeddedNode>,
+    identity: &dyn gents_store::identity::NodeIdentity,
+    block_pins: Arc<BlockPinCache>,
+) -> Result<RenderedRequestCaptureFactory> {
+    Ok(capture_factory(
+        DefraRenderedRequestSink::new_managed_with_cache(node, identity, block_pins)?,
+    ))
 }
 
 /// Fixture factory for a claimed request whose lifecycle holds the Agent's

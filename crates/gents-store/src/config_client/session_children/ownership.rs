@@ -784,7 +784,7 @@ async fn load_pending(
                 }
                 if !session_cache.contains_key(&child.session_doc_id) {
                     let parent = escape_graphql_string(&child.session_doc_id);
-                    let response = txn.execute(&format!(r#"{{ AgentSession(filter: {{ _docID: {{ _eq: "{parent}" }} }}, limit: 2) {{ _docID node_did session_id requester_did agent_did }} }}"#)).await?;
+                    let response = txn.execute(&format!(r#"{{ AgentSession(docID: "{parent}", limit: 2) {{ _docID node_did session_id requester_did agent_did }} }}"#)).await?;
                     let parents = response["data"]["AgentSession"]
                         .as_array()
                         .context("child parent query omitted rows")?;

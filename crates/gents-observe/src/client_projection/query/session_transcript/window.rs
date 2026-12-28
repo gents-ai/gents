@@ -19,13 +19,21 @@ pub(super) struct WindowReads {
     profiles: ProfileList,
 }
 
+/// Maximum recent inference calls scanned per live tip transcript snapshot.
+const MAX_TIP_SESSION_TARGET_CALLS: u64 = 256;
+
 impl WindowReads {
-    pub(super) fn new(node: &str, session: &str) -> Self {
+    pub(super) fn new(node: &str, session: &str, bounded_tip: bool) -> Self {
+        let calls = if bounded_tip {
+            InferenceCalls::new(node).recent_session_targets(session, MAX_TIP_SESSION_TARGET_CALLS)
+        } else {
+            InferenceCalls::new(node).session_targets(session)
+        };
         Self {
             queries: 0,
             rows: 0,
             tip_floor: None,
-            calls: InferenceCalls::new(node).session_targets(session),
+            calls,
             profiles: ProfileList::new(node),
         }
     }
@@ -145,7 +153,7 @@ async fn receding_tip_discards_both_halves_of_the_narrow_read() {
     )
     .await
     .unwrap();
-    let mut reads = WindowReads::new("node", "moving");
+    let mut reads = WindowReads::new("node", "moving", true);
     reads.probe_tip(&access, &messages, 1).await.unwrap();
     assert_eq!(reads.tip_floor, Some(2));
     ConfigAccess::write_local(

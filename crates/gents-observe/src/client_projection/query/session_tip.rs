@@ -127,16 +127,98 @@ pub async fn load_request_prompt_ownership_on(
     access: &ConfigAccess,
     requests: &[AgentRequestRow],
 ) -> Result<RequestPromptOwnership> {
+    load_request_prompt_ownership_with_known_on(access, requests, &[]).await
+}
+
+/// Resolves prompt ownership for `requests`, reusing already-loaded transcript
+/// page headers whenever they prove a request's prompt is materialized so live
+/// desktop snapshots avoid issuing `2 * N` redundant `AgentMessage` queries.
+pub async fn load_request_prompt_ownership_with_known_on(
+    access: &ConfigAccess,
+    requests: &[AgentRequestRow],
+    known_messages: &[gents_protocol::output::rows::TranscriptMessageRow],
+) -> Result<RequestPromptOwnership> {
     let mut facts = RequestPromptOwnership::default();
-    for chunk in requests.chunks(32) {
+    let mut pending = Vec::new();
+    for request in requests {
+        if let Some((doc, fact)) = resolve_prompt_ownership_from_known(request, known_messages)? {
+            facts.by_request_doc_id.insert(doc, fact);
+        } else {
+            pending.push(request.clone());
+        }
+    }
+    for chunk in pending.chunks(32) {
         let observations = prompt_observations(access, chunk).await?;
         decode_prompt_ownership(&observations, chunk, &mut facts)?;
     }
     Ok(facts)
 }
 
+fn resolve_prompt_ownership_from_known(
+    request: &AgentRequestRow,
+    known_messages: &[gents_protocol::output::rows::TranscriptMessageRow],
+) -> Result<Option<(String, RequestPromptFact)>> {
+    if known_messages.is_empty() {
+        return Ok(None);
+    }
+    let Some(doc) = request.doc_id.as_ref() else {
+        return Ok(None);
+    };
+    let (Some(node_did), Some(session_id)) =
+        (request.node_did.as_deref(), request.session_id.as_deref())
+    else {
+        return Ok(None);
+    };
+    let (owner, key, own) = input_owner(request)?;
+    let mut matching_prompts = known_messages.iter().filter(|row| {
+        row.message.request_doc_id.as_deref() == Some(owner.as_str())
+            && row.message.node_did == node_did
+            && row.message.session_id == session_id
+            && row.message.requester_did == request.requester_did
+            && row.message.message_key == key
+            && row.message.role == gents_protocol::output::MessageRole::User
+    });
+    let Some(prompt_row) = matching_prompts.next() else {
+        return Ok(None);
+    };
+    if matching_prompts.next().is_some() {
+        return Ok(None);
+    }
+    let anchor_row = if own {
+        known_messages
+            .iter()
+            .filter(|row| {
+                row.message.request_doc_id.as_deref() == Some(owner.as_str())
+                    && row.message.node_did == node_did
+                    && row.message.session_id == session_id
+                    && row.message.requester_did == request.requester_did
+            })
+            .min_by_key(|row| (row.message.sequence, row.message.message_key.as_str()))
+            .unwrap_or(prompt_row)
+    } else {
+        prompt_row
+    };
+    let input = request.input.clone().unwrap_or_default();
+    let first_sequence = (!gents_session::request::lifecycle::is_runtime_control_message(
+        &input,
+        &anchor_row.message.message_key,
+    ))
+    .then(|| i64::from(anchor_row.message.sequence));
+    Ok(Some((
+        doc.clone(),
+        RequestPromptFact {
+            node_did: node_did.to_owned(),
+            session_id: session_id.to_owned(),
+            requester_did: request.requester_did.clone(),
+            materialized: true,
+            first_sequence,
+        },
+    )))
+}
+
 async fn prompt_observations(access: &ConfigAccess, requests: &[AgentRequestRow]) -> Result<Value> {
     let mut views = Vec::new();
+    let mut has_separate_anchor = Vec::with_capacity(requests.len());
     for request in requests {
         let (owner, key, own) = input_owner(request)?;
         let scope = Scope::Session(gents_protocol::session::SessionScope {
@@ -155,25 +237,31 @@ async fn prompt_observations(access: &ConfigAccess, requests: &[AgentRequestRow]
         prompt.message_key = Some(key.clone());
         prompt.role = Some(gents_protocol::output::MessageRole::User);
         prompt.limit = Some(2);
-        let mut anchor = MessageRows::new(scope);
-        anchor.request_doc_ids = Some(vec![owner]);
-        anchor.limit = Some(1);
-        if !own {
-            anchor.message_key = Some(key);
-            anchor.role = Some(gents_protocol::output::MessageRole::User);
-        }
         views.push(MessageIdentities(prompt));
-        views.push(MessageIdentities(anchor));
-    }
-    let rows = access.read_views(&views).await?;
-    let mut observations = serde_json::Map::new();
-    for (index, rows) in rows.into_iter().enumerate() {
-        let key = if index % 2 == 0 {
-            format!("p{}", index / 2)
+        if own {
+            let mut anchor = MessageRows::new(scope);
+            anchor.request_doc_ids = Some(vec![owner]);
+            anchor.limit = Some(1);
+            views.push(MessageIdentities(anchor));
+            has_separate_anchor.push(true);
         } else {
-            format!("a{}", index / 2)
+            // For folded requests (`!own`), prompt and anchor share the exact
+            // same filter, so reusing the prompt observation avoids a second query.
+            has_separate_anchor.push(false);
+        }
+    }
+    let mut rows = access.read_views(&views).await?.into_iter();
+    let mut observations = serde_json::Map::new();
+    for (index, separate_anchor) in has_separate_anchor.into_iter().enumerate() {
+        let prompt_rows = rows.next().context("prompt lookup omitted batch item")?;
+        let anchor_rows = if separate_anchor {
+            rows.next()
+                .context("prompt anchor lookup omitted batch item")?
+        } else {
+            prompt_rows.iter().take(1).cloned().collect()
         };
-        observations.insert(key, serde_json::to_value(rows)?);
+        observations.insert(format!("p{index}"), serde_json::to_value(prompt_rows)?);
+        observations.insert(format!("a{index}"), serde_json::to_value(anchor_rows)?);
     }
     Ok(Value::Object(observations))
 }

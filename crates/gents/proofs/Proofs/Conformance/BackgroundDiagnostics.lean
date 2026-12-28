@@ -2,67 +2,19 @@ import Proofs.ToolCalls.Background.Diagnostics
 import Proofs.Conformance.Family
 import Proofs.Conformance.Functions.Session
 
+namespace BackgroundCompletion.Diagnostics
+
+deriving instance Lean.ToJson for EpochDisposition
+
+attribute [conformance_function] classifyEpoch isStranded isSettled countsAsPending
+
+end BackgroundCompletion.Diagnostics
+
 namespace Conformance.BackgroundDiagnostics
 
 open Lean BackgroundCompletion.Diagnostics
 
-deriving instance Lean.ToJson for FailedEpochState, FailedEpoch, EpochDisposition, RetainedEpochs
-
-structure DispositionInput where
-  acknowledged : Bool
-  completedInChain : Bool
-  latestState : RequestState
-  retryCountGtZero : Bool
-  budgetExhausted : Bool
-  isLatest : Bool
-  deriving Lean.ToJson
-
-structure DispositionOutput where
-  disposition : EpochDisposition
-  stranded : Bool
-  settled : Bool
-  deriving Lean.ToJson
-
-@[conformance_family]
-def epochDisposition : Family DispositionInput DispositionOutput where
-  inputs :=
-    [ { acknowledged := true, completedInChain := true, latestState := .completed,
-        retryCountGtZero := false, budgetExhausted := false, isLatest := true }
-    , { acknowledged := true, completedInChain := false, latestState := .failed,
-        retryCountGtZero := false, budgetExhausted := true, isLatest := false }
-    , { acknowledged := false, completedInChain := false, latestState := .claimed,
-        retryCountGtZero := false, budgetExhausted := false, isLatest := true }
-    , { acknowledged := false, completedInChain := false, latestState := .processing,
-        retryCountGtZero := false, budgetExhausted := false, isLatest := true }
-    , { acknowledged := false, completedInChain := false, latestState := .waitingForBackend,
-        retryCountGtZero := false, budgetExhausted := false, isLatest := true }
-    , { acknowledged := false, completedInChain := false, latestState := .resumingBackend,
-        retryCountGtZero := false, budgetExhausted := false, isLatest := true }
-    , { acknowledged := false, completedInChain := false, latestState := .pending,
-        retryCountGtZero := false, budgetExhausted := false, isLatest := true }
-    , { acknowledged := false, completedInChain := false, latestState := .pending,
-        retryCountGtZero := true, budgetExhausted := false, isLatest := true }
-    , { acknowledged := false, completedInChain := false, latestState := .workspaceBindingPending,
-        retryCountGtZero := false, budgetExhausted := false, isLatest := true }
-    , { acknowledged := false, completedInChain := false, latestState := .failed,
-        retryCountGtZero := true, budgetExhausted := true, isLatest := true }
-    , { acknowledged := false, completedInChain := false, latestState := .failed,
-        retryCountGtZero := false, budgetExhausted := false, isLatest := false }
-    , { acknowledged := false, completedInChain := false, latestState := .failed,
-        retryCountGtZero := false, budgetExhausted := false, isLatest := true }
-    , { acknowledged := false, completedInChain := false, latestState := .interrupted,
-        retryCountGtZero := false, budgetExhausted := false, isLatest := true }
-    , { acknowledged := false, completedInChain := false, latestState := .superseded,
-        retryCountGtZero := false, budgetExhausted := false, isLatest := true }
-    , { acknowledged := false, completedInChain := false, latestState := .dead,
-        retryCountGtZero := false, budgetExhausted := false, isLatest := true }
-    , { acknowledged := false, completedInChain := false, latestState := .completed,
-        retryCountGtZero := false, budgetExhausted := false, isLatest := true }
-    ]
-  model := fun i =>
-    let d := classifyEpoch i.acknowledged i.completedInChain i.latestState
-      i.retryCountGtZero i.budgetExhausted i.isLatest
-    { disposition := d, stranded := isStranded d, settled := isSettled d }
+deriving instance Lean.ToJson for FailedEpochState, FailedEpoch, RetainedEpochs
 
 structure RetentionEntry where
   id : Nat

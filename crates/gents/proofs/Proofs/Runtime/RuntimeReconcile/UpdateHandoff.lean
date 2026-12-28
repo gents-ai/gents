@@ -140,53 +140,177 @@ theorem same_build_installation_requires_released_store
   simp only [step] at h
   split at h <;> simp_all
 
+/-- Selecting the install action from update intent (`executableUpdate`) and
+digest equality (`digestsMatch`). Only a reconfiguration that neither updates
+the executable nor changes the build digest may use `installSameBuild`. -/
+def isSameBuild (executableUpdate digestsMatch : Bool) : Bool :=
+  !executableUpdate && digestsMatch
+
+def installAction (executableUpdate digestsMatch unchanged : Bool) : Action :=
+  if isSameBuild executableUpdate digestsMatch then .installSameBuild unchanged
+  else .install unchanged
+
+/-- A changed build (either `executableUpdate = true` or `digestsMatch = false`)
+can reach `installed` ONLY through `backedUp` (cold backup required). -/
+theorem changed_build_install_requires_cold_backup
+    (phase : Phase) (executableUpdate digestsMatch unchanged : Bool) (next : Phase)
+    (hchanged : executableUpdate = true ∨ digestsMatch = false)
+    (hstep : step phase (installAction executableUpdate digestsMatch unchanged) = some next) :
+    phase = .backedUp ∧ unchanged = true := by
+  have hsb : isSameBuild executableUpdate digestsMatch = false := by
+    rcases hchanged with h | h <;> simp [isSameBuild, h]
+  simp only [installAction, hsb, Bool.false_eq_true, ↓reduceIte] at hstep
+  exact installation_requires_cold_backup phase unchanged next hstep
+
+/-- Installing the identical build without a cold backup remains restorable
+even after exposure, because no schema/store migration occurred. -/
+theorem installSameBuild_restorable_after_exposure
+    (phase : Phase) (unchanged : Bool) (next : Phase)
+    (h : step phase (.installSameBuild unchanged) = some next) :
+    canRestore next true true = true := by
+  simp only [step] at h
+  split at h
+  · cases h
+    rfl
+  · cases h
+
 /-- How many finished (`healthy` or `failed`) service-update directories a home
-retains beyond any active/in-progress operation, the current operation, and the
-operation whose staged executable the installed service currently runs. Each
-binary update directory carries a full cold backup, so unbounded retention
-accumulates tens of gigabytes across upgrades. -/
+retains full cold-backup payloads for beyond any active operation, the current
+operation, and the operation whose staged executable the installed service
+currently runs. Heavy payloads (`backup/` and staged executables) are pruned
+while `plan.json` and `receipt.json` are always preserved so CLI idempotency
+keys remain intact. -/
 def finishedUpdateLimit : Nat := 2
+
+inductive UpdateRetentionStatus where
+  | active
+  | finished
+  | abandonedUnlocked
+  deriving DecidableEq, Repr
 
 structure UpdateEntry where
   id : Nat
-  finished : Bool
+  status : UpdateRetentionStatus
   deriving DecidableEq, Repr
 
-/-- Given service-update operation directories ordered newest first, retain
-every unfinished operation, the `current` operation, the `inUse` operation
-whose executable the service definition runs, and at most `limit` newest
-finished operations. -/
+/-- Action for an update directory during payload pruning: either keep all
+files or prune heavy payloads (`backup/`, staged binary/app) while preserving
+`plan.json` and `receipt.json`. -/
+inductive PrunePayloadAction where
+  | keepAll
+  | prunePayloadsKeepReceipts
+  deriving DecidableEq, Repr
+
+/-- Given service-update operation directories ordered newest first and whether
+the live installed executable (`inUse`) was reliably resolved (`inUseKnown`),
+return the IDs whose full payloads are retained. When `inUseKnown = false`
+(fail closed), every entry keeps its payloads. Active operations, `current`,
+`inUse`, and at most `limit` newest finished operations keep their payloads;
+older finished and unlocked abandoned operations have only their heavy payloads
+pruned while retaining `plan.json` and `receipt.json`. -/
 def retainedUpdatesWithin (limit : Nat) (newestFirst : List UpdateEntry)
-    (current inUse : Option Nat) : List Nat :=
-  let finished := newestFirst.filter (·.finished)
-  let keptNewestFinished := (finished.take limit).map (·.id)
-  (newestFirst.filter fun entry =>
-    !entry.finished ||
-      current == some entry.id ||
-      inUse == some entry.id ||
-      keptNewestFinished.contains entry.id).map (·.id)
+    (current inUse : Option Nat) (inUseKnown : Bool) : List Nat :=
+  if !inUseKnown then
+    newestFirst.map (·.id)
+  else
+    let finished := newestFirst.filter fun entry => entry.status == .finished
+    let keptNewestFinished := (finished.take limit).map (·.id)
+    (newestFirst.filter fun entry =>
+      entry.status == .active ||
+        current == some entry.id ||
+        inUse == some entry.id ||
+        keptNewestFinished.contains entry.id).map (·.id)
 
-def retainedUpdates (newestFirst : List UpdateEntry) (current inUse : Option Nat) : List Nat :=
-  retainedUpdatesWithin finishedUpdateLimit newestFirst current inUse
+def retainedUpdates (newestFirst : List UpdateEntry) (current inUse : Option Nat)
+    (inUseKnown : Bool) : List Nat :=
+  retainedUpdatesWithin finishedUpdateLimit newestFirst current inUse inUseKnown
 
-theorem unfinished_update_is_always_retained (limit : Nat) (entries : List UpdateEntry)
-    (current inUse : Option Nat) (entry : UpdateEntry)
-    (hmem : entry ∈ entries) (hunfinished : entry.finished = false) :
-    entry.id ∈ retainedUpdatesWithin limit entries current inUse := by
-  simp only [retainedUpdatesWithin, List.mem_map, List.mem_filter]
-  exact ⟨entry, ⟨hmem, by simp [hunfinished]⟩, rfl⟩
+def pruneAction (limit : Nat) (newestFirst : List UpdateEntry) (current inUse : Option Nat)
+    (inUseKnown : Bool) (id : Nat) : PrunePayloadAction :=
+  if (retainedUpdatesWithin limit newestFirst current inUse inUseKnown).contains id then
+    .keepAll
+  else
+    .prunePayloadsKeepReceipts
+
+theorem unknown_in_use_prunes_nothing (limit : Nat) (entries : List UpdateEntry)
+    (current inUse : Option Nat) :
+    retainedUpdatesWithin limit entries current inUse false = entries.map (·.id) := by
+  simp [retainedUpdatesWithin]
+
+theorem active_update_is_always_retained (limit : Nat) (entries : List UpdateEntry)
+    (current inUse : Option Nat) (inUseKnown : Bool) (entry : UpdateEntry)
+    (hmem : entry ∈ entries) (hactive : entry.status = .active) :
+    entry.id ∈ retainedUpdatesWithin limit entries current inUse inUseKnown := by
+  cases inUseKnown
+  · simp only [retainedUpdatesWithin, Bool.not_false, ↓reduceIte, List.mem_map]
+    exact ⟨entry, hmem, rfl⟩
+  · simp only [retainedUpdatesWithin, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+      List.mem_map, List.mem_filter]
+    exact ⟨entry, ⟨hmem, by simp [hactive]⟩, rfl⟩
 
 theorem in_use_update_is_always_retained (limit : Nat) (entries : List UpdateEntry)
-    (current : Option Nat) (entry : UpdateEntry) (hmem : entry ∈ entries) :
-    entry.id ∈ retainedUpdatesWithin limit entries current (some entry.id) := by
-  simp only [retainedUpdatesWithin, List.mem_map, List.mem_filter]
-  exact ⟨entry, ⟨hmem, by simp⟩, rfl⟩
+    (current : Option Nat) (inUseKnown : Bool) (entry : UpdateEntry) (hmem : entry ∈ entries) :
+    entry.id ∈ retainedUpdatesWithin limit entries current (some entry.id) inUseKnown := by
+  cases inUseKnown
+  · simp only [retainedUpdatesWithin, Bool.not_false, ↓reduceIte, List.mem_map]
+    exact ⟨entry, hmem, rfl⟩
+  · simp only [retainedUpdatesWithin, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+      List.mem_map, List.mem_filter]
+    exact ⟨entry, ⟨hmem, by simp⟩, rfl⟩
 
 theorem current_update_is_always_retained (limit : Nat) (entries : List UpdateEntry)
-    (inUse : Option Nat) (entry : UpdateEntry) (hmem : entry ∈ entries) :
-    entry.id ∈ retainedUpdatesWithin limit entries (some entry.id) inUse := by
-  simp only [retainedUpdatesWithin, List.mem_map, List.mem_filter]
-  exact ⟨entry, ⟨hmem, by simp⟩, rfl⟩
+    (inUse : Option Nat) (inUseKnown : Bool) (entry : UpdateEntry) (hmem : entry ∈ entries) :
+    entry.id ∈ retainedUpdatesWithin limit entries (some entry.id) inUse inUseKnown := by
+  cases inUseKnown
+  · simp only [retainedUpdatesWithin, Bool.not_false, ↓reduceIte, List.mem_map]
+    exact ⟨entry, hmem, rfl⟩
+  · simp only [retainedUpdatesWithin, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
+      List.mem_map, List.mem_filter]
+    exact ⟨entry, ⟨hmem, by simp⟩, rfl⟩
+
+private theorem filter_prefix_keys {α : Type} (f : α → Nat) :
+    ∀ (n : Nat) (l : List α), (l.map f).Nodup →
+      l.filter (fun x => ((l.take n).map f).contains (f x)) = l.take n
+  | 0, l, _ => by simp
+  | _ + 1, [], _ => by simp
+  | n + 1, hd :: tl, hnd => by
+      simp only [List.map_cons, List.nodup_cons] at hnd
+      rcases hnd with ⟨hnotin, hnd_tl⟩
+      simp only [List.take_succ_cons, List.map_cons, List.filter_cons,
+        List.contains_cons, beq_self_eq_true, Bool.true_or, ↓reduceIte]
+      congr 1
+      have hcongr :
+          tl.filter (fun x => (f x == f hd) || ((tl.take n).map f).contains (f x)) =
+          tl.filter (fun x => ((tl.take n).map f).contains (f x)) := by
+        apply List.filter_congr
+        intro x hx
+        have hne : f x ≠ f hd := fun heq => hnotin (List.mem_map.mpr ⟨x, hx, heq⟩)
+        simp [bne_iff_ne, hne]
+      rw [hcongr]
+      exact filter_prefix_keys f n tl hnd_tl
+
+/-- When `inUseKnown = true`, every entry is finished, IDs are distinct, and
+neither `current` nor `inUse` pins an older entry, at most `limit` finished
+update directories retain their heavy payloads. -/
+theorem finished_updates_retained_bounded (limit : Nat) (entries : List UpdateEntry)
+    (hfin : ∀ e ∈ entries, e.status = .finished)
+    (hnodup : (entries.map (·.id)).Nodup) :
+    (retainedUpdatesWithin limit entries none none true).length ≤ limit := by
+  have hall : entries.filter (fun e => e.status == .finished) = entries :=
+    List.filter_eq_self.mpr fun e he => by simp [hfin e he]
+  have hfilt :
+      (entries.filter fun entry =>
+        entry.status == .active ||
+          (none : Option Nat) == some entry.id ||
+          (none : Option Nat) == some entry.id ||
+          ((entries.take limit).map (·.id)).contains entry.id) =
+      entries.filter (fun entry => ((entries.take limit).map (·.id)).contains entry.id) := by
+    apply List.filter_congr
+    intro e he
+    simp [hfin e he]
+  simp only [retainedUpdatesWithin, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hall,
+    hfilt, filter_prefix_keys (·.id) limit entries hnodup, List.length_map]
+  exact List.length_take_le limit entries
 
 theorem register_requires_lock_and_live_phase (caller : Registrant) (lockTaken : Bool)
     (phase : Phase) (h : helperRegistration caller lockTaken phase = .register) :

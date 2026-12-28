@@ -271,7 +271,35 @@ impl ProcessIdentity {
         }
     }
 
-    /// Nothing is signalled unless `before` admits termination.
+    /// Whether this identity names an isolated process group (`pid == pgid`)
+    /// distinct from the current process and its process group, so signalling
+    /// `-pgid` cannot hit the daemon or an unrelated process group.
+    pub fn is_safe_own_group(&self) -> bool {
+        if self.pid <= 0 || self.pgid <= 0 || self.pid != self.pgid {
+            return false;
+        }
+        if self.pid == std::process::id() as i32 {
+            return false;
+        }
+        #[cfg(unix)]
+        {
+            if self.pgid == unsafe { libc::getpgrp() } {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn leader_pid_reused(&self) -> bool {
+        matches!(
+            platform::process_info(self.pid),
+            Some(info) if !info.zombie && info.start != self.start
+        )
+    }
+
+    /// Nothing is signalled unless `before` admits termination. Re-checks
+    /// leader identity after `TERM_GRACE` so a PID/PGID reused during the grace
+    /// window is never sent `SIGKILL`.
     pub async fn stop(&self) -> (ProcessObservation, ProcessObservation) {
         let before = self.observe();
         if !before.may_terminate() {
@@ -281,6 +309,9 @@ impl ProcessIdentity {
         let after_term = self.await_signalled_group_exit(TERM_GRACE).await;
         if after_term == ProcessObservation::Exited {
             return (before, after_term);
+        }
+        if self.leader_pid_reused() {
+            return (before, ProcessObservation::Unowned);
         }
         platform::signal_group(self.pgid, libc_signal::KILL);
         (before, self.await_signalled_group_exit(KILL_GRACE).await)

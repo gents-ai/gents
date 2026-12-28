@@ -31,6 +31,8 @@ pub struct BackgroundCompletionDiagnostics {
     pub oldest_pending_age_seconds: Option<i64>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub omitted_settled_epochs: usize,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub epoch_counts_by_state: BTreeMap<String, usize>,
     pub epochs: Vec<BackgroundCompletionEpochDiagnostic>,
 }
 
@@ -83,6 +85,10 @@ impl EpochDisposition {
                 | Self::Interrupted
                 | Self::Superseded
         )
+    }
+
+    pub fn counts_as_pending(self) -> bool {
+        !self.is_settled()
     }
 }
 
@@ -455,6 +461,8 @@ fn summarize(
             || scanned_notifications >= NOTIFICATION_SCAN_LIMIT,
         ..Default::default()
     };
+    let mut classified_epochs: Vec<(EpochDisposition, BackgroundCompletionEpochDiagnostic)> =
+        Vec::new();
     for (root_request_id, mut chain) in wakes_by_root {
         chain.sort_by(|left, right| wake_rank(left).cmp(&wake_rank(right)));
         let latest = chain.last().expect("wake chain is non-empty");
@@ -514,19 +522,15 @@ fn summarize(
         );
         let state = disposition.as_str();
         let stranded = pending_notification_count > 0 && disposition.is_stranded();
-        let settled_without_delivery = matches!(
-            disposition,
-            EpochDisposition::Interrupted | EpochDisposition::Superseded
-        );
-        let pending_age_seconds = if settled_without_delivery {
-            None
-        } else {
+        let pending_age_seconds = if disposition.counts_as_pending() {
             pending_age_seconds
-        };
-        let counted_pending = if settled_without_delivery {
-            0
         } else {
+            None
+        };
+        let counted_pending = if disposition.counts_as_pending() {
             pending_notification_count
+        } else {
+            0
         };
 
         diagnostics.pending_notifications += counted_pending;
@@ -538,9 +542,13 @@ fn summarize(
                 (None, Some(age)) => Some(age),
                 (current, None) => current,
             };
-        diagnostics
-            .epochs
-            .push(BackgroundCompletionEpochDiagnostic {
+        *diagnostics
+            .epoch_counts_by_state
+            .entry(state.to_string())
+            .or_default() += 1;
+        classified_epochs.push((
+            disposition,
+            BackgroundCompletionEpochDiagnostic {
                 root_request_id: root_request_id.clone(),
                 active_request_id: latest.request_id.clone(),
                 session_id: latest.session_id.clone().expect("validated session_id"),
@@ -574,22 +582,21 @@ fn summarize(
                 created_at: latest.created_at.clone(),
                 claimed_at: latest.claimed_at.clone(),
                 terminalized_at: latest.terminalized_at.clone(),
-            });
+            },
+        ));
     }
-    diagnostics.epochs.sort_by(|left, right| {
+    classified_epochs.sort_by(|(_, left), (_, right)| {
         right
             .pending_age_seconds
             .cmp(&left.pending_age_seconds)
             .then_with(|| right.created_at.cmp(&left.created_at))
             .then_with(|| left.root_request_id.cmp(&right.root_request_id))
     });
-    let (kept_epochs, omitted_settled_epochs) = retain_epochs(diagnostics.epochs, |epoch| {
-        matches!(
-            epoch.state.as_str(),
-            "acknowledged" | "acknowledged_by_successor" | "interrupted" | "superseded"
-        )
-    });
-    diagnostics.epochs = kept_epochs;
+    let (kept_epochs, omitted_settled_epochs) =
+        retain_epochs(classified_epochs, |(disposition, _)| {
+            disposition.is_settled()
+        });
+    diagnostics.epochs = kept_epochs.into_iter().map(|(_, epoch)| epoch).collect();
     diagnostics.omitted_settled_epochs = omitted_settled_epochs;
     diagnostics
 }
@@ -1064,25 +1071,29 @@ mod tests {
     }
 
     #[test]
-    fn epoch_disposition_conforms_to_lean() {
-        gents_lean_vocab::families::background_diagnostics_epoch_disposition::replay::<
+    fn epoch_classifier_and_predicates_conform_to_lean() {
+        gents_lean_vocab::families::background_completion_diagnostics_classify_epoch::replay::<
             EpochDisposition,
             RequestLifecycleState,
         >(|i| {
-            let disposition = classify_epoch(
+            classify_epoch(
                 i.acknowledged,
                 i.completed_in_chain,
                 Some(i.latest_state),
                 i.retry_count_gt_zero,
                 i.budget_exhausted,
                 i.is_latest,
-            );
-            gents_lean_vocab::families::background_diagnostics_epoch_disposition::DispositionOutput {
-                disposition,
-                stranded: disposition.is_stranded(),
-                settled: disposition.is_settled(),
-            }
+            )
         });
+        gents_lean_vocab::families::background_completion_diagnostics_is_stranded::replay::<
+            EpochDisposition,
+        >(|i| i.epoch_disposition.is_stranded());
+        gents_lean_vocab::families::background_completion_diagnostics_is_settled::replay::<
+            EpochDisposition,
+        >(|i| i.epoch_disposition.is_settled());
+        gents_lean_vocab::families::background_completion_diagnostics_counts_as_pending::replay::<
+            EpochDisposition,
+        >(|i| i.d.counts_as_pending());
     }
 
     #[test]

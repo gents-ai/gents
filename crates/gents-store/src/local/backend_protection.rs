@@ -1114,7 +1114,20 @@ impl<'a> ProtectedBackendStore<'a> {
                     let Some(journal) = super::store_migration::load_journal(&finish_data)? else {
                         return Ok(false);
                     };
-                    if !super::store_migration::may_finish(journal.phase, true) {
+                    let manifest_matches = super::store_migration::read_manifest(&finish_data)?
+                        .is_some_and(|manifest| {
+                            manifest.lineage == journal.to_lineage
+                                && manifest.migrated_from == Some(journal.from_lineage)
+                        });
+                    if !super::store_migration::may_finish(journal.phase, manifest_matches) {
+                        if !manifest_matches {
+                            tracing::warn!(
+                                data_dir = %finish_data.display(),
+                                from_lineage = journal.from_lineage,
+                                to_lineage = journal.to_lineage,
+                                "skipping staged-migration finish because store manifest lineage does not match promoted journal"
+                            );
+                        }
                         return Ok(false);
                     }
                     super::store_migration::finish_staged_migration(&finish_data, true)?;

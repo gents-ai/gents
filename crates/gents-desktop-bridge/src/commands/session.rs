@@ -127,9 +127,10 @@ pub async fn session_snapshot(
                 .cloned()
                 .collect::<Vec<_>>()
         };
-        gents_observe::client_projection::query::load_request_prompt_ownership_on(
+        gents_observe::client_projection::query::load_request_prompt_ownership_with_known_on(
             &operator_access,
             &requests,
+            &transcript_page.store.transcript_messages,
         )
         .await
     };

@@ -596,6 +596,10 @@ async fn same_build_reconfiguration_transitions_from_released_to_installed_witho
 #[test]
 fn prune_finished_updates_removes_old_terminal_dirs_while_preserving_in_use_and_active() {
     let root = tempfile::tempdir().unwrap();
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
     let make_op = |phase: Phase, stamp_secs: u64| -> PathBuf {
         let id = uuid::Uuid::new_v4();
         let dir = root.path().join(id.to_string());
@@ -609,32 +613,65 @@ fn prune_finished_updates_removes_old_terminal_dirs_while_preserving_in_use_and_
             directory: dir.clone(),
         };
         files::write_json(&dir.join("receipt.json"), &receipt).unwrap();
+        std::fs::write(dir.join("plan.json"), b"{\"version\":1}").unwrap();
         std::fs::write(dir.join("gents"), b"bin").unwrap();
         let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(stamp_secs);
         let times = std::fs::FileTimes::new().set_modified(time);
         std::fs::File::open(&dir).unwrap().set_times(times).unwrap();
         dir
     };
-    let oldest_in_use = make_op(Phase::Healthy, 100);
-    let old_failed = make_op(Phase::Failed, 200);
-    let old_healthy = make_op(Phase::Healthy, 300);
-    let active = make_op(Phase::Installed, 350);
-    let recent_a = make_op(Phase::Healthy, 400);
-    let recent_b = make_op(Phase::Healthy, 500);
+    let oldest_in_use = make_op(Phase::Healthy, now_secs - 500);
+    let old_failed = make_op(Phase::Failed, now_secs - 400);
+    let old_healthy = make_op(Phase::Healthy, now_secs - 300);
+    let abandoned = make_op(Phase::Released, 1_600_000_000);
+    let active = make_op(Phase::Installed, now_secs - 200);
+    let recent_a = make_op(Phase::Healthy, now_secs - 100);
+    let recent_b = make_op(Phase::Healthy, now_secs - 50);
 
-    let removed = prune_finished_updates(
+    // Fail closed when installed_program is None: nothing is pruned.
+    assert_eq!(
+        prune_finished_updates(root.path(), Some(&recent_b), None).unwrap(),
+        0
+    );
+    assert!(old_failed.join("backup").is_dir());
+
+    let pruned = prune_finished_updates(
         root.path(),
         Some(&recent_b),
         Some(&oldest_in_use.join("gents")),
     )
     .unwrap();
-    assert_eq!(removed, 2);
-    assert!(oldest_in_use.is_dir(), "in_use update dir must be kept");
-    assert!(active.is_dir(), "unfinished update dir must be kept");
-    assert!(recent_a.is_dir(), "newest finished dirs within limit kept");
-    assert!(recent_b.is_dir(), "current update dir must be kept");
-    assert!(!old_failed.exists(), "old failed backup must be pruned");
-    assert!(!old_healthy.exists(), "old healthy backup must be pruned");
+    assert_eq!(pruned, 3);
+    assert!(
+        oldest_in_use.join("backup").is_dir() && oldest_in_use.join("gents").is_file(),
+        "in_use update dir payloads must be kept"
+    );
+    assert!(
+        active.join("backup").is_dir() && active.join("gents").is_file(),
+        "active unfinished update dir must be kept"
+    );
+    assert!(
+        recent_a.join("backup").is_dir(),
+        "newest finished dirs within limit kept"
+    );
+    assert!(
+        recent_b.join("backup").is_dir(),
+        "current update dir must be kept"
+    );
+    for dir in [&old_failed, &old_healthy, &abandoned] {
+        assert!(
+            !dir.join("backup").exists(),
+            "heavy backup payload must be pruned"
+        );
+        assert!(
+            !dir.join("gents").exists(),
+            "staged binary payload must be pruned"
+        );
+        assert!(
+            dir.join("receipt.json").is_file() && dir.join("plan.json").is_file(),
+            "plan.json and receipt.json must survive pruning for CLI idempotency"
+        );
+    }
 }
 
 #[test]

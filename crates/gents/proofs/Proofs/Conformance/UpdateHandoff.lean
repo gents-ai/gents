@@ -76,25 +76,56 @@ def preflight : Conformance.Family PreflightCase PreflightVerdict where
     registered := registerAfterPreflight
       c.verified c.keychainCustody c.keyReadableWithoutInteraction }
 
-deriving instance Lean.ToJson for UpdateEntry
+deriving instance Lean.ToJson for UpdateRetentionStatus, UpdateEntry
 
 structure FinishedRetentionCase where
   entries : List UpdateEntry
   current : Option Nat
   inUse : Option Nat
+  inUseKnown : Bool
   deriving ToJson
 
 @[conformance_family]
 def finishedRetention : Conformance.Family FinishedRetentionCase (List Nat) where
   inputs :=
-    [ { entries := [], current := none, inUse := none }
-    , { entries := [⟨1, true⟩, ⟨2, true⟩], current := some 1, inUse := none }
-    , { entries := [⟨1, true⟩, ⟨2, true⟩, ⟨3, true⟩, ⟨4, true⟩], current := some 1, inUse := none }
-    , { entries := [⟨1, true⟩, ⟨2, true⟩, ⟨3, true⟩, ⟨4, true⟩], current := some 1, inUse := some 4 }
-    , { entries := [⟨1, false⟩, ⟨2, true⟩, ⟨3, true⟩, ⟨4, true⟩, ⟨5, false⟩],
-        current := some 1, inUse := none }
-    , { entries := [⟨1, true⟩, ⟨2, true⟩, ⟨3, true⟩, ⟨4, true⟩], current := some 4, inUse := some 3 }
+    [ { entries := [], current := none, inUse := none, inUseKnown := true }
+    , { entries := [⟨1, .finished⟩, ⟨2, .finished⟩], current := some 1, inUse := none,
+        inUseKnown := true }
+    , { entries := [⟨1, .finished⟩, ⟨2, .finished⟩, ⟨3, .finished⟩, ⟨4, .finished⟩],
+        current := some 1, inUse := none, inUseKnown := true }
+    , { entries := [⟨1, .finished⟩, ⟨2, .finished⟩, ⟨3, .finished⟩, ⟨4, .finished⟩],
+        current := some 1, inUse := some 4, inUseKnown := true }
+    , { entries := [⟨1, .active⟩, ⟨2, .finished⟩, ⟨3, .finished⟩, ⟨4, .finished⟩,
+                    ⟨5, .abandonedUnlocked⟩],
+        current := some 1, inUse := none, inUseKnown := true }
+    , { entries := [⟨1, .finished⟩, ⟨2, .finished⟩, ⟨3, .finished⟩, ⟨4, .abandonedUnlocked⟩],
+        current := some 1, inUse := some 4, inUseKnown := true }
+    , { entries := [⟨1, .finished⟩, ⟨2, .finished⟩, ⟨3, .finished⟩, ⟨4, .finished⟩],
+        current := some 1, inUse := none, inUseKnown := false }
     ]
-  model := fun c => retainedUpdates c.entries c.current c.inUse
+  model := fun c => retainedUpdates c.entries c.current c.inUse c.inUseKnown
+
+structure InstallSelectionCase where
+  phase : Phase
+  executableUpdate : Bool
+  digestsMatch : Bool
+  unchanged : Bool
+  deriving ToJson
+
+structure InstallSelectionVerdict where
+  sameBuild : Bool
+  next : Option Phase
+  deriving ToJson
+
+@[conformance_family]
+def installSelection : Conformance.Family InstallSelectionCase InstallSelectionVerdict where
+  inputs := [Phase.retired, .released, .backedUp, .installed].flatMap fun phase =>
+    [false, true].flatMap fun executableUpdate =>
+      [false, true].flatMap fun digestsMatch =>
+        [false, true].map fun unchanged =>
+          { phase, executableUpdate, digestsMatch, unchanged }
+  model := fun c =>
+    { sameBuild := isSameBuild c.executableUpdate c.digestsMatch
+      next := step c.phase (installAction c.executableUpdate c.digestsMatch c.unchanged) }
 
 end Conformance.UpdateHandoff

@@ -256,11 +256,11 @@ pub(super) async fn apply(
         .await?;
         receipt
             .transition(
-                if same_build {
-                    Action::InstallSameBuild(true)
-                } else {
-                    Action::Install(true)
-                },
+                gents_protocol::serve_lifecycle::update::install_action(
+                    plan.intent.executable_update,
+                    plan.intent.digest == plan.prior_build,
+                    true,
+                ),
                 "Verified executable and preserved service settings installed",
             )
             .await?;

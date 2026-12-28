@@ -377,6 +377,123 @@ async fn resolve_startup_until_with_prior(
     Ok((control_subscription, resolved_snapshot, recovery_report))
 }
 
+async fn sweep_scratch_on_startup(node: &Arc<defra_node::Node>, home: &std::path::Path) {
+    let home_dir = home.to_path_buf();
+    let opened = nuclei::task::spawn_blocking(move || {
+        if !home_dir
+            .join(gents_store::local::home::SCRATCH_DIR_NAME)
+            .is_dir()
+        {
+            return Ok(None);
+        }
+        let root = gents_store::local::scratch::ScratchRoot::open(&home_dir)?;
+        let current_pid = std::process::id();
+        let _ = root.release_exited(|holder| {
+            let Some(raw_pid) = holder.strip_prefix("runtime:") else {
+                return false;
+            };
+            let Ok(pid) = raw_pid.parse::<u32>() else {
+                return false;
+            };
+            if pid == current_pid {
+                return false;
+            }
+            #[cfg(unix)]
+            {
+                let pid_i32 = i32::try_from(pid).unwrap_or(-1);
+                if pid_i32 <= 0 {
+                    return true;
+                }
+                let rc = unsafe { libc::kill(pid_i32, 0) };
+                rc != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = pid;
+                false
+            }
+        });
+        root.request_all()?;
+        Ok::<_, gents_store::local::scratch::ScratchError>(Some(root))
+    })
+    .await;
+    let root = match opened {
+        Ok(Some(root)) => root,
+        Ok(None) => return,
+        Err(error) => {
+            tracing::warn!(%error, "could not prepare scratch directory for startup sweep");
+            return;
+        }
+    };
+    let Some(node_did) = node.node_identity_did().and_then(|did| did.parse().ok()) else {
+        return;
+    };
+    let access = gents_store::config_client::ConfigAccess::local_as(node.clone(), node_did);
+    match root
+        .sweep_owned(|class, key| {
+            let access = access.clone();
+            async move {
+                match class {
+                    gents_store::local::scratch::ScratchClass::Source => {
+                        use gents_protocol::document_query::{
+                            fields::source_workspace, Query, Selection,
+                        };
+                        let query = Query::<source_workspace::Doc>::select(Selection::doc_id())
+                            .doc_id(key)
+                            .render();
+                        match access
+                            .execute_with_variables(&query.document, &query.variables)
+                            .await
+                        {
+                            Ok(response) => {
+                                let exists = response
+                                    .pointer("/data/SourceWorkspace")
+                                    .and_then(serde_json::Value::as_array)
+                                    .is_some_and(|rows| !rows.is_empty());
+                                if exists {
+                                    gents_store::local::scratch::OwnerLiveness::Live
+                                } else {
+                                    gents_store::local::scratch::OwnerLiveness::Dead
+                                }
+                            }
+                            Err(_) => gents_store::local::scratch::OwnerLiveness::Unknown,
+                        }
+                    }
+                    gents_store::local::scratch::ScratchClass::Preview => {
+                        gents_store::local::scratch::OwnerLiveness::Unknown
+                    }
+                }
+            }
+        })
+        .await
+    {
+        Ok(report) => {
+            let removed = report
+                .passes
+                .iter()
+                .filter(|pass| pass.disposition == gents_store::local::scratch::Disposition::Remove)
+                .count();
+            let cleared = report
+                .passes
+                .iter()
+                .filter(|pass| {
+                    pass.disposition == gents_store::local::scratch::Disposition::ClearTmp
+                })
+                .count();
+            if removed > 0 || cleared > 0 {
+                tracing::info!(
+                    removed,
+                    cleared,
+                    "swept stale scratch directories on startup"
+                );
+            }
+        }
+        Err(error) => {
+            tracing::warn!(%error, "scratch startup sweep encountered an error");
+        }
+    }
+}
+
 async fn run_agent_owned(
     agent: Gents,
     mut external_shutdown: watch::Receiver<bool>,
@@ -407,6 +524,9 @@ async fn run_agent_owned(
     .with_registry_url(agent.registry_url().map(str::to_owned))
     .with_usage_cache(agent.usage_cache().clone())
     .with_native_executables(agent.native_executables().clone());
+    if let Some(home) = agent.plugins().home() {
+        sweep_scratch_on_startup(&agent.node, home).await;
+    }
     registry::probe_and_promote_enabled_backends(&agent.node).await;
 
     let (control_subscription, resolved_snapshot, recovery_report) = nuclei::select! {
