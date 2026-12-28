@@ -162,16 +162,73 @@ pub fn crash_history_path(home_dir: &Path) -> PathBuf {
         .join(CRASH_HISTORY_FILE_NAME)
 }
 
+/// Per-subsystem enablement policy for a given boot posture.
+///
+/// Mirrors `Proofs.Runtime.Recovery.Mode.SubsystemPolicy`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SubsystemPolicy {
+    pub store_and_acp: bool,
+    pub startup_sweep_only: bool,
+    pub control_and_readiness: bool,
+    pub observability: bool,
+    pub request_claiming: bool,
+    pub automation: bool,
+    pub packs_plugins_mcp: bool,
+    pub p2p_sync: bool,
+    pub search_indexer_and_embed: bool,
+    pub voice_and_media: bool,
+}
+
 /// Pure transition matching `Proofs.Runtime.Recovery.Mode.postureAfterExit`.
+///
+/// Owns both the resulting posture and the updated `unclean_streak`.
 pub const fn posture_after_exit(
     current: BootPosture,
-    exit: ExitKind,
     unclean_streak: u64,
+    threshold: u64,
+    exit: ExitKind,
+) -> (BootPosture, u64) {
+    match exit {
+        ExitKind::Clean => (current, 0),
+        ExitKind::Unclean => {
+            let next_streak = unclean_streak.saturating_add(1);
+            let next_posture = match current {
+                BootPosture::Recovery { cause } => BootPosture::Recovery { cause },
+                BootPosture::NormalTrial => BootPosture::Recovery {
+                    cause: RecoveryCause::TrialFailed,
+                },
+                BootPosture::Normal => {
+                    if threshold > 0 && next_streak >= threshold {
+                        BootPosture::Recovery {
+                            cause: RecoveryCause::CrashLoop,
+                        }
+                    } else {
+                        BootPosture::Normal
+                    }
+                }
+            };
+            (next_posture, next_streak)
+        }
+    }
+}
+
+/// Pure transition matching `Proofs.Runtime.Recovery.Mode.nextBootPosture`.
+pub const fn next_boot_posture(
+    persisted: BootPosture,
+    unclean_streak: u64,
+    threshold: u64,
+    manual_recovery: bool,
 ) -> BootPosture {
-    match (current, exit) {
-        (BootPosture::Normal, ExitKind::Clean) => BootPosture::Normal,
-        (BootPosture::Normal, ExitKind::Unclean) => {
-            if unclean_streak >= CRASH_LOOP_RESTARTS {
+    if manual_recovery {
+        return BootPosture::Recovery {
+            cause: RecoveryCause::Manual,
+        };
+    }
+    match persisted {
+        BootPosture::Recovery { cause } => BootPosture::Recovery { cause },
+        BootPosture::NormalTrial => BootPosture::NormalTrial,
+        BootPosture::Normal => {
+            if threshold > 0 && unclean_streak >= threshold {
                 BootPosture::Recovery {
                     cause: RecoveryCause::CrashLoop,
                 }
@@ -179,27 +236,6 @@ pub const fn posture_after_exit(
                 BootPosture::Normal
             }
         }
-        (BootPosture::NormalTrial, ExitKind::Clean) => BootPosture::Normal,
-        (BootPosture::NormalTrial, ExitKind::Unclean) => BootPosture::Recovery {
-            cause: RecoveryCause::TrialFailed,
-        },
-        (BootPosture::Recovery { cause }, _) => BootPosture::Recovery { cause },
-    }
-}
-
-/// Pure transition matching `Proofs.Runtime.Recovery.Mode.nextBootPosture`.
-pub const fn next_boot_posture(
-    prev_posture: BootPosture,
-    prev_exit: ExitKind,
-    unclean_streak: u64,
-    manual_recovery: bool,
-) -> BootPosture {
-    if manual_recovery {
-        BootPosture::Recovery {
-            cause: RecoveryCause::Manual,
-        }
-    } else {
-        posture_after_exit(prev_posture, prev_exit, unclean_streak)
     }
 }
 
@@ -212,10 +248,49 @@ pub const fn promote_from_recovery(current: BootPosture) -> BootPosture {
 }
 
 /// Pure transition matching `Proofs.Runtime.Recovery.Mode.postureAfterSoak`.
-pub const fn posture_after_soak(current: BootPosture) -> BootPosture {
-    match current {
-        BootPosture::NormalTrial => BootPosture::Normal,
-        other => other,
+///
+/// Graduating from `NormalTrial` to `Normal` resets `unclean_streak` to `0`.
+pub const fn posture_after_soak(
+    current: BootPosture,
+    unclean_streak: u64,
+    soak_passed: bool,
+) -> (BootPosture, u64) {
+    match (current, soak_passed) {
+        (BootPosture::NormalTrial, true) => (BootPosture::Normal, 0),
+        (other, _) => (other, unclean_streak),
+    }
+}
+
+/// Pure fencing policy matching `Proofs.Runtime.Recovery.Mode.subsystemPolicy`.
+pub const fn subsystem_policy(
+    posture: BootPosture,
+    allow_p2p_in_recovery: bool,
+) -> SubsystemPolicy {
+    match posture {
+        BootPosture::Recovery { .. } => SubsystemPolicy {
+            store_and_acp: true,
+            startup_sweep_only: true,
+            control_and_readiness: true,
+            observability: true,
+            request_claiming: false,
+            automation: false,
+            packs_plugins_mcp: false,
+            p2p_sync: allow_p2p_in_recovery,
+            search_indexer_and_embed: false,
+            voice_and_media: false,
+        },
+        BootPosture::Normal | BootPosture::NormalTrial => SubsystemPolicy {
+            store_and_acp: true,
+            startup_sweep_only: true,
+            control_and_readiness: true,
+            observability: true,
+            request_claiming: true,
+            automation: true,
+            packs_plugins_mcp: true,
+            p2p_sync: true,
+            search_indexer_and_embed: true,
+            voice_and_media: true,
+        },
     }
 }
 
@@ -300,7 +375,13 @@ pub fn record_boot_start(
 
     let (recorded_unclean_exit, recommended_posture) = match previous {
         Some(prior) if !prior.clean_exit => {
-            history.unclean_streak = history.unclean_streak.saturating_add(1);
+            let (posture_from_exit, next_streak) = posture_after_exit(
+                prior.posture,
+                history.unclean_streak,
+                CRASH_LOOP_RESTARTS,
+                ExitKind::Unclean,
+            );
+            history.unclean_streak = next_streak;
             let record = UncleanExitRecord {
                 boot_id: prior.boot_id,
                 pid: prior.pid,
@@ -317,9 +398,9 @@ pub fn record_boot_start(
             }
             write_crash_history(home_dir, &history)?;
             let posture = next_boot_posture(
-                prior.posture,
-                ExitKind::Unclean,
+                posture_from_exit,
                 history.unclean_streak,
+                CRASH_LOOP_RESTARTS,
                 manual_recovery,
             );
             (Some(record), posture)
@@ -328,11 +409,22 @@ pub fn record_boot_start(
             let prev_posture = prior
                 .as_ref()
                 .map_or(BootPosture::Normal, |sentinel| sentinel.posture);
-            if history.unclean_streak != 0 {
-                history.unclean_streak = 0;
+            let (posture_from_exit, next_streak) = posture_after_exit(
+                prev_posture,
+                history.unclean_streak,
+                CRASH_LOOP_RESTARTS,
+                ExitKind::Clean,
+            );
+            if history.unclean_streak != next_streak {
+                history.unclean_streak = next_streak;
                 write_crash_history(home_dir, &history)?;
             }
-            let posture = next_boot_posture(prev_posture, ExitKind::Clean, 0, manual_recovery);
+            let posture = next_boot_posture(
+                posture_from_exit,
+                history.unclean_streak,
+                CRASH_LOOP_RESTARTS,
+                manual_recovery,
+            );
             (None, posture)
         }
     };
@@ -594,9 +686,119 @@ mod tests {
             BootPosture::Normal
         );
         assert_eq!(
-            posture_after_soak(BootPosture::NormalTrial),
-            BootPosture::Normal
+            posture_after_soak(BootPosture::NormalTrial, 2, true),
+            (BootPosture::Normal, 0)
         );
-        assert_eq!(posture_after_soak(recovery), recovery);
+        assert_eq!(
+            posture_after_soak(BootPosture::NormalTrial, 2, false),
+            (BootPosture::NormalTrial, 2)
+        );
+        assert_eq!(posture_after_soak(recovery, 2, true), (recovery, 2));
+    }
+
+    fn posture_from_wire(kind: &str) -> BootPosture {
+        match kind {
+            "normal" => BootPosture::Normal,
+            "recovery_crash_loop" => BootPosture::Recovery {
+                cause: RecoveryCause::CrashLoop,
+            },
+            "recovery_trial_failed" => BootPosture::Recovery {
+                cause: RecoveryCause::TrialFailed,
+            },
+            "recovery_manual" => BootPosture::Recovery {
+                cause: RecoveryCause::Manual,
+            },
+            "normal_trial" => BootPosture::NormalTrial,
+            other => panic!("unknown PostureKind wire value: {other}"),
+        }
+    }
+
+    fn posture_to_wire(posture: BootPosture) -> &'static str {
+        match posture {
+            BootPosture::Normal => "normal",
+            BootPosture::Recovery {
+                cause: RecoveryCause::CrashLoop,
+            } => "recovery_crash_loop",
+            BootPosture::Recovery {
+                cause: RecoveryCause::TrialFailed,
+            } => "recovery_trial_failed",
+            BootPosture::Recovery {
+                cause: RecoveryCause::Manual,
+            } => "recovery_manual",
+            BootPosture::NormalTrial => "normal_trial",
+        }
+    }
+
+    #[test]
+    fn recovery_mode_lean_conformance_replay() {
+        use gents_lean_vocab::families::{
+            recovery_mode_next_boot_posture, recovery_mode_posture_after_exit,
+            recovery_mode_posture_after_soak, recovery_mode_promote_from_recovery,
+            recovery_mode_subsystem_policy,
+        };
+
+        recovery_mode_posture_after_exit::replay::<String, String>(|input| {
+            let exit = match input.exit.as_str() {
+                "clean" => ExitKind::Clean,
+                "unclean" => ExitKind::Unclean,
+                other => panic!("unknown ExitKind wire value: {other}"),
+            };
+            let (posture, unclean_streak) = posture_after_exit(
+                posture_from_wire(&input.posture),
+                input.unclean_streak,
+                input.threshold,
+                exit,
+            );
+            recovery_mode_posture_after_exit::PostureStreakOutput {
+                posture: posture_to_wire(posture).to_owned(),
+                unclean_streak,
+            }
+        });
+
+        recovery_mode_next_boot_posture::replay::<String>(|input| {
+            let posture = next_boot_posture(
+                posture_from_wire(&input.persisted),
+                input.unclean_streak,
+                input.threshold,
+                input.manual_recovery_requested,
+            );
+            posture_to_wire(posture).to_owned()
+        });
+
+        recovery_mode_promote_from_recovery::replay::<String>(|input| {
+            let posture = promote_from_recovery(posture_from_wire(&input.posture));
+            posture_to_wire(posture).to_owned()
+        });
+
+        recovery_mode_posture_after_soak::replay::<String>(|input| {
+            let (posture, unclean_streak) = posture_after_soak(
+                posture_from_wire(&input.posture),
+                input.unclean_streak,
+                input.soak_passed,
+            );
+            recovery_mode_posture_after_soak::PostureStreakOutput {
+                posture: posture_to_wire(posture).to_owned(),
+                unclean_streak,
+            }
+        });
+
+        recovery_mode_subsystem_policy::replay::<String>(|input| {
+            let policy = subsystem_policy(
+                posture_from_wire(&input.posture),
+                input.allow_p2p_in_recovery,
+            );
+            recovery_mode_subsystem_policy::SubsystemPolicy {
+                store_and_acp: policy.store_and_acp,
+                startup_sweep_only: policy.startup_sweep_only,
+                control_and_readiness: policy.control_and_readiness,
+                observability: policy.observability,
+                request_claiming: policy.request_claiming,
+                automation: policy.automation,
+                packs_plugins_mcp: policy.packs_plugins_mcp,
+                p2p_sync: policy.p2p_sync,
+                search_indexer_and_embed: policy.search_indexer_and_embed,
+                voice_and_media: policy.voice_and_media,
+            }
+        });
     }
 }
