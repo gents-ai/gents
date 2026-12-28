@@ -124,6 +124,16 @@ test("a second device resumes a pending request and needs fresh approval after r
       clientDid: deviceDid,
       state: "pending",
     });
+    const replay = await nodes.first.adapter.decideRuntimeAccess!({
+      nodeDid: ownerNode,
+      requestId: request.requestId,
+      decision: "approve",
+    });
+    expect(replay).toEqual({ ...request, state: "revoked" });
+    expect(await access()).toEqual(expect.arrayContaining(requests));
+    await device.reload();
+    await openNodes(device);
+    await expect(pending).toContainText(fresh!.requestId);
     await expect
       .poll(async () => (await deployment())?.runtimeConnection)
       .toBe("refused");
