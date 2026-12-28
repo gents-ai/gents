@@ -165,7 +165,11 @@ describe("Run on startup", () => {
     const user = userEvent.setup();
     renderIn(testApp(), <GeneralPanel />);
     await startupRead();
-    expect(systemSwitches()).toEqual(["Show in menu bar", "Run on startup"]);
+    expect(systemSwitches()).toEqual([
+      "Show in menu bar",
+      "Keep awake while agents work",
+      "Run on startup",
+    ]);
     expect(
       screen.getByText("Start Gents when you sign in to this computer."),
     ).toBeVisible();
@@ -202,7 +206,10 @@ describe("Run on startup", () => {
     renderIn(testApp(), <GeneralPanel />);
     await read();
     await act(async () => {});
-    expect(systemSwitches()).toEqual(["Show in menu bar"]);
+    expect(systemSwitches()).toEqual([
+      "Show in menu bar",
+      "Keep awake while agents work",
+    ]);
   });
 
   it("puts the switch back and says so when the change fails", async () => {

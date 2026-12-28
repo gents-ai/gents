@@ -1,3 +1,4 @@
+import { dateAndTime } from "@/lib/times";
 import {
   createContext,
   useCallback,
@@ -765,7 +766,7 @@ export function SessionHoverCard({
 
 const fullDate = (iso: string | null) =>
   iso
-    ? new Date(iso).toLocaleString(undefined, {
+    ? dateAndTime(iso, {
         dateStyle: "medium",
         timeStyle: "short",
       })

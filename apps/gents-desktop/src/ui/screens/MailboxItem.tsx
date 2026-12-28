@@ -1,3 +1,4 @@
+import { dateAndTime } from "@/lib/times";
 import {
   ArrowUpRight,
   ChevronDown,
@@ -223,7 +224,7 @@ function KindLabel({ item }: { item: MailboxItemView }) {
 function Age({ item, now }: { item: MailboxItemView; now: number }) {
   const created = Number.isNaN(Date.parse(item.createdAt))
     ? undefined
-    : new Date(item.createdAt).toLocaleString();
+    : dateAndTime(item.createdAt);
   return (
     <time dateTime={item.createdAt} title={created}>
       {when(item.createdAt, now)}

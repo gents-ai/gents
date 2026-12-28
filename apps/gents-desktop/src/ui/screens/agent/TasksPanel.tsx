@@ -1,3 +1,4 @@
+import { dateAndTime } from "@/lib/times";
 import type { NodeView } from "../../../hooks/fleetStore";
 import { setEnabled } from "./enabled";
 import { deleteBlocker } from "./dependents";
@@ -43,8 +44,7 @@ import { StateDot } from "../NodeFacts";
 import { useApp } from "@/app/AppContext";
 import { tagsInUse } from "./tags";
 
-const when = (iso: string | null | undefined) =>
-  iso ? new Date(iso).toLocaleString() : "—";
+const when = (iso: string | null | undefined) => (iso ? dateAndTime(iso) : "—");
 
 export function TaskEditor({
   deployment,

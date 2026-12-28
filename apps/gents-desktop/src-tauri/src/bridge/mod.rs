@@ -4,6 +4,8 @@ mod attention;
 mod browser;
 #[cfg(desktop)]
 mod focus;
+#[cfg(target_os = "macos")]
+mod keep_awake;
 #[cfg(desktop)]
 mod links;
 #[cfg(target_os = "macos")]
@@ -19,6 +21,8 @@ mod reveal;
 mod run_on_startup;
 #[cfg(target_os = "macos")]
 mod swipe;
+#[cfg(target_os = "macos")]
+mod system_clock;
 #[cfg(desktop)]
 mod tray;
 #[cfg(desktop)]
@@ -198,6 +202,8 @@ pub fn run() {
         tray::desktop_set_menu_bar_status,
         menu_bar::desktop_menu_bar_shown,
         menu_bar::desktop_set_menu_bar_shown,
+        keep_awake::desktop_keep_awake,
+        system_clock::desktop_24_hour_clock,
         focus::desktop_app_in_front,
         browser::browser_open,
         browser::browser_select,

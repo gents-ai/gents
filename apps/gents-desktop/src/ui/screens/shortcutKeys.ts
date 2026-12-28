@@ -1,7 +1,11 @@
+import type { SendKey } from "@/lib/sendKey";
 /* what the app's key handling knows of the platform, kept apart from the
    commands so a tooltip can use it without loading them */
 export const IS_MAC = navigator.platform.toUpperCase().includes("MAC");
 export const MOD = IS_MAC ? "⌘" : "Ctrl+";
+/** sends a message the other way: steered rather than queued, or the reverse */
+export const otherWayKeys = (sendKey: SendKey) =>
+  sendKey === "enter" ? `${MOD}↵` : IS_MAC ? "⇧⌘↵" : "Ctrl+Shift+↵";
 export const IN_DESKTOP = "__TAURI_INTERNALS__" in window || "__TAURI__" in window;
 
 /** Whether the app's command modifier, and not the other one, is held: ⌘

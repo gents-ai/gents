@@ -1,3 +1,4 @@
+import { dateAndTime, timeOfDay } from "@/lib/times";
 import {
   ContextReduction,
   TurnTargetItem,
@@ -225,7 +226,7 @@ const PLACE_OFFSET = 96;
 function sentAt(at: string | null | undefined, worked?: number, model?: string) {
   const label = formatMessageTime(at);
   if (!label) return undefined;
-  const full = new Date(at!).toLocaleString();
+  const full = dateAndTime(at!);
   const took = worked === undefined ? null : `Worked for ${duration(worked)}`;
   return (
     <>
@@ -469,7 +470,7 @@ function StoppedNotice({
             {at && !Number.isNaN(at.getTime()) && (
               <>
                 <dt>at</dt>
-                <dd>{at.toLocaleTimeString()}</dd>
+                <dd>{timeOfDay(at, { timeStyle: "medium" })}</dd>
               </>
             )}
             {cause.evidence.map((line) => (

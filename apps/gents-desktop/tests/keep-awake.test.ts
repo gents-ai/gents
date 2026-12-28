@@ -1,0 +1,51 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { SessionSummary } from "@source-inc/gents-desktop-client";
+
+import { keepAwakeWhileWorking } from "../src/hooks/keepAwake";
+import { preferences, resetPreferences } from "../src/ui/preferences";
+import { node, publish, testApp } from "./app-fixture";
+
+const OWN = node().nodeDid;
+const session = (nodeDid: string, turnState: string) =>
+  ({ sessionId: "s", nodeDid, turnState }) as unknown as SessionSummary;
+
+let stop = () => {};
+beforeEach(() => resetPreferences());
+afterEach(() => stop());
+
+function start() {
+  const app = testApp({ snapshot: { bootstrap: { initNodeDid: OWN }, client: null } });
+  const tell = vi.fn(async () => {});
+  stop = keepAwakeWhileWorking(app.stores, { speaks: () => true, tell });
+  const work = (nodeDid: string, turnState: string) =>
+    publish(app, [node({ nodeDid, sessions: [session(nodeDid, turnState)] })]);
+  return { tell, work };
+}
+
+it("holds this computer awake only while its own agents work, once chosen", () => {
+  const { tell, work } = start();
+  expect(tell.mock.calls).toEqual([[false]]);
+  work(OWN, "running");
+  expect(tell).toHaveBeenCalledTimes(1);
+
+  preferences.setKeepAwake(true);
+  expect(tell).toHaveBeenLastCalledWith(true);
+  work(OWN, "running");
+  expect(tell).toHaveBeenCalledTimes(2);
+
+  work(OWN, "completed");
+  expect(tell).toHaveBeenLastCalledWith(false);
+  work("did:key:other", "running");
+  expect(tell).toHaveBeenCalledTimes(3);
+});
+
+it("lets go when turned off, or when the view stops", () => {
+  const { tell, work } = start();
+  work(OWN, "running");
+  preferences.setKeepAwake(true);
+  preferences.setKeepAwake(false);
+  expect(tell).toHaveBeenLastCalledWith(false);
+  preferences.setKeepAwake(true);
+  stop();
+  expect(tell).toHaveBeenLastCalledWith(false);
+});

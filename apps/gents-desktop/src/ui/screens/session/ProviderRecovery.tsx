@@ -1,3 +1,4 @@
+import { dateAndTime } from "@/lib/times";
 import { useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { toast } from "sonner";
@@ -194,7 +195,7 @@ export function ProviderRecovery({
           <p>
             {plan.reason === "usage_limit" &&
               (plan.resetsAt && Number.isFinite(Date.parse(plan.resetsAt)) ? (
-                <Hint label={new Date(plan.resetsAt).toLocaleString()}>
+                <Hint label={dateAndTime(plan.resetsAt)}>
                   <span className="underline decoration-border decoration-dotted underline-offset-4">
                     {resetDescription(plan.resetsAt, now)}
                   </span>

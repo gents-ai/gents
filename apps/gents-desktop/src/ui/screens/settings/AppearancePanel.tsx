@@ -17,7 +17,9 @@ import { Button } from "@gents/ui/components/button";
 import { openCustomizeNav } from "@/app/CustomizeNav";
 import { SIDEBAR_MODES } from "@/app/sidebarModes";
 import { sidebar } from "@/app/sidebarChange";
-import { ChoiceRow } from "../agent/editors";
+import type { ChatWidth } from "@/lib/chatAppearance";
+import type { TimeFormat } from "@/lib/times";
+import { ChoiceRow, SwitchRow } from "../agent/editors";
 import { Group, Row } from "../agent/rows";
 import { CodeColors } from "./CodeColors";
 import { ThemeToggle } from "./ThemeToggle";
@@ -61,6 +63,9 @@ export function AppearancePanel() {
   const reduceMotion = useReduceMotionPreference();
   const sidebarShown = useSidebarMode();
   const codeSize = usePreferences((p) => p.codeSize);
+  const wrapCode = usePreferences((p) => p.wrapCode);
+  const chatWidth = usePreferences((p) => p.chatWidth);
+  const timeFormat = usePreferences((p) => p.timeFormat);
   return (
     <div>
       <Group>
@@ -98,6 +103,30 @@ export function AppearancePanel() {
             { value: "always", label: "Always reduce" },
           ]}
         />
+        <ChoiceRow
+          id="settings-time-format"
+          label="Time format"
+          description="How times of day are written."
+          value={timeFormat}
+          onChange={(v) => preferences.setTimeFormat(v as TimeFormat)}
+          items={[
+            { value: "system", label: "Match system" },
+            { value: "12", label: "12-hour (3:05 PM)" },
+            { value: "24", label: "24-hour (15:05)" },
+          ]}
+        />
+        <ChoiceRow
+          id="settings-chat-width"
+          label="Chat width"
+          description="How wide a session's messages get in a large window."
+          value={chatWidth}
+          onChange={(v) => preferences.setChatWidth(v as ChatWidth)}
+          items={[
+            { value: "narrow", label: "Narrow" },
+            { value: "standard", label: "Standard" },
+            { value: "wide", label: "Wide" },
+          ]}
+        />
       </Group>
       <Group title="Sidebar">
         <ChoiceRow
@@ -129,6 +158,13 @@ export function AppearancePanel() {
             value: String(size),
             label: size === DEFAULT_CODE_SIZE ? `${size} px (default)` : `${size} px`,
           }))}
+        />
+        <SwitchRow
+          id="settings-wrap-code"
+          label="Wrap code blocks"
+          description="Wrap long lines in a reply's code instead of scrolling sideways."
+          checked={wrapCode}
+          onChange={preferences.setWrapCode}
         />
       </Group>
     </div>

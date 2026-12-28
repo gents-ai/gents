@@ -1,6 +1,7 @@
 import type { CommandGroup } from "@/commands/commands";
 import { isMacTauriShell } from "../../lib/shellPlatform";
-import { IS_MAC, MOD } from "./shortcutKeys";
+import { sendKeyChosen } from "@/preferences";
+import { IS_MAC, MOD, otherWayKeys } from "./shortcutKeys";
 
 export const COMMAND_GROUPS: CommandGroup[] = [
   "Pages",
@@ -18,7 +19,9 @@ type FixedKeys = { title: string; rows: [keys: string, does: string][] };
 export const fixedKeys = (): FixedKeys[] => [
   {
     title: "Composer",
-    rows: [[`${MOD}↵`, "Send a follow-up the other way: steer or queue"]],
+    rows: [
+      [otherWayKeys(sendKeyChosen()), "Send a follow-up the other way: steer or queue"],
+    ],
   },
   {
     title: "Finding and history",

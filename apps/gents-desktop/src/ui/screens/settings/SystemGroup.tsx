@@ -6,6 +6,7 @@ import {
   setRunOnStartup,
 } from "../../../lib/nativeShell";
 import { isDesktopTauriShell, isMacTauriShell } from "../../../lib/shellPlatform";
+import { preferences, usePreferences } from "@/preferences";
 import { SwitchRow } from "../agent/editors";
 import { Group } from "../agent/rows";
 
@@ -25,6 +26,7 @@ function SystemRows({ mac }: { mac: boolean }) {
   return (
     <Group title="System">
       {mac && <MenuBarRow />}
+      {mac && <KeepAwakeRow />}
       {startupOffered && (
         <SwitchRow
           id="settings-run-on-startup"
@@ -37,6 +39,19 @@ function SystemRows({ mac }: { mac: boolean }) {
         />
       )}
     </Group>
+  );
+}
+
+function KeepAwakeRow() {
+  const on = usePreferences((p) => p.keepAwake);
+  return (
+    <SwitchRow
+      id="settings-keep-awake"
+      label="Keep awake while agents work"
+      description="This Mac doesn't go to sleep on its own while an agent on it is working. The screen may still turn off."
+      checked={on}
+      onChange={preferences.setKeepAwake}
+    />
   );
 }
 

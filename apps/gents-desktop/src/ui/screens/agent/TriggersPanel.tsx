@@ -1,3 +1,4 @@
+import { dateAndTime } from "@/lib/times";
 import type { NodeView } from "../../../hooks/fleetStore";
 import { setEnabled } from "./enabled";
 import { useState } from "react";
@@ -37,8 +38,7 @@ import { useApp } from "@/app/AppContext";
 import { tagsInUse } from "./tags";
 
 const SECTION = "triggers";
-const when = (iso: string | null | undefined) =>
-  iso ? new Date(iso).toLocaleString() : "—";
+const when = (iso: string | null | undefined) => (iso ? dateAndTime(iso) : "—");
 
 export function TriggerEditor({
   deployment,

@@ -1,3 +1,4 @@
+import { dateAndTime } from "@/lib/times";
 import { useRef, useState } from "react";
 import { RotateCw } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
@@ -100,7 +101,7 @@ function windowDetail(w: UsageWindowView, now: number) {
   const parts: string[] = [];
   if (w.resetsAt)
     parts.push(
-      `Resets ${new Date(w.resetsAt).toLocaleString([], {
+      `Resets ${dateAndTime(w.resetsAt, {
         weekday: "short",
         hour: "numeric",
         minute: "2-digit",

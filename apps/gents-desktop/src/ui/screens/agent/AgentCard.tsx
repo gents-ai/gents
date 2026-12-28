@@ -1,3 +1,4 @@
+import { dateAndTime } from "@/lib/times";
 import { useEffect, useState, type ReactNode } from "react";
 import type {
   DesktopOperationsSnapshot,
@@ -226,10 +227,7 @@ function AutomationsValue({ deployment }: { deployment: NodeView }) {
     <span className="truncate">
       {counted(tasks, "automation")}
       {next !== undefined && (
-        <span title={new Date(next).toLocaleString()}>
-          {" "}
-          · next in {span(next - now)}
-        </span>
+        <span title={dateAndTime(next)}> · next in {span(next - now)}</span>
       )}
       {failed > 0 && <span className="text-warning"> · {failed} failed</span>}
     </span>

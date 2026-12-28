@@ -1,3 +1,4 @@
+import { dateAndTime } from "@/lib/times";
 import { useEffect, useState } from "react";
 import { History, Pause, Square } from "lucide-react";
 import type { JobControlKind } from "@source-inc/gents-desktop-client/generated/JobControlKind";
@@ -22,7 +23,7 @@ import {
 import { PromoteWorkflowDialog } from "./PromoteWorkflowDialog";
 
 export const runAt = (ms: number) =>
-  new Date(ms).toLocaleString(undefined, {
+  dateAndTime(ms, {
     month: "short",
     day: "numeric",
     hour: "numeric",

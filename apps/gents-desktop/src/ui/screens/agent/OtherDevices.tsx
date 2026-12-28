@@ -1,3 +1,4 @@
+import { dateAndTime } from "@/lib/times";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { UserPlus } from "lucide-react";
@@ -206,7 +207,7 @@ export function OtherDevices({ nodeDid }: { nodeDid: string }) {
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs text-muted-foreground">
-                    Expires {new Date(invite.expiresAt).toLocaleString()}
+                    Expires {dateAndTime(invite.expiresAt)}
                   </span>
                   <Button
                     type="button"
