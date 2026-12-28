@@ -126,6 +126,7 @@ import Proofs.Runtime.CompletionRetry
 import Proofs.Session.ManagedExec
 import Proofs.Session.NativeSpawn
 import Proofs.Tools.MCPHealth
+import Proofs.Tools.MCPHealth.Recovery
 import Proofs.Runtime.BackendHealth
 import Proofs.P2P.P2PBackpressure
 import Proofs.Session.StreamingResponse

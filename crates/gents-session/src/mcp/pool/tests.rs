@@ -1375,6 +1375,82 @@ async fn parked_node_did_does_not_block_different_node_did_for_same_service_endp
     );
 }
 
+#[test]
+fn probe_releases_park_matches_lean() {
+    gents_lean_vocab::families::proofs_mcp_health_recovery_probe_releases_park::replay(
+        |input: &gents_lean_vocab::families::proofs_mcp_health_recovery_probe_releases_park::Input<
+            StrikeCause,
+        >| probe_releases_park(input.strike_cause),
+    );
+}
+
+/// Time is paused, so only the health checker's probe can end the park.
+#[nuclei::test(start_paused = true)]
+async fn a_healthy_probe_ends_a_connect_park_for_its_own_header_only() {
+    use crate::mcp::health::{
+        run_health_check_cycle_for_actor, HealthCheckerOptions, HealthCycleScope, LocalNetwork,
+        McpHealthCheckService, ServiceHealthMap,
+    };
+    let up = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let serving = Arc::clone(&up);
+    let service = McpPool::new_with_list_tools_handler(|_, _| async {
+        Ok(gents_protocol::mcp::ListToolsResult::default())
+    });
+    let pool = McpPool::new_with_connector(move |service_id, endpoint, node_did, trace| {
+        let connect = serving
+            .load(Ordering::SeqCst)
+            .then(|| (service.connect_fn)(service_id, endpoint, node_did, trace));
+        async move {
+            match connect {
+                Some(connect) => connect.await,
+                None => anyhow::bail!("connection refused"),
+            }
+        }
+    });
+    let agent = pool.for_agent("agent");
+    let endpoint = "http://mcp.test/mcp";
+    let dial = |header| agent.list_tools_with_node_did("returning", endpoint, header);
+    for header in [None, Some("node")] {
+        let refused = dial(header).await.unwrap_err();
+        assert!(format!("{refused:#}").contains("refused"), "{refused:#}");
+    }
+    up.store(true, Ordering::SeqCst);
+    for header in [None, Some("node")] {
+        let parked = dial(header).await.unwrap_err();
+        assert!(format!("{parked:#}").contains("parked"), "{parked:#}");
+    }
+
+    run_health_check_cycle_for_actor(
+        vec![McpHealthCheckService {
+            service_id: "returning".into(),
+            hostname: String::new(),
+            tailscale_ip: String::new(),
+            lan_ip: String::new(),
+            mcp_port: None,
+            mcp_path: String::new(),
+            endpoint_url: endpoint.into(),
+            send_node_did: false,
+        }],
+        chrono::Utc::now(),
+        HealthCycleScope {
+            mcp_pool: &pool,
+            health_map: &ServiceHealthMap::new(),
+            local: LocalNetwork {
+                hostname: "local",
+                subnet: None,
+            },
+            options: &HealthCheckerOptions::default(),
+        },
+        gents_store::test_support::PIN_FIXED_DID,
+    )
+    .await
+    .unwrap();
+
+    dial(None).await.unwrap();
+    let parked = dial(Some("node")).await.unwrap_err();
+    assert!(format!("{parked:#}").contains("parked"), "{parked:#}");
+}
+
 #[nuclei::test(start_paused = true)]
 async fn park_strikes_decay_after_quiet_period() {
     let connect_attempts = Arc::new(AtomicUsize::new(0));
