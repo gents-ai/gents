@@ -1,10 +1,26 @@
+import os
+import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
-from coverage_overlap import Coverage, Run, cargo_test_manifest, function_spans, report, source_lines
+from coverage_overlap import Coverage, Run, cargo_test_manifest, function_spans, measure, report, source_lines
 
 
 class CoverageExportTests(unittest.TestCase):
+    def test_measured_runs_need_independent_profiles_and_numeric_costs(self):
+        inventory = Coverage({"function"}, {("lib.rs", 1)})
+        suite = {"binary": "unit", "objects": ["unit"], "seconds": 10, "profile": "suite"}
+        with tempfile.TemporaryDirectory() as directory, patch("coverage_overlap.export", return_value=inventory):
+            root = Path(directory)
+            (root / "suite").touch()
+            os.link(root / "suite", root / "alias")
+            individual = dict(suite, test="one", seconds=1, profile="alias")
+            with self.assertRaisesRegex(ValueError, "reused profile"):
+                measure({"runs": [suite, individual]}, root, root, None, inventory)
+            with self.assertRaisesRegex(ValueError, "positive elapsed"):
+                measure({"runs": [dict(suite, seconds=True)]}, root, root, None, inventory)
+
     def test_function_location_uses_mapping_file_and_collapses_instantiations(self):
         root = Path("/workspace")
         function = {
