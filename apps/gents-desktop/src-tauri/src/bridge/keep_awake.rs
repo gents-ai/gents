@@ -45,7 +45,10 @@ impl KeepAwake {
 }
 
 /// Drops the hold when the main view is gone, since only it says when to.
-pub fn let_go<R: Runtime>(app: &AppHandle<R>) {
+pub fn let_go<R>(app: &AppHandle<R>)
+where
+    R: Runtime,
+{
     if let Some(awake) = app.try_state::<KeepAwake>() {
         awake.hold(false);
     }
