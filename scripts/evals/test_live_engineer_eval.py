@@ -116,7 +116,7 @@ def summarize(states):
     totals = {"slots": len(slots), "unfinished": sum(s["state"] != "done" for s in slots),
               "input_tokens": sum(s.get("input_tokens", 0) for s in slots), "output_tokens": sum(s.get("output_tokens", 0) for s in slots)}
     mode = env.get("FAKE_MODE") or (run_dir / "mode").read_text()
-    suites_commit = json.loads(env.get("CASE_SUITES_COMMITS", "{}")).get(slots[0]["case_id"] if slots else None, "def")
+    suites_commit = json.loads(env.get("CASE_SUITES_COMMITS", "{}")).get(slots[0]["case_id"] if slots else None, env.get("SUITES_REVISION", "def"))
     (run_dir / "summary.json").write_text(json.dumps({"command_execution": mode, "results": "unauthenticated",
                                                       "image_commit": "abc", "suites_commit": suites_commit,
                                                       "totals": totals, "slots": slots}))
@@ -360,6 +360,14 @@ class LiveEngineerEvalTests(unittest.TestCase):
                 self.assertEqual((report["gents_revision"], report["suites_revision"]), ("abc", None))
                 self.assertEqual(report["smoke_evidence"], "unknown_revision")
                 self.assertIn("suites revision", report["reason"])
+
+    def test_smoke_requires_a_clean_known_revision_even_when_all_cases_agree(self):
+        for revision in ("", "def-dirty", "unknown"):
+            with self.subTest(revision=revision):
+                shutil.rmtree(self.out.parent, ignore_errors=True)
+                result = self.contained("smoke", CLASSES="pass,pass,pass", SUITES_REVISION=revision)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(self.result()["smoke_evidence"], "unknown_revision")
 
     def test_smoke_early_errors_render_summary_without_key_error(self):
         home = self.root / "existing-smoke-home"
