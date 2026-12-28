@@ -102,10 +102,6 @@ def size_bytes(text):
     return int(match.group(1)) * 1024 ** " kmgt".index(match.group(2) or " ")
 
 
-def count(value):
-    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
-
-
 def case_weight(case):
     """Scan-derived runtime weight for LPT scheduling from a case's own stages."""
     raw_stages = case.get("stages") if isinstance(case, dict) else None
@@ -113,11 +109,11 @@ def case_weight(case):
     stage_count = len(stages)
     prompt_turns = sum(
         (1 if stage.get("prompt") else 0)
-        + (count(stage["continuation"].get("max")) or 0 if isinstance(stage.get("continuation"), dict) else 0)
+        + (registry.count(stage["continuation"].get("max")) or 0 if isinstance(stage.get("continuation"), dict) else 0)
         for stage in stages
     )
     settle_count = sum(1 for stage in stages if stage.get("settle") is True)
-    deadline_secs = sum(count(stage.get("deadline_secs")) or 0 for stage in stages)
+    deadline_secs = sum(registry.count(stage.get("deadline_secs")) or 0 for stage in stages)
     check_count = sum(len(stage["checks"]) for stage in stages if isinstance(stage.get("checks"), list))
     score = (
         stage_count * 100
@@ -189,7 +185,7 @@ def request_usage(transcript):
             values[key] = usage.get(key) if isinstance(usage, dict) else None
         for key, value in values.items():
             if totals[key] is not None:
-                amount = count(value)
+                amount = registry.count(value)
                 total = totals[key] + amount if amount is not None else None
                 totals[key] = total if total is not None and total < 2**64 else None
         if not isinstance(children, list):
@@ -200,14 +196,14 @@ def request_usage(transcript):
 
 def read_report_summary(report, case_id):
     cell = report["report"]["cells"][0]
-    counts = {key: count(cell["counts"].get(key)) for key in ("pass", "fail", "unknown", "not_evidence", "abandoned")}
-    usage = {key: count(cell["usage"].get(key)) for key in ("input_tokens", "output_tokens")}
+    counts = {key: registry.count(cell["counts"].get(key)) for key in ("pass", "fail", "unknown", "not_evidence", "abandoned")}
+    usage = {key: registry.count(cell["usage"].get(key)) for key in ("input_tokens", "output_tokens")}
     trial = next((s for s in cell["slots"] if isinstance(s, dict) and s.get("case_id") == case_id), None)
     entry = {"counts": counts, **usage, "divergences": read_divergences(report["report"].get("divergences"))}
     if trial is not None:
         klass = trial.get("class")
         entry["class"] = klass if klass in ("pass", "fail", "unknown", "not_evidence", "abandoned", "planned") else None
-        entry["score_bp"] = count(trial.get("score_bp"))
+        entry["score_bp"] = registry.count(trial.get("score_bp"))
         entry["verdicts"] = [
             {key: relay.clipped(str(verdict.get(key))) for key in ("stage_id", "check", "kind", "reason_code", "detail")}
             for verdict in trial.get("verdicts", [])[:64]
@@ -321,6 +317,9 @@ class Run:
         self.order = self.config.get("order", "lpt")
         if not isinstance(self.order, str) or self.order not in ORDER:
             raise ValueError(f"order must be one of {sorted(ORDER)}")
+        self.target_sampling = self.config.get("target_sampling", False)
+        if not isinstance(self.target_sampling, bool):
+            raise ValueError("target_sampling must be a boolean")
         self.export_jsonl = self.config.get("export_jsonl", False)
         if not isinstance(self.export_jsonl, bool):
             raise ValueError("export_jsonl must be a boolean")
@@ -528,6 +527,8 @@ class Run:
             "GENTS_EVAL_WATCH": "0",
             "GENTS_EVAL_SHA": (self.config.get("image_commit") or "host")[:10],
         })
+        if self.target_sampling:
+            env.update(GENTS_EVAL_TEMPERATURE="", GENTS_EVAL_TOP_P="")
         if (self.dir / "overrides" / "subject").is_dir():
             env["GENTS_EVAL_SUBJECT"] = str(self.dir / "overrides" / "subject")
         if (self.dir / "overrides" / "definition").is_dir():
@@ -806,7 +807,7 @@ def summarize(run, slots):
     for key in ("pass", "fail", "unknown", "not_evidence", "abandoned"):
         totals[key] = sum(entry.get("class") == key for entry in entries)
     for key in ("input_tokens", "output_tokens"):
-        totals[key] = sum(entry.get(key) or 0 for entry in entries)
+        totals[key] = registry.total_counts(entry.get(key) for entry in entries)
     divergences = []
     for entry in entries:
         divergences += [item for item in entry.get("divergences") or [] if item not in divergences]
@@ -820,7 +821,7 @@ def summarize(run, slots):
         "image_commit": run.config.get("image_commit"),
         "suites_dir": run.config.get("suites_dir"), "suites_commit": run.suites_commit,
         "command_execution": run.config["command_execution"],
-        "agent_memory": run.agent_memory,
+        "agent_memory": run.agent_memory, "target_sampling": run.target_sampling,
         "results": "unauthenticated" if host_bash else "grader-written",
         "results_note": (
             "host-driven grader wrote report.json and withheld suites/vectors outside the "

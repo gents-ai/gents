@@ -81,6 +81,7 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
         relays.stop.assert_not_called()
         self.assertEqual(captured["env"]["GENTS_EVAL_COMMAND_EXECUTION"], "off")
         self.assertEqual(captured["env"]["GENTS_EVAL_EXECUTOR"], "child-process")
+        self.assertNotIn("GENTS_EVAL_TEMPERATURE", captured["env"])
         self.assertNotIn("SECRET_HOST_TOKEN", captured["env"])
         self.assertNotIn("GENTS_EVAL_ALLOW_HOST_BASH", captured["env"])
         self.assertNotIn("GENTS_EVAL_CONTAINER_SPEC", captured["env"])
@@ -90,7 +91,7 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
         self.assertEqual(summary["slots"][0]["class"], "pass")
 
     def test_command_execution_unrestricted_uses_container_spec_and_relay_and_grades_on_host(self):
-        write(self.run_dir / "run.json", {**self.config, "command_execution": "unrestricted"})
+        write(self.run_dir / "run.json", {**self.config, "command_execution": "unrestricted", "target_sampling": True})
         run = orchestrate.Run(self.run_dir)
         run.gents_bin = self.fake_gents
         slots = run.plan()
@@ -128,6 +129,8 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
                     run.run_slot(slots[0], run.replicas[0], relays)
         relays.start.assert_called_once()
         relays.stop.assert_called_once()
+        self.assertEqual(captured["env"]["GENTS_EVAL_TEMPERATURE"], "")
+        self.assertEqual(captured["env"]["GENTS_EVAL_TOP_P"], "")
         self.assertNotIn("OPENAI_API_KEY", captured["env"])
         self.assertEqual(captured["env"]["GENTS_EVAL_ALLOW_HOST_BASH"], "1")
         self.assertEqual(
@@ -237,7 +240,10 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
         spec = orchestrate.load(run.dir / "slots" / slot_id / "control" / "slot.json")
         with patch.object(orchestrate.subprocess, "run", side_effect=fake_export):
             run.settle(slot_id, 1, 0, "exited", attempt_eval, spec)
-        slot = orchestrate.summarize(run, [slot_id])["slots"][0]
+        summary = orchestrate.summarize(run, [slot_id])
+        self.assertEqual(summary["totals"]["input_tokens"], 250)
+        self.assertIsNone(summary["totals"]["output_tokens"])
+        slot = summary["slots"][0]
         self.assertEqual(slot["class"], "pass")
         self.assertEqual(slot["export_jsonl"], f"exports/{slot_id}.jsonl")
         self.assertEqual(slot["stage_usage"], [{
@@ -264,7 +270,7 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
             ["bash", str(script), "start", "--name", "host-run", "--image", "gents-eval:abc",
              "--target", str(self.run_dir / "targets" / "replica-a.json"),
              "--suite", "s1", "--order", "lexical", "--export-jsonl", "--agent-memory", "off",
-             "--gents-bin", str(self.fake_gents)],
+             "--target-sampling", "--gents-bin", str(self.fake_gents)],
             env=env, capture_output=True, text=True,
         )
         self.assertEqual(started.returncode, 0, started.stderr)
@@ -274,6 +280,7 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
         cfg = json.loads((staged / "run.json").read_text())
         self.assertEqual(cfg["order"], "lexical")
         self.assertTrue(cfg["export_jsonl"])
+        self.assertTrue(cfg["target_sampling"])
         self.assertEqual(cfg["agent_memory"], "off")
         self.assertEqual(cfg["scope"], "auto")
         self.assertEqual(cfg["gents_bin"], str(self.fake_gents))
