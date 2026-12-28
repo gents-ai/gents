@@ -99,6 +99,43 @@ def standing (saved : Option AccessRequestState) (status : Option Status) : Stan
   | _, some .approved => .approved
   | _, _ => .waiting
 
+/-- On the Nodes page a retained request can stand in for the connection
+row. Checking that node's observer is not asking for access again: a pending
+request can coexist with an earlier grant, and a refused connection is not a
+rejection of that request. A node with no endpoint has nothing to retry. -/
+inductive RequestAction where
+  | checkConnection | requestAgain | none
+  deriving DecidableEq, Repr
+
+open RuntimeConnectionObservation (Status presentation) in
+def requestAction (saved : Option AccessRequestState) (status : Option Status) : RequestAction :=
+  match standing saved status, (presentation status).2 with
+  | .connected, _ => .none
+  | .declined, _ | .revoked, _ | .refused, _ => .requestAgain
+  | _, .noEndpoint => .none
+  | _, _ => .checkConnection
+
+open RuntimeConnectionObservation (Status) in
+theorem pending_checks_the_observer_not_the_request (status : Option Status) :
+    requestAction (some .pending) status ≠ .requestAgain ∧
+    (requestAction (some .pending) status = .checkConnection ↔
+      status ≠ some .connected ∧ status ≠ some .noEndpoint) := by
+  rcases status with _ | _ | _ | _ | _ | _ <;> decide
+
+open RuntimeConnectionObservation (Status) in
+theorem only_connected_replaces_the_request (saved : Option AccessRequestState)
+    (status : Option Status) :
+    (standing saved status = .connected ↔ status = some .connected) ∧
+    requestAction saved (some .connected) = .none := by
+  rcases saved with _ | _ | _ | _ | _ <;> rcases status with _ | _ | _ | _ | _ | _ <;> decide
+
+open RuntimeConnectionObservation (Status) in
+theorem a_check_does_not_replace_decline_or_withdrawal (status : Option Status)
+    (notReady : status ≠ some .connected) :
+    requestAction (some .rejected) status = .requestAgain ∧
+    requestAction (some .revoked) status = .requestAgain := by
+  rcases status with _ | _ | _ | _ | _ | _ <;> first | decide | contradiction
+
 theorem request_preserves_client_binding (client : Client) :
     (request client).did = client.did ∧
     (request client).runtime = client.runtime ∧
