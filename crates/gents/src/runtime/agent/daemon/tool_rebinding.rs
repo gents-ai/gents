@@ -241,16 +241,24 @@ impl OwnToolsRebinding for RequestToolRebinding {
     }
 }
 
-/// Whether the Tools document a generation resolved has moved since.
+/// Whether the Tools or DatastoreToolSurface documents a generation resolved
+/// have moved since.
 async fn tools_moved(configuration: &ResolvedConfiguration) -> bool {
     match configuration {
         ResolvedConfiguration::Static => false,
-        ResolvedConfiguration::Documents(selection) => !matches!(
-            selection
-                .current_in(gents_store::collection::Collection::Tools)
-                .await,
-            Ok(true)
-        ),
+        ResolvedConfiguration::Documents(selection) => {
+            !matches!(
+                selection
+                    .current_in(gents_store::collection::Collection::Tools)
+                    .await,
+                Ok(true)
+            ) || !matches!(
+                selection
+                    .current_in(gents_store::collection::Collection::DatastoreToolSurface)
+                    .await,
+                Ok(true)
+            )
+        }
     }
 }
 

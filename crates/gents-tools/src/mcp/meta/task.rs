@@ -616,7 +616,9 @@ pub(super) async fn run_inline_mcp_task(
     }
     match outcome {
         ToolOutcome::Completed(output) => Ok(output),
-        ToolOutcome::Failed { text, .. } => Err(anyhow!("{text}").into()),
+        ToolOutcome::Failed { text, .. } | ToolOutcome::CommandTimedOut { text } => {
+            Err(anyhow!("{text}").into())
+        }
         ToolOutcome::TimedOut { .. } => Err(anyhow!("MCP task timed out before completion").into()),
         ToolOutcome::Cancelled => Err(anyhow!("MCP task was cancelled").into()),
     }

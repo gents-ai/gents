@@ -1350,7 +1350,7 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
     assert!(
         error
             .to_string()
-            .contains("missing same-agent DatastoreToolSurface"),
+            .contains("is no longer selected on this agent's Tools"),
         "{error}"
     );
     let before_entries = sibling_writer
@@ -1366,7 +1366,7 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
     assert!(
         denied
             .to_string()
-            .contains("missing same-agent DatastoreToolSurface"),
+            .contains("is no longer selected on this agent's Tools"),
         "{denied}"
     );
     assert_eq!(

@@ -1157,7 +1157,7 @@ fn crud_help(
     match verb {
         "list" => writeln!(
             out,
-            "options.limit: 1..50 (default 20); options.cursor: previous page.next_cursor."
+            "options.limit: 1..100 (default 20); options.cursor: previous page.next_cursor."
         )?,
         "delete" => writeln!(out, "options.digest: plan_digest from preview delete. Remove references first; changed targets require a new preview.")?,
         "get" => writeln!(out, "returns the saved document.")?,

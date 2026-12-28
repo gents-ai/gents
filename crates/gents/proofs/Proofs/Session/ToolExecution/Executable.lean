@@ -9,6 +9,7 @@ inductive Action where
   | complete
   | fail (failure : FailureClass)
   | timeout
+  | commandTimeout
   | background
   | foreground
   | cancelBeforeDispatch (cause : CancelCause)
@@ -38,6 +39,11 @@ def step? (pre : ToolCallContext) : Action → Option ToolCallContext
         none
   | .timeout =>
       if pre.state = .running ∧ pre.deadlineExceeded then
+        some { pre with state := .timedOut }
+      else
+        none
+  | .commandTimeout =>
+      if pre.state = .running ∧ pre.operation = .nativeCommand ∧ pre.commandDeadlineExceeded then
         some { pre with state := .timedOut }
       else
         none
@@ -88,6 +94,11 @@ theorem step_refines_transition
       simp [step?] at h_step
       rcases h_step with ⟨⟨h_state, h_deadline⟩, h_post⟩
       exact Transition.timeout (h_state := h_state) (h_deadline := h_deadline) (h_post := h_post.symm)
+  | commandTimeout =>
+      simp [step?] at h_step
+      rcases h_step with ⟨⟨h_state, h_op, h_cmd⟩, h_post⟩
+      exact Transition.commandTimeout (h_state := h_state) (h_op := h_op)
+        (h_cmd := h_cmd) (h_post := h_post.symm)
   | background =>
       simp [step?] at h_step
       rcases h_step with ⟨⟨h_state, h_mode⟩, h_post⟩

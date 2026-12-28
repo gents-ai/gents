@@ -147,7 +147,9 @@ impl ConfigCommandTool {
         match outcome {
             Ok(outcome)
                 if outcome.committed
-                    && outcome.collection == SelfConfigTarget::Tools.collection_name() =>
+                    && (outcome.collection == SelfConfigTarget::Tools.collection_name()
+                        || outcome.collection
+                            == SelfConfigTarget::DatastoreToolSurface.collection_name()) =>
             {
                 let rebinding = crate::tools_rebinding::after_tools_commit(&self.envelope).await;
                 outcome_text(&super::rebinding::applied(outcome, rebinding))

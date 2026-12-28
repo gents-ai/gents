@@ -70,7 +70,7 @@ impl ReplayEvidenceViolation {
 pub enum ReplayEvidenceResolveError {
     #[error(transparent)]
     Violation(#[from] ReplayEvidenceViolation),
-    #[error("loading canonical Claude replay evidence failed")]
+    #[error("loading canonical provider replay evidence failed")]
     Storage {
         #[source]
         source: Box<dyn std::error::Error + Send + Sync>,

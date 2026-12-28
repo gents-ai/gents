@@ -35,6 +35,8 @@ pub enum ToolError {
     },
     #[error("{text}")]
     ReportedFailure { class: FailureClass, text: String },
+    #[error("{text}")]
+    CommandTimedOut { text: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
