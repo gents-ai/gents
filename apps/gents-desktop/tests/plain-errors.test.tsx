@@ -7,8 +7,11 @@ import { plainError } from "../src/lib/plainError";
 import { shownFailure } from "../src/hooks/actionFailure";
 import { toastFailure } from "../src/ui/lib/failure";
 
-const bridge = (code: string, message: string) =>
-  Object.assign(new Error(message), { code });
+const bridge = (code: string, message: string, retryable?: boolean) =>
+  Object.assign(new Error(message), {
+    code,
+    ...(retryable !== undefined && { retryable }),
+  });
 
 afterEach(() => {
   toast.dismiss();
@@ -32,6 +35,35 @@ describe("a failure in plain words", () => {
     ).toEqual({
       reason: "The node can’t be reached right now.",
       detail: "tcp connect error: os error 61",
+    });
+    expect(
+      plainError(
+        bridge(
+          "storageFull",
+          "Storage is full. Free disk space, then restart Gents to reopen the same store.",
+        ),
+      ),
+    ).toEqual({
+      reason:
+        "The disk is full. Free some space, then restart Gents to reopen the same store.",
+      detail:
+        "Storage is full. Free disk space, then restart Gents to reopen the same store.",
+    });
+  });
+
+  it("warns before retrying when a transaction conflict isn't repeatable", () => {
+    expect(
+      plainError(bridge("transactionConflict", "tx conflict (retryable)", true)),
+    ).toEqual({
+      reason: "Something else changed it at the same time. Try again.",
+      detail: "tx conflict (retryable)",
+    });
+    expect(
+      plainError(bridge("transactionConflict", "tx conflict (may have saved)", false)),
+    ).toEqual({
+      reason:
+        "Something else changed it at the same time, and this change may already have been saved. Check before trying again.",
+      detail: "tx conflict (may have saved)",
     });
   });
 

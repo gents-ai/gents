@@ -9,10 +9,14 @@ const REASONS: Partial<Record<BridgeErrorCode, string>> = {
   clientNotRunning: "Gents isn’t connected yet. Try again in a moment.",
   endpointUnreachable: "The node can’t be reached right now.",
   runtimeStillBooting: "The node is still starting. Try again in a moment.",
-  storageFull: "The disk is full.",
+  storageFull:
+    "The disk is full. Free some space, then restart Gents to reopen the same store.",
   transactionConflict: "Something else changed it at the same time. Try again.",
   projectionPending: "The node is still catching up. Try again in a moment.",
 };
+
+const CONFLICT_MAY_HAVE_SAVED =
+  "Something else changed it at the same time, and this change may already have been saved. Check before trying again.";
 
 const reasons = new Map<string, string>(Object.entries(REASONS));
 
@@ -32,8 +36,14 @@ export function plainError(error: unknown): {
   detail: string | null;
 } {
   const text = errorText(error).trim();
-  const code = (error as { code?: unknown } | null | undefined)?.code;
-  const known = typeof code === "string" ? reasons.get(code) : undefined;
+  const bridge = error as { code?: unknown; retryable?: unknown } | null | undefined;
+  const code = bridge?.code;
+  const known =
+    code === "transactionConflict" && bridge?.retryable === false
+      ? CONFLICT_MAY_HAVE_SAVED
+      : typeof code === "string"
+        ? reasons.get(code)
+        : undefined;
   if (known) return { reason: known, detail: text || null };
   return readsAsProse(text)
     ? { reason: text || null, detail: null }
