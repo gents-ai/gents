@@ -36,6 +36,7 @@ import {
   transcriptPlaceOf,
 } from "./background";
 import { Hint } from "./Hint";
+import { isEnter } from "./shortcutKeys";
 import { useNow } from "@/lib/clock";
 import { openTerminal, type LogTerminal } from "./terminal";
 import { useMinute } from "./time";
@@ -467,7 +468,7 @@ function Output({
               if (!e.target.value) term.clearFind();
             }}
             onKeyDown={(e) => {
-              if (e.key !== "Enter" || !query) return;
+              if (!isEnter(e) || !query) return;
               e.preventDefault();
               term.find(query, e.shiftKey);
             }}

@@ -2,7 +2,9 @@ use anyhow::Result;
 use gents_pack::pack::archive::OpenError;
 use gents_pack::pack::core_packs::{self, PluginInterfaceError, Release, UpdateDecision};
 use gents_pack::pack::registry::{advertised_release, open_candidate, CandidateError};
+use gents_pack::pack::store::{list_pack_versions, PackStore, StoredName};
 use gents_pack::pack::PackChangeError;
+use gents_protocol::operations::pack::InstalledPack;
 use serde_json::{json, Value};
 
 use super::registry::{resolve_registry_url_for_home, RegistryClient};
@@ -69,6 +71,7 @@ async fn evaluate_outdated_packs(
 ) -> Result<Vec<Value>> {
     let client = RegistryClient::new(resolve_registry_url_for_home(registry, home));
     let runtime = core_packs::runtime_release();
+    let store = home.map(HomeStore::read);
     let mut report = Vec::new();
     for pack in installed {
         let (namespace, name) = gents_pack::pack::registry::split_pack_coordinate(&pack.coordinate);
@@ -146,9 +149,71 @@ async fn evaluate_outdated_packs(
             }
         }
         entry["error"] = json!(error);
+        if let Some(store) = &store {
+            store.describe(&pack, &mut entry);
+        }
         report.push(entry);
     }
     Ok(report)
+}
+
+/// What a home's pack store holds, read once for a list of installed packs.
+/// Only a local home has one: a remote node's store is out of reach, and its
+/// packs are reported without these fields.
+struct HomeStore {
+    store: PackStore,
+    /// Each coordinate's stored versions, newest first; `None` when the
+    /// store's index could not be read.
+    names: Option<std::collections::BTreeMap<String, Vec<StoredName>>>,
+}
+
+impl HomeStore {
+    fn read(home: &std::path::Path) -> Self {
+        let store = PackStore::new(home);
+        let names = match store.names() {
+            Ok(names) => Some(names.into_iter().collect()),
+            Err(error) => {
+                tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(error.as_ref()), "failed to read the pack store's versions");
+                None
+            }
+        };
+        Self { store, names }
+    }
+
+    /// Adds what the store says of `pack` to its report entry: whether the
+    /// installed archive is gone, and the versions stored beside it.
+    fn describe(&self, pack: &InstalledPack, entry: &mut Value) {
+        // A digest the store cannot name has no archive in it either.
+        let present = self.store.contains(&pack.digest).unwrap_or(false);
+        entry["archive_missing"] = json!(!present);
+        if let Some(names) = &self.names {
+            let stored = names
+                .get(&pack.coordinate)
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            stored_version_fields(stored, pack, entry);
+        }
+    }
+}
+
+/// The stored-version fields of an installed pack's report entry, named as
+/// the node's own pack listing names them: `available_version` is the newest
+/// stored version, and `other_stored_versions` are the stored archives other
+/// than the installed one.
+fn stored_version_fields(stored: &[StoredName], pack: &InstalledPack, entry: &mut Value) {
+    let listing = list_pack_versions(
+        stored,
+        Some(StoredName {
+            version: pack.version.clone(),
+            digest: pack.digest.clone(),
+        }),
+    );
+    entry["available_version"] = json!(stored.first().map(|newest| &newest.version));
+    entry["other_stored_versions"] = listing
+        .other_stored
+        .iter()
+        .map(|other| json!({ "version": other.version, "digest": other.digest }))
+        .collect();
 }
 
 /// The release the registry says `coordinate` at `version` was built for;
@@ -365,6 +430,69 @@ async fn update_report(
 mod tests {
     use super::*;
     use clap::Parser;
+
+    fn stored(version: &str, digest: &str) -> StoredName {
+        StoredName {
+            version: version.to_owned(),
+            digest: digest.to_owned(),
+        }
+    }
+
+    fn installed_pack(version: &str, digest: &str) -> InstalledPack {
+        InstalledPack {
+            coordinate: "demo/research".to_owned(),
+            version: version.to_owned(),
+            digest: digest.to_owned(),
+            source: None,
+        }
+    }
+
+    /* a version the store holds beside the installed one is reported, and
+    the installed archive is never listed as another version of itself */
+    #[test]
+    fn stored_versions_beside_the_installed_one_are_reported() {
+        let mut entry = json!({});
+        stored_version_fields(
+            &[
+                stored("1.5.0", "sha256:b"),
+                stored("1.4.0", "sha256:a"),
+                stored("1.3.0", "sha256:c"),
+            ],
+            &installed_pack("1.4.0", "sha256:a"),
+            &mut entry,
+        );
+        assert_eq!(entry["available_version"], "1.5.0");
+        assert_eq!(
+            entry["other_stored_versions"],
+            json!([
+                { "version": "1.5.0", "digest": "sha256:b" },
+                { "version": "1.3.0", "digest": "sha256:c" },
+            ])
+        );
+    }
+
+    #[test]
+    fn a_pack_with_nothing_stored_reports_no_stored_versions() {
+        let mut entry = json!({});
+        stored_version_fields(&[], &installed_pack("1.4.0", "sha256:a"), &mut entry);
+        assert_eq!(entry["available_version"], Value::Null);
+        assert_eq!(entry["other_stored_versions"], json!([]));
+    }
+
+    /* the archive is told missing by its digest, whatever the index says */
+    #[test]
+    fn an_install_whose_archive_is_gone_is_marked() {
+        let home = tempfile::tempdir().unwrap();
+        let store = HomeStore::read(home.path());
+        let mut entry = json!({});
+        store.describe(
+            &installed_pack("1.4.0", &format!("sha256:{}", "a".repeat(64))),
+            &mut entry,
+        );
+        assert_eq!(entry["archive_missing"], true);
+        assert_eq!(entry["available_version"], Value::Null);
+        assert_eq!(entry["other_stored_versions"], json!([]));
+    }
 
     fn build_document_pack(version: &str) -> (Vec<u8>, String) {
         let dir = tempfile::tempdir().unwrap();
@@ -1104,6 +1232,15 @@ mod tests {
             (&packs[0]["description"], &packs[0]["owner"]),
             (&json!("A pack the fake registry serves"), &json!("fixture")),
             "the registry's words on the pack come with the list: {packs:?}"
+        );
+        assert_eq!(
+            (
+                &packs[0]["archive_missing"],
+                &packs[0]["available_version"],
+                &packs[0]["other_stored_versions"]
+            ),
+            (&json!(false), &packs[0]["installed"], &json!([])),
+            "the home's store holds the installed archive and no other: {packs:?}"
         );
         assert!(
             !home.path().join("data").exists(),

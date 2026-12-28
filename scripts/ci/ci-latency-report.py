@@ -66,6 +66,11 @@ def table(samples, last):
         lines.append(f"| `{job}` | {len(totals)} | {totals[-1]:.0f}s | "
                      f"{sum(totals) / len(totals):.0f}s | {max(totals):.0f}s | "
                      f"`{sparkline(totals)}` |")
+    gates = by_job.get("PR workflow start-to-gate", [])
+    if gates:
+        within = sum(row["total_seconds"] <= 45 * 60 for row in gates)
+        lines += ["", f"Successful first-attempt PR workflows reaching the gate within 45 minutes "
+                  f"of workflow creation (including queue time): {within}/{len(gates)} in this window."]
     return "\n".join(lines)
 
 

@@ -5,6 +5,7 @@ from pathlib import Path
 from collections import namedtuple
 import json
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -671,6 +672,40 @@ class CorePacksWorkflowPolicyTests(unittest.TestCase):
         expr = match.group(1).strip()
         self.assertEqual(evaluate(expr, {"inputs": {"fresh": False}}), "core-packs-tool")
         self.assertEqual(evaluate(expr, {"inputs": {"fresh": True}}), "")
+
+    def test_pack_tool_cache_only_replaces_exact_pull_request_builds(self):
+        text = self.CORE_PACKS.read_text()
+        key = re.search(r"id: tool_key\n +if: (.*)", text).group(1)
+        build = re.search(r"Build the CLI that builds the packs\n +if: (.*)", text).group(1)
+        for event, fresh, expected in [
+            ("pull_request", False, True), ("pull_request", True, False),
+            ("workflow_dispatch", False, False), ("push", False, False),
+        ]:
+            self.assertEqual(evaluate(key, {"github": {"event_name": event},
+                                            "inputs": {"fresh": fresh}}), expected)
+        for hit in ("", "false", "true"):
+            context = {"steps": {"tool_cache": {"outputs": {"cache-hit": hit}}}}
+            self.assertEqual(evaluate(build, context), hit != "true")
+
+    def test_pack_tool_inputs_follow_the_checkout_across_workflow_edits(self):
+        command = next(line.strip() for line in self.CORE_PACKS.read_text().splitlines()
+                       if "git ls-files --stage" in line)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_command(["git", "init", "-q"], cwd=root, check=True)
+
+            def inputs(name, content):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content)
+                run_command(["git", "add", name], cwd=root, check=True)
+                return subprocess.check_output(shlex.split(command), cwd=root)
+
+            initial = inputs("crates/tool/src/main.rs", "a")
+            self.assertEqual(initial, inputs(".github/workflows/core-packs.yml", "edit"))
+            changed = inputs("crates/tool/src/main.rs", "b")
+            self.assertNotEqual(initial, changed)
+            self.assertNotEqual(changed, inputs("Cargo.lock", "dependency"))
 
     def test_trigger_paths_point_at_existing_files_or_directories(self):
         repo_root = WORKFLOW.parents[2]

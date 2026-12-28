@@ -1,4 +1,7 @@
 import type {
+  AccessModeForgetCommands,
+  AccessModeSave,
+  AccessModeScope,
   AllowedFolderAccess,
   DefaultPackApproval,
   DesktopApiAdapter,
@@ -48,6 +51,10 @@ export function createHostActions({ api }: { api: DesktopApiAdapter }) {
     listPendingPluginApprovals: () => api.listPendingPluginApprovals(),
     decidePluginApproval: (id: string, decision: PluginApprovalDecision) =>
       api.decidePluginApproval(id, decision),
+    readAccessMode: (scope: AccessModeScope) => api.readAccessMode(scope),
+    saveAccessMode: (request: AccessModeSave) => api.saveAccessMode(request),
+    forgetRememberedCommands: (request: AccessModeForgetCommands) =>
+      api.forgetRememberedCommands(request),
     listUxPlugins: (nodeDid?: string | null) => api.listUxPlugins(nodeDid),
     readUxPluginSource: (id: string, nodeDid?: string | null) =>
       api.readUxPluginSource(id, nodeDid),

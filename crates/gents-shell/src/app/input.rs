@@ -73,12 +73,20 @@ impl LineInput {
 
     /// What sending the box sends: each badge replaced by the text it stands for.
     pub fn sent(&self) -> String {
-        self.pastes
-            .iter()
-            .fold(self.text.clone(), |text, (badge, pasted)| match pasted {
-                Pasted::Text(pasted) => text.replacen(badge.as_str(), pasted, 1),
-                Pasted::Image(..) => text,
-            })
+        let mut replacements = Vec::new();
+        for (badge, pasted) in &self.pastes {
+            if let Pasted::Text(payload) = pasted {
+                if let Some(start) = self.text.find(badge) {
+                    replacements.push((start..start + badge.len(), payload));
+                }
+            }
+        }
+        replacements.sort_unstable_by_key(|(range, _)| range.start);
+        let mut sent = self.text.clone();
+        for (range, payload) in replacements.into_iter().rev() {
+            sent.replace_range(range, payload);
+        }
+        sent
     }
 
     /// The badges the box shows, to draw them as badges.

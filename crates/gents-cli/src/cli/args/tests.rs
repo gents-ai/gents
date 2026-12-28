@@ -112,6 +112,7 @@ fn pairing_reader_commands_require_a_physical_document_and_reason() {
 #[test]
 fn grouped_commands_parse() {
     const PATHS: &[&[&str]] = &[
+        &["acp"],
         &["status"],
         &["sessions", "list"],
         &["sessions", "show"],
@@ -318,7 +319,7 @@ fn root_help_lists_every_visible_command_exactly_once() {
             (name, about.trim_start())
         })
         .collect();
-    assert_eq!(rows.len(), 9, "{rows:?}");
+    assert_eq!(rows.len(), 10, "{rows:?}");
     assert!(
         rows.windows(2).all(|pair| pair[0].0 < pair[1].0),
         "root help lists commands alphabetically: {rows:?}"
@@ -360,6 +361,30 @@ fn root_help_lists_every_visible_command_exactly_once() {
     listed.sort_unstable();
     visible.sort_unstable();
     assert_eq!(listed, visible);
+}
+
+#[test]
+fn acp_command_parses_options() {
+    let parsed = Cli::try_parse_from([
+        "gents",
+        "acp",
+        "--home",
+        "/tmp/h",
+        "--graphql",
+        "http://127.0.0.1:9191/api/v0/graphql",
+        "--agent",
+        "Engineer",
+    ])
+    .expect("acp parses");
+    let Some(Command::Acp(acp)) = parsed.command else {
+        panic!("expected `acp`");
+    };
+    assert_eq!(acp.home, Some(PathBuf::from("/tmp/h")));
+    assert_eq!(
+        acp.graphql.as_deref(),
+        Some("http://127.0.0.1:9191/api/v0/graphql")
+    );
+    assert_eq!(acp.agent.as_deref(), Some("Engineer"));
 }
 
 #[test]

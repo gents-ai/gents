@@ -606,6 +606,13 @@ mod provider_account_tests {
             .await
             .expect("a serving runtime admits sign-in");
 
+        let missing_node =
+            require_reachable_configuration(Ok(runtime.user_access()), "did:key:zOther", claude)
+                .await
+                .unwrap_err();
+        assert_eq!(missing_node.code, BridgeErrorCode::PermissionDenied);
+        assert_user_facing(&missing_node);
+
         // Retry only consumes a credential held for the matching (node, provider).
         let wrong_key_pending = PendingOAuthCredentials::default();
         let _ = save_issued_credential(
@@ -1237,6 +1244,66 @@ mod provider_account_tests {
         .await
         .expect("disabled account");
         assert_eq!(credential, None);
+    }
+
+    #[tokio::test]
+    async fn approved_remote_desktop_configures_the_agent_and_signs_in_until_revoked() {
+        use gents_documents::views::agents::AgentList;
+        use gents_protocol::client_access::{ClientAccessDecision, DecideClientAccess};
+
+        let runtime = served().await;
+        let node = runtime.node_did();
+        let binding = runtime.publish_chat_agent().await;
+        let (core, _home) = crate::tests::support::boot_core().await;
+        assert_ne!(core.node_identity().did(), runtime.user().did());
+        let request_id = crate::tests::support::approve_desktop(&runtime, &core, None).await;
+        let access = || core.operator_access(node);
+        let selection = AgentList::new(node).agent_did(&binding.agent_did);
+        let mut agent = access()
+            .unwrap()
+            .read_view(&selection)
+            .await
+            .unwrap()
+            .remove(0)
+            .agent;
+        agent.display_name = Some("Remote agent".into());
+        core.save_agent(&agent, None).await.unwrap();
+        let saved = runtime.user_access().read_view(&selection).await.unwrap();
+        assert_eq!(saved[0].agent.display_name, agent.display_name);
+
+        let pending = PendingOAuthCredentials::default();
+        let credential = issued_credential(node);
+        let provider = credential.provider.clone();
+        require_reachable_configuration(access(), node, &provider)
+            .await
+            .unwrap();
+        let signed = save_issued_credential(&pending, access(), pending.issue(credential))
+            .await
+            .unwrap();
+        let accounts =
+            gents_inference::auth::credential::list_stored_accounts(&runtime.user_access(), node)
+                .await
+                .unwrap();
+        assert!(accounts
+            .iter()
+            .any(|account| account.credential_id == signed.credential.credential_id));
+
+        runtime
+            .user_endpoint()
+            .decide_runtime_access(&DecideClientAccess {
+                node_did: node.to_owned(),
+                request_id,
+                decision: ClientAccessDecision::Revoke,
+            })
+            .await
+            .unwrap();
+        let error = require_reachable_configuration(access(), node, &provider)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, BridgeErrorCode::PermissionDenied);
+        assert_user_facing(&error);
+        core.shutdown().await.unwrap();
+        runtime.shutdown().await;
     }
 
     #[tokio::test]

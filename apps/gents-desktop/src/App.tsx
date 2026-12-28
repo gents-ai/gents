@@ -364,6 +364,8 @@ function RouteScreen({ route }: { route: Route }) {
       return <AgentsScreen />;
     case "localNodeSetup":
       return <AgentsScreen setUpLocal />;
+    case "nodeAdd":
+      return <AgentsScreen addNode />;
     case "localNodeSettings":
       return <LocalNodeSettings />;
     case "agent":

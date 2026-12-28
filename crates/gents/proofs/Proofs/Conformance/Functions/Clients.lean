@@ -1,3 +1,4 @@
+import Proofs.Clients.AcpAdapter
 import Proofs.Clients.AuthoredOutbox
 import Proofs.Clients.McpAdapter
 import Proofs.Clients.PrintSignal
@@ -143,3 +144,30 @@ def appends : Conformance.Family AppendCase Log where
     (List.range i.events).foldl (fun log _ => log.append i.capacity) { oldest := 0, next := 0 }
 
 end McpAdapter
+
+namespace AcpAdapter
+
+deriving instance Lean.ToJson for Method, RequestAction, TerminalState, TurnEndReason,
+  PromptOutcome, GentsToolStatus, ToolStatus, ToolEmission, DeltaAction, PermissionOutcome,
+  ApprovalAnswer
+
+attribute [conformance_function] admitRequest turnOutcome toolStatus toolUpdate resolvePermission
+
+structure StreamDeltaCase where
+  prefixMatches : Bool
+  emittedLen : Nat
+  observedLen : Nat
+  deriving Lean.ToJson
+
+/-- Reachable empty, unchanged, growing, shrinking, and mismatched append-only
+streaming observations (`prefixMatches = true` implies `emittedLen ≤ observedLen`). -/
+@[conformance_family]
+def streamDeltas : Conformance.Family StreamDeltaCase DeltaAction where
+  inputs :=
+    ([false, true].flatMap fun prefixMatches =>
+      [0, 3, 6].flatMap fun emittedLen =>
+        [0, 2, 3, 6, 9].map fun observedLen => { prefixMatches, emittedLen, observedLen })
+    |>.filter fun c => !c.prefixMatches || c.emittedLen ≤ c.observedLen
+  model := fun i => streamDelta i.prefixMatches i.emittedLen i.observedLen
+
+end AcpAdapter

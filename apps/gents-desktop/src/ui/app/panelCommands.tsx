@@ -10,6 +10,7 @@ import { SEARCH_FIELD } from "@/lib/textAssist";
 import { useExclusivePopover } from "@/hooks/useExclusivePopover";
 import { registerCommand, useCommand } from "@/commands/commands";
 import { matchScore, queryWords } from "@/lib/search";
+import { isEnter } from "@/screens/shortcutKeys";
 import { dockTabId } from "./Dock";
 import { dockView, inScope } from "./dock-scope";
 import { listSurfaces, useSurfaces, type Surface } from "./surfaces";
@@ -228,7 +229,7 @@ function PickerBody({
       e.preventDefault();
       const by = e.key === "ArrowDown" ? 1 : -1;
       setActive((i) => (shown.length ? (i + by + shown.length) % shown.length : 0));
-    } else if (e.key === "Enter" && shown[active]) {
+    } else if (isEnter(e) && shown[active]) {
       e.preventDefault();
       choose(shown[active].surface.id);
     } else if (!query && /^[1-9]$/.test(e.key) && !e.metaKey && !e.ctrlKey) {

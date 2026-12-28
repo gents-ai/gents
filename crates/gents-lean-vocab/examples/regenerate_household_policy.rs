@@ -78,7 +78,7 @@ fn build_models(proofs: &Path) -> Result<()> {
     let build = Command::new("lake")
         .args([
             "build",
-            "Proofs.Store.Identity.Household",
+            "Proofs.Store.Identity.GrantSets",
             "Proofs.Store.Identity.MailboxAccess",
         ])
         .current_dir(proofs)
@@ -273,6 +273,10 @@ fn main() -> Result<()> {
     changes.push((yaml_path, previous_yaml, yaml));
     changes.push((v2_yaml_path, previous_v2_yaml, v2_yaml));
     changes.push((mailbox_yaml_path, previous_mailbox_yaml, mailbox_yaml));
+    let access_path = proofs.join("household_access.csv");
+    let previous_access = fs::read_to_string(&access_path)?;
+    let access = run_lean(&proofs, "GenerateHouseholdAccess.lean")?;
+    changes.push((access_path, previous_access, access));
 
     let mut drift = Vec::new();
     for (path, old, new) in changes {
