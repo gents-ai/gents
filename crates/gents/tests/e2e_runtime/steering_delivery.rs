@@ -875,3 +875,132 @@ async fn a_sender_reads_what_became_of_its_steer() {
     assert!(steer.by_request.is_none(), "{ran:?}");
     runtime.shutdown().await;
 }
+
+#[nuclei::test(threads = 2)]
+async fn steering_publication_commit_timeout_parks_request_on_store_wait() {
+    let name = "steering-publication-commit-timeout";
+    let db = trial_store(name).await;
+    let fixture = crate::support::managed_agent_fixture(&db).await;
+    let agent_did = fixture.binding.agent_did.as_str();
+    let backend = ScriptedBackend::start_with_plans(
+        MODEL,
+        vec![StreamPlan::new(
+            name,
+            vec![
+                StreamResponse::Stream(StreamScript::paused(name, ["first answer"])),
+                StreamResponse::completes(name, ["resumed answer"]),
+            ],
+        )],
+    )
+    .unwrap();
+    bind_managed_agent_backend(&db, &fixture, BACKEND, backend.endpoint(), MODEL).await;
+    let active = enqueue_owned(
+        &db,
+        &fixture,
+        name,
+        "steering-timeout-head",
+        name,
+        QueueDelivery::Steer,
+    )
+    .await;
+    let agent = Gents::builder()
+        .node(db.node.clone())
+        .backend_admission(db.backend_admission())
+        .identity(db.node_identity.clone())
+        .default_agent_did(agent_did)
+        .tool_ceiling(gents_tools::surface::ToolCeiling::meta_only())
+        .agent(agent_did)
+        .identity_binding(fixture.binding.clone())
+        .backend_id(BACKEND)
+        .model_name(MODEL)
+        .stream_batch_ms(0)
+        .deadline_duration_secs(UNREACHED_DEADLINE.as_secs())
+        .done()
+        .build()
+        .await
+        .unwrap();
+    let runtime = spawn_runtime(&db, agent).await;
+    backend.wait_for_chunks(name, 1).await;
+    assert_eq!(
+        row_as(&fixture, &active).await["lifecycle_state"],
+        "processing"
+    );
+
+    let _steer = enqueue_owned(
+        &db,
+        &fixture,
+        name,
+        "steering-timeout-followup",
+        "steering correction during transient store timeout",
+        QueueDelivery::Steer,
+    )
+    .await;
+    // Arm a commit timeout on authored-message publication: the assistant turn
+    // commits via `streaming.publish_provider_turn`, then the steering boundary
+    // attempts `streaming.publish_authored_message` and hits this timeout.
+    let fault = gents_store::config_client::arm_node_operation_commit_timeout(
+        &db.node,
+        "streaming.publish_authored_message",
+        16,
+    );
+    backend.release(name);
+
+    let escaped = escape_graphql_string(&active);
+    let parked_state = gents_store::test_support::found_on_node(
+        &db.node,
+        "steering publication commit timeout leaves request parked on store wait",
+        || {
+            let fixture_access = fixture.access.clone();
+            let escaped = escaped.clone();
+            async move {
+                let query = format!(
+                    r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{escaped}" }} }}) {{ lifecycle_state }} }}"#
+                );
+                let state = fixture_access
+                    .execute(&query)
+                    .await
+                    .ok()
+                    .and_then(|value| {
+                        value["data"]["AgentRequest"]
+                            .as_array()?
+                            .first()?
+                            .get("lifecycle_state")?
+                            .as_str()
+                            .map(str::to_owned)
+                    });
+                match state.as_deref() {
+                    Some("processing") | None => None,
+                    Some(other) => Some(other.to_owned()),
+                }
+            }
+        },
+    )
+    .await;
+    assert_eq!(
+        parked_state,
+        gents_protocol::request_lifecycle::RequestLifecycleState::WaitingForBackend.as_str(),
+        "transient store timeout while publishing steering input must park the request instead of failing it"
+    );
+    let agent_access = ConfigAccess::local_as(
+        db.node.clone(),
+        identity::Did::new(agent_did).expect("valid agent DID"),
+    );
+    let wait_query = format!(
+        r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _eq: "{escaped}" }} }}) {{ wait_kind }} }}"#
+    );
+    let wait_rows = agent_access
+        .execute(&wait_query)
+        .await
+        .expect("query AgentRequestBackendWait");
+    let wait_kind = wait_rows["data"]["AgentRequestBackendWait"]
+        .as_array()
+        .and_then(|rows| rows.first())
+        .and_then(|row| row["wait_kind"].as_str());
+    assert_eq!(
+        wait_kind,
+        Some("store"),
+        "parked request must record a store wait kind: {wait_rows}"
+    );
+    drop(fault);
+    runtime.shutdown().await;
+}

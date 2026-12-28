@@ -533,8 +533,12 @@ struct SettlementContext<'a> {
 
 /// Lean `RuntimeReconcile.InFlightSelection.OwnedWorkFailure`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(test, derive(serde::Deserialize), serde(rename_all = "snake_case"))]
-enum OwnedWorkFailure {
+#[cfg_attr(
+    test,
+    derive(serde::Serialize, serde::Deserialize),
+    serde(rename_all = "snake_case")
+)]
+pub(super) enum OwnedWorkFailure {
     BackendUnavailable,
     ConfigurationUnavailable,
     TransientStore,

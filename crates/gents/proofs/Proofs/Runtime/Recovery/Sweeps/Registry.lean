@@ -79,4 +79,40 @@ theorem plugin_job_sweep_is_registered_after_the_session_message_sweep :
     runsAfterSessionMessageSweep "tool_call_lifecycle_recover_plugin_job_rows" = true := by
   native_decide
 
+/-- Scheduling lane for periodic recovery sweeps. Expired-request lease repair
+runs in its own isolated lane so a slow sibling sweep (such as per-row
+background completion side-effect redrive under store load) cannot starve
+closing expired requests or acknowledging pending interrupts (#5186). -/
+inductive PeriodicRecoveryLane where
+  | requestLease
+  | siblingSweeps
+  deriving DecidableEq, Repr
+
+def PeriodicRecoveryLane.toContract : PeriodicRecoveryLane → String
+  | .requestLease => "request_lease"
+  | .siblingSweeps => "sibling_sweeps"
+
+def periodicRecoveryLane (sweepId : String) : Option PeriodicRecoveryLane :=
+  if (periodicRecoveryTickPosition sweepId).isSome then
+    if sweepId == requestRecoverySweep.sweepId then
+      some .requestLease
+    else
+      some .siblingSweeps
+  else
+    none
+
+theorem request_recovery_sweep_isolated_in_request_lease_lane :
+    periodicRecoveryLane requestRecoverySweep.sweepId = some .requestLease := by
+  native_decide
+
+theorem sibling_sweeps_do_not_share_request_lease_lane :
+    ∀ sweep, sweep ∈ periodicRecoveryTick →
+      sweep.sweepId ≠ requestRecoverySweep.sweepId →
+      periodicRecoveryLane sweep.sweepId = some .siblingSweeps := by
+  intro sweep h_mem h_ne
+  simp only [periodicRecoveryTick, List.mem_cons, List.not_mem_nil, or_false] at h_mem
+  rcases h_mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact absurd rfl h_ne
+  all_goals native_decide
+
 end Recovery

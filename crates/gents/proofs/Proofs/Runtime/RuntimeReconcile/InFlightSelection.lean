@@ -114,6 +114,19 @@ inductive OwnedWorkAction where
   | fail
   deriving DecidableEq, Repr
 
+/-- What the daemon observes on a terminal `LoopStreamError` when finishing an
+inference stream: a loop availability verdict, a steering or finish-boundary
+publication failure (preserving whether its typed source is a transient store
+error), a capture refusal that parks on the store, or any other stream error. -/
+inductive StreamErrorKind where
+  | backendUnavailable
+  | configurationUnavailable
+  | publicationTransientStore
+  | publicationPermanent
+  | captureTransientStore
+  | other
+  deriving DecidableEq, Repr
+
 /-- Decision owner for an in-flight request's configuration selection before a
 fresh provider-input assembly.
 
@@ -211,6 +224,28 @@ def ownedWorkFailureAction
     | .transientStore => .parkStore
     | .gracefulShutdown => .parkShutdown
     | .permanent => .fail
+
+/-- Classifies a terminal `LoopStreamError` into the `OwnedWorkFailure` settled
+by `ownedWorkFailureAction`. A steering or finish-boundary publication failure
+whose typed source is a transient store error classifies as `transientStore`
+(`parkStore`), while a permanent publication failure classifies as `permanent`
+(`fail`) (#5100). -/
+def classifyStreamError (kind : StreamErrorKind) : OwnedWorkFailure :=
+  match kind with
+  | .backendUnavailable => .backendUnavailable
+  | .configurationUnavailable => .configurationUnavailable
+  | .publicationTransientStore => .transientStore
+  | .publicationPermanent => .permanent
+  | .captureTransientStore => .transientStore
+  | .other => .permanent
+
+theorem steering_publication_transient_store_parks :
+    ownedWorkFailureAction false false (classifyStreamError .publicationTransientStore) =
+      .parkStore := rfl
+
+theorem steering_publication_permanent_fails :
+    ownedWorkFailureAction false false (classifyStreamError .publicationPermanent) =
+      .fail := rfl
 
 /-- Revoking any retained non-inference document always pauses rather than
 refreshing the inference selection underneath an unchanged preamble, toolset,

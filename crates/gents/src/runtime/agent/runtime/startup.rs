@@ -77,10 +77,16 @@ pub(in crate::runtime::agent) async fn run_agent(
     agent: Gents,
     external_shutdown: watch::Receiver<bool>,
 ) -> Result<()> {
+    let schema_check_started = std::time::Instant::now();
     agent.backend_admission.validate(&agent.node).await?;
     gents_store::schema::catalog::ensure_runtime_owned(agent.node.clone())
         .await
         .context("ensure runtime schemas")?;
+    tracing::info!(
+        stage = "runtime_schema_check",
+        elapsed_ms = u64::try_from(schema_check_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "agent startup stage completed"
+    );
     let (runtime_status_owner, runtime_status) = RuntimeStatusHandle::start(
         agent.node.clone(),
         agent.node_did().to_string(),
@@ -306,6 +312,7 @@ async fn resolve_startup_until_with_prior(
             return Err(error);
         }
     };
+    let snapshot_started = std::time::Instant::now();
     let publication_wait = deadline.saturating_duration_since(nuclei::time::Instant::now());
     let mut attempt_deadline = deadline;
     let mut attempt = 0u32;
@@ -333,6 +340,14 @@ async fn resolve_startup_until_with_prior(
             }
         }
     };
+    tracing::info!(
+        stage = "snapshot_resolve",
+        attempts = attempt + 1,
+        runnable_agents = resolved_snapshot.agents.len(),
+        unavailable_agents = resolved_snapshot.unavailable_agents.len(),
+        elapsed_ms = u64::try_from(snapshot_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "agent startup stage completed"
+    );
     if resolved_snapshot
         .unavailable_agents
         .values()
@@ -340,6 +355,7 @@ async fn resolve_startup_until_with_prior(
     {
         runtime_status.request_publication_recovery();
     }
+    let recovery_started = std::time::Instant::now();
     let recovery_report = run_and_record_recovery(
         &agent.node,
         agent.node_did(),
@@ -365,6 +381,13 @@ async fn resolve_startup_until_with_prior(
         agent.plugins().home(),
     )
     .await;
+    tracing::info!(
+        stage = "startup_recovery",
+        recovered_total = recovery_report.counts.total_recovered(),
+        recovery_errors = recovery_report.errors.len(),
+        elapsed_ms = u64::try_from(recovery_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "agent startup stage completed"
+    );
     agent.record_startup_recovery(recovery_report.clone());
     for (agent_did, reason) in &agent.unavailable_agents {
         tracing::warn!(
@@ -407,7 +430,14 @@ async fn run_agent_owned(
     .with_registry_url(agent.registry_url().map(str::to_owned))
     .with_usage_cache(agent.usage_cache().clone())
     .with_native_executables(agent.native_executables().clone());
+    let agent_startup_started = std::time::Instant::now();
+    let backend_probe_started = std::time::Instant::now();
     registry::probe_and_promote_enabled_backends(&agent.node).await;
+    tracing::info!(
+        stage = "backend_probe",
+        elapsed_ms = u64::try_from(backend_probe_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "agent startup stage completed"
+    );
 
     let (control_subscription, resolved_snapshot, recovery_report) = nuclei::select! {
         biased;
@@ -457,6 +487,7 @@ async fn run_agent_owned(
             observer: agent.startup_build_failure_observer.clone(),
             budget: agent.startup_readiness.build_failure_budget,
         });
+    let bootstrap_started = std::time::Instant::now();
     let generation_supervisor = GenerationSupervisor::bootstrap(
         resolved_snapshot,
         admission_registry.clone(),
@@ -499,6 +530,13 @@ async fn run_agent_owned(
             )),
         };
     }
+    tracing::info!(
+        stage = "supervisor_bootstrap",
+        elapsed_ms = u64::try_from(bootstrap_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        total_elapsed_ms =
+            u64::try_from(agent_startup_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "agent startup stage completed"
+    );
     // A snapshot's dispatchers hold its slots' request channels open, and a
     // retired slot exits only once they close: the watch takes the only
     // startup copy, so replacing it releases generation 1.

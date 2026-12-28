@@ -522,6 +522,7 @@ impl<'a> ConfigApplyTxn<'a> {
 
     pub(super) async fn begin_http(
         endpoint: &'a GraphqlEndpoint,
+        operation: WriteOperation,
         cancellation_rollback_scheduled: Arc<AtomicBool>,
         read_only: bool,
     ) -> Result<Self> {
@@ -572,7 +573,7 @@ impl<'a> ConfigApplyTxn<'a> {
                 loopback_node: None,
                 presented_delegation: None,
                 stored_creates: Default::default(),
-                operation: None,
+                operation: Some(operation.as_str()),
             });
         }
         let (client, id, relationship_fence_epoch, rollback_on_drop) =
@@ -606,7 +607,7 @@ impl<'a> ConfigApplyTxn<'a> {
             loopback_node: None,
             presented_delegation: None,
             stored_creates: Default::default(),
-            operation: None,
+            operation: Some(operation.as_str()),
         };
         Ok(txn)
     }

@@ -3,7 +3,7 @@ use std::pin::Pin;
 
 #[derive(Debug, thiserror::Error)]
 #[error(transparent)]
-pub struct OutputObligationCheckError(pub Box<dyn std::error::Error + Send + Sync>);
+pub struct OutputObligationCheckError(#[from] pub gents_protocol::error_chain::PassedThrough);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnmetOutputObligation {

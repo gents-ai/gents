@@ -26,6 +26,30 @@ pub enum CompletionError {
         kind: crate::rendered_request::scope::CaptureFailureKind,
         message: String,
     },
+    /// Persisting steering input, turn finish, or output obligations failed.
+    /// Keeps its typed source so callers can classify transient store failures
+    /// on the error chain instead of failing the request.
+    #[error("ProviderError: {context}: {detail}")]
+    PublicationFailed {
+        context: &'static str,
+        detail: String,
+        #[source]
+        source: gents_protocol::error_chain::PassedThrough,
+    },
+}
+
+impl CompletionError {
+    pub fn publication_failed<E>(context: &'static str, error: E) -> Self
+    where
+        E: std::error::Error + Send + Sync + 'static,
+    {
+        let detail = gents_protocol::error_chain::ErrorChain(&error).to_string();
+        Self::PublicationFailed {
+            context,
+            detail,
+            source: gents_protocol::error_chain::PassedThrough::error(error),
+        }
+    }
 }
 
 /// The terminal error of a failed provider call: the refusal keeps its typed
@@ -89,9 +113,9 @@ pub fn loop_failure_cause(error: &StreamingError) -> LoopFailureCause {
                         message: completion.to_string(),
                     }
                 }
-                CompletionError::JsonError(_) | CompletionError::RequestError(_) => {
-                    CompletionFailure::Request
-                }
+                CompletionError::JsonError(_)
+                | CompletionError::RequestError(_)
+                | CompletionError::PublicationFailed { .. } => CompletionFailure::Request,
                 CompletionError::ResponseError(_) => CompletionFailure::Response,
                 CompletionError::CaptureRefusal { kind, .. } => CompletionFailure::Capture(*kind),
             },
@@ -174,5 +198,26 @@ mod tests {
             native.loop_verdict(),
             Some((LoopVerdict::ConfigurationUnavailable, _))
         ));
+    }
+
+    #[test]
+    fn publication_failed_preserves_typed_source_on_loop_stream_error() {
+        #[derive(Debug, thiserror::Error)]
+        #[error("embedded transaction commit timed out after 60s")]
+        struct FakeTransientStoreError;
+
+        let completion = CompletionError::publication_failed(
+            "steering publication failed",
+            FakeTransientStoreError,
+        );
+        let native = loop_stream_error(StreamingError::Completion(completion));
+        assert_eq!(
+            native.to_string(),
+            "CompletionError: ProviderError: steering publication failed: embedded transaction commit timed out after 60s"
+        );
+        assert!(
+            gents_protocol::error_chain::find_source::<FakeTransientStoreError>(&native).is_some(),
+            "typed publication source must survive LoopStreamError"
+        );
     }
 }

@@ -107,7 +107,9 @@ impl<'a> TransactionStarter<'a> {
             }
             Self::ReadOnlyHttp(endpoint) => {
                 let endpoint = *endpoint;
-                Box::pin(async move { ConfigApplyTxn::begin_http(endpoint, rollback, true).await })
+                Box::pin(async move {
+                    ConfigApplyTxn::begin_http(endpoint, operation, rollback, true).await
+                })
             }
             #[cfg(feature = "embedded-node")]
             Self::LocalOwned {
@@ -286,10 +288,13 @@ impl ConfigAccess {
     ) -> Result<ConfigApplyTxn<'_>> {
         match self.write_route() {
             WriteRoute::Http(endpoint) => {
-                let mut txn =
-                    ConfigApplyTxn::begin_http(endpoint, cancellation_rollback_scheduled, false)
-                        .await?;
-                txn.operation = Some(operation.as_str());
+                let mut txn = ConfigApplyTxn::begin_http(
+                    endpoint,
+                    operation,
+                    cancellation_rollback_scheduled,
+                    false,
+                )
+                .await?;
                 #[cfg(feature = "embedded-node")]
                 if let Self::Local(local) = self {
                     txn.loopback_node = Some(Arc::clone(local.node()));

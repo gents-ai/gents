@@ -13,6 +13,7 @@ structure SweepOutput where
   position : Option Nat
   rustFunction : Option String
   runsAfterSessionMessage : Bool
+  lane : Option String
   deriving ToJson
 
 @[conformance_family]
@@ -21,6 +22,7 @@ def registry : Family SweepInput SweepOutput where
   model := fun i =>
     { position := periodicRecoveryTickPosition i.sweepId
       rustFunction := periodicRecoveryTickFunction i.sweepId
-      runsAfterSessionMessage := runsAfterSessionMessageSweep i.sweepId }
+      runsAfterSessionMessage := runsAfterSessionMessageSweep i.sweepId
+      lane := (periodicRecoveryLane i.sweepId).map PeriodicRecoveryLane.toContract }
 
 end Conformance.PeriodicRecovery
