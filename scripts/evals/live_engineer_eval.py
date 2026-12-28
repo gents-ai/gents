@@ -539,7 +539,9 @@ def run_smoke(args, out, home, work, result):
         split = members[0]["split"] if members else None
         rows.extend(members)
         for field in REVISIONS:
-            revisions[field].add(case_result[field])
+            revision = case_result[field]
+            revisions[field].add(revision if isinstance(revision, str) and
+                                 revision and all(c in "0123456789abcdef" for c in revision) else None)
         stats = case_stats(members, args.trials, args.min_pass_rate)
         complete = complete_case(members, suite_id, case_id, args.trials, stats["finished"])
         stats["verdict"] = ("incomplete" if not complete else
