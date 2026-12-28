@@ -1,4 +1,4 @@
-use crate::cli::{AgentTargetEntryArgs, ConfigShowArgs, ToolsSetArgs};
+use crate::cli::{AgentTargetEntryArgs, ToolsSetArgs};
 use anyhow::{Context, Result};
 use gents_documents::AgentTargetDocument;
 use gents_protocol::operations::document::WriteMode;
@@ -85,39 +85,5 @@ pub(super) async fn tools_set(args: ToolsSetArgs) -> Result<()> {
             .map(|change| &change.field)
             .collect::<Vec<_>>(),
         "shared_with": receipt.shared_with,
-    }))
-}
-
-pub(super) async fn tools_rm(args: ConfigShowArgs) -> Result<()> {
-    let id = crate::request_helpers::resolve_dual_id(
-        "tools",
-        "--id",
-        args.id.as_deref(),
-        args.id_flag.as_deref(),
-    )?;
-    args.output.ensure_supported(
-        "config tools rm",
-        &[crate::cli::output_format::OutputFormat::Json],
-    )?;
-    let (access, _) =
-        crate::resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
-    let owner = super::binding::resolve_target_node_did(
-        None,
-        None,
-        args.home.as_deref(),
-        args.graphql.as_deref(),
-        Some(&access),
-    )
-    .await?;
-    let receipt = gents_session::operations::tools::delete(&access, &owner, &id)
-        .await
-        .map_err(|error| {
-            let next = error.recovery();
-            Refusal::new(error, next)
-        })?;
-    crate::print_json(&json!({
-        "collection": "Tools",
-        "id": id,
-        "deleted": receipt.targets.len(),
     }))
 }

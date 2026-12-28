@@ -66,6 +66,20 @@ def append(root, data):
         if key not in seen:
             added.append(json.dumps(entry) + "\n")
             seen.add(key)
+    for gate in sorted(root.glob("*.gate")):
+        key = (gate.stem, "PR workflow start-to-gate")
+        if key in seen or not dates or gate.stem not in dates:
+            continue
+        created = dates[gate.stem]
+        try:
+            finish = datetime.fromisoformat(gate.read_text().strip().replace("Z", "+00:00"))
+            elapsed = finish - datetime.fromisoformat(created.replace("Z", "+00:00"))
+            seconds = duration(elapsed.total_seconds())
+        except (ValueError, TypeError):
+            print(f"ci-latency: skipping invalid timing for {gate.name}", file=sys.stderr)
+            continue
+        added.append(json.dumps({"timestamp": created, "run_id": gate.stem, "job": key[1],
+                                 "steps": [], "total_seconds": seconds}) + "\n")
     if added:
         with data.open("a") as output:
             if previous and not previous.endswith("\n"):

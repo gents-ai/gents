@@ -1,3 +1,4 @@
+import { useLayoutEffect } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type {
@@ -604,5 +605,85 @@ describe("agent lineage freshness", () => {
     } as unknown as RenderedToolCallView;
     renderWorkers(appFor(api, [group(process)]));
     await waitFor(() => expect(api.fetchOperationsSnapshot).toHaveBeenCalled());
+  });
+
+  it("drops operations facts in the frame the last background process leaves", async () => {
+    const process = {
+      ...call("req-1", "call-p"),
+      toolName: "process",
+      presentation: { kind: "process", action: "spawn", target: "bash" },
+    } as unknown as RenderedToolCallView;
+    const api = apiWith(async () => view([]));
+    api.fetchOperationsSnapshot.mockResolvedValue({
+      backgroundedTools: [{ requestId: "req-1", toolCallId: "call-p" }],
+    });
+    const app = appFor(api, [group(process)]);
+    const frames: boolean[] = [];
+    const { result } = renderHook(
+      () => {
+        const workers = useBoth();
+        useLayoutEffect(() => {
+          frames.push(workers.background(process) !== null);
+        });
+        return workers;
+      },
+      { wrapper: withApp(app) },
+    );
+    await waitFor(() => expect(result.current.background(process)).not.toBeNull());
+    frames.length = 0;
+    act(() =>
+      writeSession(app.stores.session, (session) =>
+        session
+          ? { ...session, timelineItems: [group(call("req-1", "call-1"))] }
+          : session,
+      ),
+    );
+    expect(frames).toEqual([false]);
+  });
+
+  it("answers a background process that returns from its own read, not the one before it", async () => {
+    const process = {
+      ...call("req-1", "call-p"),
+      toolName: "process",
+      presentation: { kind: "process", action: "spawn", target: "bash" },
+    } as unknown as RenderedToolCallView;
+    const snapshot = {
+      backgroundedTools: [{ requestId: "req-1", toolCallId: "call-p" }],
+    };
+    const api = apiWith(async () => view([]));
+    api.fetchOperationsSnapshot.mockResolvedValueOnce(snapshot);
+    const app = appFor(api, [group(process)]);
+    const frames: boolean[] = [];
+    const { result } = renderHook(
+      () => {
+        const workers = useBoth();
+        useLayoutEffect(() => {
+          frames.push(workers.background(process) !== null);
+        });
+        return workers;
+      },
+      { wrapper: withApp(app) },
+    );
+    await waitFor(() => expect(result.current.background(process)).not.toBeNull());
+    const show = (tool: RenderedToolCallView) =>
+      act(() =>
+        writeSession(app.stores.session, (session) =>
+          session ? { ...session, timelineItems: [group(tool)] } : session,
+        ),
+      );
+    show(call("req-1", "call-1"));
+    /* the process is back, and its read has not landed */
+    let land: (value: typeof snapshot) => void = () => {};
+    api.fetchOperationsSnapshot.mockReturnValueOnce(
+      new Promise((resolve) => (land = resolve)),
+    );
+    frames.length = 0;
+    show(process);
+    await waitFor(() => expect(api.fetchOperationsSnapshot).toHaveBeenCalledTimes(2));
+    expect(frames.length).toBeGreaterThan(0);
+    expect(frames).not.toContain(true);
+
+    await act(async () => land(snapshot));
+    expect(result.current.background(process)).not.toBeNull();
   });
 });

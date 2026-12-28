@@ -1,0 +1,950 @@
+{
+  "config": "MCBackgroundWakeClaimReuseUnfenced",
+  "constants": {
+    "Notifiers": [
+      {
+        "$model": "n1"
+      },
+      {
+        "$model": "n2"
+      }
+    ],
+    "ReuseWritesSession": false
+  },
+  "expect": "violates NotificationKeepsAWake",
+  "spec": "BackgroundWakeClaim",
+  "steps": [
+    {
+      "action": "Read",
+      "actor": {
+        "$model": "n1"
+      },
+      "after": {
+        "bound": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              0
+            ]
+          ]
+        },
+        "created": 0,
+        "csaw": [],
+        "csnap": 0,
+        "cst": "idle",
+        "pending": 0,
+        "receipt": [],
+        "saw": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              0
+            ]
+          ]
+        },
+        "session": 0,
+        "snap": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              0
+            ]
+          ]
+        },
+        "st": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              "read"
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              "idle"
+            ]
+          ]
+        }
+      },
+      "before": {
+        "bound": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              0
+            ]
+          ]
+        },
+        "created": 0,
+        "csaw": [],
+        "csnap": 0,
+        "cst": "idle",
+        "pending": 0,
+        "receipt": [],
+        "saw": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              0
+            ]
+          ]
+        },
+        "session": 0,
+        "snap": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              0
+            ]
+          ]
+        },
+        "st": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              "idle"
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              "idle"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "action": "Commit",
+      "actor": {
+        "$model": "n1"
+      },
+      "after": {
+        "bound": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              1
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              0
+            ]
+          ]
+        },
+        "created": 1,
+        "csaw": [],
+        "csnap": 0,
+        "cst": "idle",
+        "pending": 1,
+        "receipt": [],
+        "saw": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              0
+            ]
+          ]
+        },
+        "session": 1,
+        "snap": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              0
+            ]
+          ]
+        },
+        "st": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              "done"
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              "idle"
+            ]
+          ]
+        }
+      },
+      "before": {
+        "bound": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              0
+            ]
+          ]
+        },
+        "created": 0,
+        "csaw": [],
+        "csnap": 0,
+        "cst": "idle",
+        "pending": 0,
+        "receipt": [],
+        "saw": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              0
+            ]
+          ]
+        },
+        "session": 0,
+        "snap": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              0
+            ]
+          ]
+        },
+        "st": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              "read"
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              "idle"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "action": "Read",
+      "actor": {
+        "$model": "n2"
+      },
+      "after": {
+        "bound": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              1
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              0
+            ]
+          ]
+        },
+        "created": 1,
+        "csaw": [],
+        "csnap": 0,
+        "cst": "idle",
+        "pending": 1,
+        "receipt": [],
+        "saw": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              1
+            ]
+          ]
+        },
+        "session": 1,
+        "snap": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              1
+            ]
+          ]
+        },
+        "st": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              "done"
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              "read"
+            ]
+          ]
+        }
+      },
+      "before": {
+        "bound": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              1
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              0
+            ]
+          ]
+        },
+        "created": 1,
+        "csaw": [],
+        "csnap": 0,
+        "cst": "idle",
+        "pending": 1,
+        "receipt": [],
+        "saw": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              0
+            ]
+          ]
+        },
+        "session": 1,
+        "snap": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              0
+            ]
+          ]
+        },
+        "st": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              "done"
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              "idle"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "action": "ClaimRead",
+      "actor": null,
+      "after": {
+        "bound": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              1
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              0
+            ]
+          ]
+        },
+        "created": 1,
+        "csaw": [
+          {
+            "$model": "n1"
+          }
+        ],
+        "csnap": 1,
+        "cst": "read",
+        "pending": 1,
+        "receipt": [],
+        "saw": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              1
+            ]
+          ]
+        },
+        "session": 1,
+        "snap": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              1
+            ]
+          ]
+        },
+        "st": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              "done"
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              "read"
+            ]
+          ]
+        }
+      },
+      "before": {
+        "bound": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              1
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              0
+            ]
+          ]
+        },
+        "created": 1,
+        "csaw": [],
+        "csnap": 0,
+        "cst": "idle",
+        "pending": 1,
+        "receipt": [],
+        "saw": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              1
+            ]
+          ]
+        },
+        "session": 1,
+        "snap": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              1
+            ]
+          ]
+        },
+        "st": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              "done"
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              "read"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "action": "Commit",
+      "actor": {
+        "$model": "n2"
+      },
+      "after": {
+        "bound": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              1
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              1
+            ]
+          ]
+        },
+        "created": 1,
+        "csaw": [
+          {
+            "$model": "n1"
+          }
+        ],
+        "csnap": 1,
+        "cst": "read",
+        "pending": 1,
+        "receipt": [],
+        "saw": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              1
+            ]
+          ]
+        },
+        "session": 1,
+        "snap": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              1
+            ]
+          ]
+        },
+        "st": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              "done"
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              "done"
+            ]
+          ]
+        }
+      },
+      "before": {
+        "bound": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              1
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              0
+            ]
+          ]
+        },
+        "created": 1,
+        "csaw": [
+          {
+            "$model": "n1"
+          }
+        ],
+        "csnap": 1,
+        "cst": "read",
+        "pending": 1,
+        "receipt": [],
+        "saw": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              1
+            ]
+          ]
+        },
+        "session": 1,
+        "snap": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              1
+            ]
+          ]
+        },
+        "st": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              "done"
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              "read"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "action": "ClaimCommit",
+      "actor": null,
+      "after": {
+        "bound": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              1
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              1
+            ]
+          ]
+        },
+        "created": 1,
+        "csaw": [
+          {
+            "$model": "n1"
+          }
+        ],
+        "csnap": 1,
+        "cst": "idle",
+        "pending": 0,
+        "receipt": [
+          {
+            "$model": "n1"
+          }
+        ],
+        "saw": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              1
+            ]
+          ]
+        },
+        "session": 2,
+        "snap": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              1
+            ]
+          ]
+        },
+        "st": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              "done"
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              "done"
+            ]
+          ]
+        }
+      },
+      "before": {
+        "bound": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              1
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              1
+            ]
+          ]
+        },
+        "created": 1,
+        "csaw": [
+          {
+            "$model": "n1"
+          }
+        ],
+        "csnap": 1,
+        "cst": "read",
+        "pending": 1,
+        "receipt": [],
+        "saw": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              1
+            ]
+          ]
+        },
+        "session": 1,
+        "snap": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              0
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              1
+            ]
+          ]
+        },
+        "st": {
+          "$function": [
+            [
+              {
+                "$model": "n1"
+              },
+              "done"
+            ],
+            [
+              {
+                "$model": "n2"
+              },
+              "done"
+            ]
+          ]
+        }
+      }
+    }
+  ]
+}

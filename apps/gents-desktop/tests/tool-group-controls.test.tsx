@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, afterAll, describe, expect, it, vi } from "vitest";
@@ -161,6 +162,25 @@ describe("canonical tool selections", () => {
       "File search match limit must be at most 5,000",
     );
     expect(api.saveToolsConfig).not.toHaveBeenCalled();
+  });
+
+  it("shows a limit set in canonical JSON in the frame the JSON changes", () => {
+    const { app } = harness();
+    const frames: (string | undefined)[] = [];
+    const limit = () =>
+      screen.queryByRole("textbox", { name: "File search match limit" });
+    const shown = () => (limit() as HTMLInputElement | null)?.value;
+    renderIn(
+      app,
+      <Profiler id="tools" onRender={() => frames.push(shown())}>
+        <ToolsPanel deployment={deployment} item="tools-a" />
+      </Profiler>,
+    );
+    frames.length = 0;
+    fireEvent.change(screen.getByRole("textbox", { name: "Canonical JSON" }), {
+      target: { value: JSON.stringify({ host: { files: { max_matches: 50 } } }) },
+    });
+    expect([...new Set(frames)]).toEqual(["50"]);
   });
 
   it("cancels invalid guided limits without changing canonical settings", async () => {

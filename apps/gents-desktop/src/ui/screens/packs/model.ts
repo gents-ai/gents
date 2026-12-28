@@ -489,9 +489,31 @@ export const partLabel = (p: PackPart) =>
   `${p.count} ${p.count === 1 ? p.one : p.many}`;
 
 /** what an installed pack's card says under its name */
+/** The versions the node's pack store holds beside the installed one,
+    newest first; none when the store is out of reach (a remote node). */
+export const storedVersionsOf = (pack: InstalledPack) =>
+  pack.other_stored_versions ?? [];
+
+/** The newest stored version, when it isn't the one installed: it can be
+    installed with no download. */
+export function storedBeside(pack: InstalledPack): string | null {
+  const newest = pack.available_version;
+  if (!newest || newest === pack.installed) return null;
+  return storedVersionsOf(pack).some((v) => v.version === newest) ? newest : null;
+}
+
 export function statusOf(pack: InstalledPack): { text: string; warn: boolean } {
+  /* an install with no archive can't be repaired or reinstalled from the
+     store, which matters more than a newer version */
+  if (pack.archive_missing) {
+    return { text: `${pack.installed} · archive missing`, warn: true };
+  }
   if (pack.outdated && pack.latest) {
     return { text: `${pack.installed} · ${pack.latest} available`, warn: true };
+  }
+  const stored = storedBeside(pack);
+  if (stored) {
+    return { text: `${pack.installed} installed · ${stored} stored`, warn: false };
   }
   /* a failed check says so on the pack's own page, not in every row */
   return { text: pack.installed, warn: false };

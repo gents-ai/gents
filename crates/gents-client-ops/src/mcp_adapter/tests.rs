@@ -314,6 +314,7 @@ async fn an_approved_assistant_runs_sessions_until_it_is_revoked() {
         .call("close", json!({"session_id": session, "archive": true}))
         .await;
     assert_eq!(closed["stopped_requests"], json!(["queued", "long"]));
+    assert_eq!(closed["still_preparing"], json!([]));
     for request in ["queued", "long"] {
         let ended = remote
             .call(

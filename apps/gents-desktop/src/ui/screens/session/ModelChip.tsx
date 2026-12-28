@@ -8,7 +8,8 @@ import { href } from "@/lib/router";
 import { ProviderLogo } from "../ProviderLogo";
 import { type ComposerModel, composerModel } from "./composerModel";
 
-const CHIP =
+/** a chip on the composer: muted at rest, full on hover, focus or while open */
+export const CHIP =
   "group/chip h-7 min-w-0 shrink gap-1.5 px-1.5 text-xs font-normal text-muted-foreground transition-colors hover:text-foreground focus-visible:text-foreground aria-expanded:text-foreground";
 const CHIP_LOGO =
   "size-3.5 opacity-60 transition-opacity group-hover/chip:opacity-100 group-focus-visible/chip:opacity-100 group-aria-expanded/chip:opacity-100";

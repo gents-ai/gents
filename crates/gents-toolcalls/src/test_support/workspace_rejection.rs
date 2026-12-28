@@ -17,6 +17,7 @@ pub struct Fixture {
     pub request: gents_protocol::row::AgentRequest,
     pub binding: WorkspaceBindingDoc,
     pub access: ConfigAccess,
+    pub user_access: ConfigAccess,
     pub agent: Arc<dyn NodeIdentity>,
     pub _workspace_dir: tempfile::TempDir,
     pub _home: gents_store::test_support::TestStore,
@@ -104,6 +105,28 @@ impl Fixture {
                             .map(str::to_owned)
                     })
                     .expect("workspace physical ID");
+                    let agent_query = {
+                        use gents_protocol::document_query::{
+                            fields::agent as fields, Filter, Query, Selection,
+                        };
+                        Query::select(Selection::doc_id())
+                            .filter(Filter::eq(
+                                fields::AGENT_DID,
+                                workspace.writer_principal.as_str(),
+                            ))
+                            .render()
+                    };
+                    let agents = txn.run(&agent_query).await?;
+                    txn.add_resource_relationship(
+                        "IsolatedWorkspace",
+                        &doc,
+                        "parent",
+                        "agents",
+                        agents["data"]["Agent"][0]["_docID"]
+                            .as_str()
+                            .expect("workspace Agent physical ID"),
+                    )
+                    .await?;
                     txn.add_actor_relationship(
                         "IsolatedWorkspace",
                         &doc,
@@ -160,12 +183,15 @@ impl Fixture {
         })
         .drive(gents_session::test_support::Stage::Admitted)
         .await;
-        let (home, _, _) = signed_home.into_parts();
+        let (home, _, user_access) = signed_home.into_parts();
         let request = claimed.lifecycle.request().clone();
         let doc_id = request.doc_id.clone();
         let binding = WorkspaceBindingDoc {
             workspace_doc_id: Some(workspace_doc),
-            binding_id: "exact-binding".to_string(),
+            binding_id: gents_session::workspace::binding_id_for(
+                "cleanup-workspace",
+                &request.request_id,
+            ),
             workspace_id: "cleanup-workspace".to_owned(),
             request_id: request.request_id.clone(),
             request_doc_id: doc_id,
@@ -179,6 +205,7 @@ impl Fixture {
             request,
             binding,
             access,
+            user_access,
             agent,
             _workspace_dir: workspace_dir,
             _home: home,

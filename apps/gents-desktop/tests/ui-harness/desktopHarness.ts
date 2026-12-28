@@ -13,6 +13,7 @@ import {
 } from "@source-inc/gents-desktop-client";
 import type { BackendHealth, DefaultPack } from "@source-inc/gents-desktop-client";
 import { deriveDisplayState } from "@source-inc/gents-desktop-operations";
+import { type AccessModeSeed, createAccessModeHarness } from "./accessModeHarness";
 import type {
   AllowedFolder,
   DesktopApiAdapter,
@@ -364,6 +365,8 @@ export type DesktopUiHarnessOptions = {
   compactionUnmarked?: boolean;
   /* offer the starter packs in a scenario that has none of its own */
   starterPacks?: boolean;
+  /* the access mode every folder starts with; none without it */
+  accessMode?: AccessModeSeed;
 };
 
 export type MobilePerformanceBridgeCall = {
@@ -401,7 +404,14 @@ export type MobilePerformanceHarnessController = {
   streamBurst(count: number): number;
 
   /** `outputLines` gives the first command that much output */
-  toolBatch(count: number, failed?: number, outputLines?: number): void;
+  /** a group of `count` commands above the last message; the first has
+      `outputLines` lines of output, or `firstOutput` as its output */
+  toolBatch(
+    count: number,
+    failed?: number,
+    outputLines?: number,
+    firstOutput?: string,
+  ): void;
 
   streamText(text: string): void;
   setOlderPageDelay(ms: number): void;
@@ -1485,9 +1495,30 @@ export function createDesktopUiHarness(
     return streamSequence;
   }
 
+  // The bridge names a session's task from the tasks listed at each snapshot,
+  // so a rename or a removal reaches sessions that already ran the task.
+  function sessionsWithListedTasks(): SessionSummary[] {
+    return deployment.sessions.map((session) => {
+      if (!session.taskId) return session;
+      const listed = deployment.tasks.find((task) => task.taskId === session.taskId);
+      return {
+        ...session,
+        taskName: listed?.name ?? null,
+        taskOrigin: listed
+          ? {
+              nodeDid: session.nodeDid ?? NODE_DID,
+              taskId: listed.taskId,
+              taskName: listed.name,
+            }
+          : null,
+      };
+    });
+  }
+
   function snapshot() {
     const visibleDeployment = {
       ...deployment,
+      sessions: sessionsWithListedTasks(),
 
       runtimeConnection: p2pStatus === "healthy" ? "connected" : "disconnected",
     };
@@ -1968,6 +1999,10 @@ export function createDesktopUiHarness(
     async subscribePluginApprovals() {},
     async unsubscribePluginApprovals() {},
     async decidePluginApproval() {},
+    ...createAccessModeHarness({
+      seed: options.accessMode,
+      hosted: (nodeDid) => nodeDid === deployment.nodeDid,
+    }),
     /* no runtime doors in the harness: the shell lists nothing and a plugin
        that reaches the bridge is told so */
     async listUxPlugins() {
@@ -3762,7 +3797,7 @@ export function createDesktopUiHarness(
             notify("store");
           },
 
-          toolBatch(count, failed = 0, outputLines = 0) {
+          toolBatch(count, failed = 0, outputLines = 0, firstOutput) {
             const session = sessions.get("session-large");
             if (!session) {
               throw new Error("mobile performance fixture lost session-large");
@@ -3789,10 +3824,11 @@ export function createDesktopUiHarness(
                   networkMode: "disabled",
                   stdout:
                     index === 0
-                      ? Array.from(
+                      ? (firstOutput ??
+                        Array.from(
                           { length: outputLines },
                           (_, n) => `output line ${n}`,
-                        ).join("\n")
+                        ).join("\n"))
                       : "",
                   stderr: "",
                   fallbackOutput: null,

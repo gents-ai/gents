@@ -59,20 +59,24 @@ const HIGHLIGHTED_LINES = 30000;
 
 type Variant = "file" | "whole-file" | "excerpt" | "unnumbered";
 
-/* One options object per theme and variant, so a render with nothing new
+/* One options object per theme, variant and wrap, so a render with nothing new
    keeps the highlighted view as it is. A whole file shows its unchanged
    lines too. An excerpt has no file around it, so its separators cannot
    expand into unchanged lines. */
 const OPTIONS = new Map<string, FileDiffOptions<undefined, undefined>>();
-export function optionsFor(theme: ReturnType<typeof useTheme>, variant: Variant) {
-  const key = `${theme}\0${variant}`;
+export function optionsFor(
+  theme: ReturnType<typeof useTheme>,
+  variant: Variant,
+  wrap = true,
+) {
+  const key = `${theme}\0${variant}\0${wrap}`;
   let options = OPTIONS.get(key);
   if (!options)
     OPTIONS.set(
       key,
       (options = {
         diffStyle: "unified",
-        overflow: "wrap",
+        overflow: wrap ? "wrap" : "scroll",
         themeType: theme,
         preferredHighlighter: HIGHLIGHTER,
         disableFileHeader: true,

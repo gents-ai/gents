@@ -1,4 +1,7 @@
 import type {
+  AccessModeForgetCommands,
+  AccessModeSave,
+  AccessModeScope,
   AllowedFolderAccess,
   PluginApprovalDecision,
 } from "../types/hostAccess.js";
@@ -22,5 +25,11 @@ export function createHostAccessCommands(
       invokeDesktop("desktop_plugin_approvals_pending"),
     decidePluginApproval: (id: string, decision: PluginApprovalDecision) =>
       invokeDesktop("desktop_plugin_approval_decide", { id, decision }),
+    readAccessMode: (request: AccessModeScope) =>
+      invokeDesktop("desktop_workspace_permissions", { request }),
+    saveAccessMode: (request: AccessModeSave) =>
+      invokeDesktop("desktop_workspace_permissions_save", { request }),
+    forgetRememberedCommands: (request: AccessModeForgetCommands) =>
+      invokeDesktop("desktop_workspace_permissions_forget_commands", { request }),
   };
 }

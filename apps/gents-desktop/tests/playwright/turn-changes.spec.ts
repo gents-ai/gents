@@ -137,6 +137,35 @@ test("the file list widens from its handle and returns to its own width", async 
   await expect.poll(width).toBeCloseTo(was, 0);
 });
 
+test("long lines wrap until word wrap is turned off, which is kept", async ({
+  page,
+}) => {
+  await gotoHarness(page, "coding");
+  const open = async () => {
+    await page
+      .getByTestId("sessions-screen")
+      .getByRole("link", { name: /introduction-and-greetings/ })
+      .click();
+    await page
+      .getByTestId("turn-changes")
+      .getByRole("button", { name: /lexer\.rs/ })
+      .click();
+  };
+  await open();
+  const wrap = page.getByRole("button", { name: "Word wrap" });
+  const diffs = page.locator("diffs-container pre");
+  await expect(wrap).toHaveAttribute("aria-pressed", "true");
+  await expect(diffs.last()).toHaveAttribute("data-overflow", "wrap");
+  await wrap.click();
+  await expect(diffs.first()).toHaveAttribute("data-overflow", "scroll");
+  await expect(diffs.last()).toHaveAttribute("data-overflow", "scroll");
+
+  await page.reload();
+  await open();
+  await expect(wrap).toHaveAttribute("aria-pressed", "false");
+  await expect(diffs.last()).toHaveAttribute("data-overflow", "scroll");
+});
+
 test("choosing a collapsed file opens it again", async ({ page }) => {
   await gotoHarness(page, "coding");
   await page

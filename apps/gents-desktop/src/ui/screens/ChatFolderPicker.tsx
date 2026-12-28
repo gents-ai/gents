@@ -15,7 +15,7 @@ import {
 } from "@gents/ui/components/dropdown-menu";
 import { useApp } from "../app/AppContext";
 import { Hint } from "./Hint";
-import { useChatFolder, useRecentFolders } from "../hooks/useClient";
+import { useChatFolder, useFolderOffered, useRecentFolders } from "../hooks/useClient";
 import { useHomeFolder } from "../hooks/useHomeFolder";
 import { toastFailure } from "../lib/failure";
 import { distinctNames, pathName, shortPath } from "../lib/paths";
@@ -27,11 +27,16 @@ export function SelectedChatFolder(menu: MenuState) {
   const {
     actions: { setChatFolder },
   } = useApp();
+  const offered = useFolderOffered();
+  const folder = useChatFolder();
+  const recent = useRecentFolders();
+  const home = useHomeFolder();
+  if (!offered) return null;
   return (
     <ChatFolderPicker
-      folder={useChatFolder()}
-      recent={useRecentFolders()}
-      home={useHomeFolder()}
+      folder={folder}
+      recent={recent}
+      home={home}
       onChange={setChatFolder}
       {...menu}
     />

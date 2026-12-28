@@ -117,9 +117,13 @@ pub(super) async fn skill_rm(args: SkillRefArgs) -> Result<()> {
     )
     .await
     .map_err(refused)?;
-    let receipt = gents_session::operations::skill::delete(&access, &owner, &args.skill_id)
-        .await
-        .map_err(refused)?;
+    let receipt = super::crud::delete_document(
+        &access,
+        &owner,
+        gents_documents::patch::SelfConfigTarget::Skill,
+        &args.skill_id,
+    )
+    .await?;
     print_json(&json!({
         "deleted": receipt.targets.len(),
         "skill_id": args.skill_id,

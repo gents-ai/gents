@@ -2,6 +2,7 @@
 //! documents this crate owns. Every client calls these.
 
 pub mod agent;
+pub mod document;
 pub mod mailbox;
 pub mod mcp_service;
 pub mod request;

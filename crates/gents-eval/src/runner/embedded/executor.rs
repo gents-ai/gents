@@ -346,7 +346,15 @@ impl EmbeddedExecutor {
         } else {
             None
         };
+        tracing::debug!(
+            process_id = std::process::id(), trial_id = %spec.trial_id, node_did = %locator.trial_node_did,
+            "eval trial runtime shutdown started"
+        );
         cluster.shutdown().await;
+        tracing::debug!(
+            process_id = std::process::id(), trial_id = %spec.trial_id, node_did = %locator.trial_node_did,
+            "eval trial runtime shutdown finished"
+        );
         let (usage, subject_usage) = match rows {
             Some(Ok(rows)) => (
                 trial_charge(&rows).usage,

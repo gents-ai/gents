@@ -65,6 +65,7 @@ const ROOT_HELP_TEMPLATE: &str = "\
 
 \x1b[1;4mCommands:\x1b[0m
   accounts    Sign in to providers and gents cloud, and manage accounts
+  acp         Run the Agent Client Protocol (ACP) adapter over stdio for IDEs
   automation  Goals, tasks, plugin jobs and the mailbox
   config      Agents, backends, tools, MCP services and packs
   export      Export scrubbed session datasets for SFT and LoRA training
@@ -498,6 +499,7 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
             )
             .await
         }
+        Command::Acp(args) => commands::acp_adapter::run(args).await,
         Command::Status(args) => commands::status::status(args).await,
         Command::Sessions { command } => commands::session::dispatch(command).await,
         Command::Export { command } => commands::dataset_export::dispatch(command).await,
