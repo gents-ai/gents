@@ -118,6 +118,8 @@ describe("runtime access recovery", () => {
     });
     renderIn(app, <AgentsScreen />);
     expect(screen.getByRole("link", { name: "Other node sessions" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Remote nodes 2" })).toBeVisible();
+    expect(screen.queryByText("No remote connections.")).toBeNull();
     const row = screen.getByTestId("pending-node");
     expect(row).toHaveTextContent("request-retained");
     const check = within(row).getByRole("button", { name: "Check connection" });
@@ -131,6 +133,25 @@ describe("runtime access recovery", () => {
     expect(screen.queryByTestId("pending-node")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Shared node sessions" })).toBeVisible();
     expect(app.stores.selection.getState().nodeDid).toBe(other);
+    expect(api.requestRuntimeAccess).not.toHaveBeenCalled();
+  });
+
+  it("keeps an unanswered check pending with the observed refusal", async () => {
+    const current = snapshot("pending", "refused");
+    const api = {
+      reconnectNode: vi.fn().mockResolvedValue(null),
+      fetchDesktopSnapshot: vi.fn().mockResolvedValue(current),
+      requestRuntimeAccess: vi.fn(),
+    };
+    renderIn(testApp({ api, snapshot: current }), <AgentsScreen />);
+    const check = screen.getByRole("button", { name: "Check connection" });
+    await userEvent.click(check);
+    expect(check).toBeEnabled();
+    const row = screen.getByTestId("pending-node");
+    expect(row).toHaveTextContent("request-retained");
+    expect(row).toHaveTextContent("Connection: Refused");
+    expect(row).not.toHaveTextContent("Request access again");
+    expect(api.reconnectNode.mock.calls).toEqual([[remote]]);
     expect(api.requestRuntimeAccess).not.toHaveBeenCalled();
   });
 
