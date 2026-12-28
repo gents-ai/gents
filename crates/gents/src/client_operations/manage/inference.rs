@@ -5,7 +5,10 @@ mod tests {
     use super::*;
     use crate::client_test_support::ServedRuntimeHome;
     use anyhow::Result;
+    use gents_documents::patch::SelfConfigTarget;
     use gents_documents::{BackendModelCatalog, InferenceBackend, InferenceProfile};
+    use gents_protocol::operations::document::DocumentDeleteError;
+    use gents_session::operations::document::delete;
     use gents_store::config_client::ConfigAccess;
     use serde_json::json;
 
@@ -73,19 +76,33 @@ mod tests {
             &gents_inference::resolved::ProviderProfilePolicy,
         )
         .await?;
-        assert!(
-            delete_inference_backend_on(&access, &backend.node_did, "shared")
-                .await
-                .is_err()
-        );
-        assert_eq!(
-            delete_inference_backend_on(&access, &other.node_did, "shared").await?,
-            1
-        );
-        assert_eq!(
-            delete_inference_backend_on(&access, &other.node_did, "shared").await?,
-            0
-        );
+        assert!(matches!(
+            delete(
+                &access,
+                &backend.node_did,
+                SelfConfigTarget::InferenceBackend,
+                "shared"
+            )
+            .await,
+            Err(DocumentDeleteError::StillReferenced { .. })
+        ));
+        delete(
+            &access,
+            &other.node_did,
+            SelfConfigTarget::InferenceBackend,
+            "shared",
+        )
+        .await?;
+        assert!(matches!(
+            delete(
+                &access,
+                &other.node_did,
+                SelfConfigTarget::InferenceBackend,
+                "shared"
+            )
+            .await,
+            Err(DocumentDeleteError::TargetMissing { .. })
+        ));
         assert!(observation(&access, &backend.node_did, "shared")
             .await?
             .is_some());

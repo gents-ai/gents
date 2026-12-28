@@ -169,7 +169,17 @@ function packSource(deps: Pick<PluginNotifyDeps, "show" | "open">): Source<PackN
           total,
         ),
         said: title,
-        to: { name: "plugin", pluginId },
+        to:
+          total === group.length &&
+          to.name === "plugin" &&
+          group.every(
+            (n) =>
+              n.to.name === "plugin" &&
+              n.to.pluginId === pluginId &&
+              n.to.path === to.path,
+          )
+            ? to
+            : { name: "plugin", pluginId },
         many: true,
         replaces: packPlace(key),
       };

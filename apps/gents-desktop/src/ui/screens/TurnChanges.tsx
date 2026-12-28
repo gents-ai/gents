@@ -100,10 +100,12 @@ export function TurnChanges({
   scope,
   turn,
   files,
+  sequence = null,
 }: {
   scope: SessionScope;
   turn: string;
   files: readonly ChangedFile[];
+  sequence?: number | null;
 }) {
   const { openSurface } = useDock();
   const reviewing = useFlag("review-changes");
@@ -119,7 +121,7 @@ export function TurnChanges({
   const partial = files.some((f) => !f.whole);
   const within = sharedFolder(files.map((f) => f.path));
   const open = (path: string) => {
-    changesView.show({ scope, turn, files, path });
+    changesView.show({ scope, turn, files, path, sequence });
     openSurface("changes");
   };
   return (

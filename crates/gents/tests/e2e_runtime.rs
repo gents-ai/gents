@@ -14,6 +14,9 @@ mod client_submission_contention;
 mod completion_retry_tape;
 #[path = "e2e_runtime/concurrent_tool_call_storage.rs"]
 mod concurrent_tool_call_storage;
+#[cfg(unix)]
+#[path = "e2e_runtime/continuation_process_control.rs"]
+mod continuation_process_control;
 #[path = "e2e_runtime/document_config_bootstrap.rs"]
 mod document_config_bootstrap;
 #[path = "e2e_runtime/effective_model_binding.rs"]

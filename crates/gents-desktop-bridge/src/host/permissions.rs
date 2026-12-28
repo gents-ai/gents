@@ -122,7 +122,7 @@ enum Target {
     Local(Box<LocalTarget>),
 }
 
-pub(super) async fn state(
+pub(crate) async fn state(
     core: &ClientRuntime,
     request: WorkspacePermissionsRequest,
 ) -> Result<WorkspacePermissionsState, BridgeError> {
@@ -132,9 +132,48 @@ pub(super) async fn state(
     })
 }
 
-pub(super) async fn save(
+/// What a write made for one chat must find, beyond the revision it read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ChatEntry {
+    /// The entry the revision was read from: the folder default the chat
+    /// follows (`inherited`), or the chat's own. A default and a chat's first
+    /// entry can carry the same revision, so the revision alone does not say
+    /// which was read.
+    Read { inherited: bool },
+    /// The chat's own entry, and never the default it follows.
+    Own,
+}
+
+pub(crate) async fn save(
     core: &ClientRuntime,
     request: WorkspacePermissionsSaveRequest,
+) -> Result<WorkspacePermissionsState, BridgeError> {
+    save_entry(core, request, None).await
+}
+
+/// Saves the mode of one chat. The folder default is never written: the
+/// request must name a chat, and the entry it read must still be the one
+/// that governs the chat.
+pub(crate) async fn save_for_chat(
+    core: &ClientRuntime,
+    request: WorkspacePermissionsSaveRequest,
+    expected_inherited: bool,
+) -> Result<WorkspacePermissionsState, BridgeError> {
+    chat(&request.scope)?;
+    save_entry(
+        core,
+        request,
+        Some(ChatEntry::Read {
+            inherited: expected_inherited,
+        }),
+    )
+    .await
+}
+
+async fn save_entry(
+    core: &ClientRuntime,
+    request: WorkspacePermissionsSaveRequest,
+    entry: Option<ChatEntry>,
 ) -> Result<WorkspacePermissionsState, BridgeError> {
     let expected: u64 = request.expected_revision.parse().map_err(|_| {
         BridgeError::new(
@@ -151,7 +190,7 @@ pub(super) async fn save(
     let Target::Local(mut local) = target(core, request.scope).await? else {
         return Err(BridgeError::new(
             BridgeErrorCode::Unsupported,
-            "This runtime cannot change workspace permissions from the editor.",
+            "Workspace permissions for this runtime cannot be changed from here.",
         ));
     };
     if local.key.path != std::path::Path::new(&request.expected_workspace_path) {
@@ -160,7 +199,7 @@ pub(super) async fn save(
             "The workspace changed. Reopen permissions before saving.",
         ));
     }
-    let (key, stored_revision) = save_target(&local, expected)?;
+    let (key, stored_revision) = save_target(&local, expected, entry)?;
     let reviewer = if request.mode == Mode::AutoReview {
         // Configuring the Task may use only the existing signer cache; opening
         // the permission picker must not unlock a runtime identity.
@@ -202,9 +241,27 @@ pub(super) async fn save(
     Ok(local.view())
 }
 
-pub(super) async fn forget_commands(
+pub(crate) async fn forget_commands(
     core: &ClientRuntime,
     request: WorkspacePermissionsForgetCommandsRequest,
+) -> Result<WorkspacePermissionsState, BridgeError> {
+    forget_entry(core, request, None).await
+}
+
+/// Forgets the commands one chat's own entry remembers. What the folder
+/// default remembers is left alone, also for a chat that follows it.
+pub(crate) async fn forget_commands_for_chat(
+    core: &ClientRuntime,
+    request: WorkspacePermissionsForgetCommandsRequest,
+) -> Result<WorkspacePermissionsState, BridgeError> {
+    chat(&request.scope)?;
+    forget_entry(core, request, Some(ChatEntry::Own)).await
+}
+
+async fn forget_entry(
+    core: &ClientRuntime,
+    request: WorkspacePermissionsForgetCommandsRequest,
+    entry: Option<ChatEntry>,
 ) -> Result<WorkspacePermissionsState, BridgeError> {
     let expected: u64 = request.expected_revision.parse().map_err(|_| {
         BridgeError::new(
@@ -221,7 +278,7 @@ pub(super) async fn forget_commands(
     let Target::Local(mut local) = target(core, request.scope).await? else {
         return Err(BridgeError::new(
             BridgeErrorCode::Unsupported,
-            "This runtime cannot forget command permissions from the editor.",
+            "Remembered commands for this runtime cannot be forgotten from here.",
         ));
     };
     if !local.support.remembered_commands {
@@ -236,7 +293,7 @@ pub(super) async fn forget_commands(
             "The workspace changed. Reopen permissions.",
         ));
     }
-    let key = forget_target(&local, expected)?;
+    let key = forget_target(&local, expected, entry)?;
     let home = local.home.clone();
     local.settings = Some(
         nuclei::task::spawn_blocking(move || workspace::revoke_commands(&home, &key, expected))
@@ -295,11 +352,51 @@ async fn target(
         .map_err(super::backend_error)
 }
 
-fn save_target(local: &LocalTarget, expected: u64) -> Result<(WorkspaceKey, u64), BridgeError> {
+/// The chat a request names, for the writes that are made only for a chat.
+pub(crate) fn chat(request: &WorkspacePermissionsRequest) -> Result<&str, BridgeError> {
+    session_label(request).ok_or_else(|| {
+        BridgeError::new(
+            BridgeErrorCode::InvalidArgument,
+            "Start the chat before choosing its permissions.",
+        )
+    })
+}
+
+fn stale() -> BridgeError {
+    super::backend_error(workspace::SelectionError::Stale.into())
+}
+
+/// Whether the entry that governs the chat is the one a write expects.
+fn check_entry(local: &LocalTarget, entry: Option<ChatEntry>) -> Result<(), BridgeError> {
+    match entry {
+        None => Ok(()),
+        Some(ChatEntry::Read { inherited }) if inherited == local.inherited() => Ok(()),
+        Some(ChatEntry::Read { .. }) => Err(stale()),
+        Some(ChatEntry::Own) => {
+            let own = local.session_id.is_some()
+                && local.settings.as_ref().is_some_and(|settings| {
+                    settings.workspace.session_id.as_deref() == local.session_id.as_deref()
+                });
+            if own {
+                Ok(())
+            } else {
+                Err(BridgeError::new(
+                    BridgeErrorCode::InvalidArgument,
+                    "This chat has no remembered commands of its own to forget.",
+                ))
+            }
+        }
+    }
+}
+
+fn save_target(
+    local: &LocalTarget,
+    expected: u64,
+    entry: Option<ChatEntry>,
+) -> Result<(WorkspaceKey, u64), BridgeError> {
+    check_entry(local, entry)?;
     if observed_revision(local) != expected {
-        return Err(super::backend_error(
-            workspace::SelectionError::Stale.into(),
-        ));
+        return Err(stale());
     }
     let key = local
         .key
@@ -308,11 +405,14 @@ fn save_target(local: &LocalTarget, expected: u64) -> Result<(WorkspaceKey, u64)
     Ok((key, if local.inherited() { 0 } else { expected }))
 }
 
-fn forget_target(local: &LocalTarget, expected: u64) -> Result<WorkspaceKey, BridgeError> {
+fn forget_target(
+    local: &LocalTarget,
+    expected: u64,
+    entry: Option<ChatEntry>,
+) -> Result<WorkspaceKey, BridgeError> {
+    check_entry(local, entry)?;
     if observed_revision(local) != expected {
-        return Err(super::backend_error(
-            workspace::SelectionError::Stale.into(),
-        ));
+        return Err(stale());
     }
     Ok(local
         .settings
@@ -451,16 +551,19 @@ mod tests {
         assert_eq!(inherited["mode"], "ask");
         assert_eq!(inherited["revision"], "1");
         assert_eq!(inherited["inherited"], true);
-        let (written, revision) = save_target(&target(Some("chat")), 1).unwrap();
+        let (written, revision) = save_target(&target(Some("chat")), 1, None).unwrap();
         assert_eq!(written.session_id.as_deref(), Some("chat"));
         assert_eq!(revision, 0);
-        assert!(save_target(&target(Some("chat")), 0).is_err());
+        assert!(save_target(&target(Some("chat")), 0, None).is_err());
         workspace::save_mode(&home, &written, revision, Mode::FullAccess, None).unwrap();
         let chosen = read(Some("chat"));
         assert_eq!(chosen["mode"], "fullAccess");
         assert_eq!(chosen["inherited"], false);
         assert_eq!(chosen["revision"], "1");
-        assert_eq!(save_target(&target(Some("chat")), 1).unwrap(), (written, 1));
+        assert_eq!(
+            save_target(&target(Some("chat")), 1, None).unwrap(),
+            (written, 1)
+        );
         assert_eq!(read(Some("other"))["mode"], "ask");
         let unchanged = read(None);
         assert_eq!(unchanged["mode"], "ask");
@@ -470,15 +573,101 @@ mod tests {
             default.selection.revision.to_string()
         );
         assert_eq!(
-            forget_target(&target(Some("other")), 1).unwrap().session_id,
+            forget_target(&target(Some("other")), 1, None)
+                .unwrap()
+                .session_id,
             None
         );
         assert_eq!(
-            forget_target(&target(Some("chat")), 1)
+            forget_target(&target(Some("chat")), 1, None)
                 .unwrap()
                 .session_id
                 .as_deref(),
             Some("chat")
         );
+    }
+
+    /// A folder default and a chat's first entry can both stand at the same
+    /// revision. A write made for a chat says which of the two it read, and
+    /// is refused when the other one governs the chat by then.
+    #[test]
+    fn a_chat_write_names_the_entry_it_read_and_forgets_only_its_own() {
+        let folder = tempfile::tempdir().unwrap();
+        let home = folder.path().join("runtime");
+        let target = |session: Option<&str>| {
+            let request = WorkspacePermissionsRequest {
+                node_did: "did:key:node".into(),
+                agent_did: "engineer".into(),
+                workspace_path: folder.path().to_str().unwrap().into(),
+                session_id: session.map(ToOwned::to_owned),
+            };
+            local_target(&home, "did:key:client", &request, support()).unwrap()
+        };
+        let read = |inherited| Some(ChatEntry::Read { inherited });
+        let own = Some(ChatEntry::Own);
+        let refusal = |result: Result<WorkspaceKey, BridgeError>| result.unwrap_err().message;
+
+        // nothing stored: a first choice is not a followed default
+        assert!(save_target(&target(Some("chat")), 0, read(true)).is_err());
+        assert!(save_target(&target(Some("chat")), 0, read(false)).is_ok());
+        assert_eq!(
+            refusal(forget_target(&target(Some("chat")), 0, own)),
+            "This chat has no remembered commands of its own to forget."
+        );
+
+        let key =
+            WorkspaceKey::canonical("did:key:node", "did:key:client", "engineer", folder.path())
+                .unwrap();
+        workspace::save_mode(&home, &key, 0, Mode::Ask, None).unwrap();
+        // the chat follows the default, at revision 1
+        let (written, stored) = save_target(&target(Some("chat")), 1, read(true)).unwrap();
+        assert_eq!((written.session_id.as_deref(), stored), (Some("chat"), 0));
+        assert!(save_target(&target(Some("chat")), 1, read(false)).is_err());
+        // the default's remembered commands are not the chat's to forget,
+        // whichever revision is sent
+        for revision in [0, 1] {
+            assert_eq!(
+                refusal(forget_target(&target(Some("chat")), revision, own)),
+                "This chat has no remembered commands of its own to forget."
+            );
+        }
+        assert!(forget_target(&target(None), 1, own).is_err());
+
+        // the chat gets its own entry elsewhere: revision 1 again
+        workspace::save_mode(&home, &written, stored, Mode::FullAccess, None).unwrap();
+        let stale = save_target(&target(Some("chat")), 1, read(true)).unwrap_err();
+        assert_eq!(
+            stale.message,
+            workspace::SelectionError::Stale.to_string(),
+            "a write that read the default must not replace the chat's entry"
+        );
+        assert_eq!(
+            save_target(&target(Some("chat")), 1, read(false)).unwrap(),
+            (written.clone(), 1)
+        );
+        assert_eq!(
+            forget_target(&target(Some("chat")), 1, own).unwrap(),
+            written
+        );
+        assert!(forget_target(&target(Some("chat")), 2, own).is_err());
+        // another chat still follows the default
+        assert!(forget_target(&target(Some("other")), 1, own).is_err());
+    }
+
+    #[test]
+    fn a_chat_write_needs_a_chat() {
+        let request = |session: Option<&str>| WorkspacePermissionsRequest {
+            node_did: "did:key:node".into(),
+            agent_did: "engineer".into(),
+            workspace_path: "/work".into(),
+            session_id: session.map(ToOwned::to_owned),
+        };
+        assert_eq!(chat(&request(Some(" chat "))).unwrap(), "chat");
+        for missing in [None, Some(""), Some("  ")] {
+            assert_eq!(
+                chat(&request(missing)).unwrap_err().message,
+                "Start the chat before choosing its permissions."
+            );
+        }
     }
 }

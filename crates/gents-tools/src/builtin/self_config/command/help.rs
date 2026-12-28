@@ -412,19 +412,16 @@ impl ConfigCommandTool {
         out.push_str(
             "  cleanup remove  options.digest from the preview and the same options.target\n",
         );
-        let allowed: Vec<&str> = super::cleanup::CLEANUP_TARGET_NAMES
-            .iter()
-            .copied()
-            .filter(|name| {
-                super::cleanup::cleanup_target(name).is_ok_and(|target| {
-                    super::cleanup::cleanup_target_granted_with_catalog(
-                        &self.categories,
-                        target,
-                        self.holds_catalog_grant(),
-                        self.tenant_bounded,
-                    )
-                })
+        let allowed: Vec<&str> = super::cleanup::cleanup_targets()
+            .filter(|&target| {
+                super::cleanup::cleanup_target_granted_with_catalog(
+                    &self.categories,
+                    target,
+                    self.holds_catalog_grant(),
+                    self.tenant_bounded,
+                )
             })
+            .map(super::cleanup::CleanupTarget::resource_name)
             .collect();
         if allowed.is_empty() {
             out.push_str("No cleanup resources are granted on this agent.\n");

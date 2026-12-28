@@ -220,7 +220,7 @@ impl RunningDesktop {
             )
             .await
             .unwrap();
-            approve_desktop(&runtime, &core).await;
+            approve_desktop(&runtime, &core, Some(runtime.home_path())).await;
         }
         crate::client_test_support::connect_runtime(&runtime, &core).await;
         let running = runtime.boot_with(options).await;
@@ -350,17 +350,18 @@ impl RunningDesktop {
 }
 
 /// `core` asks for access to `runtime` and the User who set it up approves.
-async fn approve_desktop(
+pub async fn approve_desktop(
     runtime: &gents::client_test_support::ServedRuntimeHome,
     core: &ClientRuntime,
-) {
+    local_home: Option<&std::path::Path>,
+) -> String {
     use gents_protocol::client_access::{ClientAccessDecision, DecideClientAccess};
     let requested = core
         .request_runtime_access(gents_protocol::runtime_connection::RuntimeConnection {
             node_did: runtime.node_did().into(),
             label: "Served Runtime".into(),
             graphql: runtime.graphql().into(),
-            local_node_home: Some(runtime.home_path().to_string_lossy().into_owned()),
+            local_node_home: local_home.map(|path| path.to_string_lossy().into_owned()),
             access_request: None,
             access_state: None,
         })
@@ -370,11 +371,12 @@ async fn approve_desktop(
         .user_endpoint()
         .decide_runtime_access(&DecideClientAccess {
             node_did: runtime.node_did().into(),
-            request_id: requested.request_id,
+            request_id: requested.request_id.clone(),
             decision: ClientAccessDecision::Approve,
         })
         .await
         .unwrap();
+    requested.request_id
 }
 
 /// The session lineage a running runtime produces from a User's request:

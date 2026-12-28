@@ -15,6 +15,9 @@ use gents_store::collection::Collection;
 mod tests {
     use super::*;
     use crate::client_test_support::ServedRuntimeHome;
+    use gents_documents::patch::SelfConfigTarget;
+    use gents_protocol::operations::document::DocumentDeleteError;
+    use gents_session::operations::document::delete;
     use serde_json::json;
 
     #[nuclei::test]
@@ -47,14 +50,11 @@ mod tests {
             })
             .await?;
 
-        assert_eq!(
-            delete_agent_context_on(&access, owner, "temporary").await?,
-            1
-        );
-        assert_eq!(
-            delete_agent_context_on(&access, owner, "temporary").await?,
-            0
-        );
+        delete(&access, owner, SelfConfigTarget::AgentContext, "temporary").await?;
+        assert!(matches!(
+            delete(&access, owner, SelfConfigTarget::AgentContext, "temporary").await,
+            Err(DocumentDeleteError::TargetMissing { .. })
+        ));
         runtime.shutdown().await;
         Ok(())
     }
@@ -100,13 +100,16 @@ mod tests {
             "inference_profile_id":"profile","context_id":"missing"
         }))?;
         assert!(upsert_agent_on(&access, &invalid).await.is_err());
-        assert!(
-            gents_observe::client_operations::manage::profile::delete_inference_profile_on(
-                &access, &alpha, "profile"
+        assert!(matches!(
+            delete(
+                &access,
+                &alpha,
+                SelfConfigTarget::InferenceProfile,
+                "profile"
             )
-            .await
-            .is_err()
-        );
+            .await,
+            Err(DocumentDeleteError::StillReferenced { .. })
+        ));
         let target = json!({
             "node_did":alpha,"target_id":"target","target_node_did":alpha,"agent_did":review,"name":"reviewer"
         });
@@ -129,19 +132,28 @@ mod tests {
                 })
             })
             .await?;
-        assert!(delete_agent_on(&access, &alpha, review).await.is_err());
-        assert_eq!(
-            delete_agent_on(&access, &beta, &review_beta.agent_did).await?,
-            1
-        );
-        assert_eq!(
-            gents_observe::client_operations::manage::profile::delete_inference_profile_on(
-                &access, &beta, "profile"
-            )
-            .await?,
-            1
-        );
-        assert!(delete_agent_on(&access, &alpha, review).await.is_err());
+        assert!(matches!(
+            delete(&access, &alpha, SelfConfigTarget::Agent, review).await,
+            Err(DocumentDeleteError::StillReferenced { .. })
+        ));
+        delete(
+            &access,
+            &beta,
+            SelfConfigTarget::Agent,
+            &review_beta.agent_did,
+        )
+        .await?;
+        delete(
+            &access,
+            &beta,
+            SelfConfigTarget::InferenceProfile,
+            "profile",
+        )
+        .await?;
+        assert!(matches!(
+            delete(&access, &alpha, SelfConfigTarget::Agent, review).await,
+            Err(DocumentDeleteError::StillReferenced { .. })
+        ));
         let remove_target = DesiredStateApplyPlan::new(Vec::new())?.with_removals(vec![(
             Collection::AgentTarget,
             alpha.clone(),
@@ -212,7 +224,10 @@ mod tests {
                 })
                 .await?;
             if default == review {
-                assert!(delete_agent_on(&access, alpha, review).await.is_err());
+                assert!(matches!(
+                    delete(&access, alpha, SelfConfigTarget::Agent, review).await,
+                    Err(DocumentDeleteError::StillReferenced { .. })
+                ));
                 let disable = gents_observe::client_operations::manage::principal::patch_config_components_on(
                     &access,
                     alpha,
@@ -230,14 +245,14 @@ mod tests {
                 );
             }
         }
-        assert_eq!(delete_agent_on(&access, &alpha, review).await?, 1);
-        assert_eq!(
-            gents_observe::client_operations::manage::profile::delete_inference_profile_on(
-                &access, &alpha, "profile"
-            )
-            .await?,
-            1
-        );
+        delete(&access, &alpha, SelfConfigTarget::Agent, review).await?;
+        delete(
+            &access,
+            &alpha,
+            SelfConfigTarget::InferenceProfile,
+            "profile",
+        )
+        .await?;
         runtime.shutdown().await;
         Ok(())
     }
