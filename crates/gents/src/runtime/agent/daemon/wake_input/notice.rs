@@ -67,12 +67,22 @@ pub(in crate::runtime::agent::daemon) async fn project_history(
     if !rows.iter().any(|row| row.completion_notice.is_some()) {
         return Ok(());
     }
-    let acknowledged = access.transact_readonly("request.completion_history", |txn| {
-        Box::pin(gents_session::request::lifecycle::wake_eligibility::load_acknowledged_notifications_in_txn(
-            txn, &request.node_did, &request.session_id, request.requester_did.as_deref(),
-            Some(&request.doc_id), None, cutoff,
-        ))
-    }).await?;
+    let wake_created_at = cutoff.map(|_| request.created_at.as_str());
+    let acknowledged = access
+        .transact_readonly("request.completion_history", |txn| {
+            Box::pin(
+                gents_session::request::lifecycle::wake_eligibility::load_acknowledged_notifications_in_txn(
+                    txn,
+                    &request.node_did,
+                    &request.session_id,
+                    request.requester_did.as_deref(),
+                    Some(&request.doc_id),
+                    wake_created_at,
+                    cutoff,
+                ),
+            )
+        })
+        .await?;
     for row in rows {
         let Some(notice) = row.completion_notice.as_ref() else {
             continue;
@@ -213,8 +223,8 @@ pub(super) async fn project(
         let text = publication
             .rag_text()
             .context("completion notice has no text")?;
-        let answer = text
-            .get(meta.result_start_byte as usize..meta.result_end_byte as usize)
+        let answer = meta
+            .result_text(&text)
             .context("completion notice has invalid result boundaries")?;
         evidence["answer"] = json!(answer);
     }
@@ -222,23 +232,5 @@ pub(super) async fn project(
 }
 
 #[cfg(test)]
-#[test]
-fn notice_view_matches_lean() {
-    use gents_lean_vocab::families::contracts_wake_notice_view as model;
-    model::replay(|input| {
-        let view = view(
-            input.acknowledged,
-            input.delegated,
-            input.completed,
-            &input.assignment,
-            input.superseded,
-            input.recovering,
-        );
-        model::NoticeView {
-            action: view.action.to_owned(),
-            basis: view.basis.to_owned(),
-            stale: view.stale.to_owned(),
-            show_answer: view.show_answer,
-        }
-    });
-}
+#[path = "notice_tests.rs"]
+mod tests;

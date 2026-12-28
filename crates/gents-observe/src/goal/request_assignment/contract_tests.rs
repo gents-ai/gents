@@ -191,3 +191,166 @@ async fn generated_goal_request_assignments_drive_signed_binding() {
         });
     }
 }
+
+async fn signed_retry_row(
+    identity: &KeyIdentity,
+    doc_id: &str,
+    request_id: &str,
+    purpose: RequestPurpose,
+    state: gents_protocol::request_lifecycle::RequestLifecycleState,
+    retry_parent: Option<(&str, &str)>,
+    tamper: bool,
+) -> AgentRequestRow {
+    let mut request = AgentRequestCreate::base(
+        purpose,
+        request_id,
+        RequestScope::new(identity.did(), identity.did(), identity.did(), "session-1"),
+        "retry work",
+        "interactive",
+        "2026-10-21T00:00:00Z",
+        AgentRequestAdmissionRecord::local_self(identity.did()),
+    );
+    if let Some((parent_request_id, parent_doc_id)) = retry_parent {
+        request.retry_parent_request = Some(parent_request_id.to_owned());
+        request.retry_parent_request_doc_id = Some(parent_doc_id.to_owned());
+        request.retry_root_request = Some("req-0".to_owned());
+        request.retry_count = 1;
+    }
+    request.admission.signature = identity.sign(&request.signing_payload()).await.unwrap();
+    let mut row = serde_json::to_value(&request).unwrap();
+    row.as_object_mut().unwrap().remove("admission");
+    row["_docID"] = json!(doc_id);
+    row["lifecycle_state"] = json!(state.as_str());
+    row["admission_kind"] = json!(request.admission.kind.as_str());
+    row["admission_signer_did"] = json!(request.admission.signer_did);
+    row["admission_signature"] = json!(bs58::encode(request.admission.signature).into_string());
+    if tamper {
+        row["content"] = json!("tampered after signing");
+    }
+    serde_json::from_value(row).unwrap()
+}
+
+#[nuclei::test]
+async fn active_retry_recovery_walks_verified_normal_retry_chains() {
+    use gents_protocol::request_lifecycle::RequestLifecycleState as State;
+
+    let temp = tempfile::tempdir().unwrap();
+    let identity = KeyIdentity::load_or_create(temp.path().join("node.key"), None).unwrap();
+
+    let r0 = signed_retry_row(
+        &identity,
+        "doc-0",
+        "req-0",
+        RequestPurpose::Normal,
+        State::Failed,
+        None,
+        false,
+    )
+    .await;
+    let r1_active = signed_retry_row(
+        &identity,
+        "doc-1",
+        "req-1",
+        RequestPurpose::Normal,
+        State::Pending,
+        Some(("req-0", "doc-0")),
+        false,
+    )
+    .await;
+    assert_eq!(
+        active_retry_recovery(&r0, &[r0.clone(), r1_active.clone()])
+            .map(|row| row.request_id.as_str()),
+        Some("req-1"),
+    );
+
+    let r1_failed = signed_retry_row(
+        &identity,
+        "doc-1",
+        "req-1",
+        RequestPurpose::Normal,
+        State::Failed,
+        Some(("req-0", "doc-0")),
+        false,
+    )
+    .await;
+    let r2_active = signed_retry_row(
+        &identity,
+        "doc-2",
+        "req-2",
+        RequestPurpose::Normal,
+        State::Processing,
+        Some(("req-1", "doc-1")),
+        false,
+    )
+    .await;
+    assert_eq!(
+        active_retry_recovery(&r0, &[r0.clone(), r1_failed.clone(), r2_active.clone()])
+            .map(|row| row.request_id.as_str()),
+        Some("req-2"),
+    );
+
+    let r1_aux = signed_retry_row(
+        &identity,
+        "doc-1",
+        "req-1",
+        RequestPurpose::TitleAudit,
+        State::Pending,
+        Some(("req-0", "doc-0")),
+        false,
+    )
+    .await;
+    assert!(active_retry_recovery(&r0, &[r0.clone(), r1_aux]).is_none());
+
+    let r1_tampered = signed_retry_row(
+        &identity,
+        "doc-1",
+        "req-1",
+        RequestPurpose::Normal,
+        State::Failed,
+        Some(("req-0", "doc-0")),
+        true,
+    )
+    .await;
+    assert!(active_retry_recovery(&r0, &[r0.clone(), r1_tampered, r2_active.clone()]).is_none());
+
+    let r2_fork = signed_retry_row(
+        &identity,
+        "doc-2b",
+        "req-2b",
+        RequestPurpose::Normal,
+        State::Claimed,
+        Some(("req-1", "doc-1")),
+        false,
+    )
+    .await;
+    assert!(
+        active_retry_recovery(&r0, &[r0.clone(), r1_failed.clone(), r2_active, r2_fork]).is_none()
+    );
+
+    let r2_completed = signed_retry_row(
+        &identity,
+        "doc-2",
+        "req-2",
+        RequestPurpose::Normal,
+        State::Completed,
+        Some(("req-1", "doc-1")),
+        false,
+    )
+    .await;
+    assert!(active_retry_recovery(&r0, &[r0.clone(), r1_failed, r2_completed]).is_none());
+
+    let mut cyclic_r0 = r0.clone();
+    cyclic_r0.retry_parent_request_doc_id = Some("doc-1".into());
+    let mut cyclic_r1 = signed_retry_row(
+        &identity,
+        "doc-1",
+        "req-1",
+        RequestPurpose::Normal,
+        State::Failed,
+        Some(("req-0", "doc-0")),
+        false,
+    )
+    .await;
+    cyclic_r1.retry_parent_request = Some("req-0".into());
+    assert!(active_retry_recovery(&cyclic_r0, &[cyclic_r0.clone(), cyclic_r1]).is_none());
+}

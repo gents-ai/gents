@@ -57,6 +57,12 @@ fn opening(tool_call_id: &str, tool_name: &str, status: &str) -> String {
 }
 
 impl super::CompletionMetadata {
+    pub fn result_text(&self, published: &str) -> Option<String> {
+        let start = usize::try_from(self.result_start_byte).ok()?;
+        let end = usize::try_from(self.result_end_byte).ok()?;
+        published.get(start..end).map(unescape_xml_text)
+    }
+
     pub fn provider_notice(&self, evidence: &serde_json::Value) -> String {
         let opening = opening(&self.tool_call_id, &self.tool_name, &self.status);
         let body = xml_escape_text(&evidence.to_string());
@@ -236,5 +242,33 @@ mod tests {
             "call", "other", "failed", &raw, None, &published,
         )
         .is_none());
+    }
+
+    #[test]
+    fn result_text_and_provider_notice_avoid_double_escaping() {
+        let raw = r#"if a < b && c > d { "&lt;" }"#;
+        let (published, parts) = tool_completion_presentation(
+            "call-1",
+            "agent",
+            "completed",
+            raw,
+            None,
+            NOTIFICATION_SUMMARY_BYTES,
+        );
+        let meta = super::super::completion_metadata(&parts).unwrap();
+        let answer = meta.result_text(&published).unwrap();
+        assert_eq!(answer, raw);
+
+        let rendered = meta.provider_notice(&serde_json::json!({ "answer": answer }));
+        let body = rendered
+            .strip_prefix("<tool-completion tool_call_id=\"call-1\" tool_name=\"agent\" status=\"completed\">\n")
+            .unwrap()
+            .strip_suffix("\n</tool-completion>")
+            .unwrap();
+        assert!(body.contains("a &lt; b &amp;&amp; c &gt; d"));
+        assert!(!body.contains("a &amp;lt; b"));
+        assert!(!body.contains("&amp;amp;&amp;amp;"));
+        let decoded: serde_json::Value = serde_json::from_str(&unescape_xml_text(body)).unwrap();
+        assert_eq!(decoded["answer"], raw);
     }
 }
