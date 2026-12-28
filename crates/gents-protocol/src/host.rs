@@ -2,6 +2,7 @@
 
 use std::ffi::OsString;
 use std::io;
+#[cfg(any(unix, windows))]
 use std::process::{Command, Stdio};
 
 /// Returns the local machine's configured hostname.
@@ -85,18 +86,18 @@ fn validate_browser_url(raw: &str) -> io::Result<&str> {
             "invalid browser URL",
         ));
     }
-    let Some((scheme, rest)) = url.split_once("://") else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "browser URL must use http or https scheme",
-        ));
+    let valid_scheme = if let Some((scheme, rest)) = url.split_once("://") {
+        (scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+            && !rest.is_empty()
+    } else if let Some((scheme, rest)) = url.split_once(':') {
+        scheme.eq_ignore_ascii_case("mailto") && !rest.is_empty()
+    } else {
+        false
     };
-    if !(scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
-        || rest.is_empty()
-    {
+    if !valid_scheme {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "browser URL must use http or https scheme",
+            "browser URL must use http, https, or mailto scheme",
         ));
     }
     Ok(url)
@@ -140,12 +141,35 @@ fn open_browser_impl(url: &str) -> io::Result<()> {
     }
 }
 
+#[cfg(any(all(unix, not(target_os = "macos")), all(unix, test)))]
+fn wait_for_launcher(
+    mut child: std::process::Child,
+    program: &str,
+    settle: std::time::Duration,
+) -> io::Result<()> {
+    use std::sync::mpsc;
+
+    let (tx, rx) = mpsc::channel();
+    // Wait on a dedicated thread so we observe quick exit failures without polling
+    // and still reap a launcher that stays attached past `settle`.
+    std::thread::Builder::new()
+        .name("browser-wait".into())
+        .spawn(move || {
+            let _ = tx.send(child.wait());
+        })?;
+    match rx.recv_timeout(settle) {
+        Ok(Ok(status)) if status.success() => Ok(()),
+        Ok(Ok(status)) => Err(io::Error::other(format!("{program} exited with {status}"))),
+        Ok(Err(error)) => Err(error),
+        Err(mpsc::RecvTimeoutError::Timeout | mpsc::RecvTimeoutError::Disconnected) => Ok(()),
+    }
+}
+
 #[cfg(all(unix, not(target_os = "macos")))]
 fn open_browser_impl(url: &str) -> io::Result<()> {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     const SETTLE: Duration = Duration::from_millis(1500);
-    const POLL_INTERVAL: Duration = Duration::from_millis(25);
 
     let candidates: &[(&str, &[&str])] = &[("xdg-open", &[]), ("gio", &["open"]), ("open", &[])];
     let mut last_error = None;
@@ -158,38 +182,10 @@ fn open_browser_impl(url: &str) -> io::Result<()> {
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         match command.spawn() {
-            Ok(mut child) => {
-                let deadline = Instant::now() + SETTLE;
-                loop {
-                    match child.try_wait() {
-                        Ok(Some(status)) if status.success() => return Ok(()),
-                        Ok(Some(status)) => {
-                            last_error =
-                                Some(io::Error::other(format!("{program} exited with {status}")));
-                            break;
-                        }
-                        Ok(None) => {
-                            if Instant::now() >= deadline {
-                                let _ = std::thread::Builder::new()
-                                    .name("browser-reaper".into())
-                                    .spawn(move || {
-                                        let _ = child.wait();
-                                    });
-                                return Ok(());
-                            }
-                            #[expect(
-                                clippy::disallowed_methods,
-                                reason = "blocking host helper runs off async workers while polling a spawned Linux browser launcher"
-                            )]
-                            std::thread::sleep(POLL_INTERVAL);
-                        }
-                        Err(error) => {
-                            last_error = Some(error);
-                            break;
-                        }
-                    }
-                }
-            }
+            Ok(child) => match wait_for_launcher(child, program, SETTLE) {
+                Ok(()) => return Ok(()),
+                Err(error) => last_error = Some(error),
+            },
             Err(error) => {
                 last_error = Some(error);
             }
@@ -230,6 +226,9 @@ mod tests {
             "javascript:alert(1)",
             "example.invalid/no-scheme",
             "https://",
+            "http:no-slashes",
+            "mailto:",
+            "mailto://invalid",
         ] {
             let err = open_browser(bad).expect_err("invalid URL must fail");
             assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "input: {bad:?}");
@@ -242,5 +241,46 @@ mod tests {
             validate_browser_url("http://127.0.0.1:8080/callback").unwrap(),
             "http://127.0.0.1:8080/callback"
         );
+        assert_eq!(
+            validate_browser_url("mailto:someone@example.invalid").unwrap(),
+            "mailto:someone@example.invalid"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn wait_for_launcher_handles_success_failure_and_long_lived_child() {
+        use std::time::Duration;
+
+        let ok_child = Command::new("sh")
+            .args(["-c", "exit 0"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn ok child");
+        wait_for_launcher(ok_child, "sh", Duration::from_secs(5)).expect("zero exit must succeed");
+
+        let fail_child = Command::new("sh")
+            .args(["-c", "exit 1"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn failing child");
+        let err = wait_for_launcher(fail_child, "sh", Duration::from_secs(5))
+            .expect_err("non-zero exit must fail");
+        assert!(err.to_string().contains("sh exited with"), "{err}");
+
+        let mut held_child = Command::new("cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn long-lived child");
+        let stdin = held_child.stdin.take().expect("piped stdin");
+        wait_for_launcher(held_child, "cat", Duration::from_millis(20))
+            .expect("child still running at settle deadline must succeed");
+        drop(stdin);
     }
 }

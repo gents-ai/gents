@@ -116,9 +116,13 @@ pub fn run_loopback_login(options: LoginOptions) -> io::Result<LoginServer> {
     let auth_url = build_authorize_url(&options, redirect, &pkce, &state)?;
 
     if options.open_browser {
-        if let Err(error) = gents_protocol::host::open_browser(&auth_url) {
-            tracing::warn!(%error, "could not open the Claude login URL in a browser");
-        }
+        let url = auth_url.clone();
+        nuclei::task::spawn_blocking(move || {
+            if let Err(error) = gents_protocol::host::open_browser(&url) {
+                tracing::warn!(%error, "could not open the Claude login URL in a browser");
+            }
+        })
+        .detach();
     }
 
     let (sender, mut receiver) = mpsc::channel(8);

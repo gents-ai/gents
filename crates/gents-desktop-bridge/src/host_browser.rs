@@ -185,8 +185,8 @@ fn executable(path: &std::path::Path) -> bool {
     }
 }
 
-/// Whether `url` is safe to hand to a system opener: web schemes only, no
-/// leading option-like `-`, no embedded line breaks or NULs.
+/// Whether `url` is safe to hand to a system opener: web or mail schemes only,
+/// no leading option-like `-`, and no ASCII control bytes.
 pub fn is_openable(url: &str) -> bool {
     !url.starts_with('-')
         && url.split_once(':').is_some_and(|(scheme, rest)| {
@@ -195,7 +195,7 @@ pub fn is_openable(url: &str) -> bool {
                 "http" | "https" | "mailto"
             ) && !rest.is_empty()
         })
-        && !url.contains(['\n', '\r', '\0'])
+        && !url.bytes().any(|byte| byte.is_ascii_control())
 }
 
 #[cfg(test)]
