@@ -32,10 +32,7 @@ pub async fn set_default_agent_on(
     gents_session::operations::agent::choose_default(access, node_did, agent_did, true)
         .await
         .map(|_| ())
-        .map_err(|error| {
-            let next = error.edit_recovery();
-            gents_store::client_error::agent_operation_failure(error, next)
-        })
+        .map_err(agent_failure)
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]
