@@ -5,6 +5,7 @@ import {
   CompactionEditor,
   newCompactionDocument,
 } from "../src/ui/screens/agent/CompactionEditor";
+import { ToolServicesPanel } from "../src/ui/screens/agent/ToolServicesPanel";
 import { renderIn, testApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 
@@ -50,5 +51,30 @@ describe("what uses a compaction", () => {
       />,
     );
     expect(screen.queryByText("Used by")).toBeNull();
+  });
+});
+
+describe("what uses a remote service", () => {
+  const using = {
+    ...deployment,
+    tools: deployment.tools.map((t) =>
+      t.tools_id === "tools-a"
+        ? { ...t, remote: { services: [{ mcp_service_id: "service-a" }] } }
+        : t,
+    ),
+  };
+
+  it("names the agents whose tool set reaches it, each leading to the agent", () => {
+    renderIn(
+      testApp({ deployments: [using] }),
+      <ToolServicesPanel deployment={using} item="service-a" />,
+    );
+    const link = screen.getByRole("link", { name: agent.displayName });
+    expect(link.getAttribute("href")).toContain(encodeURIComponent(agent.agentDid));
+  });
+
+  it("says when no agent does", () => {
+    renderIn(testApp(), <ToolServicesPanel deployment={deployment} item="service-a" />);
+    expect(screen.getByText("Not used by any agent")).toBeTruthy();
   });
 });

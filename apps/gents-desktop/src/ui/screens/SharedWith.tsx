@@ -10,35 +10,48 @@ import { href } from "@/lib/router";
 import { SHARING_SECTION } from "@/lib/sharingSection";
 import { Hint } from "./Hint";
 
-/** the devices that may use a node besides this app, let in from Sharing or
-    through an invitation; null until read, or when it can't be */
+/** how many devices may use a node besides this app, let in from Sharing or
+    through an invitation; null until read, or when it can't be. Read again
+    whenever the adapter says sharing may have changed, which it also does on
+    a timer, as the node announces no new requests. */
 function useOtherDevices(nodeDid: string): number | null {
   const { actions, sharing } = useApp();
   const thisApp = useThisAppDid();
-  const [admitted, setAdmitted] = useState<string[] | null>(null);
+  const [count, setCount] = useState<number | null>(null);
   useEffect(() => {
     let live = true;
-    setAdmitted(null);
-    void Promise.all([
-      actions.listRuntimeAccess(nodeDid),
-      sharing.read(nodeDid).catch(() => null),
-    ]).then(
-      ([rows, invited]) => {
-        if (!live) return;
-        setAdmitted([
-          ...devicesOf(rows).admitted.map((device) => device.clientDid),
-          ...(invited?.members ?? []).map((member) => member.party.did),
-        ]);
-      },
-      /* Sharing itself says why; a count is only offered when there is one */
-      () => {},
-    );
+    /* reads can overlap; only the latest lands */
+    let latest = 0;
+    let invited: string[] = [];
+    const load = () => {
+      const read = ++latest;
+      void Promise.all([
+        actions.listRuntimeAccess(nodeDid),
+        sharing.read(nodeDid).catch(() => null),
+      ]).then(
+        ([rows, state]) => {
+          if (!live || read !== latest) return;
+          if (state) invited = state.members.map((member) => member.party.did);
+          const others = new Set([
+            ...devicesOf(rows).admitted.map((device) => device.clientDid),
+            ...invited,
+          ]);
+          if (thisApp) others.delete(thisApp);
+          setCount(others.size);
+        },
+        /* Sharing itself says why; the last count stands */
+        () => {},
+      );
+    };
+    setCount(null);
+    load();
+    const stop = sharing.subscribe(nodeDid, load);
     return () => {
       live = false;
+      stop();
     };
-  }, [actions, sharing, nodeDid]);
-  if (!admitted) return null;
-  return new Set(admitted.filter((did) => did !== thisApp)).size;
+  }, [actions, sharing, nodeDid, thisApp]);
+  return count;
 }
 
 /** How many other devices may use this node, leading to its Sharing section.
