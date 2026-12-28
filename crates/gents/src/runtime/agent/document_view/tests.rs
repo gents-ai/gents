@@ -2373,36 +2373,16 @@ async fn document_view_resolves_and_executes_update_surface_entries() {
     else {
         panic!("expected Documents configuration");
     };
-    assert_eq!(
+    assert!(
         selection
             .current_in(Collection::DatastoreToolSurface)
             .await
             .unwrap(),
-        true,
         "freshly resolved DatastoreToolSurface must be current"
     );
-    let updated_surface = serde_json::json!({
-        "surface_id": "tickets",
-        "node_did": node_did,
-        "display_name": "Tickets v2",
-        "enabled": true,
-        "entries": [
-            {
-                "kind": "update",
-                "tool_name": "approve_ticket",
-                "collection": "Ticket",
-                "description": "Approve a ticket (updated)",
-                "match_fields": [{"name": "slug", "kind": "string"}],
-                "set_fields": [
-                    {"name": "status", "kind": "string", "fill": {"fixed": "approved"}},
-                    {"name": "notes", "kind": "string", "required": false}
-                ],
-                "return_fields": ["slug", "status", "notes"]
-            }
-        ],
-        "created_at": "2026-01-01T00:00:00Z"
-    });
-    env.user_access
+    let mut updated_surface = surface_doc.clone();
+    updated_surface["display_name"] = serde_json::json!("Tickets v2");
+    env.access
         .transact_write("test.docview.edit_surface_only", |txn| {
             let updated_surface = updated_surface.clone();
             Box::pin(async move {
@@ -2421,12 +2401,11 @@ async fn document_view_resolves_and_executes_update_surface_entries() {
         })
         .await
         .unwrap();
-    assert_eq!(
-        selection
+    assert!(
+        !selection
             .current_in(Collection::DatastoreToolSurface)
             .await
             .unwrap(),
-        false,
         "editing only DatastoreToolSurface must invalidate SelectedConfiguration::current_in(DatastoreToolSurface) so live tool rebinding fires"
     );
 }

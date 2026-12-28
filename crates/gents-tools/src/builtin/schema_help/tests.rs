@@ -30,7 +30,7 @@ async fn call_raw(tool: &SchemaTool, value: Value) -> std::result::Result<String
     } else {
         tool.call_schema(args(value), &gents_loop::tool::ToolCallEnvelope::default())
             .await
-            .map_err(|error| error.0)
+            .map_err(|error| error.to_string())
     }
 }
 

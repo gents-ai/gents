@@ -342,7 +342,7 @@ impl MemoryStore<'_> {
             return;
         }
         let used_at = Utc::now().to_rfc3339();
-        let mutations: Vec<String> = doc_ids
+        let mutations: Vec<_> = doc_ids
             .iter()
             .map(|doc_id| {
                 Update::doc(
@@ -361,7 +361,7 @@ impl MemoryStore<'_> {
                     for mutation in mutations {
                         txn.run(mutation).await?;
                     }
-                    Ok(())
+                    Ok::<(), anyhow::Error>(())
                 })
             })
             .await
@@ -1029,6 +1029,7 @@ mod tests {
             source: "test".to_owned(),
             carried_from: None,
             created_at: "2026-01-01T00:00:00Z".to_owned(),
+            last_used_at: None,
         }
     }
 

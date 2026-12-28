@@ -19,7 +19,6 @@ pub use plan::{
     ClaudeAgentIdentity, ClaudeRequestContext, ClaudeRequestIds, ClaudeRequestPlan, ClaudeTarget,
     CLAUDE_REQUEST_PARAM,
 };
-pub(crate) use replay::replayable_reasoning;
 pub use replay::*;
 
 /// Host-supplied ceiling for ClaudeBody.maxTokensOverride. Ordinary agent

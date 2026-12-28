@@ -527,6 +527,6 @@ impl gents_loop::tool::Tool for BoundedUpdateTool {
     }
 
     fn into_dyn_error(error: Self::Error) -> gents_loop::tool::ToolError {
-        crate::defra_tools::into_datastore_tool_error(error, |err| &err.0)
+        crate::defra_tools::into_datastore_tool_error(error, DefraWriteError::inner)
     }
 }
