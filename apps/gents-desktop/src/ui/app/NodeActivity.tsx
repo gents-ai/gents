@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { Inbox } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { Spinner } from "@gents/ui/components/spinner";
 import { cn } from "@gents/ui/lib/utils";
@@ -8,9 +7,8 @@ import { Hint } from "@/screens/Hint";
 import { counted } from "@/screens/NodeFacts";
 
 /** What a node has going on, as marks with counts: its running sessions
-    with the session rows' spinner, its open mailbox items with the nav's
-    inbox. Each mark is named in words for its tooltip and screen readers;
-    an idle node shows nothing. */
+    with the session rows' spinner. Each mark is named in words for its
+    tooltip and screen readers; an idle node shows nothing. */
 export function NodeActivity({
   nodeDid,
   className,
@@ -18,8 +16,8 @@ export function NodeActivity({
   nodeDid: string;
   className?: string;
 }) {
-  const { running, waiting } = useFleet(useShallow((s) => activityOf(s, nodeDid)));
-  if (!running && !waiting) return null;
+  const { running } = useFleet(useShallow((s) => activityOf(s, nodeDid)));
+  if (!running) return null;
   return (
     <span
       className={cn(
@@ -27,18 +25,10 @@ export function NodeActivity({
         className,
       )}
     >
-      {running > 0 && (
-        <Mark label={counted(running, "running session")}>
-          <Spinner className="text-foreground" />
-          {running}
-        </Mark>
-      )}
-      {waiting > 0 && (
-        <Mark label={counted(waiting, "mailbox item")}>
-          <Inbox className="size-3.5" />
-          {waiting}
-        </Mark>
-      )}
+      <Mark label={counted(running, "running session")}>
+        <Spinner className="text-foreground" />
+        {running}
+      </Mark>
     </span>
   );
 }

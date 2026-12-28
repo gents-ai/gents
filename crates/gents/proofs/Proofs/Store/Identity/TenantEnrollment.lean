@@ -384,8 +384,8 @@ ACP relation FIRST; withdraws the receipt in `enroll`, removes the ACP relation
 when `holds = false`, AND when the revoked member has NO remaining role in
 `tenantId` (`deriveTenantRole = none`), strips ALL of their non-`"parent"`
 `.actor` relations across `tenantId`'s subgraph (including `sessions#creator`,
-`delivered_requests#creator`, `agent_memory#creator`, `workspaces#creator`,
-`mailbox_items#recipient`) AND revokes their DefraDB NAC permissions via
+`delivered_requests#creator`, `agent_memory#creator`, `workspaces#creator`)
+AND revokes their DefraDB NAC permissions via
 `suspendTenantNac` if they have zero remaining active tenants! -/
 def jointRevokeTenant (w : JointWorld) (hostingNodeId : String) (approver : DID)
     (request : String) : JointWorld :=
@@ -463,8 +463,7 @@ When `jointRevokeTenant` removes `r.member`'s last membership role in `tenantId`
 (`deriveTenantRole acp1 tenantId r.member = none`), THEN:
 1. ZERO non-`"parent"` `.actor r.member` relations remain in `w'.acp.relations`
    on ANY object belonging to `tenantId` (including `sessions#creator`,
-   `delivered_requests#creator`, `agent_memory#creator`, `workspaces#creator`,
-   `mailbox_items#recipient`!), AND
+   `delivered_requests#creator`, `agent_memory#creator`, `workspaces#creator`), AND
 2. if `r.member` is non-admin, non-node-tier, and has zero remaining active
    tenants in `w'.acp`, DefraDB NAC immediately denies direct HTTP GraphQL
    reads, writes, and live SSE streams! -/

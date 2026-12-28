@@ -297,7 +297,7 @@ describe.skipIf(!present)("PR Explorer plugin (GENTS_PACKS_ROOT)", () => {
     expect(uxPluginRecords().pr_explorer?.status).toBe("loaded");
     const nav = registry.getArea(NAV_AREA).find((c) => c.id === "pr_explorer:nav");
     const to = (nav!.data as { to: (ctx: unknown) => unknown }).to;
-    expect(to({ mailboxCount: 0, selectedNodeDid: null })).toEqual({
+    expect(to({ selectedNodeDid: null })).toEqual({
       name: "plugin",
       pluginId: "pr_explorer",
     });

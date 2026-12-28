@@ -53,7 +53,7 @@ pub(super) fn new_form(sources: &Sources) -> Form {
     let fields = vec![
         hinted(
             field("name", "Name", FieldKind::Text, ""),
-            "Morning mailbox digest",
+            "Morning status digest",
         ),
         field(
             "kind",
@@ -98,7 +98,7 @@ pub(super) fn new_form(sources: &Sources) -> Form {
         shown_when(
             hinted(
                 field("collection", "Collection", FieldKind::Text, ""),
-                "MailboxItem",
+                "AgentSession",
             ),
             "event",
             NEW,
@@ -112,7 +112,7 @@ pub(super) fn new_form(sources: &Sources) -> Form {
         shown_when(
             hinted(
                 field("prompt", "Prompt", FieldKind::Lines, ""),
-                "Read the mailbox items from the last day and post a short digest.",
+                "Read the recent sessions from the last day and post a short digest.",
             ),
             "task",
             NEW,
@@ -638,7 +638,7 @@ mod tests {
         };
 
         let blank = created(&sources(), &event(" "), "owner", "trig-abc");
-        let watched = created(&sources(), &event(" MailboxItem "), "owner", "trig-abc");
+        let watched = created(&sources(), &event(" AgentSession "), "owner", "trig-abc");
 
         assert_eq!(blank.map(|_| ()), refused("Name the collection to watch."));
         assert_eq!(
@@ -648,8 +648,8 @@ mod tests {
                 "event_sources": [{
                     "node_did": "owner",
                     "event_source_id": "evsrc-abc",
-                    "display_name": "When a MailboxItem is changed",
-                    "source_collection": "MailboxItem",
+                    "display_name": "When a AgentSession is changed",
+                    "source_collection": "AgentSession",
                 }],
                 "triggers": [{
                     "node_did": "owner",

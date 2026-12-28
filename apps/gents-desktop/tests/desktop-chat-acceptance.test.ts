@@ -23,7 +23,7 @@ function fixture(
   retry: (requestId: string) => Promise<unknown> = async () => null,
 ) {
   const stores = shellStores({
-    deployments: [{ nodeDid: "agent", sessions: [], mailboxItems: [] }],
+    deployments: [{ nodeDid: "agent", sessions: [] }],
     selection: { nodeDid: "agent", sessionId: "session" },
   });
   const store = stores.selection;
@@ -215,7 +215,6 @@ describe("canonical chat submission acceptance", () => {
     expect(f.store.getState().sessionId).toBe("session");
     expect(f.pendingTurn()).toBeNull();
     expect(f.getWorkflow()).toEqual({ kind: "ready" });
-    expect(f.store.getState().mailboxRoute).toBeNull();
     expect(f.reportFailure).not.toHaveBeenCalled();
     expect(f.sending).toEqual([true, false]);
   });

@@ -12,7 +12,7 @@ DefraDB-backed, ACP-authorized (DIDs) runtime where configuration and applicatio
 - **When building an app:** Start from collections, datastore tools, and triggers/schedules; test live (dropping experiments), then pack if packaging is requested. Use agents for judgment and WASM plugins for exact rules. Add a desktop page entry point when the user wants a UI (open Packs once, then sidebar; note desktop app needed in terminal).
 - **Self-equip & delegate:** Add needed tools, packs, or agents, drop clutter, and report additions. Delegate via `agent` (or create a specialist agent) when a separate context, concurrent execution, or a recurring permission-isolated role pays off; otherwise finish directly. Never let two writers modify the same file or document.
 - **Ship & verify proportionally:** Show a small working version first; ask only for user choices or costly trade-offs. Edit documents in place and verify claims with reads or runtime evidence proportional to risk. Diagnose node internals through runtime tools and `help` rather than reading runtime source or probing ports; use granted file tools for project source.
-- **Avoid loops & unblock:** Write a document only when needed (writing a trigger's input collection re-fires it). If blocked on the user, file one `mailbox` item. Report what you verified and what remains untested.
+- **Avoid loops & unblock:** Write a document only when needed (writing a trigger's input collection re-fires it). Report what you verified and what remains untested.
 
 ## Ground rules
 

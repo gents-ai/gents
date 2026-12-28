@@ -31,16 +31,6 @@ const KINDS: { kind: NotifyKind; label: string; description: string }[] = [
     label: "Failed",
     description: "A session, or a worker one of them started, failed.",
   },
-  {
-    kind: "question",
-    label: "Needs your answer",
-    description: "An agent asked you a question.",
-  },
-  {
-    kind: "mailbox",
-    label: "Mailbox items",
-    description: "Something new arrived in the mailbox.",
-  },
 ];
 
 const MINIMUMS: { value: `${NotifyMinimum}`; label: string }[] = [
@@ -233,7 +223,7 @@ function AppNotifications({
             <ChoiceRow
               id="settings-notify-min-seconds"
               label="Only after working longer than"
-              description="Stays quiet about a session that finished within that time. Failures and questions are always told."
+              description="Stays quiet about a session that finished within that time. Failures are always told."
               value={String(minSeconds)}
               onChange={(v) =>
                 preferences.setNotifyMinSeconds(Number(v) as NotifyMinimum)

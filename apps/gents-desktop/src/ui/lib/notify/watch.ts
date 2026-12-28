@@ -15,14 +15,14 @@ import {
   type Told,
 } from "./pace";
 import { createTurnClock, heldBack } from "./length";
-import { createWithdrawals, withdrawalDefaults, type SettledAtNode } from "./withdraw";
+import { createWithdrawals, withdrawalDefaults } from "./withdraw";
 
 /* what arrives together is told together: a quiet gap closes a burst, and
    a burst that keeps going is told after a while anyway */
 export const BURST_QUIET = 2500;
 export const BURST_MOST = 6000;
-/* a question or a failure needs the person, so the pace never holds it */
-const UNPACED: ReadonlySet<NotifyKind> = new Set(["question", "failed"]);
+/* a failure needs the person, so the pace never holds it */
+const UNPACED: ReadonlySet<NotifyKind> = new Set(["failed"]);
 
 export type NotifyDeps = PaceDeps & {
   /** the window is shown, in front or not */
@@ -45,32 +45,24 @@ const defaults = (selection: SelectionStore): NotifyDeps => ({
 const COUNTED: Record<NotifyKind, (n: number) => string> = {
   finished: (n) => `${n} sessions finished`,
   failed: (n) => `${n} sessions failed`,
-  question: (n) => `${n} questions need your answer`,
-  mailbox: (n) => `${n} new items in the mailbox`,
 };
 
 /* a notification's title shows on a locked screen even where its body is
-   hidden, so a title never names a session or an item */
+   hidden, so a title never names a session */
 const ONE: Record<NotifyKind, (e: NotifyEvent) => string> = {
   finished: () => "Session finished",
   failed: (e) => (e.worker ? "Worker failed" : "Session failed"),
-  question: () => "A session needs your answer",
-  mailbox: () => "New in your mailbox",
 };
 
 /** One thing told as a line in the app, where it may name what it is about. */
 const SAID: Record<NotifyKind, (e: NotifyEvent) => string> = {
   finished: (e) => `${e.title} finished`,
   failed: (e) => (e.worker ? `Worker ${e.title} failed` : `${e.title} failed`),
-  question: (e) => `Needs your answer: ${e.title}`,
-  mailbox: (e) => `New in your mailbox: ${e.title}`,
 };
 
 const MANY_LEADS_TO: Record<NotifyKind, Route> = {
   finished: { name: "sessions" },
   failed: { name: "sessions" },
-  question: { name: "mailbox" },
-  mailbox: { name: "mailbox" },
 };
 
 const replacing = (kind: NotifyKind) => (UNPACED.has(kind) ? {} : { replaces: kind });
@@ -119,20 +111,15 @@ export function watchNotifications(
     selection: SelectionStore;
     /** whether the selected session's page is the one showing */
     sessionShown: SessionShownStore;
-    /** asks a node whether a mailbox item it held was settled */
-    settledAtNode: SettledAtNode;
   },
   deps: NotifyDeps = defaults(stores.selection),
 ) {
-  const since = new Date(deps.now()).toISOString();
   const told = new Set<string>();
   let prev = stores.fleet.getState();
   const clock = createTurnClock(prev, deps.now());
   /* a finished event announces its own session's request */
   const ran = (e: NotifyEvent, at: number) =>
-    e.kind === "finished" && "session" in e.about
-      ? clock.ran(e.about.session, at)
-      : null;
+    e.kind === "finished" ? clock.ran(e.about.session, at) : null;
   let queued: NotifyEvent[] = [];
   let first = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -149,7 +136,7 @@ export function watchNotifications(
 
   let onPlaceWithdrawn: ((place: string) => void) | null = null;
   const withdrawals = createWithdrawals({
-    ...withdrawalDefaults(stores.fleet, stores.settledAtNode),
+    ...withdrawalDefaults(),
     onWithdrawn: (place) => onPlaceWithdrawn?.(place),
   });
   /* what was seen already as it is told is not told, rather than posted and
@@ -189,7 +176,7 @@ export function watchNotifications(
   };
 
   const unsubscribe = stores.fleet.subscribe((next) => {
-    const events = changesBetween(prev, next, since);
+    const events = changesBetween(prev, next);
     const at = deps.now();
     const kinds = deps.kinds();
     const minimum = deps.minimum();

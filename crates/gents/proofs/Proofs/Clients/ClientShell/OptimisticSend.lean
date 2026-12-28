@@ -23,11 +23,10 @@ Code owners of each action:
   key existed), and `stage_client_request_in_txn` refuses any client create
   whose `request_id` is already held. `AgentRequest.request_id` itself is only
   `@index`; these three checks are what make the identity idempotent.
-* `refuse` is a runtime refusal (a closed question, an unavailable Agent). It
+* `refuse` is a runtime refusal (e.g., an unavailable Agent). It
   never applies to an identity the runtime holds: the held lookup runs before
-  the mailbox cause or any other admission check
-  (`gents_desktop_core` `submit_request`), so a resend of a held identity
-  confirms (`held_resend_never_refused`).
+  admission checks (`gents_desktop_core` `submit_request`), so a resend of a
+  held identity confirms (`held_resend_never_refused`).
 * `drop` is the transport failing before the create reaches the runtime.
 * `save` is the desktop bridge keeping a create on this device for a runtime
   it cannot reach and saying so (`ChatPublication::Retained`, kept as
@@ -63,10 +62,7 @@ Decisions (#3538, user):
   and the owner's create is idempotent on it.
 * A late reply is still applied: a confirmed reply after a client timeout
   confirms the message, because the runtime holds it.
-* Chat sends never block the composer. A mailbox answer does while it is
-  pending, failed or confirmed: a second answer to one question is a new
-  authored answer, not a retry, and a confirmed answer stays shown until the
-  question is observed closed (the runtime claims it after the reply).
+* Chat sends never block the composer.
 * `compose` moves the authored text out of the composer into the kept
   message, which shows it with Retry and Discard. The composer therefore never
   holds text that a second send would author again under a fresh identity
@@ -723,7 +719,7 @@ structure View where
   blocksComposer : Bool
   deriving DecidableEq, Repr
 
-/-- `mailbox` marks an answer to a mailbox question. `refused` marks a failure
+/-- `refused` marks a failure
 that a resend under the same identity meets again: the runtime denied this
 client the operation (the bridge's `permissionDenied`). Its view withholds
 Retry and keeps Discard; access is the node owner's to grant. Every other
@@ -732,37 +728,33 @@ keeps Retry, which succeeds once its cause passes. The bridge's `retryable`
 flag does not decide this: it marks errors that retrying the same call may
 clear unattended, and a full disk is not one, yet Retry is how its recovery
 resends the message. -/
-def view (status : Status) (mailbox refused : Bool) : View :=
+def view (status : Status) (refused : Bool) : View :=
   match status with
-  | .pending => ⟨.sending, false, false, mailbox⟩
-  | .confirmed => ⟨.delivered, false, false, mailbox⟩
-  | .failed => ⟨.failed, !refused, true, mailbox⟩
+  | .pending => ⟨.sending, false, false, false⟩
+  | .confirmed => ⟨.delivered, false, false, false⟩
+  | .failed => ⟨.failed, !refused, true, false⟩
   | .discarded => ⟨.hidden, false, false, false⟩
 
 /-- Every view is progressing (sending), settled (delivered or hidden), or
 names its next action: Discard, and Retry unless the runtime refused this
 client. -/
-theorem view_progresses_or_acts (status : Status) (mailbox refused : Bool) :
-    (view status mailbox refused).shown = .sending ∨
-      (view status mailbox refused).shown = .delivered ∨
-      (view status mailbox refused).shown = .hidden ∨
-      ((view status mailbox refused).discard = true ∧
-        ((view status mailbox refused).retry = true ∨ refused = true)) := by
+theorem view_progresses_or_acts (status : Status) (refused : Bool) :
+    (view status refused).shown = .sending ∨
+      (view status refused).shown = .delivered ∨
+      (view status refused).shown = .hidden ∨
+      ((view status refused).discard = true ∧
+        ((view status refused).retry = true ∨ refused = true)) := by
   cases status <;> cases refused <;> simp [view]
 
 /-- Retry is offered exactly for a failed message the runtime did not refuse. -/
-theorem retry_offered_iff (status : Status) (mailbox refused : Bool) :
-    (view status mailbox refused).retry = true ↔ status = .failed ∧ refused = false := by
+theorem retry_offered_iff (status : Status) (refused : Bool) :
+    (view status refused).retry = true ↔ status = .failed ∧ refused = false := by
   cases status <;> cases refused <;> simp [view]
 
-/-- A blocked composer is a mailbox answer that is sending, delivered, or
-failed with Discard offered; a chat send never blocks the composer. -/
-theorem composer_blocks_only_mailbox (status : Status) (mailbox refused : Bool)
-    (blocks : (view status mailbox refused).blocksComposer = true) :
-    mailbox = true ∧ ((view status mailbox refused).shown = .sending ∨
-      (view status mailbox refused).shown = .delivered ∨
-      (view status mailbox refused).discard = true) := by
-  cases status <;> cases mailbox <;> simp_all [view]
+/-- A chat send never blocks the composer. -/
+theorem composer_never_blocks (status : Status) (refused : Bool) :
+    (view status refused).blocksComposer = false := by
+  cases status <;> simp [view]
 
 /-- The row a kept chat message draws in its session's transcript, or none.
 `observed` is the client reading the session holding the message's identity
@@ -773,34 +765,33 @@ composed, as its own row, not beside the composer: sending while pending, and
 failed with Retry and Discard. Once the session is observed holding its
 identity, the session's row stands for it and the kept message draws nothing,
 even while its reply is still on its way, so the message is never drawn twice.
-A confirmed or discarded message draws nothing from the client. A mailbox
-answer is shown with its question, not as a transcript row. -/
-def keptRow (status : Status) (mailbox observed : Bool) : Option ViewToken :=
-  if mailbox || observed then none
+A confirmed or discarded message draws nothing from the client. -/
+def keptRow (status : Status) (observed : Bool) : Option ViewToken :=
+  if observed then none
   else match status with
     | .pending => some .sending
     | .failed => some .failed
     | .confirmed | .discarded => none
 
 /-- The kept row never stands beside the session's row for the same identity. -/
-theorem kept_row_yields_to_session (status : Status) (mailbox : Bool) :
-    keptRow status mailbox true = none := by
+theorem kept_row_yields_to_session (status : Status) :
+    keptRow status true = none := by
   simp [keptRow]
 
 /-- A kept row shows the message's own view: sending, or failed with Discard
 and Retry unless the runtime refused this client. -/
-theorem kept_row_is_view (status : Status) (mailbox observed refused : Bool) (token : ViewToken)
-    (drawn : keptRow status mailbox observed = some token) :
-    token = (view status mailbox refused).shown ∧
-      (token = .sending ∨ ((view status mailbox refused).discard = true ∧
-        ((view status mailbox refused).retry = true ∨ refused = true))) := by
-  cases status <;> cases mailbox <;> cases observed <;> cases refused <;>
+theorem kept_row_is_view (status : Status) (observed refused : Bool) (token : ViewToken)
+    (drawn : keptRow status observed = some token) :
+    token = (view status refused).shown ∧
+      (token = .sending ∨ ((view status refused).discard = true ∧
+        ((view status refused).retry = true ∨ refused = true))) := by
+  cases status <;> cases observed <;> cases refused <;>
     simp_all [keptRow, view]
 
 /-- A composed chat message draws its sending row at once, before any reply. -/
 theorem compose_draws_sending_row {s s' : State} {id : Nat} (h : Reachable s)
     (stepped : step s (.compose id) = some s') :
-    (statusOf s'.messages id).bind (fun status => keptRow status false false) =
+    (statusOf s'.messages id).bind (fun status => keptRow status false) =
       some .sending := by
   have inv := reachable_inv (Reachable.step (.compose id) h stepped)
   have mem : (⟨id, .pending, true, false⟩ : Message) ∈ s'.messages := by
@@ -863,7 +854,7 @@ def ownLine (status : Status) (published : Bool) (ended : Option Ending) (listed
   | false, _, some .removed => none
   | false, _, some ending => some (.ended ending)
   | false, .failed, none => none
-  | false, status, none => if listed then none else some (.view (view status false false).shown)
+  | false, status, none => if listed then none else some (.view (view status false).shown)
 
 /-- Whether a message shows as a row of the shell's strip above the composer: while the runtime
 lists it as the person's queued message (`listed`, from the client's read of the session's
@@ -892,7 +883,7 @@ theorem own_line_yields_to_the_row (status : Status) (ended : Option Ending) (li
 /-- Off the strip, the shell's line is the desktop's kept row, except that a confirmed message
 whose row has not landed still draws it; a failed message moves to the strip instead. -/
 theorem own_line_is_kept_row_until_confirmed (status : Status) (published : Bool) :
-    ownLine status published none false = (keptRow status false published).map Drawn.view ∨
+    ownLine status published none false = (keptRow status published).map Drawn.view ∨
       (status = .confirmed ∧ published = false) ∨
       (status = .failed ∧ published = false ∧ inStrip status published none false = true) := by
   cases status <;> cases published <;> simp [ownLine, keptRow, view, inStrip]
@@ -1247,20 +1238,20 @@ def viewTokenString : ViewToken → String
 def allStatuses : List Status := [.pending, .confirmed, .failed, .discarded]
 
 def viewCasesJson : Json :=
-  toJson (allStatuses.flatMap fun status => [false, true].flatMap fun mailbox =>
+  toJson (allStatuses.flatMap fun status =>
     [false, true].map fun refused =>
-    let shown := view status mailbox refused
-    Json.mkObj [("status", toJson (statusToken status)), ("mailbox", toJson mailbox),
+    let shown := view status refused
+    Json.mkObj [("status", toJson (statusToken status)),
       ("refused", toJson refused),
       ("view", toJson (viewTokenString shown.shown)), ("retry", toJson shown.retry),
       ("discard", toJson shown.discard), ("blocksComposer", toJson shown.blocksComposer)])
 
 def rowCasesJson : Json :=
-  toJson (allStatuses.flatMap fun status => [false, true].flatMap fun mailbox =>
+  toJson (allStatuses.flatMap fun status =>
     [false, true].map fun observed =>
-      Json.mkObj [("status", toJson (statusToken status)), ("mailbox", toJson mailbox),
+      Json.mkObj [("status", toJson (statusToken status)),
         ("observed", toJson observed),
-        ("row", match keptRow status mailbox observed with
+        ("row", match keptRow status observed with
           | some token => toJson (viewTokenString token)
           | none => Json.null)])
 

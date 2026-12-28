@@ -135,7 +135,7 @@ pub enum CollectionPolicyError {
 }
 
 /// Whether `reference` names a built-in runtime policy placeholder (`$household`,
-/// `$mailbox`, `$client_journal`, `$tool_file_change`) or any pinned built-in
+/// `$client_journal`, `$tool_file_change`) or any pinned built-in
 /// runtime policy ID (hex compared case-insensitively).
 pub fn is_built_in_policy_ref(reference: &str) -> bool {
     let trimmed = reference.trim();

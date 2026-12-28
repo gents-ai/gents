@@ -66,7 +66,6 @@ pub fn default_hidden(name: &str) -> bool {
             | "db"
             | "sessions"
             | "goal"
-            | "mailbox"
             | "memory"
             | "external_import"
             | "web_search"

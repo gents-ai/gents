@@ -16,11 +16,9 @@ export type ChatDraft = {
   sessionId: string;
   selectedSessionId: string | null;
   queued: boolean;
-  mailbox?: { nodeDid: string; itemId: string; summary: string };
 
   requestJson: string;
-  /** The runtime holds this request. Only a mailbox answer stays saved once
-   * confirmed, until its question is observed closed. */
+  /** The runtime holds this request. */
   confirmed?: true;
   locallyRetained?: true;
   /** The deadline (epoch ms) of the send in flight (Lean `timeout`,
@@ -77,20 +75,6 @@ function decode(value: unknown): ChatDraft {
     queued: value.queued === true,
     requestJson: value.requestJson,
   };
-  if (value.mailbox !== undefined) {
-    if (
-      !object(value.mailbox) ||
-      !identifier(value.mailbox.itemId) ||
-      !identifier(value.mailbox.nodeDid) ||
-      typeof value.mailbox.summary !== "string"
-    )
-      throw new Error("The saved answer's question could not be read.");
-    draft.mailbox = {
-      nodeDid: value.mailbox.nodeDid,
-      itemId: value.mailbox.itemId,
-      summary: value.mailbox.summary,
-    };
-  }
   if (value.confirmed === true) draft.confirmed = true;
   else {
     if (value.locallyRetained === true) draft.locallyRetained = true;
@@ -122,9 +106,8 @@ export function loadChatDrafts(): {
       const draft = decode(JSON.parse(localStorage.getItem(key) ?? "null"));
       if (chatDraftKey(draft) !== key)
         throw new Error("The saved message identity is inconsistent.");
-      // A confirmed chat message keeps no payload (Lean `onReply`); only a
-      // confirmed answer waits for its question to close.
-      if (draft.confirmed && !draft.mailbox) released.push(key);
+      // A confirmed chat message keeps no payload (Lean `onReply`).
+      if (draft.confirmed) released.push(key);
       else chatDrafts.push(draft);
     }
     for (const key of released) localStorage.removeItem(key);
@@ -142,7 +125,6 @@ export function chatDraftOf(
   request: ChatSendRequest,
   selectedSessionId: string | null,
   queued = false,
-  mailbox?: ChatDraft["mailbox"],
   attachments: AttachmentReference[] = [],
 ): ChatDraft {
   const { attachments: files, ...input } = request;
@@ -153,7 +135,6 @@ export function chatDraftOf(
     ...input,
     selectedSessionId,
     queued,
-    mailbox,
     requestJson: JSON.stringify(saved),
   });
 }
@@ -164,19 +145,16 @@ export function saveNewChatDraft(
   request: ChatSendRequest,
   selectedSessionId: string | null,
   queued: boolean,
-  mailbox: ChatDraft["mailbox"],
   save: (draft: ChatDraft) => ChatDraft,
 ): ChatDraft | Promise<ChatDraft> {
   const files = request.attachments ?? [];
-  if (!files.length)
-    return save(chatDraftOf(request, selectedSessionId, queued, mailbox));
+  if (!files.length) return save(chatDraftOf(request, selectedSessionId, queued));
   return (async () => {
     const saved = save(
       chatDraftOf(
         request,
         selectedSessionId,
         queued,
-        mailbox,
         await Promise.all(files.map(attachmentMetadata)),
       ),
     );
@@ -209,9 +187,7 @@ export function chatDraftRequest(draft: ChatDraft): SavedChatInput {
     !(
       request.attachments === undefined ||
       (Array.isArray(request.attachments) && request.attachments.every(attachmentView))
-    ) ||
-    (draft.mailbox !== undefined &&
-      request.causedBySourceDocId !== draft.mailbox.itemId)
+    )
   )
     throw new Error("The saved message input is unreadable or has changed identity.");
   return request as SavedChatInput;
@@ -313,7 +289,7 @@ export function savedChatDraft(draft: ChatDraft): ChatDraft | null {
   const value = localStorage.getItem(chatDraftKey(draft));
   if (value === null) return null;
   const saved = decode(JSON.parse(value));
-  return saved.confirmed && !saved.mailbox ? null : saved;
+  return saved.confirmed ? null : saved;
 }
 
 export function chatDraftsFor(
@@ -321,14 +297,11 @@ export function chatDraftsFor(
   clientDid: string | null,
   nodeDid: string | null,
   sessionId: string | null,
-  mailboxItemId?: string | null,
 ) {
   return drafts.filter(
     (draft) =>
       draft.clientDid === clientDid &&
       draft.nodeDid === nodeDid &&
-      (mailboxItemId === null ||
-        (mailboxItemId ? draft.mailbox?.itemId === mailboxItemId : !draft.mailbox)) &&
       (draft.selectedSessionId === sessionId || draft.sessionId === sessionId),
   );
 }

@@ -605,9 +605,7 @@ const AgentRow = memo(function AgentRow({
   const configRead = useStore(stores.client, (state) =>
     state.snapshot ? configIsRead(state.snapshot, d.nodeDid) : false,
   );
-  const { running: live, waiting } = useFleet(
-    useShallow((s) => activityOf(s, d.nodeDid)),
-  );
+  const { running: live } = useFleet(useShallow((s) => activityOf(s, d.nodeDid)));
   const name = d.node.displayName ?? d.label;
   const connection = projectRuntimeConnectionStatus(d.runtimeConnection);
 
@@ -696,16 +694,6 @@ const AgentRow = memo(function AgentRow({
         >
           Setup needed
         </Button>
-      )}
-      {waiting > 0 && (
-        <a
-          href={href({ name: "mailbox", nodeDid: d.nodeDid })}
-
-          className="flex items-center gap-1.5 rounded-full px-2 py-1 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          title={`${waiting} item${waiting === 1 ? "" : "s"} need${waiting === 1 ? "s" : ""} your attention`}
-        >
-          <Inbox className="size-4" /> {waiting}
-        </a>
       )}
       {live > 0 && (
         <span

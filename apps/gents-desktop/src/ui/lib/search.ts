@@ -1,14 +1,13 @@
 import type { ComponentType } from "react";
-import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
+import type { SessionSummary } from "@source-inc/gents-desktop-client";
 import type { Route } from "./router";
 
 export type SearchKind =
-  "attention" | "node" | "session" | "agent" | "automation" | "setting" | "action";
+  "node" | "session" | "agent" | "automation" | "setting" | "action";
 
 type Icon = ComponentType<{ className?: string }>;
 
 export type SearchTarget =
-  | { kind: "attention"; item: MailboxItemView }
   | {
       kind: "node";
       nodeDid: string;
@@ -84,7 +83,6 @@ export function entryScore(words: readonly string[], e: SearchEntry) {
 
 export type SearchSources = {
   sessions: readonly SessionSummary[];
-  attention: readonly MailboxItemView[];
   /** every agent, with its node and the pack it came from, if any */
   agents: readonly {
     agentDid: string;
@@ -128,16 +126,6 @@ export type SearchSources = {
 
 export function searchEntries(src: SearchSources): SearchEntry[] {
   return [
-    ...src.attention.map((item) =>
-      entry(
-        { kind: "attention", item },
-        `attention:${item.itemId}`,
-        item.title,
-        item.summary ?? "",
-        [item.summary ?? ""],
-        item.createdAt,
-      ),
-    ),
     ...src.nodes.map((n) =>
       entry(
         {
@@ -219,7 +207,7 @@ export function searchEntries(src: SearchSources): SearchEntry[] {
   ];
 }
 
-export type SearchFilter = "all" | Exclude<SearchKind, "attention">;
+export type SearchFilter = "all" | SearchKind;
 export type SearchGroup = {
   kind: SearchKind | "recent";
   label: string;
@@ -229,7 +217,6 @@ export type SearchGroup = {
 };
 
 const LABEL: Record<SearchKind, string> = {
-  attention: "Needs attention",
   node: "Nodes",
   session: "Sessions",
   agent: "Agents",
@@ -238,7 +225,6 @@ const LABEL: Record<SearchKind, string> = {
   action: "Actions",
 };
 const ORDER: SearchKind[] = [
-  "attention",
   "node",
   "session",
   "agent",
@@ -247,8 +233,7 @@ const ORDER: SearchKind[] = [
   "action",
 ];
 /* before anything is typed, a few of each, so the palette opens short */
-const OPENING: Record<"attention" | "recent" | "action", number> = {
-  attention: 3,
+const OPENING: Record<"recent" | "action", number> = {
   recent: 5,
   action: 3,
 };
@@ -304,13 +289,6 @@ export function searchGroups(
       .filter((e) => e.kind === "session" && !e.session.startedBy)
       .sort(newest);
     return [
-      capped(
-        "attention",
-        LABEL.attention,
-        of("attention").sort(newest),
-        OPENING.attention,
-        expanded,
-      ),
       capped("recent", "Recent sessions", recent, OPENING.recent, expanded),
       capped("action", LABEL.action, of("action"), OPENING.action, expanded),
     ].filter((g) => g.entries.length > 0);

@@ -1,6 +1,5 @@
 import { setMenuBarStatus, windowLabel, type MenuBarStatus } from "../lib/nativeShell";
 import { isMacTauriShell } from "../lib/shellPlatform";
-import { mailboxSeen } from "../ui/app/mailboxSeen";
 import { seenMarks } from "../ui/app/sessionViews";
 import { attentionCount, workingCount } from "../ui/lib/attention";
 import type { FleetStore } from "./fleetStore";
@@ -38,11 +37,7 @@ export function markMenuBar(
     const next = { waiting: attentionCount(fleet), working: workingCount(fleet) };
     if (next.waiting !== told?.waiting || next.working !== told.working) send(next);
   };
-  const stops = [
-    stores.fleet.subscribe(update),
-    seenMarks.follow(update),
-    mailboxSeen.follow(update),
-  ];
+  const stops = [stores.fleet.subscribe(update), seenMarks.follow(update)];
   update();
   return () => {
     for (const stop of stops) stop();

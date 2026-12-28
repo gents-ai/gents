@@ -123,7 +123,7 @@ describe("Markdown directive rendering", () => {
     render(<Markdown>{`::hello{name="world"}`}</Markdown>);
     expect(screen.queryByTestId("hello-card")).toBeNull();
     expect(screen.getByText(`::hello{name="world"}`)).toBeInTheDocument();
-    /* the mailbox's shape: soft breaks on, directives not asked for */
+    /* soft breaks on, directives not asked for */
     render(<Markdown breaks>{`::hello{name="peer"}`}</Markdown>);
     expect(screen.queryByTestId("hello-card")).toBeNull();
   });

@@ -46,7 +46,6 @@ import {
   useSelectedNodeDid,
 } from "@/hooks/useClient";
 import { useFleet } from "@/hooks/useFleet";
-import { useUnansweredQuestions } from "@/hooks/useSessionQuestions";
 import { turnLabel } from "@/lib/live";
 import { useMediaQuery } from "@/lib/media";
 import { useIsNew } from "@/lib/seen";
@@ -733,13 +732,11 @@ function SessionFacts({ session: c }: { session: SessionSummary }) {
   const nodes = useNodeCount();
   const selected = useSelectedNodeDid();
   const fresh = useIsNew(c);
-  const asked = useUnansweredQuestions(c).length > 0;
   const now = useMinute();
   const title = c.title ?? "Untitled session";
   const agent = agentOf(node, c.agentDid);
-  const state = asked
-    ? "Waiting on your answer"
-    : (turnLabel(c.turnState) ?? "Finished") + (fresh ? " · new since you looked" : "");
+  const state =
+    (turnLabel(c.turnState) ?? "Finished") + (fresh ? " · new since you looked" : "");
   const started = fullDate(c.createdAt);
   const active = fullDate(c.updatedAt);
   return (

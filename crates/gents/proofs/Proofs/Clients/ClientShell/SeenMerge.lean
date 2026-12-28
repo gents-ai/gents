@@ -1,5 +1,5 @@
-/-! What every desktop window keeps of the mailbox items this device opened
-(`ui/app/mailboxSeen.ts`, saved through `ui/lib/sharedStore.ts`).
+/-! What every desktop window keeps in an append-only seen list saved through
+`ui/lib/sharedStore.ts`.
 
 Each window holds its own copy, saved under one localStorage key, and hears
 another window's save only afterwards, through a `storage` event. A change is

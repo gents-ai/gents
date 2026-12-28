@@ -82,7 +82,7 @@ test.describe("kit shell", () => {
   }) => {
     test.skip(test.info().project.name === "chromium-narrow", "No desktop rail");
     await gotoHarness(page);
-    const names = ["New session", "Mailbox", "Sessions", "Nodes", "Settings"];
+    const names = ["New session", "Packs", "Sessions", "Nodes", "Settings"];
     const centers = (root: string) =>
       page.locator(root).evaluate(
         (el, names) =>
@@ -562,16 +562,6 @@ test.describe("kit shell", () => {
     expect(observed).toEqual({ current: 1, max: 1, overlapping: [] });
   });
 
-  test("mailbox is reachable from the rail", async ({ page }) => {
-    await gotoHarness(page);
-    const mailbox = page.getByRole("link", { name: "Mailbox" });
-    if (!(await mailbox.first().isVisible())) {
-      await page.getByRole("button", { name: "Menu" }).click();
-    }
-    await page.getByRole("link", { name: "Mailbox" }).last().click();
-    await expect(page.getByTestId("mailbox-screen")).toBeVisible();
-  });
-
   for (const method of ["button", "shortcut"] as const) {
     /* the button run sets its own window size; the shortcut run uses the project's */
     const tag = method === "button" ? " @own-viewport" : "";
@@ -657,30 +647,6 @@ test.describe("kit shell", () => {
     expect(bounds).not.toBeNull();
     expect(bounds!.y).toBeGreaterThanOrEqual(15);
     expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(285);
-  });
-
-  test("contains mailbox text and preserves horizontal code scrolling on phones @own-viewport", async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await gotoHarness(page, "mailbox-overflow");
-    await page.getByRole("button", { name: "Menu" }).click();
-    await page.getByRole("link", { name: "Mailbox" }).click();
-    await expect(page.getByTestId("mailbox-screen")).toBeVisible();
-    await expectNoPageHorizontalOverflow(page);
-    await page.getByTestId("mailbox-item").getByRole("button").first().click();
-    await expect(page.getByTestId("mailbox-dialog")).toBeVisible();
-    await expectNoPageHorizontalOverflow(page);
-
-    const payload = page.getByTestId("mailbox-dialog").locator("pre");
-    await expect(payload).toBeVisible();
-    const widths = await payload.evaluate((element) => ({
-      lineWidth: element.scrollWidth,
-      viewportWidth: element.parentElement?.clientWidth ?? 0,
-      whiteSpace: getComputedStyle(element).whiteSpace,
-    }));
-    expect(widths.lineWidth).toBeGreaterThan(widths.viewportWidth);
-    expect(widths.whiteSpace).toBe("pre");
   });
 
   test("bridge failure stays on the startup retry screen", async ({ page }) => {

@@ -120,7 +120,6 @@ mod tests {
         let mut merged = gents_documents::MergedSurfaceTools::default();
         assert_eq!(classify_tools(&tools, &merged).unwrap(), Some(PRESET_WRITE));
         merged.write_tools.push(gents_documents::WriteToolDecl {
-            notification: None,
             tool_name: "record_finding".into(),
             collection: "Finding".into(),
             description: "Record a finding".into(),

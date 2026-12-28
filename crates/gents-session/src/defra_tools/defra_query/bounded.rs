@@ -989,7 +989,6 @@ mod tests {
     #[test]
     fn a_create_cannot_write_the_signer() {
         let declaration = gents_documents::WriteToolDecl {
-            notification: None,
             tool_name: "add_note".into(),
             collection: "SignedNote".into(),
             description: String::new(),

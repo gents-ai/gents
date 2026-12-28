@@ -1,5 +1,5 @@
 /* The nav registry holds the rows a UX plugin contributes; the app's own
-   rows (New session, Mailbox, Sessions, Nodes) are placed by hand in Rail
+   rows (New session, Packs, Sessions, Nodes) are placed by hand in Rail
    and NavPanel, so the registry starts empty and the contract under test
    is ordering, replacement and disposal. */
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -25,14 +25,14 @@ function byId(id: string): NavItem {
   return item;
 }
 
-const mailbox: Route = { name: "mailbox" };
+const sessions: Route = { name: "sessions" };
 const agent: Route = { name: "agent", nodeDid: "did:x", section: "board:page" };
 
 const make = (id: string, extra: Partial<NavItem> = {}): NavItem => ({
   id,
   label: id,
   icon: null,
-  to: mailbox,
+  to: sessions,
   active: () => false,
   placement: "primary",
   ...extra,
@@ -87,7 +87,7 @@ describe("nav registry", () => {
     );
     vi.spyOn(console, "error").mockImplementation(() => {});
     const route: Route = { name: "sessions" };
-    const none = { mailboxCount: 0, selectedNodeDid: null };
+    const none = { selectedNodeDid: null };
     expect(navRowState(byId("ctx"), route, none).to).toBeNull();
     expect(
       navRowState(byId("ctx"), route, { ...none, selectedNodeDid: "did:x" }).to,
@@ -106,15 +106,15 @@ describe("nav registry", () => {
         make("board", {
           to: agent,
           active: (r) => r.name === "agent" && r.section === "board:page",
-          count: (ctx) => ctx.mailboxCount,
+          count: (ctx) => (ctx.selectedNodeDid ? 3 : 0),
           placement: "footer",
         }),
       ),
     );
     const row = byId("board");
     expect(row.active(agent)).toBe(true);
-    expect(row.active(mailbox)).toBe(false);
-    expect(row.count?.({ mailboxCount: 3, selectedNodeDid: null })).toBe(3);
+    expect(row.active(sessions)).toBe(false);
+    expect(row.count?.({ selectedNodeDid: "did:x" })).toBe(3);
     expect(row.placement).toBe("footer");
   });
 

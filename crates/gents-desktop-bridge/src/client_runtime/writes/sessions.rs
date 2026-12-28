@@ -8,28 +8,6 @@ use super::{ensure_runtime_connection, ClientRuntime};
 use gents_store::client_error::session_operation_failure;
 
 impl ClientRuntime {
-    /// Dismisses the mailbox item `doc_id` on `node_did`, the node whose own
-    /// store lists it.
-    pub async fn dismiss_mailbox_item(
-        &self,
-        node_did: &str,
-        doc_id: &str,
-    ) -> Result<gents_session::session::mailbox::MailboxItem> {
-        let access = self.operator_access(node_did)?;
-        let result = gents_session::operations::mailbox::dismiss(&access, doc_id)
-            .await
-            .map_err(gents_store::client_error::mailbox_operation_failure);
-        match result {
-            Ok(item) => {
-                self.observe_committed_config(node_did, "dismiss mailbox item")
-                    .await;
-                self.clear_mutation_error();
-                Ok(item)
-            }
-            Err(error) => Err(self.record_mutation_error("dismiss mailbox item", error)),
-        }
-    }
-
     /// A client replica cannot establish an idle source or complete history;
     /// editing requires the runtime's authenticated transaction endpoint.
     pub async fn fork_session_before_message(

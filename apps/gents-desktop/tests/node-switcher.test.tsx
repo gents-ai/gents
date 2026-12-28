@@ -25,7 +25,7 @@ describe("switching node", () => {
       name: "session",
       sessionId: null,
     });
-    expect(switchedRoute({ name: "mailbox" }, "b")).toBeNull();
+    expect(switchedRoute({ name: "packs" }, "b")).toBeNull();
   });
 
   it("draws each node with its saved portrait", async () => {
@@ -45,7 +45,7 @@ describe("switching node", () => {
     renderIn(
       app,
       <TooltipProvider>
-        <NavPanel route={{ name: "mailbox" }} settings={null} syncRow={false} />
+        <NavPanel route={{ name: "sessions" }} settings={null} syncRow={false} />
       </TooltipProvider>,
     );
     const user = userEvent.setup({ pointerEventsCheck: 0 });
@@ -71,29 +71,6 @@ describe("switching node", () => {
               updatedAt: "2026-11-01T10:00:00Z",
             },
           ],
-          mailboxItems: ["a", "b"].map((itemId) => ({
-            itemId,
-            itemKey: itemId,
-            requesterDid: "did:key:person",
-            nodeDid: "did:key:z6MkJuno",
-            status: "open",
-            kind: "finished",
-            action: "ack",
-            title: "Done",
-            summary: null,
-            payload: null,
-            sourceKind: "session",
-            sourceId: "juno-1",
-            sessionId: "juno-1",
-            requestId: null,
-            causeDocId: null,
-            targetNodeDid: "did:key:z6MkJuno",
-            targetAgentDid: null,
-            expectedCollection: null,
-            parentItemId: null,
-            deadlineAt: null,
-            createdAt: "2026-11-01T10:00:00Z",
-          })),
           node: { ...deployment.node, nodeDid: "did:key:z6MkJuno", displayName: null },
         }),
       ],
@@ -102,7 +79,7 @@ describe("switching node", () => {
     renderIn(
       app,
       <TooltipProvider>
-        <NavPanel route={{ name: "mailbox" }} settings={null} syncRow={false} />
+        <NavPanel route={{ name: "sessions" }} settings={null} syncRow={false} />
       </TooltipProvider>,
     );
     const user = userEvent.setup({ pointerEventsCheck: 0 });
@@ -116,16 +93,11 @@ describe("switching node", () => {
     expect(
       within(juno).getByRole("img", { name: "1 running session" }),
     ).toHaveTextContent("1");
-    expect(
-      within(juno).getByRole("img", { name: "2 mailbox items" }),
-    ).toHaveTextContent("2");
     /* an idle node shows no marks */
     const idle = screen.getAllByRole("menuitemradio").filter((item) => item !== juno);
     expect(idle).not.toHaveLength(0);
     for (const item of idle)
-      expect(
-        within(item).queryAllByRole("img", { name: /running|mailbox/ }),
-      ).toHaveLength(0);
+      expect(within(item).queryAllByRole("img", { name: /running/ })).toHaveLength(0);
     await user.click(juno);
     await waitFor(() =>
       expect(app.stores.selection.getState().nodeDid).toBe("did:key:z6MkJuno"),
@@ -162,7 +134,7 @@ describe("switching node", () => {
         selection: { nodeDid: deployment.nodeDid },
       }),
       <TooltipProvider>
-        <NavNodes route={{ name: "mailbox" }} current={deployment.nodeDid} />
+        <NavNodes route={{ name: "sessions" }} current={deployment.nodeDid} />
       </TooltipProvider>,
     );
     const juno = screen.getByRole("button", { name: /Juno/ });
@@ -201,7 +173,7 @@ describe("switching node", () => {
     renderIn(
       app,
       <TooltipProvider>
-        <NavPanel route={{ name: "mailbox" }} settings={null} syncRow={false} />
+        <NavPanel route={{ name: "sessions" }} settings={null} syncRow={false} />
       </TooltipProvider>,
     );
     const user = userEvent.setup({ pointerEventsCheck: 0 });

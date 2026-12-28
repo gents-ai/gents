@@ -6,13 +6,13 @@ use gents_protocol::client_protocol::SessionRowObservation;
 #[cfg(test)]
 use gents_protocol::graphql::escape_graphql_string;
 use gents_protocol::output::reconstruction::DependencyDenial;
-use gents_protocol::row::{AgentRequestRow, AgentToolCallRow, MailboxItemRow};
+use gents_protocol::row::{AgentRequestRow, AgentToolCallRow};
 use gents_protocol::schemas::{
     AGENT_MESSAGE_NAME, AGENT_NAME, AGENT_OUTPUT_SEGMENT_NAME, AGENT_REQUEST_NAME,
     AGENT_SESSION_NAME, AGENT_TARGET_NAME, AGENT_TOOL_CALL_NAME, COMPACTION_ENTRY_NAME,
     DEFAULT_AGENT_SELECTION_NAME, GOAL_NAME,
     INFERENCE_BACKEND_METADATA_NAME as INFERENCE_BACKEND_NAME, INFERENCE_BACKEND_OBSERVATION_NAME,
-    INFERENCE_PROFILE_NAME, MAILBOX_ITEM_NAME, NODE_NAME, NODE_READINESS_NAME, NODE_RUNTIME_NAME,
+    INFERENCE_PROFILE_NAME, NODE_NAME, NODE_READINESS_NAME, NODE_RUNTIME_NAME,
     PROVIDER_CONTEXT_REDUCTION_NAME, SCHEDULE_NAME, SKILL_NAME, TASK_NAME, TOOLS_NAME,
     TOOL_SERVICE_REGISTRY_NAME, TRIGGER_NAME,
 };

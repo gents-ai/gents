@@ -38,7 +38,6 @@ struct BackgroundCompletionObserver {
     agents: Box<dyn AgentIdentityWatch>,
     cancel: CancellationToken,
     subscription: gents_store::subscription_source::ChangeSubscription,
-    mailbox_cursor: Option<String>,
     ticks_since_slow_sweep: u64,
     relationship_sweep_needed: bool,
     wake_redrive_needed: bool,
@@ -66,7 +65,6 @@ impl BackgroundCompletionObserver {
             agents,
             cancel,
             subscription,
-            mailbox_cursor: None,
             ticks_since_slow_sweep: 0,
             relationship_sweep_needed: true,
             wake_redrive_needed: true,
@@ -185,32 +183,6 @@ impl BackgroundCompletionObserver {
         }
         if slow_sweep_due {
             self.ticks_since_slow_sweep = 0;
-        }
-        match gents_session::session::mailbox::sweep_open_mailbox_items(
-            &self.node,
-            &self.local_did,
-            &identities,
-            self.mailbox_cursor.as_deref(),
-        )
-        .await
-        {
-            Ok(page) => {
-                self.mailbox_cursor = page.next_cursor;
-                let mailbox = page.report;
-                if mailbox.acted > 0
-                    || mailbox.expired > 0
-                    || mailbox.skipped_unsupported > 0
-                    || mailbox.skipped_errors > 0
-                {
-                    tracing::debug!(?mailbox, "mailbox close sweep applied");
-                }
-            }
-            Err(error) => {
-                // A failed read/transition must leave rows open and retry on
-                // the next ordinary reconciler tick; it must not take down
-                // the other background reconcilers.
-                tracing::warn!(%error, "mailbox close sweep failed; will retry");
-            }
         }
         for run in
             gents_toolcalls::call::periodic_recovery::run_periodic_recovery_sweeps_with_identities(

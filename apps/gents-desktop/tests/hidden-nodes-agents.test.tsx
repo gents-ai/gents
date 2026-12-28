@@ -132,7 +132,7 @@ describe("the startup node", () => {
 
     const moved = launch("did:key:vega", withoutVega());
     bindNav({ route: { name: "sessions" } } as unknown as Nav);
-    bindNav({ route: { name: "mailbox" } } as unknown as Nav);
+    bindNav({ route: { name: "sessions" } } as unknown as Nav);
     bindNav(null);
     moved.arrive(fleet());
     expect(moved.at()).toBe(HOME);
@@ -161,7 +161,7 @@ describe("a hidden node", () => {
     renderIn(
       testApp({ deployments: fleet(), selection: { nodeDid: HOME } }),
       <TooltipProvider>
-        <NodeSwitcher route={{ name: "mailbox" }} current={HOME} />
+        <NodeSwitcher route={{ name: "sessions" }} current={HOME} />
       </TooltipProvider>,
     );
     await userEvent

@@ -83,7 +83,6 @@ const FORMER_COMMANDS: &[(&str, &str)] = &[
     ("goal", "automation goal"),
     ("task", "automation task"),
     ("job", "automation job"),
-    ("mailbox", "automation mailbox"),
     ("tools", "config tools"),
     ("mcp", "config mcp"),
     ("pack", "config pack"),
@@ -235,7 +234,7 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: ImportCommand,
     },
-    #[command(about = "Goals, tasks, plugin jobs and the mailbox")]
+    #[command(about = "Goals, tasks and plugin jobs")]
     Automation {
         #[command(subcommand)]
         command: AutomationCommand,
@@ -365,11 +364,6 @@ pub(crate) enum AutomationCommand {
     Job {
         #[command(subcommand)]
         command: JobCommand,
-    },
-    #[command(about = "List and resolve human-attention mailbox items")]
-    Mailbox {
-        #[command(subcommand)]
-        command: MailboxCommand,
     },
 }
 

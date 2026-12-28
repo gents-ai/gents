@@ -26,7 +26,7 @@ export function chatDeliveryFixture(
   sendChatMessage: DesktopApiAdapter["sendChatMessage"],
 ) {
   const stores = shellStores({
-    deployments: [{ nodeDid: "node", sessions: [], mailboxItems: [] }],
+    deployments: [{ nodeDid: "node", sessions: [] }],
     selection: { nodeDid: "node", sessionId: "session" },
   });
   stores.client.setState({

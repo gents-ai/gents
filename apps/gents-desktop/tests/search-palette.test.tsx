@@ -7,7 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
+import type { SessionSummary } from "@source-inc/gents-desktop-client";
 import {
   openSearch,
   SearchButton,
@@ -15,7 +15,6 @@ import {
 } from "../src/ui/screens/SearchPalette";
 import { node, publish, renderIn, renderRouted, testApp } from "./app-fixture";
 import { useExclusivePopover } from "../src/ui/hooks/useExclusivePopover";
-import { MailboxStack } from "../src/ui/screens/MailboxStack";
 import { avatarSrc } from "@/lib/avatar";
 
 const NODE = "did:key:z6MkAgent";
@@ -51,30 +50,6 @@ const session = (
   ...over,
 });
 
-const question = {
-  itemId: "q1",
-  itemKey: "q1",
-  requesterDid: "did:key:me",
-  nodeDid: NODE,
-  status: "open",
-  kind: "ask",
-  action: "answer",
-  title: "Which branch should I use?",
-  summary: null,
-  payload: null,
-  sourceKind: "request",
-  sourceId: "r1",
-  sessionId: "release",
-  requestId: null,
-  causeDocId: null,
-  targetNodeDid: NODE,
-  targetAgentDid: "default",
-  expectedCollection: null,
-  parentItemId: null,
-  deadlineAt: null,
-  createdAt: "2026-10-26T10:00:00Z",
-} satisfies MailboxItemView;
-
 function open() {
   const app = testApp({
     deployments: [
@@ -99,7 +74,6 @@ function open() {
             },
           }),
         ],
-        mailboxItems: [question],
       }),
     ],
     selection: { nodeDid: NODE },
@@ -124,35 +98,6 @@ describe("the search palette", () => {
     expect(field).toHaveAttribute("autocapitalize", "off");
     expect(field).toHaveAttribute("writingsuggestions", "false");
     expect(field).toHaveAttribute("spellcheck", "false");
-  });
-
-  it("opens an item on the active node in the mailbox's dialog, over the page", () => {
-    const app = testApp({
-      deployments: [
-        node({
-          sessions: [session("release", { title: "Release check" })],
-          mailboxItems: [question],
-        }),
-      ],
-      selection: { nodeDid: NODE },
-    });
-    renderRouted(app, { name: "sessions" }, (route) => (
-      <>
-        <SearchPalette />
-        <MailboxStack route={route} />
-      </>
-    ));
-    act(() => openSearch());
-    fireEvent.click(
-      within(screen.getByRole("group", { name: "Needs attention" })).getByRole(
-        "option",
-      ),
-    );
-    const dialog = screen.getByTestId("mailbox-dialog");
-    expect(
-      within(dialog).getByRole("heading", { name: "Which branch should I use?" }),
-    ).toBeVisible();
-    expect(screen.queryByRole("combobox", { name: "Search" })).toBeNull();
   });
 
   it("waits for the current overlay to acknowledge its exit before opening", async () => {
@@ -181,10 +126,9 @@ describe("the search palette", () => {
     expect(screen.queryByRole("combobox", { name: "Search" })).toBeNull();
   });
 
-  it("opens on what needs attention, recent sessions and actions", () => {
+  it("opens on recent sessions and actions", () => {
     open();
-    expect(groupNames()).toEqual(["Needs attention", "Recent sessions", "Actions"]);
-    expect(options("Needs attention")[0]).toContain("Which branch should I use?");
+    expect(groupNames()).toEqual(["Recent sessions", "Actions"]);
     expect(options("Recent sessions").map((t) => t!.split("Default")[0])).toEqual([
       "Unreleased notes",
       "Release check",
@@ -193,18 +137,18 @@ describe("the search palette", () => {
 
   it("opens short, and lists a group's rest from its Show more row", () => {
     open();
-    /* seven actions: three, then a row for the other four */
+    /* six actions: three, then a row for the other three */
     expect(options("Actions")).toEqual([
       "New session",
       "Go to sessions",
-      "Go to mailbox",
-      "Show 4 more",
+      "Go to packs",
+      "Show 3 more",
     ]);
     const input = screen.getByRole("combobox", { name: "Search" });
     const rows = screen.getAllByRole("option");
     for (let i = 0; i < rows.length - 1; i++)
       fireEvent.keyDown(input, { key: "ArrowDown" });
-    expect(screen.getByRole("option", { name: "Show 4 more" })).toHaveAttribute(
+    expect(screen.getByRole("option", { name: "Show 3 more" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -212,14 +156,13 @@ describe("the search palette", () => {
     expect(options("Actions")).toEqual([
       "New session",
       "Go to sessions",
-      "Go to mailbox",
       "Go to packs",
       "Go to nodes",
       "Open settings",
       "Switch node…",
     ]);
     /* the palette stays open, on the first row it revealed */
-    expect(screen.getByRole("option", { name: "Go to packs" })).toHaveAttribute(
+    expect(screen.getByRole("option", { name: "Go to nodes" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -273,16 +216,20 @@ describe("the search palette", () => {
     const box = screen.getByRole("combobox", { name: "Search" });
     fireEvent.keyDown(box, { key: "ArrowUp" });
     expect(screen.getByRole("option", { selected: true })).toHaveTextContent(
-      "Show 4 more",
+      "Show 3 more",
     );
-    act(() => publish(app, [node({ mailboxItems: [question] })]));
+    act(() =>
+      publish(app, [
+        node({ sessions: [session("release", { title: "Release check" })] }),
+      ]),
+    );
     fireEvent.keyDown(box, { key: "Enter" });
     expect(screen.getByRole("option", { selected: true })).toHaveTextContent(
-      "Go to packs",
+      "Go to nodes",
     );
     act(() => publish(app, [node()]));
     expect(screen.getByRole("option", { selected: true })).toHaveTextContent(
-      "Go to packs",
+      "Go to nodes",
     );
   });
 

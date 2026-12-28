@@ -71,7 +71,6 @@ function fixture(
         node: { nodeDid: "node", defaultAgentDid: "agent" },
         agents: [],
         sessions: [],
-        mailboxItems: [],
       },
     ],
     selection: { nodeDid: "node", sessionId },

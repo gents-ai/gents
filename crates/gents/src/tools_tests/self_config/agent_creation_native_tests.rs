@@ -22,82 +22,6 @@ async fn tools_display_name(access: &ConfigAccess, tools_id: &str) -> Result<Opt
         .map(str::to_owned))
 }
 
-/// The User publishes a signed client request for `agent`, which verifies and
-/// claims it as itself; the claim's tool context carries the admitted client.
-async fn claimed_client_tool_context(
-    node: &Arc<defra_node::Node>,
-    runtime: Arc<KeyIdentity>,
-    user: &KeyIdentity,
-    user_access: &ConfigAccess,
-    agent: &dyn NodeIdentity,
-    request_id: &str,
-) -> Result<(
-    gents_session::request::lifecycle::RequestLifecycle,
-    gents_loop::tool::ToolRequestContext,
-)> {
-    use gents_session::request::lifecycle::{ClaimOutcome, ExecutionOrigin, RequestLifecycle};
-    let spec = gents_session::request::lifecycle::RequestSpec::new(
-        gents_protocol::request_admission::RequestPurpose::Normal,
-        gents_session::request::lifecycle::RequestIdentity {
-            requester_did: Some(user.did().to_owned()),
-            request_id: request_id.to_owned(),
-            node_did: runtime.did().to_owned(),
-            agent_did: agent.did().to_owned(),
-            session_id: format!("{request_id}-session"),
-            content: "File a notice".to_owned(),
-            execution_origin: ExecutionOrigin::Interactive,
-            created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-        },
-        gents_protocol::request_admission::AgentRequestAdmissionRecord::client(user.did()),
-    );
-    let create = gents_session::request::lifecycle::build_signed_client_request(
-        user_access,
-        spec,
-        gents_session::request::lifecycle::RequestSigner::Identity(user),
-    )
-    .await?;
-    gents_session::request::lifecycle::submit_client_request(user_access, &create).await?;
-    let agent_access =
-        ConfigAccess::local_managed_agent(node.clone(), agent.did().parse()?, agent)?;
-    let response = agent_access
-        .execute(&format!(
-            r#"{{ AgentRequest(filter: {{request_id: {{_eq: "{}"}}}}) {{ {} }} }}"#,
-            gents_store::graphql::escape_graphql_string(request_id),
-            gents_protocol::request_admission::SIGNED_REQUEST_FIELDS
-        ))
-        .await?;
-    let row: gents_protocol::row::AgentRequestRow =
-        serde_json::from_value(response["data"]["AgentRequest"][0].clone())?;
-    let request = gents_protocol::row::AgentRequest::try_from(row)?;
-    let authority = gents_store::test_support::no_enrollment_authority();
-    let verifier = gents_session::request::admission::AgentRequestAdmissionVerifier::new(
-        node.clone(),
-        runtime.clone(),
-        authority,
-    );
-    let (request, admission) = verifier
-        .verify_fresh_for_claim(&request, agent.did())
-        .await?;
-    let mut lifecycle = RequestLifecycle::new_with_execution_binding(
-        node.clone(),
-        request,
-        60,
-        ExecutionOrigin::Interactive,
-        String::new(),
-    );
-    lifecycle.bind_managed_agent(agent)?;
-    lifecycle.set_client_claim_admission(admission);
-    anyhow::ensure!(
-        matches!(
-            lifecycle.claim_with_identity().await?,
-            ClaimOutcome::Claimed
-        ),
-        "the selected Agent claims the User's request"
-    );
-    let context = lifecycle.claimed_tool_context()?;
-    Ok((lifecycle, context))
-}
-
 async fn cached_surface_usable(
     access: &ConfigAccess,
     owner: &str,
@@ -1016,13 +940,10 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
             fill: None,
         }],
         output_obligation: None,
-        notification: None,
         key_fields: None,
     };
-    let mailbox_decl = gents_documents::mailbox_write_decl::canonical_mailbox_write_decl();
     let surface = json!({"surface_id":"fixture/surface", "node_did":runtime.did(),
-        "entries":[declaration.clone(), gents_documents::SurfaceToolDecl::Create(write_decl.clone()),
-            gents_documents::SurfaceToolDecl::Create(mailbox_decl.clone())]});
+        "entries":[declaration.clone(), gents_documents::SurfaceToolDecl::Create(write_decl.clone())]});
     let sibling_tools = format!("{}:tools", sibling.agent_did);
     let tools_with_surface = json!({"node_did":runtime.did(), "tools_id":sibling_tools,
         "datastore":{"datastore_tool_surface_ids":["fixture/surface"]},
@@ -1182,103 +1103,12 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
             .await
             .map_err(|error| anyhow::anyhow!("cached query failed: {error}"))?;
     assert!(found.contains("selected-agent-write"));
-    let (_mailbox_owner, mailbox_context) = claimed_client_tool_context(
-        &node,
-        runtime.clone(),
-        &user,
-        &user_access,
-        sibling_signer.as_ref(),
-        "surface-mailbox-request",
-    )
-    .await?;
-    let cached_mailbox = gents_session::session::mailbox::MailboxTool::new(
-        node.clone(),
-        mailbox_decl
-            .notification
-            .clone()
-            .context("mailbox policy missing")?,
-    )
-    .with_access(sibling_writer.clone())
-    .with_surface_source(gents_documents::DatastoreToolSource {
-        owner: runtime.did().to_owned(),
-        surface_id: "fixture/surface".into(),
-        declaration: gents_documents::SurfaceToolDecl::Create(mailbox_decl.clone()),
-    });
-    let mailbox = cached_mailbox
-        .call_with_request(
-            serde_json::from_value(json!({
-                "argv": ["file"],
-                "options": { "title": "Selected Agent notice" }
-            }))?,
-            &gents_loop::tool::ToolCallEnvelope::default(),
-            &mailbox_context,
-        )
-        .await
-        .map_err(|error| anyhow::anyhow!("cached mailbox failed: {error}"))?;
-    assert!(mailbox.contains("Selected Agent notice"));
-    let mailbox: Value = serde_json::from_str(&mailbox)?;
-    let mailbox_doc = mailbox["item"]["_docID"]
-        .as_str()
-        .context("cached mailbox document ID missing")?;
-    let history = sibling_writer
-        .execute(&format!(
-        "{{ _commits(docID: \"{}\") {{ cid height fieldName signature {{ identity type }} }} }}",
-        gents_store::graphql::escape_graphql_string(mailbox_doc),
-    ))
-        .await?;
-    let commits =
-        gents_store::graphql::composite_commits_at(history["data"].get("_commits"), "_commits")?;
-    let genesis = commits
-        .iter()
-        .min_by_key(|commit| commit.height)
-        .context("cached mailbox genesis missing")?;
-    assert_eq!(
-        genesis
-            .signature
-            .as_ref()
-            .map(|signature| signature.identity.as_str()),
-        Some(write_signer.as_str())
-    );
-    let (_rollback_owner, rollback_context) = claimed_client_tool_context(
-        &node,
-        runtime.clone(),
-        &user,
-        &user_access,
-        sibling_signer.as_ref(),
-        "surface-mailbox-rollback",
-    )
-    .await?;
-    let before_failed_mailbox = sibling_writer
-        .execute("{ MailboxItem { _docID title } }")
-        .await?;
-    let (failed_mailbox, mutations) =
-        gents_store::config_client::ConfigApplyTxn::with_successful_mutation_failure_at(
-            Some(1),
-            cached_mailbox.call_with_request(
-                serde_json::from_value(json!({
-                    "argv": ["file"],
-                    "options": { "title": "Rolled back notice" }
-                }))?,
-                &gents_loop::tool::ToolCallEnvelope::default(),
-                &rollback_context,
-            ),
-        )
-        .await;
-    assert_eq!(mutations, 1);
-    assert_eq!(failed_mailbox.is_ok(), writes["mutation-failed"]);
-    assert_eq!(
-        sibling_writer
-            .execute("{ MailboxItem { _docID title } }")
-            .await?,
-        before_failed_mailbox
-    );
     let mut changed_declaration = declaration.clone();
     if let gents_documents::SurfaceToolDecl::Query(query) = &mut changed_declaration {
         query.fields = vec!["changed".into()];
     }
     let changed_surface = json!({"surface_id":"fixture/surface", "node_did":runtime.did(),
-        "entries":[changed_declaration, gents_documents::SurfaceToolDecl::Create(write_decl.clone()),
-            gents_documents::SurfaceToolDecl::Create(mailbox_decl.clone())]});
+        "entries":[changed_declaration, gents_documents::SurfaceToolDecl::Create(write_decl.clone())]});
     let changed_plan = DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
         collection: Collection::DatastoreToolSurface,
         add: changed_surface.clone(),
@@ -1526,30 +1356,10 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
     let before_entries = sibling_writer
         .execute("{ FixtureEntry { _docID name } }")
         .await?;
-    let before_mailbox = sibling_writer
-        .execute("{ MailboxItem { _docID title } }")
-        .await?;
     let denied = cached_write
         .call(
             serde_json::from_value(json!({"name":"denied"}))?,
             &gents_loop::tool::ToolCallEnvelope::default(),
-        )
-        .await
-        .unwrap_err();
-    assert!(
-        denied
-            .to_string()
-            .contains("missing same-agent DatastoreToolSurface"),
-        "{denied}"
-    );
-    let denied = cached_mailbox
-        .call_with_request(
-            serde_json::from_value(json!({
-                "argv": ["file"],
-                "options": { "title": "Denied notice" }
-            }))?,
-            &gents_loop::tool::ToolCallEnvelope::default(),
-            &mailbox_context,
         )
         .await
         .unwrap_err();
@@ -1564,12 +1374,6 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
             .execute("{ FixtureEntry { _docID name } }")
             .await?,
         before_entries
-    );
-    assert_eq!(
-        sibling_writer
-            .execute("{ MailboxItem { _docID title } }")
-            .await?,
-        before_mailbox
     );
     let before_denied = user_access
         .execute(&format!(

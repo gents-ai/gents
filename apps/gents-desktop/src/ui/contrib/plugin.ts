@@ -68,7 +68,7 @@ export interface UxOs {
 
 /** what a plugin may read of the app, and the two verbs it may call on it.
     A node is the fleet store's view of a deployment: everything but its
-    sessions and mailbox, which have their own stores. */
+    sessions, which have their own store. */
 export interface UxShell {
   route: () => Route;
   navigate: (route: Route) => void;

@@ -1,9 +1,8 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
+import type { SessionSummary } from "@source-inc/gents-desktop-client";
 
-import { MailboxScreen } from "../src/ui/screens/MailboxScreen";
 import { NodeAgentStack } from "../src/ui/screens/NodeBehaviorStack";
 import { node, renderIn, testApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
@@ -112,55 +111,5 @@ describe("a agent on another node", () => {
     expect(screen.getByText("La")).toBeInTheDocument();
     expect(screen.getAllByText("Rr")).toHaveLength(1);
     expect(screen.getAllByText("Tc")).toHaveLength(1);
-  });
-
-  it("titles a mailbox item's session from the node that lists it", () => {
-    const item = {
-      itemId: "item-1",
-      itemKey: "key-1",
-      requesterDid: "did:key:person",
-      nodeDid: "did:key:there",
-      status: "open",
-      kind: "finished",
-      action: "ack",
-      title: "Review done",
-      summary: null,
-      payload: null,
-      sourceKind: "session",
-      sourceId: "remote-session",
-      sessionId: "remote-session",
-      requestId: null,
-      causeDocId: null,
-      targetNodeDid: "did:key:there",
-      targetAgentDid: "reviewer",
-      expectedCollection: null,
-      parentItemId: null,
-      deadlineAt: null,
-      createdAt: new Date().toISOString(),
-    } satisfies MailboxItemView;
-    renderIn(
-      twoNodes(
-        {
-          mailboxItems: [item],
-          sessions: [
-            summary({
-              sessionId: "remote-session",
-              nodeDid: "did:key:there",
-              title: "Diff review",
-            }),
-          ],
-        },
-        {
-          selectedNodeDid: "did:key:there",
-          localSessions: [
-            summary({ sessionId: "remote-session", title: "Wrong title" }),
-          ],
-        },
-      ),
-      <MailboxScreen />,
-    );
-    expect(screen.getByText("Diff review")).toBeInTheDocument();
-    expect(screen.queryByText("Wrong title")).not.toBeInTheDocument();
-    expect(screen.getByText("Code Reviewer")).toBeInTheDocument();
   });
 });

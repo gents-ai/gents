@@ -11,7 +11,6 @@ import { createStore } from "zustand/vanilla";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import {
-  Bell,
   Command as CommandIcon,
   Play,
   Package,
@@ -57,8 +56,6 @@ import { useExclusivePopover } from "@/hooks/useExclusivePopover";
 import { useFleet } from "../hooks/useFleet";
 import { isListed, useAgentSections } from "./agent/sections";
 import { shownSettingsSections } from "./settings/sections";
-import { KIND, openItem } from "./MailboxItem";
-import { openInStack } from "./MailboxStack";
 import { NodeAgentStack } from "./NodeBehaviorStack";
 import { SessionStatus } from "./SessionStatus";
 import { agentName } from "./behavior";
@@ -175,7 +172,6 @@ function useEntries(): SearchEntry[] {
       nodes: s.nodes,
       sessions: s.sessions,
       sessionsOf: s.sessionsOf,
-      mailboxOf: s.mailboxOf,
       nodeKeys: s.nodeKeys,
     })),
   );
@@ -195,11 +191,6 @@ function useEntries(): SearchEntry[] {
     const rank = (did: string) => (did === selected ? 0 : did === last ? 1 : 2);
     return searchEntries({
       sessions: Object.values(fleet.sessions),
-      attention: nodes.flatMap((n) =>
-        (fleet.mailboxOf[n.nodeDid] ?? []).filter(
-          (m) => m.status === "open" && m.kind !== "finished",
-        ),
-      ),
       /* the hidden ones are left out, and so is a hidden node's agents */
       agents: nodes
         .filter((n) => !hidden.node(n.nodeDid))
@@ -356,14 +347,8 @@ function PaletteBody({
       return;
     }
     closeSearch();
-    /* an item on the active node opens in the mailbox's dialog over this
-       page; one on another node is reached through its session, which
-       carries the switch to that node */
     if (e.kind === "node") {
       if (e.nodeDid !== selected) switchToNode(e.nodeDid, actions.selectNode);
-    } else if (e.kind === "attention") {
-      if (e.item.nodeDid === selected) openInStack(e.item);
-      else void openItem(e.item, actions.openMailboxItem);
     } else if (e.kind === "session")
       navigate({
         name: "session",
@@ -580,13 +565,6 @@ function Row({
 function EntryIcon({ entry: e }: { entry: SearchEntry }) {
   const box = "grid size-4 shrink-0 place-items-center text-muted-foreground";
   if (e.kind === "session") return <SessionStatus turnState={e.session.turnState} />;
-  if (e.kind === "attention") {
-    const k = KIND[e.item.kind];
-    const Icon = k?.icon ?? Bell;
-    return (
-      <Icon className={cn("size-4 shrink-0", k?.tone ?? "text-muted-foreground")} />
-    );
-  }
   if (e.kind === "agent") return <Workflow className={box} />;
   if (e.kind === "node")
     return (

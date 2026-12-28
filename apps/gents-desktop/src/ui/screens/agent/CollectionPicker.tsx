@@ -17,11 +17,11 @@ import { InputGroupButton } from "@gents/ui/components/input-group";
 /* Core collections a triggered task doesn't write to itself, so watching
    them can't set off its own trigger. Requests, messages and tool calls are
    left out for that reason. */
-const CORE = ["MailboxItem"];
+const CORE: string[] = [];
 
 type Group = { value: string; items: string[] };
 
-/** A collection's name in words: MailboxItem reads "Mailbox items". */
+/** A collection's name in words: ReleaseNote reads "Release notes". */
 export function collectionInWords(name: string): string {
   const words = name
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")

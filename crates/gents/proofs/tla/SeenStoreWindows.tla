@@ -2,10 +2,10 @@
 \* lean: none
 \* crates: none
 \* models: SeenMerge.openedJoin
-\* paths: apps/gents-desktop/src/ui/lib/sharedStore.ts, apps/gents-desktop/src/ui/app/mailboxSeen.ts, apps/gents-desktop/src/ui/app/sessionViews.ts
+\* paths: apps/gents-desktop/src/ui/lib/sharedStore.ts, apps/gents-desktop/src/ui/app/sessionViews.ts
 (***************************************************************************)
 (* Desktop windows sharing what this device has seen (`sharedStore`): the *)
-(* mailbox items opened (`mailboxSeen`) and each session's seen mark       *)
+(* append-only seen lists and each session's seen mark                     *)
 (* (`sessionViews`). Every window keeps its own copy of one localStorage   *)
 (* key and saves the whole copy; it hears another window's save only       *)
 (* afterwards, as a `storage` event. One key here carries both parts: the  *)

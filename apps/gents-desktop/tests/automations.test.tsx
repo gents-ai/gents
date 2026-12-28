@@ -94,7 +94,7 @@ describe("the node's automations", () => {
 
 describe("what an event automation can watch", () => {
   it("names collections in words", () => {
-    expect(collectionInWords("MailboxItem")).toBe("Mailbox items");
+    expect(collectionInWords("ReleaseNote")).toBe("Release notes");
     expect(collectionInWords("acme_doc_comment")).toBe("Acme doc comments");
   });
 
@@ -123,7 +123,6 @@ describe("what an event automation can watch", () => {
       ],
     } as DeploymentView;
     expect(collectionGroups(node)).toEqual([
-      { value: "Gents", items: ["MailboxItem"] },
       { value: "From your packs", items: ["AcmeNote", "ChessMove"] },
       { value: "Already watched", items: ["GameMove"] },
     ]);
@@ -450,7 +449,7 @@ describe("new task dialog button accessible names", () => {
 
     const toggle = within(dialog).getByRole("button", { name: "Show collections" });
     await user.click(toggle);
-    expect(await screen.findByRole("option", { name: /Mailbox items/ })).toBeVisible();
+    expect(await screen.findByRole("option", { name: /Agent requests/ })).toBeVisible();
     expect(unnamedEnabledButtons()).toEqual([]);
   });
 });

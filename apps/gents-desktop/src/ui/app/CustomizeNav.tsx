@@ -36,14 +36,12 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@gents/ui/components/dropdown-menu";
-import { preferences, LISTED_COUNTS, RECENT_COUNTS, useNavLayout } from "@/preferences";
+import { preferences, RECENT_COUNTS, useNavLayout } from "@/preferences";
 import {
   arrange,
   DEFAULT_RECENT,
   NAV_STATUS,
-  DEFAULT_LISTED,
   isDivider,
-  mailboxGroupOf,
   newDividerId,
   type EntryGroup,
   useNavCandidates,
@@ -311,12 +309,7 @@ function NavGroup({
                       <DropdownMenuSubContent className="min-w-44">
                         {addable
                           .filter((e) => e.group?.id === group.id)
-                          .flatMap((e, j, all) =>
-                            /* everything, set apart from its parts */
-                            e.id === "mailbox-all" && j < all.length - 1
-                              ? [item(e), <DropdownMenuSeparator key="all-parts" />]
-                              : [item(e)],
-                          )}
+                          .map((e) => item(e))}
                       </DropdownMenuSubContent>
                     </DropdownMenuSub>
                   );
@@ -437,7 +430,6 @@ export function CustomizeNavDialog() {
           .filter((id) => !gone.has(id)),
         shown,
         ...(layout.recent ? { recent: layout.recent } : {}),
-        ...(layout.listed ? { listed: layout.listed } : {}),
       });
     };
   const entries = (
@@ -460,8 +452,7 @@ export function CustomizeNavDialog() {
   const isDefault =
     layout.order.length === 0 &&
     Object.keys(layout.shown).length === 0 &&
-    layout.recent === undefined &&
-    layout.listed === undefined;
+    layout.recent === undefined;
   const recent = layout.recent ?? DEFAULT_RECENT;
 
   return (
@@ -511,23 +502,7 @@ export function CustomizeNavDialog() {
                     preferences.setNavLayout({ ...layout, recent: count })
                   }
                 />
-              ) : (
-                mailboxGroupOf(entry.id) && (
-                  <CountPicker
-                    label={`${entry.label} items shown`}
-                    lead="first"
-                    unit="items"
-                    value={layout.listed?.[entry.id] ?? DEFAULT_LISTED}
-                    counts={LISTED_COUNTS}
-                    onChange={(count) =>
-                      preferences.setNavLayout({
-                        ...layout,
-                        listed: { ...layout.listed, [entry.id]: count },
-                      })
-                    }
-                  />
-                )
-              )
+              ) : null
             }
           />
           <NavGroup

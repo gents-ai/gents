@@ -27,12 +27,7 @@ import { NO_PARENT } from "../src/ui/screens/parentWork";
 import { NO_WORKERS } from "../src/ui/screens/workers";
 import { useSelectedSession } from "../src/ui/hooks/useSelectedSession";
 import { createChatDelivery } from "../src/hooks/chatDelivery";
-import {
-  chatDraftOf,
-  loadChatDrafts,
-  saveChatDraft,
-  type ChatDraft,
-} from "../src/hooks/chatDrafts";
+import { chatDraftOf, loadChatDrafts, saveChatDraft } from "../src/hooks/chatDrafts";
 import { attachmentMetadata } from "../src/hooks/attachmentMetadata";
 import { writeSession } from "../src/hooks/sessionStore";
 import { sessionDraftKey } from "../src/hooks/shellView";
@@ -118,15 +113,13 @@ function keep(
     selectedSessionId = input.sessionId ?? null,
     queued = false,
     failed = false,
-    mailbox,
   }: {
     selectedSessionId?: string | null;
     queued?: boolean;
     failed?: boolean;
-    mailbox?: ChatDraft["mailbox"];
   } = {},
 ) {
-  const draft = chatDraftOf(input, selectedSessionId, queued, mailbox);
+  const draft = chatDraftOf(input, selectedSessionId, queued);
   act(() =>
     saveChatDraft(
       app.stores.chat,
@@ -252,20 +245,14 @@ describe("a send drawn only in the session it was sent to", () => {
     expect(within(transcript()).queryByText("Sent from here")).toBeNull();
   });
 
-  it("leaves a new session's first message and an answer by the composer", () => {
+  it("leaves a new session's first message by the composer", () => {
     const { app } = fixture();
     keep(app, request({ requestId: "first", content: "First message" }), {
       selectedSessionId: null,
     });
-    keep(
-      app,
-      request({ requestId: "answer", content: "", causedBySourceDocId: "item" }),
-      { mailbox: { nodeDid: NODE, itemId: "item", summary: "An answer" } },
-    );
-    for (const id of ["first", "answer"]) expect(rowsOf(id)).toHaveLength(0);
+    expect(rowsOf("first")).toHaveLength(0);
     expect(feedback()).toHaveTextContent("Sending the message…");
     expect(feedback()).toHaveTextContent("First message");
-    expect(feedback()).toHaveTextContent("An answer");
   });
 });
 
@@ -356,7 +343,6 @@ describe("a send drawn only once it is saved", () => {
       SESSION,
       false,
       async () => true,
-      undefined,
       handedOver,
     );
     return { ...f, sent, send, reply, handedOver };

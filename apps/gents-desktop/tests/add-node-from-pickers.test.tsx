@@ -48,7 +48,7 @@ const newSession = (app: DesktopApp) =>
   routed(app, { name: "session", sessionId: null }, () => <NewSession />);
 
 const sidebar = (app: DesktopApp) =>
-  routed(app, { name: "mailbox" }, (route) => (
+  routed(app, { name: "sessions" }, (route) => (
     <NavPanel route={route} settings={null} syncRow={false} />
   ));
 
@@ -116,7 +116,7 @@ describe("adding a node from the pickers", () => {
     /* the history holds the plain page alone: back leaves it, forward
        returns to it with nothing open */
     act(() => view.nav().back());
-    expect(view.nav().route).toEqual({ name: "mailbox" });
+    expect(view.nav().route).toEqual({ name: "sessions" });
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Add node" })).toBeNull(),
     );

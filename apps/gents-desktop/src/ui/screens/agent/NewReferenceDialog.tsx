@@ -213,7 +213,7 @@ export function NewReferenceDialog({
                 <Input
                   id="new-ref-collection"
                   className="font-mono"
-                  placeholder="MailboxItem"
+                  placeholder="ReleaseNote"
                   value={collection}
                   onChange={(e) => setCollection(e.target.value)}
                 />

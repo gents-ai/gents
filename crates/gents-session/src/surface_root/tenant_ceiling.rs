@@ -14,12 +14,10 @@ pub const ALLOWED_TENANT_SELF_CONFIG_CATEGORIES: &[&str] =
 pub const NODE_ONLY_SELF_CONFIG_CATEGORIES: &[&str] =
     &["node", "backend", "profile", "mcp_service"];
 
-pub const ENGINEER_MAILBOX_SURFACE_ID: &str = "engineer-mailbox";
-
 /// Validate a candidate `Tools` document against the positive pure-DB
 /// `TenantToolsCeiling` allowlist (`SelfConfig.TenantToolsCeiling.tenantToolCeiling`).
 /// Returns `Ok(())` iff every privileged host, P2P, external-import, schema,
-/// pack, MCP, workflow, mailbox, and node-only self-config field stays inside
+/// pack, MCP, workflow, and node-only self-config field stays inside
 /// the tenant ceiling.
 pub fn validate_tools_against_tenant_ceiling(tools: &Tools) -> Result<(), Vec<String>> {
     let mut violations = Vec::new();
@@ -84,16 +82,6 @@ pub fn validate_tools_against_tenant_ceiling(tools: &Tools) -> Result<(), Vec<St
         {
             violations.push(
                 "datastore.enable_defra_query without explicit collection allowlist is forbidden by tenant tool ceiling"
-                    .to_owned(),
-            );
-        }
-        if datastore
-            .datastore_tool_surface_ids
-            .as_ref()
-            .is_some_and(|ids| ids.iter().any(|id| id == ENGINEER_MAILBOX_SURFACE_ID))
-        {
-            violations.push(
-                "datastore.datastore_tool_surface_ids may not bind engineer-mailbox under tenant tool ceiling"
                     .to_owned(),
             );
         }
@@ -184,12 +172,6 @@ pub fn clamp_tools_to_tenant_ceiling(tools: &Tools) -> Tools {
         enable_context_budget: built_ins.enable_context_budget,
     });
     let clamped_datastore = tools.datastore.as_ref().map(|ds| {
-        let filtered_surfaces = ds.datastore_tool_surface_ids.as_ref().map(|ids| {
-            ids.iter()
-                .filter(|id| id.as_str() != ENGINEER_MAILBOX_SURFACE_ID)
-                .cloned()
-                .collect::<Vec<_>>()
-        });
         let has_explicit_query_allowlist = ds
             .defra_query_collections
             .as_ref()
@@ -199,7 +181,7 @@ pub fn clamp_tools_to_tenant_ceiling(tools: &Tools) -> Tools {
                 ds.enable_defra_query == Some(true) && has_explicit_query_allowlist,
             ),
             defra_query_collections: ds.defra_query_collections.clone(),
-            datastore_tool_surface_ids: filtered_surfaces,
+            datastore_tool_surface_ids: ds.datastore_tool_surface_ids.clone(),
             write_collections: ds.write_collections.clone(),
         }
     });
@@ -288,44 +270,10 @@ pub fn clamp_selection_to_tenant_ceiling(
         })
         .collect::<Vec<_>>();
     let has_explicit_query_allowlist = !selection.defra_query_collections.is_empty();
-    let filtered_write_tools = selection
-        .write_tools
-        .into_iter()
-        .filter(|tool| {
-            selection
-                .surface_of_tool
-                .get(&tool.tool_name)
-                .map(String::as_str)
-                != Some(ENGINEER_MAILBOX_SURFACE_ID)
-        })
-        .collect::<Vec<_>>();
-    let filtered_update_tools = selection
-        .update_tools
-        .into_iter()
-        .filter(|tool| {
-            selection
-                .surface_of_tool
-                .get(&tool.tool_name)
-                .map(String::as_str)
-                != Some(ENGINEER_MAILBOX_SURFACE_ID)
-        })
-        .collect::<Vec<_>>();
-    let filtered_query_tools = selection
-        .query_tools
-        .into_iter()
-        .filter(|tool| {
-            selection
-                .surface_of_tool
-                .get(&tool.tool_name)
-                .map(String::as_str)
-                != Some(ENGINEER_MAILBOX_SURFACE_ID)
-        })
-        .collect::<Vec<_>>();
-    let filtered_surface_map = selection
-        .surface_of_tool
-        .into_iter()
-        .filter(|(_, surface)| surface != ENGINEER_MAILBOX_SURFACE_ID)
-        .collect();
+    let filtered_write_tools = selection.write_tools;
+    let filtered_update_tools = selection.update_tools;
+    let filtered_query_tools = selection.query_tools;
+    let filtered_surface_map = selection.surface_of_tool;
     ResolvedToolSelection {
         hidden_tool_names: selection.hidden_tool_names,
         file_tools: FileToolMode::Off,

@@ -10,7 +10,6 @@ import type { AgentDeleteRequest as GeneratedAgentDeleteRequest } from "../gener
 import type { ContextDeleteRequest as GeneratedContextDeleteRequest } from "../generated/ContextDeleteRequest.js";
 import type { AgentSaveRequest as GeneratedAgentSaveRequest } from "../generated/AgentSaveRequest.js";
 import type { ChatSendRequest as GeneratedChatSendRequest } from "../generated/ChatSendRequest.js";
-import type { MailboxItemRequest as GeneratedMailboxItemRequest } from "../generated/MailboxItemRequest.js";
 import type { SessionRenameRequest as GeneratedSessionRenameRequest } from "../generated/SessionRenameRequest.js";
 import type { DesktopInitRequest as GeneratedDesktopInitRequest } from "../generated/DesktopInitRequest.js";
 import type { TriggerDeleteRequest as GeneratedTriggerDeleteRequest } from "../generated/TriggerDeleteRequest.js";
@@ -43,7 +42,6 @@ export type AgentDeleteRequest = GeneratedAgentDeleteRequest;
 export type ContextDeleteRequest = GeneratedContextDeleteRequest;
 export type AgentSaveRequest = GeneratedAgentSaveRequest;
 export type ChatSendRequest = GeneratedChatSendRequest;
-export type MailboxItemRequest = GeneratedMailboxItemRequest;
 export type SessionRenameRequest = GeneratedSessionRenameRequest;
 export type DesktopInitRequest = GeneratedDesktopInitRequest;
 export type TriggerDeleteRequest = GeneratedTriggerDeleteRequest;

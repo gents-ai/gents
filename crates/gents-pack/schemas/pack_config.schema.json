@@ -2860,68 +2860,6 @@
       },
       "type": "object"
     },
-    "MailboxAction": {
-      "anyOf": [
-        {
-          "enum": [
-            "ack",
-            "start_request",
-            "write_document"
-          ],
-          "type": "string"
-        },
-        {
-          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
-          "type": "string",
-          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
-        }
-      ]
-    },
-    "MailboxKind": {
-      "anyOf": [
-        {
-          "enum": [
-            "ask",
-            "gate",
-            "finished",
-            "failed",
-            "flag"
-          ],
-          "type": "string"
-        },
-        {
-          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
-          "type": "string",
-          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
-        }
-      ]
-    },
-    "MailboxNotificationPolicy": {
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "$ref": "#/$defs/MailboxAction"
-        },
-        "expected_collection": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "identity": {
-          "$ref": "#/$defs/NotificationIdentity"
-        },
-        "kind": {
-          "$ref": "#/$defs/MailboxKind"
-        }
-      },
-      "required": [
-        "identity",
-        "kind",
-        "action"
-      ],
-      "type": "object"
-    },
     "MemoryRecall": {
       "additionalProperties": false,
       "description": "Automatic recall of stored memory into a request's context.",
@@ -3067,58 +3005,6 @@
           "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
           "type": "string",
           "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
-        }
-      ]
-    },
-    "NotificationIdentity": {
-      "anyOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "mode": {
-              "anyOf": [
-                {
-                  "const": "event",
-                  "type": "string"
-                },
-                {
-                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
-                  "type": "string",
-                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
-                }
-              ]
-            }
-          },
-          "required": [
-            "mode"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "properties": {
-            "key": {
-              "type": "string"
-            },
-            "mode": {
-              "anyOf": [
-                {
-                  "const": "condition",
-                  "type": "string"
-                },
-                {
-                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
-                  "type": "string",
-                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
-                }
-              ]
-            }
-          },
-          "required": [
-            "mode",
-            "key"
-          ],
-          "type": "object"
         }
       ]
     },
@@ -5979,16 +5865,6 @@
           "type": [
             "array",
             "null"
-          ]
-        },
-        "notification": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/MailboxNotificationPolicy"
-            },
-            {
-              "type": "null"
-            }
           ]
         },
         "output_obligation": {

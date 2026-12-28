@@ -462,12 +462,9 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     let inside = area.inner(Margin::new(PAD_X, app.box_pad()));
     let caption = u16::from(app.box_caption());
     let editing = tab.editing.as_ref().map(|_| EDITING.to_string());
-    if let Some(answering) = editing
-        .or_else(|| app.answering(usize::from(inside.width)))
-        .filter(|_| caption > 0)
-    {
+    if let Some(editing) = editing.filter(|_| caption > 0) {
         let room = usize::from(inside.width);
-        buf.set_stringn(inside.x, inside.y, answering, room, theme::tone(Tone::Warn));
+        buf.set_stringn(inside.x, inside.y, editing, room, theme::tone(Tone::Warn));
     }
     let y = inside.y + caption;
     let label = theme::tone(Tone::Label);

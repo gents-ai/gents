@@ -261,11 +261,6 @@ impl BoundedWriteTool {
     }
 
     fn ensure_declaration(&self) -> Result<()> {
-        if self.decl.collection == gents_protocol::row::MAILBOX_COLLECTION {
-            bail!(
-                "MailboxItem requires the dedicated stamped mailbox tool and cannot use BoundedWriteTool"
-            );
-        }
         self.decl
             .validate()
             .map_err(|error| anyhow!("invalid bounded write tool declaration: {error}"))

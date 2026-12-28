@@ -169,7 +169,7 @@ describe("example plugins", () => {
     /* the nav row opens the plugin's own page, never the agent's configuration */
     const nav = registry.getArea(NAV_AREA).find((c) => c.id === "board:nav");
     const to = (nav!.data as { to: (ctx: unknown) => unknown }).to;
-    expect(to({ mailboxCount: 0, selectedNodeDid: null })).toEqual({
+    expect(to({ selectedNodeDid: null })).toEqual({
       name: "plugin",
       pluginId: "board",
     });

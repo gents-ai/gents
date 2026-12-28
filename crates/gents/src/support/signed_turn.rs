@@ -3,13 +3,11 @@ use std::sync::Arc;
 use anyhow::Context;
 
 use gents_documents::apply_desired_state_plan;
-use gents_documents::mailbox_write_decl::canonical_mailbox_write_decl;
-use gents_documents::DatastoreToolSurfaceDocument;
+use gents_documents::Tools;
 use gents_documents::{
     grant_selected_self_configuration, read_desired_state_record_in_txn, DesiredStateApplyDocument,
     DesiredStateApplyPlan,
 };
-use gents_documents::{DatastoreTools, SurfaceToolDecl, Tools};
 use gents_protocol::request_admission::{
     AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose, RequestScope,
 };
@@ -26,7 +24,7 @@ use gents_inference::test_support::scripted_backend::{
 };
 use gents_store::test_support::TestStore;
 
-pub struct SignedMailboxTurn {
+pub struct SignedTurn {
     pub user: KeyIdentity,
     pub client: ConfigAccess,
     pub agent: Arc<dyn NodeIdentity>,
@@ -36,7 +34,7 @@ pub struct SignedMailboxTurn {
     pub agent_doc: String,
 }
 
-impl SignedMailboxTurn {
+impl SignedTurn {
     pub async fn submit(&self, mut request: AgentRequestCreate) -> anyhow::Result<String> {
         request.session_doc_id = Some(self.session_doc.clone());
         request.agent_doc_id = Some(self.agent_doc.clone());
@@ -78,7 +76,7 @@ impl SignedMailboxTurn {
     }
 }
 
-pub async fn prepare_signed_mailbox_turn(
+pub async fn prepare_signed_turn(
     db: &TestStore,
     backend_id: &str,
     model: &str,
@@ -86,8 +84,8 @@ pub async fn prepare_signed_mailbox_turn(
     session_id: &str,
     prompt: &str,
     chunks: Vec<StreamChunk>,
-) -> anyhow::Result<(PreparedAcceptedTurn, SignedMailboxTurn)> {
-    let user = KeyIdentity::load_or_create(db.path().join("mailbox-client.key"), None)?;
+) -> anyhow::Result<(PreparedAcceptedTurn, SignedTurn)> {
+    let user = KeyIdentity::load_or_create(db.path().join("signed-turn-client.key"), None)?;
     let client = ConfigAccess::Graphql(
         GraphqlEndpoint::as_principal(db.graphql_endpoint(), user.did())
             .with_client_signing_capability(user.client_signing_capability()?)?
@@ -115,7 +113,6 @@ pub async fn prepare_signed_mailbox_turn(
     let context_id = format!("{}:context", agent.did());
     let tools_id = format!("{}:tools", agent.did());
     let profile_id = format!("{}:profile", agent.did());
-    let surface_id = format!("{}:mailbox", agent.did());
     let plans = vec![StreamPlan::current_authored_user(
         prompt,
         vec![
@@ -127,11 +124,6 @@ pub async fn prepare_signed_mailbox_turn(
     let tools = Tools {
         tools_id: tools_id.clone(),
         node_did: node_did.clone(),
-        datastore: Some(DatastoreTools {
-            enable_defra_query: Some(true),
-            datastore_tool_surface_ids: Some(vec![surface_id.clone()]),
-            ..Default::default()
-        }),
         agents: Some(gents_documents::AgentTools {
             target_ids: Vec::new(),
             enabled: Some(true),
@@ -142,17 +134,6 @@ pub async fn prepare_signed_mailbox_turn(
         }),
         self_config: Some(gents_tools::builtin::self_config::engineer_self_config()),
         ..Default::default()
-    };
-    let surface = DatastoreToolSurfaceDocument {
-        surface_id: surface_id.clone(),
-        node_did: node_did.clone(),
-        display_name: Some("Engineer escalations".into()),
-        enabled: true,
-        entries: Some(vec![
-            SurfaceToolDecl::Create(canonical_mailbox_write_decl()),
-        ]),
-        created_at: None,
-        tags: Vec::new(),
     };
     let backend_doc = serde_json::json!({"node_did":node_did, "backend_id":backend_id, "name":backend_id,
     "provider_kind":"OpenAiCompatible", "openai_wire_api":"chat_completions", "auth":{"kind":"unauthenticated"},
@@ -174,10 +155,6 @@ pub async fn prepare_signed_mailbox_turn(
             serde_json::json!({"node_did":node_did, "context_id":context_id, "tools_id":tools_id}),
         ),
         (Collection::Tools, serde_json::to_value(tools)?),
-        (
-            Collection::DatastoreToolSurface,
-            serde_json::to_value(surface)?,
-        ),
         (Collection::InferenceProfile, profile_doc),
         (Collection::InferenceBackend, backend_doc),
     ];
@@ -191,10 +168,9 @@ pub async fn prepare_signed_mailbox_turn(
             .collect(),
     )?;
     let agent_doc = client
-        .transact_write("test.mailbox.signed_configuration", |txn| {
+        .transact_write("test.signed_turn.configuration", |txn| {
             let plan = &plan;
             let node_did = &node_did;
-            let surface_id = &surface_id;
             let agent = &agent;
             Box::pin(async move {
                 apply_desired_state_plan(
@@ -204,25 +180,10 @@ pub async fn prepare_signed_mailbox_turn(
                 )
                 .await?;
                 grant_selected_self_configuration(txn, node_did, agent.did()).await?;
-                let (surface, _) = read_desired_state_record_in_txn(
-                    txn,
-                    Collection::DatastoreToolSurface,
-                    node_did,
-                    surface_id,
-                )
-                .await?
-                .context("mailbox surface missing")?;
-                txn.add_actor_relationship(
-                    "DatastoreToolSurface",
-                    &surface,
-                    "reader",
-                    &agent.did().parse()?,
-                )
-                .await?;
                 let (doc, _) =
                     read_desired_state_record_in_txn(txn, Collection::Agent, node_did, agent.did())
                         .await?
-                        .context("mailbox Agent missing")?;
+                        .context("signed turn Agent missing")?;
                 Ok::<_, anyhow::Error>(doc)
             })
         })
@@ -241,11 +202,11 @@ pub async fn prepare_signed_mailbox_turn(
         AgentRequestAdmissionRecord::client(user.did()),
     );
     create.input.initial_title = Some(gents_protocol::session::SessionTitle {
-        text: "Mailbox test".into(),
+        text: "Signed turn test".into(),
         source: gents_protocol::session::SessionTitleSource::User,
     });
     let session_doc = reserve_goal_session(&client, &create).await?;
-    let turn = SignedMailboxTurn {
+    let turn = SignedTurn {
         user,
         client,
         agent,

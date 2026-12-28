@@ -33,17 +33,13 @@ import { sharingFor } from "./joinRequestSharing";
 import { createDraftStore } from "./draftStore";
 import type { ShellStores } from "./shellProjection";
 import { createShellView, type ShellViewStore } from "./shellView";
-import { observeMailboxAnswerRetirement } from "./mailboxAnswerRetirement";
 import { observeLandedChatSends } from "./chatDelivery";
 import { pruneChatDraftAttachments } from "./chatDrafts";
 import { indexedDbSendAttachments, type SendAttachmentStore } from "./sendAttachments";
 import { keepSendDeadlineClock } from "./sendDeadlineClock";
 import { seenMarks } from "../ui/app/sessionViews";
-import { mailboxSeen } from "../ui/app/mailboxSeen";
 import { seenMarkOf } from "../ui/lib/seen";
-import { shownWithSession } from "../ui/lib/attention";
 import { watchNotifications } from "../ui/lib/notify/watch";
-import { settledAtNodeVia } from "./mailboxItemSettled";
 import { listedSession, sessionKeyOf } from "./fleetStore";
 
 export type DesktopBridge = {
@@ -126,7 +122,6 @@ export function createDesktopApp({
     if (state.snapshot !== prev.snapshot)
       reads.forgetWithdrawnReads(state.snapshot?.client ?? null);
   });
-  observeMailboxAnswerRetirement({ api, stores });
   keepSendDeadlineClock(stores.chat);
   observeLandedChatSends(stores);
   const drafts = createDraftStore();
@@ -137,7 +132,6 @@ export function createDesktopApp({
   watchNotifications({
     ...stores,
     sessionShown,
-    settledAtNode: settledAtNodeVia(api, stores.client),
   });
   const sharing =
     given ??
@@ -163,12 +157,9 @@ export type DesktopApp = ReturnType<typeof createDesktopApp>;
 
 /* the open session is seen while the window shows it, so work that ends
    in front of the reader never reads as new; a session left selected
-   behind another page (the list, on a narrow window) is not on screen.
-   The mailbox items it shows are on screen with it, so they are opened
-   too */
+   behind another page (the list, on a narrow window) is not on screen. */
 function keepSeen(stores: ShellStores, sessionShown: SessionShownStore) {
   seenMarks.start(new Date().toISOString());
-  mailboxSeen.start(new Date().toISOString());
   const stamp = () => {
     const visible =
       typeof document === "undefined" || document.visibilityState !== "hidden";
@@ -176,7 +167,6 @@ function keepSeen(stores: ShellStores, sessionShown: SessionShownStore) {
     const session = listedSession(stores.fleet.getState(), nodeDid, sessionId);
     if (!session || !keepsSeen(visible, sessionShown.getState().shown, true)) return;
     seenMarks.set(sessionKeyOf(session), seenMarkOf(session));
-    mailboxSeen.open(shownWithSession(stores.fleet.getState(), session));
   };
   stores.selection.subscribe(stamp);
   stores.fleet.subscribe(stamp);

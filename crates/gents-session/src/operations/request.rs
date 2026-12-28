@@ -27,7 +27,7 @@ use gents_store::subscription_source::{subscribe_collections, ChangeSubscription
 use crate::request::lifecycle::{
     build_signed_client_request, client_request_key, held_client_request, queue_user_message_input,
     send_client_request, ClientRequestScope, ExecutionOrigin, RequestIdentity, RequestSigner,
-    RequestSpec, RetryLink, TriggerLineage,
+    RequestSpec, RetryLink,
 };
 use crate::session::CanonicalRequestOutput;
 
@@ -281,7 +281,6 @@ where
         input: request_input,
         delivery,
         valid_until,
-        mailbox_item_id,
     } = body?;
     if !request_input.has_authored_input(&content) {
         return Err(RequestOperationError::ContentRequired);
@@ -313,25 +312,9 @@ where
     );
     let request_input = request_input.map_err(target::user_message_error)?;
     let agent_did = agent_did?;
-    let mailbox_item_id = target::nonblank(mailbox_item_id);
-    if let Some(item_id) = mailbox_item_id.as_deref() {
-        target::validate_mailbox_cause(
-            access,
-            item_id,
-            &requester,
-            &node_did,
-            &agent_did,
-            &session_id,
-        )
-        .await?;
-    }
     let create = build_signed_client_request(
         access,
         RequestSpec {
-            trigger_lineage: TriggerLineage {
-                source_doc_id: mailbox_item_id,
-                ..TriggerLineage::default()
-            },
             input: request_input,
             valid_until: valid_until.map(rfc3339),
             retry_key: Some(client_request_key(signer.did(), &request_id)),
