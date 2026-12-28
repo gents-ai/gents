@@ -122,7 +122,7 @@ inductive Transition : RequestContext → RequestContext → Prop where
       post = { pre with state := .dead, admission := .released } →
       Transition pre post
   | interrupt_before_claim {pre post : RequestContext} :
-      pre.state = .pending →
+      (pre.state = .pending ∨ pre.state = .workspaceBindingPending) →
       pre.admission = .released →
       pre.interruptRequestedAt.isSome →
       post = { pre with state := .interrupted, admission := .released } →
