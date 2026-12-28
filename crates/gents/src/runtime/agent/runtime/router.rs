@@ -1022,7 +1022,7 @@ pub(super) async fn fail_routed_request(
 }
 
 pub(in crate::runtime::agent) fn default_hostname() -> String {
-    hostname::get()
+    gents_protocol::host::hostname()
         .map(|host| host.to_string_lossy().to_string())
         .unwrap_or_else(|_| "unknown".to_string())
 }

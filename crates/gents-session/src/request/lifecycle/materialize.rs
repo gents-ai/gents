@@ -659,21 +659,17 @@ pub async fn build_session_message_request(
     build_signed_request(spec, RequestSigner::Identity(signer)).await
 }
 
+/// Moves a staged request to `pending` in the transaction that admits its
+/// workspace binding: the write of the request row is what makes a concurrent
+/// interrupt conflict with the binding (`WorkspaceStaging.tla`).
 #[cfg(feature = "embedded-node")]
-pub async fn activate_workspace_bound_request_with_identity(
-    node: &std::sync::Arc<EmbeddedNode>,
+pub async fn activate_workspace_bound_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     request_doc_id: &str,
-    actor: identity::Did,
-    identity: Option<&dyn gents_store::identity::NodeIdentity>,
 ) -> Result<()> {
-    let access = gents_store::config_client::ConfigAccess::local_with_optional_agent_signer(
-        node.clone(),
-        actor,
-        identity.and_then(|identity| identity.managed_agent_signer()),
-    )?;
     let transition = RequestLifecycleState::WorkspaceBindingPending
         .transition_to(RequestLifecycleState::Pending)?;
-    let mutation = {
+    let activate = {
         use gents_protocol::document_query::{
             fields::agent_request as fields, Filter, Input, Update,
         };
@@ -687,43 +683,12 @@ pub async fn activate_workspace_bound_request_with_identity(
         )))
         .render()
     };
-    let response = access
-        .write_rendered("lifecycle.activate_workspace_bound", &mutation)
-        .await?;
-    let response: defra_node::QueryResponse = serde_json::from_value(response)?;
-    if gents_store::graphql::single_mutation_document(&response, "update_AgentRequest")?.is_none() {
-        let query = {
-            use gents_protocol::document_query::{
-                fields::agent_request as fields, Filter, Query, Selection,
-            };
-            Query::select(
-                Selection::new()
-                    .field(fields::REQUEST_ID)
-                    .field(fields::LIFECYCLE_STATE)
-                    .field(fields::WORKSPACE_ID),
-            )
-            .filter(Filter::eq(fields::DOC_ID, request_doc_id))
-            .limit(1)
-            .render()
-        };
-        let response = serde_json::from_value(access.read(&query).await?)?;
-        let row = gents_store::graphql::first_row::<gents_protocol::row::AgentRequestRow>(
-            &response,
-            "AgentRequest",
-        )?;
-        let activation_already_visible = row.is_some_and(|row| {
-            row.workspace_id
-                .as_deref()
-                .is_some_and(|workspace_id| !workspace_id.trim().is_empty())
-                && row.lifecycle_state != Some(RequestLifecycleState::WorkspaceBindingPending)
-        });
-        if activation_already_visible {
-            return Ok(());
-        }
-        anyhow::bail!(
-            "workspace-bound AgentRequest {request_doc_id} was not staged for activation"
-        );
-    }
+    let response = txn.run(&activate).await?;
+    anyhow::ensure!(
+        gents_store::graphql::mutation_documents(&response, "update_AgentRequest")?
+            .is_some_and(|rows| rows.len() == 1),
+        "workspace-bound AgentRequest {request_doc_id} was not staged for activation"
+    );
     Ok(())
 }
 

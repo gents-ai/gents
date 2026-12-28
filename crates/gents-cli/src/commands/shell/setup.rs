@@ -480,9 +480,13 @@ where
             let options = GrokLoginOptions { provider, label };
             // The Claude and ChatGPT sign-ins open their own pages.
             let shown = |url: &str, code: Option<&str>| {
-                if let Err(error) = webbrowser::open(url) {
-                    tracing::warn!(%error, "could not open the Grok sign-in URL in a browser");
-                }
+                let target = url.to_owned();
+                nuclei::task::spawn_blocking(move || {
+                    if let Err(error) = gents_protocol::host::open_browser(&target) {
+                        tracing::warn!(%error, "could not open the Grok sign-in URL in a browser");
+                    }
+                })
+                .detach();
                 match code {
                     Some(code) => on_url(format!("{url}   code {code}")),
                     None => on_url(url.into()),

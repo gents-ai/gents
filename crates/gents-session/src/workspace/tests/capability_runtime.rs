@@ -626,3 +626,10 @@ async fn invisible_workspace_request_cannot_release_exclusive_binding() -> anyho
     node.shutdown().await?;
     Ok(())
 }
+
+#[test]
+fn a_request_is_bindable_as_lean_decides() {
+    gents_lean_vocab::families::workspace_fire_bindable::replay(|i| {
+        crate::workspace::request_bindable(i.state)
+    });
+}

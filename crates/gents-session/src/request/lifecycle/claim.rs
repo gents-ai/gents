@@ -414,6 +414,7 @@ where
                     {
                         let drained = crate::request::interrupt::interrupt_pending_in_txn(
                             txn,
+                            RequestLifecycleState::Pending,
                             &request.doc_id,
                             &request.node_did,
                             &request.request_id,

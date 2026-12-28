@@ -358,6 +358,31 @@ impl ParkKey {
     }
 }
 
+/// Lean `MCPHealth.Recovery.StrikeCause`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(serde::Deserialize), serde(rename_all = "snake_case"))]
+enum StrikeCause {
+    ConnectFailed,
+    SessionPoisoned,
+}
+
+impl StrikeCause {
+    fn describe(self) -> &'static str {
+        match self {
+            Self::ConnectFailed => "connect failed",
+            Self::SessionPoisoned => "session poisoned (resume terminal)",
+        }
+    }
+}
+
+/// Lean `MCPHealth.Recovery.probeReleasesPark`.
+fn probe_releases_park(cause: StrikeCause) -> bool {
+    match cause {
+        StrikeCause::ConnectFailed => true,
+        StrikeCause::SessionPoisoned => false,
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct ParkState {
     strikes: u32,
@@ -365,6 +390,7 @@ struct ParkState {
     parked_until: nuclei::time::Instant,
     connect_in_flight: bool,
     safe_read_retry_credit: bool,
+    cause: StrikeCause,
 }
 
 const MCP_PARK_BASE: std::time::Duration = std::time::Duration::from_secs(1);
@@ -1128,8 +1154,7 @@ impl McpPool {
                 service_id,
                 &poisoned_endpoint,
                 poisoned_node_did_header.as_deref(),
-                "session poisoned (resume terminal)",
-                true,
+                StrikeCause::SessionPoisoned,
             );
         }
 
@@ -1225,9 +1250,36 @@ impl McpPool {
             service_id,
             endpoint,
             node_did_header,
-            "connect failed",
-            false,
+            StrikeCause::ConnectFailed,
         );
+    }
+
+    /// Ends the parks a successful probe of the endpoint answers, for every
+    /// owner that reaches it with the same header.
+    pub(crate) fn release_parks_after_probe(
+        &self,
+        service_id: &str,
+        endpoint: &str,
+        node_did_header: Option<&str>,
+    ) {
+        let now = nuclei::time::Instant::now();
+        let mut park = self.park.lock().expect("park lock");
+        for (key, state) in park.iter_mut() {
+            if key.service_id == service_id
+                && key.endpoint == endpoint
+                && key.node_did_header.as_deref() == node_did_header
+                && now < state.parked_until
+                && probe_releases_park(state.cause)
+            {
+                state.parked_until = now;
+                tracing::info!(
+                    service_id,
+                    endpoint,
+                    strikes = state.strikes,
+                    "MCP service answered a probe; connects released"
+                );
+            }
+        }
     }
 
     fn record_strike(
@@ -1235,8 +1287,7 @@ impl McpPool {
         service_id: &str,
         endpoint: &str,
         node_did_header: Option<&str>,
-        reason: &'static str,
-        safe_read_retry_credit: bool,
+        cause: StrikeCause,
     ) {
         let mut park = self.park.lock().expect("park lock");
         let now = nuclei::time::Instant::now();
@@ -1248,6 +1299,7 @@ impl McpPool {
                 parked_until: now,
                 connect_in_flight: false,
                 safe_read_retry_credit: false,
+                cause,
             });
         if now.saturating_duration_since(state.last_strike) > MCP_STRIKE_DECAY {
             state.strikes = 0;
@@ -1255,7 +1307,8 @@ impl McpPool {
         }
         state.strikes = state.strikes.saturating_add(1);
         state.last_strike = now;
-        state.safe_read_retry_credit = safe_read_retry_credit;
+        state.safe_read_retry_credit = cause == StrikeCause::SessionPoisoned;
+        state.cause = cause;
         let horizon = MCP_PARK_BASE
             .saturating_mul(2u32.saturating_pow(state.strikes.saturating_sub(1).min(30)))
             .min(MCP_PARK_MAX);
@@ -1264,7 +1317,7 @@ impl McpPool {
             service_id,
             endpoint,
             node_did_bound = node_did_header.is_some(),
-            reason,
+            reason = cause.describe(),
             strikes = state.strikes,
             park_seconds = horizon.as_secs(),
             "MCP service struck; new connects parked"

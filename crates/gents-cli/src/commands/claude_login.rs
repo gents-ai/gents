@@ -214,7 +214,7 @@ mod tests {
             .expect("loopback port")
     }
 
-    /// tiny_http closes its listener on its own accept thread after the last
+    /// LoopbackServer closes its listener on its own accept thread after the last
     /// server handle drops, so the port frees shortly after the login ends.
     async fn port_frees(port: u16) -> bool {
         nuclei::time::timeout(std::time::Duration::from_secs(5), async {
