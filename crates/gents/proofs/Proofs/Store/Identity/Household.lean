@@ -559,7 +559,9 @@ def commitUserSession (state : State) (sessionId user agent agentId : String) (c
     { state with
       objects := ⟨"sessions", sessionId, user⟩ :: state.objects
       relations := ⟨"sessions", sessionId, "parent", .object "agents" agentId⟩ ::
-        ⟨"sessions", sessionId, "working_agent", .actor agent⟩ :: state.relations }
+        ⟨"sessions", sessionId, "working_agent", .actor agent⟩ ::
+        ⟨"sessions", sessionId, "reader_manager", .entitySet "agents" agentId "administrator"⟩ ::
+        state.relations }
   else state
 
 theorem aborted_user_session_is_unchanged (state : State) (sessionId user agent agentId : String) :
@@ -568,7 +570,9 @@ theorem aborted_user_session_is_unchanged (state : State) (sessionId user agent 
 theorem committed_user_session_has_working_agent (state : State) (sessionId user agent agentId : String) :
     (commitUserSession state sessionId user agent agentId true).relations =
       ⟨"sessions", sessionId, "parent", .object "agents" agentId⟩ ::
-      ⟨"sessions", sessionId, "working_agent", .actor agent⟩ :: state.relations := by rfl
+      ⟨"sessions", sessionId, "working_agent", .actor agent⟩ ::
+      ⟨"sessions", sessionId, "reader_manager", .entitySet "agents" agentId "administrator"⟩ ::
+      state.relations := by rfl
 
 /-- A fresh client reservation publishes its session and both relationships
 in one native transaction. An existing session is never regranted by repeating

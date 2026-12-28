@@ -716,7 +716,7 @@ async fn session_repliers_can_answer_and_non_repliers_are_refused() -> anyhow::R
     )
     .await
     .map_err(|error| anyhow::anyhow!("{error}"))?;
-    assert!(!revoked.kept_read);
+    assert!(revoked.kept_read);
     assert!(!revoked.kept_reply);
     assert!(
         crate::operations::mailbox::get(&replier_access, &refused_item.doc_id)

@@ -163,6 +163,11 @@ async fn grant_in_txn(
         let doc_id = created_doc_id(&created, COLLECTION)?;
         txn.add_resource_relationship(COLLECTION, &doc_id, "session", "sessions", &session.doc_id)
             .await?;
+        txn.add_actor_relationship(COLLECTION, &doc_id, "reader", &subject)
+            .await?;
+        let agent = identity::Did::new(&session.agent_did)?;
+        txn.add_actor_relationship(COLLECTION, &doc_id, "reader", &agent)
+            .await?;
         SessionAccessGrantView {
             doc_id,
             session_doc_id: session.doc_id.clone(),
@@ -177,27 +182,48 @@ async fn grant_in_txn(
             revoked_by_did: None,
         }
     };
-    txn.add_actor_relationship(COLLECTION, &grant.doc_id, "reader", &subject)
-        .await?;
-    let agent = identity::Did::new(&session.agent_did)?;
-    txn.add_actor_relationship(COLLECTION, &grant.doc_id, "reader", &agent)
-        .await?;
     txn.add_actor_relationship("AgentSession", &session.doc_id, role.as_str(), &subject)
         .await?;
 
-    let active = grants_in_txn(txn, &session.doc_id, Some(subject_did), None).await?;
-    let keeps_reply = active
-        .iter()
-        .any(|row| row.revoked_at.is_none() && row.role == SessionAccessRole::Replier.as_str());
-    let keeps_read = keeps_reply
-        || active
-            .iter()
-            .any(|row| row.revoked_at.is_none() && row.role == SessionAccessRole::Reader.as_str());
+    let (keeps_read, keeps_reply) =
+        session_access_state_in_txn(txn, &session.doc_id, &subject).await?;
     Ok(SessionAccessReceipt {
         grant,
         keeps_read,
         keeps_reply,
     })
+}
+
+async fn session_access_state_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    session_doc_id: &str,
+    subject: &identity::Did,
+) -> Result<(bool, bool)> {
+    let doc_ids = [session_doc_id.to_owned()];
+    let reply = txn
+        .actor_holds_document_permission(
+            subject,
+            "AgentSession",
+            &doc_ids,
+            defra_node::DocumentAccessMode::Named {
+                permission: "reply".into(),
+                node_permission: acp::nac::NodePermission::DocumentRead,
+            },
+        )
+        .await?;
+    let read = reply
+        || txn
+            .actor_holds_document_permission(
+                subject,
+                "AgentSession",
+                &doc_ids,
+                defra_node::DocumentAccessMode::Named {
+                    permission: "read".into(),
+                    node_permission: acp::nac::NodePermission::DocumentRead,
+                },
+            )
+            .await?;
+    Ok((read, reply))
 }
 
 pub async fn grant_local(
@@ -279,14 +305,8 @@ pub async fn revoke_local(
                             .await?;
                     }
                 }
-                let active = grants_in_txn(txn, &session.doc_id, Some(subject_did), None).await?;
-                let kept_reply = active.iter().any(|row| {
-                    row.revoked_at.is_none() && row.role == SessionAccessRole::Replier.as_str()
-                });
-                let kept_read = kept_reply
-                    || active.iter().any(|row| {
-                        row.revoked_at.is_none() && row.role == SessionAccessRole::Reader.as_str()
-                    });
+                let (kept_read, kept_reply) =
+                    session_access_state_in_txn(txn, &session.doc_id, subject).await?;
                 Ok::<_, ApplyError>(SessionAccessRevokeReceipt {
                     session_doc_id: session.doc_id,
                     node_did: session.node_did,
