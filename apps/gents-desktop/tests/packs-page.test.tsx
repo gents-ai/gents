@@ -141,6 +141,17 @@ function show(item?: string, api: Record<string, unknown> = {}) {
   return app;
 }
 
+describe("with no packs installed", () => {
+  it("leads to the registry", async () => {
+    show(undefined, { listInstalledPacks: async () => ({ packs: [] }) });
+    const empty = await screen.findByRole("region", { name: "No packs installed yet" });
+    fireEvent.click(within(empty).getByRole("button", { name: "Browse the registry" }));
+    expect(
+      screen.getByRole("tab", { name: /Registry/ }).getAttribute("aria-selected"),
+    ).toBe("true");
+  });
+});
+
 describe("a pack's parts", () => {
   it("groups what a pack added by kind, its plugins' pages last", () => {
     plugins();
