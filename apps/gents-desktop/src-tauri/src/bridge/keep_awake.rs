@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use objc2::rc::Retained;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
 use objc2_foundation::{ns_string, NSActivityOptions, NSProcessInfo};
-use tauri::State;
+use tauri::{AppHandle, Manager, Runtime, State};
 
 #[derive(Default)]
 struct Held(Option<Retained<ProtocolObject<dyn NSObjectProtocol>>>);
@@ -41,6 +41,13 @@ impl KeepAwake {
                 ));
             }
         }
+    }
+}
+
+/// Drops the hold when the main view is gone, since only it says when to.
+pub fn let_go<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(awake) = app.try_state::<KeepAwake>() {
+        awake.hold(false);
     }
 }
 

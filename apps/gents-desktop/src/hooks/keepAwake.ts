@@ -21,6 +21,10 @@ function worksHere(fleet: FleetState, ownNodeDid: string | null) {
   );
 }
 
+/** How long after the last work ends this computer is still kept awake, so it
+    doesn't sleep between one turn and the next. */
+export const LET_GO_AFTER_MS = 60_000;
+
 export type KeepAwakeDeps = {
   /** one window speaks for the app */
   speaks: () => boolean;
@@ -48,9 +52,18 @@ export function keepAwakeWhileWorking(
       .tell(on)
       .catch((error: unknown) => console.warn("keep awake not set", error));
   };
+  let ending: ReturnType<typeof setTimeout> | undefined;
+  const settle = (on: boolean) => {
+    clearTimeout(ending);
+    ending = undefined;
+    send(on);
+  };
   const update = () => {
     const own = stores.client.getState().snapshot?.bootstrap.initNodeDid ?? null;
-    send(keepAwakeChosen() && worksHere(stores.fleet.getState(), own));
+    const chosen = keepAwakeChosen();
+    const works = chosen && worksHere(stores.fleet.getState(), own);
+    if (works || !chosen || !told) settle(works);
+    else ending ??= setTimeout(() => settle(false), LET_GO_AFTER_MS);
   };
   const stops = [
     stores.fleet.subscribe(update),
@@ -60,6 +73,6 @@ export function keepAwakeWhileWorking(
   update();
   return () => {
     for (const stop of stops) stop();
-    send(false);
+    settle(false);
   };
 }

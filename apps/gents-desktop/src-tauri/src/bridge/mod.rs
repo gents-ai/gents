@@ -246,8 +246,18 @@ pub fn run() {
         product_telemetry::product_telemetry_status,
         product_telemetry::product_telemetry_set_enabled
     ]);
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_web_content_process_terminate(|view| {
+        if view.label() == "main" {
+            keep_awake::let_go(view.app_handle());
+        }
+    });
     #[cfg(desktop)]
     let builder = builder.on_window_event(|window, event| {
+        #[cfg(target_os = "macos")]
+        if matches!(event, tauri::WindowEvent::Destroyed) && window.label() == "main" {
+            keep_awake::let_go(window.app_handle());
+        }
         #[cfg(target_os = "macos")]
         if matches!(event, tauri::WindowEvent::Focused(true)) {
             focus::focused(window.app_handle(), window.label());
