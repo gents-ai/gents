@@ -17,7 +17,7 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::native_service::atomic_write;
+use crate::native_service::atomic_write_with_mode;
 use crate::repair::crash_loop::CRASH_LOOP_RESTARTS;
 
 /// Schema version for `runtime-boot.json`.
@@ -50,11 +50,12 @@ pub enum BootSentinelError {
         #[source]
         source: serde_json::Error,
     },
-    #[error("writing {kind} at {path}: {message}")]
+    #[error("writing {kind} at {path}: {source}")]
     Write {
         kind: &'static str,
         path: PathBuf,
-        message: String,
+        #[source]
+        source: std::io::Error,
     },
 }
 
@@ -501,10 +502,10 @@ where
             path: path.to_path_buf(),
             source,
         })?;
-    atomic_write(path, &bytes).map_err(|error| BootSentinelError::Write {
+    atomic_write_with_mode(path, &bytes, None).map_err(|source| BootSentinelError::Write {
         kind,
         path: path.to_path_buf(),
-        message: format!("{error:#}"),
+        source,
     })
 }
 

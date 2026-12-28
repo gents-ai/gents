@@ -592,7 +592,15 @@ async fn serve_foreground(
     )
     .await?;
     let boot_id = {
-        let last_error = gents_service::repair::reason::read_last_error(&home_dir, None).await;
+        let last_error = match gents_service::home_state::is_default_home(&home_dir)
+            .then(gents_service::native_service::user_home)
+            .and_then(Result::ok)
+        {
+            Some(user_home) => {
+                gents_service::repair::reason::read_last_error(&user_home, None).await
+            }
+            None => None,
+        };
         let sentinel_home = home_dir.clone();
         let runtime_version = client.version().version.to_owned();
         match nuclei::task::spawn_blocking(move || {
