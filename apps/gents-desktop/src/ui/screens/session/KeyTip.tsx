@@ -4,6 +4,7 @@ import { Button } from "@gents/ui/components/button";
 import { Kbd } from "@gents/ui/components/kbd";
 
 import { useCommands } from "@/commands/commands";
+import { useChosenKeys } from "@/commands/keys";
 import { nextTip, tipFor, tipShown, useTipsSeen } from "@/commands/keyTips";
 import { preferences, usePreferences } from "@/preferences";
 
@@ -13,6 +14,7 @@ export function KeyTip() {
   const on = usePreferences((p) => p.keyTips);
   const seen = useTipsSeen();
   useCommands();
+  useChosenKeys();
   const [picked, setPicked] = useState<string | null>(null);
   const tip = picked ? tipFor(picked) : nextTip(seen);
   const showing = on ? tip?.id : undefined;

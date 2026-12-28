@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -138,6 +139,37 @@ describe("changing keys in Settings", () => {
     expect(first).toHaveBeenCalledOnce();
     fireEvent.click(within(editor).getByRole("button", { name: "Reset" }));
     expect(tip()).toBe("Ctrl+P");
+    expect(within(editor).queryByRole("button", { name: "Reset" })).toBeNull();
+  });
+
+  it("keeps the recording row steady on mousedown so Add another and Reset clicks land", async () => {
+    const user = userEvent.setup();
+    show();
+    const editor = await edit("First probe");
+    const recorder = () =>
+      within(editor).getByRole("button", { name: "Press the keys for First probe" });
+    const addAnother = within(editor).getByRole("button", { name: "Add another" });
+    const addDown = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    act(() => addAnother.dispatchEvent(addDown));
+    expect(addDown.defaultPrevented).toBe(true);
+    expect(recorder()).toHaveFocus();
+    expect(within(editor).getByRole("status")).toBeInTheDocument();
+
+    await user.click(addAnother);
+    type({ key: "F7" });
+    expect(tip()).toBe("Ctrl+P / F7");
+
+    await user.click(within(editor).getByRole("button", { name: "Add another" }));
+    const reset = within(editor).getByRole("button", { name: "Reset" });
+    const resetDown = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+    act(() => reset.dispatchEvent(resetDown));
+    expect(resetDown.defaultPrevented).toBe(true);
+    expect(recorder()).toHaveFocus();
+    expect(within(editor).getByRole("status")).toBeInTheDocument();
+
+    await user.click(reset);
+    expect(tip()).toBe("Ctrl+P");
+    expect(within(editor).queryByRole("status")).toBeNull();
     expect(within(editor).queryByRole("button", { name: "Reset" })).toBeNull();
   });
 

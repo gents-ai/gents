@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type MouseEvent } from "react";
 import { Pencil, X } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
 import { Kbd, KbdGroup } from "@gents/ui/components/kbd";
@@ -105,6 +105,9 @@ function refusal(chord: Chord, e: KeyboardEvent): string | null {
 }
 
 const without = (keys: readonly Chord[], at: number) => keys.filter((_, i) => i !== at);
+/* keep the recorder focused through mousedown so its blur doesn't collapse
+   the status or extra row and shift the button away before click */
+const keepRecorder = (event: MouseEvent) => event.preventDefault();
 
 /** The pencil beside a command's keys: change one, add another, take one away,
     or go back to the ones it came with. */
@@ -208,6 +211,7 @@ export function KeyEditor({ command }: { command: Command }) {
                   <button
                     type="button"
                     aria-label={`Change ${chordText(chord)}`}
+                    onMouseDown={keepRecorder}
                     onClick={() => record(i)}
                     className="flex h-8 flex-1 cursor-pointer items-center rounded-lg px-2 outline-none hover:bg-accent focus-visible:bg-accent"
                   >
@@ -218,9 +222,10 @@ export function KeyEditor({ command }: { command: Command }) {
                       variant="ghost"
                       size="icon-sm"
                       aria-label={`Remove ${chordText(chord)}`}
+                      onMouseDown={keepRecorder}
                       onClick={() => {
                         choose(without(keys, i));
-                        add.current?.focus();
+                        stop();
                       }}
                     >
                       <X />
@@ -260,6 +265,7 @@ export function KeyEditor({ command }: { command: Command }) {
             ref={add}
             variant="ghost"
             size="sm"
+            onMouseDown={keepRecorder}
             onClick={() => record(keys.length)}
           >
             {keys.length ? "Add another" : "Add keys"}
@@ -269,10 +275,11 @@ export function KeyEditor({ command }: { command: Command }) {
               variant="ghost"
               size="sm"
               className="ml-auto"
+              onMouseDown={keepRecorder}
               onClick={() => {
                 setClash(null);
                 preferences.setKeys(resetting(command.id));
-                add.current?.focus();
+                stop();
               }}
             >
               Reset
