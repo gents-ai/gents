@@ -4,7 +4,7 @@ import {
   splitSkillLines,
   withSkillLines,
   writtenText,
-} from "../src/ui/lib/skillLines";
+} from "@/ui/lib/skillLines";
 
 const chip = (id: string, kind = "command") =>
   ({ type: "chip", chip: { kind, id, label: `/${id}` } }) as const;

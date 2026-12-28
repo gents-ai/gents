@@ -2,8 +2,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { WorkerPoolContextProvider, useWorkerPool } from "@pierre/diffs/react";
 // oxlint-disable-next-line import/default -- the bundler resolves a ?worker&url import to its URL
 import WorkerUrl from "@pierre/diffs/worker/worker.js?worker&url";
-import type { CodeThemes } from "@/lib/codeAppearance";
-import { usePreferences } from "@/preferences";
+import type { CodeThemes } from "@/ui/lib/codeAppearance";
+import { usePreferences } from "@/ui/preferences";
 import { HIGHLIGHTER } from "./pierreDiff";
 
 /* All colouring runs in worker threads. On the page's own thread a long

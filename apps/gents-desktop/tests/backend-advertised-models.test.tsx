@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { BackendEditor } from "../src/ui/screens/agent/BackendEditor";
+import { BackendEditor } from "@/ui/screens/agent/BackendEditor";
 import { renderIn, testApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 

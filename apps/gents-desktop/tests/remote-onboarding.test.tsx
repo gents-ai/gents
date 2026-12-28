@@ -7,12 +7,12 @@ import type {
 } from "@source-inc/gents-desktop-client";
 import { publishSnapshot, renderIn, testApp } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
-import { SetupScreen } from "../src/ui/screens/setup/SetupScreen";
-import { AgentsScreen } from "../src/ui/screens/AgentsScreen";
-import { SETUP_COMPLETE_DWELL_MS } from "../src/ui/screens/setup/StartupProgress";
+import { SetupScreen } from "@/ui/screens/setup/SetupScreen";
+import { AgentsScreen } from "@/ui/screens/AgentsScreen";
+import { SETUP_COMPLETE_DWELL_MS } from "@/ui/screens/setup/StartupProgress";
 
-vi.mock("../src/lib/shellPlatform", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/lib/shellPlatform")>()),
+vi.mock("@/lib/shellPlatform", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/shellPlatform")>()),
   supportsLocalManagedServer: () => false,
 }));
 

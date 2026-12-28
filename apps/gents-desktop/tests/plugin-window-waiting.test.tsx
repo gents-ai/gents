@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { PluginWindowWaiting } from "../src/ui/app/PluginWindowWaiting";
+import { PluginWindowWaiting } from "@/ui/app/PluginWindowWaiting";
 
 describe("a plugin's window while the app starts", () => {
   it("says which page it is opening, and offers no setup", () => {

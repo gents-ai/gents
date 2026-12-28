@@ -1,7 +1,7 @@
-import { useHomeDid, useSelectedNode, useSelectedNodeDid } from "@/hooks/useClient";
-import { isLocalNode } from "@/lib/firstRun";
-import { href } from "@/lib/router";
-import { NodeHoverCard } from "@/screens/HoverCards";
+import { useHomeDid, useSelectedNode, useSelectedNodeDid } from "@/ui/hooks/useClient";
+import { isLocalNode } from "@/ui/lib/firstRun";
+import { href } from "@/ui/lib/router";
+import { NodeHoverCard } from "@/ui/screens/HoverCards";
 
 export function ActiveNodeLabel({ composer = false }: { composer?: boolean }) {
   const node = useSelectedNode();

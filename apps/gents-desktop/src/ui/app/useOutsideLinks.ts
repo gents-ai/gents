@@ -6,8 +6,8 @@ import {
   OPEN_LINK_EVENT,
   takeOpenedLinks,
   windowLabel,
-} from "../../lib/nativeShell";
-import { openLink } from "../lib/router";
+} from "@/lib/nativeShell";
+import { openLink } from "@/ui/lib/router";
 
 /** Where links from outside the app come from: the ones waiting, and word
     that more arrived. */

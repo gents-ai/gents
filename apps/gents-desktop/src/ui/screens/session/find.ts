@@ -5,8 +5,8 @@ import type {
 } from "@source-inc/gents-desktop-client";
 import { createStore } from "zustand/vanilla";
 
-import { toolSummary } from "../tool-summary";
-import type { TranscriptEntry } from "../transcript-groups";
+import { toolSummary } from "@/ui/screens/tool-summary";
+import type { TranscriptEntry } from "@/ui/screens/transcript-groups";
 
 /** Where a piece of a transcript's text is drawn: its row, and for an
     activity group the step or thought within it, and whether it is drawn

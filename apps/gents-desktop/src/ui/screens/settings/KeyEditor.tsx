@@ -14,7 +14,7 @@ import {
   otherWith,
   resetting,
   type Command,
-} from "@/commands/commands";
+} from "@/ui/commands/commands";
 import {
   chordKeys,
   chordOf,
@@ -23,11 +23,11 @@ import {
   isUsable,
   useChosenKeys,
   type Chord,
-} from "@/commands/keys";
-import { useExclusivePopover } from "@/hooks/useExclusivePopover";
-import { preferences } from "@/preferences";
-import { Hint } from "../Hint";
-import { IS_MAC } from "../shortcutKeys";
+} from "@/ui/commands/keys";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
+import { preferences } from "@/ui/preferences";
+import { Hint } from "@/ui/screens/Hint";
+import { IS_MAC } from "@/ui/screens/shortcutKeys";
 
 /** A chord as its keycaps. */
 export function Keycaps({ chord }: { chord: Chord }) {

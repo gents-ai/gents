@@ -1,8 +1,8 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { cn } from "@gents/ui/lib/utils";
-import { useHomeFolder } from "@/hooks/useHomeFolder";
-import { shortPath } from "@/lib/paths";
-import { reducedMotion } from "@/motion";
+import { useHomeFolder } from "@/ui/hooks/useHomeFolder";
+import { shortPath } from "@/ui/lib/paths";
+import { reducedMotion } from "@/ui/motion";
 import {
   FieldContent,
   FieldDescription,

@@ -1,13 +1,13 @@
 import { ChevronRight } from "lucide-react";
 import type { MailboxItemView } from "@source-inc/gents-desktop-client";
 import { cn } from "@gents/ui/lib/utils";
-import { href } from "@/lib/router";
-import { listedSession } from "../../hooks/fleetStore";
-import { useFleet } from "@/hooks/useFleet";
-import { Hint } from "@/screens/Hint";
-import { kindOf } from "@/screens/MailboxItem";
-import { openInStack } from "@/screens/MailboxStack";
-import type { TriageGroup } from "@/screens/mailbox-triage";
+import { href } from "@/ui/lib/router";
+import { listedSession } from "@/hooks/fleetStore";
+import { useFleet } from "@/ui/hooks/useFleet";
+import { Hint } from "@/ui/screens/Hint";
+import { kindOf } from "@/ui/screens/MailboxItem";
+import { openInStack } from "@/ui/screens/MailboxStack";
+import type { TriageGroup } from "@/ui/screens/mailbox-triage";
 import { listViews } from "./listViews";
 import { useNewItem } from "./mailboxSeen";
 

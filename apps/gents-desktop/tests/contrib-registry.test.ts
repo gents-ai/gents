@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { registry } from "@/contrib/registry";
-import type { Contribution } from "@/contrib/types";
+import { registry } from "@/ui/contrib/registry";
+import type { Contribution } from "@/ui/contrib/types";
 
 const AREA = "test.area";
 const OTHER = "test.other";

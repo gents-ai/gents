@@ -1,8 +1,8 @@
 import { Profiler } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BrowserSurface } from "../src/ui/screens/browser/BrowserSurface";
-import { activeTab, newTab, open, selectTab } from "../src/ui/screens/browser/tabs";
+import { BrowserSurface } from "@/ui/screens/browser/BrowserSurface";
+import { activeTab, newTab, open, selectTab } from "@/ui/screens/browser/tabs";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => undefined) }));
 /* what the native side reports of its pages */
@@ -21,7 +21,7 @@ const shell = vi.hoisted(() => {
 });
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => shell.window }));
 /* the page's hole is measured, which jsdom can't */
-vi.mock("../src/ui/screens/browser/seeThrough", () => ({ seeThrough: () => () => {} }));
+vi.mock("@/ui/screens/browser/seeThrough", () => ({ seeThrough: () => () => {} }));
 
 const NOTES = "https://notes.example/";
 const DOCS = "https://docs.example/";

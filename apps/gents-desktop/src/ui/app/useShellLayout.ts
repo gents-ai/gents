@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 
-import type { Route } from "@/lib/router";
-import type { NavMode } from "@/preferences";
-import { useNavHidden, useNavMode, useNavWidth } from "@/preferences";
-import { useDivider } from "@/lib/divider";
-import { ROOMY_WINDOW, useMediaQuery } from "@/lib/media";
+import type { Route } from "@/ui/lib/router";
+import type { NavMode } from "@/ui/preferences";
+import { useNavHidden, useNavMode, useNavWidth } from "@/ui/preferences";
+import { useDivider } from "@/ui/lib/divider";
+import { ROOMY_WINDOW, useMediaQuery } from "@/ui/lib/media";
 import { dockView } from "./dock-scope";
 import { RAIL_WIDTH, useNavResize } from "./useNavResize";
 import { useSurfaces } from "./surfaces";

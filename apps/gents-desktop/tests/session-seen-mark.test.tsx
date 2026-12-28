@@ -1,11 +1,11 @@
 import { act, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import { resetSessionViews, seenMarks } from "../src/ui/app/sessionViews";
-import { ListedSessionStatus } from "../src/ui/screens/SessionStatus";
-import { sessionKeyOf } from "../src/hooks/fleetStore";
-import { useSessionShown } from "../src/ui/hooks/useSessionShown";
-import type { Route } from "../src/ui/lib/router";
+import { resetSessionViews, seenMarks } from "@/ui/app/sessionViews";
+import { ListedSessionStatus } from "@/ui/screens/SessionStatus";
+import { sessionKeyOf } from "@/hooks/fleetStore";
+import { useSessionShown } from "@/ui/hooks/useSessionShown";
+import type { Route } from "@/ui/lib/router";
 import { node, publish, renderIn, testApp, withApp } from "./app-fixture";
 
 const NODE = "did:key:z6MkAgent";

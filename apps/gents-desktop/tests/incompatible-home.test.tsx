@@ -12,11 +12,11 @@ import {
   type ManagedServerStatus,
 } from "@source-inc/gents-desktop-client";
 
-import App from "../src/App";
-import { DeveloperPanel } from "../src/ui/screens/settings/DeveloperPanel";
-import { IncompatibleHomeScreen } from "../src/components/IncompatibleHomeScreen";
-import { useStartup } from "../src/ui/hooks/useClient";
-import { SetupScreen } from "../src/ui/screens/setup/SetupScreen";
+import App from "@/App";
+import { DeveloperPanel } from "@/ui/screens/settings/DeveloperPanel";
+import { IncompatibleHomeScreen } from "@/components/IncompatibleHomeScreen";
+import { useStartup } from "@/ui/hooks/useClient";
+import { SetupScreen } from "@/ui/screens/setup/SetupScreen";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 
 const HOME = "/Users/test/.gents";

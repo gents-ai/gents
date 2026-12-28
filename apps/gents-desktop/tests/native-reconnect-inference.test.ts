@@ -3,7 +3,7 @@ import type { SessionSummary } from "@source-inc/gents-desktop-client";
 import {
   completedReconnectSession,
   findAssistantResponseMarker,
-} from "../src/lib/nativeSimulatorE2eDom";
+} from "@/lib/nativeSimulatorE2eDom";
 
 const session = (changes: Partial<SessionSummary> = {}): SessionSummary =>
   ({

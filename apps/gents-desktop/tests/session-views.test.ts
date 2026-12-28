@@ -4,7 +4,7 @@ import {
   resetSessionViews,
   restoreSessionViews,
   sessionViews,
-} from "../src/ui/app/sessionViews";
+} from "@/ui/app/sessionViews";
 
 const at = (sequence: number) => ({ key: `row-${sequence}`, offset: 40, sequence });
 

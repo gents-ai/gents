@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import type { QuestionReplyView } from "@source-inc/gents-desktop-client";
-import { useSessionFacts } from "@/hooks/useSelectedSession";
+import { useSessionFacts } from "@/ui/hooks/useSelectedSession";
 import { filedQuestion } from "./FiledQuestion";
 
 export function AnswerText({

@@ -9,15 +9,15 @@ import {
   ComboboxList,
   ComboboxTrigger,
 } from "@gents/ui/components/combobox";
-import { CODE_THEMES } from "@/lib/codeAppearance";
-import { SEARCH_FIELD } from "@/lib/textAssist";
-import { preferences, usePreferences, useTheme } from "@/preferences";
-import type { Theme } from "@/theme";
-import { StackedRow } from "../agent/rows";
+import { CODE_THEMES } from "@/ui/lib/codeAppearance";
+import { SEARCH_FIELD } from "@/ui/lib/textAssist";
+import { preferences, usePreferences, useTheme } from "@/ui/preferences";
+import type { Theme } from "@/ui/theme";
+import { StackedRow } from "@/ui/screens/agent/rows";
 import { ThemeToggle } from "./ThemeToggle";
 
 /* the highlighter loads with the first code shown */
-const InlineDiff = lazy(() => import("../InlineDiff"));
+const InlineDiff = lazy(() => import("@/ui/screens/InlineDiff"));
 
 const SAMPLE: ToolDiffLineView[] = (
   [

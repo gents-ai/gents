@@ -1,7 +1,7 @@
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { isMobileBackSwipe, useMobileBackSwipe } from "../src/hooks/useMobileBackSwipe";
+import { isMobileBackSwipe, useMobileBackSwipe } from "@/hooks/useMobileBackSwipe";
 
 describe("mobile back swipe", () => {
   it("accepts a deliberate right swipe beginning at the left edge", () => {

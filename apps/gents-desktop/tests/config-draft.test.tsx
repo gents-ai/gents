@@ -4,8 +4,8 @@ import { useLayoutEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BridgeInvokeError } from "@source-inc/gents-desktop-client";
 
-import { useDraft } from "../src/ui/screens/agent/draft";
-import { DraftActions, TextRow } from "../src/ui/screens/agent/editors";
+import { useDraft } from "@/ui/screens/agent/draft";
+import { DraftActions, TextRow } from "@/ui/screens/agent/editors";
 
 function Harness({
   persist,

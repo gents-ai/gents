@@ -14,14 +14,14 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@gents/ui/components/input-group";
-import { keysHere, otherWith, useCommands, type Command } from "@/commands/commands";
-import { chordKeys, chordText, useChosenKeys, type Chord } from "@/commands/keys";
-import { queryWords } from "@/lib/search";
-import { SEARCH_FIELD } from "@/lib/textAssist";
-import { isOn, preferences, usePreferences } from "@/preferences";
-import { Group } from "../agent/rows";
-import { COMMAND_GROUPS, fixedKeys } from "../fixedKeys";
-import { Hint } from "../Hint";
+import { keysHere, otherWith, useCommands, type Command } from "@/ui/commands/commands";
+import { chordKeys, chordText, useChosenKeys, type Chord } from "@/ui/commands/keys";
+import { queryWords } from "@/ui/lib/search";
+import { SEARCH_FIELD } from "@/ui/lib/textAssist";
+import { isOn, preferences, usePreferences } from "@/ui/preferences";
+import { Group } from "@/ui/screens/agent/rows";
+import { COMMAND_GROUPS, fixedKeys } from "@/ui/screens/fixedKeys";
+import { Hint } from "@/ui/screens/Hint";
 import {
   ChordCaps,
   Keycaps,

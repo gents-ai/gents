@@ -6,12 +6,12 @@ import type {
   DesktopClientSnapshot,
   SessionSummary,
 } from "@source-inc/gents-desktop-client";
-import { SessionsScreen } from "../src/ui/screens/SessionsScreen";
-import { SessionScreen } from "../src/ui/screens/SessionScreen";
+import { SessionsScreen } from "@/ui/screens/SessionsScreen";
+import { SessionScreen } from "@/ui/screens/SessionScreen";
 import { node, renderIn, testApp, withApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 
-vi.mock("../src/ui/screens/BehaviorPicker", () => ({
+vi.mock("@/ui/screens/BehaviorPicker", () => ({
   AgentPicker: () => <button type="button">Agent</button>,
 }));
 

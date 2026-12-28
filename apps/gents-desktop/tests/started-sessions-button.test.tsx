@@ -1,8 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import { workspace } from "@/app/workspace";
-import { StartedSessionsButton } from "../src/ui/screens/StartedSessionsButton";
+import { workspace } from "@/ui/app/workspace";
+import { StartedSessionsButton } from "@/ui/screens/StartedSessionsButton";
 import { node, testApp, withApp } from "./app-fixture";
 
 const session = (overrides: Partial<SessionSummary>): SessionSummary => ({

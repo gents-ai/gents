@@ -1,5 +1,5 @@
 import type { RenderedToolCallView } from "@source-inc/gents-desktop-client";
-import type { TranscriptEntry } from "@/screens/transcript-groups";
+import type { TranscriptEntry } from "@/ui/screens/transcript-groups";
 import { turnTools } from "./turnChanges";
 
 /** A turn longer than this says how long it worked beside its reply's

@@ -1,13 +1,13 @@
 import { FileDiff } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
 import { cn } from "@gents/ui/lib/utils";
-import { dockScopeOf, useDockFor } from "@/app/workspace";
-import { useFleet } from "@/hooks/useFleet";
-import { useSelectedSessionValue } from "@/hooks/useSelectedSession";
-import { Hint } from "@/screens/Hint";
-import { usePendingReview, useSessionReviewReads } from "../../hooks/sessionReview";
-import type { SessionScope } from "../../lib/recordedFiles";
-import { startedUnderId } from "../hooks/useFleet";
+import { dockScopeOf, useDockFor } from "@/ui/app/workspace";
+import { useFleet } from "@/ui/hooks/useFleet";
+import { useSelectedSessionValue } from "@/ui/hooks/useSelectedSession";
+import { Hint } from "@/ui/screens/Hint";
+import { usePendingReview, useSessionReviewReads } from "@/hooks/sessionReview";
+import type { SessionScope } from "@/lib/recordedFiles";
+import { startedUnderId } from "@/ui/hooks/useFleet";
 import { changesView, useShownChanges } from "./changes";
 
 const SURFACE = "changes";

@@ -1,5 +1,5 @@
-import { errorText } from "../lib/errorText";
-import { plainError } from "../lib/plainError";
+import { errorText } from "@/lib/errorText";
+import { plainError } from "@/lib/plainError";
 
 /** Tells the person about a failure: a line in plain words and, where it
     isn't the whole of it, the original text to show under Details. */

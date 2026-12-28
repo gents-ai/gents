@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@gents/ui/lib/utils";
-import { thinScrollbar } from "@/lib/scrollbar";
+import { thinScrollbar } from "@/ui/lib/scrollbar";
 
 export function TranscriptScrollViewport({
   children,

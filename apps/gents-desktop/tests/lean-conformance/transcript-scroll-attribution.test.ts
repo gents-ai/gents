@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { isReaderScroll, shouldLandAtTop } from "../../src/ui/lib/scrollAttribution";
+import { isReaderScroll, shouldLandAtTop } from "@/ui/lib/scrollAttribution";
 import { loadLeanFamilyCases } from "./leanGenerator";
 
 it("attributes transcript scrolls and top landings identically to the Lean owner", async () => {

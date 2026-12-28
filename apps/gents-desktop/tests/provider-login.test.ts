@@ -3,8 +3,8 @@ import {
   createDesktopApiAdapter,
   tauriTransport,
 } from "@source-inc/gents-desktop-client";
-import { providerSignInState } from "../src/ui/screens/setup/inferenceSetupForm";
-import { ceilingFromInit } from "../src/ui/screens/setup/OnboardingWizard";
+import { providerSignInState } from "@/ui/screens/setup/inferenceSetupForm";
+import { ceilingFromInit } from "@/ui/screens/setup/OnboardingWizard";
 
 const { invoke, listen } = vi.hoisted(() => ({
   invoke: vi.fn(),

@@ -8,7 +8,7 @@ import {
   needsFirstRunSetup,
   nodeSetUp,
   shouldRebindSetupDefault,
-} from "../src/ui/lib/firstRun";
+} from "@/ui/lib/firstRun";
 
 describe("first-run inference gate", () => {
   it("treats only a persisted non-local enrollment as a saved remote setup", () => {

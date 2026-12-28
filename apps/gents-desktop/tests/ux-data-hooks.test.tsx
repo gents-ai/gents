@@ -7,8 +7,12 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import type { UxContext, UxDataCallResult, UxDataWatchEvent } from "@/sandbox/contract";
-import { useQuery } from "@/sandbox/data-hooks";
+import type {
+  UxContext,
+  UxDataCallResult,
+  UxDataWatchEvent,
+} from "@/ui/sandbox/contract";
+import { useQuery } from "@/ui/sandbox/data-hooks";
 
 const ROW_CAP = 3;
 const STRING_CAP = 8;

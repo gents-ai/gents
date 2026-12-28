@@ -1,6 +1,6 @@
-import { useApp } from "@/app/AppContext";
-import { nodeIsUnknown } from "../../hooks/fleetStore";
-import { useFleet } from "../hooks/useFleet";
+import { useApp } from "@/ui/app/AppContext";
+import { nodeIsUnknown } from "@/hooks/fleetStore";
+import { useFleet } from "@/ui/hooks/useFleet";
 import { NewSession } from "./session/NewSession";
 import { OpenSession } from "./session/OpenSession";
 import { SessionOnUnknownNode } from "./session/SessionUnavailable";

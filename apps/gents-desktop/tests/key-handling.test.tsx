@@ -3,13 +3,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const navigate = vi.hoisted(() => vi.fn());
 const openSearch = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/router", async (actual) => ({
-  ...(await actual<typeof import("../src/ui/lib/router")>()),
+vi.mock("@/ui/lib/router", async (actual) => ({
+  ...(await actual<typeof import("@/ui/lib/router")>()),
   navigate,
 }));
 /* the palette registers its own command; this stand-in does the same */
-vi.mock("@/screens/SearchPalette", async () => {
-  const { registerCommand } = await import("@/commands/commands");
+vi.mock("@/ui/screens/SearchPalette", async () => {
+  const { registerCommand } = await import("@/ui/commands/commands");
   registerCommand({
     id: "search",
     title: "Search",
@@ -20,9 +20,9 @@ vi.mock("@/screens/SearchPalette", async () => {
   return { openSearch };
 });
 
-import { useHistoryInputs } from "../src/ui/lib/history-inputs";
-import { Shortcuts } from "../src/ui/screens/Shortcuts";
-import { commandKey, IS_MAC, isEnter, keyTaken } from "../src/ui/screens/shortcutKeys";
+import { useHistoryInputs } from "@/ui/lib/history-inputs";
+import { Shortcuts } from "@/ui/screens/Shortcuts";
+import { commandKey, IS_MAC, isEnter, keyTaken } from "@/ui/screens/shortcutKeys";
 import { renderIn, testApp } from "./app-fixture";
 
 const mod = IS_MAC ? "metaKey" : "ctrlKey";
@@ -76,7 +76,7 @@ describe("focusing the composer", () => {
   const desktopShortcuts = async () => {
     (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
     vi.resetModules();
-    const { Shortcuts } = await import("../src/ui/screens/Shortcuts");
+    const { Shortcuts } = await import("@/ui/screens/Shortcuts");
     const fixture = await import("./app-fixture");
     fixture.renderIn(fixture.testApp(), <Shortcuts />);
   };

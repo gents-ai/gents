@@ -3,19 +3,19 @@ import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import type { RenderedToolCallView } from "@source-inc/gents-desktop-client";
-import { messagePlaces } from "@/app/messagePlaces";
-import type { ChangedTurn } from "@/lib/turnChanges";
-import type { Route } from "@/lib/router";
+import { messagePlaces } from "@/ui/app/messagePlaces";
+import type { ChangedTurn } from "@/ui/lib/turnChanges";
+import type { Route } from "@/ui/lib/router";
 import {
   changesView,
   resetChangesView,
   useLoadedTurns,
   useShownChanges,
-} from "@/screens/changes";
-import { TranscriptPanel } from "@/screens/Transcript";
-import { TurnPicker } from "@/screens/TurnPicker";
-import { NO_PARENT } from "@/screens/parentWork";
-import { NO_WORKERS } from "@/screens/workers";
+} from "@/ui/screens/changes";
+import { TranscriptPanel } from "@/ui/screens/Transcript";
+import { TurnPicker } from "@/ui/screens/TurnPicker";
+import { NO_PARENT } from "@/ui/screens/parentWork";
+import { NO_WORKERS } from "@/ui/screens/workers";
 import { renderRouted, testApp } from "./app-fixture";
 import {
   assistantMessage,

@@ -9,7 +9,7 @@ import {
 } from "@gents/shell";
 import { AppToaster } from "./ui/app/AppToaster";
 import { RepairBanner } from "./ui/app/RepairBanner";
-import { showFailure } from "@/lib/failure";
+import { showFailure } from "@/ui/lib/failure";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
 
 import { ErrorBoundary } from "./components/ErrorBoundary";

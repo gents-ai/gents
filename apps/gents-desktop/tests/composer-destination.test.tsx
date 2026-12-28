@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { goalDeliveryStorage } from "./goal-delivery-storage";
 import { acceptedChatReply } from "./chat-delivery-fixture";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
-import { useComposerSend } from "../src/ui/screens/session/useComposerSend";
-import { ActiveNodeLabel } from "../src/ui/app/ActiveNodeLabel";
-import { AgentScreen } from "../src/ui/screens/agent/AgentScreen";
+import { useComposerSend } from "@/ui/screens/session/useComposerSend";
+import { ActiveNodeLabel } from "@/ui/app/ActiveNodeLabel";
+import { AgentScreen } from "@/ui/screens/agent/AgentScreen";
 import { deployment } from "./config-panel-wiring/fixtures";
 import { node, renderIn, testApp, withApp } from "./app-fixture";
 

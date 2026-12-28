@@ -1,8 +1,8 @@
 import { render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { applyReducedMotion, reducedMotion, resolveReducedMotion } from "@/motion";
-import { StreamText } from "@/screens/StreamText";
+import { applyReducedMotion, reducedMotion, resolveReducedMotion } from "@/ui/motion";
+import { StreamText } from "@/ui/screens/StreamText";
 
 function systemReduces(reduce: boolean) {
   vi.stubGlobal("matchMedia", (query: string) => ({
@@ -52,7 +52,7 @@ describe("reduce motion", () => {
       removeEventListener: () => {},
     }));
     vi.resetModules();
-    const { applyChosenAppearance } = await import("@/preferences");
+    const { applyChosenAppearance } = await import("@/ui/preferences");
     applyChosenAppearance();
     expect(document.documentElement.dataset.reduceMotion).toBeUndefined();
     system.reduce = true;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { joinList } from "../../src/ui/lib/sharedStore";
+import { joinList } from "@/ui/lib/sharedStore";
 import { loadLeanFamilyCases } from "./leanGenerator";
 
 describe("generated seen merge", () => {

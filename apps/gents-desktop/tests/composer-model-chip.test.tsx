@@ -14,8 +14,8 @@ import type {
   DesktopSessionSnapshot,
 } from "@source-inc/gents-desktop-client";
 
-import { href } from "../src/ui/lib/router";
-import { SessionScreen } from "../src/ui/screens/SessionScreen";
+import { href } from "@/ui/lib/router";
+import { SessionScreen } from "@/ui/screens/SessionScreen";
 import { node, publishSnapshot, testApp, withApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 

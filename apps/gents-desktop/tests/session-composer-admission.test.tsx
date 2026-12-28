@@ -2,11 +2,11 @@ import pressAction from "../../../crates/gents/proofs/tla/generated/traces/MCDes
 import pressOwner from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopComposerPressOwner.json";
 import pressRepeat from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopComposerPressRepeat.json";
 import pressGreen from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopComposerPress.sample-1.json";
-import { preferences } from "../src/ui/preferences";
+import { preferences } from "@/ui/preferences";
 import traceSteerAfterStop from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptSteerAfterStop.json";
 import traceUnfenced from "../../../crates/gents/proofs/tla/generated/traces/MCConversationVisibilityUnfenced.json";
 import traceHandoff from "../../../crates/gents/proofs/tla/generated/traces/MCConversationVisibilityHandoff.json";
-import { chat } from "../src/hooks/chatStore";
+import { chat } from "@/hooks/chatStore";
 import traceBlink from "../../../crates/gents/proofs/tla/generated/traces/MCInterruptDeliveryBlink.json";
 import traceReopen from "../../../crates/gents/proofs/tla/generated/traces/MCInterruptDeliveryReopen.json";
 import traceClaim from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptClaim.json";
@@ -41,8 +41,8 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { SessionScreen } from "../src/ui/screens/SessionScreen";
-import { SETTLE_MS } from "../src/ui/screens/stream-reveal";
+import { SessionScreen } from "@/ui/screens/SessionScreen";
+import { SETTLE_MS } from "@/ui/screens/stream-reveal";
 import {
   type ChatSendRequest,
   type DesktopSessionSnapshot,
@@ -50,27 +50,27 @@ import {
   type DeploymentView,
 } from "@source-inc/gents-desktop-client";
 import { projectChatShell } from "@source-inc/gents-desktop-chat";
-import type { DesktopApp } from "../src/hooks/desktopApp";
+import type { DesktopApp } from "@/hooks/desktopApp";
 import { node, testApp, withApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 import { MemoryNavProvider } from "@gents/shell";
-import { writeSession } from "../src/hooks/sessionStore";
+import { writeSession } from "@/hooks/sessionStore";
 import { composerText, typeInComposer, typeText } from "./composer-field";
-import { CHAT_SEND_DEADLINE_MS } from "../src/hooks/chatDelivery";
-import { loadChatDrafts } from "../src/hooks/chatDrafts";
+import { CHAT_SEND_DEADLINE_MS } from "@/hooks/chatDelivery";
+import { loadChatDrafts } from "@/hooks/chatDrafts";
 import { goalControl, observedGoal } from "./goal-state-fixture";
 
 const navigate = vi.hoisted(() => vi.fn());
 const markdownRender = vi.hoisted(() => vi.fn());
-vi.mock("../src/ui/screens/Markdown", () => ({
+vi.mock("@/ui/screens/Markdown", () => ({
   CopyButton: () => null,
   Markdown: ({ children }: { children: string }) => {
     markdownRender(children);
     return <div>{children}</div>;
   },
 }));
-vi.mock("@/lib/router", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/ui/lib/router")>()),
+vi.mock("@/ui/lib/router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/ui/lib/router")>()),
   navigate,
 }));
 
@@ -84,7 +84,7 @@ beforeEach(() => {
   );
 });
 
-vi.mock("../src/ui/screens/BehaviorPicker", () => ({
+vi.mock("@/ui/screens/BehaviorPicker", () => ({
   AgentPicker: () => null,
 }));
 

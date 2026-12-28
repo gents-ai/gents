@@ -21,13 +21,13 @@ async function load() {
   vi.resetModules();
   const fixture = await import("./app-fixture");
   const { deployment } = await import("./config-panel-wiring/fixtures");
-  const { Shortcuts } = await import("../src/ui/screens/Shortcuts");
-  const { useFollowRoute } = await import("../src/ui/hooks/useFollowRoute");
-  const { resetSessionTrail } = await import("../src/hooks/sessionTrail");
-  const views = await import("../src/ui/app/sessionViews");
-  const router = await import("../src/ui/lib/router");
-  const commands = await import("../src/ui/commands/commands");
-  const dispatch = await import("../src/ui/commands/dispatch");
+  const { Shortcuts } = await import("@/ui/screens/Shortcuts");
+  const { useFollowRoute } = await import("@/ui/hooks/useFollowRoute");
+  const { resetSessionTrail } = await import("@/hooks/sessionTrail");
+  const views = await import("@/ui/app/sessionViews");
+  const router = await import("@/ui/lib/router");
+  const commands = await import("@/ui/commands/commands");
+  const dispatch = await import("@/ui/commands/dispatch");
   resetSessionTrail();
   views.resetSessionViews();
   views.seenMarks.start("2026-11-01T00:00:00Z");
@@ -105,7 +105,7 @@ describe("the session keys", () => {
     go("old");
     go("mid");
     await act(async () => {
-      const router = await import("../src/ui/lib/router");
+      const router = await import("@/ui/lib/router");
       router.navigate({ name: "sessions" });
     });
     back();
@@ -159,7 +159,7 @@ describe("the session keys", () => {
 
   it("visit the sessions new since they were looked at, newest first", async () => {
     const { open, go, views } = await load();
-    const { sessionKeyOf } = await import("../src/hooks/fleetStore");
+    const { sessionKeyOf } = await import("@/hooks/fleetStore");
     const { deployment } = await import("./config-panel-wiring/fixtures");
     /* "mid" was on screen since its work finished */
     views.seenMarks.set(
@@ -180,7 +180,7 @@ describe("the session keys", () => {
 
   it("leave the key alone with no new session", async () => {
     const { views, commands, dispatch } = await load();
-    const { sessionKeyOf } = await import("../src/hooks/fleetStore");
+    const { sessionKeyOf } = await import("@/hooks/fleetStore");
     const { deployment } = await import("./config-panel-wiring/fixtures");
     for (const id of ["old", "mid", "new"])
       views.seenMarks.set(

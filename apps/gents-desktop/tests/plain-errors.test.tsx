@@ -3,9 +3,9 @@ import { Toaster } from "@gents/ui/components/sonner";
 import { toast } from "sonner";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { plainError } from "../src/lib/plainError";
-import { shownFailure } from "../src/hooks/actionFailure";
-import { toastFailure } from "../src/ui/lib/failure";
+import { plainError } from "@/lib/plainError";
+import { shownFailure } from "@/hooks/actionFailure";
+import { toastFailure } from "@/ui/lib/failure";
 
 const bridge = (code: string, message: string, retryable?: boolean) =>
   Object.assign(new Error(message), {

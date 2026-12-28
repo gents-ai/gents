@@ -7,9 +7,9 @@ import type {
   SharingAvailability,
   SharingDecision,
   SharingMember,
-} from "../../../hooks/sharing";
-import { useThisAppDid } from "@/hooks/useClient";
-import { EmptyList } from "../agent/ListDetail";
+} from "@/hooks/sharing";
+import { useThisAppDid } from "@/ui/hooks/useClient";
+import { EmptyList } from "@/ui/screens/agent/ListDetail";
 import { DecisionRow } from "./History";
 import { MemberRow } from "./Members";
 
