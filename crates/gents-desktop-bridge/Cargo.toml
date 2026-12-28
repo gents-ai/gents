@@ -58,7 +58,6 @@ gents-claude-login.workspace = true
 gents-desktop-core.workspace = true
 gents-protocol.workspace = true
 hostname.workspace = true
-notify = { version = "8.2", default-features = false, features = ["macos_kqueue"] }
 edge.workspace = true
 net.workspace = true
 url.workspace = true

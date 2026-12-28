@@ -1,5 +1,7 @@
 #[path = "e2e_runtime/agent_workers.rs"]
 mod agent_workers;
+#[path = "e2e_runtime/approval_names_its_call.rs"]
+mod approval_names_its_call;
 #[path = "e2e_runtime/attachment_paths.rs"]
 mod attachment_paths;
 #[cfg(unix)]
