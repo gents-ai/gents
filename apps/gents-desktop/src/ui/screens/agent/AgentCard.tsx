@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type {
   DesktopOperationsSnapshot,
-  InstalledPack,
   SessionSummary,
 } from "@source-inc/gents-desktop-client";
 import { nodeKeyOf, type NodeView } from "../../../hooks/fleetStore";
@@ -35,7 +34,7 @@ import { useProviderUsage } from "@/hooks/useProviders";
 import { ProviderLogo } from "../ProviderLogo";
 import { agentOf, backendOf } from "@/lib/agents";
 import { RunNodeButton } from "./LocalServer";
-import { errorText } from "../../../lib/errorText";
+import { usePackInventory } from "../packs/usePackInventory";
 import { shortPath } from "@/lib/paths";
 import { NO_SESSIONS, useFleet } from "@/hooks/useFleet";
 
@@ -130,37 +129,19 @@ export function Summary({
   );
 }
 
-type PacksRead = InstalledPack[] | { failed: string } | undefined;
-
-/** The node's installed packs: undefined while read, and why when the read
-    failed. */
-function usePacks(): PacksRead {
-  const { actions } = useApp();
-  const [packs, setPacks] = useState<PacksRead>(undefined);
-  useEffect(() => {
-    let alive = true;
-    /* an adapter without the read, like one that fails it, leaves packs unknown */
-    Promise.resolve()
-      .then(() => actions.listInstalledPacks())
-      .then(
-        (report) => alive && setPacks(report.packs),
-        (error: unknown) => alive && setPacks({ failed: errorText(error) }),
-      );
-    return () => {
-      alive = false;
-    };
-  }, [actions]);
-  return packs;
-}
-
-function PacksValue({ packs }: { packs: PacksRead }) {
-  if (packs === undefined) return <Skeleton className="h-4 w-28 bg-foreground/10" />;
-  if (!Array.isArray(packs))
+function PacksValue({ deployment }: { deployment: NodeView }) {
+  const {
+    listing: { packs, unread },
+    local,
+  } = usePackInventory(deployment);
+  if (unread)
     return (
-      <span title={packs.failed} className="truncate text-muted-foreground">
+      <span title={unread} className="truncate text-muted-foreground">
         Couldn’t read
       </span>
     );
+  if (packs === null) return <Skeleton className="h-4 w-28 bg-foreground/10" />;
+  if (packs.length === 0 && !local) return <span>None installed</span>;
   if (packs.length === 0)
     return (
       <span className="truncate">
@@ -285,7 +266,6 @@ export function AgentCard({
   const reach = useNodeReach(deployment);
   const home = useHomeFolder();
   const homeDid = useHomeDid();
-  const packs = usePacks();
   const node = deployment.node;
   const name = node.displayName ?? deployment.label;
   const [ops, setOps] = useState<DesktopOperationsSnapshot | null>(null);
@@ -414,7 +394,7 @@ export function AgentCard({
           <InferenceSummary backends={backends} limit={limit} />
         </Summary>
         <Summary label="Packs" to={section("packs")}>
-          <PacksValue packs={packs} />
+          <PacksValue deployment={deployment} />
         </Summary>
         <ConnectionSummary
           deployment={deployment}
