@@ -111,19 +111,25 @@ def measure(manifest, manifest_dir, root, llvm_cov, inventory=None):
         raise ValueError("production inventory has no workspace Rust functions or lines")
     runs = []
     names = set()
+    profiles = set()
     for item in manifest["runs"]:
         binary, test, seconds = item["binary"], item.get("test"), item["seconds"]
         if not isinstance(binary, str) or not binary:
             raise ValueError("runs need a binary name")
         if test is not None and (not isinstance(test, str) or not test):
             raise ValueError("individual runs need a test name")
-        if not math.isfinite(seconds) or seconds <= 0:
+        if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds <= 0:
             raise ValueError("runs need positive elapsed seconds")
         if (binary, test) in names:
             raise ValueError(f"duplicate run: {(binary, test)}")
         names.add((binary, test))
         if not item["profile"]:
             raise ValueError(f"missing profile for {(binary, test)}")
+        info = (manifest_dir / item["profile"]).stat()
+        identity = (info.st_dev, info.st_ino)
+        if identity in profiles:
+            raise ValueError(f"reused profile for {(binary, test)}")
+        profiles.add(identity)
         observed = export(llvm_cov, manifest_dir, root, item["objects"], item["profile"])
         runs.append(Run(binary, test, seconds, observed.intersect(inventory)))
     if not runs:

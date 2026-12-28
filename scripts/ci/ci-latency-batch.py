@@ -9,6 +9,9 @@ from pathlib import Path
 import sys
 
 
+GATE = "PR workflow start-to-gate"
+
+
 def duration(value):
     number = float(value)
     if isinstance(value, bool) or not math.isfinite(number) or number < 0:
@@ -22,7 +25,7 @@ def sample(record_path, timestamp):
     run_id, unit = record["run_id"], record["unit"]
     if not isinstance(run_id, str) or not run_id.isascii() or not run_id.isdecimal():
         raise ValueError("invalid run ID")
-    if not isinstance(unit, str) or not unit:
+    if not isinstance(unit, str) or not unit or unit == GATE:
         raise ValueError("invalid unit")
     steps = []
     for entry in latency["steps"]:
@@ -57,6 +60,8 @@ def append(root, data):
         try:
             entry = sample(record, timestamp)
             if dates is not None:
+                if record.relative_to(root).parts[0] != entry["run_id"]:
+                    raise ValueError("artifact belongs to another run")
                 entry["timestamp"] = dates[entry["run_id"]]
         except (OSError, KeyError, TypeError, ValueError) as error:
             print(f"ci-latency: skipping {record.parent.relative_to(root)} ({type(error).__name__})",
@@ -67,7 +72,7 @@ def append(root, data):
             added.append(json.dumps(entry) + "\n")
             seen.add(key)
     for gate in sorted(root.glob("*.gate")):
-        key = (gate.stem, "PR workflow start-to-gate")
+        key = (gate.stem, GATE)
         if key in seen or not dates or gate.stem not in dates:
             continue
         created = dates[gate.stem]

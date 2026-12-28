@@ -42,7 +42,7 @@ data-encoding = { version = "2" }
 defra-pinc = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a70117b3cbc70a0b38126d3baa2157cd92e1477c", default-features = false, features = ["hub"] }
 deranged = { version = "0.5", features = ["powerfmt", "serde"] }
 derive_more = { version = "2", features = ["add", "add_assign", "as_ref", "deref", "deref_mut", "display", "from", "from_str", "index", "index_mut", "into", "into_iterator", "is_variant", "not"] }
-digest-93f6ce9d446188ac = { package = "digest", version = "0.10", features = ["oid", "std"] }
+digest-93f6ce9d446188ac = { package = "digest", version = "0.10", features = ["std"] }
 digest-a6292c17cd707f01 = { package = "digest", version = "0.11", features = ["alloc", "mac", "oid", "zeroize"] }
 ed25519 = { version = "3", default-features = false, features = ["alloc", "serde"] }
 ed25519-dalek = { version = "3", features = ["alloc", "serde"] }
@@ -69,7 +69,6 @@ idna = { version = "1" }
 indexmap = { version = "2", features = ["serde"] }
 inputs = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a70117b3cbc70a0b38126d3baa2157cd92e1477c", default-features = false, features = ["embedding-http"] }
 itertools = { version = "0.14" }
-lazy_static = { version = "1", default-features = false, features = ["spin_no_std"] }
 libc = { version = "0.2", features = ["extra_traits"] }
 log = { version = "0.4", default-features = false, features = ["std"] }
 memchr = { version = "2" }
@@ -77,8 +76,7 @@ miniz_oxide = { version = "0.8", features = ["simd"] }
 nuclei = { version = "0.5" }
 num-bigint = { version = "0.4" }
 num-integer = { version = "0.1", features = ["i128"] }
-num-iter = { version = "0.1", default-features = false, features = ["i128", "std"] }
-num-traits = { version = "0.2", features = ["i128", "libm"] }
+num-traits = { version = "0.2", features = ["i128"] }
 once_cell = { version = "1" }
 opentelemetry = { version = "0.32", default-features = false, features = ["metrics", "trace"] }
 percent-encoding = { version = "2" }
@@ -214,7 +212,6 @@ elliptic-curve = { version = "0.14", default-features = false, features = ["ecdh
 event-listener = { version = "5" }
 event-listener-strategy = { version = "0.5" }
 futures-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs", "logging", "tls12"] }
-getrandom-6f8ce4dd05d13bba = { package = "getrandom", version = "0.2", default-features = false, features = ["std"] }
 getrandom-9fbad63c4bcf4a8f = { package = "getrandom", version = "0.4", default-features = false, features = ["std", "sys_rng"] }
 hmac = { version = "0.13", default-features = false, features = ["zeroize"] }
 hpke = { version = "0.15", default-features = false, features = ["alloc", "chacha", "mlkem", "nistp", "x25519"] }
@@ -229,7 +226,6 @@ rustix = { version = "1", features = ["event", "mm", "net", "param", "pipe", "pr
 rustls = { version = "0.23", default-features = false, features = ["logging", "prefer-post-quantum", "std", "tls12"] }
 sha2-a6292c17cd707f01 = { package = "sha2", version = "0.11", features = ["zeroize"] }
 sha3 = { version = "0.12", features = ["zeroize"] }
-spin = { version = "0.9" }
 syn-f595c2ba2a3f28df = { package = "syn", version = "2", default-features = false, features = ["extra-traits"] }
 tinystr = { version = "0.8", features = ["zerovec"] }
 unic-langid = { version = "0.9" }

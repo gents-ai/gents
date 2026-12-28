@@ -303,6 +303,29 @@ pub(super) async fn create_held_agent_request(
     gents_store::graphql::created_doc_id(&response, "AgentRequest").unwrap()
 }
 
+pub(super) async fn read_request_state_and_generation(
+    access: &gents_store::config_client::ConfigAccess,
+    request_id: &str,
+) -> (Option<String>, Option<i64>) {
+    use gents_protocol::document_query::{
+        fields::agent_request as fields, Filter, Query, Selection,
+    };
+    let query = Query::select(
+        Selection::new()
+            .field(fields::LIFECYCLE_STATE)
+            .field(fields::EXECUTED_RUNTIME_GENERATION),
+    )
+    .filter(Filter::eq(fields::REQUEST_ID, request_id))
+    .limit(1)
+    .render();
+    let response = access.read(&query).await.unwrap();
+    let row = &response["data"]["AgentRequest"][0];
+    (
+        row["lifecycle_state"].as_str().map(str::to_owned),
+        row["executed_runtime_generation"].as_i64(),
+    )
+}
+
 pub(super) fn request(agent_did: Option<&str>, session_id: &str) -> AgentRequest {
     AgentRequest {
         retry_parent_request_doc_id: None,

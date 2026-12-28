@@ -27,7 +27,7 @@ export type InstalledPackList = {
 };
 
 const UNREAD_PACKS: InstalledPackList = { packs: null, unread: null };
-const remoteReads = new Map<string, symbol>();
+const reads = new Map<string | undefined, symbol>();
 
 const installed = createStore<
   InstalledPackList & {
@@ -38,7 +38,7 @@ const installed = createStore<
 
 export async function readInstalledPacks(api: PackApi, nodeDid?: string) {
   const read = Symbol();
-  if (nodeDid) remoteReads.set(nodeDid, read);
+  reads.set(nodeDid, read);
   let result: InstalledPackList;
   try {
     const report = await api.listInstalledPacks(nodeDid);
@@ -46,9 +46,9 @@ export async function readInstalledPacks(api: PackApi, nodeDid?: string) {
   } catch (error) {
     result = { packs: [], unread: errorText(error) };
   }
+  if (reads.get(nodeDid) !== read) return;
+  reads.delete(nodeDid);
   if (nodeDid) {
-    if (remoteReads.get(nodeDid) !== read) return;
-    remoteReads.delete(nodeDid);
     installed.setState((s) => ({ byNode: { ...s.byNode, [nodeDid]: result } }));
   } else {
     installed.setState(result);
@@ -187,7 +187,7 @@ export const keepPackPlace = (place: string, patch: Partial<PackPlace>) =>
   }));
 
 export function resetInstalledPacks() {
-  remoteReads.clear();
+  reads.clear();
   installed.setState({ ...UNREAD_PACKS, byNode: {}, info: {} }, true);
   account.setState({ username: undefined });
   listView.setState({ registry: null, scroll: { installed: 0, registry: 0 } });

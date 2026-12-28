@@ -42,7 +42,7 @@ const TEST_TRAIT_IMPLEMENTATIONS: &[(&str, usize, &str)] = &[];
 #[rustfmt::skip]
 const TEST_SLEEPS: &[(&str, usize, &str)] = &[
     ("gents", 3, "OS thread/FD settle polls (proc_pidinfo, /dev/fd) and external Weak<defra_node::Node> drop wait in isolated node_release_tests"),
-    ("gents-cli", 4, "external tiny_http port release, TCP bind readiness, startup-gate HTTP readiness, and a 2 s P2P lsof observation window"),
+    ("gents-cli", 4, "external loopback server port release, TCP bind readiness, startup-gate HTTP readiness, and a 2 s P2P lsof observation window"),
     ("gents-client-host", 2, "cross-process IPC/HTTP readiness where no OS notification seam exists (local listener connect and Windows ConPTY runtime status)"),
     ("gents-fs-runner", 2, "cross-process file-gate polling and wall-budget pause in the synchronous fs-runner"),
     ("gents-lean-contract", 1, "cross-process file-lock contention hold"),

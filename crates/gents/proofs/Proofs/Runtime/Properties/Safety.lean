@@ -110,8 +110,11 @@ theorem terminal_irreversibility
     rw [h_pre] at h_terminal
     exact (pending_not_terminal h_terminal).elim
   | interrupt_before_claim h_pre _ _ _ =>
-    rw [h_pre] at h_terminal
-    exact (pending_not_terminal h_terminal).elim
+    rcases h_pre with h_pending | h_workspace
+    · rw [h_pending] at h_terminal
+      exact (pending_not_terminal h_terminal).elim
+    · rw [h_workspace] at h_terminal
+      exact (workspaceBindingPending_not_terminal h_terminal).elim
   | interrupt_claimed h_pre _ _ _ =>
     rw [h_pre] at h_terminal
     exact (claimed_not_terminal h_terminal).elim

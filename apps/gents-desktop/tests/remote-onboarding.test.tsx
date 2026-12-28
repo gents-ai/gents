@@ -547,7 +547,7 @@ describe("remote onboarding", () => {
       .closest("section")!;
     const row = within(remote).getByTestId("pending-node");
     expect(row).toHaveTextContent(request.nodeDid);
-    expect(row).toHaveTextContent(`Waiting for ${request.nodeDid} to accept`);
+    expect(row).toHaveTextContent("Access request pending");
     /* a request on its way is not "nothing paired" */
     expect(screen.queryByText("No remote nodes paired.")).not.toBeInTheDocument();
 

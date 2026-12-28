@@ -15,11 +15,18 @@ pub struct DiscoverToolsArgs {
 #[derive(Clone)]
 pub struct DiscoverToolsTool {
     ctx: MetaToolContext,
+    /// Services whose own tools could not be listed when these were built.
+    unlisted: Vec<String>,
 }
 
 impl DiscoverToolsTool {
+    #[cfg(test)]
     pub(crate) fn new(ctx: MetaToolContext) -> Self {
-        Self { ctx }
+        Self::with_unlisted(ctx, Vec::new())
+    }
+
+    pub(crate) fn with_unlisted(ctx: MetaToolContext, unlisted: Vec<String>) -> Self {
+        Self { ctx, unlisted }
     }
 }
 
@@ -31,16 +38,26 @@ impl Tool for DiscoverToolsTool {
     type Output = String;
 
     async fn definition(&self, _prompt: String) -> ToolDefinition {
-        ToolDefinition {
-            name: Self::NAME.to_string(),
-            description: "Browse or search available MCP data service tools. Returns a compact \
+        let mut description =
+            "Browse or search available MCP data service tools. Returns a compact \
                 index of services and their tools (name + one-line description). Call with \
                 no query to list all services, or provide a search query to filter. Use \
                 describe_tool to get the compact required/optional argument contract before \
                 calling a tool; request raw_schema only when exact JSON Schema is needed. \
                 Native direct tools such as file or bash tools are not data services and are \
                 described by their own tool definitions."
-                .to_string(),
+                .to_string();
+        if !self.unlisted.is_empty() {
+            description.push_str(&format!(
+                " These selected services did not answer when your tools were prepared, so \
+                 their tools are not listed individually: {}. Call discover_tools to see \
+                 whether one is back, then describe_tool and call_tool to use it.",
+                self.unlisted.join(", ")
+            ));
+        }
+        ToolDefinition {
+            name: Self::NAME.to_string(),
+            description,
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {

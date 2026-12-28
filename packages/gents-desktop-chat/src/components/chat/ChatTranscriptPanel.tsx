@@ -77,9 +77,7 @@ export function ChatTranscriptPanel({
   const pageGeneration = useRef(0);
   const lastScrollTop = useRef(0);
   const touchY = useRef<number | undefined>(undefined);
-  const [retryingRequestId, setRetryingRequestId] = useState<string | null>(
-    null,
-  );
+  const [pendingRetries, setPendingRetries] = useState<string[]>([]);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [awayFromBottom, setAwayFromBottom] = useState(false);
   const [newContentBelow, setNewContentBelow] = useState(false);
@@ -363,13 +361,13 @@ export function ChatTranscriptPanel({
   }
 
   async function handleRetry(requestId: string) {
-    if (!onRetryMessage || retryingRequestId) return;
+    if (!onRetryMessage || retrying) return;
     setAutoFollowTranscript(true);
-    setRetryingRequestId(requestId);
+    setPendingRetries((keys) => [...keys, retryKey]);
     try {
       await onRetryMessage(requestId);
     } finally {
-      setRetryingRequestId(null);
+      setPendingRetries((keys) => keys.filter((key) => key !== retryKey));
     }
   }
 
@@ -378,6 +376,12 @@ export function ChatTranscriptPanel({
   const responseWasCancelled = Boolean(requestOutcome?.cancelCause);
   const showResponseError = Boolean(responseError) && !responseWasCancelled;
   const retryRequestId = session?.latestRequestId ?? null;
+  const retryKey = JSON.stringify([
+    session?.nodeDid,
+    selectedSessionId,
+    retryRequestId,
+  ]);
+  const retrying = pendingRetries.includes(retryKey);
   const retryEligible = session?.retryEligibility?.eligible ?? false;
 
   function handleTranscriptScroll() {
@@ -582,16 +586,11 @@ export function ChatTranscriptPanel({
                       className="ghost-button"
                       data-testid="retry-turn"
                       type="button"
-                      disabled={
-                        retryingRequestId === retryRequestId ||
-                        Boolean(retryUnavailableHint)
-                      }
+                      disabled={retrying || Boolean(retryUnavailableHint)}
                       title={retryUnavailableHint ?? undefined}
                       onClick={() => void handleRetry(retryRequestId)}
                     >
-                      {retryingRequestId === retryRequestId
-                        ? "Retrying…"
-                        : "Retry"}
+                      {retrying ? "Retrying…" : "Retry"}
                     </button>
                   </div>
                 ) : null}

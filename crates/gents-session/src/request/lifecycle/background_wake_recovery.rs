@@ -861,6 +861,7 @@ async fn redrive_in_transaction(
         }
         crate::request::interrupt::interrupt_pending_in_txn(
             txn,
+            RequestLifecycleState::Pending,
             required_str(row.doc_id.as_deref(), "_docID")?,
             node_did,
             &row.request_id,
