@@ -17,12 +17,12 @@ third-party = [
     { name = "tokio" },
     { name = "tokio-util" },
     { name = "hyper-util" },
-    { name = "db", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "2a82c68a263076a5a40a73ad710ff0b885c2e146" },
-    { name = "defra-node", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "2a82c68a263076a5a40a73ad710ff0b885c2e146" },
-    { name = "defra-p2p-adapter", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "2a82c68a263076a5a40a73ad710ff0b885c2e146" },
-    { name = "lens", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "2a82c68a263076a5a40a73ad710ff0b885c2e146" },
-    { name = "net", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "2a82c68a263076a5a40a73ad710ff0b885c2e146" },
-    { name = "p2p", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "2a82c68a263076a5a40a73ad710ff0b885c2e146" },
+    { name = "db", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a70117b3cbc70a0b38126d3baa2157cd92e1477c" },
+    { name = "defra-node", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a70117b3cbc70a0b38126d3baa2157cd92e1477c" },
+    { name = "defra-p2p-adapter", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a70117b3cbc70a0b38126d3baa2157cd92e1477c" },
+    { name = "lens", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a70117b3cbc70a0b38126d3baa2157cd92e1477c" },
+    { name = "net", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a70117b3cbc70a0b38126d3baa2157cd92e1477c" },
+    { name = "p2p", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a70117b3cbc70a0b38126d3baa2157cd92e1477c" },
     { name = "pinc-crypto" },
     { name = "cranelift-bitset" },
     { name = "gimli" },
@@ -46,10 +46,10 @@ third-party = [
 # - schemars 0.8 (Tauri build-dependency only; workspace crates use schemars 1).
 [traversal-excludes]
 third-party = [
-    { name = "vera-embedded", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "2a82c68a263076a5a40a73ad710ff0b885c2e146" },
-    { name = "vera", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "2a82c68a263076a5a40a73ad710ff0b885c2e146" },
-    { name = "vera-node", git = "https://github.com/sourcenetwork/vera.rs", rev = "512f1b0e4f4d91b12ac5bc04341ce478b5a37278" },
-    { name = "vera-modules", git = "https://github.com/sourcenetwork/vera.rs", rev = "512f1b0e4f4d91b12ac5bc04341ce478b5a37278" },
+    { name = "vera-embedded", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a70117b3cbc70a0b38126d3baa2157cd92e1477c" },
+    { name = "vera", git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "a70117b3cbc70a0b38126d3baa2157cd92e1477c" },
+    { name = "vera-node", git = "https://github.com/sourcenetwork/vera.rs", rev = "d91be133a383a3698c8236a8a73fc3e303fa5ef7" },
+    { name = "vera-modules", git = "https://github.com/sourcenetwork/vera.rs", rev = "d91be133a383a3698c8236a8a73fc3e303fa5ef7" },
     { name = "afterburner", git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e" },
     { name = "schemars", version = "0.8" },
 ]
