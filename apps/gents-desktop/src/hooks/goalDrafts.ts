@@ -6,6 +6,7 @@ import type {
 import type { ChatStore } from "./chatStore";
 
 const PREFIX = "gents.chat.goalDraft.v1:";
+export const isGoalDraftKey = (key: string) => key.startsWith(PREFIX);
 
 export type GoalDraft = {
   clientDid: string;

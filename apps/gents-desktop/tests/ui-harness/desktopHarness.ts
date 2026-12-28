@@ -350,8 +350,61 @@ export type DesktopUiHarnessScenario =
   | "days"
   | "workflows"
   | "notices"
+  | "search"
   | "startup-port-in-use"
   | SharingScenario;
+
+const SEARCH_ROWS = [
+  [
+    "search-upload",
+    DEFAULT_AGENT_DID,
+    "Fix the flaky upload test",
+    "running",
+    2,
+    "The upload test in uploads.spec.ts fails about one run in five. Find out why and fix it.",
+    "The test reads the progress bar before the first chunk lands. I'm running it 50 times with a wait on the event instead.",
+  ],
+  [
+    "search-notes",
+    DEFAULT_AGENT_DID,
+    "Draft the 1.4 release notes",
+    "running",
+    9,
+    "Write the 1.4 release notes from the merged changes, grouped by area.",
+    "I have the desktop section done and am reading the runtime changes now.",
+  ],
+  [
+    "search-parser",
+    DEFAULT_AGENT_DID,
+    "Port the parser to the new grammar",
+    "failed",
+    64,
+    "Port the config parser to the new grammar and keep the old error messages.",
+    "Two cases still differ: nested lists and trailing commas.",
+  ],
+  [
+    "search-import",
+    "ops",
+    "Make the import job resumable",
+    "completed",
+    190,
+    "If the import stops halfway it starts again from zero. Make it pick up where it stopped.",
+    "Done. The job saves its place after each batch, and a restart continues from the last one saved.",
+  ],
+  [
+    "search-docs",
+    "ops",
+    "Rebuild the docs site",
+    "completed",
+    1500,
+    "Rebuild the docs and check every link.",
+    "The site is rebuilt. Three links were broken and are fixed.",
+  ],
+] as const;
+const REMOTE_SEARCH = new Map([
+  ["search-upload", "Benchmark the upload path"],
+  ["search-import", "Clean up old import files"],
+]);
 
 export type DesktopUiHarnessOptions = {
   scenario?: string | null;
@@ -563,6 +616,17 @@ export function createDesktopUiHarness(
   let sessionSeq = 1;
   let rowCount = 42;
   let deployment = createDeployment();
+  const replyPreviews = new Map<string, string>();
+  const remoteSearchSessions = (): SessionSummary[] =>
+    deployment.sessions
+      .filter((s) => REMOTE_SEARCH.has(s.sessionId))
+      .map((s) => ({
+        ...s,
+        sessionId: `remote-${s.sessionId}`,
+        nodeDid: "did:key:harness-remote",
+        agentDid: "remote-agent",
+        title: REMOTE_SEARCH.get(s.sessionId)!,
+      }));
   if (scenario === "empty-fleet") {
     deployment = {
       ...deployment,
@@ -879,6 +943,33 @@ export function createDesktopUiHarness(
         context: harnessSessionContext(),
         timelineItems: [],
       });
+  }
+  if (scenario === "search") {
+    /* sessions worth telling apart in search: running, failed and done, each
+       with what was asked and the last reply */
+    for (const [id, agentDid, title, turnState, minutes, asked, reply] of SEARCH_ROWS) {
+      const at = new Date(Date.now() - minutes * 60_000).toISOString();
+      sessionTimestamps.set(id, { createdAt: at, updatedAt: at });
+      if (reply) replyPreviews.set(id, reply);
+      sessions.set(id, {
+        sessionId: id,
+        nodeDid: NODE_DID,
+        agentDid,
+        title,
+        previewText: asked,
+        status: "active",
+        turnState,
+        latestRequestId: `request-${id}`,
+        goal: verifiedNoGoal(id),
+        retryEligibility: { eligible: false, denialReason: null },
+        latestRequestOutcome: null,
+        pendingTurn: null,
+        queuedTurns: [],
+        foldedInputs: [],
+        context: harnessSessionContext(),
+        timelineItems: [],
+      });
+    }
   }
   if (scenario === "notices") {
     /* sessions holding each notice the app draws: a failed turn, one that
@@ -1321,7 +1412,7 @@ export function createDesktopUiHarness(
       runtimeConnection: p2pStatus === "healthy" ? "connected" : "disconnected",
     };
     const deployments = !provisioned || removed ? [] : [visibleDeployment];
-    if (scenario === "active-nodes" && deployments.length) {
+    if ((scenario === "active-nodes" || scenario === "search") && deployments.length) {
       const remoteDid = "did:key:harness-remote";
       deployments.push({
         ...visibleDeployment,
@@ -1362,7 +1453,7 @@ export function createDesktopUiHarness(
             displayName: "Remote worker",
           },
         ],
-        sessions: [],
+        sessions: scenario === "search" ? remoteSearchSessions() : [],
       });
     }
     const freshHome = scenario === "empty-fleet" && !provisioned;
@@ -1435,6 +1526,7 @@ export function createDesktopUiHarness(
           provenance,
           title: session.title,
           previewText: session.previewText,
+          replyPreview: replyPreviews.get(session.sessionId) ?? null,
           status: session.status,
           agentDid: session.agentDid,
           latestRequestId: session.latestRequestId,
@@ -4331,6 +4423,7 @@ function normalizeScenario(value?: string | null): DesktopUiHarnessScenario {
     case "days":
     case "workflows":
     case "notices":
+    case "search":
       return value;
     default:
       return isSharingScenario(value) ? value : "default";

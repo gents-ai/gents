@@ -36,7 +36,8 @@ import {
 } from "@gents/ui/components/select";
 import type { PackInstallChoice } from "../agent/usePackActions";
 import { ItemIcon } from "./PackPage";
-import { AccessAsks, ErrorDetail, FolderAccess, Section } from "./PackCard";
+import { ErrorDetail } from "@/components/ErrorDetail";
+import { AccessAsks, FolderAccess, Section } from "./PackCard";
 import {
   bytes,
   otherLabel,

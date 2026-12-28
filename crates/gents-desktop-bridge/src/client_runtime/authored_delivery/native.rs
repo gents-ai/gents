@@ -223,6 +223,18 @@ async fn disconnected_chat_and_goal_are_delivered_once_after_client_restart() ->
         receipt.receipt.as_ref().map(|receipt| &receipt.outcome),
         Some(gents_protocol::goal_control::GoalControlOutcome::Applied { .. })
     ));
+    let new_chat = MessageSendInput {
+        node_did: runtime.node_did().to_owned(),
+        request_id: Some(" default-session ".into()),
+        agent_did: Some(agent.agent_did.clone()),
+        content: "A new chat".into(),
+        ..Default::default()
+    };
+    let first = core.send_message(new_chat.clone()).await?;
+    let replay = core.send_message(new_chat).await?;
+    assert_eq!(first.request_id, "default-session");
+    assert_eq!(replay.request_id, first.request_id);
+    assert_eq!(replay.session_id, first.request_id);
     let response = runtime
         .user_access()
         .execute("{ AgentRequest { request_id session_id content } }")
@@ -242,9 +254,19 @@ async fn disconnected_chat_and_goal_are_delivered_once_after_client_restart() ->
             .count(),
         1
     );
-    let replay = core.send_message(message).await?;
+    let replay = core.send_message(message.clone()).await?;
     assert_eq!(replay.request_id, "offline-chat-request");
     assert_eq!(replay.session_id, "offline-chat-session");
+    let changed = core
+        .send_message(MessageSendInput {
+            content: "A different message".into(),
+            ..message
+        })
+        .await;
+    assert_eq!(
+        changed.unwrap_err().to_string(),
+        outbox::OutboxError::Binding.to_string()
+    );
     core.shutdown().await?;
     drop(core);
     let core = Arc::new(ClientRuntime::start_with_paths_and_options(paths, options).await?);

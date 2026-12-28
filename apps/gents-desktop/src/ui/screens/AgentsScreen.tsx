@@ -52,6 +52,7 @@ import { href, replace, type Route } from "@/lib/router";
 import { RuntimeInviteReview } from "@/components/RuntimeInviteReview";
 import { NodeAvatar, nodeAvatarOf } from "./AgentAvatar";
 import { NodeHoverCard } from "./HoverCards";
+import { SharedWith } from "./SharedWith";
 import { StateDot, statusTone } from "./NodeFacts";
 import { isWorkingNode } from "@/lib/nodes";
 import { toastFailure } from "@/lib/failure";
@@ -69,7 +70,8 @@ import { fleetNodes } from "@/lib/scope";
 import { nodeOf, type NodeView } from "../../hooks/fleetStore";
 import { useShallow } from "zustand/react/shallow";
 import { errorText } from "../../lib/errorText";
-import { accessFailure, accessStanding } from "../../lib/accessStanding";
+import { nodeOperation, runNodeOperation } from "../../hooks/nodeOperation";
+import { accessFailure, accessRequestRow } from "../../lib/accessStanding";
 import { useHidden } from "@/lib/hidden";
 import { usePackGroups } from "./agent/ListDetail";
 import { preferences, useOpenOn } from "@/preferences";
@@ -171,18 +173,18 @@ export function AgentsScreen({
     },
     [selected, openOn],
   );
-  const waiting = (pending ?? []).filter(
-    (request) =>
-      !nodes.some(
-        (node) =>
-          node.nodeDid === request.nodeDid && node.runtimeConnection === "connected",
-      ),
-  );
+  const waiting = (pending ?? []).flatMap((request) => {
+    const node = nodes.find((node) => node.nodeDid === request.nodeDid);
+    if (node && hidden.node(node.nodeDid)) return [];
+    const row = accessRequestRow(request.state, node?.runtimeConnection);
+    return row.standing === "connected" ? [] : [{ request, row }];
+  });
   const shown = nodes.filter(
     (node) =>
       !hidden.node(node.nodeDid) &&
-      !waiting.some((request) => request.nodeDid === node.nodeDid),
+      !waiting.some(({ request }) => request.nodeDid === node.nodeDid),
   );
+  const hiddenNodes = nodes.filter((node) => hidden.node(node.nodeDid));
   const groupChoices = usePackGroups("nodes");
   const hiddenOpen = groupChoices.isOpen("hidden", false);
   const offerLocalSetup =
@@ -214,15 +216,14 @@ export function AgentsScreen({
     };
     return <SetupScreen localOnly onCancel={close} onDone={close} />;
   }
-  /* a request waits among the remote nodes until its node is listed; the
-     node's own row then takes its place */
+  /* on the way to that node's page */
+  if (setUpLocal && localNodeDid) return null;
 
   const groups = [
     {
       key: "local",
       label: "Local node",
       nodes: shown.filter((d) => isWorkingNode(d, homeDid)),
-      count: false,
     },
     {
       key: "remote",
@@ -234,16 +235,14 @@ export function AgentsScreen({
             Number(runtimeConnectionBlocksAdmission(a.runtimeConnection)) -
             Number(runtimeConnectionBlocksAdmission(b.runtimeConnection)),
         ),
-      count: true,
     },
     /* out of the menus on this device, and only here when there are any */
-    ...(shown.length < nodes.length
+    ...(hiddenNodes.length > 0
       ? [
           {
             key: "hidden",
             label: "Hidden",
-            nodes: nodes.filter((d) => hidden.node(d.nodeDid)),
-            count: true,
+            nodes: hiddenNodes,
           },
         ]
       : []),
@@ -288,8 +287,10 @@ export function AgentsScreen({
             ) : (
               <h2 className="flex items-baseline gap-2 font-mono text-[11px] tracking-wide text-muted-foreground uppercase">
                 {g.label}
-                {g.count && (
-                  <span className="text-muted-foreground/70">{g.nodes.length}</span>
+                {g.key === "remote" && (
+                  <span className="text-muted-foreground/70">
+                    {g.nodes.length + waiting.length}
+                  </span>
                 )}
               </h2>
             )}
@@ -315,7 +316,9 @@ export function AgentsScreen({
             {(g.key !== "hidden" || hiddenOpen) && (
               <ul className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-3">
                 {g.key === "remote" &&
-                  waiting.map((r) => <PendingNodeRow key={r.requestId} request={r} />)}
+                  waiting.map(({ request, row }) => (
+                    <PendingNodeRow key={request.nodeDid} request={request} row={row} />
+                  ))}
                 {g.nodes.map((d) => (
                   <AgentRow
                     key={d.nodeDid}
@@ -608,6 +611,10 @@ const AgentRow = memo(function AgentRow({
   const { running: live } = useFleet(useShallow((s) => activityOf(s, d.nodeDid)));
   const name = d.node.displayName ?? d.label;
   const connection = projectRuntimeConnectionStatus(d.runtimeConnection);
+  const requesting = useStore(stores.client, (state) => {
+    const op = state.nodeOperations.get(d.nodeDid);
+    return Boolean(op?.requestAgain && nodeOperation(op, null).disabled);
+  });
 
   /* the node the app is working with, ringed as the rail's avatar is */
   const active = useSelectedNode()?.nodeDid === d.nodeDid;
@@ -676,6 +683,7 @@ const AgentRow = memo(function AgentRow({
           )}
         </span>
       </a>
+      {isWorkingNode(d, homeDid) && <SharedWith node={d} />}
       {needsSetup(d, configRead) && (
         <Button
           size="sm"
@@ -745,6 +753,7 @@ const AgentRow = memo(function AgentRow({
               Configure
             </DropdownMenuItem>
             <DropdownMenuItem
+              disabled={requesting}
               onClick={() => onRename({ nodeDid: d.nodeDid, label: d.label })}
             >
               Rename
@@ -762,6 +771,7 @@ const AgentRow = memo(function AgentRow({
               <DropdownMenuGroup>
                 <DropdownMenuItem
                   variant="destructive"
+                  disabled={requesting}
                   onClick={() =>
                     onRemove({
                       nodeDid: d.nodeDid,
@@ -780,35 +790,58 @@ const AgentRow = memo(function AgentRow({
   );
 });
 
-/** A node asked to accept this desktop, in the place its row will take: a
-    dashed outline where the node's portrait goes, its name, and where the
-    request stands. */
-function PendingNodeRow({ request: r }: { request: ClientAccessRequestView }) {
+function PendingNodeRow({
+  request: r,
+  row: { standing, connection, action },
+}: {
+  request: ClientAccessRequestView;
+  row: ReturnType<typeof accessRequestRow>;
+}) {
   const {
-    actions: { requestRuntimeAccess },
+    stores,
+    actions: { canReconnectNode, reconnectNode, refreshSnapshot, requestRuntimeAccess },
   } = useApp();
   const bootstrap = useBootstrap();
   const saved = bootstrap?.savedRuntimes.find(
     (runtime) => runtime.nodeDid === r.nodeDid,
   );
-  const address = saved?.graphql;
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const connection = useFleet((state) => state.nodes[r.nodeDid]?.runtimeConnection);
+  const address = saved?.graphql?.trim();
   const name = saved?.label || r.nodeDid;
-  const standing = accessStanding(r.state, connection);
   const failure = accessFailure(standing, name);
-  const askAgain = async () => {
-    if (!address) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await requestRuntimeAccess(address);
-    } catch (cause) {
-      setError(errorText(cause));
-    } finally {
-      setBusy(false);
-    }
+  const check = action === "checkConnection";
+  const nodeDid = r.nodeDid;
+  const available =
+    Boolean(nodeDid.trim()) &&
+    (check ? canReconnectNode : action === "requestAgain" && Boolean(address));
+  const intent = JSON.stringify([
+    r.clientDid,
+    r.requestId,
+    r.state,
+    action,
+    check ? connection.reason : address,
+  ]);
+  const operation = useStore(stores.client, (state) =>
+    state.nodeOperations.get(nodeDid),
+  );
+  const { disabled, busy, error } = nodeOperation(operation, intent);
+  const run = () => {
+    if (!available) return;
+    return runNodeOperation(
+      stores.client,
+      nodeDid,
+      intent,
+      action === "requestAgain",
+      async () => {
+        if (check) {
+          await reconnectNode(nodeDid);
+          // An unchanged observer may emit no event. Only a fresh snapshot
+          // can replace the request row, never the check's return value.
+          await refreshSnapshot();
+        } else if (action === "requestAgain" && address) {
+          await requestRuntimeAccess(address);
+        }
+      },
+    );
   };
   return (
     <li
@@ -816,43 +849,43 @@ function PendingNodeRow({ request: r }: { request: ClientAccessRequestView }) {
       className="flex items-center gap-4 rounded-2xl border border-dashed border-border px-5 py-4"
     >
       <span className="grid size-8 shrink-0 place-items-center rounded-full ring-1 ring-border ring-dashed">
-        {failure ? (
+        {failure || connection.kind === "blocked" ? (
           <Inbox className="size-3.5 text-muted-foreground" />
         ) : (
           <Spinner className="size-3.5 text-muted-foreground" />
         )}
       </span>
       <div className="min-w-0 flex-1">
-        <p className="flex min-w-0 items-baseline gap-3">
-          <span className="truncate font-heading text-base font-medium text-heading">
-            {name}
-          </span>
-          <span
-            className={cn(
-              "min-w-0 text-sm text-muted-foreground",
-              standing === "declined" ? "break-words" : "truncate",
-            )}
-          >
-            {failure
-              ? failure
-              : standing === "approved"
-                ? "Access approved · connecting"
-                : `Waiting for ${name} to accept`}
-          </span>
+        <p className="truncate font-heading text-base font-medium text-heading">
+          {name}
+        </p>
+        <p className="text-sm text-muted-foreground">
+          Connection: {connection.shortLabel}
+        </p>
+        <p className="break-words text-sm text-muted-foreground">
+          {failure ??
+            (standing === "approved" ? "Access approved" : "Access request pending")}
         </p>
         {error && (
           <p role="alert" className="break-words text-sm text-destructive">
             {error}
           </p>
         )}
-        {failure && address && (
+        {available && (
           <Button
+            key={intent}
             variant="outline"
             size="sm"
-            disabled={busy}
-            onClick={() => void askAgain()}
+            disabled={disabled}
+            onClick={() => void run()}
           >
-            {busy ? "Requesting…" : "Request access again"}
+            {check
+              ? busy
+                ? "Checking…"
+                : "Check connection"
+              : busy
+                ? "Requesting…"
+                : "Request access again"}
           </Button>
         )}
         <p className="truncate font-mono text-[11px] text-muted-foreground">

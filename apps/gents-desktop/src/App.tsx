@@ -9,7 +9,7 @@ import {
 } from "@gents/shell";
 import { AppToaster } from "./ui/app/AppToaster";
 import { RepairBanner } from "./ui/app/RepairBanner";
-import { toast } from "sonner";
+import { showFailure } from "@/lib/failure";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
 
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -140,7 +140,9 @@ function AppHost({
   start: PluginWindowStart | null;
 }) {
   const [bridge] = useState(() => given ?? defaultBridge());
-  const [app] = useState(() => createDesktopApp({ reportFailure: toast, ...bridge }));
+  const [app] = useState(() =>
+    createDesktopApp({ reportFailure: showFailure, ...bridge }),
+  );
   return (
     <AppProvider value={app}>
       {start ? (

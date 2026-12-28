@@ -9,7 +9,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuShortcut,
 } from "@gents/ui/components/dropdown-menu";
-import { ScrollArea } from "@gents/ui/components/scroll-area";
+import { TranscriptScrollViewport } from "../TranscriptScrollViewport";
 import { useApp, useView } from "@/app/AppContext";
 import { PanelMenu } from "@/app/PanelMenu";
 import { PaneBar } from "@/app/PaneBar";
@@ -160,7 +160,15 @@ export function OpenSession() {
   const nodeDid = session?.nodeDid ?? drawn?.nodeDid;
   const agentDid = session ? session.agentDid : (summary?.agentDid ?? null);
   const sessionNode = useFleet((s) => nodeOf(s, nodeDid));
-  const [renaming, setRenaming] = useState(false);
+  /* the session being renamed, and what is typed so far: the title is drawn
+     in two places, and the field moves between them as the header scrolls */
+  const [renamed, setRenamed] = useState<string | null>(null);
+  const typedTitle = useRef<string | null>(null);
+  const renaming = renamed !== null && renamed === session?.sessionId;
+  const setRenaming = (on: boolean) => {
+    typedTitle.current = null;
+    setRenamed(on ? (session?.sessionId ?? null) : null);
+  };
   const rename = useRenameFromMenu(session ? () => setRenaming(true) : null);
   /* the find bar's field keeps the focus the menu would hand back, as a
      rename's does */
@@ -211,7 +219,7 @@ export function OpenSession() {
           )}
         />
         <div ref={columnRef} className="min-h-0 flex-1">
-          <ScrollArea className="h-full">
+          <TranscriptScrollViewport>
             <div
               data-transcript-content
               className={cn(
@@ -241,7 +249,7 @@ export function OpenSession() {
                   <div className="min-w-0 flex-1 [&_form]:min-w-0 [&_h1]:truncate [&_h1]:text-sm [&_input]:h-7 [&_input]:text-sm">
                     {session ? (
                       <Title
-                        key={session.sessionId + (session.title ?? "")}
+                        key={session.sessionId}
                         title={session.title ?? "Untitled session"}
                         onRename={async (title) => {
                           await renameSession(session.sessionId, title);
@@ -249,6 +257,7 @@ export function OpenSession() {
                         }}
                         editing={renaming && condensed}
                         onEditingChange={setRenaming}
+                        typed={typedTitle}
                       />
                     ) : (
                       <h1 className="font-heading text-sm font-medium text-heading">
@@ -326,7 +335,7 @@ export function OpenSession() {
                 <div>
                   {session ? (
                     <Title
-                      key={session.sessionId + (session.title ?? "")}
+                      key={session.sessionId}
                       title={session.title ?? "Untitled session"}
                       onRename={async (title) => {
                         await renameSession(session.sessionId, title);
@@ -334,6 +343,7 @@ export function OpenSession() {
                       }}
                       editing={renaming && !condensed}
                       onEditingChange={setRenaming}
+                      typed={typedTitle}
                     />
                   ) : (
                     <h1 className="font-heading text-lg font-medium text-heading">
@@ -412,7 +422,7 @@ export function OpenSession() {
                 />
               )}
             </div>
-          </ScrollArea>
+          </TranscriptScrollViewport>
         </div>
       </div>
     </div>

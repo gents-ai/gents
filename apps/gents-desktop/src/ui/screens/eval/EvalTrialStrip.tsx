@@ -31,6 +31,7 @@ import {
   type EvalStageStep,
   type LiveTrialSlot,
 } from "./evalTranscriptAdapter";
+import { toastFailure } from "@/lib/failure";
 
 export type SharedRunStreamStatus =
   "connecting" | "live" | "reconnecting" | "complete" | "unavailable";
@@ -219,7 +220,7 @@ export function EvalTrialStrip({
                 size="xs"
                 onClick={() =>
                   void revealInFolder(trialDetail.trial_home!).catch((error: unknown) =>
-                    toast.error(error instanceof Error ? error.message : String(error)),
+                    toastFailure("show the folder", error),
                   )
                 }
                 title="Reveal retained trial home"

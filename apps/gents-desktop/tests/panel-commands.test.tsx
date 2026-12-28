@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Route } from "@/lib/router";
@@ -6,6 +7,8 @@ import type { ShellLayout } from "@/app/useShellLayout";
 const Nothing = () => null;
 const SCOPE = "session:a";
 const SESSION: Route = { name: "session", sessionId: "a" };
+/* told of each frame the picker draws */
+const drawn = vi.fn();
 
 const desktop = (on: boolean) => {
   if (on) (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
@@ -49,7 +52,9 @@ async function load(route: Route = SESSION, withSearch = false) {
       <>
         <input aria-label="Composer" />
         {route.name === "session" && <DockTabs sessionId="a" routeName="session" />}
-        <PanelPicker route={route} />
+        <Profiler id="picker" onRender={() => drawn()}>
+          <PanelPicker route={route} />
+        </Profiler>
         {withSearch && <search.SearchPalette />}
         <CommandKeys />
       </>
@@ -113,6 +118,24 @@ describe("the panel's commands", () => {
     fireEvent.keyDown(find, { key: "Enter" });
     expect(workspace.dock(SCOPE)).toMatchObject({ open: true, active: "background" });
     await waitFor(() => expect(screen.queryByTestId("panel-picker")).toBeNull());
+  }, 20_000);
+
+  it("highlights the first match in the frame the search is typed", async () => {
+    await load();
+    cmd("P", true);
+    const find = await screen.findByRole("combobox", { name: "Find a panel" });
+    fireEvent.keyDown(find, { key: "ArrowDown" });
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent(
+      "Background",
+    );
+    const frames: (string | null)[] = [];
+    drawn.mockImplementation(() =>
+      frames.push(screen.getByRole("option", { selected: true }).textContent),
+    );
+    fireEvent.change(find, { target: { value: "s" } });
+    drawn.mockReset();
+    expect(screen.getAllByRole("option")).toHaveLength(2);
+    expect([...new Set(frames)]).toEqual(["Started sessions1"]);
   }, 20_000);
 
   it("opens a panel by its number in the picker, and closes with Esc", async () => {

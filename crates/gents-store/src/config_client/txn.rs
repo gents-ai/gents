@@ -76,6 +76,7 @@ pub use runtime_actor_authority::{
 };
 #[cfg(feature = "embedded-node")]
 pub use runtime_actor_authority::{classify_acting_principal, ensure_runtime_path_actor};
+pub use runtime_hop_cap::RuntimeHopCapError;
 #[cfg(test)]
 pub(super) use transact::client_signed_write_may_retry;
 pub use transact::{IdempotentTransactionRetry, TransactionFinalityError};

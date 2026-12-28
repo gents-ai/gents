@@ -319,7 +319,8 @@ export function AgentContextFrame({
               error={errors.toolsId}
               items={deployment.tools.map((t) => ({
                 value: t.tools_id,
-                label: `${toolsLabel(deployment, t)} · ${toolsInWords(t)}`,
+                label: toolsLabel(deployment, t),
+                hint: toolsInWords(t),
                 pack: packOrigin(t.tags),
               }))}
               createLabel="New tools…"

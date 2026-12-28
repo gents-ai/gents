@@ -9,6 +9,7 @@ import type { ChatStore } from "./chatStore";
 import type { SendAttachmentStore } from "./sendAttachments";
 
 const PREFIX = "gents.chat.sendDraft.v1:";
+export const isChatDraftKey = (key: string) => key.startsWith(PREFIX);
 export type ChatDraft = {
   clientDid: string;
   nodeDid: string;

@@ -587,6 +587,17 @@ theorem committed_agent_session_has_parent (state : State) (sessionId agent agen
     (commitAgentSession state sessionId agent agentId true).relations =
       ⟨"sessions", sessionId, "parent", .object "agents" agentId⟩ :: state.relations := by rfl
 
+/-- A User can reindex a session. Its selected Agent needs the child grant
+    to supersede the resulting chunks when the Node changes its cut. -/
+def commitSearchChunk (state : State) (chunk sessionId creator agent : String)
+    (commit : Bool) : State :=
+  if commit then
+    { state with
+      objects := ⟨"children", chunk, creator⟩ :: state.objects
+      relations := ⟨"children", chunk, "parent", .object "sessions" sessionId⟩ ::
+        ⟨"children", chunk, "working_agent", .actor agent⟩ :: state.relations }
+  else state
+
 /-- Conditional atomic-publication contract for an agent child. ACP1 does not
 ensure the actor or parent merely because the child contains their identifiers. -/
 def commitAgentChild (state : State) (childId agent agentId : String) (commit : Bool) : State :=
@@ -706,6 +717,11 @@ query DAC bypass. Native conformance observes named document permissions; ordina
 client query isolation also depends on the native node permissions it holds. -/
 def allowed (fuel : Nat) (state : State) (actor resource id permission : String) : Bool :=
   allowedIn policy fuel state actor resource id permission
+
+theorem selected_agent_can_replace_user_chunk :
+    allowed 5 (commitSearchChunk { objects := [], relations := [], enrolled := [] }
+      "chunk" "session" "user" "agent" true) "agent" "children" "chunk" "update" = true := by
+  native_decide
 
 theorem transport_v2_requires_an_explicit_publisher_grant :
     let initial : State := { objects := [⟨"nodes", "node", "account"⟩], relations := [], enrolled := [] }
@@ -1479,7 +1495,8 @@ theorem queued_revocation_needs_current_permission :
 
 /-- Whether the hosting runtime may use a document it reads: a credential it
 serves with, a backend it lists or probes, the Node whose hop cap bounds a
-spawn, or the Node through which it admits agent creation. It is document
+spawn or whose chunking cuts an index, or the Node through which it admits
+agent creation. It is document
 ACP's own `read` answer for the runtime's DID, never what its read observes.
 
 Decision: the read past document ACP (`readObserved`) stays, and "may use" is a separate
@@ -1522,24 +1539,28 @@ inductive RuntimeUse where
   | oauthCredential
   | backend
   | hopCap
+  | memoryChunking
   | agentCreation
   deriving BEq, DecidableEq, Repr
 
-def RuntimeUse.all : List RuntimeUse := [.oauthCredential, .backend, .hopCap, .agentCreation]
+def RuntimeUse.all : List RuntimeUse :=
+  [.oauthCredential, .backend, .hopCap, .memoryChunking, .agentCreation]
 
 def RuntimeUse.wire : RuntimeUse → String
   | .oauthCredential => "oauth_credential"
   | .backend => "backend"
   | .hopCap => "hop_cap"
+  | .memoryChunking => "memory_chunking"
   | .agentCreation => "agent_creation"
 
 /-- An `OAuthCredential` is `secret_configuration` and an
 `InferenceBackendMetadata` is `shared_inference_backends`, each with the Node as parent;
-the hop cap and agent creation read the Node itself. -/
+the hop cap, chunking and agent creation read the Node itself. -/
 def RuntimeUse.document : RuntimeUse → String × String
   | .oauthCredential => ("secret_configuration", "credential")
   | .backend => ("shared_inference_backends", "backend")
   | .hopCap => ("nodes", "node")
+  | .memoryChunking => ("nodes", "node")
   | .agentCreation => ("nodes", "node")
 
 /-- A User-owned Node granting `runtime_reader`, a credential it parents that
@@ -1571,21 +1592,21 @@ def hostingRuntimeReads (bypass : Bool) (use : RuntimeUse) (nodeReader credentia
 
 /-- With its grants in place the runtime uses every document. -/
 theorem granted_runtime_uses_every_document :
-    RuntimeUse.all.map (runtimeMayUseFor · false false) = [true, true, true, true] := by
+    RuntimeUse.all.map (runtimeMayUseFor · false false) = [true, true, true, true, true] := by
   native_decide
 
 /-- Revoking the Node's `runtime_reader` and the credential's `runtime_writer`
 stops every use, while the hosting runtime still reads every one of them. -/
 theorem revoked_grants_stop_every_use :
-    RuntimeUse.all.map (runtimeMayUseFor · true true) = [false, false, false, false] ∧
-      RuntimeUse.all.map (hostingRuntimeReads true · true true) = [true, true, true, true] ∧
-      RuntimeUse.all.map (hostingRuntimeReads false · true true) = [false, false, false, false] := by
+    RuntimeUse.all.map (runtimeMayUseFor · true true) = [false, false, false, false, false] ∧
+      RuntimeUse.all.map (hostingRuntimeReads true · true true) = [true, true, true, true, true] ∧
+      RuntimeUse.all.map (hostingRuntimeReads false · true true) = [false, false, false, false, false] := by
   native_decide
 
-/-- Revoking `runtime_reader` stops the backend, hop-cap and agent-creation
+/-- Revoking `runtime_reader` stops the backend, hop-cap, chunking and agent-creation
 uses; the credential stays usable through its own `runtime_writer`. -/
 theorem revoked_node_reader_leaves_the_credential_writer :
-    RuntimeUse.all.map (runtimeMayUseFor · true false) = [true, false, false, false] := by
+    RuntimeUse.all.map (runtimeMayUseFor · true false) = [true, false, false, false, false] := by
   native_decide
 
 /-- Revoking `runtime_writer` stops the credential read immediately because

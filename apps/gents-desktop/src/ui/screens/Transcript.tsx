@@ -1253,6 +1253,10 @@ export const TranscriptPanel = memo(function TranscriptPanel({
 
   /* the reader's place, kept as they read; at the foot there is none */
   const { place } = list;
+  const placeLookup = useRef({ entries, indexOf, sequences });
+  useLayoutEffect(() => {
+    placeLookup.current = { entries, indexOf, sequences };
+  });
   useEffect(() => {
     if (!selected || !scroller || !sessionKey) return;
     let timer = 0;
@@ -1261,6 +1265,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
       timer = window.setTimeout(() => {
         timer = 0;
         const at = place();
+        const { entries, indexOf, sequences } = placeLookup.current;
         const entry = at ? entries[indexOf.get(at.key) ?? -1] : undefined;
         sessionViews.setPlace(
           sessionKey,
@@ -1273,7 +1278,17 @@ export const TranscriptPanel = memo(function TranscriptPanel({
       scroller.removeEventListener("scroll", remember);
       window.clearTimeout(timer);
     };
-  }, [selected, scroller, sessionKey, place, entries, indexOf, sequences]);
+  }, [selected, scroller, sessionKey, place]);
+
+  const findOlder = useMemo(
+    () => ({
+      more: rows.olderBefore !== null,
+      loading: rows.loading === "older",
+      load: rows.loadOlder,
+      messages: messagesRead,
+    }),
+    [rows.olderBefore, rows.loading, rows.loadOlder, messagesRead],
+  );
 
   /* sending, or going back to the foot, returns to the newest page */
   const { atBottom, toBottom, settle } = list;
@@ -1341,12 +1356,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
           keyOf={entryKey}
           goTo={list.goTo}
           opener={groupState}
-          older={{
-            more: rows.olderBefore !== null,
-            loading: rows.loading === "older",
-            load: rows.loadOlder,
-            messages: messagesRead,
-          }}
+          older={findOlder}
         />
       )}
       {rows.olderBefore !== null && (

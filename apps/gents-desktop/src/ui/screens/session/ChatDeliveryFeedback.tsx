@@ -19,7 +19,6 @@ import { navigate } from "@/lib/router";
 import {
   chatDraftRequest,
   chatDraftsFor,
-  loadChatDrafts,
   type ChatDraft,
 } from "../../../hooks/chatDrafts";
 import {
@@ -117,11 +116,6 @@ export function ChatDeliveryFeedback() {
       (draft.queued || held.split("\n").includes(draft.requestId))
     );
   };
-  useEffect(() => {
-    const reload = () => stores.chat.setState(loadChatDrafts());
-    window.addEventListener("storage", reload);
-    return () => window.removeEventListener("storage", reload);
-  }, [stores.chat]);
   return (
     <>
       {readError && (

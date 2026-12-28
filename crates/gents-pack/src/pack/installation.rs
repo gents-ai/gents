@@ -14,6 +14,7 @@ use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 use gents_store::graphql::escape_graphql_string;
 
 mod catalog;
+pub mod data;
 mod declared_access;
 mod dependencies;
 mod documents;

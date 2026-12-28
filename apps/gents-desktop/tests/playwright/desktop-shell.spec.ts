@@ -352,7 +352,7 @@ test.describe("kit shell", () => {
     await page.getByRole("button", { name: "1 profile" }).first().click();
     await expect(page.getByTestId("error-banner")).toHaveCount(0);
     await expect(page.getByText(/Something went wrong/i)).toHaveCount(0);
-    await expect(page.getByRole("textbox", { name: "Tags" })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Tags" })).toBeVisible();
   });
 
   test("seeded skills satisfy the canonical editor shape", async ({ page }) => {
@@ -365,7 +365,7 @@ test.describe("kit shell", () => {
       page.getByRole("textbox", { name: "Tool dependencies" }),
     ).toBeVisible();
     await expect(page.getByText("mcp-observability.fleet_status")).toBeVisible();
-    await expect(page.getByRole("textbox", { name: "Tags" })).toBeVisible();
+    await expect(page.getByRole("combobox", { name: "Tags" })).toBeVisible();
     await expect(page.getByTestId("error-banner")).toHaveCount(0);
   });
 

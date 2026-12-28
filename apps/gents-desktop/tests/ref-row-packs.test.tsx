@@ -109,6 +109,33 @@ describe("a reference field", () => {
   });
 });
 
+describe("a document's name", () => {
+  it("shows whole, dots and all, with its hint beside it and out of a rename", async () => {
+    const user = userEvent.setup();
+    renderIn(
+      testApp(),
+      <RefRow
+        id="tools"
+        label="Tools"
+        value="a"
+        onChange={() => {}}
+        items={[{ value: "a", label: "Search · read only", hint: "no bash" }]}
+        createLabel="New tools…"
+        onRename={async () => {}}
+      />,
+    );
+    const field = screen.getByRole("combobox", { name: "Tools" });
+    expect(field).toHaveTextContent(/^Search · read only$/);
+    await user.click(field);
+    const list = await screen.findByRole("listbox");
+    expect(names(list)).toEqual(["Search · read onlyno bash"]);
+    await user.click(screen.getByRole("button", { name: "Rename Search · read only" }));
+    expect(
+      screen.getByRole("textbox", { name: "Rename Search · read only" }),
+    ).toHaveValue("Search · read only");
+  });
+});
+
 function Skills({ initial }: { initial: string[] }) {
   const [value, setValue] = useState(initial);
   return (

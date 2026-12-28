@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -157,10 +158,12 @@ describe("Add node enrollment", () => {
     });
   };
   /* the sessions page, then whatever place the menu bar menu opened */
-  const fromSessions = (app: DesktopApp, place: string) => {
+  const fromSessions = (app: DesktopApp, place: string, drawn = () => {}) => {
     const view = renderRouted(app, { name: "sessions" }, (route) =>
       route.name === "localNodeSetup" ? (
-        <AgentsScreen setUpLocal />
+        <Profiler id="setup" onRender={drawn}>
+          <AgentsScreen setUpLocal />
+        </Profiler>
       ) : route.name === "localNodeSettings" ? (
         <LocalNodeSettings />
       ) : route.name === "nodes" ? (
@@ -207,7 +210,12 @@ describe("Add node enrollment", () => {
 
   it("gives way to the local node's own page once it is configured", () => {
     const { app } = fleet([forge]);
-    const { nav } = fromSessions(app, "/local-node/setup");
+    const frames: boolean[] = [];
+    const { nav } = fromSessions(app, "/local-node/setup", () =>
+      frames.push(screen.queryByTestId("agents-screen") !== null),
+    );
+    /* the nodes page never shows on the way */
+    expect([...new Set(frames)]).toEqual([false]);
     expect(nav().route).toEqual({
       name: "agent",
       nodeDid: FORGE_DID,

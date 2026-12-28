@@ -59,7 +59,7 @@ test("a second device resumes a pending request and needs fresh approval after r
     };
     await requestAccess();
     const pending = device.getByTestId("pending-node");
-    await expect(pending).toContainText(/Waiting for .* to accept/);
+    await expect(pending).toContainText("Access request pending");
     const [request] = await access();
     expect(request).toMatchObject({
       nodeDid: ownerNode,
@@ -114,7 +114,7 @@ test("a second device resumes a pending request and needs fresh approval after r
       .toBe("refused");
 
     await requestAccess();
-    await expect(pending).toContainText(/Waiting for .* to accept/);
+    await expect(pending).toContainText("Access request pending");
     const requests = await access();
     expect(requests).toHaveLength(2);
     expect(requests).toContainEqual({ ...request, state: "revoked" });

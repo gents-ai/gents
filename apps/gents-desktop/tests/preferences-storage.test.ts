@@ -15,7 +15,10 @@ import { onZoomKeys, stepZoom, zoomKey } from "../src/ui/lib/zoom";
 
 const defaults: Preferences = {
   theme: "light",
+  contrast: "system",
   reduceMotion: "system",
+  codeThemes: { light: "pierre-light", dark: "pierre-dark" },
+  codeSize: 12,
   nav: "hover",
   navHidden: false,
   navCollapsed: "hover",
@@ -35,6 +38,9 @@ const defaults: Preferences = {
   pluginNotify: [],
   starterPacksDismissed: [],
   thingsToTrySeen: [],
+  keyTips: true,
+  keyTipsSeen: {},
+  keys: {},
 };
 
 describe("preferences read back from storage", () => {
@@ -58,12 +64,24 @@ describe("preferences read back from storage", () => {
     );
   });
 
+  it("keeps how often a key tip was shown, or that its key was used, and nothing else", () => {
+    const saved = { search: 2, "node.switch": "used", a: -1, b: "x", c: null };
+    expect(restorePreferences({ keyTipsSeen: saved }, defaults).keyTipsSeen).toEqual({
+      search: 2,
+      "node.switch": "used",
+    });
+    expect(restorePreferences({ keyTipsSeen: 3 }, defaults).keyTipsSeen).toEqual({});
+  });
+
   it("keeps the defaults for values that are not preferences", () => {
     expect(restorePreferences({ theme: "sepia", nav: 3 }, defaults)).toEqual(defaults);
     expect(restorePreferences(null, defaults)).toEqual(defaults);
     expect(restorePreferences({ theme: "dark", nav: "collapsed" }, defaults)).toEqual({
       theme: "dark",
+      contrast: "system",
       reduceMotion: "system",
+      codeThemes: { light: "pierre-light", dark: "pierre-dark" },
+      codeSize: 12,
       nav: "collapsed",
       navHidden: false,
       navCollapsed: "hover",
@@ -83,6 +101,9 @@ describe("preferences read back from storage", () => {
       pluginNotify: [],
       starterPacksDismissed: [],
       thingsToTrySeen: [],
+      keyTips: true,
+      keyTipsSeen: {},
+      keys: {},
     });
     expect(restorePreferences({ sentTurn: "anchor" }, defaults).sentTurn).toBe(
       "anchor",
@@ -116,7 +137,7 @@ describe("preferences read back from storage", () => {
     ).toEqual([]);
   });
 
-  it("keeps reduce motion only as one of its choices, following the system otherwise", () => {
+  it("keeps reduce motion and contrast only as one of their choices, following the system otherwise", () => {
     expect(restorePreferences({ reduceMotion: "always" }, defaults).reduceMotion).toBe(
       "always",
     );
@@ -124,6 +145,8 @@ describe("preferences read back from storage", () => {
       "system",
     );
     expect(restorePreferences({}, defaults).reduceMotion).toBe("system");
+    expect(restorePreferences({ contrast: "more" }, defaults).contrast).toBe("more");
+    expect(restorePreferences({ contrast: "less" }, defaults).contrast).toBe("system");
   });
 
   it("keeps the shortest finished turn told only when it is one of the choices, Off otherwise", () => {

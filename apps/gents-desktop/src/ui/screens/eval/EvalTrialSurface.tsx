@@ -14,7 +14,7 @@ import type {
   EvalRunDetailResponse,
   EvalTrialDetailResponse,
 } from "@source-inc/gents-desktop-client";
-import { ScrollArea } from "@gents/ui/components/scroll-area";
+import { TranscriptScrollViewport } from "../TranscriptScrollViewport";
 import { toast } from "sonner";
 
 import { useApp } from "@/app/AppContext";
@@ -35,6 +35,7 @@ import {
   extractRunMetaForTrial,
   projectEvalTrialTimeline,
 } from "./evalTranscriptAdapter";
+import { toastFailure } from "@/lib/failure";
 
 export type TrialTabStatus = "running" | "passed" | "failed" | "idle";
 
@@ -255,7 +256,7 @@ export function EvalTrialSurface({
       await actions.evalCancel({ nodeDid, runId });
       toast.info(`Cancellation requested for ${runId}`);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error));
+      toastFailure("cancel the run", error);
     } finally {
       setCancelling(false);
     }
@@ -296,7 +297,7 @@ export function EvalTrialSurface({
 
       {/* Existing Desktop Session View Transcript */}
       <div ref={scrollerRef} className="min-h-0 flex-1">
-        <ScrollArea className="h-full">
+        <TranscriptScrollViewport>
           <div
             data-transcript-content
             className="mx-auto flex min-h-full w-full max-w-page flex-col px-4 pb-6"
@@ -311,7 +312,7 @@ export function EvalTrialSurface({
               workerActions={NOOP_WORKER_ACTIONS}
             />
           </div>
-        </ScrollArea>
+        </TranscriptScrollViewport>
       </div>
     </div>
   );

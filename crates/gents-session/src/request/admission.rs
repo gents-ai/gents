@@ -338,7 +338,7 @@ pub async fn terminalize_pending_request_rejection(
                     terminal_output: $terminal_output
                 }}
             ) {{ _docID request_id purpose node_did requester_did agent_did session_id session_doc_id agent_doc_id content
-                 input created_at caused_by_parent_request_doc_id
+                 input execution_origin created_at caused_by_parent_request_doc_id
                  workspace_id workspace_owner_node_did }}
         }}"#,
         pending = transition.from().as_str(),
@@ -3074,7 +3074,7 @@ mod tests {
     }
 
     #[nuclei::test]
-    async fn route_refusal_of_an_expired_request_ends_it_stale() {
+    async fn route_refusal_settles_the_request_and_opens_only_a_persons_session() {
         let fixture = AdmissionFixture::new("route-refusal-ttl").await;
         let agent_did = fixture.agent().did().to_owned();
         let node_did = gents_store::graphql::escape_graphql_string(fixture.runtime().did());
@@ -3083,18 +3083,21 @@ mod tests {
         let unassigned = gents_protocol::row::BEHAVIOR_NOT_ASSIGNED_MESSAGE;
         let invalid_origin = "request admission denied: invalid execution origin";
         let cases = [
-            (passed, true, "dead", "Stale", 0),
-            (passed, false, "dead", "Stale", 0),
-            (live, true, "failed", unassigned, 1),
-            (live, false, "failed", invalid_origin, 1),
+            (passed, "interactive", true, "dead", "Stale", 0),
+            (passed, "interactive", false, "dead", "Stale", 0),
+            (live, "interactive", true, "failed", unassigned, 1),
+            (live, "interactive", false, "failed", invalid_origin, 1),
+            (live, "scheduled", true, "failed", unassigned, 0),
+            (live, "scheduled", false, "failed", invalid_origin, 0),
         ];
-        for (index, (valid_until, via_lifecycle, state, failure_reason, sessions)) in
+        for (index, (valid_until, origin, via_lifecycle, state, failure_reason, sessions)) in
             cases.into_iter().enumerate()
         {
             let request_id = format!("route-refusal-{index}");
             let session_id = format!("route-refusal-session-{index}");
             let mut create = fixture.local_self_create(&request_id, &session_id, &agent_did, None);
             create.valid_until = Some(valid_until.to_owned());
+            create.execution_origin = origin.to_owned();
             let doc_id = fixture.create_signed_request(create).await;
             if via_lifecycle {
                 let request = crate::request::binding::load_agent_request_by_doc_id_with_access(
@@ -3150,7 +3153,7 @@ mod tests {
             assert_eq!(
                 data["AgentSession"].as_array().map(Vec::len),
                 Some(sessions),
-                "{request_id}: only the refusal's own failure projects a session: {data}"
+                "{request_id}: only a person's refused request opens a session: {data}"
             );
         }
         fixture

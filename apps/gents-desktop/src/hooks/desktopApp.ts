@@ -34,19 +34,25 @@ import { createDraftStore } from "./draftStore";
 import type { ShellStores } from "./shellProjection";
 import { createShellView, type ShellViewStore } from "./shellView";
 import { observeLandedChatSends } from "./chatDelivery";
-import { pruneChatDraftAttachments } from "./chatDrafts";
+import {
+  isChatDraftKey,
+  loadChatDrafts,
+  pruneChatDraftAttachments,
+} from "./chatDrafts";
+import { isGoalDraftKey, loadGoalDrafts } from "./goalDrafts";
 import { indexedDbSendAttachments, type SendAttachmentStore } from "./sendAttachments";
 import { keepSendDeadlineClock } from "./sendDeadlineClock";
 import { seenMarks } from "../ui/app/sessionViews";
 import { seenMarkOf } from "../ui/lib/seen";
 import { watchNotifications } from "../ui/lib/notify/watch";
 import { listedSession, sessionKeyOf } from "./fleetStore";
+import { type ReportFailure } from "./actionFailure";
 
 export type DesktopBridge = {
   api: DesktopApiAdapter;
   listenToUpdates: DesktopClientUpdatedListenerFactory;
   supportsManagedServer?: boolean;
-  reportFailure?: (message: string) => void;
+  reportFailure?: ReportFailure;
   sharing?: SharingAdapter;
 };
 
@@ -82,9 +88,10 @@ export function createDesktopApp({
   const project = () => view.getState();
   followTranscript(stores, view);
   recallSentTurns(stores);
+  followSavedDrafts(stores);
   endHeldTurn(stores);
   const trackedRequestId = () => project().trackedRequestId;
-  const reportAction = (message: string) => reportFailure?.(message);
+  const reportAction: ReportFailure = (...failure) => reportFailure?.(...failure);
   const reads = createSessionReads({
     api,
     store: stores.selection,
@@ -220,6 +227,16 @@ function endHeldTurn(stores: ShellStores) {
   });
   stores.chat.subscribe((state, prev) => {
     if (state.optimisticPendingTurn !== prev.optimisticPendingTurn) end();
+  });
+}
+
+/** Saved messages and Goal changes are shared by every window: one sent or
+    discarded in another is so here too, whatever is on screen. */
+function followSavedDrafts({ chat }: ShellStores) {
+  if (typeof window === "undefined") return;
+  window.addEventListener("storage", ({ key }) => {
+    if (key === null || isChatDraftKey(key)) chat.setState(loadChatDrafts());
+    if (key === null || isGoalDraftKey(key)) chat.setState(loadGoalDrafts());
   });
 }
 
