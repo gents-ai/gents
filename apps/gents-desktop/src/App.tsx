@@ -291,7 +291,8 @@ export function AppBody() {
                 if (agent) actions.selectAgent(agent.agentDid);
               }
               void actions.refreshSnapshot().then(() => {
-                if (firstRun.isCurrent()) navigate({ name: "session", sessionId: null });
+                if (firstRun.isCurrent())
+                  navigate({ name: "session", sessionId: null });
               });
             }}
           />

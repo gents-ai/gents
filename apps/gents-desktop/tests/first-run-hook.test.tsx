@@ -77,7 +77,9 @@ describe("first-run mobile reentry", () => {
     expect(result.current.phase).toBe("active");
     act(() => publishSnapshot(app, remoteSnapshot(true)));
     expect(result.current.phase).toBe("active");
-    act(() => { expect(result.current.finish()).toBe(true); });
+    act(() => {
+      expect(result.current.finish()).toBe(true);
+    });
     expect(result.current.phase).toBe("done");
   });
 
@@ -93,9 +95,13 @@ describe("first-run mobile reentry", () => {
     replaceHome(app);
     act(() => publishSnapshot(app, remoteSnapshot(true)));
     expect(result.current.phase).toBe("active");
-    act(() => { expect(oldFinish()).toBe(false); });
+    act(() => {
+      expect(oldFinish()).toBe(false);
+    });
     expect(result.current.phase).toBe("active");
-    act(() => { expect(result.current.finish()).toBe(true); });
+    act(() => {
+      expect(result.current.finish()).toBe(true);
+    });
     expect(result.current.phase).toBe("done");
   });
 
@@ -119,10 +125,10 @@ describe("first-run mobile reentry", () => {
     const offline = remoteSnapshot(false);
     offline.client = null;
     const app = testApp({ snapshot: offline });
-    const { result, rerender } = renderHook(
-      ({ ready }) => useFirstRun(ready),
-      { initialProps: { ready: false }, wrapper: withApp(app) },
-    );
+    const { result, rerender } = renderHook(({ ready }) => useFirstRun(ready), {
+      initialProps: { ready: false },
+      wrapper: withApp(app),
+    });
     expect(result.current.phase).toBe("unknown");
     rerender({ ready: true });
     expect(result.current.phase).toBe("done");
