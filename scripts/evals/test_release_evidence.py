@@ -21,7 +21,8 @@ class ReleaseEvidenceTests(unittest.TestCase):
                          "second": {("second", "case-c", "validation")}}
 
     def report(self, *rows, **overrides):
-        return {**self.configuration, "outcome": "pass", **overrides, "cases": {
+        return {**self.configuration, "outcome": "pass", "divergences": [], "seed_base": 1000,
+                "agent_memory": "default", **overrides, "cases": {
             f"{suite}/{case}": {"suite": suite, "case_id": case, "split": split,
                               "planned": 3, "finished": finished, "passes": passes,
                               "trials": [{"trial_index": index,
@@ -118,18 +119,28 @@ class ReleaseEvidenceTests(unittest.TestCase):
             suites_head = commit(root / "engineer")
             configuration = {"model": "candidate", "sampling": "target", "command_execution": "off", "isolation": "embedded"}
 
-            def gate(suites_revision, gents_revision=gents):
+            def gate(suites_revision, gents_revision=gents, passes=3, diagnoses=None):
                 self.configuration = {**configuration, "gents_revision": gents_revision, "suites_revision": suites_revision}
-                (root / "result.json").write_text(json.dumps(self.report(("first", "case-a", "train", 3, 3))))
+                (root / "result.json").write_text(json.dumps(self.report(("first", "case-a", "train", 3, passes))))
+                options = []
+                if diagnoses is not None:
+                    (root / "diagnoses.json").write_text(json.dumps(diagnoses))
+                    options = ["--diagnoses", str(root / "diagnoses.json")]
                 return subprocess.run(
                     [sys.executable, str(root / "repo/scripts/evals/release_evidence.py"), str(root / "result.json"),
                      "--suites-dir", str(root / "engineer/suites"), "--suite", "first", "--split", "train",
-                     "--trials", "3", "--minimum-pass-rate", "1", "--model", "candidate", "--sampling", "target",
-                     "--command-execution", "off", "--isolation", "embedded"], capture_output=True, text=True)
+                     "--trials", "3", "--minimum-pass-rate", "0.5", "--model", "candidate", "--sampling", "target",
+                     "--command-execution", "off", "--isolation", "embedded", *options], capture_output=True, text=True)
 
             accepted = gate(suites_head)
             self.assertEqual(accepted.returncode, 0, accepted.stderr)
             self.assertEqual(json.loads(accepted.stdout)["configuration"]["suites_revision"], suites_head)
+            untriaged = gate(suites_head, passes=2)
+            self.assertEqual(untriaged.returncode, 1, untriaged.stderr)
+            self.assertFalse(json.loads(untriaged.stdout)["passed"])
+            diagnosed = gate(suites_head, passes=2, diagnoses=[
+                {"suite": "first", "case_id": "case-a", "split": "train", "cause": "model"}])
+            self.assertEqual(diagnosed.returncode, 0, diagnosed.stderr)
             for revision in (f"{suites_head}-dirty", gents, None):
                 with self.subTest(revision=revision):
                     refused = gate(revision)
@@ -176,6 +187,45 @@ class ReleaseEvidenceTests(unittest.TestCase):
             self.assertIn("git status failed", unknown.stderr)
             self.assertEqual(unknown.stdout, "")
 
+    def test_standalone_gate_checks_recorded_seeds(self):
+        case = ("first", "case-a", "train")
+        report = self.report((*case, 3, 3))
+        report["cases"]["first/case-a"]["trials"][1]["seed"] = 1000
+        with self.assertRaisesRegex(ValueError, "trial 1 does not record its required seed"):
+            check({"first": {case}}, [report], self.configuration, 3, Decimal("1"))
+
+    def test_release_requires_verified_launch_evidence(self):
+        case = ("first", "case-a", "train")
+        for kind in ("divergences_unrecorded", "binary_unchecked", "checkout_dirty", "dirty_build",
+                     "suites_unversioned", "agent_memory_off"):
+            for fields in ({"divergences": [{"kind": kind}]}, {"smoke_runs": [{**self.configuration, "divergences": [{"kind": kind}]}]}):
+                with self.subTest(kind=kind, fields=fields), self.assertRaisesRegex(ValueError, kind):
+                    report = self.report((*case, 3, 3), **fields)
+                    check({"first": {case}}, [report], self.configuration, 3, Decimal("1"))
+        for fields in ({"divergences": None}, {"smoke_runs": [self.configuration]}, {"agent_memory": "off"}):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                report = self.report((*case, 3, 3), **fields)
+                check({"first": {case}}, [report], self.configuration, 3, Decimal("1"))
+
+    def test_smoke_runs_must_match_the_report_revisions(self):
+        case = ("first", "case-a", "train")
+        run = {**self.configuration, "divergences": []}
+        report = self.report((*case, 3, 3), scope="smoke", divergences=None, smoke_runs=[run])
+        expected = {"first": {case}}
+        self.assertTrue(check(expected, [report], self.configuration, 3, Decimal("1"))["passed"])
+        for field in ("gents_revision", "suites_revision"):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, f"smoke run {field}"):
+                check(expected, [dict(report, smoke_runs=[run, dict(run, **{field: "other"})])],
+                      self.configuration, 3, Decimal("1"))
+
+    def test_contained_rows_cannot_be_silently_dropped_from_another_report(self):
+        case = ("first", "case-a", "train")
+        report = self.report((*case, 3, 3))
+        stray = self.report(trials_detail=[{"suite": "first", "case_id": "case-a", "split": "train",
+                                            "trial_index": 0, "state": "done", "class": "fail", "seed": 1000}])
+        with self.assertRaisesRegex(ValueError, "without a case summary"):
+            check({"first": {case}}, [report, stray], self.configuration, 3, Decimal("1"))
+
     def test_duplicate_trial_cannot_substitute_for_a_missing_trial(self):
         report = self.report(("first", "case-a", "train", 3, 3))
         report["cases"]["first/case-a"]["trials"][2]["trial_index"] = 1
@@ -185,7 +235,7 @@ class ReleaseEvidenceTests(unittest.TestCase):
     def test_definition_and_subject_overrides_are_refused(self):
         case = ("first", "case-a", "train")
         for kind in ("definition_override", "subject_override"):
-            divergence = {"divergences": [{"kind": kind}]}
+            divergence = {**self.configuration, "divergences": [{"kind": kind}]}
             for report_fields in (divergence, {"smoke_runs": [divergence]}):
                 with self.subTest(kind=kind, fields=report_fields):
                     report = self.report((*case, 3, 3), **report_fields)
@@ -195,7 +245,7 @@ class ReleaseEvidenceTests(unittest.TestCase):
     def test_contained_report_requires_matching_completed_trial_rows(self):
         case = ("first", "case-a", "train")
         rows = [{"suite": case[0], "case_id": case[1], "split": case[2],
-                 "state": "done", "class": "pass", "trial_index": index} for index in range(3)]
+                 "state": "done", "class": "pass", "trial_index": index, "seed": 1000 + index} for index in range(3)]
         report = self.report((*case, 3, 3), trials_detail=rows)
         del report["cases"]["first/case-a"]["trials"]
         expected = {"first": {case}}
@@ -213,7 +263,7 @@ class ReleaseEvidenceTests(unittest.TestCase):
 
     def test_checkout_divergence_inside_smoke_run_is_refused_and_null_smoke_runs_is_allowed(self):
         report = self.report(("first", "case-a", "train", 3, 3),
-                             smoke_runs=[{"divergences": [{"kind": "binary_not_checkout"}]}])
+                             smoke_runs=[{**self.configuration, "divergences": [{"kind": "binary_not_checkout"}]}])
         with self.assertRaisesRegex(ValueError, "binary does not match"):
             check(self.expected, [report], self.configuration, 3, Decimal("0.5"))
         case = ("first", "case-a", "train")
@@ -238,7 +288,7 @@ class ReleaseEvidenceTests(unittest.TestCase):
         contained_case = ("second", "case-c", "validation")
         contained = self.report((*contained_case, 3, 2), trials_detail=[
             {"suite": "second", "case_id": "case-c", "split": "validation", "state": "done",
-             "class": "fail" if index == 0 else "pass", "trial_index": index,
+             "class": "fail" if index == 0 else "pass", "trial_index": index, "seed": 1000 + index,
              "failed_verdicts": ["write/documents: row missing"] if index == 0 else []}
             for index in reversed(range(3))
         ])
@@ -322,6 +372,8 @@ class ReleaseEvidenceTests(unittest.TestCase):
                 compare_stock(self.report((*case, 3, 3), model="stock", **{**run, field: value}))
         stock = self.report((*case, 3, 3), model="stock", **run)
         self.assertTrue(compare_stock(stock)["passed"])
+        with self.assertRaisesRegex(ValueError, "agent_memory_off"):
+            compare_stock(dict(stock, divergences=[{"kind": "agent_memory_off"}]))
         stock["cases"]["first/case-a"]["trials"][1]["seed"] = 9999
         with self.assertRaisesRegex(ValueError, "trial 1 does not record its required seed"):
             compare_stock(stock)
