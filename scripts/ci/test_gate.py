@@ -294,6 +294,12 @@ class Selection(unittest.TestCase):
             ["cargo", "clippy", *packages, "--all-targets", "--profile", "ci-native", "--", "-D", "warnings"],
         ])
 
+    def test_native_desktop_selection_uses_manifest_features_on_macos(self):
+        from unittest.mock import patch
+
+        with patch.object(gate.sys, "platform", "darwin"):
+            self.assertEqual(gate.feature_flags("gents-desktop-bridge"), [])
+
     def test_an_archive_builds_the_helpers_its_tests_run(self):
         self.assertEqual(gate.archive_packages(["gents-tools"]), ["gents-tools", "gents-fs-runner"])
         self.assertEqual(gate.archive_packages(["gents-fs-runner", "gents-tools"]), ["gents-fs-runner", "gents-tools"])

@@ -172,7 +172,6 @@ LINUX_PROVISIONING_HINT = (
 PACKAGE_FEATURES = {
     "gents-claude": "gents-claude/transport",
     "gents-protocol": "gents-protocol/typescript",
-    "gents-desktop-bridge": "notify/macos_kqueue",
 }
 
 # Tests behind a crate's `vera` feature: package -> {Cargo target flags:
@@ -1792,7 +1791,7 @@ def group_options(group):
 
 
 def feature_flags(package):
-    if package in PACKAGE_FEATURES and (package != "gents-desktop-bridge" or sys.platform == "darwin"):
+    if package in PACKAGE_FEATURES:
         return ["--features", PACKAGE_FEATURES[package]]
     return []
 
@@ -2367,7 +2366,7 @@ def archive_packages(packages):
 def build_arguments(packages):
     """The Cargo selection of a portable build: its packages and their helpers, features and profile."""
     features = [PACKAGE_FEATURES[package] for package in packages
-                if package in PACKAGE_FEATURES and package != "gents-desktop-bridge"]
+                if package in PACKAGE_FEATURES]
     arguments = [flag for package in archive_packages(packages) for flag in ("-p", package)]
     if features:
         arguments += ["--features", ",".join(features)]
