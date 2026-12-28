@@ -419,22 +419,42 @@ fn lockout_protected(permission: NodePermission) -> bool {
 
 /// Lean `Tools.SessionCustody.relationChangeOffered`.
 fn relation_change_offered(collection: &str, revoke: bool) -> bool {
-    !(revoke
-        && gents_protocol::schemas::identity_policy_resource(collection)
-            == Some(gents_protocol::schemas::SESSION_POLICY_RESOURCE))
+    match gents_protocol::schemas::identity_policy_resource(collection) {
+        Some(resource) => !is_question_resource(resource) && !(revoke && is_session(resource)),
+        None => true,
+    }
 }
 
-/// The refusal of a relation removal on a session document, naming the check
-/// that shows the relation, which stays.
-fn session_relation_kept(
+fn is_session(resource: &str) -> bool {
+    resource == gents_protocol::schemas::SESSION_POLICY_RESOURCE
+}
+
+/// Lean `Tools.SessionCustody.questionResources`.
+fn is_question_resource(resource: &str) -> bool {
+    resource == gents_protocol::schemas::QUESTION_POLICY_RESOURCE
+        || resource == gents_protocol::schemas::QUESTION_ANSWER_POLICY_RESOURCE
+}
+
+/// The refusal of a relation change the policy tool does not offer: any
+/// change on a question or its answer, or a removal on a session document. It
+/// names the check that shows the relation, which stays as it is.
+fn relation_change_kept(
+    verb: &str,
     subject: &::identity::Did,
     collection: &str,
     doc_id: &str,
     relation: &str,
 ) -> anyhow::Error {
+    let question = gents_protocol::schemas::identity_policy_resource(collection)
+        .is_some_and(is_question_resource);
+    let why = if question {
+        "who a question is put to is decided when it is asked, and an Agent never changes who reads or answers a question or reads its answer. The relation stays as it is."
+    } else {
+        "an Agent never removes a relation of a session or deletes one, because a session's relations carry its User's access to the Agent's activity. The relation stays; a User who administers this Agent can withdraw it."
+    };
     guidance(
         format!(
-            "policy revoke refused for relation {relation} on {collection} document {doc_id}: an Agent never removes a relation of a session or deletes one, because a session's relations carry its User's access to the Agent's activity. The relation stays; a User who administers this Agent can withdraw it."
+            "policy {verb} refused for relation {relation} on {collection} document {doc_id}: {why}"
         ),
         json!({"argv": [
             "policy", "check", "--subject", subject.as_str(), "--collection", collection,
@@ -1069,7 +1089,8 @@ impl ConfigCommandTool {
         } = target
         {
             if !relation_change_offered(collection, !grant) {
-                return Err(session_relation_kept(
+                return Err(relation_change_kept(
+                    verb,
                     &call.subject,
                     collection,
                     doc_id,
@@ -1784,6 +1805,32 @@ mod tests {
                 checked["answer"].as_str().unwrap().starts_with("no:"),
                 "{checked}"
             );
+        }
+
+        // Refused before any store call, so it holds for a question's owner,
+        // whom document ACP would let change the relation.
+        for collection in [
+            gents_protocol::schemas::QUESTION_NAME,
+            gents_protocol::schemas::QUESTION_ANSWER_NAME,
+        ] {
+            for verb in ["grant", "revoke"] {
+                let refusal = call(
+                    engineer_tool.as_ref(),
+                    json!({"argv": [
+                        "policy", verb, "--subject", analyst_did.as_str(),
+                        "--collection", collection, "--doc", "question-doc",
+                        "--relation", "recipient",
+                    ]}),
+                )
+                .await
+                .expect_err("no Agent changes who a question is put to");
+                let message = refusal["error"].as_str().unwrap();
+                assert!(
+                    message.contains(&format!("policy {verb} refused for relation recipient"))
+                        && message.contains("never changes who reads or answers a question"),
+                    "{collection} {verb}: {refusal}"
+                );
+            }
         }
     }
 
