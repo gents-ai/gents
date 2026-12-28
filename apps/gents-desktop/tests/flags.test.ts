@@ -102,6 +102,9 @@ describe("flags read back from storage", () => {
     pluginNotify: [],
     starterPacksDismissed: [],
     thingsToTrySeen: [],
+    keyTips: true,
+    keyTipsSeen: {},
+    keys: {},
   };
 
   it("takes the defaults from preferences saved before there were flags", () => {

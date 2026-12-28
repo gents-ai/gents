@@ -38,6 +38,9 @@ const defaults: Preferences = {
   pluginNotify: [],
   starterPacksDismissed: [],
   thingsToTrySeen: [],
+  keyTips: true,
+  keyTipsSeen: {},
+  keys: {},
 };
 
 describe("preferences read back from storage", () => {
@@ -59,6 +62,15 @@ describe("preferences read back from storage", () => {
         hiddenNodes: [],
       },
     );
+  });
+
+  it("keeps how often a key tip was shown, or that its key was used, and nothing else", () => {
+    const saved = { search: 2, "node.switch": "used", a: -1, b: "x", c: null };
+    expect(restorePreferences({ keyTipsSeen: saved }, defaults).keyTipsSeen).toEqual({
+      search: 2,
+      "node.switch": "used",
+    });
+    expect(restorePreferences({ keyTipsSeen: 3 }, defaults).keyTipsSeen).toEqual({});
   });
 
   it("keeps the defaults for values that are not preferences", () => {
@@ -89,6 +101,9 @@ describe("preferences read back from storage", () => {
       pluginNotify: [],
       starterPacksDismissed: [],
       thingsToTrySeen: [],
+      keyTips: true,
+      keyTipsSeen: {},
+      keys: {},
     });
     expect(restorePreferences({ sentTurn: "anchor" }, defaults).sentTurn).toBe(
       "anchor",

@@ -26,6 +26,7 @@ import {
   type CodeThemes,
 } from "./lib/codeAppearance";
 import type { NotifyKind } from "./lib/notify/events";
+import { restoreKeys, setChosenKeys, type KeyChoices } from "./commands/keys";
 import { NOTIFY_MINIMUMS, type NotifyMinimum } from "./lib/notify/length";
 
 export type NavMode = "hover" | "expanded" | "collapsed";
@@ -46,6 +47,9 @@ export type SentTurnPlacement = "follow" | "anchor";
 /** What a message sent while a turn runs does: it is folded into that turn
     at its next safe step, or it waits for the turn to finish. */
 export type FollowUp = "steer" | "queue";
+
+/** How often each key tip was shown, or that its key has been used. */
+export type TipsSeen = Readonly<Record<string, number | "used">>;
 
 export type Preferences = {
   theme: ThemePreference;
@@ -95,6 +99,12 @@ export type Preferences = {
   starterPacksDismissed: string[];
   /** local nodes whose things to try were shown and closed, by node DID */
   thingsToTrySeen: string[];
+  /** whether New session shows a key worth knowing */
+  keyTips: boolean;
+  /** the tips met on this device, by command id */
+  keyTipsSeen: TipsSeen;
+  /** the keys changed on this device, by command id */
+  keys: KeyChoices;
 };
 
 /** The side nav's items and sections in the order chosen, and which are
@@ -167,6 +177,9 @@ const initial = (): Preferences => ({
   pluginNotify: [],
   starterPacksDismissed: [],
   thingsToTrySeen: [],
+  keyTips: true,
+  keyTipsSeen: {},
+  keys: {},
 });
 
 /* only flags this build knows survive, so an unknown id is dropped on the
@@ -288,6 +301,13 @@ export function restorePreferences(
     thingsToTrySeen: Array.isArray(saved.thingsToTrySeen)
       ? storedStrings(saved.thingsToTrySeen)
       : defaults.thingsToTrySeen,
+    keyTips: typeof saved.keyTips === "boolean" ? saved.keyTips : defaults.keyTips,
+    keyTipsSeen: Object.fromEntries(
+      Object.entries(saved.keyTipsSeen ?? {}).filter(
+        ([, times]) => times === "used" || (Number.isInteger(times) && +times > 0),
+      ),
+    ),
+    keys: restoreKeys(saved.keys ?? defaults.keys),
   };
 }
 
@@ -299,6 +319,12 @@ const store = createStore<Preferences>()(
     merge: (stored, current) => restorePreferences(stored, current),
   }),
 );
+
+/* the commands answer to the keys chosen, here and in another window */
+setChosenKeys(store.getState().keys);
+store.subscribe((next, prev) => {
+  if (next.keys !== prev.keys) setChosenKeys(next.keys);
+});
 
 const navChoice = (nav: NavMode): Partial<Preferences> =>
   nav === "expanded" ? { nav } : { nav, navCollapsed: nav };
@@ -351,6 +377,20 @@ export const preferences = {
   },
   setFollowUp(followUp: FollowUp) {
     store.setState({ followUp });
+  },
+  /** turned on again, tips start over, but for the keys already used */
+  setKeyTips(keyTips: boolean) {
+    const seen = Object.entries(store.getState().keyTipsSeen);
+    store.setState({
+      keyTips,
+      keyTipsSeen: Object.fromEntries(
+        seen.filter(([, times]) => !keyTips || times === "used"),
+      ),
+    });
+  },
+  keyTipsSeen: () => store.getState().keyTipsSeen,
+  setKeyTipsSeen(keyTipsSeen: TipsSeen) {
+    store.setState({ keyTipsSeen });
   },
   /** pins at the end, or at `at`, where an undone unpin puts it back */
   setPinned(sessionKey: string, pinned: boolean, at?: number) {
@@ -415,6 +455,10 @@ export const preferences = {
     store.setState({
       thingsToTrySeen: toggled(store.getState().thingsToTrySeen, nodeDid, true),
     });
+  },
+  /** the keys changed on this device, all of them */
+  setKeys(keys: KeyChoices) {
+    store.setState({ keys });
   },
   setPluginNotify(key: string, kind: string, on: boolean) {
     store.setState({

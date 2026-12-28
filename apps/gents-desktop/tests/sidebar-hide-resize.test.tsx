@@ -62,7 +62,7 @@ describe("the sidebar", () => {
     renderIn(testApp(), <Shortcuts />);
     fireEvent.keyDown(window, { key: "/", ctrlKey: true });
     expect(screen.getByText("Expand or collapse the sidebar")).toBeVisible();
-    expect(screen.getByText("Ctrl+B")).toBeVisible();
+    expect(screen.getByRole("img", { name: "Ctrl+B" })).toBeVisible();
   });
 
   it("leaves its key to a field that takes it", () => {
