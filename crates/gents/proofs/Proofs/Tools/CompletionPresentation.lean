@@ -55,4 +55,29 @@ def result (raw : String) (bytes : Nat) : String :=
     String.join (takeWithin (bytes - mark) fragments) ++
       String.mk (List.replicate mark '.')
 
+private def providerFragment (ch : Char) : String :=
+  match ch with
+  | '"' => "\\\""
+  | '\\' => "\\\\"
+  | '\t' => "\\t"
+  | '\n' => "\\n"
+  | '\r' => "\\r"
+  | _ =>
+    if ch.toNat == 8 then "\\b"
+    else if ch.toNat == 12 then "\\f"
+    else if ch.toNat < 32 then "\\u0000"
+    else escape ch
+
+structure ProviderAnswer where
+  answer : String
+  truncated : Bool
+
+/-- The provider sees JSON inside XML. Count the encoded answer value without
+its surrounding quotes, preserving whole source characters and reporting
+truncation separately from the answer. -/
+def providerAnswer (raw : String) (bytes : Nat) : ProviderAnswer :=
+  let chars := raw.toList
+  let count := (takeWithin bytes (chars.map providerFragment)).length
+  ⟨String.mk (chars.take count), count < chars.length⟩
+
 end Tools.CompletionPresentation

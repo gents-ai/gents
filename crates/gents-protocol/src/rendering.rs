@@ -1,7 +1,8 @@
 mod completion;
 
 pub use completion::{
-    replay_tool_completion_presentation, tool_completion_presentation, NOTIFICATION_SUMMARY_BYTES,
+    provider_answer, replay_tool_completion_presentation, tool_completion_presentation,
+    NOTIFICATION_SUMMARY_BYTES,
 };
 
 /// Identifies the complete runtime wrapper for display accounting, not authorization.
