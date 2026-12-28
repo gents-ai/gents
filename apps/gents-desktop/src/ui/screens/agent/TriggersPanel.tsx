@@ -34,6 +34,7 @@ import { EventSourceEditor } from "./EventSourcesPanel";
 import { RowMenu } from "./RowMenu";
 import { agentOf } from "@/lib/agents";
 import { useApp } from "@/app/AppContext";
+import { tagsInUse } from "./tags";
 
 const SECTION = "triggers";
 const when = (iso: string | null | undefined) =>
@@ -397,6 +398,7 @@ export function TriggerEditor({
           label="Tags"
           value={d.draft.tags}
           onChange={(v) => d.set("tags", v)}
+          suggestions={tagsInUse(deployment)}
         />
       </Group>
       <DraftActions

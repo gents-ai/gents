@@ -21,6 +21,7 @@ import { toolsUsers } from "./ToolsSummary";
 import { UsedByAgents } from "./UsedByAgents";
 import { useApp } from "@/app/AppContext";
 import { errorText } from "../../../lib/errorText";
+import { tagsInUse } from "./tags";
 
 /** The agents a remote service reaches, through the tool sets that use it. */
 function serviceUsers(deployment: NodeView, serviceId: string) {
@@ -199,6 +200,7 @@ function Editor({
           label="Tags"
           value={d.draft.tags}
           onChange={(v) => d.set("tags", v)}
+          suggestions={tagsInUse(deployment)}
         />
       </Group>
       <div className="mb-3 flex justify-end">

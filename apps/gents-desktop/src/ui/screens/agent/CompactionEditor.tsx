@@ -16,6 +16,7 @@ import { profileLabel } from "./automation";
 import { Group } from "./rows";
 import { usersOf } from "./behaviorDraft";
 import { UsedByAgents } from "./UsedByAgents";
+import { tagsInUse } from "./tags";
 
 type Strategy = NonNullable<CompactionConfig["strategy"]>;
 
@@ -265,6 +266,7 @@ export function CompactionEditor({
           label="Tags"
           value={d.draft.tags}
           onChange={(v) => d.set("tags", v)}
+          suggestions={tagsInUse(deployment)}
         />
       </Group>
       <DraftActions

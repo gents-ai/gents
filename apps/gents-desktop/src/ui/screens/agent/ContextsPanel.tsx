@@ -27,6 +27,7 @@ import { contextOrigin, forgetContextOrigins } from "./contextOrigin";
 import { RowMenu } from "./RowMenu";
 import { agentOf } from "@/lib/agents";
 import { useApp } from "@/app/AppContext";
+import { tagsInUse } from "./tags";
 
 const USERS_SHOWN = 8;
 
@@ -265,6 +266,7 @@ function Editor({
           label="Tags"
           value={d.draft.tags}
           onChange={(v) => d.set("tags", v)}
+          suggestions={tagsInUse(deployment)}
         />
       </Group>
       <DraftActions
