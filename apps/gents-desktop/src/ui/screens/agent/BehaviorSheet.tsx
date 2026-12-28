@@ -1,4 +1,4 @@
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import { AgentEditor } from "./BehaviorEditor";
 import { newAgentView } from "./behaviorDraft";
 import { EditorSheet } from "./EditorSheet";

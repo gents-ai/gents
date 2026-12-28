@@ -1,5 +1,5 @@
-import { dateAndTime } from "@/lib/times";
-import type { NodeView } from "../../../hooks/fleetStore";
+import { dateAndTime } from "@/ui/lib/times";
+import type { NodeView } from "@/hooks/fleetStore";
 import { setEnabled } from "./enabled";
 import { deleteBlocker } from "./dependents";
 import { useState, type ReactNode } from "react";
@@ -31,17 +31,17 @@ import { EditorSheet } from "./EditorSheet";
 // oxlint-disable-next-line import/no-cycle -- a task and its trigger each open the other's editor beside them
 import { TriggerEditor } from "./TriggersPanel";
 import { sourceInWords, triggerReadiness } from "./automation";
-import { runInWords } from "../automations/model";
+import { runInWords } from "@/ui/screens/automations/model";
 import { Switch } from "@gents/ui/components/switch";
 import { ExternalLink, Pencil, Play, Plus } from "lucide-react";
-import { Hint } from "../Hint";
-import { href, navigate } from "@/lib/router";
-import { toastFailure } from "@/lib/failure";
-import { agentOf } from "@/lib/agents";
+import { Hint } from "@/ui/screens/Hint";
+import { href, navigate } from "@/ui/lib/router";
+import { toastFailure } from "@/ui/lib/failure";
+import { agentOf } from "@/ui/lib/agents";
 import { Badge } from "@gents/ui/components/badge";
 import { Summary } from "./AgentCard";
-import { StateDot } from "../NodeFacts";
-import { useApp } from "@/app/AppContext";
+import { StateDot } from "@/ui/screens/NodeFacts";
+import { useApp } from "@/ui/app/AppContext";
 import { tagsInUse } from "./tags";
 
 const when = (iso: string | null | undefined) => (iso ? dateAndTime(iso) : "—");

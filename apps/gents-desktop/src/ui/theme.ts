@@ -1,5 +1,5 @@
-import { setWindowTheme } from "../lib/nativeShell";
-import { isMacTauriShell } from "../lib/shellPlatform";
+import { setWindowTheme } from "@/lib/nativeShell";
+import { isMacTauriShell } from "@/lib/shellPlatform";
 
 /** What the person chose: follow the system's appearance, or a fixed one. */
 export type ThemePreference = "system" | "light" | "dark";

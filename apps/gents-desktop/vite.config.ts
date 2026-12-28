@@ -27,7 +27,7 @@ export default defineConfig(async ({ mode }) => ({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
-      "@": fileURLToPath(new URL("./src/ui", import.meta.url)),
+      "@": fileURLToPath(new URL("./src", import.meta.url)),
       "@gents/ux-sdk": fileURLToPath(new URL("./src/ui/sdk/index.ts", import.meta.url)),
     },
   },

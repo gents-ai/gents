@@ -2,9 +2,9 @@ import { useMemo } from "react";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import type { MailboxItemView } from "@source-inc/gents-desktop-client";
-import { useApp } from "../app/AppContext";
-import { chatDraftsFor } from "../../hooks/chatDrafts";
-import { sessionQuestions, type FleetState } from "../../hooks/fleetStore";
+import { useApp } from "@/ui/app/AppContext";
+import { chatDraftsFor } from "@/hooks/chatDrafts";
+import { sessionQuestions, type FleetState } from "@/hooks/fleetStore";
 import { useFleet } from "./useFleet";
 
 const NONE: readonly MailboxItemView[] = [];

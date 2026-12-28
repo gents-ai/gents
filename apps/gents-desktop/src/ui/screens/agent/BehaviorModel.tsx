@@ -1,4 +1,4 @@
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import { NumberRow, RefRow } from "./editors";
 import { profileChoice } from "./automation";
 import type { DraftState } from "./draft";

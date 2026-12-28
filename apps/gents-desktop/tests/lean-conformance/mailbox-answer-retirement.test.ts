@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { mayRetireMailboxAnswer } from "../../src/hooks/mailboxAnswerRetirement";
+import { mayRetireMailboxAnswer } from "@/hooks/mailboxAnswerRetirement";
 import { runLeanGeneratorJson } from "./leanGenerator";
 
 type Observation = NonNullable<Parameters<typeof mayRetireMailboxAnswer>[1]>;

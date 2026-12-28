@@ -15,31 +15,28 @@ import {
   projectStartupLoadingStatus,
   startupSteps,
   type DesktopStartupPhase,
-} from "../../../lib/loadingStatus";
+} from "@/lib/loadingStatus";
 import { SETUP_COMPLETE_DWELL_MS, StartupProgress } from "./StartupProgress";
+import { isMobileTauriShell, supportsLocalManagedServer } from "@/lib/shellPlatform";
+import { CameraRefusedError, scanNodeAddress } from "@/lib/nativeShell";
+import { AvatarRoll } from "@/ui/screens/AvatarRoll";
+import { saveNodeAvatar } from "@/ui/screens/agent/AgentCard";
+import { avatarKey } from "@/ui/lib/avatar";
+import { chosenAvatar, holdAvatar, rollAvatar } from "@/ui/lib/avatarRoll";
+import { Mark } from "@/ui/app/Mark";
+import { setupErrorMessage } from "@/lib/setupErrors";
+import { accessFailure, accessStanding } from "@/lib/accessStanding";
+import { ManagedRuntimeAuthorityPicker } from "@/ui/components/ManagedRuntimeAuthority";
 import {
-  isMobileTauriShell,
-  supportsLocalManagedServer,
-} from "../../../lib/shellPlatform";
-import { CameraRefusedError, scanNodeAddress } from "../../../lib/nativeShell";
-import { AvatarRoll } from "@/screens/AvatarRoll";
-import { saveNodeAvatar } from "@/screens/agent/AgentCard";
-import { avatarKey } from "@/lib/avatar";
-import { chosenAvatar, holdAvatar, rollAvatar } from "@/lib/avatarRoll";
-import { Mark } from "@/app/Mark";
-import { setupErrorMessage } from "../../../lib/setupErrors";
-import { accessFailure, accessStanding } from "../../../lib/accessStanding";
-import { ManagedRuntimeAuthorityPicker } from "@/components/ManagedRuntimeAuthority";
-import { authoritiesEqual, authorityForSelection } from "@/lib/managedRuntimeAuthority";
-import { useApp } from "@/app/AppContext";
-import { useBootstrap, useAccessRequests, useStartup } from "@/hooks/useClient";
-import { useHomeFolder } from "@/hooks/useHomeFolder";
-import { shortPath } from "@/lib/paths";
-import {
-  parseRuntimeInvite,
-  type RuntimeInvitePreview,
-} from "../../../lib/runtimeInvite";
-import { RuntimeInviteReview } from "@/components/RuntimeInviteReview";
+  authoritiesEqual,
+  authorityForSelection,
+} from "@/ui/lib/managedRuntimeAuthority";
+import { useApp } from "@/ui/app/AppContext";
+import { useBootstrap, useAccessRequests, useStartup } from "@/ui/hooks/useClient";
+import { useHomeFolder } from "@/ui/hooks/useHomeFolder";
+import { shortPath } from "@/ui/lib/paths";
+import { parseRuntimeInvite, type RuntimeInvitePreview } from "@/lib/runtimeInvite";
+import { RuntimeInviteReview } from "@/ui/components/RuntimeInviteReview";
 import { Field, Frame, Nav, Option, Title } from "./parts";
 import { InferenceSetup } from "./InferenceSetup";
 import type { ProviderId } from "./inferenceSetupForm";

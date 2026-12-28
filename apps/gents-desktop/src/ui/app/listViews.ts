@@ -6,8 +6,8 @@ import {
   emptyFilter,
   restoreSessionFilter,
   type SessionFilter,
-} from "@/lib/session-filter";
-import { browserStorage } from "@/lib/storage";
+} from "@/ui/lib/session-filter";
+import { browserStorage } from "@/ui/lib/storage";
 
 /** The mailbox's tabs: all items, or one triage group. */
 export type MailboxTab = "all" | "decide" | "wrong" | "look" | "done";

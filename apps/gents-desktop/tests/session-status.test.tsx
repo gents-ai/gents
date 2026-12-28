@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { SessionStatus } from "../src/ui/screens/SessionStatus";
+import { SessionStatus } from "@/ui/screens/SessionStatus";
 
 describe("a session's status mark", () => {
   it("says working for a live state this build does not name, as its spinner does", () => {

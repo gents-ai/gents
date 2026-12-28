@@ -9,7 +9,7 @@ import {
 } from "@gents/shell";
 import { AppToaster } from "./ui/app/AppToaster";
 import { RepairBanner } from "./ui/app/RepairBanner";
-import { showFailure } from "@/lib/failure";
+import { showFailure } from "@/ui/lib/failure";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
 
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -23,7 +23,7 @@ import {
 } from "./hooks/desktopApp";
 import { useClientRuntime } from "./hooks/useClientRuntime";
 import { useManagedServerTrayControls } from "./hooks/useManagedServerTrayControls";
-import { keepAwakeWhileWorking } from "./hooks/keepAwake";
+import { keepAwakeWhileWorking } from "./ui/hooks/keepAwake";
 import { markMenuBar } from "./hooks/menuBarMark";
 import { useMobileBackSwipe } from "./hooks/useMobileBackSwipe";
 import { useSystemBack } from "./hooks/useSystemBack";

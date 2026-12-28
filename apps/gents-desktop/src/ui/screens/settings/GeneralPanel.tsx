@@ -3,19 +3,19 @@ import {
   productTelemetryStatus,
   setProductTelemetry,
   type ProductTelemetryStatus,
-} from "../../../lib/nativeShell";
-import type { FollowUp, SentTurnPlacement } from "@/preferences";
+} from "@/lib/nativeShell";
+import type { FollowUp, SentTurnPlacement } from "@/ui/preferences";
 import {
   preferences,
   useFollowUp,
   useSendKey,
   usePreferences,
   useSentTurnPlacement,
-} from "@/preferences";
-import type { SendKey } from "@/lib/sendKey";
-import { MOD, otherWayKeys } from "../shortcutKeys";
-import { ChoiceRow, SwitchRow } from "../agent/editors";
-import { Group, Row } from "../agent/rows";
+} from "@/ui/preferences";
+import type { SendKey } from "@/ui/lib/sendKey";
+import { MOD, otherWayKeys } from "@/ui/screens/shortcutKeys";
+import { ChoiceRow, SwitchRow } from "@/ui/screens/agent/editors";
+import { Group, Row } from "@/ui/screens/agent/rows";
 import { NodesGroup } from "./NodesGroup";
 import { SystemGroup } from "./SystemGroup";
 

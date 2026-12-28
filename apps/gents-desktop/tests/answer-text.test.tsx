@@ -5,7 +5,7 @@ import type {
   QuestionReplyView,
   RenderedToolCallView,
 } from "@source-inc/gents-desktop-client";
-import { AnswerText } from "../src/ui/screens/AnswerText";
+import { AnswerText } from "@/ui/screens/AnswerText";
 import { node, testApp, withApp } from "./app-fixture";
 
 const NODE = "did:key:node";

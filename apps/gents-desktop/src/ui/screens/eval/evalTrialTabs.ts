@@ -7,11 +7,11 @@ import { createElement } from "react";
 import { FlaskConical } from "lucide-react";
 import type { EvalRunDetailResponse } from "@source-inc/gents-desktop-client";
 
-import type { DesktopApp } from "../../../hooks/desktopApp";
-import { registerSurface, type SurfaceBadge } from "@/app/surfaces";
-import { dockScope, workspace } from "@/app/workspace";
-import { currentRoute } from "@/lib/router";
-import type { UxEvalOpenTrialTabRequest } from "@/sandbox/contract";
+import type { DesktopApp } from "@/hooks/desktopApp";
+import { registerSurface, type SurfaceBadge } from "@/ui/app/surfaces";
+import { dockScope, workspace } from "@/ui/app/workspace";
+import { currentRoute } from "@/ui/lib/router";
+import type { UxEvalOpenTrialTabRequest } from "@/ui/sandbox/contract";
 import {
   classifyVerdictOutcome,
   extractRunMetaForTrial,

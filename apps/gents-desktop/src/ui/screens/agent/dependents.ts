@@ -1,5 +1,5 @@
-import type { NodeView } from "../../../hooks/fleetStore";
-import { href } from "@/lib/router";
+import type { NodeView } from "@/hooks/fleetStore";
+import { href } from "@/ui/lib/router";
 import { toolsLabel } from "./automation";
 
 export type DependentKind =

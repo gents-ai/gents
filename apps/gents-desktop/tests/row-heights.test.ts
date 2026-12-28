@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createHeightLearner, guessHeight, linesOf } from "../src/ui/lib/rowHeights";
+import { createHeightLearner, guessHeight, linesOf } from "@/ui/lib/rowHeights";
 
 describe("a row's height before it is drawn", () => {
   it("wraps each paragraph in the column and keeps a fenced block's lines", () => {

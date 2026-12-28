@@ -6,7 +6,7 @@ import type {
 } from "@source-inc/gents-desktop-client";
 import type { SavedRuntimeView } from "@source-inc/gents-desktop-client/generated/SavedRuntimeView";
 
-import type { DesktopStartupPhase } from "../lib/loadingStatus";
+import type { DesktopStartupPhase } from "@/lib/loadingStatus";
 import { createSelectors, type WithSelectors } from "./createSelectors";
 
 export type NodeOperation = {

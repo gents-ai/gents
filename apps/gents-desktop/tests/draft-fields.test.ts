@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { createDraftStore, useDraftField, writeDraft } from "../src/hooks/draftStore";
+import { createDraftStore, useDraftField, writeDraft } from "@/hooks/draftStore";
 
 describe("a draft's saved field", () => {
   it("is kept beside a draft with text, and dropped when the draft empties", () => {

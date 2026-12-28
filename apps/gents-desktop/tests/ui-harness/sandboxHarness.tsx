@@ -7,26 +7,23 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 
-import { installUxHost, type UxHost } from "../../src/ui/contrib/plugin";
-import {
-  loadRuntimeUxPlugin,
-  retireRuntimeUxPlugin,
-} from "../../src/ui/contrib/loader";
+import { installUxHost, type UxHost } from "@/ui/contrib/plugin";
+import { loadRuntimeUxPlugin, retireRuntimeUxPlugin } from "@/ui/contrib/loader";
 import {
   resetUxPluginStore,
   setUxPluginEnabled,
   uxPluginRecords,
-} from "../../src/ui/contrib/plugins-store";
-import { registry } from "../../src/ui/contrib/registry";
-import { Slot } from "../../src/ui/contrib/react/slot";
-import { ContribBoundary } from "../../src/ui/contrib/react/boundary";
+} from "@/ui/contrib/plugins-store";
+import { registry } from "@/ui/contrib/registry";
+import { Slot } from "@/ui/contrib/react/slot";
+import { ContribBoundary } from "@/ui/contrib/react/boundary";
 import {
   PLUGIN_PAGE_AREA,
   SESSION_HEADER_ACTIONS_AREA,
   TRANSCRIPT_DIRECTIVE_AREA,
   type TranscriptDirectiveContribution,
-} from "../../src/ui/contrib/types";
-import "../../src/App.css";
+} from "@/ui/contrib/types";
+import "@/App.css";
 import dashboardSource from "../../../../examples/ux-plugins/board_dashboard/ux/dashboard/plugin.js?raw";
 
 const calls: Array<{ verb: string; args: unknown[] }> = [];

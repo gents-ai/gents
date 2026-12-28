@@ -13,8 +13,8 @@ import {
   type SessionGoalRead,
   type SessionRowsView,
 } from "@source-inc/gents-desktop-client";
-import { selectionMatches, type SessionLoadState } from "../lib/loadingStatus";
-import type { HeldRows } from "../ui/lib/transcriptRows";
+import { selectionMatches, type SessionLoadState } from "@/lib/loadingStatus";
+import type { HeldRows } from "@/ui/lib/transcriptRows";
 import { reconcileInterrupt } from "./turnControl";
 import { equal, listedSession, nodeOf, sessionKeyOf } from "./fleetStore";
 import type { ShellStores } from "./shellProjection";

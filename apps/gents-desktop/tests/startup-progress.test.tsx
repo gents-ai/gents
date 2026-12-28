@@ -1,11 +1,11 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { LoadingStepState } from "../src/lib/loadingStatus";
+import type { LoadingStepState } from "@/lib/loadingStatus";
 import {
   STEP_DWELL_MS,
   StartupProgress,
   type StartupProgressStep,
-} from "../src/ui/screens/setup/StartupProgress";
+} from "@/ui/screens/setup/StartupProgress";
 
 const steps = (
   node: LoadingStepState,

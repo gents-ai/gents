@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 
-import { keepAwakeWhileWorking, LET_GO_AFTER_MS } from "../src/hooks/keepAwake";
-import { preferences, resetPreferences } from "../src/ui/preferences";
+import { keepAwakeWhileWorking, LET_GO_AFTER_MS } from "@/ui/hooks/keepAwake";
+import { preferences, resetPreferences } from "@/ui/preferences";
 import { node, publish, testApp } from "./app-fixture";
 
 const OWN = node().nodeDid;

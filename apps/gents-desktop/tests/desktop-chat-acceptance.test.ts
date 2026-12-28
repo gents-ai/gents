@@ -6,13 +6,13 @@ import {
   type ChatWorkflowState,
 } from "@source-inc/gents-desktop-chat";
 import { projectDeploymentOperationalState } from "@source-inc/gents-desktop-client";
-import { releaseOwnedSubmissionWorkflow } from "../src/hooks/chatStore";
-import { createChatActions } from "../src/hooks/chatActions";
+import { releaseOwnedSubmissionWorkflow } from "@/hooks/chatStore";
+import { createChatActions } from "@/hooks/chatActions";
 import type {
   ChatSendRequest,
   DesktopApiAdapter,
 } from "@source-inc/gents-desktop-client";
-import { selection } from "../src/hooks/selectionStore";
+import { selection } from "@/hooks/selectionStore";
 import { admittingProjection, historyOf, shellStores } from "./shell-fixture";
 import { deferred } from "./deferred";
 import { memorySendAttachments } from "./send-attachments-fixture";

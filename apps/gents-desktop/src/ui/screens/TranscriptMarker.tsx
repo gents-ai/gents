@@ -1,16 +1,16 @@
-import { dateAndTime, timeOfDay } from "@/lib/times";
+import { dateAndTime, timeOfDay } from "@/ui/lib/times";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { ChevronRight, FoldVertical } from "lucide-react";
 import type { RenderedTimelineItem } from "@source-inc/gents-desktop-client";
-import { compactTokens } from "@/lib/tokens";
+import { compactTokens } from "@/ui/lib/tokens";
 import { cn } from "@gents/ui/lib/utils";
 import {
   checkpointSections,
   isLeadingSection,
   sectionLabel,
   type CheckpointSection,
-} from "@/lib/checkpoint";
-import { messagePlaces, useOpening } from "@/app/messagePlaces";
+} from "@/ui/lib/checkpoint";
+import { messagePlaces, useOpening } from "@/ui/app/messagePlaces";
 import { Markdown } from "./Markdown";
 
 /** A rule across the transcript naming something that happened between

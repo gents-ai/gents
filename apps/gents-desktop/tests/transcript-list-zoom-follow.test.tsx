@@ -5,11 +5,11 @@
    browser reads back one px short. */
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { holdRow } from "../src/ui/lib/scroll";
+import { holdRow } from "@/ui/lib/scroll";
 import type {
   ReaderPlace,
   useTranscriptList as UseTranscriptList,
-} from "../src/ui/lib/transcriptList";
+} from "@/ui/lib/transcriptList";
 
 const SAFARI =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15";
@@ -33,7 +33,7 @@ let useTranscriptList: typeof UseTranscriptList;
 async function loadHook(userAgent: string) {
   vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent);
   vi.resetModules();
-  ({ useTranscriptList } = await import("../src/ui/lib/transcriptList"));
+  ({ useTranscriptList } = await import("@/ui/lib/transcriptList"));
 }
 
 /* a scroller whose scrollHeight and clientHeight are whole, and whose real

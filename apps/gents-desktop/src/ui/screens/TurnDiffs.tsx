@@ -7,11 +7,11 @@ import {
   useState,
 } from "react";
 import { cn } from "@gents/ui/lib/utils";
-import { viewedFiles } from "@/app/viewedFiles";
-import { useRecordedDiffReader } from "../../hooks/fileChanges";
-import { useHomeDid } from "@/hooks/useClient";
-import { thinScrollbar } from "@/lib/scrollbar";
-import { sharedFolder, type ChangedFile } from "@/lib/turnChanges";
+import { viewedFiles } from "@/ui/app/viewedFiles";
+import { useRecordedDiffReader } from "@/hooks/fileChanges";
+import { useHomeDid } from "@/ui/hooks/useClient";
+import { thinScrollbar } from "@/ui/lib/scrollbar";
+import { sharedFolder, type ChangedFile } from "@/ui/lib/turnChanges";
 import { ChangedFileSection } from "./ChangedFileSection";
 import { ChangesFileList } from "./ChangesFileList";
 import { ChangesPicker } from "./ChangesPicker";

@@ -4,15 +4,15 @@ import {
   notifyPlatform,
   systemBlocked,
   type NotifyPermission,
-} from "@/lib/notify/platform";
-import type { NotifyKind } from "@/lib/notify/events";
-import type { NotifyMinimum } from "@/lib/notify/length";
-import { showNotificationsOn, turnOn } from "@/lib/notify/permission";
-import { openNotificationSettings } from "../../../lib/nativeShell";
-import { isMacTauriShell } from "../../../lib/shellPlatform";
-import { errorText } from "../../../lib/errorText";
-import { notifierKey } from "@/contrib/activate";
-import { useUxPluginRecords, type UxPluginRecord } from "@/contrib/plugins-store";
+} from "@/ui/lib/notify/platform";
+import type { NotifyKind } from "@/ui/lib/notify/events";
+import type { NotifyMinimum } from "@/ui/lib/notify/length";
+import { showNotificationsOn, turnOn } from "@/ui/lib/notify/permission";
+import { openNotificationSettings } from "@/lib/nativeShell";
+import { isMacTauriShell } from "@/lib/shellPlatform";
+import { errorText } from "@/lib/errorText";
+import { notifierKey } from "@/ui/contrib/activate";
+import { useUxPluginRecords, type UxPluginRecord } from "@/ui/contrib/plugins-store";
 import {
   pluginNotifySwitch,
   preferences,
@@ -20,9 +20,9 @@ import {
   useNotifyKinds,
   useNotifyMinSeconds,
   usePluginNotify,
-} from "@/preferences";
-import { ChoiceRow, SwitchRow } from "../agent/editors";
-import { Group, Row } from "../agent/rows";
+} from "@/ui/preferences";
+import { ChoiceRow, SwitchRow } from "@/ui/screens/agent/editors";
+import { Group, Row } from "@/ui/screens/agent/rows";
 
 const KINDS: { kind: NotifyKind; label: string; description: string }[] = [
   { kind: "finished", label: "Finished", description: "A session finished its work." },

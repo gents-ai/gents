@@ -8,7 +8,7 @@ import type {
 import { testApp, node, publish, publishSnapshot } from "./app-fixture";
 import { goalDeliveryStorage } from "./goal-delivery-storage";
 import { deferred } from "./deferred";
-import { loadChatDrafts, chatDraftOf, saveChatDraft } from "../src/hooks/chatDrafts";
+import { loadChatDrafts, chatDraftOf, saveChatDraft } from "@/hooks/chatDrafts";
 
 beforeEach(() => vi.stubGlobal("localStorage", goalDeliveryStorage()));
 afterEach(() => vi.unstubAllGlobals());

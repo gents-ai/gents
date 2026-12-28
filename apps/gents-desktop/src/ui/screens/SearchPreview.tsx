@@ -1,10 +1,10 @@
 import { useMemo, type MouseEvent } from "react";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import { nodeKeyOf, nodeOf, sessionKeyOf } from "../../hooks/fleetStore";
-import { useFleet } from "@/hooks/useFleet";
-import { href } from "@/lib/router";
-import { isLive } from "@/lib/live";
-import type { SearchEntry } from "@/lib/search";
+import { nodeKeyOf, nodeOf, sessionKeyOf } from "@/hooks/fleetStore";
+import { useFleet } from "@/ui/hooks/useFleet";
+import { href } from "@/ui/lib/router";
+import { isLive } from "@/ui/lib/live";
+import type { SearchEntry } from "@/ui/lib/search";
 import { NodeCard, SessionFacts } from "./HoverCards";
 import { SessionStatus } from "./SessionStatus";
 

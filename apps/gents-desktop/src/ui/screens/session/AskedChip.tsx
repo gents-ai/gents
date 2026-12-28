@@ -1,8 +1,8 @@
 import { CircleHelp } from "lucide-react";
 import type { MailboxItemView } from "@source-inc/gents-desktop-client";
-import { nodeOf } from "../../../hooks/fleetStore";
-import { useFleet } from "../../hooks/useFleet";
-import { agentName } from "../behavior";
+import { nodeOf } from "@/hooks/fleetStore";
+import { useFleet } from "@/ui/hooks/useFleet";
+import { agentName } from "@/ui/screens/behavior";
 
 /** While the person writes instead of answering, a line above the composer
     says the agent is still asking, and brings the question back. */

@@ -31,11 +31,14 @@ import {
   DropdownMenuTrigger,
 } from "@gents/ui/components/dropdown-menu";
 import { cn } from "@gents/ui/lib/utils";
-import { useApp, useView } from "../app/AppContext";
-import { copyText } from "../lib/clipboard";
-import { writtenText } from "../lib/skillLines";
-import { useDragReorder } from "../hooks/useDragReorder";
-import { useSelectedSessionFields, useSessionFacts } from "../hooks/useSelectedSession";
+import { useApp, useView } from "@/ui/app/AppContext";
+import { copyText } from "@/ui/lib/clipboard";
+import { writtenText } from "@/ui/lib/skillLines";
+import { useDragReorder } from "@/ui/hooks/useDragReorder";
+import {
+  useSelectedSessionFields,
+  useSessionFacts,
+} from "@/ui/hooks/useSelectedSession";
 import {
   moveEdit,
   moveRun,
@@ -49,7 +52,7 @@ import {
   type QueueSteer,
 } from "@source-inc/gents-desktop-client";
 import { Hint } from "./Hint";
-import { steerAction } from "../../hooks/turnControl";
+import { steerAction } from "@/hooks/turnControl";
 import { pendingInputs } from "./pendingInputs";
 import { SentText } from "./SkillChips";
 import { useComposerEdit } from "./session/composerEdit";

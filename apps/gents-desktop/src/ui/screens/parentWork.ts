@@ -4,7 +4,7 @@ import type {
   SessionProvenanceView,
   SessionSummary,
 } from "@source-inc/gents-desktop-client";
-import { useSelectedNode } from "@/hooks/useClient";
+import { useSelectedNode } from "@/ui/hooks/useClient";
 import { agentName, nameShared } from "./behavior";
 import { scopeKey, summariesByScope, useListedScopes } from "./workers";
 

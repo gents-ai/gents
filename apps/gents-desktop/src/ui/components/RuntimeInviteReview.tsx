@@ -1,7 +1,7 @@
-import { dateAndTime } from "@/lib/times";
+import { dateAndTime } from "@/ui/lib/times";
 import { Button } from "@gents/ui/components/button";
-import type { RuntimeInvitePreview } from "../../lib/runtimeInvite";
-import { shortDid } from "@/screens/sharing/parts";
+import type { RuntimeInvitePreview } from "@/lib/runtimeInvite";
+import { shortDid } from "@/ui/screens/sharing/parts";
 
 export function RuntimeInviteReview({
   invite,

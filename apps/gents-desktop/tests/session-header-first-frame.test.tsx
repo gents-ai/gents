@@ -2,7 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useHeaderScrolledOut } from "../src/ui/screens/sessionLayout";
+import { useHeaderScrolledOut } from "@/ui/screens/sessionLayout";
 
 type Report = (entries: { isIntersecting: boolean }[]) => void;
 let report: Report | null = null;

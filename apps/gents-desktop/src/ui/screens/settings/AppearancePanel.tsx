@@ -1,6 +1,6 @@
-import type { ContrastPreference } from "@/contrast";
-import type { ReduceMotionPreference } from "@/motion";
-import type { SidebarMode } from "@/preferences";
+import type { ContrastPreference } from "@/ui/contrast";
+import type { ReduceMotionPreference } from "@/ui/motion";
+import type { SidebarMode } from "@/ui/preferences";
 import {
   preferences,
   usePreferences,
@@ -8,19 +8,19 @@ import {
   useSidebarMode,
   useThemePreference,
   useZoomLevel,
-} from "@/preferences";
-import { stepZoom, type ZoomAction } from "@/lib/zoom";
-import { CODE_SIZES, DEFAULT_CODE_SIZE, type CodeSize } from "@/lib/codeAppearance";
-import { inNativeShell } from "../../../lib/nativeShell";
+} from "@/ui/preferences";
+import { stepZoom, type ZoomAction } from "@/ui/lib/zoom";
+import { CODE_SIZES, DEFAULT_CODE_SIZE, type CodeSize } from "@/ui/lib/codeAppearance";
+import { inNativeShell } from "@/lib/nativeShell";
 import { Minus, Plus } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
-import { openCustomizeNav } from "@/app/CustomizeNav";
-import { SIDEBAR_MODES } from "@/app/sidebarModes";
-import { sidebar } from "@/app/sidebarChange";
-import type { ChatWidth } from "@/lib/chatAppearance";
-import type { TimeFormat } from "@/lib/times";
-import { ChoiceRow, SwitchRow } from "../agent/editors";
-import { Group, Row } from "../agent/rows";
+import { openCustomizeNav } from "@/ui/app/CustomizeNav";
+import { SIDEBAR_MODES } from "@/ui/app/sidebarModes";
+import { sidebar } from "@/ui/app/sidebarChange";
+import type { ChatWidth } from "@/ui/lib/chatAppearance";
+import type { TimeFormat } from "@/ui/lib/times";
+import { ChoiceRow, SwitchRow } from "@/ui/screens/agent/editors";
+import { Group, Row } from "@/ui/screens/agent/rows";
 import { CodeColors } from "./CodeColors";
 import { ThemeToggle } from "./ThemeToggle";
 

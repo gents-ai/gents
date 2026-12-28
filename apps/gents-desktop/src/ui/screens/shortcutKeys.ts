@@ -1,4 +1,4 @@
-import type { SendKey } from "@/lib/sendKey";
+import type { SendKey } from "@/ui/lib/sendKey";
 /* what the app's key handling knows of the platform, kept apart from the
    commands so a tooltip can use it without loading them */
 export const IS_MAC = navigator.platform.toUpperCase().includes("MAC");

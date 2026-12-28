@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { FLAGS } from "../src/ui/lib/flags";
+import { FLAGS } from "@/ui/lib/flags";
 import {
   flag,
   followOtherWindows,
@@ -10,7 +10,7 @@ import {
   restorePreferences,
   useFlag,
   type Preferences,
-} from "../src/ui/preferences";
+} from "@/ui/preferences";
 import { withFlags } from "./app-fixture";
 
 const FLAG = "sharing";

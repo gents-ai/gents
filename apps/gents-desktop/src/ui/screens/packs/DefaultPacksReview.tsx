@@ -25,12 +25,12 @@ import {
   useFlag,
   useStarterPacksDismissed,
   useThingsToTrySeen,
-} from "@/preferences";
-import { href } from "@/lib/router";
-import { useStartMessage } from "../EmptyPage";
-import { ThingsToTry } from "../ThingsToTry";
+} from "@/ui/preferences";
+import { href } from "@/ui/lib/router";
+import { useStartMessage } from "@/ui/screens/EmptyPage";
+import { ThingsToTry } from "@/ui/screens/ThingsToTry";
 import { shortName } from "./model";
-import { ErrorDetail } from "@/components/ErrorDetail";
+import { ErrorDetail } from "@/ui/components/ErrorDetail";
 import { Section } from "./PackCard";
 import {
   isPending,

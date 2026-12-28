@@ -1,22 +1,22 @@
-import { dateAndTime } from "@/lib/times";
+import { dateAndTime } from "@/ui/lib/times";
 import { useEffect, useState } from "react";
 import { Workflow as WorkflowIcon } from "lucide-react";
-import { useJobs } from "../../../hooks/jobs";
+import { useJobs } from "@/hooks/jobs";
 import { Button } from "@gents/ui/components/button";
 import type { DynamicWorkflows } from "@source-inc/gents-desktop-client";
 import type { JobView } from "@source-inc/gents-desktop-client/generated/JobView";
-import { useApp } from "@/app/AppContext";
-import { errorText } from "../../../lib/errorText";
+import { useApp } from "@/ui/app/AppContext";
+import { errorText } from "@/lib/errorText";
 import { PackGrouped } from "./ListDetail";
-import { EmptyPage } from "../EmptyPage";
+import { EmptyPage } from "@/ui/screens/EmptyPage";
 import { Group, Row } from "./rows";
-import { PromoteWorkflowDialog } from "../PromoteWorkflowDialog";
-import { WorkflowRunSheet } from "../WorkflowRunSheet";
-import { nodeKeyOf, type NodeView } from "../../../hooks/fleetStore";
-import { useBootstrap } from "@/hooks/useClient";
-import { href } from "@/lib/router";
-import { NO_SESSIONS, useFleet } from "@/hooks/useFleet";
-import { isLocalNode } from "@/lib/firstRun";
+import { PromoteWorkflowDialog } from "@/ui/screens/PromoteWorkflowDialog";
+import { WorkflowRunSheet } from "@/ui/screens/WorkflowRunSheet";
+import { nodeKeyOf, type NodeView } from "@/hooks/fleetStore";
+import { useBootstrap } from "@/ui/hooks/useClient";
+import { href } from "@/ui/lib/router";
+import { NO_SESSIONS, useFleet } from "@/ui/hooks/useFleet";
+import { isLocalNode } from "@/ui/lib/firstRun";
 import { ACTIVE_STATES, RunHistory, RunningRuns, observedOf } from "./WorkflowRuns";
 
 export function WorkflowsPanel({ deployment }: { deployment: NodeView }) {

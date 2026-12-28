@@ -21,7 +21,7 @@ describe("contrast", () => {
       removeEventListener: () => {},
     }));
     vi.resetModules();
-    const { applyChosenAppearance, preferences } = await import("@/preferences");
+    const { applyChosenAppearance, preferences } = await import("@/ui/preferences");
     const turn = (more: boolean) => {
       system.more = more;
       for (const listener of system.changed) listener();

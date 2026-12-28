@@ -1,5 +1,5 @@
-import { NO_TEXT_ASSIST } from "@/lib/textAssist";
-import { usePreferences } from "@/preferences";
+import { NO_TEXT_ASSIST } from "@/ui/lib/textAssist";
+import { usePreferences } from "@/ui/preferences";
 
 const UNSPELLED = { ...NO_TEXT_ASSIST, spellCheck: "false" };
 

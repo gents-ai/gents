@@ -1,7 +1,7 @@
 import { useStore } from "zustand";
 import type { MailboxItemView } from "@source-inc/gents-desktop-client";
 
-import { earliest, joinList, sharedStore } from "@/lib/sharedStore";
+import { earliest, joinList, sharedStore } from "@/ui/lib/sharedStore";
 
 /** The mailbox items opened on this device, in the order first opened, the
     latest first, and when it started keeping them. An item is new until it is

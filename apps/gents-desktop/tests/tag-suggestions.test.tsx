@@ -3,8 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { TagsRow } from "../src/ui/screens/agent/editors";
-import { tagsInUse } from "../src/ui/screens/agent/tags";
+import { TagsRow } from "@/ui/screens/agent/editors";
+import { tagsInUse } from "@/ui/screens/agent/tags";
 import { deployment } from "./config-panel-wiring/fixtures";
 
 function Field({ suggestions }: { suggestions: string[] }) {

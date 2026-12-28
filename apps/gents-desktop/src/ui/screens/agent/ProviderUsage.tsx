@@ -1,16 +1,16 @@
-import { dateAndTime } from "@/lib/times";
+import { dateAndTime } from "@/ui/lib/times";
 import { useRef, useState } from "react";
 import { RotateCw } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
 import { Skeleton } from "@gents/ui/components/skeleton";
 import { cn } from "@gents/ui/lib/utils";
-import { Hint } from "@/screens/Hint";
-import { setupErrorMessage } from "../../../lib/setupErrors";
+import { Hint } from "@/ui/screens/Hint";
+import { setupErrorMessage } from "@/lib/setupErrors";
 import type {
   AccountUsageView,
   UsageWindowView,
 } from "@source-inc/gents-desktop-client";
-import { ProviderLogo } from "../ProviderLogo";
+import { ProviderLogo } from "@/ui/screens/ProviderLogo";
 import { KINDS, SUBSCRIPTION } from "./inferenceKinds";
 
 function shortDuration(ms: number) {

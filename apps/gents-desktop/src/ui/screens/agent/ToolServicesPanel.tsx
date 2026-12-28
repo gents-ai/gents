@@ -1,4 +1,4 @@
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import type { ToolServiceRegistry } from "@source-inc/gents-desktop-client";
 import { deleteBlocker } from "./dependents";
 import { Button } from "@gents/ui/components/button";
@@ -19,8 +19,8 @@ import { Group } from "./rows";
 import { RowMenu } from "./RowMenu";
 import { toolsUsers } from "./ToolsSummary";
 import { UsedByAgents } from "./UsedByAgents";
-import { useApp } from "@/app/AppContext";
-import { errorText } from "../../../lib/errorText";
+import { useApp } from "@/ui/app/AppContext";
+import { errorText } from "@/lib/errorText";
 import { tagsInUse } from "./tags";
 
 /** The agents a remote service reaches, through the tool sets that use it. */

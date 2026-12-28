@@ -8,9 +8,9 @@ import {
   needsFirstRunSetup,
   projectFirstRunPhase,
   type FirstRunPhase,
-} from "../lib/firstRun";
+} from "@/ui/lib/firstRun";
 import { useApp } from "./AppContext";
-import { supportsLocalManagedServer } from "../../lib/shellPlatform";
+import { supportsLocalManagedServer } from "@/lib/shellPlatform";
 
 /** A client without a local init.json completes setup from its persisted
  * enrollment, independently of live route readiness after a restart, unless

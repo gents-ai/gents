@@ -1,5 +1,5 @@
-import { timeOfDay } from "@/lib/times";
-import { cancelCauseText } from "../../lib/reasonText";
+import { timeOfDay } from "@/ui/lib/times";
+import { cancelCauseText } from "@/lib/reasonText";
 import type {
   RenderedToolCallView,
   ToolDiffLineKind,
@@ -7,7 +7,7 @@ import type {
   ToolPresentationView,
 } from "@source-inc/gents-desktop-client";
 import type { ToolStepStatus } from "@gents/ui/conversation";
-import { shortPath } from "../lib/paths";
+import { shortPath } from "@/ui/lib/paths";
 
 const toolPath = (path: string) => shortPath(path, { keep: 3 });
 

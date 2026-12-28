@@ -1,15 +1,15 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import { DockTabs } from "@/app/Dock";
-import { getSurface } from "@/app/surfaces";
-import { workspace } from "@/app/workspace";
-import { startedUnder, startedUnderId } from "@/hooks/useFleet";
-import { resetSessionViews, seenMarks } from "../src/ui/app/sessionViews";
-import { sessionKeyOf } from "../src/hooks/fleetStore";
-import { StartedSessionsButton } from "../src/ui/screens/StartedSessionsButton";
-import { WorkersSurface } from "../src/ui/screens/WorkersSurface";
-import "../src/ui/screens/surfaces";
+import { DockTabs } from "@/ui/app/Dock";
+import { getSurface } from "@/ui/app/surfaces";
+import { workspace } from "@/ui/app/workspace";
+import { startedUnder, startedUnderId } from "@/ui/hooks/useFleet";
+import { resetSessionViews, seenMarks } from "@/ui/app/sessionViews";
+import { sessionKeyOf } from "@/hooks/fleetStore";
+import { StartedSessionsButton } from "@/ui/screens/StartedSessionsButton";
+import { WorkersSurface } from "@/ui/screens/WorkersSurface";
+import "@/ui/screens/surfaces";
 import { node, publish, testApp, withApp } from "./app-fixture";
 
 const session = (overrides: Partial<SessionSummary>): SessionSummary => ({

@@ -5,7 +5,7 @@ import type {
   RenderedTimelineItem,
   SessionRowsView,
 } from "@source-inc/gents-desktop-client";
-import { useHeldRows } from "../src/ui/lib/useHeldRows";
+import { useHeldRows } from "@/ui/lib/useHeldRows";
 import { deferred } from "./deferred";
 
 const message = (sequence: number) =>

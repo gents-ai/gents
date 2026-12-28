@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import type { PackEditedChoice } from "@source-inc/gents-desktop-client";
-import { useApp } from "@/app/AppContext";
-import { refreshRuntimePackUxPlugins } from "@/contrib/runtime-door";
-import { errorText } from "../../../lib/errorText";
-import type { PackReviewRequest } from "@/lib/packReview";
-import type { NodeView } from "../../../hooks/fleetStore";
-import { forgetSetAsideReview } from "../packs/preview";
-import { shortName } from "../packs/model";
-import { refusalOf } from "../packs/review";
+import { useApp } from "@/ui/app/AppContext";
+import { refreshRuntimePackUxPlugins } from "@/ui/contrib/runtime-door";
+import { errorText } from "@/lib/errorText";
+import type { PackReviewRequest } from "@/ui/lib/packReview";
+import type { NodeView } from "@/hooks/fleetStore";
+import { forgetSetAsideReview } from "@/ui/screens/packs/preview";
+import { shortName } from "@/ui/screens/packs/model";
+import { refusalOf } from "@/ui/screens/packs/review";
 import {
   editedQuestion,
   failedWithDetails,
@@ -18,8 +18,8 @@ import {
   stillSelected,
   takenOut,
   type PackUse,
-} from "../packs/removal";
-import { toastFailure } from "@/lib/failure";
+} from "@/ui/screens/packs/removal";
+import { toastFailure } from "@/ui/lib/failure";
 
 /** What the person chose in an install's review. */
 export type PackInstallChoice = {

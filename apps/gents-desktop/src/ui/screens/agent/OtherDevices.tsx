@@ -1,4 +1,4 @@
-import { dateAndTime } from "@/lib/times";
+import { dateAndTime } from "@/ui/lib/times";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { UserPlus } from "lucide-react";
@@ -13,13 +13,10 @@ import {
 } from "@gents/ui/components/select";
 import { Spinner } from "@gents/ui/components/spinner";
 import { Switch } from "@gents/ui/components/switch";
-import { useApp } from "@/app/AppContext";
-import { errorText } from "../../../lib/errorText";
-import {
-  parseRuntimeInvite,
-  type RuntimeInvitePreview,
-} from "../../../lib/runtimeInvite";
-import { CopyButton } from "../sharing/parts";
+import { useApp } from "@/ui/app/AppContext";
+import { errorText } from "@/lib/errorText";
+import { parseRuntimeInvite, type RuntimeInvitePreview } from "@/lib/runtimeInvite";
+import { CopyButton } from "@/ui/screens/sharing/parts";
 import { NodeQrCode } from "./NodeQrCode";
 import { Fact, Group, Row, StackedRow } from "./rows";
 

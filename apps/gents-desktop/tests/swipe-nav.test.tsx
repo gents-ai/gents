@@ -1,8 +1,8 @@
 import { render, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SwipeHandles } from "../src/ui/app/SwipeHandles";
-import { COMMIT, useSwipeNav } from "../src/ui/lib/swipe-nav";
-import { scrollRoom } from "../src/ui/lib/scrollRoom";
+import { SwipeHandles } from "@/ui/app/SwipeHandles";
+import { COMMIT, useSwipeNav } from "@/ui/lib/swipe-nav";
+import { scrollRoom } from "@/ui/lib/scrollRoom";
 
 type Progress = { amount: number; phase: "moving" | "ended" | "cancelled" };
 

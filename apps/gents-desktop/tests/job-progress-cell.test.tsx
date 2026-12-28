@@ -4,14 +4,14 @@ import { describe, expect, it, vi } from "vitest";
 import type { RenderedToolCallView } from "@source-inc/gents-desktop-client";
 import type { JobProgress } from "@source-inc/gents-desktop-client/generated/JobProgress";
 
-import { JobProgressCell } from "../src/ui/screens/JobProgressCell";
+import { JobProgressCell } from "@/ui/screens/JobProgressCell";
 import {
   ActivityGroup,
   GroupStateContext,
   useGroupState,
-} from "../src/ui/screens/ActivityGroup";
-import { groupTranscript } from "../src/ui/screens/transcript-groups";
-import { NO_WORKERS } from "../src/ui/screens/workers";
+} from "@/ui/screens/ActivityGroup";
+import { groupTranscript } from "@/ui/screens/transcript-groups";
+import { NO_WORKERS } from "@/ui/screens/workers";
 import { node, renderIn, testApp } from "./app-fixture";
 
 const progress = (over: Partial<JobProgress> = {}): JobProgress => ({

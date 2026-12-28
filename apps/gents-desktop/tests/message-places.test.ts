@@ -6,7 +6,7 @@ import {
   openAt,
   useOpening,
   usePlaceRequest,
-} from "../src/ui/app/messagePlaces";
+} from "@/ui/app/messagePlaces";
 
 describe("a place in a session asked for from elsewhere", () => {
   it("reaches only its own session, and each ask is a new request", () => {

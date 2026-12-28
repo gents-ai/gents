@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 
-import { interruptControl } from "../../hooks/turnControl";
+import { interruptControl } from "@/hooks/turnControl";
 
 import {
   projectRuntimeConnectionStatus,
@@ -17,18 +17,18 @@ import {
   nodeOrFirst,
   sessionKeyOf,
   type NodeView,
-} from "../../hooks/fleetStore";
-import { usePinnedSessions } from "@/preferences";
-import { useListViews } from "../app/listViews";
-import { passes } from "../lib/session-filter";
+} from "@/hooks/fleetStore";
+import { usePinnedSessions } from "@/ui/preferences";
+import { useListViews } from "@/ui/app/listViews";
+import { passes } from "@/ui/lib/session-filter";
 
-import { recentFolders, sessionFolder, takesFolder } from "../../hooks/chatFolders";
-import { useIncompatibleHome } from "../../hooks/useIncompatibleHome";
-import { canPickDirectory } from "../../lib/nativeShell";
-import { useApp, useView } from "../app/AppContext";
-import { configIsRead, isLocalNode } from "../lib/firstRun";
-import { connectionLine } from "../lib/nodeConnection";
-import { isWorkingNode, workingNode } from "../lib/nodes";
+import { recentFolders, sessionFolder, takesFolder } from "@/hooks/chatFolders";
+import { useIncompatibleHome } from "@/hooks/useIncompatibleHome";
+import { canPickDirectory } from "@/lib/nativeShell";
+import { useApp, useView } from "@/ui/app/AppContext";
+import { configIsRead, isLocalNode } from "@/ui/lib/firstRun";
+import { connectionLine } from "@/ui/lib/nodeConnection";
+import { isWorkingNode, workingNode } from "@/ui/lib/nodes";
 import {
   defaultScope,
   fleetNodes,
@@ -37,9 +37,9 @@ import {
   scopeContextOf,
   sessionsInScope,
   type ScopeContext,
-} from "../lib/scope";
+} from "@/ui/lib/scope";
 import { useFleet } from "./useFleet";
-import { clientRunning, syncHealthOf } from "../../hooks/clientStore";
+import { clientRunning, syncHealthOf } from "@/hooks/clientStore";
 
 export function useBootstrap() {
   return useStore(useApp().stores.client, (state) => state.snapshot?.bootstrap);

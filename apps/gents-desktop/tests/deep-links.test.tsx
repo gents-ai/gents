@@ -2,12 +2,12 @@ import { act, fireEvent, render, renderHook } from "@testing-library/react";
 import { MemoryNavProvider, useNav, type Nav } from "@gents/shell";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { useOutsideLinks, type LinkSource } from "../src/ui/app/useOutsideLinks";
-import { parseLink } from "../src/ui/lib/links";
-import { packLink, usePackPreviewRequest } from "../src/ui/lib/packReview";
-import { resetPreferences } from "../src/ui/preferences";
-import { bindNav, interceptNavClicks, openLink } from "../src/ui/lib/router";
-import { Markdown } from "../src/ui/screens/Markdown";
+import { useOutsideLinks, type LinkSource } from "@/ui/app/useOutsideLinks";
+import { parseLink } from "@/ui/lib/links";
+import { packLink, usePackPreviewRequest } from "@/ui/lib/packReview";
+import { resetPreferences } from "@/ui/preferences";
+import { bindNav, interceptNavClicks, openLink } from "@/ui/lib/router";
+import { Markdown } from "@/ui/screens/Markdown";
 
 describe("parseLink", () => {
   it("reads a session from outside the app and from inside a message", () => {

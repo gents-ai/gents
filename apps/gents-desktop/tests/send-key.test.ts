@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { enterAsks } from "../src/ui/lib/sendKey";
+import { enterAsks } from "@/ui/lib/sendKey";
 
 const press = (
   keys: Partial<Record<"metaKey" | "ctrlKey" | "shiftKey", boolean>> = {},

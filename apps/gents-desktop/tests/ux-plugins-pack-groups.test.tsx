@@ -6,9 +6,9 @@ import {
   publishUxPlugin,
   resetUxPluginStore,
   type UxPluginRecord,
-} from "../src/ui/contrib/plugins-store";
-import { href } from "../src/ui/lib/router";
-import { UxPluginsPanel } from "../src/ui/screens/agent/UxPluginsPanel";
+} from "@/ui/contrib/plugins-store";
+import { href } from "@/ui/lib/router";
+import { UxPluginsPanel } from "@/ui/screens/agent/UxPluginsPanel";
 import { renderIn, testApp } from "./app-fixture";
 
 const NODE = "did:key:listed";

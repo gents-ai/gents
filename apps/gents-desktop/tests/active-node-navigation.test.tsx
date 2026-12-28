@@ -2,9 +2,9 @@ import { screen, within } from "@testing-library/react";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
 import { expect, it } from "vitest";
 
-import { Rail } from "../src/ui/app/Rail";
-import { NavPanel } from "../src/ui/app/RailFlyout";
-import { avatarFor } from "../src/ui/lib/avatar";
+import { Rail } from "@/ui/app/Rail";
+import { NavPanel } from "@/ui/app/RailFlyout";
+import { avatarFor } from "@/ui/lib/avatar";
 import { node, renderIn, testApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 

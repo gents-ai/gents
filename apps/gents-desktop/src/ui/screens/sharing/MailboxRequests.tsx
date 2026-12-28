@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { MonitorSmartphone } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
-import type { JoinRequest } from "../../../hooks/sharing";
-import { useHomeDid } from "@/hooks/useClient";
-import { useFleet } from "@/hooks/useFleet";
-import { useSharing, useSharingActions } from "@/hooks/useSharing";
-import { useFlag } from "@/preferences";
-import { span, useMinute } from "../time";
+import type { JoinRequest } from "@/hooks/sharing";
+import { useHomeDid } from "@/ui/hooks/useClient";
+import { useFleet } from "@/ui/hooks/useFleet";
+import { useSharing, useSharingActions } from "@/ui/hooks/useSharing";
+import { useFlag } from "@/ui/preferences";
+import { span, useMinute } from "@/ui/screens/time";
 import { sayDenied } from "./decided";
 import { reviewJoinRequest } from "./JoinRequestDialog";
 import { errorMessage, scopeInSentence, shortDid } from "./parts";

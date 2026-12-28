@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { initials } from "../src/ui/screens/behavior";
-import { spoken } from "../src/ui/screens/tool-summary";
+import { initials } from "@/ui/screens/behavior";
+import { spoken } from "@/ui/screens/tool-summary";
 
 describe("behavior initials", () => {
   it("skips a leading article even for a one-word name after it", () => {

@@ -1,11 +1,11 @@
 import { runtimeConnectionBlocksAdmission } from "@source-inc/gents-desktop-client";
 
-import { keepAwake, windowLabel } from "../lib/nativeShell";
-import { isMacTauriShell } from "../lib/shellPlatform";
-import { stateOf } from "../ui/lib/live";
-import { followPreferences, keepAwakeChosen } from "../ui/preferences";
-import type { ClientStore } from "./clientStore";
-import { type FleetState, type FleetStore, nodeOf } from "./fleetStore";
+import { keepAwake, windowLabel } from "@/lib/nativeShell";
+import { isMacTauriShell } from "@/lib/shellPlatform";
+import { stateOf } from "@/ui/lib/live";
+import { followPreferences, keepAwakeChosen } from "@/ui/preferences";
+import type { ClientStore } from "@/hooks/clientStore";
+import { type FleetState, type FleetStore, nodeOf } from "@/hooks/fleetStore";
 
 /** Whether an agent of this computer's own node is working. Work on another
     node goes on whether this computer sleeps or not. A node that stopped still

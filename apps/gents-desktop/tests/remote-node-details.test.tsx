@@ -1,9 +1,9 @@
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
-import type { NodeView } from "../src/hooks/fleetStore";
-import { AgentScreen } from "../src/ui/screens/agent/AgentScreen";
-import { AgentsScreen } from "../src/ui/screens/AgentsScreen";
+import type { NodeView } from "@/hooks/fleetStore";
+import { AgentScreen } from "@/ui/screens/agent/AgentScreen";
+import { AgentsScreen } from "@/ui/screens/AgentsScreen";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 import { node, renderIn, testApp } from "./app-fixture";
 

@@ -27,15 +27,15 @@ import {
   DropdownMenuSubTrigger,
 } from "@gents/ui/components/dropdown-menu";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import { useApp } from "@/app/AppContext";
-import { seenMarks } from "@/app/sessionViews";
-import { copyLater } from "@/lib/clipboard";
-import { toastFailure } from "@/lib/failure";
-import { sessionMarkdown } from "@/lib/session-markdown";
-import { seenMarkOf, useIsNew } from "@/lib/seen";
-import { preferences, usePinnedSessions } from "@/preferences";
-import { sessionFolder } from "../../hooks/chatFolders";
-import { sessionKeyOf } from "../../hooks/fleetStore";
+import { useApp } from "@/ui/app/AppContext";
+import { seenMarks } from "@/ui/app/sessionViews";
+import { copyLater } from "@/ui/lib/clipboard";
+import { toastFailure } from "@/ui/lib/failure";
+import { sessionMarkdown } from "@/ui/lib/session-markdown";
+import { seenMarkOf, useIsNew } from "@/ui/lib/seen";
+import { preferences, usePinnedSessions } from "@/ui/preferences";
+import { sessionFolder } from "@/hooks/chatFolders";
+import { sessionKeyOf } from "@/hooks/fleetStore";
 
 type ItemProps = {
   onClick?: () => void;

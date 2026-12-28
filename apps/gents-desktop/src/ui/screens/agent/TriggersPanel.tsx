@@ -1,5 +1,5 @@
-import { dateAndTime } from "@/lib/times";
-import type { NodeView } from "../../../hooks/fleetStore";
+import { dateAndTime } from "@/ui/lib/times";
+import type { NodeView } from "@/hooks/fleetStore";
 import { setEnabled } from "./enabled";
 import { useState } from "react";
 import { Timer, Zap } from "lucide-react";
@@ -33,8 +33,8 @@ import { TaskEditor } from "./TasksPanel";
 import { ScheduleEditor } from "./SchedulesPanel";
 import { EventSourceEditor } from "./EventSourcesPanel";
 import { RowMenu } from "./RowMenu";
-import { agentOf } from "@/lib/agents";
-import { useApp } from "@/app/AppContext";
+import { agentOf } from "@/ui/lib/agents";
+import { useApp } from "@/ui/app/AppContext";
 import { tagsInUse } from "./tags";
 
 const SECTION = "triggers";

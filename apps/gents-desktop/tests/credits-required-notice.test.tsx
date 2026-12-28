@@ -1,9 +1,9 @@
 import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { TranscriptPanel } from "../src/ui/screens/Transcript";
-import { NO_PARENT } from "../src/ui/screens/parentWork";
-import { NO_WORKERS } from "../src/ui/screens/workers";
+import { TranscriptPanel } from "@/ui/screens/Transcript";
+import { NO_PARENT } from "@/ui/screens/parentWork";
+import { NO_WORKERS } from "@/ui/screens/workers";
 import { node, publish, testApp, withApp } from "./app-fixture";
 import { sessionSnapshot, userMessage } from "./timeline-fixture";
 

@@ -3,9 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DesktopClientSnapshot } from "@source-inc/gents-desktop-client";
 
-import { GeneralPanel } from "../src/ui/screens/settings/GeneralPanel";
-import * as nativeShell from "../src/lib/nativeShell";
-import * as shellPlatform from "../src/lib/shellPlatform";
+import { GeneralPanel } from "@/ui/screens/settings/GeneralPanel";
+import * as nativeShell from "@/lib/nativeShell";
+import * as shellPlatform from "@/lib/shellPlatform";
 import { publishSnapshot, renderIn, testApp } from "./app-fixture";
 
 afterEach(() => vi.restoreAllMocks());

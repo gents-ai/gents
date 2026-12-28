@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { findMatches, startFind, type Found } from "@/screens/session/find";
-import { groupTranscript, type TranscriptEntry } from "@/screens/transcript-groups";
+import { findMatches, startFind, type Found } from "@/ui/screens/session/find";
+import { groupTranscript, type TranscriptEntry } from "@/ui/screens/transcript-groups";
 import { command, harnessSession } from "./find-fixture";
 import { assistantMessage, userMessage } from "./timeline-fixture";
 

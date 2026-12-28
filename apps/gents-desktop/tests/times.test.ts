@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from "vitest";
 
-import { preferences, resetPreferences } from "../src/ui/preferences";
-import { dateAndTime, setSystem24Hour, timeOfDay } from "../src/ui/lib/times";
+import { preferences, resetPreferences } from "@/ui/preferences";
+import { dateAndTime, setSystem24Hour, timeOfDay } from "@/ui/lib/times";
 
 const AT = new Date(2026, 0, 2, 15, 5);
 const MIDNIGHT = new Date(2026, 0, 2, 0, 5);

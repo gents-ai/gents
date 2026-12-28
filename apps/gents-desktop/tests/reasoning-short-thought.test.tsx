@@ -1,8 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { Reasoning } from "@/screens/ActivityGroup";
-import { Reply } from "@/screens/Transcript";
+import { Reasoning } from "@/ui/screens/ActivityGroup";
+import { Reply } from "@/ui/screens/Transcript";
 import { assistantMessage, liveAssistant } from "./timeline-fixture";
 
 const LONG = "First read the failing test, then the code it covers, then fix it.";
