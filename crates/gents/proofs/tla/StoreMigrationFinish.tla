@@ -75,9 +75,13 @@ RecordPromoted ==
   /\ UNCHANGED <<journalPresent, sourceExists, stageExists, retiredExists,
                  manifestMatches, bootVerified, prematureDelete, wrongLineageDelete>>
 
-\* Verified boot preflight opens and validates the store.
+\* Verified boot preflight opens and validates the promoted target store
+\* (only after `PromoteStage` has placed the migrated target at `data/` and
+\* retired the pre-migration source to `data.migration-source/`).
 BootPreflight ==
   /\ sourceExists
+  /\ retiredExists
+  /\ ~stageExists
   /\ ~bootVerified
   /\ bootVerified' = TRUE
   /\ UNCHANGED <<journalPresent, phase, sourceExists, stageExists, retiredExists,

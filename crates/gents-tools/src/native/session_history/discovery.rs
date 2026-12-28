@@ -95,6 +95,15 @@ struct Cursor {
     hit_sequence: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     indexed_offset: Option<usize>,
+    /// Set when paginating into literal scan after indexed search exhausted its
+    /// native supplement budget, so imported sessions already searched by
+    /// BM25/vector are skipped rather than duplicated.
+    #[serde(default, skip_serializing_if = "is_false")]
+    native_only: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 pub fn quoted(value: &str) -> String {
@@ -510,6 +519,7 @@ async fn execute(
                         let position = Cursor {
                             hit_sequence: None,
                             indexed_offset: None,
+                            native_only: true,
                             created_at: row.session.created_at.clone(),
                             session_id: row.session.session_id.clone(),
                         };
@@ -526,32 +536,22 @@ async fn execute(
                             .get("session_id")
                             .and_then(Value::as_str)
                             .unwrap_or_default();
-                        let covered_ranges = indexed_lexical_ranges.get(session_id);
+                        let covered_ranges =
+                            indexed_lexical_ranges.get(session_id).map(Vec::as_slice);
                         let row_requester = row_val
                             .get("requester_did")
                             .and_then(Value::as_str)
                             .map(str::to_owned);
                         let session_hits = search_session(
                             txn,
-                            agent,
-                            requester,
                             &row_val,
                             needle,
                             None,
+                            covered_ranges,
                             native_target.saturating_sub(native_hits.len()),
                         )
                         .await?;
-                        for (sequence, hit) in session_hits {
-                            // Deduplicate only sequences already covered by a
-                            // BM25 chunk hit so an unindexed recent tail in the
-                            // same session is never suppressed.
-                            if covered_ranges.is_some_and(|ranges| {
-                                ranges
-                                    .iter()
-                                    .any(|&(start, end)| sequence >= start && sequence <= end)
-                            }) {
-                                continue;
-                            }
+                        for (_, hit) in session_hits {
                             native_hits.push((hit, row_requester.clone()));
                             if native_hits.len() == native_target {
                                 break 'native_scan;
@@ -588,6 +588,7 @@ async fn execute(
                             session_id: String::new(),
                             hit_sequence: None,
                             indexed_offset: Some(next_offset),
+                            native_only: false,
                         })?)
                     } else if native_scan_truncated {
                         scan_cursor
@@ -604,9 +605,17 @@ async fn execute(
                     }));
                 }
                 if resume_indexed_offset.is_some() {
+                    let next_cursor = if native_scan_truncated {
+                        scan_cursor
+                            .as_ref()
+                            .map(serde_json::to_string)
+                            .transpose()?
+                    } else {
+                        None
+                    };
                     return Ok(json!({
                         "hits": [],
-                        "next_cursor": null,
+                        "next_cursor": next_cursor,
                         "search_kind": indexed.ranking,
                     }));
                 }
@@ -618,6 +627,7 @@ async fn execute(
     let mut hits: Vec<(Value, Option<String>)> = Vec::new();
     let mut count = 0usize;
     let mut literal_sessions_scanned = 0usize;
+    let native_only_continuation = cursor.as_ref().is_some_and(|c| c.native_only);
     let mut scan_cursor = cursor;
     let mut last_selected = None;
     let mut last_hit = None;
@@ -634,6 +644,7 @@ async fn execute(
             let position = Cursor {
                 hit_sequence: None,
                 indexed_offset: None,
+                native_only: native_only_continuation,
                 created_at: row.session.created_at.clone(),
                 session_id: row.session.session_id.clone(),
             };
@@ -643,6 +654,9 @@ async fn execute(
                 .filter(|cursor| cursor.session_id == position.session_id)
                 .and_then(|cursor| cursor.hit_sequence);
             scan_cursor = Some(position.clone());
+            if native_only_continuation && row.pointer("/provenance/external_import").is_some() {
+                continue;
+            }
             if !matches_text(&row, filter.text.as_deref()) {
                 continue;
             }
@@ -654,11 +668,10 @@ async fn execute(
                     .map(str::to_owned);
                 let session_hits = search_session(
                     txn,
-                    agent,
-                    requester,
                     &row,
                     needle,
                     resume_sequence,
+                    None,
                     limit.saturating_add(1).saturating_sub(hits.len()),
                 )
                 .await?;
@@ -1275,11 +1288,10 @@ async fn transcript_tool_results(
 
 async fn search_session(
     txn: &ConfigApplyTxn<'_>,
-    _agent: &str,
-    _requester: Option<&str>,
     session: &Value,
     needle: &str,
     resume_sequence: Option<i64>,
+    skip_ranges: Option<&[(i64, i64)]>,
     remaining: usize,
 ) -> Result<Vec<(i64, Value)>> {
     let id = session["session_id"]
@@ -1290,7 +1302,7 @@ async fn search_session(
         .context("session node DID missing")?;
     let requester = session["requester_did"].as_str();
     let mut hits = Vec::new();
-    if resume_sequence.is_none() && matches_text(session, Some(needle)) {
+    if resume_sequence.is_none() && skip_ranges.is_none() && matches_text(session, Some(needle)) {
         hits.push((-1, json!({"session_id":id,"session_doc_id":session["_docID"],"title":session["title"]["text"],"source":"metadata"})));
     }
     let mut reader = TxnCanonicalReader::new(txn, agent, requester);
@@ -1316,6 +1328,15 @@ async fn search_session(
                 .as_i64()
                 .context("message has no sequence")?;
             after = Some(sequence);
+            // Filter sequences already covered by BM25 chunks BEFORE counting
+            // against `remaining`, so covered hits never starve unindexed tail hits.
+            if skip_ranges.is_some_and(|ranges| {
+                ranges
+                    .iter()
+                    .any(|&(start, end)| sequence >= start && sequence <= end)
+            }) {
+                continue;
+            }
             let (header, message) = reader.load_message(header_id).await?;
             let text = gents_protocol::transcript::present_message(&message).body_markdown;
             if let Some(position) = text.to_lowercase().find(&needle_lower) {

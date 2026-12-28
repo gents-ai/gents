@@ -596,41 +596,52 @@ async fn same_build_reconfiguration_transitions_from_released_to_installed_witho
 #[test]
 fn prune_finished_updates_removes_old_terminal_dirs_while_preserving_in_use_and_active() {
     let root = tempfile::tempdir().unwrap();
-    let now_secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
-    let make_op = |phase: Phase, stamp_secs: u64| -> PathBuf {
+    let now = chrono::Utc::now();
+    let make_op = |phase: Phase, age_secs: i64| -> PathBuf {
         let id = uuid::Uuid::new_v4();
         let dir = root.path().join(id.to_string());
         std::fs::create_dir_all(dir.join("backup")).unwrap();
+        let stamp = (now - chrono::Duration::seconds(age_secs)).to_rfc3339();
         let receipt = Receipt {
             operation_id: id,
             node_did: "node".into(),
             phase,
             message: String::new(),
-            updated_at: String::new(),
+            updated_at: stamp,
             directory: dir.clone(),
         };
         files::write_json(&dir.join("receipt.json"), &receipt).unwrap();
         std::fs::write(dir.join("plan.json"), b"{\"version\":1}").unwrap();
         std::fs::write(dir.join("gents"), b"bin").unwrap();
-        let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(stamp_secs);
-        let times = std::fs::FileTimes::new().set_modified(time);
+        let mtime =
+            std::time::SystemTime::now() - std::time::Duration::from_secs(age_secs.max(0) as u64);
+        let times = std::fs::FileTimes::new().set_modified(mtime);
         std::fs::File::open(&dir).unwrap().set_times(times).unwrap();
         dir
     };
-    let oldest_in_use = make_op(Phase::Healthy, now_secs - 500);
-    let old_failed = make_op(Phase::Failed, now_secs - 400);
-    let old_healthy = make_op(Phase::Healthy, now_secs - 300);
-    let abandoned = make_op(Phase::Released, 1_600_000_000);
-    let active = make_op(Phase::Installed, now_secs - 200);
-    let recent_a = make_op(Phase::Healthy, now_secs - 100);
-    let recent_b = make_op(Phase::Healthy, now_secs - 50);
+    let oldest_in_use = make_op(Phase::Healthy, 500);
+    let old_failed = make_op(Phase::Failed, 400);
+    let old_healthy = make_op(Phase::Healthy, 300);
+    // Pre-acceptance Registered past grace -> abandonedUnlocked -> pruned.
+    let abandoned_pre_acceptance = make_op(Phase::Registered, 3 * 24 * 3600);
+    // Resumable post-acceptance Released even if old -> stays Active -> NEVER pruned!
+    let resumable_released = make_op(Phase::Released, 3 * 24 * 3600);
+    let active = make_op(Phase::Installed, 200);
+    let recent_a = make_op(Phase::Healthy, 100);
+    let recent_b = make_op(Phase::Healthy, 50);
 
-    // Fail closed when installed_program is None: nothing is pruned.
+    // Fail closed when installed_program is None OR NotFound: nothing is pruned.
     assert_eq!(
         prune_finished_updates(root.path(), Some(&recent_b), None).unwrap(),
+        0
+    );
+    assert_eq!(
+        prune_finished_updates(
+            root.path(),
+            Some(&recent_b),
+            Some(&root.path().join("does-not-exist"))
+        )
+        .unwrap(),
         0
     );
     assert!(old_failed.join("backup").is_dir());
@@ -651,6 +662,10 @@ fn prune_finished_updates_removes_old_terminal_dirs_while_preserving_in_use_and_
         "active unfinished update dir must be kept"
     );
     assert!(
+        resumable_released.join("backup").is_dir() && resumable_released.join("gents").is_file(),
+        "resumable post-acceptance update dir must NEVER be pruned"
+    );
+    assert!(
         recent_a.join("backup").is_dir(),
         "newest finished dirs within limit kept"
     );
@@ -658,7 +673,7 @@ fn prune_finished_updates_removes_old_terminal_dirs_while_preserving_in_use_and_
         recent_b.join("backup").is_dir(),
         "current update dir must be kept"
     );
-    for dir in [&old_failed, &old_healthy, &abandoned] {
+    for dir in [&old_failed, &old_healthy, &abandoned_pre_acceptance] {
         assert!(
             !dir.join("backup").exists(),
             "heavy backup payload must be pruned"
@@ -672,6 +687,15 @@ fn prune_finished_updates_removes_old_terminal_dirs_while_preserving_in_use_and_
             "plan.json and receipt.json must survive pruning for CLI idempotency"
         );
     }
+
+    // Consecutive sweeps must be idempotent and never wipe recent_a / recent_b
+    // even though pruning updated directory mtimes on pruned dirs.
+    assert_eq!(
+        prune_finished_updates(root.path(), None, Some(&oldest_in_use.join("gents"))).unwrap(),
+        0
+    );
+    assert!(recent_a.join("backup").is_dir());
+    assert!(recent_b.join("backup").is_dir());
 }
 
 #[test]

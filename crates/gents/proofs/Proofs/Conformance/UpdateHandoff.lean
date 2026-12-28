@@ -76,7 +76,7 @@ def preflight : Conformance.Family PreflightCase PreflightVerdict where
     registered := registerAfterPreflight
       c.verified c.keychainCustody c.keyReadableWithoutInteraction }
 
-deriving instance Lean.ToJson for UpdateRetentionStatus, UpdateEntry
+deriving instance Lean.ToJson for UpdateEntry
 
 structure FinishedRetentionCase where
   entries : List UpdateEntry

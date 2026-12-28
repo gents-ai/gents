@@ -1696,9 +1696,20 @@ async fn reap_and_remove_stale_dir(
             (true, None)
         };
         let recorded = if lock_acquired {
-            inspect_store
-                .read(&inspect_name)
-                .map(|record| record.identity)
+            match inspect_store.try_read(&inspect_name) {
+                Ok(record) => record.map(|record| record.identity),
+                Err(error) => {
+                    // Fail closed on transient I/O errors (e.g. EMFILE/EACCES)
+                    // or unreadable records: never treat an unreadable record
+                    // as absent and delete a potentially live orphan's run dir.
+                    tracing::warn!(
+                        path = %inspect_path.display(),
+                        %error,
+                        "could not read plugin service process record; skipping stale run dir"
+                    );
+                    return None;
+                }
+            }
         } else {
             None
         };

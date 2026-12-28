@@ -293,13 +293,13 @@ impl ProcessIdentity {
     fn leader_pid_reused(&self) -> bool {
         matches!(
             platform::process_info(self.pid),
-            Some(info) if !info.zombie && info.start != self.start
+            Some(info) if info.start != self.start
         )
     }
 
-    /// Nothing is signalled unless `before` admits termination. Re-checks
-    /// leader identity after `TERM_GRACE` so a PID/PGID reused during the grace
-    /// window is never sent `SIGKILL`.
+    /// Nothing is signalled unless `before` admits termination. Re-verifies
+    /// leader identity after `TERM_GRACE` and fails closed before `SIGKILL` so
+    /// a reused or unverified PGID is never sent `SIGKILL`.
     pub async fn stop(&self) -> (ProcessObservation, ProcessObservation) {
         let before = self.observe();
         if !before.may_terminate() {
@@ -312,6 +312,11 @@ impl ProcessIdentity {
         }
         if self.leader_pid_reused() {
             return (before, ProcessObservation::Unowned);
+        }
+        match self.observe() {
+            ProcessObservation::Exited => return (before, ProcessObservation::Exited),
+            ProcessObservation::Unowned => return (before, ProcessObservation::Unowned),
+            ProcessObservation::Running => {}
         }
         platform::signal_group(self.pgid, libc_signal::KILL);
         (before, self.await_signalled_group_exit(KILL_GRACE).await)

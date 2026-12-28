@@ -131,6 +131,7 @@ pub async fn session_snapshot(
             &operator_access,
             &requests,
             &transcript_page.store.transcript_messages,
+            transcript_page.source_exhausted,
         )
         .await
     };

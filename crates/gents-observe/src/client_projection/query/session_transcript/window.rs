@@ -15,11 +15,15 @@ pub(super) struct WindowReads {
     pub(super) queries: u64,
     pub(super) rows: usize,
     tip_floor: Option<i64>,
+    node: String,
+    session: String,
+    bounded_tip: bool,
     calls: InferenceCalls,
     profiles: ProfileList,
 }
 
-/// Maximum recent inference calls scanned per live tip transcript snapshot.
+/// Maximum recent inference calls scanned per live tip transcript snapshot
+/// before widening to full session history if a single page exceeds it.
 const MAX_TIP_SESSION_TARGET_CALLS: u64 = 256;
 
 impl WindowReads {
@@ -33,9 +37,61 @@ impl WindowReads {
             queries: 0,
             rows: 0,
             tip_floor: None,
+            node: node.to_owned(),
+            session: session.to_owned(),
+            bounded_tip,
             calls,
             profiles: ProfileList::new(node),
         }
+    }
+
+    fn tip_targets_need_widening(
+        &self,
+        headers: &[MessageRow],
+        limit: usize,
+        inference: &[InferenceCallRow],
+    ) -> bool {
+        if !self.bounded_tip || (inference.len() as u64) < MAX_TIP_SESSION_TARGET_CALLS {
+            return false;
+        }
+        let page_request_ids: rapidhash::RapidHashSet<&str> = headers
+            .iter()
+            .take(limit)
+            .filter_map(|row| row.message.request_doc_id.as_deref())
+            .collect();
+        if page_request_ids.is_empty() {
+            return false;
+        }
+        // `inference` is ordered newest-first (`DESC`); the oldest returned
+        // row must precede the page's requests so every displayed turn AND the
+        // prior turn needed for target-switch notices are present.
+        let oldest_call_request = inference
+            .last()
+            .and_then(|call| call.request_doc_id.as_deref());
+        oldest_call_request.is_some_and(|oldest| page_request_ids.contains(oldest))
+            || !page_request_ids.iter().all(|req_id| {
+                inference
+                    .iter()
+                    .any(|call| call.request_doc_id.as_deref() == Some(*req_id))
+            })
+    }
+
+    async fn maybe_widen_inference(
+        &mut self,
+        access: &ConfigAccess,
+        headers: &[MessageRow],
+        limit: usize,
+        inference: Vec<InferenceCallRow>,
+    ) -> Result<Vec<InferenceCallRow>> {
+        if !self.tip_targets_need_widening(headers, limit, &inference) {
+            return Ok(inference);
+        }
+        let full = access
+            .read_view(&InferenceCalls::new(&self.node).session_targets(&self.session))
+            .await?;
+        self.queries += 1;
+        self.rows += full.len();
+        Ok(full)
     }
 
     // A compact tip has no cursor to start the sequence index. The first
@@ -95,6 +151,9 @@ impl WindowReads {
                 .get(limit)
                 .map(|row| i64::from(row.message.sequence));
             if cut.is_some_and(|sequence| sequence >= floor) {
+                let inference = self
+                    .maybe_widen_inference(access, &headers, limit, inference)
+                    .await?;
                 return Ok((headers, calls, inference, profiles));
             }
             self.tip_floor = None;
@@ -104,6 +163,9 @@ impl WindowReads {
             .await?;
         self.queries += 1;
         self.rows += headers.len() + calls.len() + inference.len() + profiles.len();
+        let inference = self
+            .maybe_widen_inference(access, &headers, limit, inference)
+            .await?;
         Ok((headers, calls, inference, profiles))
     }
 }

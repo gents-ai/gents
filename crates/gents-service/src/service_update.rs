@@ -93,6 +93,59 @@ pub(super) enum UpdateRetentionStatus {
     AbandonedUnlocked,
 }
 
+/// Lean `RuntimeReconcile.UpdateHandoff.PrunePayloadAction`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum PrunePayloadAction {
+    KeepAll,
+    PrunePayloadsKeepReceipts,
+}
+
+/// Lean `RuntimeReconcile.UpdateHandoff.classifyUpdateStatus`.
+/// Only pre-acceptance phases (`Staged`, `Registered`) may become
+/// `AbandonedUnlocked`; resumable accepted operations (`Accepted`..=`Installed`)
+/// remain `Active` so pruning never removes their payloads or leaves
+/// `reject_pending` deadlocked.
+pub(super) fn classify_update_status(
+    phase: Phase,
+    expired: bool,
+    unlocked: bool,
+) -> UpdateRetentionStatus {
+    match phase {
+        Phase::Healthy | Phase::Failed => UpdateRetentionStatus::Finished,
+        Phase::Staged | Phase::Registered => {
+            if expired && unlocked {
+                UpdateRetentionStatus::AbandonedUnlocked
+            } else {
+                UpdateRetentionStatus::Active
+            }
+        }
+        Phase::Accepted | Phase::Retired | Phase::Released | Phase::BackedUp | Phase::Installed => {
+            UpdateRetentionStatus::Active
+        }
+    }
+}
+
+/// Lean `RuntimeReconcile.UpdateHandoff.pruneEntryDecision`.
+pub(super) fn prune_entry_decision(
+    status: UpdateRetentionStatus,
+    is_current: bool,
+    is_in_use: bool,
+    in_use_known: bool,
+    within_finished_limit: bool,
+) -> PrunePayloadAction {
+    if !in_use_known
+        || status == UpdateRetentionStatus::Active
+        || is_current
+        || is_in_use
+        || (status == UpdateRetentionStatus::Finished && within_finished_limit)
+    {
+        PrunePayloadAction::KeepAll
+    } else {
+        PrunePayloadAction::PrunePayloadsKeepReceipts
+    }
+}
+
 pub(super) struct UpdateRetentionEntry<I> {
     pub(super) id: I,
     pub(super) status: UpdateRetentionStatus,
@@ -122,48 +175,75 @@ where
     newest_first
         .iter()
         .filter(|entry| {
-            entry.status == UpdateRetentionStatus::Active
-                || current == Some(&entry.id)
-                || in_use == Some(&entry.id)
-                || (entry.status == UpdateRetentionStatus::Finished
-                    && kept_newest_finished.contains(&&entry.id))
+            prune_entry_decision(
+                entry.status,
+                current == Some(&entry.id),
+                in_use == Some(&entry.id),
+                true,
+                kept_newest_finished.contains(&&entry.id),
+            ) == PrunePayloadAction::KeepAll
         })
         .map(|entry| &entry.id)
         .collect()
 }
 
-fn classify_update_dir_status(
-    canonical_path: &Path,
-    stamp: std::time::SystemTime,
-) -> UpdateRetentionStatus {
-    let Ok(receipt) = files::read_json::<Receipt>(&canonical_path.join("receipt.json")) else {
-        return UpdateRetentionStatus::Active;
-    };
-    if matches!(receipt.phase, Phase::Healthy | Phase::Failed) {
-        return UpdateRetentionStatus::Finished;
-    }
-    let expired_by_plan = files::read_json::<Plan>(&canonical_path.join("plan.json"))
+fn has_prunable_payload(dir: &Path) -> bool {
+    PRUNABLE_UPDATE_PAYLOAD_ENTRIES
+        .iter()
+        .any(|name| std::fs::symlink_metadata(dir.join(name)).is_ok())
+}
+
+fn parse_rfc3339_nanos(raw: &str) -> Option<i128> {
+    chrono::DateTime::parse_from_rfc3339(raw)
         .ok()
+        .and_then(|dt| dt.timestamp_nanos_opt())
+        .map(i128::from)
+}
+
+fn immutable_operation_rank(
+    receipt: Option<&Receipt>,
+    plan: Option<&Plan>,
+    fallback_mtime: std::time::SystemTime,
+) -> i128 {
+    if let Some(ts) = receipt.and_then(|r| parse_rfc3339_nanos(&r.updated_at)) {
+        return ts;
+    }
+    if let Some(ts) = plan.and_then(|p| parse_rfc3339_nanos(&p.accepted_deadline)) {
+        return ts;
+    }
+    fallback_mtime
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as i128)
+        .unwrap_or(0)
+}
+
+fn pre_acceptance_expired(plan: Option<&Plan>, fallback_mtime: std::time::SystemTime) -> bool {
+    let expired_by_plan = plan
         .and_then(|plan| chrono::DateTime::parse_from_rfc3339(&plan.accepted_deadline).ok())
         .is_some_and(|deadline| {
             chrono::Utc::now() > deadline.with_timezone(&chrono::Utc) + chrono::Duration::hours(1)
         });
     let expired_by_mtime = std::time::SystemTime::now()
-        .duration_since(stamp)
+        .duration_since(fallback_mtime)
         .is_ok_and(|age| age >= ABANDONED_OPERATION_GRACE);
-    if !expired_by_plan && !expired_by_mtime {
+    expired_by_plan || expired_by_mtime
+}
+
+fn classify_update_dir_status(
+    canonical_path: &Path,
+    receipt: Option<&Receipt>,
+    plan: Option<&Plan>,
+    fallback_mtime: std::time::SystemTime,
+) -> UpdateRetentionStatus {
+    let Some(receipt) = receipt else {
         return UpdateRetentionStatus::Active;
-    }
-    let lock_path = canonical_path.join("helper.lock");
-    let unlocked = match files::try_lock(&lock_path) {
+    };
+    let expired = pre_acceptance_expired(plan, fallback_mtime);
+    let unlocked = match files::try_lock(&canonical_path.join("helper.lock")) {
         Ok(Some(_guard)) => true,
         Ok(None) | Err(_) => false,
     };
-    if unlocked {
-        UpdateRetentionStatus::AbandonedUnlocked
-    } else {
-        UpdateRetentionStatus::Active
-    }
+    classify_update_status(receipt.phase, expired, unlocked)
 }
 
 fn prune_update_dir_payloads(dir: &Path) -> bool {
@@ -195,10 +275,12 @@ fn prune_update_dir_payloads(dir: &Path) -> bool {
 
 /// Prunes heavy payloads (`backup/`, staged executables/bundles) from older
 /// finished (`Phase::Healthy` / `Phase::Failed`) and expired unlocked
-/// abandoned `service-updates/<uuid>` directories while preserving `plan.json`
-/// and `receipt.json` for CLI idempotency, and preserving `current`, `in_use`,
-/// active/locked operations, and the newest [`FINISHED_UPDATE_LIMIT`] finished
-/// operations. Fails closed when `installed_program` cannot be resolved.
+/// pre-acceptance (`Phase::Staged` / `Phase::Registered`)
+/// `service-updates/<uuid>` directories while preserving `plan.json` and
+/// `receipt.json` for CLI idempotency, and preserving `current`, `in_use`,
+/// active/resumable operations (`Accepted`..=`Installed`), and the newest
+/// [`FINISHED_UPDATE_LIMIT`] finished operations with payloads. Fails closed
+/// whenever `installed_program` cannot be resolved (`in_use_known = false`).
 pub(super) fn prune_finished_updates(
     root: &Path,
     current: Option<&Path>,
@@ -210,16 +292,14 @@ pub(super) fn prune_finished_updates(
     let Some(program) = installed_program else {
         return Ok(0);
     };
-    let (in_use, in_use_known) = match std::fs::canonicalize(program) {
-        Ok(canonical) => {
-            let dir = canonical
-                .strip_prefix(&canonical_root)
-                .ok()
-                .and_then(|relative| relative.components().next())
-                .map(|component| canonical_root.join(component.as_os_str()));
-            (dir, true)
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => (None, true),
+    // Fail closed on any canonicalize error (including NotFound) per Lean
+    // `UpdateHandoff.unknown_in_use_prunes_nothing`.
+    let in_use = match std::fs::canonicalize(program) {
+        Ok(canonical) => canonical
+            .strip_prefix(&canonical_root)
+            .ok()
+            .and_then(|relative| relative.components().next())
+            .map(|component| canonical_root.join(component.as_os_str())),
         Err(error) => {
             tracing::warn!(
                 program = %program.display(),
@@ -229,6 +309,7 @@ pub(super) fn prune_finished_updates(
             return Ok(0);
         }
     };
+    let in_use_known = true;
     let current_canonical = current.and_then(|path| std::fs::canonicalize(path).ok());
     let mut found = Vec::new();
     for entry in std::fs::read_dir(&canonical_root)? {
@@ -244,17 +325,33 @@ pub(super) fn prune_finished_updates(
         let Ok(canonical_path) = std::fs::canonicalize(&path) else {
             continue;
         };
-        let stamp = entry
+        // Skip directories whose heavy payloads were already pruned so they
+        // never consume retention slots or disturb subsequent sweeps.
+        if !has_prunable_payload(&canonical_path) {
+            continue;
+        }
+        let fallback_mtime = entry
             .metadata()
             .and_then(|meta| meta.modified().or_else(|_| meta.created()))
             .unwrap_or(std::time::UNIX_EPOCH);
-        let status = classify_update_dir_status(&canonical_path, stamp);
-        found.push((stamp, canonical_path, status));
+        let receipt = files::read_json::<Receipt>(&canonical_path.join("receipt.json")).ok();
+        let plan = files::read_json::<Plan>(&canonical_path.join("plan.json")).ok();
+        let rank = immutable_operation_rank(receipt.as_ref(), plan.as_ref(), fallback_mtime);
+        let status = classify_update_dir_status(
+            &canonical_path,
+            receipt.as_ref(),
+            plan.as_ref(),
+            fallback_mtime,
+        );
+        found.push((rank, fallback_mtime, canonical_path, status));
     }
-    found.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| right.1.cmp(&left.1)));
+    found.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| right.2.cmp(&left.2)));
     let entries: Vec<UpdateRetentionEntry<PathBuf>> = found
-        .into_iter()
-        .map(|(_, path, status)| UpdateRetentionEntry { id: path, status })
+        .iter()
+        .map(|(_, _, path, status)| UpdateRetentionEntry {
+            id: path.clone(),
+            status: *status,
+        })
         .collect();
     let kept = retained_updates(
         &entries,
@@ -263,14 +360,28 @@ pub(super) fn prune_finished_updates(
         in_use_known,
     );
     let mut pruned = 0usize;
-    for entry in &entries {
-        if kept.contains(&&entry.id) {
+    for (_, fallback_mtime, path, _) in &found {
+        if kept.contains(&path) {
             continue;
         }
-        let Ok(Some(_helper_lock)) = files::try_lock(&entry.id.join("helper.lock")) else {
+        let Ok(Some(_helper_lock)) = files::try_lock(&path.join("helper.lock")) else {
             continue;
         };
-        if prune_update_dir_payloads(&entry.id) {
+        // Re-read receipt under `helper.lock` to close classify -> lock TOCTOU
+        // (e.g. a Registered op accepted before we acquired the lock).
+        let Ok(live_receipt) = files::read_json::<Receipt>(&path.join("receipt.json")) else {
+            continue;
+        };
+        let live_plan = files::read_json::<Plan>(&path.join("plan.json")).ok();
+        let live_status = classify_update_status(
+            live_receipt.phase,
+            pre_acceptance_expired(live_plan.as_ref(), *fallback_mtime),
+            true,
+        );
+        if live_status == UpdateRetentionStatus::Active {
+            continue;
+        }
+        if prune_update_dir_payloads(path) {
             pruned += 1;
         }
     }

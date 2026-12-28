@@ -623,18 +623,20 @@ impl BlockPinCache {
         session_doc_id: &str,
         blocks: &[&super::encoding::ChunkedBlock],
     ) -> std::collections::BTreeMap<String, BlockPin> {
-        let state = self.lock();
-        let Some(session) = state.sessions.get(session_doc_id) else {
-            return std::collections::BTreeMap::new();
-        };
-        blocks
-            .iter()
-            .filter_map(|block| {
-                session
-                    .get(&block.content_key)
-                    .map(|(_, pin)| (block.content_key.clone(), pin.clone()))
-            })
-            .collect()
+        let mut state = self.lock();
+        let mut next_seq = state.next_seq;
+        let mut found = std::collections::BTreeMap::new();
+        if let Some(session) = state.sessions.get_mut(session_doc_id) {
+            for block in blocks {
+                if let Some((seq, pin)) = session.get_mut(&block.content_key) {
+                    next_seq = next_seq.wrapping_add(1);
+                    *seq = next_seq;
+                    found.insert(block.content_key.clone(), pin.clone());
+                }
+            }
+        }
+        state.next_seq = next_seq;
+        found
     }
 
     fn record(&self, session_doc_id: &str, pins: std::collections::BTreeMap<String, BlockPin>) {
@@ -648,37 +650,25 @@ impl BlockPinCache {
             }
         }
         state.next_seq = next_seq;
-        while state
-            .sessions
-            .values()
-            .map(RapidHashMap::len)
-            .sum::<usize>()
-            > PIN_CACHE_MAX_PINS
-        {
-            let victim = state
-                .sessions
-                .keys()
-                .find(|session| session.as_str() != session_doc_id)
-                .cloned();
-            match victim {
-                Some(victim) => {
-                    state.sessions.remove(&victim);
+        let total: usize = state.sessions.values().map(RapidHashMap::len).sum();
+        if total > PIN_CACHE_MAX_PINS {
+            // Global LRU eviction across all sessions avoids hash-order
+            // whole-session wipes and ping-ponging between concurrent active
+            // sessions.
+            let mut by_age: Vec<(u64, String, String)> = Vec::with_capacity(total);
+            for (session, entries) in &state.sessions {
+                for (key, (seq, _)) in entries {
+                    by_age.push((*seq, session.clone(), key.clone()));
                 }
-                None => {
-                    if let Some(active) = state.sessions.get_mut(session_doc_id) {
-                        if active.len() > PIN_CACHE_TRIM_TARGET {
-                            let mut by_age: Vec<(u64, String)> = active
-                                .iter()
-                                .map(|(key, (seq, _))| (*seq, key.clone()))
-                                .collect();
-                            by_age.sort_unstable_by_key(|(seq, _)| *seq);
-                            let evict = active.len().saturating_sub(PIN_CACHE_TRIM_TARGET);
-                            for (_, key) in by_age.into_iter().take(evict) {
-                                active.remove(&key);
-                            }
-                        }
+            }
+            by_age.sort_unstable_by_key(|(seq, _, _)| *seq);
+            let evict = total.saturating_sub(PIN_CACHE_TRIM_TARGET);
+            for (_, session, key) in by_age.into_iter().take(evict) {
+                if let Some(entries) = state.sessions.get_mut(&session) {
+                    entries.remove(&key);
+                    if entries.is_empty() {
+                        state.sessions.remove(&session);
                     }
-                    break;
                 }
             }
         }

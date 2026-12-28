@@ -51,6 +51,16 @@ pub fn install_action(executable_update: bool, digests_match: bool, unchanged: b
     }
 }
 
+/// Lean `RuntimeReconcile.UpdateHandoff.installSelectedStep`.
+pub fn install_selected_step(
+    phase: Phase,
+    executable_update: bool,
+    digests_match: bool,
+    unchanged: bool,
+) -> Option<Phase> {
+    phase.step(install_action(executable_update, digests_match, unchanged))
+}
+
 impl Phase {
     pub fn can_restore_prior(self, candidate_may_have_opened: bool, same_build: bool) -> bool {
         (!candidate_may_have_opened || same_build)
@@ -111,11 +121,17 @@ mod conformance {
     fn update_handoff_install_selection_matches_lean() {
         gents_lean_vocab::families::update_handoff_install_selection::replay::<Phase>(|i| {
             let same_build = is_same_build(i.executable_update, i.digests_match);
-            let action = install_action(i.executable_update, i.digests_match, i.unchanged);
+            let next =
+                install_selected_step(i.phase, i.executable_update, i.digests_match, i.unchanged);
             gents_lean_vocab::families::update_handoff_install_selection::InstallSelectionVerdict {
                 same_build,
-                next: i.phase.step(action),
+                next,
             }
+        });
+        gents_lean_vocab::families::runtime_reconcile_update_handoff_install_selected_step::replay::<
+            Phase,
+        >(|i| {
+            install_selected_step(i.phase, i.executable_update, i.digests_match, i.unchanged)
         });
     }
 }

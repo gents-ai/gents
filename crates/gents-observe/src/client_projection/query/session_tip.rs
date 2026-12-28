@@ -127,21 +127,31 @@ pub async fn load_request_prompt_ownership_on(
     access: &ConfigAccess,
     requests: &[AgentRequestRow],
 ) -> Result<RequestPromptOwnership> {
-    load_request_prompt_ownership_with_known_on(access, requests, &[]).await
+    load_request_prompt_ownership_with_known_on(access, requests, &[], false).await
 }
 
 /// Resolves prompt ownership for `requests`, reusing already-loaded transcript
-/// page headers whenever they prove a request's prompt is materialized so live
-/// desktop snapshots avoid issuing `2 * N` redundant `AgentMessage` queries.
+/// page headers whenever the request's entire sequence range lies strictly
+/// inside the known window (or `window_complete` is `true`, proving no earlier
+/// message exists outside `known_messages`) so live desktop snapshots avoid
+/// issuing `2 * N` redundant `AgentMessage` queries while preserving physical
+/// ambiguity and earliest-sequence checks.
 pub async fn load_request_prompt_ownership_with_known_on(
     access: &ConfigAccess,
     requests: &[AgentRequestRow],
     known_messages: &[gents_protocol::output::rows::TranscriptMessageRow],
+    window_complete: bool,
 ) -> Result<RequestPromptOwnership> {
+    let min_known_sequence = known_messages.iter().map(|row| row.message.sequence).min();
     let mut facts = RequestPromptOwnership::default();
     let mut pending = Vec::new();
     for request in requests {
-        if let Some((doc, fact)) = resolve_prompt_ownership_from_known(request, known_messages)? {
+        if let Some((doc, fact)) = resolve_prompt_ownership_from_known(
+            request,
+            known_messages,
+            min_known_sequence,
+            window_complete,
+        )? {
             facts.by_request_doc_id.insert(doc, fact);
         } else {
             pending.push(request.clone());
@@ -157,6 +167,8 @@ pub async fn load_request_prompt_ownership_with_known_on(
 fn resolve_prompt_ownership_from_known(
     request: &AgentRequestRow,
     known_messages: &[gents_protocol::output::rows::TranscriptMessageRow],
+    min_known_sequence: Option<u32>,
+    window_complete: bool,
 ) -> Result<Option<(String, RequestPromptFact)>> {
     if known_messages.is_empty() {
         return Ok(None);
@@ -181,6 +193,7 @@ fn resolve_prompt_ownership_from_known(
     let Some(prompt_row) = matching_prompts.next() else {
         return Ok(None);
     };
+    // Fall back to DB so physical ambiguity fails loudly if duplicates exist.
     if matching_prompts.next().is_some() {
         return Ok(None);
     }
@@ -198,6 +211,16 @@ fn resolve_prompt_ownership_from_known(
     } else {
         prompt_row
     };
+    // If the window is truncated on the older side and this request touches
+    // the oldest sequence on the page, fall back to DB so an earlier message
+    // for the same request (or a duplicate before the cut) is never missed.
+    if !window_complete
+        && min_known_sequence.is_some_and(|min_seq| {
+            anchor_row.message.sequence <= min_seq || prompt_row.message.sequence <= min_seq
+        })
+    {
+        return Ok(None);
+    }
     let input = request.input.clone().unwrap_or_default();
     let first_sequence = (!gents_session::request::lifecycle::is_runtime_control_message(
         &input,

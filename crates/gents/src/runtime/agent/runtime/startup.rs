@@ -389,10 +389,7 @@ async fn sweep_scratch_on_startup(node: &Arc<defra_node::Node>, home: &std::path
         let root = gents_store::local::scratch::ScratchRoot::open(&home_dir)?;
         let current_pid = std::process::id();
         let _ = root.release_exited(|holder| {
-            let Some(raw_pid) = holder.strip_prefix("runtime:") else {
-                return false;
-            };
-            let Ok(pid) = raw_pid.parse::<u32>() else {
+            let Some(pid) = gents_store::local::scratch::parse_runtime_holder_pid(holder) else {
                 return false;
             };
             if pid == current_pid {
@@ -441,21 +438,25 @@ async fn sweep_scratch_on_startup(node: &Arc<defra_node::Node>, home: &std::path
                         let query = Query::<source_workspace::Doc>::select(Selection::doc_id())
                             .doc_id(key)
                             .render();
-                        match access
-                            .execute_with_variables(&query.document, &query.variables)
-                            .await
-                        {
-                            Ok(response) => {
-                                let exists = response
-                                    .pointer("/data/SourceWorkspace")
-                                    .and_then(serde_json::Value::as_array)
-                                    .is_some_and(|rows| !rows.is_empty());
-                                if exists {
+                        match access.read_for_decision(&query).await {
+                            // A visible workspace is positively live so its
+                            // abandoned `attempts/` build dirs are cleared
+                            // while keeping `sealed/`. An empty ACP read cannot
+                            // distinguish deletion from a workspace owned by
+                            // another household node or not yet replicated, so
+                            // fail safe to `Unknown` rather than deleting
+                            // `sealed/`.
+                            Ok(response) => match response
+                                .pointer("/data/SourceWorkspace")
+                                .and_then(serde_json::Value::as_array)
+                            {
+                                Some(rows) if !rows.is_empty() => {
                                     gents_store::local::scratch::OwnerLiveness::Live
-                                } else {
-                                    gents_store::local::scratch::OwnerLiveness::Dead
                                 }
-                            }
+                                Some(_) | None => {
+                                    gents_store::local::scratch::OwnerLiveness::Unknown
+                                }
+                            },
                             Err(_) => gents_store::local::scratch::OwnerLiveness::Unknown,
                         }
                     }
@@ -524,9 +525,6 @@ async fn run_agent_owned(
     .with_registry_url(agent.registry_url().map(str::to_owned))
     .with_usage_cache(agent.usage_cache().clone())
     .with_native_executables(agent.native_executables().clone());
-    if let Some(home) = agent.plugins().home() {
-        sweep_scratch_on_startup(&agent.node, home).await;
-    }
     registry::probe_and_promote_enabled_backends(&agent.node).await;
 
     let (control_subscription, resolved_snapshot, recovery_report) = nuclei::select! {
@@ -534,6 +532,12 @@ async fn run_agent_owned(
         _ = external_shutdown.changed() => return Ok(()),
         resolved = resolve_startup(&agent, &tool_runtime, &runtime_status, prior_run) => resolved?,
     };
+    // Sweep scratch directories only after `resolve_startup` has run startup
+    // process recovery (reaping independently grouped child processes from any
+    // crashed prior runtime) per `Scratch.lean`.
+    if let Some(home) = agent.plugins().home() {
+        sweep_scratch_on_startup(&agent.node, home).await;
+    }
     lifecycle
         .startup_recovered(recovery_report.stuck_or_failed())
         .await?;

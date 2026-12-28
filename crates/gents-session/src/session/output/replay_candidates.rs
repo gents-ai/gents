@@ -204,8 +204,10 @@ pub(super) async fn load_canonical_assistant_candidates_using(
             .request_doc_id
             .as_deref()
             .context("canonical provider header has no physical request")?;
-        // Filter only after bounded-header and physical-coordinate validation
-        // so unrequested history cannot bypass canonical-view checks.
+        // Non-fork unselected headers were skipped above after bounded-header
+        // validation; this post-reconstruction filter drops forked rows whose
+        // origin request/coordinate falls outside `selected_tags` and narrows
+        // selected requests to the requested coordinates.
         if selected_tags.is_some_and(|tags| !tags.contains_key(&(request_doc_id, coordinate))) {
             continue;
         }

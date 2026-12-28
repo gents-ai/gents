@@ -201,6 +201,43 @@ inductive PrunePayloadAction where
   | prunePayloadsKeepReceipts
   deriving DecidableEq, Repr
 
+/-- Finite-domain classification of a service-update directory's retention
+status from its receipt `phase`, whether its pre-acceptance deadline has
+expired, and whether `helper.lock` is currently unlocked. Only pre-acceptance
+phases (`staged`, `registered`) can ever become `abandonedUnlocked`; resumable
+accepted operations (`accepted`..=`installed`) remain `active` so pruning can
+never delete their payloads or leave `reject_pending` deadlocked. -/
+def classifyUpdateStatus (phase : Phase) (expired unlocked : Bool) : UpdateRetentionStatus :=
+  match phase with
+  | .healthy | .failed => .finished
+  | .staged | .registered =>
+      if expired && unlocked then .abandonedUnlocked else .active
+  | .accepted | .retired | .released | .backedUp | .installed => .active
+
+theorem accepted_or_later_nonterminal_is_never_abandoned (phase : Phase)
+    (expired unlocked : Bool)
+    (h : phase = .accepted ∨ phase = .retired ∨ phase = .released ∨
+         phase = .backedUp ∨ phase = .installed) :
+    classifyUpdateStatus phase expired unlocked = .active := by
+  rcases h with rfl | rfl | rfl | rfl | rfl <;> rfl
+
+/-- Finite-domain per-entry payload pruning decision. Fails closed whenever
+`inUseKnown = false` and never prunes `active`, `current`, `inUse`, or a
+finished operation within the retention limit. -/
+def pruneEntryDecision (status : UpdateRetentionStatus)
+    (isCurrent isInUse inUseKnown withinFinishedLimit : Bool) : PrunePayloadAction :=
+  if !inUseKnown || status == .active || isCurrent || isInUse ||
+      (status == .finished && withinFinishedLimit) then
+    .keepAll
+  else
+    .prunePayloadsKeepReceipts
+
+/-- Finite-domain install transition selected from `(executableUpdate,
+digestsMatch, unchanged)`. -/
+def installSelectedStep (phase : Phase) (executableUpdate digestsMatch unchanged : Bool) :
+    Option Phase :=
+  step phase (installAction executableUpdate digestsMatch unchanged)
+
 /-- Given service-update operation directories ordered newest first and whether
 the live installed executable (`inUse`) was reliably resolved (`inUseKnown`),
 return the IDs whose full payloads are retained. When `inUseKnown = false`
@@ -216,10 +253,11 @@ def retainedUpdatesWithin (limit : Nat) (newestFirst : List UpdateEntry)
     let finished := newestFirst.filter fun entry => entry.status == .finished
     let keptNewestFinished := (finished.take limit).map (·.id)
     (newestFirst.filter fun entry =>
-      entry.status == .active ||
-        current == some entry.id ||
-        inUse == some entry.id ||
-        keptNewestFinished.contains entry.id).map (·.id)
+      pruneEntryDecision entry.status
+        (current == some entry.id)
+        (inUse == some entry.id)
+        true
+        (keptNewestFinished.contains entry.id) == .keepAll).map (·.id)
 
 def retainedUpdates (newestFirst : List UpdateEntry) (current inUse : Option Nat)
     (inUseKnown : Bool) : List Nat :=
@@ -246,7 +284,7 @@ theorem active_update_is_always_retained (limit : Nat) (entries : List UpdateEnt
     exact ⟨entry, hmem, rfl⟩
   · simp only [retainedUpdatesWithin, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
       List.mem_map, List.mem_filter]
-    exact ⟨entry, ⟨hmem, by simp [hactive]⟩, rfl⟩
+    exact ⟨entry, ⟨hmem, by simp [pruneEntryDecision, hactive]⟩, rfl⟩
 
 theorem in_use_update_is_always_retained (limit : Nat) (entries : List UpdateEntry)
     (current : Option Nat) (inUseKnown : Bool) (entry : UpdateEntry) (hmem : entry ∈ entries) :
@@ -256,7 +294,7 @@ theorem in_use_update_is_always_retained (limit : Nat) (entries : List UpdateEnt
     exact ⟨entry, hmem, rfl⟩
   · simp only [retainedUpdatesWithin, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
       List.mem_map, List.mem_filter]
-    exact ⟨entry, ⟨hmem, by simp⟩, rfl⟩
+    exact ⟨entry, ⟨hmem, by simp [pruneEntryDecision]⟩, rfl⟩
 
 theorem current_update_is_always_retained (limit : Nat) (entries : List UpdateEntry)
     (inUse : Option Nat) (inUseKnown : Bool) (entry : UpdateEntry) (hmem : entry ∈ entries) :
@@ -266,7 +304,7 @@ theorem current_update_is_always_retained (limit : Nat) (entries : List UpdateEn
     exact ⟨entry, hmem, rfl⟩
   · simp only [retainedUpdatesWithin, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
       List.mem_map, List.mem_filter]
-    exact ⟨entry, ⟨hmem, by simp⟩, rfl⟩
+    exact ⟨entry, ⟨hmem, by simp [pruneEntryDecision]⟩, rfl⟩
 
 private theorem filter_prefix_keys {α : Type} (f : α → Nat) :
     ∀ (n : Nat) (l : List α), (l.map f).Nodup →
@@ -300,14 +338,16 @@ theorem finished_updates_retained_bounded (limit : Nat) (entries : List UpdateEn
     List.filter_eq_self.mpr fun e he => by simp [hfin e he]
   have hfilt :
       (entries.filter fun entry =>
-        entry.status == .active ||
-          (none : Option Nat) == some entry.id ||
-          (none : Option Nat) == some entry.id ||
-          ((entries.take limit).map (·.id)).contains entry.id) =
+        pruneEntryDecision entry.status
+          ((none : Option Nat) == some entry.id)
+          ((none : Option Nat) == some entry.id)
+          true
+          (((entries.take limit).map (·.id)).contains entry.id) == .keepAll) =
       entries.filter (fun entry => ((entries.take limit).map (·.id)).contains entry.id) := by
     apply List.filter_congr
     intro e he
-    simp [hfin e he]
+    cases hmem : ((entries.take limit).map (·.id)).contains e.id <;>
+      simp [pruneEntryDecision, hfin e he, hmem]
   simp only [retainedUpdatesWithin, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hall,
     hfilt, filter_prefix_keys (·.id) limit entries hnodup, List.length_map]
   exact List.length_take_le limit entries

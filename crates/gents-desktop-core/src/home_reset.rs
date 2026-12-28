@@ -221,6 +221,7 @@ pub struct HomeResetPlan {
     /// `keys/`, removed after a Delete only if nothing else is left in it.
     delete_prunes_keys: Option<PathBuf>,
     archive_home_entries: Vec<PathBuf>,
+    delete_ephemeral_home_entries: Vec<PathBuf>,
     archive_keys: Vec<PathBuf>,
     /// Present client-state entries in scope.
     client_entries: Vec<PathBuf>,
@@ -853,6 +854,7 @@ fn plan_reset(
         }
     }
     let mut archive_home_entries = Vec::new();
+    let mut delete_ephemeral_home_entries = Vec::new();
     let mut archive_keys = Vec::new();
     if full_reset {
         let keys = runtime.as_ref().map(|(home, _)| home.join("keys"));
@@ -866,10 +868,11 @@ fn plan_reset(
                     gents_store::local::home::COLD_BACKUP_EXCLUDED_ENTRIES.contains(&name)
                 })
             {
-                // Ephemeral artifact trees (eval/, ux-preview/, scratch/,
-                // plugin-services/) are still deleted by full reset, but are
-                // omitted from the reset backup archive to avoid copying tens
-                // of gigabytes of rebuildable artifacts.
+                // Ephemeral artifact trees (eval/, ux-preview/, scratch/) are
+                // omitted from reset backup archives and deleted directly on
+                // full reset to avoid copying tens of gigabytes of rebuildable
+                // artifacts.
+                delete_ephemeral_home_entries.push(path.clone());
             } else {
                 archive_home_entries.push(path.clone());
             }
@@ -903,6 +906,7 @@ fn plan_reset(
         delete_home_entries,
         delete_prunes_keys,
         archive_home_entries,
+        delete_ephemeral_home_entries,
         archive_keys,
         client_entries,
         store_keys,
@@ -1258,17 +1262,20 @@ impl HomeResetPlan {
                 .iter()
                 .any(|key| key.record_files.contains(*path))
         };
-        let home_entries: Vec<_> = self
-            .home_entries(disposition)
-            .iter()
-            .filter(keep_record)
-            .filter(|path| {
-                !(self.full_reset
-                    && disposition == HomeResetDisposition::Archive
-                    && self.archive_keys.contains(path))
-            })
-            .cloned()
-            .collect();
+        let home_entries: Vec<_> =
+            if self.full_reset && disposition == HomeResetDisposition::Archive {
+                self.archive_home_entries
+                    .iter()
+                    .filter(keep_record)
+                    .cloned()
+                    .collect()
+            } else {
+                self.home_entries(disposition)
+                    .iter()
+                    .filter(keep_record)
+                    .cloned()
+                    .collect()
+            };
         let client_entries: Vec<_> = self
             .client_entries
             .iter()
@@ -1322,6 +1329,26 @@ impl HomeResetPlan {
                     gents_protocol::error_chain::ErrorChain(&error).to_string(),
                 )
             })?;
+        if self.full_reset
+            && disposition == HomeResetDisposition::Archive
+            && !self.delete_ephemeral_home_entries.is_empty()
+        {
+            retired.extend(
+                gents_store::local::home::retire_entries(
+                    &[gents_store::local::home::RetireGroup {
+                        name: "ephemeral",
+                        entries: &self.delete_ephemeral_home_entries,
+                    }],
+                    gents_store::local::home::RetireDisposition::Delete,
+                )
+                .map_err(|error| {
+                    BridgeError::new(
+                        BridgeErrorCode::Backend,
+                        gents_protocol::error_chain::ErrorChain(&error).to_string(),
+                    )
+                })?,
+            );
+        }
         for key in keychain_keys {
             delete_key(&key.record, &key.key_file).map_err(|error| {
                 BridgeError::new(
