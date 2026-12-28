@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Pencil, X } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
 import { Kbd, KbdGroup } from "@gents/ui/components/kbd";
@@ -38,6 +38,37 @@ export function Keycaps({ chord }: { chord: Chord }) {
       ))}
     </KbdGroup>
   );
+}
+
+/** The chords that do one thing, with "or" between them. */
+export function ChordCaps({ chords }: { chords: readonly Chord[] }) {
+  return chords.map((chord, i) => (
+    <Fragment key={chordText(chord)}>
+      {i > 0 && <span className="text-xs text-muted-foreground">or</span>}
+      <Keycaps chord={chord} />
+    </Fragment>
+  ));
+}
+
+/* a chord as it is written, key by key: ⇧⌘G, ⌃Tab, Shift+F3 */
+const writtenKeys = (chord: string) => {
+  const held = /^[⌃⌥⇧⌘]+/.exec(chord)?.[0] ?? "";
+  return held ? [...held, chord.slice(held.length)] : chord.split("+");
+};
+
+/** Keys that are only written down, as keycaps: "⌘G / ⇧⌘G" is a pair that
+    does two things, so the stroke stays. */
+export function WrittenKeycaps({ keys }: { keys: string }) {
+  return keys.split(" / ").map((chord, i) => (
+    <Fragment key={chord}>
+      {i > 0 && <span className="text-xs text-muted-foreground">/</span>}
+      <KbdGroup role="img" aria-label={chord} className="gap-0.5">
+        {writtenKeys(chord).map((key) => (
+          <Kbd key={key}>{key}</Kbd>
+        ))}
+      </KbdGroup>
+    </Fragment>
+  ));
 }
 
 /** Takes every key while `on`, before the page, the commands and an open

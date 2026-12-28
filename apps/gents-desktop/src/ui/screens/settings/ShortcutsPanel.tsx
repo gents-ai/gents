@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Keyboard, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@gents/ui/components/button";
@@ -14,7 +14,6 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@gents/ui/components/input-group";
-import { Kbd } from "@gents/ui/components/kbd";
 import { keysHere, otherWith, useCommands, type Command } from "@/commands/commands";
 import { chordKeys, chordText, useChosenKeys, type Chord } from "@/commands/keys";
 import { queryWords } from "@/lib/search";
@@ -23,7 +22,13 @@ import { isOn, preferences, usePreferences } from "@/preferences";
 import { Group } from "../agent/rows";
 import { COMMAND_GROUPS, fixedKeys } from "../fixedKeys";
 import { Hint } from "../Hint";
-import { Keycaps, KeyEditor, useKeyCapture } from "./KeyEditor";
+import {
+  ChordCaps,
+  Keycaps,
+  KeyEditor,
+  useKeyCapture,
+  WrittenKeycaps,
+} from "./KeyEditor";
 
 /* what a key is called when it is typed out */
 const CALLED: Record<string, string> = {
@@ -183,8 +188,8 @@ export function ShortcutsPanel() {
           {group.rows.map(([keys, does]) => (
             <KeyRow key={does} label={does}>
               <Hint label="Always these keys">
-                <span className="mr-9 shrink-0">
-                  <Kbd>{keys}</Kbd>
+                <span className="mr-9 flex shrink-0 items-center gap-2">
+                  <WrittenKeycaps keys={keys} />
                 </span>
               </Hint>
             </KeyRow>
@@ -241,12 +246,7 @@ function CommandRow({
   return (
     <KeyRow label={command.title} note={shared[0]}>
       <div className="flex shrink-0 items-center gap-2">
-        {keys.map((chord, i) => (
-          <Fragment key={chordText(chord)}>
-            {i > 0 && <span className="text-xs text-muted-foreground">or</span>}
-            <Keycaps chord={chord} />
-          </Fragment>
-        ))}
+        <ChordCaps chords={keys} />
         <KeyEditor command={command} />
       </div>
     </KeyRow>
