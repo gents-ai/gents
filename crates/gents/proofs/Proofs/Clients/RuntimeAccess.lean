@@ -237,55 +237,142 @@ inductive RequestAdmission where
   deriving BEq, DecidableEq, Repr
 
 /-- A signed request authenticates its exact caller, runtime and immutable
-intent. A retained request remains observable after its signing window ends.
-Only a verified, unretained request whose valid window has expired permits a
-new signed request; neither that response nor renewal grants access. -/
-def admitRequest (callerMatches nodeMatches signatureVerified retainedExists retainedSame fresh expired : Bool) : RequestAdmission :=
+intent. A settled retained request or an expired retained pending request whose
+enrollment grant receipt is already recorded remains observable after its
+signing window ends; an ungranted expired retained pending request can no
+longer be approved and returns `expired` (retiring it from the retained set) so
+the client renews with a fresh signed request. Only a verified, unretained or
+ungranted-expired-pending request whose valid window has expired permits
+renewal; neither that response nor renewal grants access. -/
+def admitRequest (callerMatches nodeMatches signatureVerified retainedExists
+    retainedSame retainedPending retainedGranted fresh expired : Bool) : RequestAdmission :=
   if !callerMatches || !nodeMatches || !signatureVerified then .refused
-  else if retainedExists then if retainedSame then .accepted else .refused
+  else if retainedExists then
+    if !retainedSame then .refused
+    else if retainedPending && !retainedGranted && expired then .expired
+    else .accepted
   else if fresh then .accepted
   else if expired then .expired
   else .refused
 
 theorem expired_unretained_request_can_be_renewed :
-    admitRequest true true true false false false true = .expired := rfl
+    admitRequest true true true false false false false false true = .expired := rfl
 
-theorem retained_request_is_observed_after_expiry :
-    admitRequest true true true true true false true = .accepted := rfl
+theorem retained_settled_request_is_observed_after_expiry :
+    admitRequest true true true true true false false false true = .accepted := rfl
 
-theorem another_caller_cannot_renew (node signature retained same fresh expired : Bool) :
-    admitRequest false node signature retained same fresh expired = .refused := by
+theorem expired_retained_pending_request_can_be_renewed :
+    admitRequest true true true true true true false false true = .expired := rfl
+
+theorem expired_retained_granted_pending_request_stays_observable :
+    admitRequest true true true true true true true false true = .accepted := rfl
+
+theorem another_caller_cannot_renew
+    (node signature retained same pending granted fresh expired : Bool) :
+    admitRequest false node signature retained same pending granted fresh expired = .refused := by
   simp [admitRequest]
 
-theorem changed_retained_intent_cannot_renew (fresh expired : Bool) :
-    admitRequest true true true true false fresh expired = .refused := rfl
+theorem changed_retained_intent_cannot_renew (pending granted fresh expired : Bool) :
+    admitRequest true true true true false pending granted fresh expired = .refused := by
+  cases pending <;> cases granted <;> rfl
 
 /-- The native grant owner records provenance before granting OperatorUser
 and Node administration. A decision reports success only after those owners
-complete; no request status itself grants authority. Rejected or revoked
-identities require a new request, never a replay of the old request. -/
+complete; no request status itself grants authority. Approving a pending
+request requires the request's signing window to still be fresh unless its
+enrollment grant receipt was already recorded (allowing an interrupted
+settlement to finish after expiry); rejected or revoked identities require a
+new request, never a replay of the old request. -/
 def settleRequest (before : AccessRequestState) (decision : AccessDecision)
-    (nativeAuthority effectsComplete : Bool) : AccessRequestState :=
+    (requestFresh grantRecorded nativeAuthority effectsComplete : Bool) : AccessRequestState :=
   if !nativeAuthority || !effectsComplete then before
   else match before, decision with
-    | .pending, .approve => .approved
+    | .pending, .approve => if requestFresh || grantRecorded then .approved else .pending
     | .pending, .reject => .rejected
     | .pending, .revoke => .revoked
     | .approved, .revoke => .revoked
     | state, _ => state
 
+/-- When a node settles a state transition on one request for a client
+(`targetChanged = true`), every other pending request for that same client is
+denied (`rejected`) so stale retries cannot stay pending behind a settled
+decision (matching `DeviceAccess.settledState`). Idempotent replay of an
+already-settled decision (`targetChanged = false`) leaves all siblings
+untouched; rejecting one request settles only expired siblings. -/
+def settleSibling (siblingState : AccessRequestState)
+    (targetChanged sameClient differentRequest : Bool) (decision : AccessDecision)
+    (siblingFresh : Bool) : AccessRequestState :=
+  if !targetChanged || !sameClient || !differentRequest || siblingState != .pending then
+    siblingState
+  else match decision with
+    | .approve | .revoke => .rejected
+    | .reject => if siblingFresh then .pending else .rejected
+
+/-- When a client submits a new fresh request, any earlier pending request for
+the same client on the same node without a live enrollment grant receipt is
+superseded to `rejected`, so retries do not accumulate pending rows. -/
+def supersedeOnNewRequest (existingState : AccessRequestState)
+    (sameClient differentRequest hasLiveGrant : Bool) : AccessRequestState :=
+  if sameClient && differentRequest && existingState == .pending && !hasLiveGrant then .rejected
+  else existingState
+
+/-- A pending request whose signing window has elapsed can no longer be
+approved unless an enrollment grant receipt is already recorded for it, so
+operator listings omit ungranted expired pending requests while keeping settled
+requests and partially-approved requests visible for completion or revocation. -/
+def listedRequest (state : AccessRequestState) (fresh grantRecorded : Bool) : Bool :=
+  state != .pending || fresh || grantRecorded
+
 def requestStateToken : AccessRequestState → String
   | .pending => "pending" | .approved => "approved"
   | .rejected => "rejected" | .revoked => "revoked"
 
+theorem expired_pending_request_cannot_be_approved (nativeAuthority effectsComplete : Bool) :
+    settleRequest .pending .approve false false nativeAuthority effectsComplete = .pending := by
+  cases nativeAuthority <;> cases effectsComplete <;> rfl
+
+theorem partial_approval_can_finish_after_expiry :
+    settleRequest .pending .approve false true true true = .approved := rfl
+
+theorem replay_leaves_siblings_untouched (siblingState : AccessRequestState)
+    (sameClient differentRequest : Bool) (decision : AccessDecision) (siblingFresh : Bool) :
+    settleSibling siblingState false sameClient differentRequest decision siblingFresh =
+      siblingState := by
+  simp [settleSibling]
+
+theorem approval_settles_pending_siblings (siblingFresh : Bool) :
+    settleSibling .pending true true true .approve siblingFresh = .rejected := rfl
+
+theorem revocation_denies_pending_siblings (siblingFresh : Bool) :
+    settleSibling .pending true true true .revoke siblingFresh = .rejected := rfl
+
+theorem decision_leaves_other_clients_untouched (siblingState : AccessRequestState)
+    (targetChanged differentRequest : Bool) (decision : AccessDecision) (siblingFresh : Bool) :
+    settleSibling siblingState targetChanged false differentRequest decision siblingFresh =
+      siblingState := by
+  cases targetChanged <;> simp [settleSibling]
+
+theorem new_request_supersedes_ungranted_prior_pending :
+    supersedeOnNewRequest .pending true true false = .rejected := rfl
+
+theorem new_request_preserves_granted_prior_pending :
+    supersedeOnNewRequest .pending true true true = .pending := rfl
+
+theorem expired_pending_request_is_not_listed :
+    listedRequest .pending false false = false := rfl
+
+theorem expired_partial_approval_remains_listed :
+    listedRequest .pending false true = true := rfl
+
 theorem replay_cannot_restore_revoked_access (decision : AccessDecision)
-    (authority completed : Bool) :
-    settleRequest .revoked decision authority completed = .revoked := by
+    (fresh grantRecorded authority completed : Bool) :
+    settleRequest .revoked decision fresh grantRecorded authority completed = .revoked := by
   cases decision <;> simp [settleRequest]
 
 theorem failed_effects_never_report_approval (state : AccessRequestState)
-    (decision : AccessDecision) (authority : Bool) :
-    settleRequest state decision authority false = state := by simp [settleRequest]
+    (decision : AccessDecision) (fresh grantRecorded authority : Bool) :
+    settleRequest state decision fresh grantRecorded authority false = state := by
+  simp [settleRequest]
 
 open RuntimeConnectionObservation (Status) in
 /-- A client waiting on a node it has never connected to asks again while it
@@ -296,7 +383,7 @@ theorem denied_request_leaves_waiting (state : Identity.Household.State)
     (refused : admitted state client delegation now nativeRead = false) :
     recheckDue true (some .pending) (some Status.refused) = true ∧
     (observe state client delegation now nativeRead true
-      (some (settleRequest .pending .reject true true))).phase = .rejected := by
+      (some (settleRequest .pending .reject true false true true))).phase = .rejected := by
   simp [recheckDue, observe, settleRequest, waiting, refused]
 
 /-- A declined client holds no access: an observation that shows it
@@ -369,7 +456,7 @@ theorem decided_request_is_not_polled (status : Option Status) (hasRequest : Boo
 nothing, and a later owner approval admits it. -/
 theorem rejected_client_can_ask_again :
     let declined := observe initial desktop signed 10 true true
-      (some (settleRequest .pending .reject true true))
+      (some (settleRequest .pending .reject true false true true))
     declined.phase = .rejected ∧
       (request declined).phase = .requesting ∧
       admitted initial (request declined) signed 10 true = false ∧

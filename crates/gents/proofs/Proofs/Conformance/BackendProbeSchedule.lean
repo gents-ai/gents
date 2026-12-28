@@ -42,4 +42,29 @@ def fieldEdit : Family FieldEditInput (List Nat) where
     let known := if i.repeated then edited else { edited with revision := 0 }
     scheduledProbes [known] [edited] false
 
+structure RecoverySelectInput where
+  knownPresent : Bool
+  enabled : Bool
+  periodic : Bool
+  needsRecovery : Bool
+  credentialsChanged : Bool
+  recoveryBackoffDue : Bool
+  deriving ToJson
+
+@[conformance_family]
+def recoverySelect : Family RecoverySelectInput Bool where
+  inputs := [false, true].flatMap fun knownPresent =>
+    [false, true].flatMap fun enabled =>
+      [false, true].flatMap fun periodic =>
+        [false, true].flatMap fun needsRecovery =>
+          [false, true].flatMap fun credentialsChanged =>
+            [false, true].map fun recoveryBackoffDue =>
+              { knownPresent, enabled, periodic, needsRecovery, credentialsChanged,
+                recoveryBackoffDue }
+  model := fun i =>
+    let current : ProbeConfiguration := { backendId := 0, revision := 0, enabled := i.enabled }
+    let known := if i.knownPresent then [current] else []
+    shouldProbeWithRecovery known current i.periodic i.needsRecovery i.credentialsChanged
+      i.recoveryBackoffDue
+
 end Conformance.BackendProbeSchedule

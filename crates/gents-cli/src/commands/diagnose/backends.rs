@@ -26,8 +26,12 @@ pub(super) async fn diagnose_backends(
         let required = models
             .remove(backend.backend_id.as_str())
             .unwrap_or_default();
-        let result = backend_check(access, backend, &required).await;
-        let runtime_probe = runtime_probes.get(backend.backend_id.as_str());
+        let runtime_probe = runtime_probes
+            .get(backend.backend_id.as_str())
+            .filter(|probe| {
+                gents_inference::backends::health::probe_matches_backend(backend, probe)
+            });
+        let result = backend_check(access, backend, &required, runtime_probe).await;
         let mut report = json!({
             "backend_id": backend.backend_id,
             "provider_kind": backend.provider_kind.as_str(),
@@ -45,6 +49,11 @@ pub(super) async fn diagnose_backends(
                 .unwrap()
                 .extend(details.as_object().unwrap().clone()),
             Err(error) => {
+                if let Some(state) =
+                    runtime_probe_state(runtime_probe).filter(|state| state.blocks_routing())
+                {
+                    report["probe_status"] = Value::String(state.as_str().to_owned());
+                }
                 report["error"] =
                     Value::String(with_runtime_probe_reason(error.to_string(), runtime_probe));
             }
@@ -83,10 +92,19 @@ pub(super) async fn diagnose_backends(
     reports
 }
 
+fn runtime_probe_state(
+    runtime_probe: Option<&Value>,
+) -> Option<gents_inference::backends::health::BackendHealthState> {
+    runtime_probe
+        .and_then(|probe| probe.get("state"))
+        .and_then(|state| serde_json::from_value(state.clone()).ok())
+}
+
 async fn backend_check(
     access: &ConfigAccess,
     backend: &InferenceBackend,
     required: &BTreeSet<&str>,
+    runtime_probe: Option<&Value>,
 ) -> Result<Value> {
     backend.validate()?;
     let observation =
@@ -107,6 +125,13 @@ async fn backend_check(
         },
         "backend is disabled or has no healthy probe observation"
     );
+    if let Some(state) = runtime_probe_state(runtime_probe) {
+        anyhow::ensure!(
+            !state.blocks_routing(),
+            "runtime probe reports backend unavailable ({})",
+            state.as_str()
+        );
+    }
     if oauth {
         return Ok(json!({"probe_status": observation.probe_status,
             "note": OAUTH_CREDENTIAL_DISCOVERY_NOTE, "discovered_models": []}));
@@ -272,7 +297,7 @@ mod tests {
         .unwrap();
         let access = ConfigAccess::local_as(node.clone(), ::identity::Did::new(OWNER).unwrap());
         seed_backend(&access, &backend, Some("unknown")).await;
-        let report = backend_check(&access, &backend, &BTreeSet::from(["local-model"]))
+        let report = backend_check(&access, &backend, &BTreeSet::from(["local-model"]), None)
             .await
             .unwrap();
         assert_eq!(report["probe_status"], "unknown");
@@ -288,14 +313,14 @@ mod tests {
         assert_eq!(observed.probe_status.as_deref(), Some("unknown"));
         let mut disabled = backend.clone();
         disabled.enabled = false;
-        assert!(backend_check(&access, &disabled, &BTreeSet::new())
+        assert!(backend_check(&access, &disabled, &BTreeSet::new(), None)
             .await
             .is_err());
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         server.abort();
         let _ = server.join().await;
         assert!(
-            backend_check(&access, &backend, &BTreeSet::from(["local-model"]))
+            backend_check(&access, &backend, &BTreeSet::from(["local-model"]), None)
                 .await
                 .is_err()
         );
@@ -307,7 +332,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let error = backend_check(&access, &backend, &BTreeSet::new())
+        let error = backend_check(&access, &backend, &BTreeSet::new(), None)
             .await
             .unwrap_err();
         assert!(error.to_string().contains("no healthy probe observation"));
@@ -374,14 +399,19 @@ mod tests {
             .await
             .unwrap();
         }
-        let report = backend_check(&access, &backend, &BTreeSet::from(["claude-sonnet-5"]))
-            .await
-            .unwrap();
+        let report = backend_check(
+            &access,
+            &backend,
+            &BTreeSet::from(["claude-sonnet-5"]),
+            None,
+        )
+        .await
+        .unwrap();
         assert_eq!(report["note"], OAUTH_CREDENTIAL_DISCOVERY_NOTE);
         assert_eq!(report["discovered_models"], json!([]));
         let mut missing = backend.clone();
         missing.node_did = "did:key:missing".into();
-        assert!(backend_check(&access, &missing, &BTreeSet::new())
+        assert!(backend_check(&access, &missing, &BTreeSet::new(), None)
             .await
             .is_err());
     }
@@ -435,6 +465,53 @@ mod tests {
         assert_eq!(
             reports[0]["error"],
             "backend is disabled or has no healthy probe observation"
+        );
+        node.shutdown().await.expect("node shutdown");
+    }
+
+    #[nuclei::test]
+    async fn oauth_backend_with_healthy_doc_fails_when_runtime_probe_requires_credentials() {
+        let owner = OWNER;
+        let node = Arc::new(
+            gents_host::test_support::fixture_node_builder()
+                .build()
+                .await
+                .unwrap(),
+        );
+        gents_store::schema::ensure_runtime_schemas(&node)
+            .await
+            .unwrap();
+        let backend = json!({
+            "node_did": owner, "backend_id": "claude-max", "name": "Claude",
+            "provider_kind": "ClaudeCliSubscription", "endpoint": "https://api.anthropic.com",
+            "auth": BackendAuth::NodeOAuth { account_ref: None }, "enabled": true,
+        });
+        let access = ConfigAccess::local_as(node.clone(), ::identity::Did::new(OWNER).unwrap());
+        let backend_doc: InferenceBackend = serde_json::from_value(backend.clone()).unwrap();
+        seed_backend(&access, &backend_doc, Some("healthy")).await;
+        let bundle: ConfigExportBundle = serde_json::from_value(json!({
+            "format": "test", "node_did": owner, "exported_at": "2026-01-01T00:00:00Z",
+            "access_mode": "local", "node": {"node_did": owner},
+            "inference_backends": [backend],
+        }))
+        .unwrap();
+        let probe = json!({
+            "backend_id": "claude-max",
+            "state": "credentials_required",
+            "failure_count": 42,
+            "last_probe_at": "2026-10-29T00:00:00+00:00",
+            "last_error": "OAuth refresh token expired or revoked",
+        });
+        let probes = BTreeMap::from([("claude-max".to_string(), probe.clone())]);
+        let reports = diagnose_backends(&access, &bundle, &[], &probes).await;
+        assert_eq!(reports[0]["ok"], false);
+        assert_eq!(reports[0]["probe_status"], "credentials_required");
+        assert_eq!(reports[0]["runtime_probe"], probe);
+        let error = reports[0]["error"].as_str().unwrap();
+        assert!(error.contains("credentials_required"), "{error}");
+        assert!(
+            error.contains("OAuth refresh token expired or revoked"),
+            "{error}"
         );
         node.shutdown().await.expect("node shutdown");
     }
