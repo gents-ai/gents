@@ -375,12 +375,14 @@ impl ClientAccessOwner {
             ClientAccessDecision::Approve => {
                 super::enrollment_grant::grant_serialized(
                     &_decision,
-                    &approver,
-                    &runtime,
-                    &runtime,
-                    &existing.node_doc_id,
+                    super::enrollment_grant::NativeTuples {
+                        owner: &approver,
+                        runtime: &runtime,
+                        nac_owner: &runtime,
+                        node_doc_id: &existing.node_doc_id,
+                        member: &member,
+                    },
                     &receipt.request_id,
-                    &member,
                     &EnrollmentGrantTuple::of_level(&EnrollmentLevel::Operator),
                 )
                 .await?;

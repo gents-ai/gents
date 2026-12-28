@@ -590,12 +590,14 @@ pub async fn grant_enrollment_authority(
                 let decision = gate.lock_owned().await;
                 grant_serialized(
                     &decision,
-                    &owner,
-                    &runtime,
-                    &nac_owner,
-                    &node_doc_id,
+                    NativeTuples {
+                        owner: &owner,
+                        runtime: &runtime,
+                        nac_owner: &nac_owner,
+                        node_doc_id: &node_doc_id,
+                        member: &member,
+                    },
                     &request_id,
-                    &member,
                     &want,
                 )
                 .await
@@ -626,25 +628,21 @@ pub async fn grant_enrollment_authority(
 #[cfg(feature = "embedded-node")]
 pub(super) async fn grant_serialized(
     _decision: &nuclei::sync::OwnedMutexGuard<()>,
-    owner: &ConfigAccess,
-    runtime: &ConfigAccess,
-    nac_owner: &ConfigAccess,
-    node_doc_id: &str,
+    tuples: NativeTuples<'_>,
     request_id: &str,
-    member: &identity::Did,
     want: &[EnrollmentGrantTuple],
 ) -> Result<EnrollmentGrantOutcome, EnrollmentGrantError> {
+    let NativeTuples {
+        owner,
+        runtime,
+        node_doc_id,
+        member,
+        ..
+    } = tuples;
     let receipts = load_enrollment_grant_receipts(runtime, member.as_str()).await?;
     if level_step(&receipts, request_id, member.as_str(), want) == LevelStep::SettleFirst {
         settlement::settle_member(owner, runtime, node_doc_id, member.as_str()).await?;
     }
-    let tuples = NativeTuples {
-        owner,
-        runtime,
-        nac_owner,
-        node_doc_id,
-        member,
-    };
     grant_with(
         &tuples,
         owner,
