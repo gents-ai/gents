@@ -65,8 +65,6 @@ use first_request_binding::{continuation_assignment, continuation_reference_matc
 pub(crate) use history::{load_assignment_versions_for_session, GoalAssignmentVersion};
 #[cfg(feature = "embedded-node")]
 pub use observation::project_session_goal;
-#[cfg(feature = "embedded-node")]
-pub use observation::reconcile_goal_observations_with_identities;
 pub use observation::SOURCES as GOAL_OBSERVATION_SOURCES;
 pub use observation::{
     bind_goal_input, load_client_session_goal_observation_state, load_session_goal_observation,
@@ -74,6 +72,8 @@ pub use observation::{
     SessionGoalNextAction, SessionGoalObservationState, SessionGoalProjectionRead,
     SessionGoalUnknownCause,
 };
+#[cfg(feature = "embedded-node")]
+pub use observation::{reconcile_goal_observations_with_identities, ReconciledGoalSessions};
 pub use operator_resume::{
     resume_goal_on_account, resume_goal_request, AccountMove, GoalResumeOnReceipt,
     GoalResumeReceipt,

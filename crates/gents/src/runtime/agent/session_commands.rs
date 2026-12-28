@@ -1,4 +1,5 @@
 use rapidhash::{HashMapExt, RapidHashMap};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
@@ -12,6 +13,9 @@ use serde::Deserialize;
 pub use gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot as SessionCommandAgentSnapshot;
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::NodeIdentity;
+use gents_tools::session_index::{
+    classify_sweep_age, decide_sweep, SweepCause, SweepDecision, SweepOwed,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) enum CommandKind {
@@ -302,12 +306,17 @@ where
     let mut full_sweep_owed = false;
     let mut sweep = Some(Sweep::Unverified);
     let mut changed_goals = Vec::new();
-    let mut goal_sweep_owed = true;
+    let mut retry_goals: Vec<String> = Vec::new();
+    let mut goal_retry_now = false;
+    let mut goal_stalled = false;
+    let mut covered_goal_agents: BTreeSet<String> = BTreeSet::new();
+    let mut last_goal_sweep = nuclei::time::Instant::now();
+    let mut goal_owed = SweepOwed::Settled;
+    let mut goal_sweep_now = true;
     loop {
         if cancel.is_cancelled() {
             return Ok(());
         }
-        goal_sweep_owed |= matches!(sweep, Some(Sweep::Unverified));
         if let Some(sweep) = sweep {
             let mut sweep_failed = false;
             for kind in CommandKind::ALL {
@@ -452,29 +461,90 @@ where
                 }
             }
         }
-        if goal_sweep_owed || !changed_goals.is_empty() {
+        let retry_tick = std::mem::take(&mut goal_retry_now);
+        if retry_tick {
+            goal_stalled = false;
+        }
+        if goal_sweep_now
+            || (!changed_goals.is_empty() && !goal_stalled)
+            || (retry_tick && !retry_goals.is_empty())
+        {
             changed_goals.sort();
             changed_goals.dedup();
-            let recovery_identities = match &agents {
-                Some(snapshot) => snapshot.borrow().watcher_identities()?,
-                None => Vec::new(),
-            };
-            match gents_observe::goal::reconcile_goal_observations_with_identities(
-                &node,
-                &identity,
-                &recovery_identities,
-                goal_sweep_owed,
-                &changed_goals,
-            )
-            .await
+            let identities = match agents
+                .as_ref()
+                .map(|snapshot| snapshot.borrow().watcher_identities())
             {
-                Ok(()) => goal_sweep_owed = false,
-                Err(error) => {
-                    goal_sweep_owed = true;
-                    tracing::warn!(%error, "session goal observations could not be reconciled");
+                Some(Ok(identities)) => Some(identities),
+                Some(Err(error)) => {
+                    tracing::warn!(
+                        %error,
+                        "session goal observations cannot read Agent identities; next tick retries"
+                    );
+                    goal_owed = SweepOwed::RetryOwed;
+                    goal_sweep_now = false;
+                    goal_stalled = true;
+                    None
+                }
+                None => Some(Vec::new()),
+            };
+            if let Some(recovery_identities) = identities {
+                let full = goal_sweep_now;
+                let swept_agents: BTreeSet<String> = if full {
+                    recovery_identities
+                        .iter()
+                        .map(|identity| identity.did().to_owned())
+                        .collect()
+                } else {
+                    BTreeSet::new()
+                };
+                let retried = if retry_tick || full {
+                    std::mem::take(&mut retry_goals)
+                } else {
+                    Vec::new()
+                };
+                match gents_observe::goal::reconcile_goal_observations_with_identities(
+                    &node,
+                    &identity,
+                    &recovery_identities,
+                    full,
+                    &changed_goals,
+                    &retried,
+                )
+                .await
+                {
+                    Ok(outcome) => {
+                        if full {
+                            last_goal_sweep = nuclei::time::Instant::now();
+                            goal_owed = SweepOwed::Settled;
+                            covered_goal_agents = swept_agents;
+                            retry_goals = outcome.unresolved_sessions;
+                        } else {
+                            goal_stalled = false;
+                            retry_goals.extend(outcome.unresolved_sessions);
+                            retry_goals.sort();
+                            retry_goals.dedup();
+                        }
+                        goal_sweep_now = false;
+                        changed_goals.clear();
+                    }
+                    Err(error) => {
+                        if full {
+                            last_goal_sweep = nuclei::time::Instant::now();
+                            goal_owed = SweepOwed::RetryOwed;
+                            covered_goal_agents = swept_agents;
+                            goal_sweep_now = false;
+                            changed_goals.clear();
+                        } else {
+                            goal_stalled = true;
+                        }
+                        retry_goals.extend(retried);
+                        retry_goals.sort();
+                        retry_goals.dedup();
+                        tracing::warn!(%error, "session goal observations could not be reconciled");
+                    }
                 }
             }
-            changed_goals.clear();
         }
         let retry = deferred
             .values()
@@ -485,9 +555,37 @@ where
             _ = cancel.cancelled() => return Ok(()),
             tick = ticks.next() => {
                 anyhow::ensure!(tick.is_some(), "session command sweep clock closed");
-                goal_sweep_owed = true;
                 ids.append(&mut failed);
-                Some(if subscription_open && !full_sweep_owed { Sweep::Unanswered } else { Sweep::Unverified })
+                goal_retry_now = true;
+                let discovered = match &agents {
+                    Some(snapshot) => snapshot
+                        .borrow()
+                        .watcher_identities()
+                        .map(|identities| {
+                            identities
+                                .iter()
+                                .any(|identity| !covered_goal_agents.contains(identity.did()))
+                        })
+                        .unwrap_or(true),
+                    None => false,
+                };
+                if discovered {
+                    goal_owed = SweepOwed::RetryOwed;
+                }
+                let cause = if subscription_open {
+                    SweepCause::Tick
+                } else {
+                    SweepCause::FeedClosed
+                };
+                let age = classify_sweep_age(last_goal_sweep.elapsed());
+                if decide_sweep(cause, goal_owed, age) == SweepDecision::RunFull {
+                    goal_sweep_now = true;
+                }
+                Some(if subscription_open && !full_sweep_owed {
+                    Sweep::Unanswered
+                } else {
+                    Sweep::Unverified
+                })
             }
             _ = nuclei::time::sleep(retry.unwrap_or_default()), if retry.is_some() => {
                 let now = Utc::now();
@@ -497,6 +595,7 @@ where
             event = changes.next(), if subscription_open => match event {
                 Some(event) => {
                     let mut command_changed = false;
+                    let access_only = gents_store::subscription_source::access_changed(&event);
                     for change in event.changes {
                         // Branchable collection-block updates have no document identity.
                         if change.doc_id.is_empty() {
@@ -509,12 +608,30 @@ where
                             changed_goals.push((*source, change.doc_id));
                         }
                     }
-                    if event.resync_required { Some(Sweep::Unverified) }
+                    if event.resync_required {
+                        let cause = if access_only {
+                            SweepCause::AccessChanged
+                        } else {
+                            SweepCause::Overflow
+                        };
+                        let age = classify_sweep_age(last_goal_sweep.elapsed());
+                        if decide_sweep(cause, goal_owed, age) == SweepDecision::RunFull {
+                            goal_sweep_now = true;
+                        } else if goal_owed != SweepOwed::RetryOwed {
+                            goal_owed = SweepOwed::AccessOwed;
+                        }
+                        Some(Sweep::Unverified)
+                    }
                     else if command_changed { Some(Sweep::Unanswered) }
                     else { None }
                 }
                 None => {
                     subscription_open = false;
+                    let age = classify_sweep_age(last_goal_sweep.elapsed());
+                    if decide_sweep(SweepCause::FeedClosed, goal_owed, age) == SweepDecision::RunFull
+                    {
+                        goal_sweep_now = true;
+                    }
                     Some(Sweep::Unverified)
                 }
             },
