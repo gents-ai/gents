@@ -218,7 +218,6 @@ function PickerBody({
       );
   }, [panels, query]);
   const [active, setActive] = useState(0);
-  useEffect(() => setActive(0), [query]);
   const listId = useId();
   const choose = (surfaceId: string) => {
     closePanelPicker();
@@ -246,7 +245,10 @@ function PickerBody({
       <input
         ref={input}
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setActive(0);
+        }}
         role="combobox"
         aria-label="Find a panel"
         aria-expanded

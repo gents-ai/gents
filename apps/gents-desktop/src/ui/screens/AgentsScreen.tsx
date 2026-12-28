@@ -215,6 +215,8 @@ export function AgentsScreen({
     };
     return <SetupScreen localOnly onCancel={close} onDone={close} />;
   }
+  /* on the way to that node's page */
+  if (setUpLocal && localNodeDid) return null;
 
   const groups = [
     {
