@@ -768,6 +768,32 @@ describe("SessionScreen messages queued behind a running turn", () => {
     );
   });
 
+  it("says on Stop that waiting messages are still sent, only while some wait", () => {
+    const entry = (name: string) => ({
+      requestId: name,
+      requestDocId: `doc-${name}`,
+      editable: true,
+      steerable: true,
+      content: name,
+      editGroup: "group",
+    });
+    const session = heldSession({ turnState: "running", latestRequestId: "A" });
+    const { app } = screenApp({ session });
+    renderScreen(app);
+    const note = () => screen.queryByText(/Stop ends this turn/)?.textContent;
+    expect(note()).toBeUndefined();
+    act(() => hold(app, { ...session, pendingQueue: [entry("one")] }));
+    expect(note()).toBe(
+      "Stop ends this turn. Your waiting message will still be sent.",
+    );
+    act(() => hold(app, { ...session, pendingQueue: [entry("one"), entry("two")] }));
+    expect(note()).toBe(
+      "Stop ends this turn. Your waiting messages will still be sent.",
+    );
+    typeInComposer(screen.getByLabelText("Message"), "another");
+    expect(note()).toBeUndefined();
+  });
+
   it("closes the draft action menu when its turn changes", async () => {
     const interruptRequest = vi.fn(() => new Promise<void>(() => {}));
     const session = heldSession({ turnState: "running", latestRequestId: "A" });

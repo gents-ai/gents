@@ -8,7 +8,6 @@ import {
 } from "@gents/ui/components/dropdown-menu";
 import { Input } from "@gents/ui/components/input";
 import { Spinner } from "@gents/ui/components/spinner";
-import { toast } from "sonner";
 import type {
   InstalledPack,
   PackPluginSlot,
@@ -23,12 +22,12 @@ import { ChoiceRow } from "./editors";
 import { Group, Row } from "./rows";
 import { WirePackDialog, type WirePackDialogProps } from "./WirePackDialog";
 import { RegistryPack } from "./RegistryPack";
-import { errorText } from "../../../lib/errorText";
 import { href } from "@/lib/router";
 import { packContents } from "./packContents";
 import { usePackActions } from "./usePackActions";
 import { PackInstallReview } from "../packs/PackInstallReview";
 import { useRegistrySearch } from "./useRegistrySearch";
+import { toastFailure } from "@/lib/failure";
 import { usePackInventory } from "../packs/usePackInventory";
 import {
   readRegistryAccount,
@@ -81,13 +80,13 @@ function LocalPacksPanel({
       setProfiles(report.profiles.filter((profile) => profile.usable));
     } catch (error) {
       setSlots([]);
-      toast.error(errorText(error));
+      toastFailure("read the packs’ plugins", error);
     }
     try {
       setSources(await actions.listPackWireSources());
     } catch (error) {
       setSources(NO_SOURCES);
-      toast.error(errorText(error));
+      toastFailure("read what the packs can connect to", error);
     }
     await readRegistryAccount(actions, true);
   }, [actions]);
@@ -118,7 +117,7 @@ function LocalPacksPanel({
       await actions.bindPackPlugin(plugin, profile || null);
       await refresh();
     } catch (error) {
-      toast.error(errorText(error));
+      toastFailure("set the plugin’s model", error);
     } finally {
       setBusy(null);
     }
@@ -131,7 +130,7 @@ function LocalPacksPanel({
       setToken("");
       await refresh();
     } catch (error) {
-      toast.error(errorText(error));
+      toastFailure("sign in", error);
     } finally {
       setBusy(null);
     }
@@ -140,7 +139,7 @@ function LocalPacksPanel({
   async function signOut() {
     await actions
       .signOutOfPackRegistry()
-      .catch((error) => toast.error(errorText(error)));
+      .catch((error) => toastFailure("sign out", error));
     await refresh();
   }
 

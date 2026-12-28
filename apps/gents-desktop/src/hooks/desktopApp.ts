@@ -50,12 +50,13 @@ import { shownWithSession } from "../ui/lib/attention";
 import { watchNotifications } from "../ui/lib/notify/watch";
 import { settledAtNodeVia } from "./mailboxItemSettled";
 import { listedSession, sessionKeyOf } from "./fleetStore";
+import { type ReportFailure } from "./actionFailure";
 
 export type DesktopBridge = {
   api: DesktopApiAdapter;
   listenToUpdates: DesktopClientUpdatedListenerFactory;
   supportsManagedServer?: boolean;
-  reportFailure?: (message: string) => void;
+  reportFailure?: ReportFailure;
   sharing?: SharingAdapter;
 };
 
@@ -94,7 +95,7 @@ export function createDesktopApp({
   followSavedDrafts(stores);
   endHeldTurn(stores);
   const trackedRequestId = () => project().trackedRequestId;
-  const reportAction = (message: string) => reportFailure?.(message);
+  const reportAction: ReportFailure = (...failure) => reportFailure?.(...failure);
   const reads = createSessionReads({
     api,
     store: stores.selection,
