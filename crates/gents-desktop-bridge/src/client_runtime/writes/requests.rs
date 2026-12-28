@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use gents_observe::client_projection::query::find_request_in_scope;
+use gents_protocol::authored_submission::{authored_session_id, AuthoredSubmission};
 use gents_protocol::operations::request::{
     MessageSendBody, MessageSendInput, MessageSendRoute, ReissueKind, RequestRef,
     RequestReissueInput,
@@ -9,6 +10,7 @@ use gents_protocol::row::AgentRequestRow;
 use super::{ensure_runtime_connection, observe_submitted_request, ClientRuntime};
 use gents_observe::client_operations::SubmittedRequest;
 use gents_store::client_error::request_operation_failure;
+use gents_store::client_journal::outbox;
 
 fn request_in_scope(
     rows: &[AgentRequestRow],
@@ -17,6 +19,21 @@ fn request_in_scope(
 ) -> Result<AgentRequestRow> {
     find_request_in_scope(rows, request_id, Some(node_did))?
         .with_context(|| format!("request {request_id} not found"))
+}
+
+fn bind_chat_identity(input: &mut MessageSendInput) {
+    let nonblank = |value: Option<String>| {
+        value
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty())
+    };
+    let request_id =
+        nonblank(input.request_id.take()).unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    input.session_id = Some(authored_session_id(
+        &request_id,
+        nonblank(input.session_id.take()).as_deref(),
+    ));
+    input.request_id = Some(request_id);
 }
 
 impl ClientRuntime {
@@ -40,10 +57,23 @@ impl ClientRuntime {
     /// The optimistic send's one signed create (Lean `ClientOptimisticSend`):
     /// `input.request_id` is the identity the client picked, and a retry with
     /// the same identity is the same request.
-    pub async fn send_message(&self, input: MessageSendInput) -> Result<SubmittedRequest> {
-        let (route, body) = input.into_parts();
-        self.send_message_with(route, std::future::ready(Ok(body)))
-            .await
+    pub async fn send_message(&self, mut input: MessageSendInput) -> Result<SubmittedRequest> {
+        let recoverable = input
+            .request_id
+            .as_deref()
+            .is_some_and(|id| !id.trim().is_empty());
+        bind_chat_identity(&mut input);
+        if recoverable {
+            let route = MessageSendRoute {
+                node_did: input.node_did.clone(),
+                session_id: input.session_id.clone(),
+                request_id: input.request_id.clone(),
+            };
+            if let Some(receipt) = self.recover_message(&route, Some(&input)).await? {
+                return Ok(receipt);
+            }
+        }
+        self.submit_message(input).await
     }
 
     pub async fn send_message_with<M>(
@@ -61,14 +91,41 @@ impl ClientRuntime {
     pub(crate) async fn send_message_with_replay_binding<M>(
         &self,
         route: MessageSendRoute,
-        ordinary_replay: Option<MessageSendInput>,
+        authored_replay: Option<MessageSendInput>,
         message: M,
     ) -> Result<SubmittedRequest>
     where
         M: std::future::Future<Output = Result<MessageSendBody>>,
     {
+        if let Some(receipt) = self
+            .recover_message(&route, authored_replay.as_ref())
+            .await?
+        {
+            return Ok(receipt);
+        }
+        let body = message.await?;
+        let mut input = MessageSendInput {
+            node_did: route.node_did,
+            session_id: route.session_id,
+            request_id: route.request_id,
+            agent_did: body.agent_did,
+            content: body.content,
+            input: body.input,
+            delivery: body.delivery,
+            valid_until: body.valid_until,
+            mailbox_item_id: body.mailbox_item_id,
+        };
+        bind_chat_identity(&mut input);
+        self.submit_message(input).await
+    }
+
+    async fn recover_message(
+        &self,
+        route: &MessageSendRoute,
+        authored_replay: Option<&MessageSendInput>,
+    ) -> Result<Option<SubmittedRequest>> {
         if let (Some(request_id), Some(session_id)) = (&route.request_id, &route.session_id) {
-            let acknowledged = gents_store::client_journal::outbox::lookup(
+            let acknowledged = outbox::lookup(
                 self.journal_store(),
                 self.node_identity.did(),
                 &route.node_did,
@@ -95,7 +152,7 @@ impl ClientRuntime {
                 if let Some(receipt) = gents_session::operations::request::recover_send(
                     &access,
                     &self.node_identity,
-                    &route,
+                    route,
                 )
                 .await?
                 {
@@ -103,73 +160,60 @@ impl ClientRuntime {
                     // (`ClientAuthoredOutbox.requiresRetainedChatBinding`): any
                     // concurrent publisher reserved durably before producing
                     // `receipt`, and `record.digest` survives acknowledgement.
-                    let retained = gents_store::client_journal::outbox::lookup(
+                    let retained = outbox::lookup(
                         self.journal_store(),
                         self.node_identity.did(),
                         &route.node_did,
                         request_id,
                     )
                     .await?;
-                    if gents_store::client_journal::outbox::requires_retained_chat_binding(
-                        ordinary_replay.is_some(),
+                    if outbox::requires_retained_chat_binding(
+                        authored_replay.is_some(),
                         retained.is_some(),
                     ) {
-                        if let (Some(replay_input), Some(record)) = (&ordinary_replay, &retained) {
-                            let expected = gents_store::client_journal::outbox::canonical_digest(
-                                &gents_protocol::authored_submission::AuthoredSubmission::Chat(
-                                    Box::new(replay_input.clone()),
-                                ),
-                            )?;
+                        if let (Some(replay_input), Some(record)) = (authored_replay, retained) {
+                            let expected = outbox::canonical_digest(&AuthoredSubmission::Chat(
+                                Box::new(replay_input.clone()),
+                            ))?;
                             anyhow::ensure!(
                                 expected == record.digest,
-                                "this request identity is already bound to different authored input"
+                                outbox::OutboxError::Binding
                             );
                         }
                     }
-                    return Ok(SubmittedRequest {
+                    return Ok(Some(SubmittedRequest {
                         request_id: receipt.request_id,
                         session_id: receipt.session_id,
                         node_did: receipt.node_did,
                         agent_did: receipt.agent_did,
                         command_run: false,
-                    });
+                    }));
                 }
             }
         }
-        let body = message.await?;
-        let steer = body.delivery == gents_protocol::operations::request::DeliveryChoice::Steer;
-        let input = MessageSendInput {
-            node_did: route.node_did,
-            session_id: route.session_id,
-            request_id: route.request_id,
-            agent_did: body.agent_did,
-            content: body.content,
-            input: body.input,
-            delivery: body.delivery,
-            valid_until: body.valid_until,
-            mailbox_item_id: body.mailbox_item_id,
-        };
+        Ok(None)
+    }
+
+    async fn submit_message(&self, input: MessageSendInput) -> Result<SubmittedRequest> {
+        let steer = input.delivery == gents_protocol::operations::request::DeliveryChoice::Steer;
         self.refuse_files(
             &input.node_did,
             input.request_id.as_deref(),
             &input.input.attachments,
         )
         .await?;
-        let record = self.retain_chat(input.clone()).await?;
+        let session_id = input
+            .session_id
+            .clone()
+            .context("the submission has no session")?;
+        let agent_did = input.agent_did.clone();
+        let record = self.retain_chat(input).await?;
         if !record.pending {
-            let session_id = match input.session_id.clone() {
-                Some(session_id) => session_id,
-                None => record
-                    .authored()?
-                    .session_id()
-                    .context("the retained submission has no session")?
-                    .to_owned(),
-            };
             return Ok(SubmittedRequest {
                 request_id: record.submission_id.clone(),
                 node_did: record.node_did.clone(),
                 session_id,
-                agent_did: input.agent_did,
+                agent_did,
                 command_run: false,
             });
         }
