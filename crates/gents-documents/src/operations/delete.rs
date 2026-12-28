@@ -1,15 +1,17 @@
 use std::collections::BTreeSet;
 
 use gents_protocol::operations::document::{
-    DeleteDigest, DeleteOutcome, DeleteStep, DeletedDocument, DocumentDeleteError,
+    DeleteAddress, DeleteDigest, DeleteOutcome, DeleteStep, DeletedDocument, DocumentDeleteError,
     DocumentDeletePreview, DocumentDeleteReceipt, OperationActor,
 };
+use gents_protocol::operations::NextCall;
 use gents_store::collection::Collection;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 use serde_json::json;
 
 use super::OperationFailure;
 use crate::inference_backend::AdvertisedProfilePolicy;
+use crate::patch::SelfConfigTarget;
 use crate::{
     apply_desired_state_plan, desired_state_document_digest, read_desired_state_record_in_txn,
     validate_desired_state_plan, DesiredStateApplyPlan,
@@ -35,6 +37,33 @@ pub fn delete_outcome(
         (DeleteStep::Preview, _, _) => DeleteOutcome::Previewed,
         (DeleteStep::Commit, _, _) => DeleteOutcome::Deleted,
     }
+}
+
+/// The next call of a refused delete, with the document it addresses when the
+/// call takes one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeleteRecovery<'a> {
+    pub next_call: NextCall,
+    pub document: Option<&'a str>,
+}
+
+/// The next call that corrects a refused delete of a `target` document. `None`
+/// when the referrer is not a configuration resource a caller can open.
+pub fn recovery(
+    error: &DocumentDeleteError,
+    target: SelfConfigTarget,
+) -> Option<DeleteRecovery<'_>> {
+    let (resource, document) = match (error.recovery_address(), error) {
+        (DeleteAddress::Referrer, DocumentDeleteError::StillReferenced { collection, id, .. }) => (
+            SelfConfigTarget::from_collection_name(collection)?.resource(),
+            Some(id.as_str()),
+        ),
+        _ => (target.resource(), None),
+    };
+    Some(DeleteRecovery {
+        next_call: error.recovery(resource),
+        document,
+    })
 }
 
 type DeleteFailure = OperationFailure<DocumentDeleteError>;

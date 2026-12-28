@@ -10,7 +10,7 @@ use gents_documents::{
     InferenceProfile,
 };
 use gents_protocol::operations::inference::{
-    DocumentWrite, InferenceDocument, InferenceOperationError, RemoveReceipt, WriteMode,
+    DocumentWrite, InferenceDocument, InferenceOperationError, WriteMode,
 };
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 use serde_json::{json, Map, Value};
@@ -452,49 +452,6 @@ pub async fn write(
     access
         .transact_write("inference.document.write", |txn| {
             Box::pin(write_in_txn(txn, node_did, write))
-        })
-        .await
-        .map_err(Into::into)
-}
-
-/// Removes one backend or profile. The shared apply refuses a document
-/// another one still selects; an absent one is reported as not removed.
-pub async fn remove_in_txn(
-    txn: &ConfigApplyTxn<'_>,
-    node_did: &str,
-    document: InferenceDocument,
-    id: &str,
-) -> Result<RemoveReceipt, OperationFailure> {
-    if id.trim().is_empty() {
-        return Err(InferenceOperationError::IdRequired(document).into());
-    }
-    let collection = target(document).collection();
-    let existed = read_desired_state_record_in_txn(txn, collection, node_did, id)
-        .await?
-        .is_some();
-    let plan = DesiredStateApplyPlan::new(Vec::new())?.with_removals(vec![(
-        collection,
-        node_did.to_owned(),
-        id.to_owned(),
-    )])?;
-    apply_desired_state_plan_with_node_binding(txn, &plan, None, &ProviderProfilePolicy).await?;
-    Ok(RemoveReceipt {
-        committed: true,
-        collection: document.collection_name(),
-        target_id: id.to_owned(),
-        removed: existed,
-    })
-}
-
-pub async fn remove(
-    access: &ConfigAccess,
-    node_did: &str,
-    document: InferenceDocument,
-    id: &str,
-) -> Result<RemoveReceipt, InferenceOperationError> {
-    access
-        .transact_write("inference.document.remove", |txn| {
-            Box::pin(remove_in_txn(txn, node_did, document, id))
         })
         .await
         .map_err(Into::into)

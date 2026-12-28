@@ -19,8 +19,3 @@ pub async fn upsert_skill_on(access: &ConfigAccess, document: &SkillDocument) ->
     .await?;
     Ok(())
 }
-
-pub async fn delete_skill_on(access: &ConfigAccess, node_did: &str, id: &str) -> Result<usize> {
-    let receipt = gents_session::operations::skill::delete(access, node_did, id).await?;
-    Ok(receipt.targets.len())
-}
