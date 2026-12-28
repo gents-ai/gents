@@ -1322,33 +1322,37 @@ impl HomeResetPlan {
             .iter()
             .map(|(name, entries)| gents_store::local::home::RetireGroup { name, entries })
             .collect();
-        let mut retired =
+        // Ephemeral artifact trees are never ownership records and are deleted
+        // before persistent/ownership retirement so `init.json` always stays
+        // last if retirement is interrupted.
+        let mut retired = if self.full_reset
+            && disposition == HomeResetDisposition::Archive
+            && !self.delete_ephemeral_home_entries.is_empty()
+        {
+            gents_store::local::home::retire_entries(
+                &[gents_store::local::home::RetireGroup {
+                    name: "ephemeral",
+                    entries: &self.delete_ephemeral_home_entries,
+                }],
+                gents_store::local::home::RetireDisposition::Delete,
+            )
+            .map_err(|error| {
+                BridgeError::new(
+                    BridgeErrorCode::Backend,
+                    gents_protocol::error_chain::ErrorChain(&error).to_string(),
+                )
+            })?
+        } else {
+            Vec::new()
+        };
+        retired.extend(
             gents_store::local::home::retire_entries(&groups, retire_as).map_err(|error| {
                 BridgeError::new(
                     BridgeErrorCode::Backend,
                     gents_protocol::error_chain::ErrorChain(&error).to_string(),
                 )
-            })?;
-        if self.full_reset
-            && disposition == HomeResetDisposition::Archive
-            && !self.delete_ephemeral_home_entries.is_empty()
-        {
-            retired.extend(
-                gents_store::local::home::retire_entries(
-                    &[gents_store::local::home::RetireGroup {
-                        name: "ephemeral",
-                        entries: &self.delete_ephemeral_home_entries,
-                    }],
-                    gents_store::local::home::RetireDisposition::Delete,
-                )
-                .map_err(|error| {
-                    BridgeError::new(
-                        BridgeErrorCode::Backend,
-                        gents_protocol::error_chain::ErrorChain(&error).to_string(),
-                    )
-                })?,
-            );
-        }
+            })?,
+        );
         for key in keychain_keys {
             delete_key(&key.record, &key.key_file).map_err(|error| {
                 BridgeError::new(

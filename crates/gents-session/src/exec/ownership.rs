@@ -313,10 +313,23 @@ impl ProcessIdentity {
         if self.leader_pid_reused() {
             return (before, ProcessObservation::Unowned);
         }
-        match self.observe() {
+        // Fail closed before escalating to SIGKILL: require either positive
+        // leader identity (`Running`) or a confirmed-gone/zombie leader whose
+        // PID was not reused while its process group still has live members
+        // (POSIX never reuses a PGID while any member remains in the group).
+        let safe_to_kill = match self.observe() {
             ProcessObservation::Exited => return (before, ProcessObservation::Exited),
-            ProcessObservation::Unowned => return (before, ProcessObservation::Unowned),
-            ProcessObservation::Running => {}
+            ProcessObservation::Running => true,
+            ProcessObservation::Unowned => {
+                let leader_gone_or_zombie = match platform::process_info(self.pid) {
+                    None => true,
+                    Some(info) => info.zombie && info.start == self.start,
+                };
+                leader_gone_or_zombie && platform::group_has_live_member(self.pgid) == Some(true)
+            }
+        };
+        if !safe_to_kill {
+            return (before, ProcessObservation::Unowned);
         }
         platform::signal_group(self.pgid, libc_signal::KILL);
         (before, self.await_signalled_group_exit(KILL_GRACE).await)

@@ -622,8 +622,9 @@ fn prune_finished_updates_removes_old_terminal_dirs_while_preserving_in_use_and_
     let oldest_in_use = make_op(Phase::Healthy, 500);
     let old_failed = make_op(Phase::Failed, 400);
     let old_healthy = make_op(Phase::Healthy, 300);
-    // Pre-acceptance Registered past grace -> abandonedUnlocked -> pruned.
+    // Pre-acceptance Registered past grace -> abandonedUnlocked -> marked Failed & pruned.
     let abandoned_pre_acceptance = make_op(Phase::Registered, 3 * 24 * 3600);
+    std::fs::write(abandoned_pre_acceptance.join("helper-ready.json"), b"{}").unwrap();
     // Resumable post-acceptance Released even if old -> stays Active -> NEVER pruned!
     let resumable_released = make_op(Phase::Released, 3 * 24 * 3600);
     let active = make_op(Phase::Installed, 200);
@@ -687,6 +688,17 @@ fn prune_finished_updates_removes_old_terminal_dirs_while_preserving_in_use_and_
             "plan.json and receipt.json must survive pruning for CLI idempotency"
         );
     }
+    assert!(
+        !abandoned_pre_acceptance.join("helper-ready.json").exists(),
+        "helper-ready.json must be removed on pruned pre-acceptance op"
+    );
+    assert_eq!(
+        files::read_json::<Receipt>(&abandoned_pre_acceptance.join("receipt.json"))
+            .unwrap()
+            .phase,
+        Phase::Failed,
+        "pruned expired pre-acceptance op must be transitioned to Failed under receipt.lock"
+    );
 
     // Consecutive sweeps must be idempotent and never wipe recent_a / recent_b
     // even though pruning updated directory mtimes on pruned dirs.

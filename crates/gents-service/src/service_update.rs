@@ -82,6 +82,7 @@ const PRUNABLE_UPDATE_PAYLOAD_ENTRIES: &[&str] = &[
     "prior-gents.app",
     "helper",
     "helper.app",
+    "helper-ready.json",
 ];
 
 /// Lean `RuntimeReconcile.UpdateHandoff.UpdateRetentionStatus`.
@@ -217,16 +218,26 @@ fn immutable_operation_rank(
         .unwrap_or(0)
 }
 
-fn pre_acceptance_expired(plan: Option<&Plan>, fallback_mtime: std::time::SystemTime) -> bool {
+fn pre_acceptance_expired(
+    receipt: Option<&Receipt>,
+    plan: Option<&Plan>,
+    fallback_mtime: std::time::SystemTime,
+) -> bool {
     let expired_by_plan = plan
         .and_then(|plan| chrono::DateTime::parse_from_rfc3339(&plan.accepted_deadline).ok())
         .is_some_and(|deadline| {
             chrono::Utc::now() > deadline.with_timezone(&chrono::Utc) + chrono::Duration::hours(1)
         });
+    let expired_by_receipt = receipt
+        .and_then(|receipt| chrono::DateTime::parse_from_rfc3339(&receipt.updated_at).ok())
+        .is_some_and(|updated| {
+            chrono::Utc::now() - updated.with_timezone(&chrono::Utc)
+                >= chrono::Duration::seconds(ABANDONED_OPERATION_GRACE.as_secs() as i64)
+        });
     let expired_by_mtime = std::time::SystemTime::now()
         .duration_since(fallback_mtime)
         .is_ok_and(|age| age >= ABANDONED_OPERATION_GRACE);
-    expired_by_plan || expired_by_mtime
+    expired_by_plan || expired_by_receipt || expired_by_mtime
 }
 
 fn classify_update_dir_status(
@@ -238,7 +249,7 @@ fn classify_update_dir_status(
     let Some(receipt) = receipt else {
         return UpdateRetentionStatus::Active;
     };
-    let expired = pre_acceptance_expired(plan, fallback_mtime);
+    let expired = pre_acceptance_expired(Some(receipt), plan, fallback_mtime);
     let unlocked = match files::try_lock(&canonical_path.join("helper.lock")) {
         Ok(Some(_guard)) => true,
         Ok(None) | Err(_) => false,
@@ -367,19 +378,41 @@ pub(super) fn prune_finished_updates(
         let Ok(Some(_helper_lock)) = files::try_lock(&path.join("helper.lock")) else {
             continue;
         };
-        // Re-read receipt under `helper.lock` to close classify -> lock TOCTOU
-        // (e.g. a Registered op accepted before we acquired the lock).
-        let Ok(live_receipt) = files::read_json::<Receipt>(&path.join("receipt.json")) else {
+        // Acquire `receipt.lock` after `helper.lock` (canonical lock order) so
+        // receipt transitions (`Registered -> Accepted`) cannot race payload
+        // pruning.
+        let Ok(Some(_receipt_lock)) = files::try_lock(&path.join("receipt.lock")) else {
+            continue;
+        };
+        let Ok(mut live_receipt) = files::read_json::<Receipt>(&path.join("receipt.json")) else {
             continue;
         };
         let live_plan = files::read_json::<Plan>(&path.join("plan.json")).ok();
         let live_status = classify_update_status(
             live_receipt.phase,
-            pre_acceptance_expired(live_plan.as_ref(), *fallback_mtime),
+            pre_acceptance_expired(Some(&live_receipt), live_plan.as_ref(), *fallback_mtime),
             true,
         );
         if live_status == UpdateRetentionStatus::Active {
             continue;
+        }
+        if live_status == UpdateRetentionStatus::AbandonedUnlocked {
+            let Some(failed) = live_receipt.phase.step(Action::Fail) else {
+                continue;
+            };
+            live_receipt.phase = failed;
+            live_receipt.message =
+                "Pre-acceptance service update expired before acknowledgement; payloads pruned."
+                    .into();
+            live_receipt.updated_at = chrono::Utc::now().to_rfc3339();
+            if let Err(error) = files::write_json(&path.join("receipt.json"), &live_receipt) {
+                tracing::warn!(
+                    path = %path.display(),
+                    %error,
+                    "could not mark expired pre-acceptance update failed; skipping payload prune"
+                );
+                continue;
+            }
         }
         if prune_update_dir_payloads(path) {
             pruned += 1;
