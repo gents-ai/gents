@@ -1229,9 +1229,8 @@ impl P2pTool {
             ));
         }
         let result = tool.call_one(argv, options).await.map_err(|error| {
-            let store_unavailable = gents_store::config_client::access_error(error.as_ref())
-                .is_some()
-                || gents_store::config_client::is_transient_store_failure_in(error.as_ref());
+            let store_unavailable =
+                gents_store::config_client::is_transient_store_failure_in(error.as_ref());
             P2pError {
                 message: format!(
                     "{:#}",

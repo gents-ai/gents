@@ -192,22 +192,38 @@ fn error_identity(class: FailureClass, text: &str, command_envelope: bool) -> Op
 }
 
 fn stable_result_identity(text: &str, command_envelope: bool) -> Option<String> {
-    let envelope = command_envelope
-        .then(|| text.strip_prefix(COMMAND_OUTPUT_META_PREFIX))
-        .flatten();
-    let stable = match envelope {
-        Some(envelope) => {
-            let (metadata, streams) = envelope.split_once('\n')?;
-            let mut metadata: serde_json::Value = serde_json::from_str(metadata).ok()?;
-            let fields = metadata.as_object_mut()?;
-            for field in COMMAND_OUTPUT_VOLATILE_FIELDS {
-                fields.remove(field);
-            }
-            format!("{COMMAND_OUTPUT_META_PREFIX}{metadata}\n{streams}")
+    if !command_envelope {
+        return Some(text.to_owned());
+    }
+    if let Some(envelope) = text.strip_prefix(COMMAND_OUTPUT_META_PREFIX) {
+        let (metadata, streams) = envelope.split_once('\n')?;
+        let mut metadata: serde_json::Value = serde_json::from_str(metadata).ok()?;
+        let fields = metadata.as_object_mut()?;
+        for field in COMMAND_OUTPUT_VOLATILE_FIELDS {
+            fields.remove(field);
         }
-        None => text.to_owned(),
-    };
-    Some(stable)
+        return Some(format!("{COMMAND_OUTPUT_META_PREFIX}{metadata}\n{streams}"));
+    }
+    if let Ok(mut parsed) = serde_json::from_str::<serde_json::Value>(text) {
+        if let Some(root) = parsed.as_object_mut() {
+            let mut stripped = false;
+            if let Some(metadata) = root
+                .get_mut("metadata")
+                .and_then(serde_json::Value::as_object_mut)
+            {
+                for field in COMMAND_OUTPUT_VOLATILE_FIELDS {
+                    stripped |= metadata.remove(field).is_some();
+                }
+            }
+            for field in COMMAND_OUTPUT_VOLATILE_FIELDS {
+                stripped |= root.remove(field).is_some();
+            }
+            if stripped {
+                return Some(parsed.to_string());
+            }
+        }
+    }
+    Some(text.to_owned())
 }
 
 fn error_excerpt(error: &str) -> &str {

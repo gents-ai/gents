@@ -251,21 +251,12 @@ pub async fn preview_pack_inference_bindings(
         .await
 }
 
-pub(crate) async fn preview_pack_inference_bindings_with_node_binding(
+async fn validate_plugin_model_slots(
     access: &ConfigAccess,
     manifest: &PackManifest,
     node_did: &str,
-    requested: &PackInferenceBindings,
-    node_binding: Option<&gents_documents::ConfigurationNodeBinding>,
-) -> Result<PackInferenceBindingPreview, SlotBindingError> {
-    let mut preview = inspect_pack_inference_bindings_with_node_binding(
-        access,
-        manifest,
-        node_did,
-        requested,
-        node_binding,
-    )
-    .await?;
+    preview: &PackInferenceBindingPreview,
+) -> Result<(), SlotBindingError> {
     use crate::plugin::model_binding::{AccessModels, ModelBinding};
     let models = AccessModels(access);
     for slot in manifest
@@ -274,7 +265,7 @@ pub(crate) async fn preview_pack_inference_bindings_with_node_binding(
         .iter()
         .filter_map(|plugin| plugin.model_slot.as_ref())
     {
-        if let Some(profile_id) = requested.get(slot) {
+        if let Some(profile_id) = preview.bindings.get(slot) {
             if let Err(error) = models
                 .validate_binding(&ModelBinding {
                     node_did: node_did.to_owned(),
@@ -309,6 +300,25 @@ pub(crate) async fn preview_pack_inference_bindings_with_node_binding(
             }
         }
     }
+    Ok(())
+}
+
+pub(crate) async fn preview_pack_inference_bindings_with_node_binding(
+    access: &ConfigAccess,
+    manifest: &PackManifest,
+    node_did: &str,
+    requested: &PackInferenceBindings,
+    node_binding: Option<&gents_documents::ConfigurationNodeBinding>,
+) -> Result<PackInferenceBindingPreview, SlotBindingError> {
+    let mut preview = inspect_pack_inference_bindings_with_node_binding(
+        access,
+        manifest,
+        node_did,
+        requested,
+        node_binding,
+    )
+    .await?;
+    validate_plugin_model_slots(access, manifest, node_did, &preview).await?;
     let required = preview
         .slots
         .iter()
@@ -336,6 +346,7 @@ pub(crate) async fn preview_pack_inference_bindings_with_node_binding(
         let slot = required[0].name.clone();
         preview.bindings.insert(slot, usable[0].profile_id.clone());
         preview.automatic = true;
+        validate_plugin_model_slots(access, manifest, node_did, &preview).await?;
         return Ok(preview);
     }
     let missing = required

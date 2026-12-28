@@ -74,30 +74,46 @@ pub use render::render_filter;
 pub use schema::{diagnose_failed_query, unknown_collection_message};
 
 #[derive(Debug)]
-pub struct DefraQueryError(anyhow::Error);
+pub struct DefraQueryError {
+    rendered: String,
+    source: Option<anyhow::Error>,
+}
 
 impl DefraQueryError {
+    fn from_source(rendered: String, source: anyhow::Error) -> Self {
+        Self {
+            rendered,
+            source: Some(source),
+        }
+    }
+
     pub fn is_store_unavailable(&self) -> bool {
-        gents_store::config_client::access_error(self.0.as_ref()).is_some()
-            || gents_store::config_client::is_transient_store_failure_in(self.0.as_ref())
+        self.source.as_ref().is_some_and(|error| {
+            gents_store::config_client::is_transient_store_failure_in(error.as_ref())
+        })
     }
 }
 
 impl std::fmt::Display for DefraQueryError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:#}", self.0)
+        f.write_str(&self.rendered)
     }
 }
 
 impl std::error::Error for DefraQueryError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(self.0.root_cause())
+        self.source
+            .as_ref()
+            .map(|error| error.as_ref() as &(dyn std::error::Error + 'static))
     }
 }
 
 impl From<anyhow::Error> for DefraQueryError {
     fn from(error: anyhow::Error) -> Self {
-        Self(error)
+        Self {
+            rendered: format!("{error:#}"),
+            source: Some(error),
+        }
     }
 }
 
@@ -260,7 +276,11 @@ impl DefraQueryTool {
                     })
                     .map(String::as_str)
                     .unwrap_or("find");
-                Err(anyhow!("{}", json!({"error":format!("{error:#}"),"recovery":{"tool":DB_TOOL_NAME,"args":{"argv":["help","query",topic]}}})).into())
+                Err(DefraQueryError::from_source(
+                    json!({"error":format!("{error:#}"),"recovery":{"tool":DB_TOOL_NAME,"args":{"argv":["help","query",topic]}}})
+                        .to_string(),
+                    error,
+                ))
             }
         }
     }

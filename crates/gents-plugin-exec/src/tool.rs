@@ -304,7 +304,7 @@ impl PluginTool {
                         && is_script_object_json_parse_error(&summary)
                     {
                         summary.push_str(
-                            "\nHint: `await tools.NAME(...)` already returns a parsed JS object/array when the tool returns JSON (and auto-enables `raw_json: true`). Access fields directly instead of passing the result to `JSON.parse()` (check `typeof res === 'string'` first).",
+                            "\nHint: `await tools.NAME(...)` in `gents/script` already returns a JS object or array when the tool outputs JSON (and auto-enables `raw_json: true`). Read fields directly instead of decoding the return value as JSON text (check `typeof res === 'string'` first).",
                         );
                     }
                     Err(tool_error(summary))
@@ -413,14 +413,14 @@ impl PluginTool {
 }
 
 /// Whether a QuickJS plugin failure summary indicates `JSON.parse()` was given
-/// an already-parsed JS object (e.g. from `await tools.NAME(...)`).
+/// an already-decoded JS object (e.g. from `await tools.NAME(...)`).
 ///
 /// External premise: QuickJS renders `JSON.parse({})` as `SyntaxError:
 /// unexpected token: 'object'` (coercing the argument via `ToString()` to
 /// `"[object Object]"`), and the WASM plugin boundary surfaces that guest
 /// exception only as formatted failure text.
 fn is_script_object_json_parse_error(summary: &str) -> bool {
-    summary.contains("unexpected token: 'object'") || summary.contains("[object Object]")
+    summary.contains("unexpected token: 'object'")
 }
 
 fn bound_schema(

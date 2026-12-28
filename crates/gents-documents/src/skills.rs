@@ -170,6 +170,18 @@ fn normalize_skill_key(value: &str) -> String {
     out
 }
 
+fn unique_skill_match<F>(skills: &[Skill], predicate: F) -> Option<&Skill>
+where
+    F: Fn(&Skill) -> bool,
+{
+    let mut matches = skills.iter().filter(|skill| predicate(skill));
+    let first = matches.next()?;
+    if matches.next().is_some() {
+        return None;
+    }
+    Some(first)
+}
+
 pub fn find_skill<'a>(skills: &'a [Skill], needle: &str) -> Option<&'a Skill> {
     let needle = needle.trim();
     if needle.is_empty() {
@@ -189,39 +201,33 @@ pub fn find_skill<'a>(skills: &'a [Skill], needle: &str) -> Option<&'a Skill> {
             skill.name == needle || skill.skill_id == needle || display_name(skill) == needle
         })
         .or_else(|| {
-            skills.iter().find(|skill| {
+            unique_skill_match(skills, |skill| {
                 skill.name.eq_ignore_ascii_case(needle)
                     || skill.skill_id.eq_ignore_ascii_case(needle)
                     || display_name(skill).eq_ignore_ascii_case(needle)
             })
         })
+        .or_else(|| unique_skill_match(skills, |skill| skill_short_name(&skill.skill_id) == needle))
         .or_else(|| {
-            skills
-                .iter()
-                .find(|skill| skill_short_name(&skill.skill_id) == needle)
-        })
-        .or_else(|| {
-            skills
-                .iter()
-                .find(|skill| skill_short_name(&skill.skill_id).eq_ignore_ascii_case(needle))
+            unique_skill_match(skills, |skill| {
+                skill_short_name(&skill.skill_id).eq_ignore_ascii_case(needle)
+            })
         })
         .or_else(|| {
             let norm = normalize_skill_key(needle);
             if norm.is_empty() {
                 return None;
             }
-            skills
-                .iter()
-                .find(|skill| {
-                    normalize_skill_key(&skill.name) == norm
-                        || normalize_skill_key(&skill.skill_id) == norm
-                        || normalize_skill_key(&display_name(skill)) == norm
+            unique_skill_match(skills, |skill| {
+                normalize_skill_key(&skill.name) == norm
+                    || normalize_skill_key(&skill.skill_id) == norm
+                    || normalize_skill_key(&display_name(skill)) == norm
+            })
+            .or_else(|| {
+                unique_skill_match(skills, |skill| {
+                    normalize_skill_key(skill_short_name(&skill.skill_id)) == norm
                 })
-                .or_else(|| {
-                    skills.iter().find(|skill| {
-                        normalize_skill_key(skill_short_name(&skill.skill_id)) == norm
-                    })
-                })
+            })
         })
 }
 
@@ -515,6 +521,38 @@ mod tests {
         assert_eq!(
             find_skill(&shadowed, "acme::review").map(|skill| skill.skill_id.as_str()),
             Some("acme::review")
+        );
+
+        let ambiguous = vec![
+            Skill {
+                skill_id: "acme::review".into(),
+                node_did: "did:node".into(),
+                name: "Acme review".into(),
+                description: "Acme".into(),
+                instructions: "Acme".into(),
+                source_directory: None,
+                tool_refs: Vec::new(),
+                covers: Vec::new(),
+                display_name: None,
+                enabled: true,
+            },
+            Skill {
+                skill_id: "beta::review".into(),
+                node_did: "did:node".into(),
+                name: "Beta review".into(),
+                description: "Beta".into(),
+                instructions: "Beta".into(),
+                source_directory: None,
+                tool_refs: Vec::new(),
+                covers: Vec::new(),
+                display_name: None,
+                enabled: true,
+            },
+        ];
+        assert!(find_skill(&ambiguous, "review").is_none());
+        assert_eq!(
+            find_skill(&ambiguous, "beta::review").map(|skill| skill.skill_id.as_str()),
+            Some("beta::review")
         );
     }
 

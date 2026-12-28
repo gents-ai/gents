@@ -336,30 +336,53 @@ impl MemoryStore<'_> {
 
     /// Best-effort single-transaction timestamp touch on recalled/searched
     /// memory rows so `last_used_at` tracks actual usage without serial
-    /// per-row transactions or failing a read/turn.
+    /// per-row transactions, redundant concurrent writes, or failing a read.
     pub(crate) async fn touch_last_used(&self, doc_ids: &[String]) {
         if doc_ids.is_empty() {
             return;
         }
-        let used_at = Utc::now().to_rfc3339();
-        let mutations: Vec<_> = doc_ids
-            .iter()
-            .map(|doc_id| {
-                Update::doc(
-                    doc_id,
-                    Input::new().set(agent_memory::LAST_USED_AT, &used_at),
-                )
-                .returning(Selection::owned("_docID"))
-                .render()
-            })
-            .collect();
+        let now = Utc::now();
+        let used_at = now.to_rfc3339();
         if let Err(error) = self
             .access
             .transact_write("tool.memory.touch_last_used", |txn| {
-                let mutations = &mutations;
+                let used_at = &used_at;
                 Box::pin(async move {
-                    for mutation in mutations {
-                        txn.run(mutation).await?;
+                    for doc_id in doc_ids {
+                        let current = txn
+                            .run(
+                                &Query::select(
+                                    Selection::new()
+                                        .field(agent_memory::LAST_USED_AT)
+                                        .field(agent_memory::FORGOTTEN_AT),
+                                )
+                                .doc_id(doc_id)
+                                .render(),
+                            )
+                            .await?;
+                        let Some(row) = current.pointer("/data/AgentMemory/0") else {
+                            continue;
+                        };
+                        if row
+                            .get("forgotten_at")
+                            .is_some_and(|value| !value.is_null())
+                        {
+                            continue;
+                        }
+                        let existing = row
+                            .get("last_used_at")
+                            .and_then(Value::as_str)
+                            .filter(|value| !value.is_empty());
+                        if !needs_last_used_touch(existing, now) {
+                            continue;
+                        }
+                        let mutation = Update::doc(
+                            doc_id,
+                            Input::new().set(agent_memory::LAST_USED_AT, used_at),
+                        )
+                        .returning(Selection::owned("_docID"))
+                        .render();
+                        txn.run(&mutation).await?;
                     }
                     Ok::<(), anyhow::Error>(())
                 })
