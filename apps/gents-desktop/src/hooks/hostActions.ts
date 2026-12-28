@@ -14,8 +14,8 @@ import type {
   UxDataSurfacesRequest,
 } from "@source-inc/gents-desktop-client";
 
-import { openInBrowser } from "../lib/externalLinks";
-import { inNativeShell } from "../lib/nativeShell";
+import { openInBrowser } from "@/lib/externalLinks";
+import { inNativeShell } from "@/lib/nativeShell";
 
 export function createHostActions({ api }: { api: DesktopApiAdapter }) {
   return {

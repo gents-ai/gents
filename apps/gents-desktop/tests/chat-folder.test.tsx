@@ -7,9 +7,9 @@ import {
   recentFolders,
   sessionFolder,
   withFolder,
-} from "../src/hooks/chatFolders";
+} from "@/hooks/chatFolders";
 import type { DesktopApiAdapter } from "@source-inc/gents-desktop-client";
-import { createChatActions } from "../src/hooks/chatActions";
+import { createChatActions } from "@/hooks/chatActions";
 import { admittingProjection, shellStores } from "./shell-fixture";
 import { memorySendAttachments } from "./send-attachments-fixture";
 

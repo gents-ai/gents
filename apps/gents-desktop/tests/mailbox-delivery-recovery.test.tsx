@@ -8,11 +8,11 @@ import type {
 import { testApp, node, withApp } from "./app-fixture";
 import { acceptedChat } from "./chat-delivery-fixture";
 import { goalDeliveryStorage } from "./goal-delivery-storage";
-import { loadChatDrafts } from "../src/hooks/chatDrafts";
-import { MailboxScreen } from "../src/ui/screens/MailboxScreen";
-import { MailboxStack } from "../src/ui/screens/MailboxStack";
-import { ChatDeliveryFeedback } from "../src/ui/screens/session/ChatDeliveryFeedback";
-import { selection } from "../src/hooks/selectionStore";
+import { loadChatDrafts } from "@/hooks/chatDrafts";
+import { MailboxScreen } from "@/ui/screens/MailboxScreen";
+import { MailboxStack } from "@/ui/screens/MailboxStack";
+import { ChatDeliveryFeedback } from "@/ui/screens/session/ChatDeliveryFeedback";
+import { selection } from "@/hooks/selectionStore";
 import { deferred } from "./deferred";
 
 const NODE = "did:key:node";

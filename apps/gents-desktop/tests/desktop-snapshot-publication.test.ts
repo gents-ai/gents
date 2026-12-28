@@ -6,7 +6,7 @@ import type {
   DesktopApiAdapter,
   DesktopClientSnapshot,
 } from "@source-inc/gents-desktop-client";
-import { createConfigActions } from "../src/hooks/configActions";
+import { createConfigActions } from "@/hooks/configActions";
 import { lifecycleFor } from "./shell-fixture";
 import { deferred } from "./deferred";
 

@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 
-import { activateUxPlugin, isUxPluginLive } from "@/contrib/activate";
+import { activateUxPlugin, isUxPluginLive } from "@/ui/contrib/activate";
 import {
   createUxContext,
   installUxHost,
   type GentsUxPlugin,
   type UxHost,
-} from "@/contrib/plugin";
+} from "@/ui/contrib/plugin";
 import {
   reloadUxDecisions,
   resetUxPluginStore,
@@ -15,10 +15,10 @@ import {
   uxDecisions,
   uxPluginActive,
   uxPluginRecords,
-} from "@/contrib/plugins-store";
-import { Slot } from "@/contrib/react/slot";
-import { registry } from "@/contrib/registry";
-import { SESSION_HEADER_ACTIONS_AREA } from "@/contrib/types";
+} from "@/ui/contrib/plugins-store";
+import { Slot } from "@/ui/contrib/react/slot";
+import { registry } from "@/ui/contrib/registry";
+import { SESSION_HEADER_ACTIONS_AREA } from "@/ui/contrib/types";
 
 const host: UxHost = {
   shell: {

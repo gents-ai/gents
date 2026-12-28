@@ -17,8 +17,8 @@ import type {
   DynamicWorkflow,
   WorkflowPromoted,
 } from "@source-inc/gents-desktop-client";
-import { useApp } from "@/app/AppContext";
-import { errorText } from "../../lib/errorText";
+import { useApp } from "@/ui/app/AppContext";
+import { errorText } from "@/lib/errorText";
 
 const TOOL_NAME = /^[a-z][a-z0-9_]*$/;
 const SCRIPT_LINES = 40;

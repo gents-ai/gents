@@ -10,21 +10,21 @@ import {
 } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import type { SurfaceContext } from "@/app/surfaces";
+import type { SurfaceContext } from "@/ui/app/surfaces";
 import { ScrollArea } from "@gents/ui/components/scroll-area";
-import { href } from "@/lib/router";
-import { nodeOfSession } from "@/lib/nodes";
+import { href } from "@/ui/lib/router";
+import { nodeOfSession } from "@/ui/lib/nodes";
 import { cn } from "@gents/ui/lib/utils";
-import { stateOf } from "@/lib/live";
-import { useFinishedSince } from "@/lib/seen";
+import { stateOf } from "@/ui/lib/live";
+import { useFinishedSince } from "@/ui/lib/seen";
 import { NodeAgentStack } from "./NodeBehaviorStack";
 import { SessionStatus } from "./SessionStatus";
 import { StartedCount } from "./StartedCount";
-import { useNow } from "@/lib/clock";
-import { duration } from "@/lib/duration";
-import { sessionViews } from "@/app/sessionViews";
-import { sessionKeyOf } from "../../hooks/fleetStore";
-import { startedUnder, useFleet, workersOf, workersOfId } from "../hooks/useFleet";
+import { useNow } from "@/ui/lib/clock";
+import { duration } from "@/ui/lib/duration";
+import { sessionViews } from "@/ui/app/sessionViews";
+import { sessionKeyOf } from "@/hooks/fleetStore";
+import { startedUnder, useFleet, workersOf, workersOfId } from "@/ui/hooks/useFleet";
 
 /* newest started first; a row keeps its place as its state changes */
 const ordered = (workers: readonly SessionSummary[]) =>

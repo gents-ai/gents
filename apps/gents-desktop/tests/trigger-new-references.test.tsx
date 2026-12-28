@@ -3,9 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { renderIn, testApp } from "./app-fixture";
 
-vi.mock("@/lib/router", () => ({ href: () => "#", navigate: vi.fn() }));
+vi.mock("@/ui/lib/router", () => ({ href: () => "#", navigate: vi.fn() }));
 
-import { TriggersPanel } from "../src/ui/screens/agent/TriggersPanel";
+import { TriggersPanel } from "@/ui/screens/agent/TriggersPanel";
 import { deployment } from "./config-panel-wiring/fixtures";
 
 function harness() {
@@ -96,6 +96,20 @@ describe("new documents from a trigger's fields", () => {
       within(dialog).getByText("Name the collection to watch."),
     ).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    nothingWritten(api);
+  });
+});
+
+describe("a task opened beside its trigger", () => {
+  it("runs only what is saved, as its own page does", async () => {
+    const api = harness();
+    const user = userEvent.setup();
+    await user.click(screen.getAllByRole("button", { name: "Open" })[0]!);
+    const sheet = await screen.findByRole("dialog");
+    const run = within(sheet).getByRole("button", { name: "Run task" });
+    expect(run).toBeEnabled();
+    await user.type(within(sheet).getByLabelText(/^Prompt/), " differently");
+    expect(run).toBeDisabled();
     nothingWritten(api);
   });
 });

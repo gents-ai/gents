@@ -4,7 +4,7 @@
 import { Button } from "@gents/ui/components/button";
 import { createElement } from "react";
 
-import { pluginIcon } from "../icons";
+import { pluginIcon } from "@/ui/contrib/icons";
 
 export function HeaderActionButton({
   label,

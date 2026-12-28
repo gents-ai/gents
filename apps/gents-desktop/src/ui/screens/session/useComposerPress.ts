@@ -4,7 +4,7 @@ import {
   sameTurn,
   type composerAction,
   type TurnIdentity,
-} from "../../../hooks/turnControl";
+} from "@/hooks/turnControl";
 
 type Action = ReturnType<typeof composerAction>;
 type Press = { button: HTMLButtonElement; action: Action; owner: TurnIdentity | null };

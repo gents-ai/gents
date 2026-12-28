@@ -8,8 +8,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
-import { AppToaster } from "../src/ui/app/AppToaster";
-import { showChoice } from "../src/ui/components/ChoiceToast";
+import { AppToaster } from "@/ui/app/AppToaster";
+import { showChoice } from "@/ui/components/ChoiceToast";
 
 afterEach(() => {
   act(() => void toast.dismiss());

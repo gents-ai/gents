@@ -1,7 +1,7 @@
 import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { systemBack, useSystemBack } from "../src/hooks/useSystemBack";
+import { systemBack, useSystemBack } from "@/hooks/useSystemBack";
 
 const host = () => window as Window & { __gentsBack?: () => boolean };
 

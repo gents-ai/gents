@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-type MailboxModule = typeof import("../src/ui/app/mailboxSeen");
-type ViewsModule = typeof import("../src/ui/app/sessionViews");
+type MailboxModule = typeof import("@/ui/app/mailboxSeen");
+type ViewsModule = typeof import("@/ui/app/sessionViews");
 
 const MAILBOX = "gents-mailbox-seen";
 const VIEWS = "gents-session-views";
@@ -19,9 +19,8 @@ async function windowOf<M>(load: () => Promise<M>): Promise<M> {
   return load();
 }
 const mailboxWindow = () =>
-  windowOf<MailboxModule>(() => import("../src/ui/app/mailboxSeen"));
-const viewsWindow = () =>
-  windowOf<ViewsModule>(() => import("../src/ui/app/sessionViews"));
+  windowOf<MailboxModule>(() => import("@/ui/app/mailboxSeen"));
+const viewsWindow = () => windowOf<ViewsModule>(() => import("@/ui/app/sessionViews"));
 
 const saved = (key: string) =>
   (

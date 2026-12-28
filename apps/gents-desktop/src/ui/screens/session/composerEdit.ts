@@ -1,10 +1,7 @@
-import {
-  restoredAttachment,
-  useRequestAttachments,
-} from "../../../hooks/useAttachments";
-import { useApp } from "@/app/AppContext";
-import { writeAttachments } from "../../../hooks/draftStore";
-import { withCommandLines, withSkillLines } from "../../lib/skillLines";
+import { restoredAttachment, useRequestAttachments } from "@/hooks/useAttachments";
+import { useApp } from "@/ui/app/AppContext";
+import { writeAttachments } from "@/hooks/draftStore";
+import { withCommandLines, withSkillLines } from "@/ui/lib/skillLines";
 import type {
   RequestAttachment,
   AttachmentReference,
@@ -13,7 +10,6 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useState,
   type RefObject,
 } from "react";
@@ -66,6 +62,16 @@ export function useComposerEditing({
   } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /* kept, not worked out each time: a message reached stays so even if the
+     queue lists it again */
+  if (
+    editing &&
+    !editing.reached &&
+    !saving &&
+    queue &&
+    !queue.some((entry) => entry.requestDocId === editing.docId)
+  )
+    setEditing({ ...editing, reached: true });
   const focus = useCallback(
     () => requestAnimationFrame(() => textarea.current?.focus()),
     [textarea],
@@ -190,12 +196,6 @@ export function useComposerEditing({
       setSaving(false);
     }
   };
-
-  useEffect(() => {
-    if (!editing || editing.reached || saving || !queue) return;
-    if (!queue.some((entry) => entry.requestDocId === editing.docId))
-      setEditing({ ...editing, reached: true });
-  }, [editing, queue, saving]);
 
   const save = async (
     text: string,

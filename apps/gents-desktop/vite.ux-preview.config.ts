@@ -33,7 +33,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), shellPolicy()],
   resolve: {
     alias: {
-      "@": here("./src/ui"),
+      "@": here("./src"),
       "@gents/ux-sdk": here("./src/ui/sdk/index.ts"),
     },
   },

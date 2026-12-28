@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { activityLine } from "../../src/ui/screens/activity-status";
+import { activityLine } from "@/ui/screens/activity-status";
 import { loadLeanFamilyCases } from "./leanGenerator";
 
 it("replays the colored activity line against every turn and live signal", async () => {

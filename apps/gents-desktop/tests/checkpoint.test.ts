@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { checkpointSections, isLeadingSection, sectionLabel } from "@/lib/checkpoint";
+import {
+  checkpointSections,
+  isLeadingSection,
+  sectionLabel,
+} from "@/ui/lib/checkpoint";
 
 const summary = [
   "# Continuation checkpoint",

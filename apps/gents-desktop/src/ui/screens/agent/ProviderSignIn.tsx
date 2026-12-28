@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Button } from "@gents/ui/components/button";
-import { useSetupCatalog } from "@/hooks/useProviders";
+import { useSetupCatalog } from "@/ui/hooks/useProviders";
 import type { SUBSCRIPTION } from "./inferenceKinds";
 
 export function ProviderSignIn({

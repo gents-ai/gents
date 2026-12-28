@@ -5,15 +5,15 @@ import type {
   InferenceSampling,
 } from "@source-inc/gents-desktop-client";
 
-import type { NodeView } from "../../../hooks/fleetStore";
-import type { ShellActions } from "@/../hooks/shellActions";
+import type { NodeView } from "@/hooks/fleetStore";
+import type { ShellActions } from "@/hooks/shellActions";
 import { str } from "./draft";
 import { profileNumbers, type ProfileContext, type ProfileDraft } from "./profileDraft";
 import {
   recommendedInferenceSettings,
   validateInferenceSettings,
   type InferenceSettingsDraft,
-} from "../inference/InferenceModelControls";
+} from "@/ui/screens/inference/InferenceModelControls";
 
 export function settingsForDraft(
   recommendation: InferenceModelRecommendation,

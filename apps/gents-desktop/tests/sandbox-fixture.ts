@@ -1,6 +1,6 @@
 /* The sandbox, in-process: every test that loads a plugin runs the real
    frame runtime over a direct transport instead of an iframe, so the
-   protocol (`@/sandbox/protocol.ts`) is exercised end to end — messages
+   protocol (`@/ui/sandbox/protocol.ts`) is exercised end to end — messages
    are JSON-cloned across, as a port would, so nothing but data crosses.
    The runtime's blob import is rerouted to a data: URL node's ESM loader
    handles; the SDK shims take the same path, so a plugin's `@gents/ux-sdk`
@@ -10,9 +10,9 @@ import { vi } from "vitest";
 import {
   setSandboxTransportFactory,
   type FrameTransport,
-} from "@/contrib/sandbox-host";
-import type { FrameToHost, HostToFrame } from "@/sandbox/protocol";
-import { createSandboxRuntime, type SandboxRuntime } from "@/sandbox/runtime";
+} from "@/ui/contrib/sandbox-host";
+import type { FrameToHost, HostToFrame } from "@/ui/sandbox/protocol";
+import { createSandboxRuntime, type SandboxRuntime } from "@/ui/sandbox/runtime";
 
 const RealBlob = globalThis.Blob;
 const realCreate = URL.createObjectURL;

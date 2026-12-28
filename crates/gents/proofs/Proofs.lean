@@ -204,6 +204,7 @@ import Proofs.Pack.EmbeddedScript
 import Proofs.Pack.SandboxDbBudget
 import Proofs.Pack.BindLiveness
 
+import Proofs.Session.Request.BacklogStop
 import Proofs.Session.Request.PreclaimBoundary
 import Proofs.Session.SearchIndex
 import Proofs.Session.AgentReadTarget

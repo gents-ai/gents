@@ -6,10 +6,10 @@ import {
   type ToolFileChanges,
 } from "@source-inc/gents-desktop-client";
 import { describe, expect, it } from "vitest";
-import { excerptPatch } from "@/lib/excerptPatch";
-import { fileId, preferEdits, preferFile, queued } from "../src/lib/fileReads";
-import { patchText } from "@/lib/filePatch";
-import { isReported, recordedDiff } from "../src/lib/recordedFiles";
+import { excerptPatch } from "@/ui/lib/excerptPatch";
+import { fileId, preferEdits, preferFile, queued } from "@/lib/fileReads";
+import { patchText } from "@/ui/lib/filePatch";
+import { isReported, recordedDiff } from "@/lib/recordedFiles";
 import {
   changedTurns,
   netCounts,
@@ -17,8 +17,8 @@ import {
   sameChangedFiles,
   sharedFolder,
   turnChanges,
-} from "@/lib/turnChanges";
-import { groupTranscript } from "@/screens/transcript-groups";
+} from "@/ui/lib/turnChanges";
+import { groupTranscript } from "@/ui/screens/transcript-groups";
 import { assistantMessage, userMessage } from "./timeline-fixture";
 
 let seq = 0;

@@ -1,6 +1,6 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { AgentCard } from "../src/ui/screens/agent/AgentCard";
+import { AgentCard } from "@/ui/screens/agent/AgentCard";
 import { renderIn, testApp } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 

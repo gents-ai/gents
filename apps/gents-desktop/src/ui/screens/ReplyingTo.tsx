@@ -12,11 +12,11 @@ import {
 } from "@gents/ui/components/hover-card";
 import { ScrollArea } from "@gents/ui/components/scroll-area";
 import { cn } from "@gents/ui/lib/utils";
-import { href } from "@/lib/router";
+import { href } from "@/ui/lib/router";
 import { useState } from "react";
 import { Age, span } from "./time";
-import { useApp } from "@/app/AppContext";
-import { useMailboxCause, useSelectedNodeMailboxItem } from "@/hooks/useClient";
+import { useApp } from "@/ui/app/AppContext";
+import { useMailboxCause, useSelectedNodeMailboxItem } from "@/ui/hooks/useClient";
 import { deadlineOf, dueSoon } from "./mailbox-triage";
 
 const KIND_LABEL: Record<string, string> = {

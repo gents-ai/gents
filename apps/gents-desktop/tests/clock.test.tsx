@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { useNow } from "../src/ui/lib/clock";
+import { useNow } from "@/ui/lib/clock";
 
 afterEach(() => vi.restoreAllMocks());
 

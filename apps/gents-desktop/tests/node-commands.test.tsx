@@ -14,11 +14,11 @@ async function load() {
   vi.resetModules();
   const fixture = await import("./app-fixture");
   const { deployment } = await import("./config-panel-wiring/fixtures");
-  const { Shortcuts } = await import("../src/ui/screens/Shortcuts");
-  const { SearchPalette } = await import("../src/ui/screens/SearchPalette");
-  const router = await import("../src/ui/lib/router");
-  const commands = await import("../src/ui/commands/commands");
-  const dispatch = await import("../src/ui/commands/dispatch");
+  const { Shortcuts } = await import("@/ui/screens/Shortcuts");
+  const { SearchPalette } = await import("@/ui/screens/SearchPalette");
+  const router = await import("@/ui/lib/router");
+  const commands = await import("@/ui/commands/commands");
+  const dispatch = await import("@/ui/commands/dispatch");
   const app = fixture.testApp({
     deployments: [
       fixture.node(),

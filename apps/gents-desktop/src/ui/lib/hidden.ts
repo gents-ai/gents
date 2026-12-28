@@ -1,6 +1,6 @@
 import { useMemo } from "react";
-import { agentKey, useHiddenAgents, useHiddenNodes } from "@/preferences";
-import { useFleet } from "@/hooks/useFleet";
+import { agentKey, useHiddenAgents, useHiddenNodes } from "@/ui/preferences";
+import { useFleet } from "@/ui/hooks/useFleet";
 import { fleetNodes } from "./scope";
 
 /** What this device leaves out of the menus that offer nodes and agents:

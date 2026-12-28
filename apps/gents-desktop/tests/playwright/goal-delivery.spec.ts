@@ -1,5 +1,5 @@
 import { expect, gotoHarness, test } from "./desktopTest";
-import { goalDraftKey, retainGoalDraft } from "../../src/hooks/goalDrafts";
+import { goalDraftKey, retainGoalDraft } from "@/hooks/goalDrafts";
 
 for (const colorScheme of ["light", "dark"] as const) {
   test(`keeps saved Goal recovery compact and keyboard reachable in ${colorScheme}`, async ({

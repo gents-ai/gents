@@ -2,12 +2,12 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/router", () => ({
+vi.mock("@/ui/lib/router", () => ({
   href: () => "#",
   navigate: vi.fn(),
 }));
 
-import { ListDetail, splitByPack } from "../src/ui/screens/agent/ListDetail";
+import { ListDetail, splitByPack } from "@/ui/screens/agent/ListDetail";
 
 describe("a list's entries split by pack", () => {
   const split = (packs: (string | null | undefined)[]) =>

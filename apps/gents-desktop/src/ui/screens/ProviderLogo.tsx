@@ -1,6 +1,6 @@
 import { Server } from "lucide-react";
 import { cn } from "@gents/ui/lib/utils";
-import { providerLogo } from "@/lib/provider";
+import { providerLogo } from "@/ui/lib/provider";
 
 export function ProviderLogo({
   kind,

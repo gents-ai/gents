@@ -4,16 +4,16 @@ import type {
   SessionSummary,
 } from "@source-inc/gents-desktop-client";
 import { describe, expect, it } from "vitest";
-import type { FleetState } from "../src/hooks/fleetStore";
+import type { FleetState } from "@/hooks/fleetStore";
 import {
   backgroundName,
   backgroundRunLabel,
   backgroundText,
   originLabel,
   senderSession,
-} from "@/screens/TranscriptInputs";
-import type { BackgroundResult } from "@/screens/transcript-groups";
-import type { Reached } from "@/screens/workers";
+} from "@/ui/screens/TranscriptInputs";
+import type { BackgroundResult } from "@/ui/screens/transcript-groups";
+import type { Reached } from "@/ui/screens/workers";
 
 describe("goal continuation labels", () => {
   it("distinguishes a recorded wrap-up from an ordinary continuation", () => {

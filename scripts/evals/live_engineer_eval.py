@@ -47,6 +47,7 @@ command-execution mode and the isolation.
 """
 import argparse
 import collections
+import contextlib
 import json
 import math
 import os
@@ -161,10 +162,15 @@ def target_file(path, base_url, model):
     }, indent=2) + "\n")
 
 
-def free_port():
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        return listener.getsockname()[1]
+def free_ports(count):
+    """Picks COUNT distinct loopback ports while keeping every socket bound until all are assigned."""
+    with contextlib.ExitStack() as listeners:
+        ports = []
+        for _ in range(count):
+            listener = listeners.enter_context(socket.socket())
+            listener.bind(("127.0.0.1", 0))
+            ports.append(listener.getsockname()[1])
+        return ports
 
 
 def end_group(process, grace=float(os.environ.get("LIVE_EVAL_STOP_GRACE_SECS", "30"))):
@@ -188,9 +194,9 @@ def end_group(process, grace=float(os.environ.get("LIVE_EVAL_STOP_GRACE_SECS", "
         pass
 
 
-def launch(args, home, log_path, target, selection, concurrency, **extra):
+def launch(args, home, log_path, target, selection, concurrency, port, **extra):
     env = dict(os.environ, GENTS_BIN=str(args.gents), GENTS_EVAL_HOME=str(home), GENTS_EVAL_TARGET=TARGET,
-               GENTS_EVAL_TARGET_FILE=str(target), GENTS_EVAL_PORT=str(free_port()), GENTS_EVAL_WATCH="0",
+               GENTS_EVAL_TARGET_FILE=str(target), GENTS_EVAL_PORT=str(port), GENTS_EVAL_WATCH="0",
                GENTS_EVAL_TEMPERATURE="", GENTS_EVAL_TOP_P="", GENTS_EVAL_AGENT_MEMORY="default",
                GENTS_EVAL_SUBJECT="", GENTS_EVAL_REASONING="high", GENTS_EVAL_SEED_BASE=str(args.seed_base),
                GENTS_EVAL_COMMAND_EXECUTION=MODES[args.scope]["command_execution"],
@@ -621,11 +627,12 @@ def run_full_ladder(args, out, home, work, result):
         result.update(outcome="error", reason="the ladder's matrix.json default list names no suite, so nothing would run")
         return
     homes = [home / f"s{index}" for index in range(1, args.shards + 1)]
+    ports = free_ports(len(homes))
     started = time.monotonic()
     processes = []
-    for index, shard_home in enumerate(homes, 1):
+    for index, (shard_home, port) in enumerate(zip(homes, ports), 1):
         processes.append(launch(args, shard_home, out / f"ladder-s{index}.log", work / f"{TARGET}.json", "all",
-                                max(1, args.concurrency // args.shards), GENTS_EVAL_SHARD=f"{index}/{args.shards}"))
+                                max(1, args.concurrency // args.shards), port, GENTS_EVAL_SHARD=f"{index}/{args.shards}"))
         time.sleep(args.stagger)
     statuses = wait_all(processes, started + args.eval_timeout)
     result["launcher_exits"] = statuses

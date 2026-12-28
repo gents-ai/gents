@@ -1,8 +1,13 @@
 import { useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { cn } from "@gents/ui/lib/utils";
 import { initials } from "./behavior";
-import { avatarSrc, shownAvatar } from "@/lib/avatar";
-import { spinReel, useAvatarReel, useChosenAvatar, type Reel } from "@/lib/avatarRoll";
+import { avatarSrc, shownAvatar } from "@/ui/lib/avatar";
+import {
+  spinReel,
+  useAvatarReel,
+  useChosenAvatar,
+  type Reel,
+} from "@/ui/lib/avatarRoll";
 
 /** A node's portrait: its chosen avatar, or the one its name picks. With
     `rollId` (the node's DID) it follows that node's rolls, so every avatar

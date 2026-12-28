@@ -7,8 +7,8 @@ import type {
   DesktopApiAdapter,
   DesktopClientSnapshot,
 } from "@source-inc/gents-desktop-client";
-import { SetupScreen } from "../src/ui/screens/setup/SetupScreen";
-import type { ProviderId } from "../src/ui/screens/setup/inferenceSetupForm";
+import { SetupScreen } from "@/ui/screens/setup/SetupScreen";
+import type { ProviderId } from "@/ui/screens/setup/inferenceSetupForm";
 import { createDesktopUiHarness } from "./ui-harness/desktopHarness";
 
 const NODE_DID = "did:key:z6MkBombadilNode";

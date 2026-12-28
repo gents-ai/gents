@@ -23,24 +23,24 @@ import {
 } from "@gents/ui/components/dropdown-menu";
 import { Kbd } from "@gents/ui/components/kbd";
 import { cn } from "@gents/ui/lib/utils";
-import { href, navigate } from "@/lib/router";
+import { href, navigate } from "@/ui/lib/router";
 import { useEffect, useRef, useState } from "react";
 import { agentName } from "./behavior";
-import type { ShellActions } from "@/../hooks/shellActions";
+import type { ShellActions } from "@/hooks/shellActions";
 import { NodeAgentStack } from "./NodeBehaviorStack";
 import { deadlineOf, dueSoon } from "./mailbox-triage";
 import { QuestionPanel } from "./session/QuestionPanel";
-import { MorphProvider, useMorph, useMorphCard } from "@/lib/morph";
-import { mailboxSeen, useNewItem } from "@/app/mailboxSeen";
+import { MorphProvider, useMorph, useMorphCard } from "@/ui/lib/morph";
+import { mailboxSeen, useNewItem } from "@/ui/app/mailboxSeen";
 import { ChatDeliveryFeedback } from "./session/ChatDeliveryFeedback";
 import { parseQuestion, useAnswerDelivery } from "./MailboxQuestion";
 import { Hint } from "./Hint";
 import { Markdown } from "./Markdown";
 import { span, when } from "./time";
-import { useApp } from "@/app/AppContext";
-import { toastFailure } from "@/lib/failure";
-import { listedSession, nodeOf } from "../../hooks/fleetStore";
-import { useFleet } from "@/hooks/useFleet";
+import { useApp } from "@/ui/app/AppContext";
+import { toastFailure } from "@/ui/lib/failure";
+import { listedSession, nodeOf } from "@/hooks/fleetStore";
+import { useFleet } from "@/ui/hooks/useFleet";
 
 export const KIND: Record<
   string,

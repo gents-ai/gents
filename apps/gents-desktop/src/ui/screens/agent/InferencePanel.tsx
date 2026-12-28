@@ -1,12 +1,12 @@
-import type { NodeView } from "../../../hooks/fleetStore";
-import { errorWords } from "../../../lib/reasonText";
-import { Notice } from "../../components/Notice";
+import type { NodeView } from "@/hooks/fleetStore";
+import { errorWords } from "@/lib/reasonText";
+import { Notice } from "@/ui/components/Notice";
 import { setEnabled } from "./enabled";
 import { deleteBlocker } from "./dependents";
 import { useState } from "react";
-import { SetupScreen } from "../setup/SetupScreen";
-import { isProviderId, PROVIDER_VISUALS } from "../setup/InferenceSetup";
-import type { ProviderId } from "../setup/inferenceSetupForm";
+import { SetupScreen } from "@/ui/screens/setup/SetupScreen";
+import { isProviderId, PROVIDER_VISUALS } from "@/ui/screens/setup/InferenceSetup";
+import type { ProviderId } from "@/ui/screens/setup/inferenceSetupForm";
 import { toast } from "sonner";
 import type { InferenceBackendView } from "@source-inc/gents-desktop-client";
 import {
@@ -24,9 +24,13 @@ import {
   DropdownMenuTrigger,
 } from "@gents/ui/components/dropdown-menu";
 import { Plus } from "lucide-react";
-import { ProviderLogo } from "../ProviderLogo";
-import { useApp } from "@/app/AppContext";
-import { useAccounts, useProviderUsage, useSetupCatalog } from "@/hooks/useProviders";
+import { ProviderLogo } from "@/ui/screens/ProviderLogo";
+import { useApp } from "@/ui/app/AppContext";
+import {
+  useAccounts,
+  useProviderUsage,
+  useSetupCatalog,
+} from "@/ui/hooks/useProviders";
 import { healthy, KINDS, SUBSCRIPTION } from "./inferenceKinds";
 import { UsageSummary, AllProviderLimits } from "./ProviderUsage";
 import {
@@ -35,10 +39,10 @@ import {
   backendSubtitle,
   type AccountAction,
 } from "./ProviderAccounts";
-import { RenameDialog } from "../AgentsScreen";
+import { RenameDialog } from "@/ui/screens/AgentsScreen";
 import { BackendEditor } from "./BackendEditor";
 import { addItem, addingFrom } from "./draftItems";
-import { leave, navigate } from "@/lib/router";
+import { leave, navigate } from "@/ui/lib/router";
 
 function providerOf(b: InferenceBackendView): ProviderId {
   switch (b.providerKind) {

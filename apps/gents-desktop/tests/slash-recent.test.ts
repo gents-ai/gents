@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { noteSlash, rankSlash, recentSlash } from "../src/ui/lib/slashRecent";
+import { noteSlash, rankSlash, recentSlash } from "@/ui/lib/slashRecent";
 
 const rows = [
   { key: "command:goal", name: "goal", group: "Commands" },

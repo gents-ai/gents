@@ -84,7 +84,7 @@ test("an agent's Edit opens its name and tags at the first field, and a header t
   /* Edit opens the fields with focus at the first */
   await page.getByRole("button", { name: "Edit" }).click();
   await expect(page.getByRole("textbox", { name: "Display name" })).toBeFocused();
-  await page.getByRole("textbox", { name: "Tags" }).fill("demo");
+  await page.getByRole("combobox", { name: "Tags" }).fill("demo");
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Done" }).click();
   await expect(
@@ -95,5 +95,5 @@ test("an agent's Edit opens its name and tags at the first field, and a header t
     .getByRole("list", { name: "Tags" })
     .getByRole("button", { name: "demo" })
     .click();
-  await expect(page.getByRole("textbox", { name: "Tags" })).toBeFocused();
+  await expect(page.getByRole("combobox", { name: "Tags" })).toBeFocused();
 });

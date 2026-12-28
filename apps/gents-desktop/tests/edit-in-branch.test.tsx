@@ -7,12 +7,12 @@ import type {
   DesktopSessionSnapshot,
 } from "@source-inc/gents-desktop-client";
 
-import { createChatActions } from "../src/hooks/chatActions";
-import type { DesktopApp } from "../src/hooks/desktopApp";
-import { writeSession } from "../src/hooks/sessionStore";
-import { sessionDraftKey } from "../src/hooks/shellView";
-import type { ShellProjection } from "../src/hooks/shellProjection";
-import { SessionScreen } from "../src/ui/screens/SessionScreen";
+import { createChatActions } from "@/hooks/chatActions";
+import type { DesktopApp } from "@/hooks/desktopApp";
+import { writeSession } from "@/hooks/sessionStore";
+import { sessionDraftKey } from "@/hooks/shellView";
+import type { ShellProjection } from "@/hooks/shellProjection";
+import { SessionScreen } from "@/ui/screens/SessionScreen";
 import { node, testApp, withApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 import { shellStores } from "./shell-fixture";
@@ -21,15 +21,15 @@ import { composerText } from "./composer-field";
 import { memorySendAttachments } from "./send-attachments-fixture";
 
 const navigate = vi.hoisted(() => vi.fn());
-vi.mock("../src/ui/screens/Markdown", () => ({
+vi.mock("@/ui/screens/Markdown", () => ({
   CopyButton: () => null,
   Markdown: ({ children }: { children: string }) => <div>{children}</div>,
 }));
-vi.mock("@/lib/router", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/ui/lib/router")>()),
+vi.mock("@/ui/lib/router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/ui/lib/router")>()),
   navigate,
 }));
-vi.mock("../src/ui/screens/BehaviorPicker", () => ({
+vi.mock("@/ui/screens/BehaviorPicker", () => ({
   AgentPicker: () => null,
 }));
 vi.stubGlobal(

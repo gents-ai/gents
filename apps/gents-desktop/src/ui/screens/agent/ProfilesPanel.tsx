@@ -1,8 +1,8 @@
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import { useState } from "react";
 import { deleteBlocker } from "./dependents";
 import type { InferenceProfile } from "@source-inc/gents-desktop-client";
-import { href, navigate } from "@/lib/router";
+import { href, navigate } from "@/ui/lib/router";
 import { ProfileSheet } from "./ProfileSheet";
 import { InferencePanel } from "./InferencePanel";
 import { Plus } from "lucide-react";
@@ -11,7 +11,7 @@ import type { ListRow } from "./ListDetail";
 import { newId } from "./draft";
 import { ListDetail } from "./ListDetail";
 import { RowMenu } from "./RowMenu";
-import { useApp } from "@/app/AppContext";
+import { useApp } from "@/ui/app/AppContext";
 import { ProfileEditor } from "./ProfileEditor";
 
 function modelProblem(deployment: NodeView, p: InferenceProfile): string | null {

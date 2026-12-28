@@ -2,9 +2,9 @@ import { useRef, useState } from "react";
 import { Terminal } from "lucide-react";
 import type { RenderedToolCallView } from "@source-inc/gents-desktop-client";
 import { Button } from "@gents/ui/components/button";
-import { useApp } from "@/app/AppContext";
-import { useSelectedSessionFields } from "../hooks/useSelectedSession";
-import { toastFailure } from "@/lib/failure";
+import { useApp } from "@/ui/app/AppContext";
+import { useSelectedSessionFields } from "@/ui/hooks/useSelectedSession";
+import { toastFailure } from "@/ui/lib/failure";
 import { openBackgroundLog } from "./background";
 
 export function BackgroundToolButton({ tool }: { tool: RenderedToolCallView }) {

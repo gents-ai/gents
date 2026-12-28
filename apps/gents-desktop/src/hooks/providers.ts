@@ -7,7 +7,7 @@ import type {
   ProviderAccountView,
 } from "@source-inc/gents-desktop-client";
 
-import { newestWinsBy, singleFlight } from "../lib/reads";
+import { newestWinsBy, singleFlight } from "@/lib/reads";
 import type { ClientState, ClientStore } from "./clientStore";
 import { providers, type ProviderStore } from "./providerStore";
 

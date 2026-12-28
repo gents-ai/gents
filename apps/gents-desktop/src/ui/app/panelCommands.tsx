@@ -5,12 +5,12 @@ import { Maximize2, PanelRight, Rows3, X } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@gents/ui/components/dialog";
 import { Kbd } from "@gents/ui/components/kbd";
 import { cn } from "@gents/ui/lib/utils";
-import { currentRoute, type Route } from "@/lib/router";
-import { SEARCH_FIELD } from "@/lib/textAssist";
-import { useExclusivePopover } from "@/hooks/useExclusivePopover";
-import { registerCommand, useCommand } from "@/commands/commands";
-import { matchScore, queryWords } from "@/lib/search";
-import { isEnter } from "@/screens/shortcutKeys";
+import { currentRoute, type Route } from "@/ui/lib/router";
+import { SEARCH_FIELD } from "@/ui/lib/textAssist";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
+import { registerCommand, useCommand } from "@/ui/commands/commands";
+import { matchScore, queryWords } from "@/ui/lib/search";
+import { isEnter } from "@/ui/screens/shortcutKeys";
 import { dockTabId } from "./Dock";
 import { dockView, inScope } from "./dock-scope";
 import { listSurfaces, useSurfaces, type Surface } from "./surfaces";
@@ -218,7 +218,6 @@ function PickerBody({
       );
   }, [panels, query]);
   const [active, setActive] = useState(0);
-  useEffect(() => setActive(0), [query]);
   const listId = useId();
   const choose = (surfaceId: string) => {
     closePanelPicker();
@@ -246,7 +245,10 @@ function PickerBody({
       <input
         ref={input}
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setActive(0);
+        }}
         role="combobox"
         aria-label="Find a panel"
         aria-expanded

@@ -366,6 +366,10 @@ const KEYS_DIR_NAME: &str = "keys";
 /// requires. Initialized homes keep theirs under `init.json`'s `key_path`.
 pub const HOME_NODE_KEY_FILE_NAME: &str = "node.key";
 pub const RUNTIME_STATE_FILE_NAME: &str = "runtime.json";
+/// Durable boot sentinel tracking whether the last runtime instance exited cleanly.
+pub const BOOT_SENTINEL_FILE_NAME: &str = "runtime-boot.json";
+/// Subdirectory under the gents home directory holding post-crash recovery state.
+pub const RECOVERY_DIR_NAME: &str = "recovery";
 /// Written with the first `runtime.json` and kept by `gents reset`, so a home
 /// that has served is never taken for a new one.
 pub const SERVED_MARKER_FILE_NAME: &str = "served";
@@ -438,6 +442,8 @@ pub const RUNTIME_HOME_ENTRIES: &[&str] = &[
     SETUP_UNFINISHED_FILE_NAME,
     KEYS_DIR_NAME,
     RUNTIME_STATE_FILE_NAME,
+    BOOT_SENTINEL_FILE_NAME,
+    RECOVERY_DIR_NAME,
     gents_protocol::startup_recovery::STARTUP_RECOVERY_REPORT_FILE,
     SERVED_MARKER_FILE_NAME,
     NETWORK_CONFIG_FILE_NAME,

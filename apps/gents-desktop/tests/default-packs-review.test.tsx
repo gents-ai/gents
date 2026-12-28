@@ -4,13 +4,13 @@ import type {
   DefaultPack,
   DefaultPacksApproval,
 } from "@source-inc/gents-desktop-client";
-import { preferences, resetPreferences } from "../src/ui/preferences";
-import { href } from "../src/ui/lib/router";
-import { PacksScreen } from "../src/ui/screens/PacksScreen";
-import { StarterPacksCard } from "../src/ui/screens/packs/DefaultPacksReview";
-import { rememberPacksView, resetInstalledPacks } from "../src/ui/screens/packs/model";
-import { resetDefaultPacks } from "../src/ui/screens/packs/useDefaultPacks";
-import { TOPICS_TO_TRY } from "../src/ui/screens/topicsToTry";
+import { preferences, resetPreferences } from "@/ui/preferences";
+import { href } from "@/ui/lib/router";
+import { PacksScreen } from "@/ui/screens/PacksScreen";
+import { StarterPacksCard } from "@/ui/screens/packs/DefaultPacksReview";
+import { rememberPacksView, resetInstalledPacks } from "@/ui/screens/packs/model";
+import { resetDefaultPacks } from "@/ui/screens/packs/useDefaultPacks";
+import { TOPICS_TO_TRY } from "@/ui/screens/topicsToTry";
 import { renderIn, testApp, withFlags } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 

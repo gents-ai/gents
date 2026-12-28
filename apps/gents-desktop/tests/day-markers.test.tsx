@@ -1,15 +1,15 @@
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("../src/ui/screens/Markdown", () => ({
+vi.mock("@/ui/screens/Markdown", () => ({
   CopyButton: () => null,
   Markdown: ({ children }: { children: string }) => <div>{children}</div>,
 }));
 
-import { TranscriptPanel } from "../src/ui/screens/Transcript";
-import { dayLabel, dayOf, dayOpenings } from "../src/ui/screens/TranscriptMarker";
-import { NO_PARENT } from "../src/ui/screens/parentWork";
-import { NO_WORKERS } from "../src/ui/screens/workers";
+import { TranscriptPanel } from "@/ui/screens/Transcript";
+import { dayLabel, dayOf, dayOpenings } from "@/ui/screens/TranscriptMarker";
+import { NO_PARENT } from "@/ui/screens/parentWork";
+import { NO_WORKERS } from "@/ui/screens/workers";
 import userEvent from "@testing-library/user-event";
 import { renderIn, testApp } from "./app-fixture";
 import { assistantMessage, sessionSnapshot, userMessage } from "./timeline-fixture";
