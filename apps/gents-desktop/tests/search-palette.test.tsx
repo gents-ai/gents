@@ -6,17 +6,14 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
-import {
-  openSearch,
-  SearchButton,
-  SearchPalette,
-} from "../src/ui/screens/SearchPalette";
+import { openSearch, SearchButton, SearchPalette } from "@/ui/screens/SearchPalette";
 import { node, publish, renderIn, renderRouted, testApp } from "./app-fixture";
-import { useExclusivePopover } from "../src/ui/hooks/useExclusivePopover";
-import { MailboxStack } from "../src/ui/screens/MailboxStack";
-import { avatarSrc } from "@/lib/avatar";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
+import { MailboxStack } from "@/ui/screens/MailboxStack";
+import { avatarSrc } from "@/ui/lib/avatar";
+import type { Route } from "@/ui/lib/router";
 
 const NODE = "did:key:z6MkAgent";
 
@@ -75,7 +72,7 @@ const question = {
   createdAt: "2026-10-26T10:00:00Z",
 } satisfies MailboxItemView;
 
-function open() {
+function open(from: Route = { name: "sessions" }) {
   const app = testApp({
     deployments: [
       node({
@@ -104,7 +101,7 @@ function open() {
     ],
     selection: { nodeDid: NODE },
   });
-  const view = renderRouted(app, { name: "sessions" }, () => <SearchPalette />);
+  const view = renderRouted(app, from, () => <SearchPalette />);
   act(() => openSearch());
   return view;
 }
@@ -117,6 +114,127 @@ const options = (group: string) =>
     .map((o) => o.textContent);
 
 describe("the search palette", () => {
+  it("previews the chosen session or node beside the list, and nothing for other kinds", () => {
+    const view = open({ name: "session", sessionId: "release", nodeDid: NODE });
+    expect(screen.queryByTestId("search-preview")).toBeNull();
+    act(() => openSearch({ kind: "session" }));
+    const preview = () => within(screen.getByTestId("search-preview"));
+    expect(preview().getByRole("link", { name: "Worker run" })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "ArrowDown" });
+    expect(
+      preview().getByRole("link", { name: "Unreleased notes" }),
+    ).toBeInTheDocument();
+    act(() => openSearch({ kind: "node" }));
+    expect(preview().getByRole("link", { name: /Release check/ })).toBeInTheDocument();
+    /* Enter would switch to the node; with the command key it leads to its
+       sessions, and the palette closes behind it */
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter", metaKey: true });
+    expect(view.nav().route).toMatchObject({ name: "sessions" });
+  });
+
+  it("reaches the preview and the scope's button from the keyboard", () => {
+    const view = open();
+    act(() =>
+      openSearch({ kind: "session", scope: { label: "Default", holds: () => true } }),
+    );
+    const box = screen.getByRole<HTMLInputElement>("combobox", { name: "Search" });
+    const key = (name: string, init = {}) =>
+      fireEvent.keyDown(document.activeElement!, { key: name, ...init });
+    const links = () =>
+      within(screen.getByRole("group", { name: "Preview" })).getAllByRole("link");
+    act(() => box.focus());
+
+    /* → acts on the text until its end is reached */
+    fireEvent.change(box, { target: { value: "r" } });
+    box.setSelectionRange(0, 0);
+    key("ArrowRight");
+    expect(box).toHaveFocus();
+    fireEvent.change(box, { target: { value: "" } });
+
+    act(() => openSearch({ kind: "node", scope: null }));
+    key("ArrowRight");
+    expect(links().length).toBeGreaterThan(1);
+    expect(links()[0]).toHaveFocus();
+    key("Tab");
+    expect(links()[1]).toHaveFocus();
+    key("ArrowUp");
+    expect(links()[0]).toHaveFocus();
+    key("ArrowLeft");
+    expect(box).toHaveFocus();
+    act(() =>
+      openSearch({ kind: "session", scope: { label: "Default", holds: () => true } }),
+    );
+    key("ArrowRight");
+    key("Tab", { shiftKey: true });
+    expect(box).toHaveFocus();
+
+    key("ArrowLeft");
+    const off = screen.getByRole("button", { name: /^Search every session/ });
+    expect(off).toHaveFocus();
+    key("ArrowRight");
+    expect(box).toHaveFocus();
+
+    /* with words typed too, from their start; an input method keeps the
+       arrows it composes with */
+    fireEvent.change(box, { target: { value: "e" } });
+    box.setSelectionRange(1, 1);
+    key("ArrowLeft");
+    expect(box).toHaveFocus();
+    key("ArrowRight", { isComposing: true });
+    expect(box).toHaveFocus();
+    box.setSelectionRange(0, 0);
+    key("ArrowLeft");
+    expect(off).toHaveFocus();
+    key("Backspace");
+    expect(box).toHaveFocus();
+    expect(screen.queryByRole("button", { name: /^Search every session/ })).toBeNull();
+
+    /* Enter on a link is the link's, not the chosen result's */
+    fireEvent.change(box, { target: { value: "" } });
+    key("ArrowRight");
+    const before = view.nav().route;
+    expect(links()[0]).toHaveFocus();
+    key("Enter");
+    expect(view.nav().route).toEqual(before);
+  });
+
+  it("gives focus back to the field when a button in the preview is pressed or gone", async () => {
+    const start = vi.fn().mockResolvedValue({ state: "running" });
+    const app = testApp({
+      api: {
+        managedServerStatus: vi.fn().mockResolvedValue({ state: "stopped" }),
+        startManagedServer: start,
+      },
+      snapshot: {
+        bootstrap: { initNodeDid: "did:key:home" },
+        client: { deployments: [node({ nodeDid: "did:key:home" })] },
+      },
+    });
+    act(() =>
+      app.stores.localServer.setState({ status: { state: "stopped" } } as never),
+    );
+    renderIn(app, <SearchPalette />);
+    act(() => openSearch({ kind: "node" }));
+    const box = screen.getByRole("combobox", { name: "Search" });
+    const button = screen.getByRole("button", { name: /Start node/ });
+    act(() => button.focus());
+    fireEvent.click(button);
+    expect(box).toHaveFocus();
+    await waitFor(() => expect(start).toHaveBeenCalled());
+
+    /* focus left on the dialog: the next key goes to the field */
+    const dialog = screen.getByTestId("search-palette");
+    act(() => dialog.focus());
+    fireEvent.keyDown(dialog, { key: "c", metaKey: true });
+    expect(dialog).toHaveFocus();
+    fireEvent.keyDown(dialog, { key: "ArrowDown" });
+    expect(box).toHaveFocus();
+    act(() => box.blur());
+    expect(document.body).toHaveFocus();
+    fireEvent.keyDown(document.body, { key: "r" });
+    expect(box).toHaveFocus();
+  });
+
   it("asks the system not to autocorrect the query, so ↓ reaches the results", () => {
     open();
     const field = screen.getByRole("combobox");
@@ -312,6 +430,40 @@ describe("the search palette", () => {
       nodeDid: NODE,
     });
     expect(screen.queryByRole("combobox", { name: "Search" })).toBeNull();
+  });
+
+  it("narrows sessions by typed filters, naming them, and completes one from the list", async () => {
+    open();
+    const box = screen.getByRole<HTMLInputElement>("combobox", { name: "Search" });
+    const titles = () =>
+      screen.queryAllByRole("option").map((o) => o.textContent!.split("Default")[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Filter sessions by from" }));
+    expect(box.value).toBe("from:");
+    expect(screen.queryByRole("button", { name: /^Filter sessions by/ })).toBeNull();
+    await waitFor(() =>
+      expect(options("Filters")).toEqual(["from:me", "from:task", "from:session"]),
+    );
+    fireEvent.change(box, { target: { value: "from:session" } });
+    await waitFor(() => expect(titles()).toEqual(["Worker run"]));
+    expect(groupNames()).toContain("Sessions");
+    fireEvent.change(box, { target: { value: "from:me agent:def rel" } });
+    await waitFor(() =>
+      expect(titles()).toEqual(["Release check", "Unreleased notes"]),
+    );
+    fireEvent.change(box, { target: { value: "rel is:f" } });
+    await waitFor(() =>
+      expect(options("Filters")).toEqual(["is:failed", "is:finished"]),
+    );
+    /* the arrows and Enter complete it, without opening anything */
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(box).toHaveFocus();
+    expect(box.value).toBe("rel is:finished ");
+    await waitFor(() =>
+      expect(titles()).toEqual(["Release check", "Unreleased notes"]),
+    );
+    fireEvent.change(box, { target: { value: "is:running" } });
+    expect(await screen.findByText("Nothing matches “is:running”")).toBeTruthy();
   });
 
   it("goes to the experimental features settings", async () => {

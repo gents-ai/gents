@@ -1,4 +1,4 @@
-import type { NodeView } from "../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import type { AgentView } from "@source-inc/gents-desktop-client";
 
 import { defaultAgentOf } from "./agents";

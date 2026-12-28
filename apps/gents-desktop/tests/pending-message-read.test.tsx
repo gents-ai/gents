@@ -4,7 +4,7 @@ import type {
   PendingQueueEntryView,
   PendingTurnView,
 } from "@source-inc/gents-desktop-client";
-import { PendingTray } from "../src/ui/screens/PendingTray";
+import { PendingTray } from "@/ui/screens/PendingTray";
 import { renderIn, testApp } from "./app-fixture";
 
 const LONG = "first line of a long queued message\nsecond line\nthird line";

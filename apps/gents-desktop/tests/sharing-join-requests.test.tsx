@@ -10,11 +10,11 @@ import {
   type JoinRequestView,
 } from "@source-inc/gents-desktop-client";
 
-import { JOIN_REQUESTS_REFRESH_MS } from "../src/hooks/joinRequestSharing";
-import { parseRoute, pathFor } from "../src/ui/lib/router";
-import { resetPreferences } from "../src/ui/preferences";
-import { AgentScreen } from "../src/ui/screens/agent/AgentScreen";
-import { resetSharingTab } from "../src/ui/screens/sharing/SharingTabs";
+import { JOIN_REQUESTS_REFRESH_MS } from "@/hooks/joinRequestSharing";
+import { parseRoute, pathFor } from "@/ui/lib/router";
+import { resetPreferences } from "@/ui/preferences";
+import { AgentScreen } from "@/ui/screens/agent/AgentScreen";
+import { resetSharingTab } from "@/ui/screens/sharing/SharingTabs";
 import { node, renderIn, testApp, withFlags } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 import { createHarnessSharing } from "./ui-harness/sharingHarness";

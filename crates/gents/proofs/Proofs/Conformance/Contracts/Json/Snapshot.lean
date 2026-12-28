@@ -39,6 +39,7 @@ import Proofs.Conformance.DatasetExport
 import Proofs.Conformance.NodePort
 import Proofs.Conformance.NodeReach
 import Proofs.Conformance.ClientShellPackReview
+import Proofs.Conformance.ClientScrollAttribution
 import Proofs.Conformance.ClientInterruptDecisions
 import Proofs.Conformance.ClientNotifyPermission
 import Proofs.Conformance.ClientNotifyLength
@@ -46,6 +47,7 @@ import Proofs.Conformance.PackPinMigration
 import Proofs.Conformance.PackEmbeddedScript
 import Proofs.Conformance.PluginActor
 import Proofs.Conformance.RouterRestart
+import Proofs.Conformance.RecoveryMode
 import Proofs.Conformance.ParkedUnassigned
 import Proofs.Conformance.ParkOutcome
 import Proofs.Conformance.CompletionPresentation

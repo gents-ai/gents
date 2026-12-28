@@ -10,8 +10,8 @@ import {
   type SessionGoalState,
 } from "@source-inc/gents-desktop-client";
 
-import { GOAL_NEXT_STEP, goalShown } from "../../src/hooks/goalState";
-import { goalCommand } from "../../src/ui/screens/session/goalMode";
+import { GOAL_NEXT_STEP, goalShown } from "@/hooks/goalState";
+import { goalCommand } from "@/ui/screens/session/goalMode";
 import { goalControl, observedGoal } from "../goal-state-fixture";
 import { runLeanGeneratorJson } from "./leanGenerator";
 

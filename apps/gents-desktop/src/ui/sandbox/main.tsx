@@ -2,7 +2,7 @@
    (bootstrap.js) has already taken the shell's connect message — checked
    that it came from the parent window — kept its port, and loaded this
    script from an in-frame blob. The port is the channel from here. */
-import "../../App.css";
+import "@/App.css";
 import "./chart-tokens.css";
 
 import { createSandboxRuntime } from "./runtime";

@@ -5,10 +5,10 @@ import type {
   PackInstallReport,
   PackReviewDocument,
 } from "@source-inc/gents-desktop-client";
-import type { Route } from "@/lib/router";
-import { packPreviewKey, reviewKey, type PackReviewRequest } from "@/lib/packReview";
-import { errorText } from "../../../lib/errorText";
-import { kindOf } from "../agent/packContents";
+import type { Route } from "@/ui/lib/router";
+import { packPreviewKey, reviewKey, type PackReviewRequest } from "@/ui/lib/packReview";
+import { errorText } from "@/lib/errorText";
+import { kindOf } from "@/ui/screens/agent/packContents";
 import {
   otherLabel,
   partLabel,

@@ -9,10 +9,10 @@ import {
   navRowState,
   registerNavItem,
   type NavItem,
-} from "@/app/navRegistry";
-import { createUxContext } from "@/contrib/plugin";
-import { NAV_AREA } from "@/contrib/types";
-import type { Route } from "@/lib/router";
+} from "@/ui/app/navRegistry";
+import { createUxContext } from "@/ui/contrib/plugin";
+import { NAV_AREA } from "@/ui/contrib/types";
+import type { Route } from "@/ui/lib/router";
 
 const disposers: Array<() => void> = [];
 afterEach(() => {

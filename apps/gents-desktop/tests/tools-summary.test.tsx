@@ -2,8 +2,8 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { ToolsEditor } from "../src/ui/screens/agent/ToolsPanel";
-import { toolsSentence } from "../src/ui/screens/agent/ToolsSummary";
+import { ToolsEditor } from "@/ui/screens/agent/ToolsPanel";
+import { toolsSentence } from "@/ui/screens/agent/ToolsSummary";
 import { renderIn, testApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 

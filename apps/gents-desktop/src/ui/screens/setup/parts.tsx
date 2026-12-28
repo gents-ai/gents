@@ -4,9 +4,9 @@ import { Button } from "@gents/ui/components/button";
 import { Spinner } from "@gents/ui/components/spinner";
 import { cn } from "@gents/ui/lib/utils";
 import { ScrollArea } from "@gents/ui/components/scroll-area";
-import { preferences, useTheme } from "@/preferences";
-import { Hint } from "../Hint";
-import { InfoTip } from "../InfoTip";
+import { preferences, useTheme } from "@/ui/preferences";
+import { Hint } from "@/ui/screens/Hint";
+import { InfoTip } from "@/ui/screens/InfoTip";
 
 export function Frame({
   children,

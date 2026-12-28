@@ -1,8 +1,8 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { AccountUsageView } from "@source-inc/gents-desktop-client";
-import { limitNote } from "../src/ui/screens/agent/ProviderUsage";
-import { InferenceSummary } from "../src/ui/screens/NodeFacts";
+import { limitNote } from "@/ui/screens/agent/ProviderUsage";
+import { InferenceSummary } from "@/ui/screens/NodeFacts";
 import { deployment } from "./config-panel-wiring/fixtures";
 
 const NOW = Date.parse("2026-11-03T12:00:00Z");

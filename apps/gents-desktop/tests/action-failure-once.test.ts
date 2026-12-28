@@ -5,9 +5,9 @@ import type { DesktopApiAdapter } from "@source-inc/gents-desktop-client";
 const toast = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast }));
 
-import { createConfigActions } from "../src/hooks/configActions";
-import { wasShown } from "../src/hooks/actionFailure";
-import { toastFailure } from "../src/ui/lib/failure";
+import { createConfigActions } from "@/hooks/configActions";
+import { wasShown } from "@/hooks/actionFailure";
+import { toastFailure } from "@/ui/lib/failure";
 
 describe("a failed action", () => {
   const actions = (saveSkillConfig: () => Promise<never>) => {

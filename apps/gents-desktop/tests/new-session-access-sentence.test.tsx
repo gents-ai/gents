@@ -1,7 +1,7 @@
 import { cleanup, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { NewSession } from "../src/ui/screens/session/NewSession";
+import { NewSession } from "@/ui/screens/session/NewSession";
 import { node, renderIn, testApp } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createSpring } from "../src/ui/lib/spring";
+import { createSpring } from "@/ui/lib/spring";
 
 function frames(frameMs: number) {
   let now = 0;

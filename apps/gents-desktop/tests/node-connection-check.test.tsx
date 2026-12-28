@@ -8,7 +8,7 @@ vi.mock("sonner", async (actual) => ({
   toast,
 }));
 
-import { AgentsScreen } from "../src/ui/screens/AgentsScreen";
+import { AgentsScreen } from "@/ui/screens/AgentsScreen";
 import { node, renderIn, testApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 

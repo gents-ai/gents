@@ -3,19 +3,19 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Toaster } from "@gents/ui/components/sonner";
 import { toast } from "sonner";
 import type { JoinRequestView } from "@source-inc/gents-desktop-client";
-import { JoinRequestAlerts } from "../src/ui/app/JoinRequestAlerts";
+import { JoinRequestAlerts } from "@/ui/app/JoinRequestAlerts";
 import {
   JoinRequestDialog,
   resetJoinRequestReview,
-} from "../src/ui/screens/sharing/JoinRequestDialog";
-import type { Route } from "../src/ui/lib/router";
-import { resetPreferences } from "../src/ui/preferences";
+} from "@/ui/screens/sharing/JoinRequestDialog";
+import type { Route } from "@/ui/lib/router";
+import { resetPreferences } from "@/ui/preferences";
 import { node, renderIn, testApp, withFlags } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 
 const navigate = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/router", async (actual) => ({
-  ...(await actual<typeof import("../src/ui/lib/router")>()),
+vi.mock("@/ui/lib/router", async (actual) => ({
+  ...(await actual<typeof import("@/ui/lib/router")>()),
   navigate,
 }));
 

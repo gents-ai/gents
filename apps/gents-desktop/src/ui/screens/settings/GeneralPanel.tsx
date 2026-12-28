@@ -3,18 +3,24 @@ import {
   productTelemetryStatus,
   setProductTelemetry,
   type ProductTelemetryStatus,
-} from "../../../lib/nativeShell";
-import type { FollowUp, SentTurnPlacement } from "@/preferences";
-import { preferences, useFollowUp, useSentTurnPlacement } from "@/preferences";
-import { MOD } from "../shortcutKeys";
-import { ChoiceRow } from "../agent/editors";
-import { Group, Row } from "../agent/rows";
+} from "@/lib/nativeShell";
+import type { FollowUp, SentTurnPlacement } from "@/ui/preferences";
+import {
+  preferences,
+  useFollowUp,
+  usePreferences,
+  useSentTurnPlacement,
+} from "@/ui/preferences";
+import { MOD } from "@/ui/screens/shortcutKeys";
+import { ChoiceRow, SwitchRow } from "@/ui/screens/agent/editors";
+import { Group, Row } from "@/ui/screens/agent/rows";
 import { NodesGroup } from "./NodesGroup";
 import { SystemGroup } from "./SystemGroup";
 
 export function GeneralPanel() {
   const sentTurn = useSentTurnPlacement();
   const followUp = useFollowUp();
+  const keyTips = usePreferences((p) => p.keyTips);
   const [usageTelemetry, setUsageTelemetry] = useState<ProductTelemetryStatus | null>(
     null,
   );
@@ -58,6 +64,13 @@ export function GeneralPanel() {
             { value: "steer", label: "Steer the running turn" },
             { value: "queue", label: "Queue for after it" },
           ]}
+        />
+        <SwitchRow
+          id="settings-key-tips"
+          label="Key tips"
+          description="A key worth knowing, under a new session's composer, until you have used it."
+          checked={keyTips}
+          onChange={preferences.setKeyTips}
         />
       </Group>
       <SystemGroup />

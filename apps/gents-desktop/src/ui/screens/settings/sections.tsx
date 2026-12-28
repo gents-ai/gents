@@ -1,12 +1,20 @@
 import { useMemo, type ComponentType } from "react";
-import { Bell, FlaskConical, Palette, SlidersHorizontal, Wrench } from "lucide-react";
-import type { FlagId } from "@/lib/flags";
-import { flag, isOn, usePreferences } from "@/preferences";
+import {
+  Bell,
+  FlaskConical,
+  Keyboard,
+  Palette,
+  SlidersHorizontal,
+  Wrench,
+} from "lucide-react";
+import type { FlagId } from "@/ui/lib/flags";
+import { flag, isOn, usePreferences } from "@/ui/preferences";
 import { AppearancePanel } from "./AppearancePanel";
 import { DeveloperPanel } from "./DeveloperPanel";
 import { ExperimentalPanel } from "./ExperimentalPanel";
 import { GeneralPanel } from "./GeneralPanel";
 import { NotificationsGroup } from "./NotificationsGroup";
+import { ShortcutsPanel } from "./ShortcutsPanel";
 
 export type SettingsSection = {
   id: string;
@@ -34,6 +42,13 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     label: "Appearance",
     icon: Palette,
     Panel: AppearancePanel,
+  },
+  {
+    group: "App",
+    id: "shortcuts",
+    label: "Keyboard shortcuts",
+    icon: Keyboard,
+    Panel: ShortcutsPanel,
   },
   {
     group: "App",

@@ -10,8 +10,8 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DesktopSessionSnapshot } from "@source-inc/gents-desktop-client";
-import { createContextDetailsCache } from "../src/hooks/sessionContextDetails";
-import { SessionContext } from "../src/ui/screens/SessionContextMeter";
+import { createContextDetailsCache } from "@/hooks/sessionContextDetails";
+import { SessionContext } from "@/ui/screens/SessionContextMeter";
 
 type Context = DesktopSessionSnapshot["context"];
 

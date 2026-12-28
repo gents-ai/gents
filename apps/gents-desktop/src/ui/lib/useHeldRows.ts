@@ -9,9 +9,9 @@ import type {
   SessionRowsView,
   SessionRowsWindow,
 } from "@source-inc/gents-desktop-client";
-import { acceptsAsyncResult } from "../../hooks/observationOrdering";
-import { createSessionHistory, historyScope } from "../../hooks/sessionStore";
-import type { ShellStores } from "../../hooks/shellProjection";
+import { acceptsAsyncResult } from "@/hooks/observationOrdering";
+import { createSessionHistory, historyScope } from "@/hooks/sessionStore";
+import type { ShellStores } from "@/hooks/shellProjection";
 import { applyRowsRead, drawnRows, noRows } from "./transcriptRows";
 
 const RETRY_MS = [500, 1000, 2000, 4000];

@@ -5,15 +5,15 @@ import type {
   DesktopApiAdapter,
   SessionReview,
 } from "@source-inc/gents-desktop-client";
-import type { SessionScope } from "../lib/recordedFiles";
-import { useApp } from "../ui/app/AppContext";
-import { keptFiles, useKeptFiles, type KeptView } from "../ui/app/keptFiles";
+import type { SessionScope } from "@/lib/recordedFiles";
+import { useApp } from "@/ui/app/AppContext";
+import { keptFiles, useKeptFiles, type KeptView } from "@/ui/app/keptFiles";
 import {
   pendingCommands,
   pendingFiles,
   withUndoNote,
   type PendingFile,
-} from "../ui/lib/sessionReview";
+} from "@/ui/lib/sessionReview";
 import { writeDraft } from "./draftStore";
 import { sessionDraftKey } from "./shellView";
 

@@ -3,11 +3,13 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
-  type ComponentProps,
   type CSSProperties,
 } from "react";
+import { shallow } from "zustand/shallow";
 import { toast } from "sonner";
 import {
   ChevronsDownUp,
@@ -23,10 +25,8 @@ import {
   Plus,
   Search,
   ChevronRight,
-  X,
 } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
-import { Input } from "@gents/ui/components/input";
 import {
   Breadcrumb,
   BreadcrumbEllipsis,
@@ -46,24 +46,25 @@ import {
 import { cn } from "@gents/ui/lib/utils";
 import { ScrollArea } from "@gents/ui/components/scroll-area";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import { href } from "@/lib/router";
-import { reducedMotion } from "@/motion";
+import { href } from "@/ui/lib/router";
+import { reducedMotion } from "@/ui/motion";
 import { useListWindow } from "@source-inc/gents-desktop-ui";
 import { Age } from "./time";
-import { defaultScope, sessionsInScope, type Scope } from "@/lib/scope";
-import { useInScope, useSelectedNode, useSelectedNodeDid } from "@/hooks/useClient";
-import { pageConnection, type PageConnection } from "@/lib/nodeConnection";
-import { sessionKeyOf } from "../../hooks/fleetStore";
+import { defaultScope, sessionsInScope, type Scope } from "@/ui/lib/scope";
+import { useInScope, useSelectedNode, useSelectedNodeDid } from "@/ui/hooks/useClient";
+import { pageConnection, type PageConnection } from "@/ui/lib/nodeConnection";
+import { sessionKeyOf } from "@/hooks/fleetStore";
 import { Hint } from "./Hint";
 import { pinSession } from "./SessionMenu";
-import { nodeOfSession } from "@/lib/nodes";
+import { nodeOfSession } from "@/ui/lib/nodes";
 import { NodeAgentStack } from "./NodeBehaviorStack";
 import { ListedSessionStatus } from "./SessionStatus";
 import { StartedCount, startedCount } from "./StartedCount";
-import { SessionFilters, matchesView } from "./SessionFilters";
-import { emptyFilter, hasFilter } from "@/lib/session-filter";
-import { sessionTask } from "@/lib/session-task";
-import { sessionRows, type SessionRow as Row } from "@/lib/session-rows";
+import { openSearch, type SearchScope } from "./SearchPalette";
+import { SessionFilters } from "./SessionFilters";
+import { emptyFilter, hasFilter, passes } from "@/ui/lib/session-filter";
+import { sessionTask } from "@/ui/lib/session-task";
+import { sameRow, sessionRows, type SessionRow as Row } from "@/ui/lib/session-rows";
 import {
   REVEAL_EVENT,
   SessionRowActions,
@@ -71,13 +72,12 @@ import {
   takeReveal,
 } from "./SessionRowMenu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@gents/ui/components/tooltip";
-import { listViews, useListViews } from "@/app/listViews";
-import { useApp } from "@/app/AppContext";
-import { scrollPlaceInMemory, useKeptScroll } from "@/hooks/useKeptScroll";
-import { usePinnedSessions } from "@/preferences";
-import { useFleet } from "../hooks/useFleet";
+import { listViews, useListViews } from "@/ui/app/listViews";
+import { useApp } from "@/ui/app/AppContext";
+import { scrollPlaceInMemory, useKeptScroll } from "@/ui/hooks/useKeptScroll";
+import { usePinnedSessions } from "@/ui/preferences";
+import { useFleet } from "@/ui/hooks/useFleet";
 import { RenameField } from "./SessionHeader";
-import { SEARCH_FIELD } from "@/lib/textAssist";
 import { ConnectionPlaceholder, StaleNotice } from "./NodeConnectionState";
 
 /* a session, and after an open group that leaves some out, the way to all
@@ -115,7 +115,6 @@ export function SessionsScreen({
     [selectedNodeDid],
   );
   const selectedNode = useSelectedNode();
-  const [query, setQuery] = useState<string | null>(null);
   const filter = useListViews((v) => v.sessionFilter);
   const opened = useOpened(entry);
 
@@ -160,20 +159,40 @@ export function SessionsScreen({
     }
     return nearest;
   }, [inScope, parentOf]);
-  const filtering = hasFilter(filter) || Boolean(query);
+  const filtering = hasFilter(filter);
   const { rows, trail, shown, total } = useMemo(
     () =>
       sessionRows({
         sessions: inScope,
         parentOf: (c) => listedParents.get(sessionKeyOf(c)) ?? null,
         under: under ?? null,
-        matches: filtering ? (c) => matchesView(c, filter, query) : null,
+        matches: filtering ? (c) => passes(c, filter) : null,
         isOpen: (key) => opened.keys.has(key),
         pinned,
       }),
-    [inScope, listedParents, under, filter, query, filtering, opened.keys, pinned],
+    [inScope, listedParents, under, filter, filtering, opened.keys, pinned],
   );
   const level = trail[trail.length - 1] ?? null;
+  /* from the whole list, search covers every session; from part of it, that
+     part, until the person takes it off */
+  const searchScope = useMemo((): SearchScope | null => {
+    if (archived) return { label: "Archived", holds: isArchived };
+    if (!level) return null;
+    const top = sessionKeyOf(level);
+    return {
+      label: `Under ${titleOf(level)}`,
+      holds: (c) => {
+        const seen = new Set<string>();
+        for (let at = parentOf(c); at; at = parentOf(at)) {
+          const key = sessionKeyOf(at);
+          if (key === top) return true;
+          if (seen.has(key)) return false;
+          seen.add(key);
+        }
+        return false;
+      },
+    };
+  }, [archived, level, parentOf]);
   const listed = useMemo(
     () => new Map(inScope.map((c) => [sessionKeyOf(c), c])),
     [inScope],
@@ -190,12 +209,7 @@ export function SessionsScreen({
   }, []);
   useKeptScroll(
     scroller,
-    JSON.stringify([
-      selectedNodeDid,
-      archived ? "archived" : (under ?? null),
-      filter,
-      query,
-    ]),
+    JSON.stringify([selectedNodeDid, archived ? "archived" : (under ?? null), filter]),
     rows.length > 0,
     sessionsScroll,
   );
@@ -234,9 +248,9 @@ export function SessionsScreen({
                 variant="ghost"
                 size="icon-sm"
                 aria-label="Search sessions"
-                aria-expanded={query !== null}
-                className={cn("shrink-0", query !== null && "text-foreground")}
-                onClick={() => setQuery(query === null ? "" : null)}
+                aria-haspopup="dialog"
+                className="shrink-0"
+                onClick={() => openSearch({ kind: "session", scope: searchScope })}
               >
                 <Search />
               </Button>
@@ -284,31 +298,6 @@ export function SessionsScreen({
               </Button>
             </div>
           </div>
-          {query !== null && (
-            <div className="relative mt-3">
-              <Input
-                autoFocus
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onKeyDown={(e) => e.key === "Escape" && setQuery(null)}
-                {...SEARCH_FIELD}
-                placeholder={
-                  level ? `Search under ${titleOf(level)}` : "Search sessions"
-                }
-                className="h-9 w-full pr-9"
-                aria-label="Search sessions"
-              />
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Clear search"
-                className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground"
-                onClick={() => setQuery(null)}
-              >
-                <X />
-              </Button>
-            </div>
-          )}
           {/* a narrowed list says so, whatever narrowed it and whenever, a
             filter restored from the last visit included; the region stays
             mounted so a change in it is announced */}
@@ -328,7 +317,6 @@ export function SessionsScreen({
                   aria-label="Clear filters"
                   onClick={() => {
                     listViews.setSessionFilter(emptyFilter);
-                    setQuery(null);
                   }}
                 >
                   Clear
@@ -495,6 +483,22 @@ function SessionList({
     return steps;
   }, [rows, fresh]);
 
+  /* one for every row, whatever rows are listed now */
+  const shownRows = useRef(rows);
+  useLayoutEffect(() => {
+    shownRows.current = rows;
+  }, [rows]);
+  const toggle = useCallback(
+    (key: string) => {
+      const rows = shownRows.current;
+      const at = rows.findIndex((row) => sessionKeyOf(row.session) === key);
+      if (at < 0) return;
+      if (!rows[at]!.open) setFresh(new Set([key]));
+      onToggle(key, openedUnder(rows, at));
+    },
+    [onToggle],
+  );
+
   const unlisted =
     rows.length === 0 && connection?.kind !== "stale" ? connection : null;
   const empty = rows.length === 0 && !unlisted;
@@ -574,30 +578,28 @@ function SessionList({
           );
         }
         return (
-          <SessionRow
+          /* what places a row changes as the list scrolls; the row doesn't */
+          <li
             key={itemKey(item)}
-            attributes={attributes}
-            row={row}
-            /* under a level its starter is the trail; a top row names the
-               one the list leaves out */
-            parent={level || row.path || row.depth ? null : parentOf(row.session)}
-            starter={
-              row.starter
-                ? (listed.get(row.starter.key) ?? null)
-                : parentOf(row.session)
-            }
-            onToggle={
-              row.path
-                ? null
-                : () => {
-                    const key = sessionKeyOf(row.session);
-                    if (!row.open) setFresh(new Set([key]));
-                    onToggle(key, openedUnder(rows, rows.indexOf(row)));
-                  }
-            }
-            flash={flash === row.session.sessionId}
-            enter={entering.get(sessionKeyOf(row.session)) ?? null}
-          />
+            {...attributes}
+            data-depth={row.depth}
+            className={cn(attributes.className, "group/row relative")}
+          >
+            <SessionRow
+              row={row}
+              /* under a level its starter is the trail; a top row names the
+                 one the list leaves out */
+              parent={level || row.path || row.depth ? null : parentOf(row.session)}
+              starter={
+                row.starter
+                  ? (listed.get(row.starter.key) ?? null)
+                  : parentOf(row.session)
+              }
+              onToggle={toggle}
+              flash={flash === row.session.sessionId}
+              enter={entering.get(sessionKeyOf(row.session)) ?? null}
+            />
+          </li>
         );
       })}
       {unlisted && (
@@ -661,24 +663,32 @@ function UnpinButton({ sessionKey }: { sessionKey: string }) {
   );
 }
 
+type RowProps = {
+  row: Row;
+  parent: SessionSummary | null;
+  starter: SessionSummary | null;
+  onToggle: (key: string) => void;
+  flash: boolean;
+  /** its place in a group just opened, for a short staggered entrance */
+  enter: number | null;
+};
+
+/* the rows are made anew whenever any session changes; one whose own facts
+   are the same has nothing to redraw */
+function sameRowProps(was: RowProps, now: RowProps): boolean {
+  return (
+    sameRow(was.row, now.row) && shallow({ ...was, row: null }, { ...now, row: null })
+  );
+}
+
 const SessionRow = memo(function SessionRow({
   row,
   parent,
   starter,
-  onToggle,
+  onToggle: toggle,
   flash,
   enter,
-  attributes = {},
-}: {
-  attributes?: ComponentProps<"li">;
-  row: Row;
-  parent: SessionSummary | null;
-  starter: SessionSummary | null;
-  onToggle: (() => void) | null;
-  flash: boolean;
-  /** its place in a group just opened, for a short staggered entrance */
-  enter: number | null;
-}) {
+}: RowProps) {
   const { session, path, depth, started, running, failed, stopped, open } = row;
   const { actions } = useApp();
   const [renaming, setRenaming] = useState(false);
@@ -686,12 +696,10 @@ const SessionRow = memo(function SessionRow({
   const condensed = depth > 0;
   const count = startedCount({ started, running, failed, stopped });
   const ran = sessionTask(session, Boolean(parent));
+  /* a match in a narrowed list doesn't open out */
+  const onToggle = path ? null : () => toggle(sessionKeyOf(session));
   return (
-    <li
-      {...attributes}
-      data-depth={depth}
-      className={cn(attributes.className, "group/row relative")}
-    >
+    <>
       <SessionRowMenu
         row={row}
         starter={starter}
@@ -865,9 +873,9 @@ const SessionRow = memo(function SessionRow({
           </TooltipContent>
         </Tooltip>
       )}
-    </li>
+    </>
   );
-});
+}, sameRowProps);
 
 /* rows a person opened out on a level, held by the history entry that
    shows it: a level opened afresh starts closed, and going back to one

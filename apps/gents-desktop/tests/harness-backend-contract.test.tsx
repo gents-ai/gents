@@ -3,10 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import { renderIn, testApp } from "./app-fixture";
 import type { InferenceBackend } from "@source-inc/gents-desktop-client";
 
-vi.mock("@/lib/router", () => ({ href: () => "#", navigate: vi.fn() }));
+vi.mock("@/ui/lib/router", () => ({ href: () => "#", navigate: vi.fn() }));
 
 import { createDesktopUiHarness } from "./ui-harness/desktopHarness";
-import { InferencePanel } from "../src/ui/screens/agent/InferencePanel";
+import { InferencePanel } from "@/ui/screens/agent/InferencePanel";
 
 const backendDocument = (backend_id: string): InferenceBackend =>
   ({
@@ -60,7 +60,7 @@ describe("harness backends keep the bridge's contract", () => {
       testApp({ api }),
       <InferencePanel deployment={deployment} item="backend-saved" />,
     );
-    expect(screen.getByRole("textbox", { name: "Tags" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Tags" })).toBeInTheDocument();
   });
 
   it("shows an Anthropic key backend as an API-key backend", async () => {

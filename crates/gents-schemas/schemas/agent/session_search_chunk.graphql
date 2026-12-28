@@ -1,6 +1,9 @@
 # Unified BM25 + DiskANN search projection for native and imported sessions.
 # Parented to AgentSession under `children` so ACP visibility matches the
 # session's `read` permission.
+# The 256 dimensions are the bundled embedder's output width, and vectors of
+# another width cannot share this index. They and the DiskANN parameters are
+# part of the home's format, not settings.
 type SessionSearchChunk
   @policy(id: "$household", resource: "children")
   @index(fields: ["node_did", "session_id", "chunk_index"], unique: true)
@@ -19,6 +22,9 @@ type SessionSearchChunk
     text: String @fulltext
     embedding: [Float32!] @index(vector: {dimensions: 256, diskann: {R: 64, lBuild: 100, lSearch: 100, alphaPercent: 120, sampleBytes: 134217728, residentCodes: true}})
     embed_model_id: String
+    # The size and overlap this chunk was cut with; null for an overview, which
+    # is never cut.
+    chunk_cut: String @immutable
     content_hash: String @index
     created_at: String @index
     superseded_at: String

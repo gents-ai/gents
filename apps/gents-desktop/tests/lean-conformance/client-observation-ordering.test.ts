@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import { acceptsLiveCursor } from "@source-inc/gents-desktop-client";
-import { acceptsAsyncResult } from "../../src/hooks/observationOrdering";
+import { acceptsAsyncResult } from "@/hooks/observationOrdering";
 import {
   projectStartupPhaseAfterSettingsAnswer,
   projectStartupPhaseAfterSettingsTimeout,
   projectStartupPhaseAfterSnapshot,
   type DesktopStartupPhase,
   type SettingsAnswer,
-} from "../../src/lib/loadingStatus";
-import { projectFirstRunPhase, type FirstRunPhase } from "../../src/ui/lib/firstRun";
-import { projectStartupGate, type StartupGate } from "../../src/lib/startupGate";
+} from "@/lib/loadingStatus";
+import { projectFirstRunPhase, type FirstRunPhase } from "@/ui/lib/firstRun";
+import { projectStartupGate, type StartupGate } from "@/lib/startupGate";
 import type { ManagedServerStatus } from "@source-inc/gents-desktop-client";
 import { loadLeanFamilyCases, runLeanGeneratorJson } from "./leanGenerator";
 

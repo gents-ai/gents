@@ -1,7 +1,7 @@
 import { createJSONStorage, persist } from "zustand/middleware";
 import { createStore } from "zustand/vanilla";
 
-import { shareUnchanged } from "../../hooks/fleetStore";
+import { shareUnchanged } from "@/hooks/fleetStore";
 import { browserStorage } from "./storage";
 
 /** A store every window of the app keeps its own copy of, saved whole under

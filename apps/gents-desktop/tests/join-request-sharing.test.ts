@@ -12,12 +12,12 @@ import {
   joinRequestOf,
   memberOf,
   sharingFor,
-} from "../src/hooks/joinRequestSharing";
+} from "@/hooks/joinRequestSharing";
 import {
   DEFAULT_LEASE_SECONDS,
   MAX_LEASE_SECONDS,
   unavailableSharing,
-} from "../src/hooks/sharing";
+} from "@/hooks/sharing";
 import { testApp } from "./app-fixture";
 import { bootstrap } from "./config-panel-wiring/fixtures";
 

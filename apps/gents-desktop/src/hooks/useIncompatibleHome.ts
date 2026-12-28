@@ -8,11 +8,11 @@ import {
 } from "@source-inc/gents-desktop-client";
 import type { ManagedServerRepairResult } from "@source-inc/gents-desktop-client/generated/ManagedServerRepairResult";
 
-import { ManagedServerStartupError } from "../lib/managedServerStartup";
-import { inNativeShell } from "../lib/nativeShell";
-import { isMacTauriShell, supportsLocalManagedServer } from "../lib/shellPlatform";
+import { ManagedServerStartupError } from "@/lib/managedServerStartup";
+import { inNativeShell } from "@/lib/nativeShell";
+import { isMacTauriShell, supportsLocalManagedServer } from "@/lib/shellPlatform";
 import type { ClientState, ClientStore } from "./clientStore";
-import { errorText } from "../lib/errorText";
+import { errorText } from "@/lib/errorText";
 
 type IncompatibleHomeOptions = {
   api: DesktopApiAdapter;

@@ -28,8 +28,8 @@ import {
   MAX_LEASE_SECONDS,
   type ShareScope,
   type SharingParty,
-} from "../../../hooks/sharing";
-import { useCopied } from "@/lib/clipboard";
+} from "@/hooks/sharing";
+import { useCopied } from "@/ui/lib/clipboard";
 
 export const DAY_SECONDS = 24 * 60 * 60;
 

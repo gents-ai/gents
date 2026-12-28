@@ -21,8 +21,8 @@ import {
   DialogTitle,
 } from "@gents/ui/components/dialog";
 import { cn } from "@gents/ui/lib/utils";
-import { useExclusivePopover } from "@/hooks/useExclusivePopover";
-import { ContribBoundary } from "@/contrib/react/boundary";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
+import { ContribBoundary } from "@/ui/contrib/react/boundary";
 import { SidebarModeItems } from "./sidebarModes";
 import {
   DropdownMenu,
@@ -36,7 +36,12 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@gents/ui/components/dropdown-menu";
-import { preferences, LISTED_COUNTS, RECENT_COUNTS, useNavLayout } from "@/preferences";
+import {
+  preferences,
+  LISTED_COUNTS,
+  RECENT_COUNTS,
+  useNavLayout,
+} from "@/ui/preferences";
 import {
   arrange,
   DEFAULT_RECENT,
@@ -331,7 +336,7 @@ function NavGroup({
                       }}
                     >
                       <span className="grid size-5 shrink-0 place-items-center">
-                        <Minus className="size-4" />
+                        <Minus />
                       </span>
                       Divider
                     </DropdownMenuItem>

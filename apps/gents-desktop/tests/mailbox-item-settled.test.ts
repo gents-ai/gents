@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MailboxItemObservation } from "@source-inc/gents-desktop-client";
-import type { ClientStore } from "../src/hooks/clientStore";
-import { settledAtNodeVia } from "../src/hooks/mailboxItemSettled";
+import type { ClientStore } from "@/hooks/clientStore";
+import { settledAtNodeVia } from "@/hooks/mailboxItemSettled";
 
 const ITEM = { nodeDid: "did:key:node", itemId: "q" };
 

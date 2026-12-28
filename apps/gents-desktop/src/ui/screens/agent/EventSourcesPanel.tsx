@@ -1,4 +1,4 @@
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import type { EventSource } from "@source-inc/gents-desktop-client";
 import { deleteBlocker } from "./dependents";
 import {
@@ -24,7 +24,8 @@ import { CrudPanel, sectionRoute, type ItemDraft } from "./CrudPanel";
 import { DeleteButton } from "./ListDetail";
 import { Group } from "./rows";
 import { RowMenu } from "./RowMenu";
-import { useApp } from "@/app/AppContext";
+import { useApp } from "@/ui/app/AppContext";
+import { tagsInUse } from "./tags";
 
 type EventSourceDraft = {
   displayName: string;
@@ -273,6 +274,7 @@ export function EventSourceEditor({
           label="Tags"
           value={d.draft.tags}
           onChange={(v) => d.set("tags", v)}
+          suggestions={tagsInUse(deployment)}
         />
       </Group>
       <DraftActions

@@ -4,10 +4,10 @@
 // the content under the pointer can still scroll sideways: content scrolls
 // first and the swipe arms at its edge.
 import { useEffect, useRef } from "react";
-import { listenToWindow, reportSwipeScrollEdges } from "../../lib/nativeShell";
-import { isMacTauriShell } from "../../lib/shellPlatform";
+import { listenToWindow, reportSwipeScrollEdges } from "@/lib/nativeShell";
+import { isMacTauriShell } from "@/lib/shellPlatform";
 import type { History } from "./router";
-import { SWIPE_HANDLE_ATTR } from "../app/SwipeHandles";
+import { SWIPE_HANDLE_ATTR } from "@/ui/app/SwipeHandles";
 import { scrollRoom } from "./scrollRoom";
 
 type SwipeProgress = { amount: number; phase: "moving" | "ended" | "cancelled" };

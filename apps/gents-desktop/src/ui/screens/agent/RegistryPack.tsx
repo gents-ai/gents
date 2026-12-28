@@ -4,9 +4,9 @@ import { Button } from "@gents/ui/components/button";
 import { Skeleton } from "@gents/ui/components/skeleton";
 import { cn } from "@gents/ui/lib/utils";
 import type { FoundPack, PackInfo } from "@source-inc/gents-desktop-client";
-import { useApp } from "@/app/AppContext";
-import { errorText } from "../../../lib/errorText";
-import { isExternalUrl } from "../../../lib/externalLinks";
+import { useApp } from "@/ui/app/AppContext";
+import { errorText } from "@/lib/errorText";
+import { isExternalUrl } from "@/lib/externalLinks";
 
 type Version = {
   version: string;

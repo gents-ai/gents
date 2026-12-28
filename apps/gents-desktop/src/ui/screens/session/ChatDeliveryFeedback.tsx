@@ -6,25 +6,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useStore } from "zustand";
 import { Button } from "@gents/ui/components/button";
-import { errorWords } from "../../../lib/reasonText";
-import { Notice } from "../../components/Notice";
-import { useApp } from "@/app/AppContext";
-import {
-  writeAttachments,
-  writeDraft,
-  type DraftStore,
-} from "../../../hooks/draftStore";
-import { newSessionDraftKey, sessionDraftKey } from "../../../hooks/shellView";
-import { restoredAttachment } from "../../../hooks/useAttachments";
-import { workspace } from "@/app/workspace";
+import { errorWords } from "@/lib/reasonText";
+import { Notice } from "@/ui/components/Notice";
+import { useApp } from "@/ui/app/AppContext";
+import { writeAttachments, writeDraft, type DraftStore } from "@/hooks/draftStore";
+import { newSessionDraftKey, sessionDraftKey } from "@/hooks/shellView";
+import { restoredAttachment } from "@/hooks/useAttachments";
+import { workspace } from "@/ui/app/workspace";
 import { StorageFullRecovery } from "./StorageFullRecovery";
-import { navigate } from "@/lib/router";
-import {
-  chatDraftRequest,
-  chatDraftsFor,
-  loadChatDrafts,
-  type ChatDraft,
-} from "../../../hooks/chatDrafts";
+import { navigate } from "@/ui/lib/router";
+import { chatDraftRequest, chatDraftsFor, type ChatDraft } from "@/hooks/chatDrafts";
 import {
   deliveryAffordances,
   resendRefused,
@@ -33,14 +24,10 @@ import {
   transcriptSends,
   type SendStatus,
   type TranscriptSend,
-} from "../../../hooks/chatDeliveryView";
-import { runtimeName } from "../../../hooks/chatDelivery";
-import { useSendDeadlineClock } from "../../../hooks/sendDeadlineClock";
-import {
-  heldFor,
-  sessionHoldsRequest,
-  useSessionValue,
-} from "../../../hooks/sessionStore";
+} from "@/hooks/chatDeliveryView";
+import { runtimeName } from "@/hooks/chatDelivery";
+import { useSendDeadlineClock } from "@/hooks/sendDeadlineClock";
+import { heldFor, sessionHoldsRequest, useSessionValue } from "@/hooks/sessionStore";
 
 function description(draft: ChatDraft) {
   if (draft.mailbox) return draft.mailbox.summary;
@@ -139,11 +126,6 @@ export function ChatDeliveryFeedback({
       (draft.queued || held.split("\n").includes(draft.requestId))
     );
   };
-  useEffect(() => {
-    const reload = () => stores.chat.setState(loadChatDrafts());
-    window.addEventListener("storage", reload);
-    return () => window.removeEventListener("storage", reload);
-  }, [stores.chat]);
   return (
     <>
       {readError && (

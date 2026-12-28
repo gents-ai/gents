@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createSelectionStore, selection } from "../src/hooks/selectionStore";
+import { createSelectionStore, selection } from "@/hooks/selectionStore";
 
 const route = {
   itemId: "item-1",

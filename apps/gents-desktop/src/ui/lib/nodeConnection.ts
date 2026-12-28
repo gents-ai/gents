@@ -3,7 +3,7 @@ import {
   runtimeConnectionBlocksAdmission,
   type OperationalStatus,
 } from "@source-inc/gents-desktop-client";
-import type { NodeView } from "../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 
 export function connectionLine(name: string, status: OperationalStatus) {
   switch (status.reason) {

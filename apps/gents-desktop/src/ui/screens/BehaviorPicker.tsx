@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { SEARCH_FIELD } from "@/lib/textAssist";
+import { SEARCH_FIELD } from "@/ui/lib/textAssist";
 import { ChevronDown, Package, Plus, Search } from "lucide-react";
-import { nodeKeyOf, type NodeView } from "../../hooks/fleetStore";
+import { nodeKeyOf, type NodeView } from "@/hooks/fleetStore";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 import { Button } from "@gents/ui/components/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@gents/ui/components/popover";
@@ -11,12 +11,12 @@ import { AgentSheet } from "./agent/BehaviorSheet";
 import { packOrigin, usePackGroups } from "./agent/ListDetail";
 import { didTail, isShared, sharedNames, shortAccess } from "./behavior";
 import { AgentInitials } from "./parts";
-import { agentReadiness } from "@/lib/agent-readiness";
-import { useNodeConfigReadOnly } from "@/hooks/useClient";
-import { useExclusivePopover } from "@/hooks/useExclusivePopover";
-import { NO_SESSIONS, useFleet } from "@/hooks/useFleet";
-import { matchesSource } from "@/lib/session-filter";
-import { useHidden } from "@/lib/hidden";
+import { agentReadiness } from "@/ui/lib/agent-readiness";
+import { useNodeConfigReadOnly } from "@/ui/hooks/useClient";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
+import { NO_SESSIONS, useFleet } from "@/ui/hooks/useFleet";
+import { matchesSource } from "@/ui/lib/session-filter";
+import { useHidden } from "@/ui/lib/hidden";
 
 const RECENT = 3;
 

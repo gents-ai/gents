@@ -8,24 +8,25 @@ import {
   CollapsibleTrigger,
 } from "@gents/ui/components/collapsible";
 import { Spinner } from "@gents/ui/components/spinner";
-import { useApp } from "@/app/AppContext";
-import { useUxPluginRecords } from "@/contrib/plugins-store";
-import { useContributions } from "@/contrib/react/use-contributions";
-import { PLUGIN_PAGE_AREA } from "@/contrib/types";
-import { href, navigate, type Route } from "@/lib/router";
-import type { NodeView } from "../../../hooks/fleetStore";
-import { UxPluginSwitch } from "../agent/UxPluginsPanel";
-import type { PackActions } from "../PacksScreen";
-import { Hint } from "../Hint";
-import { AgentInitials } from "../parts";
-import { SECTION_ICONS } from "../agent/sectionIcons";
-import { canOpenPageWindows, openPageWindow } from "../PluginPageScreen";
-import { IS_MAC } from "../shortcutKeys";
-import { CARD, PackMenu, PackMeta, Section, ErrorDetail } from "./PackCard";
-import { isExternalUrl } from "../../../lib/externalLinks";
-import { copyText } from "../../lib/clipboard";
-import { isPackName, packLink, type PackReviewRequest } from "@/lib/packReview";
-import { bareOriginCount, packSettings } from "../agent/packContents";
+import { useApp } from "@/ui/app/AppContext";
+import { useUxPluginRecords } from "@/ui/contrib/plugins-store";
+import { useContributions } from "@/ui/contrib/react/use-contributions";
+import { PLUGIN_PAGE_AREA } from "@/ui/contrib/types";
+import { href, navigate, type Route } from "@/ui/lib/router";
+import type { NodeView } from "@/hooks/fleetStore";
+import { UxPluginSwitch } from "@/ui/screens/agent/UxPluginsPanel";
+import type { PackActions } from "@/ui/screens/PacksScreen";
+import { Hint } from "@/ui/screens/Hint";
+import { AgentInitials } from "@/ui/screens/parts";
+import { SECTION_ICONS } from "@/ui/screens/agent/sectionIcons";
+import { canOpenPageWindows, openPageWindow } from "@/ui/screens/PluginPageScreen";
+import { IS_MAC } from "@/ui/screens/shortcutKeys";
+import { ErrorDetail } from "@/ui/components/ErrorDetail";
+import { CARD, PackMenu, PackMeta, Section } from "./PackCard";
+import { isExternalUrl } from "@/lib/externalLinks";
+import { copyText } from "@/ui/lib/clipboard";
+import { isPackName, packLink, type PackReviewRequest } from "@/ui/lib/packReview";
+import { bareOriginCount, packSettings } from "@/ui/screens/agent/packContents";
 import {
   type InstalledPackList,
   type Resource,

@@ -9,8 +9,8 @@ import type {
   SharingMember,
   SharingParty,
   SharingState,
-} from "../../src/hooks/sharing";
-import { unavailableSharing } from "../../src/hooks/sharing";
+} from "@/hooks/sharing";
+import { unavailableSharing } from "@/hooks/sharing";
 
 /* Each is seen in the Sharing section of the node's configuration, in the
    shapes the runtime reports: requests to join the whole node, who has

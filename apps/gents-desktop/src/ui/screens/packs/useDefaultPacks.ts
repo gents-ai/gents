@@ -7,13 +7,13 @@ import {
   type DefaultPackApproval,
   type DefaultPackFailure,
 } from "@source-inc/gents-desktop-client";
-import { useApp } from "@/app/AppContext";
-import { useFleet } from "@/hooks/useFleet";
-import { useHomeDid } from "@/hooks/useClient";
-import { isLocalNode } from "@/lib/firstRun";
-import { nodeOrFirst } from "../../../hooks/fleetStore";
-import { errorText } from "../../../lib/errorText";
-import { supportsLocalManagedServer } from "../../../lib/shellPlatform";
+import { useApp } from "@/ui/app/AppContext";
+import { useFleet } from "@/ui/hooks/useFleet";
+import { useHomeDid } from "@/ui/hooks/useClient";
+import { isLocalNode } from "@/ui/lib/firstRun";
+import { nodeOrFirst } from "@/hooks/fleetStore";
+import { errorText } from "@/lib/errorText";
+import { supportsLocalManagedServer } from "@/lib/shellPlatform";
 import { readInstalledPacks } from "./model";
 
 /* The core packs the Engineer starts with on the desktop's own node, read

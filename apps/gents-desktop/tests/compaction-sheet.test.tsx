@@ -6,7 +6,7 @@ import {
   CompactionEditor,
   compactionInWords,
   newCompactionDocument,
-} from "../src/ui/screens/agent/CompactionEditor";
+} from "@/ui/screens/agent/CompactionEditor";
 import { renderIn, testApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 

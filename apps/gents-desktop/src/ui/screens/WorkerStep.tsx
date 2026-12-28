@@ -10,8 +10,8 @@ import {
   CollapsibleTrigger,
 } from "@gents/ui/components/collapsible";
 import { cn } from "@gents/ui/lib/utils";
-import { href } from "@/lib/router";
-import { useSelectedNode } from "@/hooks/useClient";
+import { href } from "@/ui/lib/router";
+import { useSelectedNode } from "@/ui/hooks/useClient";
 import { ToolBody } from "./tool-views";
 import { duration } from "./tool-summary";
 import { interruptOutcome } from "./worker-gathering";

@@ -7,7 +7,7 @@ import {
   projectSessionLoadingStatus,
   type SessionLoadState,
   type SessionLoadingStatus,
-} from "../lib/loadingStatus";
+} from "@/lib/loadingStatus";
 import { equal, shareUnchanged } from "./fleetStore";
 import {
   projectShell,

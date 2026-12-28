@@ -6,7 +6,7 @@
    contrib/plugins-store.ts, with useSyncExternalStore in place of nanostores
    (the app has no nanostores dependency). */
 import { useSyncExternalStore } from "react";
-import type { UxNotificationKind } from "@/sandbox/contract";
+import type { UxNotificationKind } from "@/ui/sandbox/contract";
 
 export type UxPluginDoor = "bundled" | "dev" | "pack" | "document";
 export type UxPluginStatus = "disabled" | "error" | "loaded";

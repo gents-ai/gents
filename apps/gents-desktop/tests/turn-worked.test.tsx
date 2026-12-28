@@ -4,7 +4,7 @@ import type {
 } from "@source-inc/gents-desktop-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../src/ui/screens/Markdown", () => ({
+vi.mock("@/ui/screens/Markdown", () => ({
   CopyButton: () => null,
   Markdown: ({ children }: { children: string }) => <div>{children}</div>,
 }));
@@ -15,11 +15,11 @@ import {
   runningSince,
   turnsWorked,
   turnWorked,
-} from "@/lib/turnWorked";
-import { groupTranscript } from "@/screens/transcript-groups";
-import { TranscriptPanel } from "../src/ui/screens/Transcript";
-import { NO_PARENT } from "../src/ui/screens/parentWork";
-import { NO_WORKERS } from "../src/ui/screens/workers";
+} from "@/ui/lib/turnWorked";
+import { groupTranscript } from "@/ui/screens/transcript-groups";
+import { TranscriptPanel } from "@/ui/screens/Transcript";
+import { NO_PARENT } from "@/ui/screens/parentWork";
+import { NO_WORKERS } from "@/ui/screens/workers";
 import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderIn, testApp } from "./app-fixture";

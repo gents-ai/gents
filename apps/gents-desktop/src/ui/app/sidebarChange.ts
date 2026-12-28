@@ -6,7 +6,7 @@ import {
   sidebarMode,
   type NavMode,
   type SidebarMode,
-} from "@/preferences";
+} from "@/ui/preferences";
 
 /** an icon that moves on its own from the rail's layout to the expanded
     sidebar's when the sidebar's mode changes, named `icon:<id>` */

@@ -9,9 +9,9 @@ import type {
   ManagedServerStatus,
 } from "@source-inc/gents-desktop-client";
 
-import { IncompatibleHomeScreen } from "../src/components/IncompatibleHomeScreen";
-import { useStartup } from "../src/ui/hooks/useClient";
-import { SetupScreen } from "../src/ui/screens/setup/SetupScreen";
+import { IncompatibleHomeScreen } from "@/components/IncompatibleHomeScreen";
+import { useStartup } from "@/ui/hooks/useClient";
+import { SetupScreen } from "@/ui/screens/setup/SetupScreen";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 
 const HOME = "/Users/test/.gents";

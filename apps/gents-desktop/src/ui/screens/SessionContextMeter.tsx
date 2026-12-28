@@ -14,9 +14,9 @@ import {
 import { cn } from "@gents/ui/lib/utils";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@gents/ui/components/popover";
-import { useExclusivePopover } from "@/hooks/useExclusivePopover";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
 import { InfoTip } from "./InfoTip";
-import { compactTokens } from "@/lib/tokens";
+import { compactTokens } from "@/ui/lib/tokens";
 import { fullTime, shortTime } from "./TranscriptMarker";
 
 type LastRequest = NonNullable<DesktopSessionSnapshot["context"]["lastRequest"]>;

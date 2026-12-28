@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from "react";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
-import { reducedMotion } from "@/motion";
+import { reducedMotion } from "@/ui/motion";
 
 import { AVATARS, avatarSrc } from "./avatar";
 

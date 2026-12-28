@@ -2,36 +2,36 @@ import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { ArrowLeft, KeyRound, Orbit, Server, Sparkles } from "lucide-react";
 import type { DesktopClientSnapshot } from "@source-inc/gents-desktop-client";
 import { DEFAULT_NODE_NAME } from "@source-inc/gents-desktop-fleet";
-import { newestWins } from "../../../lib/reads";
+import { newestWins } from "@/lib/reads";
 import { Button } from "@gents/ui/components/button";
 import { Spinner } from "@gents/ui/components/spinner";
 import { cn } from "@gents/ui/lib/utils";
 import { ManagedServerWaitNotice } from "./StartupProgress";
-import { supportsLocalManagedServer } from "../../../lib/shellPlatform";
+import { supportsLocalManagedServer } from "@/lib/shellPlatform";
 import {
   CREDENTIAL_NOT_SAVED,
   PROVIDER_CREDENTIAL_KIND,
   type OauthProvider,
-} from "@/lib/providerLogin";
-import { bridgeErrorCode, setupErrorMessage } from "../../../lib/setupErrors";
-import { isLocalNode } from "@/lib/firstRun";
+} from "@/ui/lib/providerLogin";
+import { bridgeErrorCode, setupErrorMessage } from "@/lib/setupErrors";
+import { isLocalNode } from "@/ui/lib/firstRun";
 import {
   currentInferenceDiscovery,
   inferenceDiscoveryKey,
-} from "@/lib/providerDiscovery";
+} from "@/ui/lib/providerDiscovery";
 import {
   buildInferenceSetupPlan,
   resolveSetupBackendIdentity,
-} from "@/lib/inferenceSetupPersistence";
-import { validateInferenceSettings } from "../inference/InferenceModelControls";
-import { useApp } from "@/app/AppContext";
-import { useBootstrap, useSelectedNode } from "@/hooks/useClient";
-import { useFleet } from "@/hooks/useFleet";
-import { nodeOf } from "../../../hooks/fleetStore";
+} from "@/ui/lib/inferenceSetupPersistence";
+import { validateInferenceSettings } from "@/ui/screens/inference/InferenceModelControls";
+import { useApp } from "@/ui/app/AppContext";
+import { useBootstrap, useSelectedNode } from "@/ui/hooks/useClient";
+import { useFleet } from "@/ui/hooks/useFleet";
+import { nodeOf } from "@/hooks/fleetStore";
 import { Frame, Nav, Option, Title } from "./parts";
 import { ConnectionFields } from "./ConnectionFields";
 import { ModelChoice } from "./ModelChoice";
-import { useSetupCatalog } from "@/hooks/useProviders";
+import { useSetupCatalog } from "@/ui/hooks/useProviders";
 import {
   connectionDefaults,
   initialSetupForm,
