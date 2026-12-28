@@ -154,7 +154,8 @@ export interface UxNotifyRequest {
 }
 
 export type UxNotifyOutcome =
-  { status: "sent"; via: "system" | "app" } | { status: "blocked" };
+  | { status: "sent"; via: "system" | "app" }
+  | { status: "blocked" };
 
 /** Request to launch a single eval run on the active connected node. */
 export interface UxEvalLaunchInput {

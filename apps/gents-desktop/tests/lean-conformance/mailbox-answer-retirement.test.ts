@@ -7,7 +7,8 @@ type Case = {
   name: string;
   binding: Parameters<typeof mayRetireMailboxAnswer>[0];
   observation:
-    (Observation & { item: Observation["item"] & { status: string } }) | null;
+    | (Observation & { item: Observation["item"] & { status: string } })
+    | null;
   currentClient: string;
   retire: boolean;
 };

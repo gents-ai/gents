@@ -11,7 +11,8 @@ type Item = { nodeDid: string; itemId: string };
     request is announced through another session that shows it (a worker's
     failure, under the session that started it). */
 export type About =
-  { session: SessionKey; request: string; after?: boolean } | { item: Item };
+  | { session: SessionKey; request: string; after?: boolean }
+  | { item: Item };
 
 /** Whether a session request a notice announced was seen (Lean
     `NoticeWithdrawal.sessionSeen`): its mark is on that request and says it

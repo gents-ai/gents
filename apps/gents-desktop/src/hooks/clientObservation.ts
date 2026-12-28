@@ -21,7 +21,11 @@ export const UNREGISTERED_READ_MS = 250;
 
 /** What the window and the network tell the observer. */
 export type AppEvent =
-  "shown-again" | "hidden" | "focused" | "online" | "network-changed";
+  | "shown-again"
+  | "hidden"
+  | "focused"
+  | "online"
+  | "network-changed";
 
 /** Whether an app event asks every node to reconnect now (Lean
     `ObserverResync.asksRetryNow`): a node lost to the network waits out its
