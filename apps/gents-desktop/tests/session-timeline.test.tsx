@@ -51,9 +51,11 @@ function draw(count: number, reading: () => number | null = () => Infinity) {
   return scroller;
 }
 const ticks = () =>
-  within(screen.getByRole("navigation", { name: "Your messages" })).getAllByRole(
-    "button",
-  );
+  within(
+    within(screen.getByRole("navigation", { name: "Your messages" })).getAllByRole(
+      "list",
+    )[0]!,
+  ).getAllByRole("button");
 
 describe("the session timeline", () => {
   it("stays away until there are three messages", () => {
@@ -105,7 +107,7 @@ describe("the session timeline", () => {
   });
 
   it("writes out only the time of the message shown, and describes its tick with it", () => {
-    draw(300);
+    draw(60);
     expect(written).not.toHaveBeenCalled();
     act(() => ticks()[7]!.focus());
     expect(ticks()[7]).toHaveAccessibleDescription("at time 7");
@@ -123,11 +125,79 @@ describe("the session timeline", () => {
     });
   });
 
-  it("draws fewer lines than messages in a long session, and keeps each reachable", () => {
+  it("has a tick for each message up to sixty, then one for a few in a row", () => {
+    draw(60);
+    expect(ticks()).toHaveLength(60);
+    cleanup();
     draw(300);
-    expect(ticks()).toHaveLength(300);
-    expect(ticks().filter((tick) => tick.firstChild).length).toBeLessThanOrEqual(61);
-    expect(ticks()[299]!.firstChild).not.toBeNull();
+    expect(ticks()).toHaveLength(60);
+    expect(ticks()[1]).toHaveAccessibleName("Messages 6 to 10");
+    expect(ticks()[59]).toHaveAttribute("aria-current", "location");
+  });
+
+  it("lists the messages a tick stands for, and opens the one pressed", () => {
+    draw(300);
+    fireEvent.pointerEnter(ticks()[1]!);
+    const card = screen.getByTestId("session-timeline-preview");
+    const rows = within(card).getAllByRole("button");
+    expect(rows.map((row) => row.textContent)).toEqual(
+      [5, 6, 7, 8, 9].map((n) => `Message ${n}`),
+    );
+    fireEvent.click(rows[2]!);
+    expect(openAt).toHaveBeenCalledWith(expect.objectContaining({ sequence: 70 }));
+    expect(screen.queryByTestId("session-timeline-preview")).toBeNull();
+  });
+
+  it("keeps a card while the pointer crosses other ticks on its way there", () => {
+    vi.useFakeTimers();
+    draw(300);
+    const card = () => screen.getByTestId("session-timeline-preview");
+    fireEvent.pointerEnter(ticks()[1]!, { clientX: 8 });
+    fireEvent.pointerMove(ticks()[1]!, { clientX: 8 });
+    fireEvent.pointerEnter(ticks()[2]!, { clientX: 16 });
+    fireEvent.pointerEnter(card());
+    act(() => void vi.runAllTimers());
+    expect(card()).toHaveTextContent("Message 5");
+    /* one it stops on is meant, and so is one straight below */
+    fireEvent.pointerEnter(ticks()[2]!, { clientX: 16 });
+    act(() => void vi.runAllTimers());
+    expect(card()).toHaveTextContent("Message 10");
+    fireEvent.pointerMove(ticks()[2]!, { clientX: 16 });
+    fireEvent.pointerEnter(ticks()[3]!, { clientX: 16 });
+    expect(card()).toHaveTextContent("Message 15");
+  });
+
+  it("moves by one message with the arrows, from one card to the next", () => {
+    draw(300, () => 50);
+    act(() => ticks()[1]!.focus());
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+    expect(document.activeElement).toHaveTextContent("Message 4");
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(document.activeElement).toHaveTextContent("Message 6");
+    fireEvent.keyDown(document.activeElement!, { key: "End" });
+    expect(document.activeElement).toHaveTextContent("Message 299");
+  });
+
+  it("closes a card with Escape, back on its tick", () => {
+    draw(300);
+    act(() => ticks()[59]!.focus());
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
+    expect(document.activeElement).toHaveTextContent("Message 298");
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByTestId("session-timeline-preview")).toBeNull();
+    expect(ticks()[59]).toHaveFocus();
+  });
+
+  it("shows a last message left on its own as a tick of one", () => {
+    draw(61);
+    expect(ticks()).toHaveLength(31);
+    expect(ticks()[30]).toHaveAccessibleName("Message 60");
+    act(() => ticks()[30]!.focus());
+    fireEvent.keyDown(ticks()[30]!, { key: "ArrowUp" });
+    expect(document.activeElement).toHaveTextContent("Message 59");
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(ticks()[30]).toHaveFocus();
   });
 });
 

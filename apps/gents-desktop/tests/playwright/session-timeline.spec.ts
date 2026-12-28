@@ -1,6 +1,6 @@
 import { expect, test } from "./desktopTest";
 
-test("a tick goes to the message it shows, far before the rows read, and marks it @own-viewport", async ({
+test("a long session's tick lists its messages, and one goes there, far before the rows read @own-viewport", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
@@ -11,19 +11,23 @@ test("a tick goes to the message it shows, far before the rows read, and marks i
 
   const ticks = page.getByRole("navigation", { name: "Your messages" });
   const current = ticks.locator("[aria-current]");
-  await expect(current).toHaveAccessibleName(/^User fixture row 598:/);
+  await expect(current).toHaveAccessibleName(/^Messages \d+ to 300$/);
 
-  /* a session this long packs its ticks closer than a pixel's aim, so go by
-     the message the preview shows, as a reader does */
+  /* a session this long has a few messages to a tick; its card lists them,
+     and stays while the pointer goes to one */
   const strip = (await ticks.boundingBox())!;
-  const aim = [strip.x + 10, strip.y + strip.height * 0.3] as const;
-  await page.mouse.move(...aim);
-  const preview = page.getByTestId("session-timeline-preview");
-  await expect(preview).toContainText(/User fixture row \d+:/);
-  const row = /User fixture row \d+:/.exec(await preview.innerText())![0];
+  await page.mouse.move(strip.x + 10, strip.y + strip.height * 0.3);
+  const card = page.getByTestId("session-timeline-preview");
+  const message = card.getByRole("button").nth(3);
+  const row = /User fixture row \d+:/.exec(await message.innerText())![0];
   await expect(panel.getByText(row)).toHaveCount(0);
+  const at = (await message.boundingBox())!;
+  await page.mouse.move(at.x + 40, at.y + at.height / 2, { steps: 8 });
+  await expect(message).toContainText(row);
 
-  await page.mouse.click(...aim);
+  await message.click();
   await expect(panel.getByText(row)).toBeInViewport();
-  await expect(current).toHaveAccessibleName(new RegExp(`^${row}`));
+  await expect(card).toHaveCount(0);
+  await page.mouse.move(strip.x + 10, strip.y + strip.height * 0.3);
+  await expect(card.locator("[aria-current]")).toContainText(row);
 });
