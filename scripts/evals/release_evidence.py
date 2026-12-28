@@ -34,7 +34,7 @@ def contained_trials(report, selected):
     if "trials_detail" not in report:
         return None
     grouped = {}
-    for row in report["trials_detail"]:
+    for row in evidence_rows(report, "trials_detail"):
         key = row.get("suite"), row.get("case_id"), row.get("split")
         if key in selected:
             grouped.setdefault(key, []).append(row)
@@ -76,25 +76,49 @@ def evidence_rows(report, field):
     return rows
 
 
+def validate_launch(report):
+    smoke_runs = evidence_rows(report, "smoke_runs")
+    if report.get("scope") == "smoke" and not smoke_runs:
+        raise ValueError("missing smoke runs")
+    for run in (report, *smoke_runs):
+        if run is not report:
+            for field in ("gents_revision", "suites_revision"):
+                if run.get(field) != report[field]:
+                    raise ValueError(f"smoke run {field} does not match the report")
+        if run.get("divergences") is None:
+            if run is report and smoke_runs:
+                continue
+            raise ValueError("missing launch divergences")
+        kinds = set()
+        for item in evidence_rows(run, "divergences"):
+            kind = item.get("kind")
+            if not isinstance(kind, str) or not kind.strip():
+                raise ValueError("missing or invalid divergence kind")
+            kinds.add(kind)
+        if "binary_not_checkout" in kinds:
+            raise ValueError("report binary does not match the checkout")
+        if overrides := kinds & {"definition_override", "subject_override"}:
+            raise ValueError(f"report used an eval override: {', '.join(sorted(overrides))}")
+        if unverified := kinds & {"binary_unchecked", "checkout_dirty", "dirty_build",
+                                  "suites_unversioned", "divergences_unrecorded"}:
+            raise ValueError(f"unverified launch evidence: {', '.join(sorted(unverified))}")
+        if ("agent_memory_off" in kinds) != (report["agent_memory"] == "off"):
+            raise ValueError("agent_memory_off divergence disagrees with recorded agent_memory")
+
+
 def check(expected, reports, configuration, trials, minimum):
     selected = set().union(*expected.values())
+    configuration = {"seed_base": reports[0].get("seed_base"), "agent_memory": "default", **configuration}
+    seed_base = configuration["seed_base"]
+    if type(seed_base) is not int or seed_base < 0:
+        raise ValueError("release evidence requires a recorded nonnegative seed_base")
     observed = {}
     failures = {}
     for report in reports:
         for field, required in configuration.items():
-            if report.get(field) != required:
+            if report.get(field) != required or type(report.get(field)) is not type(required):
                 raise ValueError(f"report {field} does not match the required value")
-        divergence_kinds = set()
-        for run in (report, *evidence_rows(report, "smoke_runs")):
-            for item in evidence_rows(run, "divergences"):
-                kind = item.get("kind")
-                if not isinstance(kind, str) or not kind.strip():
-                    raise ValueError("missing or invalid divergence kind")
-                divergence_kinds.add(kind)
-        if "binary_not_checkout" in divergence_kinds:
-            raise ValueError("report binary does not match the checkout")
-        if overrides := divergence_kinds & {"definition_override", "subject_override"}:
-            raise ValueError(f"report used an eval override: {', '.join(sorted(overrides))}")
+        validate_launch(report)
         if report.get("outcome") not in ("pass", "fail"):
             raise ValueError("report does not contain a completed eval outcome")
         contained = contained_trials(report, selected)
@@ -110,15 +134,16 @@ def check(expected, reports, configuration, trials, minimum):
                 raise ValueError(f"invalid trial counts: {label}")
             if not 0 <= passes <= finished <= planned:
                 raise ValueError(f"inconsistent trial counts: {label}")
-            rows = case["trials"] if contained is None else contained.get(key, [])
+            rows = case["trials"] if contained is None else contained.pop(key, [])
             counts, failed = trial_counts(rows, planned, label, contained=contained is not None)
             if counts != (finished, passes):
                 raise ValueError(f"case counts do not match retained trial evidence: {label}")
-            if "seed_base" in configuration:
-                validate_trial_seeds(rows, configuration["seed_base"], label)
+            validate_trial_seeds(rows, seed_base, label)
             observed[key] = (planned, finished, passes)
             if failed:
                 failures[key] = failed
+        if contained:
+            raise ValueError(f"selected trial evidence without a case summary: {sorted(contained)}")
 
     rows = {}
     for suite, cases in expected.items():
@@ -157,18 +182,15 @@ def compare(expected, candidate_reports, baseline_reports, configuration, baseli
     if baseline_model == configuration["model"]:
         raise ValueError("baseline and candidate must use distinct model names")
     first = candidate_reports[0]
-    seed_base = first.get("seed_base")
-    if type(seed_base) is not int or seed_base < 0:
-        raise ValueError("comparison requires a recorded nonnegative seed_base")
     if first.get("agent_memory") not in suites.AGENT_MEMORY:
         raise ValueError("comparison requires a recorded agent_memory mode")
     if not first.get("reasoning_effort"):
         raise ValueError("comparison requires recorded reasoning_effort")
-    shared = {**configuration, "seed_base": seed_base, "agent_memory": first["agent_memory"],
+    shared = {**configuration, "agent_memory": first["agent_memory"],
               "reasoning_effort": first["reasoning_effort"], "scope": first["scope"], "concurrency": first["concurrency"],
               "trials": trials, "shards": first.get("shards"), "subject": first.get("subject")}
     candidate = check(expected, candidate_reports, shared, trials, minimum)
-    baseline = check(expected, baseline_reports, {**shared, "model": baseline_model}, trials, minimum)
+    baseline = check(expected, baseline_reports, {**candidate["configuration"], "model": baseline_model}, trials, minimum)
     rows = {}
     for suite, candidate_row in candidate["suites"].items():
         baseline_row = baseline["suites"][suite]
@@ -226,7 +248,8 @@ def main():
     parser.add_argument("--baseline-model", help="model name in the baseline reports")
     parser.add_argument("--max-regression", help="largest allowed drop in a suite's pass rate, as a fraction in [0, 1]")
     parser.add_argument("--diagnoses", type=Path,
-                        help="JSON array with suite, case_id, split, cause (product, grader, model, tool_text) "
+                        help="required for failed candidate cases. JSON array with suite, case_id, split, "
+                             "cause (product, grader, model, tool_text) "
                              "and issue URL (required for product and grader) for every failed candidate case")
     args = parser.parse_args()
     comparison = (args.baseline_report, args.baseline_model, args.max_regression)
@@ -261,8 +284,12 @@ def main():
                              args.trials, minimum, max_regression)
         else:
             result = check(expected, candidate, configuration, args.trials, minimum)
+        release = result.get("candidate", result)
         if args.diagnoses:
-            attribute_failures(result.get("candidate", result), json.loads(args.diagnoses.read_text()))
+            attribute_failures(release, json.loads(args.diagnoses.read_text()))
+        elif release["failed_cases"]:
+            result["passed"] = False
+            result["diagnoses_required"] = True
     except (OSError, ValueError, KeyError, TypeError, InvalidOperation, subprocess.CalledProcessError) as error:
         parser.error(str(error))
     print(json.dumps(result, indent=2))
