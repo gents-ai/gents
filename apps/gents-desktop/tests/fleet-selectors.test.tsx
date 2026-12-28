@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 
 import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
 
-import { MailboxScreen } from "../src/ui/screens/MailboxScreen";
-import { SessionsScreen } from "../src/ui/screens/SessionsScreen";
+import { MailboxScreen } from "@/ui/screens/MailboxScreen";
+import { SessionsScreen } from "@/ui/screens/SessionsScreen";
 import { node, publish, renderIn, testApp } from "./app-fixture";
 
 const AGENT = "did:key:here";

@@ -3,7 +3,7 @@
 // and so does a control that moves with arrow keys (Alt+← on a tab or a
 // divider moves it, and must not also go back).
 import { useEffect, useRef } from "react";
-import { keyTaken } from "@/screens/shortcutKeys";
+import { keyTaken } from "@/ui/screens/shortcutKeys";
 import type { History } from "./router";
 
 const typing = (target: EventTarget | null) =>

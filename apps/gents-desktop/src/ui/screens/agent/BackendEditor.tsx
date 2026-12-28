@@ -1,8 +1,8 @@
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import { deleteBlocker } from "./dependents";
 import { useLayoutEffect, useState } from "react";
 import { toast } from "sonner";
-import { newestWins } from "../../../lib/reads";
+import { newestWins } from "@/lib/reads";
 import type {
   BackendProviderKind,
   BackendSaveRequest,
@@ -16,9 +16,9 @@ import { Badge } from "@gents/ui/components/badge";
 import { Button } from "@gents/ui/components/button";
 import { cn } from "@gents/ui/lib/utils";
 import { RotateCw } from "lucide-react";
-import { Hint } from "@/screens/Hint";
+import { Hint } from "@/ui/screens/Hint";
 import { Input } from "@gents/ui/components/input";
-import { setupErrorMessage } from "../../../lib/setupErrors";
+import { setupErrorMessage } from "@/lib/setupErrors";
 import { optionalInteger, requiredHttpUrl, str, useDraft, problemOf } from "./draft";
 import {
   ChoiceRow,
@@ -32,14 +32,14 @@ import {
 import { DeleteButton } from "./ListDetail";
 import { Group, NameLinks, Row, StackedRow, Unfold } from "./rows";
 import { ProviderSummary } from "./ProviderSummary";
-import { href } from "@/lib/router";
-import { ProviderLogo } from "../ProviderLogo";
-import { useApp } from "@/app/AppContext";
-import { toastFailure } from "@/lib/failure";
+import { href } from "@/ui/lib/router";
+import { ProviderLogo } from "@/ui/screens/ProviderLogo";
+import { useApp } from "@/ui/app/AppContext";
+import { toastFailure } from "@/ui/lib/failure";
 import { healthy, isSubscriptionKind, KINDS, SUBSCRIPTION } from "./inferenceKinds";
 import { UsageRows, UsageSkeleton } from "./ProviderUsage";
 import { accountWarnings, AccountRows, backendAccount } from "./ProviderAccounts";
-import { errorText } from "../../../lib/errorText";
+import { errorText } from "@/lib/errorText";
 import {
   authChange,
   canPool,
@@ -47,6 +47,7 @@ import {
   movedCredential,
   poolAccounts,
 } from "./backendRotation";
+import { tagsInUse } from "./tags";
 
 export function backendSave(
   nodeDid: string,
@@ -455,6 +456,7 @@ export function BackendEditor({
                 label="Tags"
                 value={d.draft.tags}
                 onChange={(v) => d.set("tags", v)}
+                suggestions={tagsInUse(deployment)}
               />
             </Group>
           </Unfold>
@@ -671,6 +673,7 @@ export function BackendEditor({
               label="Tags"
               value={d.draft.tags}
               onChange={(v) => d.set("tags", v)}
+              suggestions={tagsInUse(deployment)}
             />
           </>
         )}

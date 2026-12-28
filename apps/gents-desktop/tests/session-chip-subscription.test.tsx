@@ -1,7 +1,7 @@
 import { act, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { listedSession } from "../src/hooks/fleetStore";
-import { SentText } from "../src/ui/screens/SkillChips";
+import { listedSession } from "@/hooks/fleetStore";
+import { SentText } from "@/ui/screens/SkillChips";
 import { node, publish, testApp, withApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 

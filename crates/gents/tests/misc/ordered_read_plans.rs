@@ -792,9 +792,41 @@ async fn ordered_bounded_reads_keep_filtering_above_unbounded_scans() {
     gents_store::schema::ensure_runtime_schemas(&node)
         .await
         .unwrap();
+    let access = gents_store::config_client::ConfigAccess::local(std::sync::Arc::new(node));
+    let node = access.local_node().unwrap().as_ref();
+    use gents_session::request::interrupt::backlog::{BacklogSelection, RefusedStop};
+    let refused = [RefusedStop {
+        request_doc_id: "probe".to_owned(),
+        error: anyhow::anyhow!("refused"),
+    }];
+    for (trigger_id, agent_did) in [
+        (Some("probe"), None),
+        (None, Some("probe")),
+        (Some("probe"), Some("probe")),
+    ] {
+        let selection = BacklogSelection {
+            node_did: "probe",
+            trigger_id,
+            agent_did,
+        };
+        for page in [
+            selection.pending_query(&[], 100),
+            selection.pending_query(&refused, 1),
+        ] {
+            let query = page.document.replacen(" {", " @explain {", 1);
+            let plan = access
+                .execute_with_variables(&query, &page.variables)
+                .await
+                .unwrap();
+            assert!(
+                has_order_node(&plan) || indexes_leave_limits_above_filtering(&plan),
+                "{query}: {plan}"
+            );
+        }
+    }
     let unsafe_query = r#"query @explain { AgentRequest(filter: {request_id: {_eq: "probe"}, content: {_eq: "probe"}}, order: {request_id: ASC}, limit: 1) {_docID} }"#;
     let unsafe_plan = gents_store::graphql::graphql_with_transaction_retry(
-        &node,
+        node,
         unsafe_query,
         "checking query screen discrimination",
     )
@@ -822,7 +854,7 @@ async fn ordered_bounded_reads_keep_filtering_above_unbounded_scans() {
     ] {
         let query = format!("query @explain {{ AgentRequest(filter: {{{filter}}}) {{_docID}} }}");
         let plan = gents_store::graphql::graphql_with_transaction_retry(
-            &node,
+            node,
             &query,
             "checking filed session plans",
         )
@@ -848,7 +880,7 @@ async fn ordered_bounded_reads_keep_filtering_above_unbounded_scans() {
         (
             "SessionRequestScopes",
             typed_view_scans_every_session(
-                &node,
+                node,
                 &SessionRequestScopes {
                     sessions: sessions.clone(),
                 },
@@ -857,11 +889,11 @@ async fn ordered_bounded_reads_keep_filtering_above_unbounded_scans() {
         ),
         (
             "SessionTurnRequests",
-            typed_view_scans_every_session(&node, &turns::SessionTurnRequests { sessions }).await,
+            typed_view_scans_every_session(node, &turns::SessionTurnRequests { sessions }).await,
         ),
         (
             "SessionTurnCaptures",
-            typed_view_scans_every_session(&node, &turns::SessionTurnCaptures { requests }).await,
+            typed_view_scans_every_session(node, &turns::SessionTurnCaptures { requests }).await,
         ),
     ] {
         assert!(!every_session, "{view} reads every session");
@@ -908,7 +940,7 @@ async fn ordered_bounded_reads_keep_filtering_above_unbounded_scans() {
             );
             let query = format!("query @explain {{ {collection}({arguments}) {{ _docID }} }}");
             let response = gents_store::graphql::graphql_with_transaction_retry(
-                &node,
+                node,
                 &query,
                 "screening ordered read plans",
             )

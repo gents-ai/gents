@@ -1,8 +1,8 @@
 import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
-import type { FleetState } from "../../../hooks/fleetStore";
-import { isSessionQuestion, sessionKeyOf } from "../../../hooks/fleetStore";
-import type { Route } from "../router";
-import { stateOf } from "../live";
+import type { FleetState } from "@/hooks/fleetStore";
+import { isSessionQuestion, sessionKeyOf } from "@/hooks/fleetStore";
+import type { Route } from "@/ui/lib/router";
+import { stateOf } from "@/ui/lib/live";
 import type { About } from "./withdraw";
 
 /** The kinds of thing the app tells the person about, each switched on or

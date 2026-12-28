@@ -21,18 +21,21 @@ mod show;
 mod show_text;
 mod show_tools;
 mod show_views;
+mod stop_backlog;
 
 use interrupt::request_interrupt;
 use pending::{
     request_edit_pending, request_pending, request_remove_pending, request_reorder_pending,
 };
 use show::request_show;
+use stop_backlog::request_stop_backlog;
 
 pub(crate) async fn dispatch(command: RequestCommand) -> Result<()> {
     match command {
         RequestCommand::Submit(args) => request_submit(args).await,
         RequestCommand::Show(args) => request_show(args).await,
         RequestCommand::Interrupt(args) => request_interrupt(args).await,
+        RequestCommand::StopBacklog(args) => request_stop_backlog(args).await,
         RequestCommand::Resend(args) => request_resend(args).await,
         RequestCommand::Pending(args) => request_pending(args).await,
         RequestCommand::EditPending(args) => request_edit_pending(args).await,

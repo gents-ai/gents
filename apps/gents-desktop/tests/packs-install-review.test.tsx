@@ -9,22 +9,19 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeploymentView, InstalledPack } from "@source-inc/gents-desktop-client";
-import { publishUxPlugin, resetUxPluginStore } from "../src/ui/contrib/plugins-store";
-import { packPreviewKey, type PackReviewRequest } from "../src/ui/lib/packReview";
-import { navigate, type Route } from "../src/ui/lib/router";
-import { resetPreferences } from "../src/ui/preferences";
-import { PacksScreen } from "../src/ui/screens/PacksScreen";
+import { publishUxPlugin, resetUxPluginStore } from "@/ui/contrib/plugins-store";
+import { packPreviewKey, type PackReviewRequest } from "@/ui/lib/packReview";
+import { navigate, type Route } from "@/ui/lib/router";
+import { resetPreferences } from "@/ui/preferences";
+import { PacksScreen } from "@/ui/screens/PacksScreen";
 import {
   rememberPacksAuthor,
   rememberPacksQuery,
   rememberPacksView,
   packsListView,
   resetInstalledPacks,
-} from "../src/ui/screens/packs/model";
-import {
-  resetPackPreviews,
-  resetSetAsideReview,
-} from "../src/ui/screens/packs/preview";
+} from "@/ui/screens/packs/model";
+import { resetPackPreviews, resetSetAsideReview } from "@/ui/screens/packs/preview";
 import { renderRouted, testApp } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 
@@ -33,8 +30,8 @@ const shell = vi.hoisted(() => ({
   drop: null as
     null | ((event: { type: string; paths?: string[]; x: number; y: number }) => void),
 }));
-vi.mock("../src/lib/nativeShell", async (original) => ({
-  ...(await original<typeof import("../src/lib/nativeShell")>()),
+vi.mock("@/lib/nativeShell", async (original) => ({
+  ...(await original<typeof import("@/lib/nativeShell")>()),
   inNativeShell: () => true,
   pickPackFile: async () => shell.picked,
   listenFileDrop: async (handler: NonNullable<typeof shell.drop>) => {
@@ -44,7 +41,7 @@ vi.mock("../src/lib/nativeShell", async (original) => ({
     };
   },
 }));
-vi.mock("../src/ui/contrib/runtime-door", () => ({
+vi.mock("@/ui/contrib/runtime-door", () => ({
   refreshRuntimePackUxPlugins: vi.fn(async () => {}),
 }));
 vi.mock("sonner", () => ({

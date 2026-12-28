@@ -218,7 +218,7 @@ impl ScopedWatcherFixture {
                 let input = &input;
                 let agent = &agent;
                 Box::pin(async move {
-                    if let (Some(node_did), Some(session_id)) =
+                    let session_created = if let (Some(node_did), Some(session_id)) =
                         (input["node_did"].as_str(), input["session_id"].as_str())
                     {
                         crate::session::ensure_session_in_txn(
@@ -233,8 +233,10 @@ impl ScopedWatcherFixture {
                                 created_at: "2026-01-01T00:00:00Z",
                             },
                         )
-                        .await?;
-                    }
+                        .await?
+                    } else {
+                        false
+                    };
                     let created = txn
                         .execute_client_signed_create(
                             "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
@@ -245,10 +247,12 @@ impl ScopedWatcherFixture {
                     let doc_id = gents_store::graphql::created_doc_id(&created, "AgentRequest")?;
                     txn.add_actor_relationship("AgentRequest", &doc_id, "working_agent", agent)
                         .await?;
-                    if let (Some(node_did), Some(session_id)) =
-                        (input["node_did"].as_str(), input["session_id"].as_str())
-                    {
-                        grant_session_worker_in_txn(txn, node_did, session_id, agent).await?;
+                    if session_created {
+                        if let (Some(node_did), Some(session_id)) =
+                            (input["node_did"].as_str(), input["session_id"].as_str())
+                        {
+                            grant_session_worker_in_txn(txn, node_did, session_id, agent).await?;
+                        }
                     }
                     Ok::<_, anyhow::Error>(doc_id)
                 })

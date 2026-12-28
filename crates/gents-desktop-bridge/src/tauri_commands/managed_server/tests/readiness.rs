@@ -64,7 +64,7 @@ fn this_homes_runtime_is_ready_only_once_it_reports_ready() {
     ));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_booting_runtime_is_waited_on_until_it_reports_ready() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -131,7 +131,7 @@ fn an_older_runtime_without_the_lifecycle_field_is_outdated() {
     assert_eq!(version.as_deref(), Some("0.18.2"));
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_booting_runtime_past_the_bound_is_left_running() {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -156,7 +156,7 @@ async fn a_booting_runtime_past_the_bound_is_left_running() {
     .expect_err("the wait is bounded");
     assert!(matches!(error, StartError::StillBooting(_)), "{error}");
 
-    let started = std::time::Instant::now();
+    let started = tokio::time::Instant::now();
     await_runtime_readiness(
         Duration::from_millis(200),
         Duration::from_millis(5),

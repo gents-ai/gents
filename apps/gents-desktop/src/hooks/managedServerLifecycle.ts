@@ -7,8 +7,8 @@ import {
   observeManagedServerOperation,
   unsettledManagedServerError,
   type ManagedServerWait,
-} from "../lib/managedServerStartup";
-import { errorText } from "../lib/errorText";
+} from "@/lib/managedServerStartup";
+import { errorText } from "@/lib/errorText";
 
 type RestoreOptions = {
   onWait?: (wait: ManagedServerWait | null) => void;

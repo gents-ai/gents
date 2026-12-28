@@ -6,7 +6,7 @@ import type {
   ToolServiceTestResult,
 } from "@source-inc/gents-desktop-client";
 
-import { actionFailure, shownFailure } from "./actionFailure";
+import { plainFailure, shownFailure, type ReportFailure } from "./actionFailure";
 
 const CHANGES = {
   saveNodeConfig: "save the node",
@@ -42,7 +42,7 @@ export type ConfigRequest<K extends ConfigChange> = Parameters<DesktopApiAdapter
 
 type ConfigActionParams = {
   api: DesktopApiAdapter;
-  reportFailure: (message: string) => void;
+  reportFailure: ReportFailure;
   mutateSnapshot: <T>(operation: () => Promise<T>) => Promise<T>;
 };
 
@@ -66,7 +66,7 @@ export function createConfigActions({
       }
       return snapshot;
     } catch (error) {
-      reportFailure(actionFailure(label, error));
+      reportFailure(...plainFailure(label, error));
       throw shownFailure(error);
     }
   }

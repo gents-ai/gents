@@ -3,7 +3,7 @@ import { CircleHelp, Inbox } from "lucide-react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import type { RenderedToolCallView } from "@source-inc/gents-desktop-client";
-import { ToolIcon } from "../src/ui/screens/tool-icon";
+import { ToolIcon } from "@/ui/screens/tool-icon";
 
 const filing = (input: object) =>
   ({

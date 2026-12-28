@@ -244,6 +244,12 @@ pub(crate) struct DocumentCreateArgs {
     #[arg(long, help = "Locally authored SDL for the application collection")]
     pub(crate) schema: PathBuf,
     #[arg(
+        long = "policy",
+        value_name = "PATH",
+        help = "Locally authored application policy JSON used to resolve @policy(id: \"$PolicyName\") placeholders in --schema (repeatable)"
+    )]
+    pub(crate) policies: Vec<PathBuf>,
+    #[arg(
         value_name = "COLLECTION",
         help = "Collection (GraphQL type), e.g. Goal"
     )]

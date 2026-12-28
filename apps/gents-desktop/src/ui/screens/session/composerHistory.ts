@@ -15,7 +15,7 @@ import {
   type ComposerHandle,
   type ComposerPart,
 } from "@gents/ui/conversation";
-import { SKILL_ID_PATTERN, splitSkillLines } from "@/lib/skillLines";
+import { SKILL_ID_PATTERN, splitSkillLines } from "@/ui/lib/skillLines";
 
 /** a message the person sent in this session, as the composer gets it back */
 export type SentMessage = { text: string; skills: string[] };

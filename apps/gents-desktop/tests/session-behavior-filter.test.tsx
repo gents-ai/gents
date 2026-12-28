@@ -4,10 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 
-import { emptyFilter, matchesSource } from "../src/ui/lib/session-filter";
-import { SessionFilters } from "../src/ui/screens/SessionFilters";
-import { StartedByAutomation } from "../src/ui/screens/SessionHeader";
-import { href } from "../src/ui/lib/router";
+import { emptyFilter, matchesSource } from "@/ui/lib/session-filter";
+import { SessionFilters } from "@/ui/screens/SessionFilters";
+import { StartedByAutomation } from "@/ui/screens/SessionHeader";
+import { href } from "@/ui/lib/router";
 import { node, renderIn, testApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { selection } from "../src/hooks/selectionStore";
+import { selection } from "@/hooks/selectionStore";
 import { testApp } from "./app-fixture";
 
 const routed = (itemId: string) => ({

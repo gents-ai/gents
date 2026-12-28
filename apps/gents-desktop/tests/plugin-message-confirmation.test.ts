@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { confirmPluginMessage } from "../src/lib/nativeShell";
+import { confirmPluginMessage } from "@/lib/nativeShell";
 
 afterEach(() => {
   delete (window as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;

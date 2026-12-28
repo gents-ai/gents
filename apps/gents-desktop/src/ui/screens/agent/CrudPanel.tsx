@@ -1,7 +1,7 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
-import type { NodeView } from "../../../hooks/fleetStore";
-import { leave, navigate, replace, type Route } from "@/lib/router";
+import type { NodeView } from "@/hooks/fleetStore";
+import { leave, navigate, replace, type Route } from "@/ui/lib/router";
 import { NEW_ITEM } from "./draftItems";
 import { ListDetail, type ListRow } from "./ListDetail";
 

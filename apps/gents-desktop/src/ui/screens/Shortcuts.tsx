@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { Button } from "@gents/ui/components/button";
 import {
   Dialog,
   DialogContent,
@@ -6,39 +7,26 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@gents/ui/components/dialog";
-import { Kbd } from "@gents/ui/components/kbd";
-import { currentRoute, navigate } from "@/lib/router";
-import { isMacTauriShell } from "../../lib/shellPlatform";
-import { useHomeDid, useSelectedNodeDid } from "@/hooks/useClient";
+import { useChosenKeys } from "@/ui/commands/keys";
+import { currentRoute, navigate } from "@/ui/lib/router";
+import { COMMAND_GROUPS, fixedKeys } from "./fixedKeys";
+import { useHomeDid, useSelectedNodeDid } from "@/ui/hooks/useClient";
 import { ArrowLeft, ArrowRight, BellDot, History, PanelLeft } from "lucide-react";
-import { sidebar } from "@/app/sidebarChange";
-import { useApp } from "@/app/AppContext";
-import { switchToNode } from "@/app/NodeSwitcher";
-import { previousNode } from "../../hooks/activeNode";
-import { sessionBack, sessionForward, stepTo } from "../../hooks/sessionTrail";
-import { seenMarks } from "@/app/sessionViews";
-import { isNew } from "@/lib/seen";
-import { defaultScope, recentInScope, scopeContextOf } from "@/lib/scope";
-import { nodeOf, sessionKeyOf } from "../../hooks/fleetStore";
-import "@/commands/app";
-import {
-  keysTextOf,
-  useCommand,
-  useCommands,
-  type Command,
-  type CommandGroup,
-} from "@/commands/commands";
-import { useCommandKeys } from "@/commands/dispatch";
+import { sidebar } from "@/ui/app/sidebarChange";
+import { useApp } from "@/ui/app/AppContext";
+import { switchToNode } from "@/ui/app/NodeSwitcher";
+import { previousNode } from "@/hooks/activeNode";
+import { sessionBack, sessionForward, stepTo } from "@/hooks/sessionTrail";
+import { seenMarks } from "@/ui/app/sessionViews";
+import { isNew } from "@/ui/lib/seen";
+import { defaultScope, recentInScope, scopeContextOf } from "@/ui/lib/scope";
+import { nodeOf, sessionKeyOf } from "@/hooks/fleetStore";
+import "@/ui/commands/app";
+import { keysOf, useCommand, useCommands, type Command } from "@/ui/commands/commands";
+import { useCommandKeys } from "@/ui/commands/dispatch";
 import "./SearchPalette";
-import { IN_DESKTOP, IS_MAC, MOD } from "./shortcutKeys";
-
-/* keys handled where they apply rather than as commands, named here so the
-   reference is whole */
-const ELSEWHERE: [string, string][] = [
-  [`${MOD}↵`, "Send a follow-up the other way: steer or queue"],
-];
-
-const GROUPS: CommandGroup[] = ["Pages", "Nodes", "Panel", "Session", "Help"];
+import { ChordCaps, WrittenKeycaps } from "./settings/KeyEditor";
+import { IN_DESKTOP, IS_MAC } from "./shortcutKeys";
 
 /* Turn steps: ⌥⌘↑/↓ on a Mac. Elsewhere Ctrl+Alt+↑/↓ rotates the screen on
    many Windows PCs (Intel graphics) and switches workspace on some Linux
@@ -237,6 +225,7 @@ export function Shortcuts() {
     run: () => setOpen((o) => !o),
   });
   const commands = useCommands();
+  useChosenKeys();
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="sm:max-w-md" data-testid="shortcuts-help">
@@ -248,53 +237,69 @@ export function Shortcuts() {
               : "The desktop app’s keys. In a browser, tab and window keys stay with the browser."}
           </DialogDescription>
         </DialogHeader>
-        <div className="grid max-h-[60vh] gap-4 overflow-y-auto">
-          {GROUPS.map((group) => (
+        {/* out to the dialog's edges, so the scroll bar stays off the keys */}
+        <div className="-mx-6 grid max-h-[60vh] gap-5 overflow-y-auto px-6">
+          {COMMAND_GROUPS.map((group) => (
             <KeyRows
               key={group}
               title={group}
               rows={rowsOf(commands.filter((c) => c.group === group))}
             />
           ))}
-          <KeyRows title="Composer" rows={ELSEWHERE} />
-          {isMacTauriShell() && (
+          {fixedKeys().map(({ title, rows }) => (
             <KeyRows
-              title="Window"
-              rows={[
-                ["⌘T", "New tab"],
-                ["⌘⇧N", "New window"],
-                ["⌘W", "Close tab or window"],
-                ["⌃Tab / ⌃⇧Tab", "Next / previous tab"],
-              ]}
+              key={title}
+              title={title}
+              rows={rows.map(([keys, does]) => ({
+                does,
+                keys: <WrittenKeycaps keys={keys} />,
+              }))}
             />
-          )}
+          ))}
         </div>
+        <Button
+          variant="outline"
+          size="sm"
+          className="justify-self-end"
+          onClick={() => {
+            setOpen(false);
+            navigate({ name: "settings", section: "shortcuts" });
+          }}
+        >
+          Change shortcuts
+        </Button>
       </DialogContent>
     </Dialog>
   );
 }
 
 /* each command with keys, as written on this platform */
-const rowsOf = (commands: readonly Command[]): [string, string][] =>
+const rowsOf = (commands: readonly Command[]): KeyRow[] =>
   commands.flatMap((c) => {
-    const keys = keysTextOf(c);
-    return keys ? [[keys, c.title]] : [];
+    const chords = keysOf(c);
+    if (c.keysText)
+      return [{ does: c.title, keys: <WrittenKeycaps keys={c.keysText} /> }];
+    return chords.length
+      ? [{ does: c.title, keys: <ChordCaps chords={chords} /> }]
+      : [];
   });
 
-function KeyRows({ title, rows }: { title: string; rows: [string, string][] }) {
+type KeyRow = { does: string; keys: ReactNode };
+
+/* names down one edge and keys down the other, so both line up through every
+   group, however long a key is */
+function KeyRows({ title, rows }: { title: string; rows: KeyRow[] }) {
   if (!rows.length) return null;
   return (
-    <section className="grid gap-2">
+    <section className="grid gap-1">
       <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
         {title}
       </h3>
-      <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-sm">
-        {rows.map(([keys, action]) => (
-          <div key={`${keys}${action}`} className="contents">
-            <dt>
-              <Kbd>{keys}</Kbd>
-            </dt>
-            <dd className="text-muted-foreground">{action}</dd>
+      <dl className="text-sm">
+        {rows.map(({ does, keys }) => (
+          <div key={does} className="flex min-h-8 items-center justify-between gap-4">
+            <dt>{does}</dt>
+            <dd className="flex shrink-0 items-center gap-2">{keys}</dd>
           </div>
         ))}
       </dl>

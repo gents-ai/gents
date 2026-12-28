@@ -10,13 +10,13 @@ import type {
   DesktopSessionSnapshot,
 } from "@source-inc/gents-desktop-client";
 
-import { applyFleetSnapshot } from "../src/hooks/fleetStore";
-import { readSession, writeSession } from "../src/hooks/sessionStore";
+import { applyFleetSnapshot } from "@/hooks/fleetStore";
+import { readSession, writeSession } from "@/hooks/sessionStore";
 import { admittingProjection, shellStores } from "./shell-fixture";
-import { reconcileSelection } from "../src/hooks/selectionReconcile";
-import { createSelectionActions } from "../src/hooks/selectionActions";
-import { createSelectionStore, useSelection } from "../src/hooks/selectionStore";
-import { createChatActions } from "../src/hooks/chatActions";
+import { reconcileSelection } from "@/hooks/selectionReconcile";
+import { createSelectionActions } from "@/hooks/selectionActions";
+import { createSelectionStore, useSelection } from "@/hooks/selectionStore";
+import { createChatActions } from "@/hooks/chatActions";
 import { memorySendAttachments } from "./send-attachments-fixture";
 
 const initialDeployment = {

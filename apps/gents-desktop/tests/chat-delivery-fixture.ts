@@ -1,4 +1,4 @@
-import { createChatDelivery } from "../src/hooks/chatDelivery";
+import { createChatDelivery } from "@/hooks/chatDelivery";
 import { shellStores } from "./shell-fixture";
 import { memorySendAttachments } from "./send-attachments-fixture";
 import type {

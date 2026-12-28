@@ -7,13 +7,13 @@ import type {
 } from "@source-inc/gents-desktop-client";
 import type { JobProgress } from "@source-inc/gents-desktop-client/generated/JobProgress";
 
-import { JobProgressBody, JobStages } from "../src/ui/screens/jobParts";
-import { registerSurface } from "../src/ui/app/surfaces";
+import { JobProgressBody, JobStages } from "@/ui/screens/jobParts";
+import { registerSurface } from "@/ui/app/surfaces";
 import {
   WORKFLOWS_SURFACE,
   WorkflowStrip,
   WorkflowsSurface,
-} from "../src/ui/screens/WorkflowsSurface";
+} from "@/ui/screens/WorkflowsSurface";
 import { node, renderIn, testApp } from "./app-fixture";
 import { harnessWorkflowRuns } from "./ui-harness/desktopHarness";
 

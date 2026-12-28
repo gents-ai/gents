@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { AVATARS, avatarFor, randomAvatar, shownAvatar } from "@/lib/avatar";
+import { AVATARS, avatarFor, randomAvatar, shownAvatar } from "@/ui/lib/avatar";
 
 describe("node avatars", () => {
   it("maps names deterministically across the complete asset set", () => {

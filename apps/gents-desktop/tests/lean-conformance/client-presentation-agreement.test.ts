@@ -10,7 +10,7 @@ import {
 import { deployment } from "../config-panel-wiring/fixtures";
 
 import type { ChatShellProjection } from "@source-inc/gents-desktop-chat";
-import { presentedComposerSendStatus } from "../../src/ui/screens/session/composerParts";
+import { presentedComposerSendStatus } from "@/ui/screens/session/composerParts";
 import { runLeanGeneratorJson } from "./leanGenerator";
 
 type GeneratedPresentationCase = {

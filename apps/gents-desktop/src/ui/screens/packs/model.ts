@@ -2,19 +2,20 @@ import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { createStore } from "zustand/vanilla";
 import type { InstalledPack, PackInfo } from "@source-inc/gents-desktop-client";
-import type { UxPluginRecord } from "@/contrib/plugins-store";
-import type { Contribution } from "@/contrib/types";
-import type { NodeView } from "../../../hooks/fleetStore";
-import type { ScrollPlace } from "@/hooks/useKeptScroll";
-import { errorText } from "../../../lib/errorText";
-import type { RegistryPage } from "../agent/useRegistrySearch";
+import type { UxPluginRecord } from "@/ui/contrib/plugins-store";
+import type { Contribution } from "@/ui/contrib/types";
+import type { NodeView } from "@/hooks/fleetStore";
+import type { ScrollPlace } from "@/ui/hooks/useKeptScroll";
+import { errorText } from "@/lib/errorText";
+import { newestWins } from "@/lib/reads";
+import type { RegistryPage } from "@/ui/screens/agent/useRegistrySearch";
 import {
   kindOf,
   PACK_KINDS,
   packContents,
   SETTING_KINDS,
   type PackItem,
-} from "../agent/packContents";
+} from "@/ui/screens/agent/packContents";
 
 type PackApi = {
   listInstalledPacks: (nodeDid?: string) => Promise<{ packs: InstalledPack[] }>;
@@ -72,15 +73,23 @@ const account = createStore<{ username: string | null | undefined }>(() => ({
   username: undefined,
 }));
 
-export async function readRegistryAccount(api: {
-  readPackAccount: () => Promise<{ account: { username: string } }>;
-}) {
-  if (account.getState().username !== undefined) return;
+const accountReads = newestWins();
+
+/** Reads the account once for the app; `again` reads it anew, where signing
+    in or out may have changed it. */
+export async function readRegistryAccount(
+  api: { readPackAccount: () => Promise<{ account: { username: string } }> },
+  again = false,
+) {
+  if (!again && account.getState().username !== undefined) return;
+  const newest = accountReads.begin();
+  let username: string | null;
   try {
-    account.setState({ username: (await api.readPackAccount()).account.username });
+    username = (await api.readPackAccount()).account.username;
   } catch {
-    account.setState({ username: null });
+    username = null;
   }
+  if (newest()) account.setState({ username });
 }
 
 export const useRegistryAccount = () => useStore(account, (s) => s.username);
@@ -189,6 +198,7 @@ export const keepPackPlace = (place: string, patch: Partial<PackPlace>) =>
 export function resetInstalledPacks() {
   reads.clear();
   installed.setState({ ...UNREAD_PACKS, byNode: {}, info: {} }, true);
+  accountReads.supersede();
   account.setState({ username: undefined });
   listView.setState({ registry: null, scroll: { installed: 0, registry: 0 } });
   packPlaces.setState({}, true);

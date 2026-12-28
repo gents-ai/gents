@@ -9,9 +9,9 @@ import {
   postNotification,
   requestNotifications,
   withdrawNotifications,
-} from "../../../lib/nativeShell";
-import { isMacTauriShell, isMobileTauriShell } from "../../../lib/shellPlatform";
-import { IN_DESKTOP, IS_MAC } from "@/screens/shortcutKeys";
+} from "@/lib/nativeShell";
+import { isMacTauriShell, isMobileTauriShell } from "@/lib/shellPlatform";
+import { IN_DESKTOP, IS_MAC } from "@/ui/screens/shortcutKeys";
 
 export type NotifyPermission = "granted" | "denied" | "default";
 

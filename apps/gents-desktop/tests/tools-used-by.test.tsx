@@ -1,6 +1,6 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { ToolsUsedBy } from "../src/ui/screens/agent/ToolsSummary";
+import { ToolsUsedBy } from "@/ui/screens/agent/ToolsSummary";
 import { renderIn, testApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 

@@ -4,12 +4,15 @@ EXTENDS TLC
 
 \* Lean `SessionSearchIndex.decideCommit`.
 decideCommit_table ==
-  ((<<"matches_snapshot">> :> "commit_chunks"
-    @@ <<"already_covered">> :> "drop_covered")
-   @@ <<"advanced_partially">> :> "retry_from_fresh_watermark")
+  (((<<"matches_snapshot", "current">> :> "commit_chunks"
+     @@ <<"matches_snapshot", "stale">> :> "commit_chunks")
+    @@ <<"already_covered", "current">> :> "drop_covered")
+   @@ ((<<"already_covered", "stale">> :> "retry_from_fresh_watermark"
+        @@ <<"advanced_partially", "current">> :> "retry_from_fresh_watermark")
+       @@ <<"advanced_partially", "stale">> :> "retry_from_fresh_watermark"))
 
-decideCommit(check) ==
-  decideCommit_table[<<check>>]
+decideCommit(check, cut) ==
+  decideCommit_table[<<check, cut>>]
 
 \* Lean `SessionSearchIndex.decideIndex`.
 decideIndex_table ==
@@ -40,5 +43,27 @@ decideIndex_table ==
 
 decideIndex(backlog, activity, trigger, ownership) ==
   decideIndex_table[<<backlog, activity, trigger, ownership>>]
+
+\* Lean `SessionSearchIndex.decideRebuild`.
+decideRebuild_table ==
+  ((((<<"current", "active", "background", "native">> :> "keep"
+      @@ <<"current", "active", "background", "holds_import">> :> "keep")
+     @@ (<<"current", "active", "explicit_reindex", "native">> :> "keep"
+         @@ <<"current", "active", "explicit_reindex", "holds_import">> :> "keep"))
+    @@ ((<<"current", "quiet", "background", "native">> :> "keep"
+         @@ <<"current", "quiet", "background", "holds_import">> :> "keep")
+        @@ (<<"current", "quiet", "explicit_reindex", "native">> :> "keep"
+            @@ <<"current", "quiet", "explicit_reindex", "holds_import">> :> "keep")))
+   @@ (((<<"stale", "active", "background", "native">> :> "defer"
+         @@ <<"stale", "active", "background", "holds_import">> :> "keep")
+        @@ (<<"stale", "active", "explicit_reindex", "native">> :> "rebuild"
+            @@ <<"stale", "active", "explicit_reindex", "holds_import">> :> "rebuild"))
+       @@ ((<<"stale", "quiet", "background", "native">> :> "rebuild"
+            @@ <<"stale", "quiet", "background", "holds_import">> :> "keep")
+           @@ (<<"stale", "quiet", "explicit_reindex", "native">> :> "rebuild"
+               @@ <<"stale", "quiet", "explicit_reindex", "holds_import">> :> "rebuild"))))
+
+decideRebuild(cut, activity, trigger, contents) ==
+  decideRebuild_table[<<cut, activity, trigger, contents>>]
 
 ====

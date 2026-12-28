@@ -8,12 +8,12 @@ import type { ManagedServerRepairResult } from "@source-inc/gents-desktop-client
 import {
   ensureManagedRuntimeServing,
   waitForManagedRuntimePairing,
-} from "../lib/managedRuntimeReadiness";
+} from "@/lib/managedRuntimeReadiness";
 import {
   observeManagedServerOperation,
   type ManagedServerWait,
-} from "../lib/managedServerStartup";
-import { newestWins } from "../lib/reads";
+} from "@/lib/managedServerStartup";
+import { newestWins } from "@/lib/reads";
 import type { ClientStore } from "./clientStore";
 import {
   localServer,

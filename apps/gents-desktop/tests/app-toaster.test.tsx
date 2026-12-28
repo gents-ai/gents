@@ -1,8 +1,8 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { toast } from "sonner";
-import { AppToaster } from "../src/ui/app/AppToaster";
-import { preferences, resetPreferences } from "../src/ui/preferences";
+import { AppToaster } from "@/ui/app/AppToaster";
+import { preferences, resetPreferences } from "@/ui/preferences";
 
 afterEach(() => {
   cleanup();

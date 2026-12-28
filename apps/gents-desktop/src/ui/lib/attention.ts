@@ -1,13 +1,13 @@
 import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
-import { isNewItem, mailboxSeen, type MailboxSeen } from "@/app/mailboxSeen";
-import { seenMarks } from "@/app/sessionViews";
+import { isNewItem, mailboxSeen, type MailboxSeen } from "@/ui/app/mailboxSeen";
+import { seenMarks } from "@/ui/app/sessionViews";
 import {
   isSessionQuestion,
   sessionItems,
   sessionKeyOf,
   type FleetState,
-} from "../../hooks/fleetStore";
-import { triageOf } from "@/screens/mailbox-triage";
+} from "@/hooks/fleetStore";
+import { triageOf } from "@/ui/screens/mailbox-triage";
 import { stateOf } from "./live";
 import { isNew } from "./seen";
 

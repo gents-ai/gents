@@ -21,6 +21,7 @@ mod installation_validation;
 mod lsp_catalog;
 mod lsp_config;
 pub mod mailbox_write_decl;
+pub mod memory_chunking;
 pub mod operations;
 mod projection_acp;
 pub use projection_acp::parse_projection_resource_map;
@@ -183,7 +184,9 @@ pub use surface_tool::{confirm_visible_datastore_tool, revalidate_datastore_tool
 pub use surface_tool::{
     merge_datastore_tool_surfaces, MergedSurfaceTools, QueryToolDecl, SurfaceToolDecl, SIGNER_FIELD,
 };
-pub use surface_tool::{validate_datastore_surface, DatastoreSurfaceScope, DatastoreToolSource};
+pub use surface_tool::{
+    validate_datastore_surface, DatastoreSurfaceScope, DatastoreToolSource, InstalledDataAuthority,
+};
 pub use tools::{
     load_agent_context_and_tools_in_txn, load_agent_tools_in_txn, tenant_engineer_tools,
 };
@@ -209,10 +212,11 @@ pub use agent_tool_config::AgentToolConfig;
 
 pub use datastore_tool_surface::{list_datastore_tool_surfaces, DatastoreToolSurfaceDocument};
 pub use page::{
-    is_snake_case_name, is_valid_ux_data_tool_name, list_pages, page_capability_allowed,
-    page_eval_mutation_allowed, resolve_page_data_tool, suggest_snake_case_name,
-    validate_page_capabilities, validate_page_data_against_surfaces, validate_page_data_with,
-    validate_ux_data, PageDataProblem, PageDocument, UxDataSurface, MAX_PAGE_SOURCE_BYTES,
+    declares_data_tool, is_snake_case_name, is_valid_ux_data_tool_name, list_pages,
+    page_capability_allowed, page_data_call_allowed, page_eval_mutation_allowed,
+    resolve_page_data_tool, suggest_snake_case_name, validate_page_capabilities,
+    validate_page_data_against_surfaces, validate_page_data_with, validate_ux_data,
+    PageDataProblem, PageDocument, UxDataSurface, MAX_PAGE_SOURCE_BYTES,
     MAX_UX_DATA_SURFACE_ID_LEN, PAGE_AREAS, PAGE_CAPABILITIES, PAGE_CAPABILITY_EVAL,
 };
 pub use skill::{SkillDocument, SKILL_FIELDS};

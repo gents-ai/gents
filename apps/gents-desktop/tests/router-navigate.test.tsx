@@ -1,7 +1,7 @@
 import { act, render } from "@testing-library/react";
 import { MemoryNavProvider, useNav, type Nav } from "@gents/shell";
 import { describe, expect, it } from "vitest";
-import { bindNav, leave, navigate, replace } from "../src/ui/lib/router";
+import { bindNav, leave, navigate, replace } from "@/ui/lib/router";
 
 describe("navigate", () => {
   it("does not push the route already shown", () => {

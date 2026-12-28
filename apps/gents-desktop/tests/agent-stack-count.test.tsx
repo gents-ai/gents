@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 
-import { NodeAgentStack } from "../src/ui/screens/NodeBehaviorStack";
+import { NodeAgentStack } from "@/ui/screens/NodeBehaviorStack";
 import { node, renderIn, testApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 

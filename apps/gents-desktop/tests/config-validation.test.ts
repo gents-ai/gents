@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { backendSave } from "../src/ui/screens/agent/BackendEditor";
+import { backendSave } from "@/ui/screens/agent/BackendEditor";
 import {
   optionalInteger,
   optionalNumber,
@@ -10,7 +10,7 @@ import {
   requiredGraphqlName,
   requiredHttpUrl,
   validateCronSchedule,
-} from "../src/ui/screens/agent/draft";
+} from "@/ui/screens/agent/draft";
 
 const baseBackend = {
   backendId: "backend",

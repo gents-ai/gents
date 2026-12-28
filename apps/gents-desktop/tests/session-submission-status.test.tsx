@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SessionSubmissionStatus } from "../src/ui/screens/session/composerParts";
+import { SessionSubmissionStatus } from "@/ui/screens/session/composerParts";
 
 describe("kit session submission status", () => {
   it("announces accepted queued work from the canonical workflow projection", () => {

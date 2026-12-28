@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Checkbox } from "@gents/ui/components/checkbox";
 import { Input } from "@gents/ui/components/input";
 import { StackedRow } from "./rows";
-import { SEARCH_FIELD } from "@/lib/textAssist";
+import { SEARCH_FIELD } from "@/ui/lib/textAssist";
 
 /** Select explicit document references; discovery never implicitly grants access. */
 export function DocumentSelection({

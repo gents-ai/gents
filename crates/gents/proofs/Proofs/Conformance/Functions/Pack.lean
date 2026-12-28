@@ -1,3 +1,4 @@
+import Proofs.Pack.Data
 import Proofs.Pack.Operations
 import Proofs.Pack.CorePacks
 import Proofs.Pack.HostedRefusal
@@ -7,6 +8,8 @@ import Proofs.Pack.SourceBuild
 import Proofs.Conformance.Pack
 import Proofs.Conformance.Functions.Documents
 import Proofs.Conformance.Family
+
+attribute [conformance_function] Pack.Data.bound Pack.Data.allowed
 
 namespace Pack.Operations
 

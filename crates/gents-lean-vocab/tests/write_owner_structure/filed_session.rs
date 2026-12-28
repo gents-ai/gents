@@ -27,6 +27,7 @@ const TEXT_SELECTIONS: &[(&str, usize, &str)] = &[
     ("crates/gents-eval/src/runner/embedded/observe.rs", 4, "reads a trial's own home, which no other User shares"),
     ("crates/gents-eval/src/runner/embedded/transcript_fetch.rs", 9, "reads a trial's own home, which no other User shares"),
     ("crates/gents-observe/src/observe/run_timeline_fetch/context_loaders.rs", 1, "scopes the AgentSession itself"),
+    ("crates/gents-session/src/request/interrupt/backlog.rs", 2, "narrows a node-wide operator backlog stop across sessions; each stop settles one row by _docID"),
     ("crates/gents-session/src/session/mailbox.rs", 1, "reads a pack's own collection, whose documents belong to no session"),
     ("crates/gents-session/src/session/origin.rs", 8, "scopes the AgentSession itself"),
     ("crates/gents-session/src/session/output/reconstruct.rs", 1, "its scope is the filed session scope"),

@@ -2,8 +2,8 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { ChipsRow, TagsRow } from "../src/ui/screens/agent/editors";
-import { AgentHoverCard } from "../src/ui/screens/HoverCards";
+import { ChipsRow, TagsRow } from "@/ui/screens/agent/editors";
+import { AgentHoverCard } from "@/ui/screens/HoverCards";
 import { deployment } from "./config-panel-wiring/fixtures";
 import { renderIn, testApp } from "./app-fixture";
 

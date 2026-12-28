@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 SOURCE = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SOURCE / "scripts/evals"))
@@ -854,6 +855,93 @@ class LiveEngineerEvalTests(unittest.TestCase):
     def test_rejects_a_pass_rate_above_one(self):
         result = self.drive("probe", "--out", str(self.out), "--min-pass-rate", "1.5")
         self.assertEqual(result.returncode, 2)
+
+    def test_free_ports_holds_every_socket_open_until_all_ports_are_assigned(self):
+        import live_engineer_eval as driver
+
+        bound = set()
+        peak_bound = 0
+        fail_on = None
+        opened = 0
+        open_sockets = 0
+
+        class ReusingSocket:
+            def __init__(self):
+                nonlocal opened, open_sockets
+                opened += 1
+                open_sockets += 1
+                self.port = None
+                self.closed = False
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                self.close()
+
+            def bind(self, address):
+                nonlocal peak_bound
+                if address != ("127.0.0.1", 0):
+                    raise AssertionError(f"unexpected bind address {address!r}")
+                if fail_on is not None and len(bound) == fail_on:
+                    raise OSError("ephemeral range exhausted")
+                port = 40000
+                while port in bound:
+                    port += 1
+                bound.add(port)
+                peak_bound = max(peak_bound, len(bound))
+                self.port = port
+
+            def getsockname(self):
+                return ("127.0.0.1", self.port)
+
+            def close(self):
+                nonlocal open_sockets
+                if not self.closed:
+                    self.closed = True
+                    open_sockets -= 1
+                if self.port is not None:
+                    bound.discard(self.port)
+                    self.port = None
+
+        with mock.patch.object(driver.socket, "socket", ReusingSocket):
+            self.assertEqual(driver.free_ports(0), [])
+            self.assertEqual(opened, 0)
+            self.assertEqual(driver.free_ports(4), [40000, 40001, 40002, 40003])
+            self.assertEqual(peak_bound, 4)
+            self.assertEqual(bound, set())
+            self.assertEqual(open_sockets, 0)
+            fail_on = 2
+            with self.assertRaises(OSError):
+                driver.free_ports(4)
+            self.assertEqual(bound, set())
+            self.assertEqual(open_sockets, 0)
+
+    def test_free_ports_returns_distinct_loopback_ports_under_contention(self):
+        import socket
+        import live_engineer_eval as driver
+
+        stop = threading.Event()
+        ready = threading.Event()
+
+        def churn_loopback_ports():
+            ready.set()
+            while not stop.is_set():
+                with socket.socket() as listener:
+                    listener.bind(("127.0.0.1", 0))
+
+        worker = threading.Thread(target=churn_loopback_ports)
+        worker.start()
+        try:
+            ready.wait()
+            for _ in range(16):
+                ports = driver.free_ports(16)
+                self.assertEqual(len(ports), 16)
+                self.assertEqual(len(set(ports)), 16)
+                self.assertTrue(all(isinstance(port, int) and port > 0 for port in ports))
+        finally:
+            stop.set()
+            worker.join()
 
 
 if __name__ == "__main__":

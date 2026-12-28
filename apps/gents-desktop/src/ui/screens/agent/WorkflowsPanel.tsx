@@ -1,19 +1,21 @@
 import { useEffect, useState } from "react";
-import { useJobs } from "../../../hooks/jobs";
+import { Workflow as WorkflowIcon } from "lucide-react";
+import { useJobs } from "@/hooks/jobs";
 import { Button } from "@gents/ui/components/button";
 import type { DynamicWorkflows } from "@source-inc/gents-desktop-client";
 import type { JobView } from "@source-inc/gents-desktop-client/generated/JobView";
-import { useApp } from "@/app/AppContext";
-import { errorText } from "../../../lib/errorText";
-import { EmptyList, PackGrouped } from "./ListDetail";
+import { useApp } from "@/ui/app/AppContext";
+import { errorText } from "@/lib/errorText";
+import { PackGrouped } from "./ListDetail";
+import { EmptyPage } from "@/ui/screens/EmptyPage";
 import { Group, Row } from "./rows";
-import { PromoteWorkflowDialog } from "../PromoteWorkflowDialog";
-import { WorkflowRunSheet } from "../WorkflowRunSheet";
-import { nodeKeyOf, type NodeView } from "../../../hooks/fleetStore";
-import { useBootstrap } from "@/hooks/useClient";
-import { href } from "@/lib/router";
-import { NO_SESSIONS, useFleet } from "@/hooks/useFleet";
-import { isLocalNode } from "@/lib/firstRun";
+import { PromoteWorkflowDialog } from "@/ui/screens/PromoteWorkflowDialog";
+import { WorkflowRunSheet } from "@/ui/screens/WorkflowRunSheet";
+import { nodeKeyOf, type NodeView } from "@/hooks/fleetStore";
+import { useBootstrap } from "@/ui/hooks/useClient";
+import { href } from "@/ui/lib/router";
+import { NO_SESSIONS, useFleet } from "@/ui/hooks/useFleet";
+import { isLocalNode } from "@/ui/lib/firstRun";
 import { ACTIVE_STATES, RunHistory, RunningRuns, observedOf } from "./WorkflowRuns";
 
 export function WorkflowsPanel({ deployment }: { deployment: NodeView }) {
@@ -136,10 +138,17 @@ function LocalWorkflows({
         </Group>
       )}
       {dynamic.length === 0 ? (
-        <EmptyList>
-          No workflow scripts yet. A workflow an agent writes in a session appears here
-          once it completes, to keep as a tool.
-        </EmptyList>
+        <EmptyPage
+          icon={WorkflowIcon}
+          title="No workflow scripts yet"
+          tries={[
+            "Write a workflow that reviews my last commit three ways",
+            "Write a workflow where two agents debate an idea",
+          ]}
+        >
+          A workflow runs several agents by a script. One an agent writes in a session
+          appears here once it completes, to keep as a tool.
+        </EmptyPage>
       ) : (
         <Group title="Dynamic workflows">
           {dynamic.map((w) => (

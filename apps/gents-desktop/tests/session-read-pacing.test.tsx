@@ -6,9 +6,9 @@ import {
   type DesktopClientSnapshot,
 } from "@source-inc/gents-desktop-client";
 
-import { startClientObservation } from "../src/hooks/clientObservation";
-import { BURST_MS } from "../src/hooks/projectionController";
-import { LoadingStatus } from "../src/ui/screens/LoadingStatus";
+import { startClientObservation } from "@/hooks/clientObservation";
+import { BURST_MS } from "@/hooks/projectionController";
+import { LoadingStatus } from "@/ui/screens/LoadingStatus";
 import { node, renderIn, testApp } from "./app-fixture";
 import { sessionSnapshot } from "./timeline-fixture";
 

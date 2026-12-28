@@ -2,12 +2,12 @@ import { useState } from "react";
 import { Split } from "lucide-react";
 import type { RenderedTimelineItem } from "@source-inc/gents-desktop-client";
 import type { Action } from "@gents/ui/conversation";
-import { useApp, useView } from "@/app/AppContext";
-import { useTurnInFlight, useSelectedNode } from "@/hooks/useClient";
-import { toastFailure } from "@/lib/failure";
-import { navigate } from "@/lib/router";
-import { focusDraft, writeDraft } from "../../../hooks/draftStore";
-import { sessionDraftKey } from "../../../hooks/shellView";
+import { useApp, useView } from "@/ui/app/AppContext";
+import { useTurnInFlight, useSelectedNode } from "@/ui/hooks/useClient";
+import { toastFailure } from "@/ui/lib/failure";
+import { navigate } from "@/ui/lib/router";
+import { focusDraft, writeDraft } from "@/hooks/draftStore";
+import { sessionDraftKey } from "@/hooks/shellView";
 
 type SentUserMessage = Extract<RenderedTimelineItem, { kind: "userMessage" }>;
 

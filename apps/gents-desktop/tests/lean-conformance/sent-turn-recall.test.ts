@@ -6,7 +6,7 @@ import {
   retireObservedTurns,
   workflowOnSelect,
   type SentTurnRecall,
-} from "../../src/hooks/sentTurnRecall";
+} from "@/hooks/sentTurnRecall";
 import { loadLeanFamilyCases } from "./leanGenerator";
 
 type Entry = { session: number; request: number };

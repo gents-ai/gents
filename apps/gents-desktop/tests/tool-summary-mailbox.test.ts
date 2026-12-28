@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RenderedToolCallView } from "@source-inc/gents-desktop-client";
-import { toolSummary } from "../src/ui/screens/tool-summary";
+import { toolSummary } from "@/ui/screens/tool-summary";
 
 const filed = (args: Record<string, unknown>) =>
   ({

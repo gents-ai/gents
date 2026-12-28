@@ -4,37 +4,32 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createStore } from "zustand/vanilla";
 import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
 
-import { sessionKeyOf, type FleetState, type NodeView } from "../src/hooks/fleetStore";
-import { createSessionShownStore } from "../src/hooks/sessionShown";
-import { changesBetween, type NotifyKind } from "../src/ui/lib/notify/events";
+import { sessionKeyOf, type FleetState, type NodeView } from "@/hooks/fleetStore";
+import { createSessionShownStore } from "@/hooks/sessionShown";
+import { changesBetween, type NotifyKind } from "@/ui/lib/notify/events";
 import {
   notifyPlatform,
   type Notice,
   type NotifyPermission,
   type NotifyPlatform,
-} from "../src/ui/lib/notify/platform";
-import {
-  FOLLOW_WITHIN,
-  MISSED_KEPT,
-  PACE,
-  type PaceDeps,
-} from "../src/ui/lib/notify/pace";
-import { createPluginNotifier } from "../src/ui/lib/notify/plugins";
+} from "@/ui/lib/notify/platform";
+import { FOLLOW_WITHIN, MISSED_KEPT, PACE, type PaceDeps } from "@/ui/lib/notify/pace";
+import { createPluginNotifier } from "@/ui/lib/notify/plugins";
 import {
   BURST_MOST,
   BURST_QUIET,
   noticesFor,
   watchNotifications,
-} from "../src/ui/lib/notify/watch";
+} from "@/ui/lib/notify/watch";
 import {
   notifyMinSeconds,
   notifyOffered,
   preferences,
   resetPreferences,
-} from "../src/ui/preferences";
-import { mailboxSeen, resetMailboxSeen } from "../src/ui/app/mailboxSeen";
-import { resetSessionViews, seenMarks } from "../src/ui/app/sessionViews";
-import { seenMarkOf } from "../src/ui/lib/seen";
+} from "@/ui/preferences";
+import { mailboxSeen, resetMailboxSeen } from "@/ui/app/mailboxSeen";
+import { resetSessionViews, seenMarks } from "@/ui/app/sessionViews";
+import { seenMarkOf } from "@/ui/lib/seen";
 
 const NODE = "did:key:node";
 const START = Date.parse("2026-11-02T12:00:00Z");
@@ -1535,7 +1530,7 @@ describe("the notification settings", () => {
 
   it("switch each kind on this device", async () => {
     const { NotificationsGroup } =
-      await import("../src/ui/screens/settings/NotificationsGroup");
+      await import("@/ui/screens/settings/NotificationsGroup");
     render(<NotificationsGroup />);
     const finished = screen.getByRole("switch", { name: "Finished" });
     expect(finished).toBeChecked();
@@ -1547,7 +1542,7 @@ describe("the notification settings", () => {
 
   it("choose the shortest finished turn told, Off at first and only while Finished is on", async () => {
     const { NotificationsGroup } =
-      await import("../src/ui/screens/settings/NotificationsGroup");
+      await import("@/ui/screens/settings/NotificationsGroup");
     render(<NotificationsGroup />);
     const minimum = () =>
       screen.getByRole("combobox", { name: "Only after working longer than" });
@@ -1572,7 +1567,7 @@ describe("the notification settings", () => {
 
   it("say in place whether the test notification was refused or sent", async () => {
     const { NotificationsGroup } =
-      await import("../src/ui/screens/settings/NotificationsGroup");
+      await import("@/ui/screens/settings/NotificationsGroup");
     vi.spyOn(notifyPlatform, "permission").mockResolvedValue("granted");
     const show = vi
       .spyOn(notifyPlatform, "show")
@@ -1594,7 +1589,7 @@ describe("the notification settings", () => {
 
   it("say they couldn't read the system's settings, not that notifications are on", async () => {
     const { NotificationsGroup } =
-      await import("../src/ui/screens/settings/NotificationsGroup");
+      await import("@/ui/screens/settings/NotificationsGroup");
     vi.spyOn(notifyPlatform, "permission").mockRejectedValue(new Error("not allowed"));
     render(<NotificationsGroup />);
     expect(
@@ -1608,7 +1603,7 @@ describe("the notification settings", () => {
 
   it("never ask the system by being shown, only when the person presses Turn on", async () => {
     const { NotificationsGroup } =
-      await import("../src/ui/screens/settings/NotificationsGroup");
+      await import("@/ui/screens/settings/NotificationsGroup");
     vi.spyOn(notifyPlatform, "permission").mockResolvedValue("default");
     const request = vi.spyOn(notifyPlatform, "request").mockResolvedValue("granted");
     render(<NotificationsGroup />);
@@ -1626,7 +1621,7 @@ describe("the notification settings", () => {
 
   it("count Turn on as the offer, even when the system leaves it unanswered", async () => {
     const { NotificationsGroup } =
-      await import("../src/ui/screens/settings/NotificationsGroup");
+      await import("@/ui/screens/settings/NotificationsGroup");
     vi.spyOn(notifyPlatform, "permission").mockResolvedValue("default");
     vi.spyOn(notifyPlatform, "request").mockResolvedValue("default");
     render(<NotificationsGroup />);
@@ -1637,7 +1632,7 @@ describe("the notification settings", () => {
 
   it("say so where the device has no system notifications", async () => {
     const { NotificationsGroup } =
-      await import("../src/ui/screens/settings/NotificationsGroup");
+      await import("@/ui/screens/settings/NotificationsGroup");
     const request = vi.spyOn(notifyPlatform, "request");
     notifyPlatform.supported = false;
     render(<NotificationsGroup />);
@@ -1649,8 +1644,7 @@ describe("the notification settings", () => {
   });
 
   it("have their own Settings section for everyone", async () => {
-    const { SettingsScreen } =
-      await import("../src/ui/screens/settings/SettingsScreen");
+    const { SettingsScreen } = await import("@/ui/screens/settings/SettingsScreen");
     const { renderIn, testApp } = await import("./app-fixture");
     renderIn(testApp(), <SettingsScreen section="notifications" />);
     expect(screen.getByRole("switch", { name: "Finished" })).toBeInTheDocument();

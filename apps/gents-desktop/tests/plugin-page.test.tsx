@@ -7,11 +7,11 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useEffect, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createUxContext } from "@/contrib/plugin";
-import { FrameViewport } from "@/contrib/react/frame-viewport";
-import type { SandboxHost } from "@/contrib/sandbox-host";
-import { PLUGIN_PAGE_AREA } from "@/contrib/types";
-import { PluginPageScreen } from "@/screens/PluginPageScreen";
+import { createUxContext } from "@/ui/contrib/plugin";
+import { FrameViewport } from "@/ui/contrib/react/frame-viewport";
+import type { SandboxHost } from "@/ui/contrib/sandbox-host";
+import { PLUGIN_PAGE_AREA } from "@/ui/contrib/types";
+import { PluginPageScreen } from "@/ui/screens/PluginPageScreen";
 import { node, publish, renderIn, testApp } from "./app-fixture";
 
 const disposers: Array<() => void> = [];

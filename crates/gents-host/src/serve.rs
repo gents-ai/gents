@@ -535,6 +535,13 @@ async fn stall_after_client_access(path: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
+async fn read_boot_last_error(home_dir: &Path, user_home: Option<&Path>) -> Option<String> {
+    if !gents_service::home_state::is_default_home(home_dir) {
+        return None;
+    }
+    gents_service::repair::reason::read_last_error(user_home?, None).await
+}
+
 async fn serve_foreground(
     mut args: ServeArgs,
     executor: edge::Edge,
@@ -591,6 +598,40 @@ async fn serve_foreground(
             .saturating_add(gents::runtime::shutdown::node_close_budget()),
     )
     .await?;
+    let boot_id = {
+        let user_home = gents_service::native_service::user_home().ok();
+        let last_error = read_boot_last_error(&home_dir, user_home.as_deref()).await;
+        let sentinel_home = home_dir.clone();
+        let runtime_version = client.version().version.to_owned();
+        match nuclei::task::spawn_blocking(move || {
+            gents_service::boot_sentinel::record_boot_start(
+                &sentinel_home,
+                &runtime_version,
+                false,
+                last_error,
+            )
+        })
+        .await
+        {
+            Ok(outcome) => {
+                if let Some(unclean) = outcome.recorded_unclean_exit.as_ref() {
+                    tracing::warn!(
+                        prior_boot_id = %unclean.boot_id,
+                        prior_pid = unclean.pid,
+                        prior_started_at = %unclean.started_at,
+                        unclean_streak = outcome.history.unclean_streak,
+                        recommended_posture = ?outcome.recommended_posture,
+                        "detected unclean exit from previous runtime boot"
+                    );
+                }
+                Some(outcome.sentinel.boot_id)
+            }
+            Err(error) => {
+                tracing::warn!(%error, "could not record runtime boot sentinel");
+                None
+            }
+        }
+    };
     let backend_store_key =
         gents_store::local::store_key::open_home_store_key(&home_dir, &data_dir).await?;
     let protected_backend = gents_store::local::backend_protection::ProtectedBackendStore::open(
@@ -1525,6 +1566,18 @@ async fn serve_foreground(
         runtime.shutdown_node(runtime_result.is_ok()),
     )
     .await;
+    if runtime_result.is_ok() {
+        if let Some(boot_id) = boot_id {
+            let sentinel_home = home_dir.clone();
+            if let Err(error) = nuclei::task::spawn_blocking(move || {
+                gents_service::boot_sentinel::record_clean_shutdown(&sentinel_home, &boot_id)
+            })
+            .await
+            {
+                tracing::warn!(%error, "could not mark runtime boot sentinel as clean exit");
+            }
+        }
+    }
     runtime_result
 }
 
@@ -2973,5 +3026,47 @@ mod shim_host_tests {
             clamp_tool_ceiling_bash(readwrite, crate::args::BashModeArg::WorkspaceWrite).bash(),
             gents_documents::BashMode::Unrestricted
         );
+    }
+
+    #[nuclei::test]
+    async fn boot_last_error_reads_user_home_log_only_for_default_home() {
+        let relative_log = if cfg!(target_os = "macos") {
+            Path::new("Library/Logs/gents/runtime-errors.log")
+        } else {
+            Path::new(".local/state/gents/runtime-errors.log")
+        };
+
+        let temp_user_home = tempfile::tempdir().unwrap();
+        let user_error_log = temp_user_home.path().join(relative_log);
+        fs::create_dir_all(user_error_log.parent().unwrap()).unwrap();
+        fs::write(
+            &user_error_log,
+            "2026-12-28T00:00:00Z INFO starting gents\n\
+             Error: earlier transient failure\n\
+             2026-12-28T00:01:00Z INFO restarting\n\
+             Error: store key unavailable\n",
+        )
+        .unwrap();
+
+        let default_home = resolve_home_dir(None);
+        let default_decoy_log = default_home.join(relative_log);
+        fs::create_dir_all(default_decoy_log.parent().unwrap()).unwrap();
+        fs::write(&default_decoy_log, "Error: decoy inside default home\n").unwrap();
+
+        let isolated = tempfile::tempdir().unwrap();
+        let isolated_home = isolated.path().join("isolated");
+        let isolated_decoy_log = isolated_home.join(relative_log);
+        fs::create_dir_all(isolated_decoy_log.parent().unwrap()).unwrap();
+        fs::write(&isolated_decoy_log, "Error: decoy inside isolated home\n").unwrap();
+
+        let from_default = read_boot_last_error(&default_home, Some(temp_user_home.path())).await;
+        let from_default_without_user_home = read_boot_last_error(&default_home, None).await;
+        let from_isolated = read_boot_last_error(&isolated_home, Some(temp_user_home.path())).await;
+
+        fs::remove_file(&default_decoy_log).unwrap();
+
+        assert_eq!(from_default.as_deref(), Some("store key unavailable"));
+        assert_eq!(from_default_without_user_home, None);
+        assert_eq!(from_isolated, None);
     }
 }

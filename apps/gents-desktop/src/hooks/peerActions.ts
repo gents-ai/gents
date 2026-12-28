@@ -6,7 +6,7 @@ import type {
   DesktopApiAdapter,
   DesktopClientSnapshot,
 } from "@source-inc/gents-desktop-client";
-import { shownFailure } from "./actionFailure";
+import { shownFailure, type ReportFailure } from "./actionFailure";
 import type { ShellStores } from "./shellProjection";
 import { clientStatus } from "./clientStore";
 
@@ -16,7 +16,7 @@ type PeerActionParams = {
   ensureDesktopClientStarted: () => Promise<DesktopClientSnapshot>;
   mutateSnapshot: <T>(operation: () => Promise<T>) => Promise<T>;
   refreshSnapshot: () => Promise<void>;
-  reportFailure: (message: string) => void;
+  reportFailure: ReportFailure;
   selectNode: (nodeDid: string | null) => void;
 };
 

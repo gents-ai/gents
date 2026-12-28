@@ -1,7 +1,7 @@
 /* This computer's home folder, read once from the shell on first use. A
    path from another node's host must not be shown against it. */
 import { useSyncExternalStore } from "react";
-import { homeFolder } from "../../lib/nativeShell";
+import { homeFolder } from "@/lib/nativeShell";
 
 let home: string | null = null;
 let requested = false;

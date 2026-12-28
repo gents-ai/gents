@@ -1,13 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  ChipsRow,
-  FactRow,
-  LongFactRow,
-  TagsRow,
-} from "../src/ui/screens/agent/editors";
-import { ReadOnlyConfig } from "../src/ui/screens/agent/rows";
+import { ChipsRow, FactRow, LongFactRow, TagsRow } from "@/ui/screens/agent/editors";
+import { ReadOnlyConfig } from "@/ui/screens/agent/rows";
 
 const long = "a-skill-whose-name-runs-well-past-the-width-of-one-chip";
 

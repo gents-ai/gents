@@ -7,7 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@gents/ui/components/dropdown-menu";
-import { Hint } from "../Hint";
+import { Hint } from "@/ui/screens/Hint";
 import type { ComposerAction } from "./composerActions";
 
 /** The "+" at the start of the composer's action row. */

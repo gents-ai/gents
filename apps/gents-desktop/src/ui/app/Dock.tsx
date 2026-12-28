@@ -8,15 +8,15 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@gents/ui/components/dropdown-menu";
-import { Hint } from "@/screens/Hint";
-import { useAriaKeys, useKeysHint } from "@/commands/commands";
+import { Hint } from "@/ui/screens/Hint";
+import { useAriaKeys, useKeysHint } from "@/ui/commands/commands";
 import { PanelMenu } from "./PanelMenu";
 import { cn } from "@gents/ui/lib/utils";
 import { dockView } from "./dock-scope";
 import { useSurfaces, type Placement, type Surface } from "./surfaces";
 import { dockScopeOf, useDockFor } from "./workspace";
-import { useFleet } from "../hooks/useFleet";
-import { useDragReorder } from "../hooks/useDragReorder";
+import { useFleet } from "@/ui/hooks/useFleet";
+import { useDragReorder } from "@/ui/hooks/useDragReorder";
 
 const DOCK_PANEL_ID = "dock-panel";
 export const dockTabId = (surface: string) => `dock-tab-${surface}`;
@@ -382,13 +382,10 @@ function AddTab({
           <Plus />
         </DropdownMenuTrigger>
       </Hint>
-      <DropdownMenuContent
-        align="start"
-        className="w-48 text-xs [&_[role=menuitem]]:text-xs"
-      >
+      <DropdownMenuContent align="start" className="w-48 text-xs">
         {available.map((s) => (
           <DropdownMenuItem key={s.id} onClick={() => onOpen(s.id)}>
-            <s.icon className="size-4" />
+            <s.icon />
             <span className="flex-1">{s.title}</span>
           </DropdownMenuItem>
         ))}

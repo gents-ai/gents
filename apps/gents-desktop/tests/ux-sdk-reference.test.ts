@@ -5,8 +5,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import * as sdk from "@/sandbox/sdk-exports";
-import { renderSdkReference, SDK_ENTRIES, TOKEN_ROLES } from "@/sandbox/sdk-reference";
+import * as sdk from "@/ui/sandbox/sdk-exports";
+import {
+  renderSdkReference,
+  SDK_ENTRIES,
+  TOKEN_ROLES,
+} from "@/ui/sandbox/sdk-reference";
 
 const UX_DIR = join(__dirname, "../../../crates/gents-pack/src/plugin/ux");
 const REFERENCE = join(UX_DIR, "sdk_reference.md");
