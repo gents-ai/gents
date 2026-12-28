@@ -58,8 +58,14 @@ pub(super) fn render_background_completion_metrics(
         "Background-completion continuation epochs grouped by durable delivery state.",
     );
     let mut epochs_by_state = BTreeMap::<&str, i64>::new();
-    for epoch in &diagnostics.epochs {
-        *epochs_by_state.entry(epoch.state.as_str()).or_default() += 1;
+    if diagnostics.epoch_counts_by_state.is_empty() {
+        for epoch in &diagnostics.epochs {
+            *epochs_by_state.entry(epoch.state.as_str()).or_default() += 1;
+        }
+    } else {
+        for (state, count) in &diagnostics.epoch_counts_by_state {
+            epochs_by_state.insert(state.as_str(), *count as i64);
+        }
     }
     for (state, count) in epochs_by_state {
         push_metric_sample(

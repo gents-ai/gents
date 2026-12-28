@@ -39,6 +39,8 @@ def cases : List Case :=
   , ⟨"superseded_same_assignment_origins", ⟨900,a,2⟩, [⟨1,1,a⟩,⟨2,2,b⟩], [], true, none⟩
   , ⟨"failed_goal_creation_retry_keeps_exact_snapshot", ⟨900,.referenced 3 800,1⟩,
       [⟨1,1,.unassigned⟩], [⟨⟨800,.unassigned,1⟩,.failed,true⟩], false, some 800⟩
+  , ⟨"sequential_wakes_capture_only_unacknowledged", ⟨900,a,3⟩,
+      [⟨1,1,a⟩,⟨2,2,a⟩,⟨3,3,a⟩], [⟨⟨800,a,1⟩,.completed,false⟩,⟨⟨801,a,2⟩,.completed,false⟩], false, none⟩
   ]
 
 inductive ScopeKind where
@@ -118,6 +120,6 @@ def receipt : Family ReceiptInput ReceiptOutput where
         (·.messageId)
       current := (current claim notifications receipts i.retryParent).map (·.messageId) }
 
-example : cases.length = 11 := by decide
+example : cases.length = 12 := by decide
 
 end Conformance.GoalWakeReceiptContracts
