@@ -166,7 +166,7 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
             "ok": true,
             "verb": "new",
             "usage": { "argv": ["new", "<agent>"], "options": { "prompt": "..." } },
-            "description": "Start an agent on a task in the background. Its answer arrives later as a message here, after any helpers it starts report. Returns session_id, request_id, and tool_call_id immediately; end your turn instead of polling. Kill the call with process cancel.",
+            "description": "Start an agent on a task in the background. Its answer arrives later as a message here, after any helpers it starts report. A completed turn can have an active Goal. Use sessions output with tool_call_doc_id for the full result. Returns session_id, request_id, and tool_call_id immediately; end your turn instead of polling. Kill the call with process cancel.",
             "options": {
                 "agent": "Target agent name (may also be passed positionally as argv[1]).",
                 "prompt": "Text prompt to send (provide exactly one of prompt/message or task).",
@@ -180,7 +180,7 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
             "ok": true,
             "verb": "message",
             "usage": { "argv": ["message", "<session_id>"], "options": { "message": "...", "delivery": "queue" } },
-            "description": "Send a message to a reachable agent session (never an agent name, this conversation, or the session that started you). Returns request_id, delivery, and tool_call_id immediately; the answer arrives later.",
+            "description": "Send a message to a reachable agent session (never an agent name, this conversation, or the session that started you). Returns request_id, delivery, and tool_call_id immediately; the answer arrives later. The completion reports the turn separately from any Goal. Use sessions output with tool_call_doc_id for the full result.",
             "options": {
                 "session_id": "Target session_id (may also be passed positionally as argv[1]).",
                 "message": "Text message to send (provide exactly one of message/prompt or task).",

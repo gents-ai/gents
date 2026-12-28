@@ -9,6 +9,10 @@ use gents_store::config_client::ConfigAccess;
 #[cfg(test)]
 use gents_store::graphql::escape_graphql_string;
 
+mod notice;
+
+pub(in crate::runtime::agent::daemon) use notice::project_history;
+
 fn current_keys(claimed: &[String], acknowledged: &[String]) -> Vec<String> {
     let acknowledged = acknowledged.iter().collect::<BTreeSet<_>>();
     claimed
@@ -67,7 +71,7 @@ pub(super) async fn load(
     let Some(cutoff) = cutoff else {
         return Ok(Vec::new());
     };
-    access
+    let notifications = access
         .transact_readonly("request.wake_input", |txn| {
             Box::pin(async move {
                 let mut assignments = gents_observe::goal::load_request_assignment_scopes(
@@ -270,12 +274,20 @@ pub(super) async fn load(
                     );
                     let mut row = TaggedMessage::unassociated(message);
                     row.physical_header = Some(header.doc_id);
-                    notifications.push(row);
+                    notifications.push((header.message.completion_notice(), row));
                 }
                 Ok(notifications)
             })
         })
-        .await
+        .await?;
+    let mut projected = Vec::with_capacity(notifications.len());
+    for (notice, mut row) in notifications {
+        if let Some(notice) = notice {
+            row.message = notice::project(access, request, &notice, &row.message, false).await?;
+        }
+        projected.push(row);
+    }
+    Ok(projected)
 }
 
 #[cfg(test)]

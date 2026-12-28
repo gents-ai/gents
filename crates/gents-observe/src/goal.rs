@@ -94,7 +94,10 @@ pub(crate) use request_assignment::latest_assignment_goals;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use request_assignment::load_request_assignment_in_txn;
 pub use request_assignment::RequestAssignmentObservation;
-pub use request_assignment::{load_request_assignment, load_request_assignment_scopes};
+pub use request_assignment::{
+    load_completion_context, load_request_assignment, load_request_assignment_scopes,
+    CompletionContext,
+};
 pub(crate) use request_head::{
     assignment_request_id_in_txn, load_session_requests, verify_goal_continuation_edge,
 };

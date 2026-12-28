@@ -263,6 +263,97 @@ pub(crate) fn latest_assignment_goals(
         .collect()
 }
 
+pub struct CompletionContext {
+    pub assignment: RequestAssignmentObservation,
+    pub child: AgentRequestRow,
+    pub recovery: Option<AgentRequestRow>,
+}
+
+fn active_retry_recovery<'a>(
+    child: &'a AgentRequestRow,
+    rows: &'a [AgentRequestRow],
+) -> Option<&'a AgentRequestRow> {
+    use gents_protocol::request_admission::RequestPurpose;
+    use gents_protocol::request_lifecycle::RequestLifecycleState;
+    use rapidhash::RapidHashSet;
+
+    if child.lifecycle_state != Some(RequestLifecycleState::Failed) {
+        return None;
+    }
+    let root_doc = child.doc_id.as_deref()?;
+    let mut visited = RapidHashSet::default();
+    visited.insert(root_doc);
+    let mut frontier = vec![child];
+    let mut active: Option<&'a AgentRequestRow> = None;
+
+    while let Some(parent) = frontier.pop() {
+        let Some(parent_doc) = parent.doc_id.as_deref() else {
+            continue;
+        };
+        for next in rows {
+            if next.retry_parent_request_doc_id.as_deref() != Some(parent_doc)
+                || next
+                    .retry_parent_request
+                    .as_deref()
+                    .is_some_and(|id| id != parent.request_id)
+                || next.purpose != Some(RequestPurpose::Normal)
+                || next.node_did != child.node_did
+                || next.session_id != child.session_id
+                || next.requester_did != child.requester_did
+                || next.agent_did != child.agent_did
+                || verify_request_receipt_signature(next).is_err()
+            {
+                continue;
+            }
+            let Some(next_doc) = next.doc_id.as_deref() else {
+                continue;
+            };
+            if !visited.insert(next_doc) {
+                continue;
+            }
+            let Some(state) = next.lifecycle_state else {
+                continue;
+            };
+            if state.is_active_runtime() {
+                if active.is_some() {
+                    return None;
+                }
+                active = Some(next);
+            } else if state == RequestLifecycleState::Failed {
+                frontier.push(next);
+            }
+        }
+    }
+    active
+}
+
+pub async fn load_completion_context(
+    access: &gents_store::config_client::ConfigAccess,
+    request: &AgentRequestRow,
+) -> anyhow::Result<CompletionContext> {
+    use anyhow::Context;
+    access
+        .transact_readonly("goal.completion_context", |txn| {
+            Box::pin(async move {
+                let snapshot = assignment_snapshot_for_request(txn, request).await?;
+                let (_, assignment) = snapshot.observation(request)?;
+                let child = snapshot.request(
+                    request
+                        .doc_id
+                        .as_deref()
+                        .context("missing child document")?,
+                )?;
+                let recovery = active_retry_recovery(child, snapshot.session_rows()).cloned();
+                Ok(CompletionContext {
+                    assignment,
+                    child: child.clone(),
+                    recovery,
+                })
+            })
+        })
+        .await
+}
+
 pub async fn load_request_assignment(
     access: &gents_store::config_client::ConfigAccess,
     request: &AgentRequestRow,
