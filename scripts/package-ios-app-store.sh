@@ -42,36 +42,6 @@ if ! grep -Eq '^Authority=(Apple|iPhone) Distribution:' <<< "$signature"; then
 fi
 codesign -d --entitlements - --xml "$app" > "$scratch/entitlements.plist"
 
-python3 - "$app/Info.plist" "$scratch/entitlements.plist" <<'PY'
-import json
-import os
-import plistlib
-import sys
-
-with open("src-tauri/tauri.conf.json") as config_file:
-    config = json.load(config_file)
-with open("src-tauri/tauri.ios.conf.json") as config_file:
-    ios = json.load(config_file)["bundle"]["iOS"]
-with open(sys.argv[1], "rb") as info_file:
-    info = plistlib.load(info_file)
-with open(sys.argv[2], "rb") as entitlements_file:
-    entitlements = plistlib.load(entitlements_file)
-
-marketing_version = config["version"].split("-", 1)[0].split("+", 1)[0]
-expected_info = {
-    "CFBundleIdentifier": config["identifier"],
-    "CFBundleShortVersionString": marketing_version,
-    "CFBundleVersion": os.environ["IOS_BUILD_NUMBER"],
-    "DTPlatformName": "iphoneos",
-}
-for key, expected in expected_info.items():
-    actual = info.get(key)
-    if actual != expected:
-        sys.exit(f"Expected {key}={expected!r}, found {actual!r}.")
-if entitlements.get("com.apple.developer.team-identifier") != ios["developmentTeam"]:
-    sys.exit("The IPA was signed by a different Apple Developer team.")
-if not entitlements.get("application-identifier", "").endswith(f".{config['identifier']}"):
-    sys.exit("The signing entitlements do not cover the Gents application identifier.")
-if entitlements.get("get-task-allow", False) is not False:
-    sys.exit("The IPA contains a development signing entitlement.")
-PY
+/usr/bin/security cms -D -i "$app/embedded.mobileprovision" -o "$scratch/embedded.plist"
+python3 "$repo_root/scripts/check-ios-provisioning.py" "$scratch/profile.plist" "$PWD" \
+  "$scratch/embedded.plist" "$app/Info.plist" "$scratch/entitlements.plist"
