@@ -165,6 +165,16 @@ description = "Allow, change and remove plugin folders, and answer a plugin ques
 permissions = ["allow-desktop-allowed-dirs-add", "allow-desktop-allowed-dirs-remove", "allow-desktop-plugin-approval-decide", "allow-desktop-plugin-approval-subscribe", "allow-desktop-plugin-approval-unsubscribe"]
 
 [[set]]
+identifier = "workspace-permissions-read"
+description = "The access mode of a chat folder and how many commands it remembers"
+permissions = ["allow-desktop-workspace-permissions"]
+
+[[set]]
+identifier = "workspace-permissions-admin"
+description = "Choose the access mode of a chat folder, and forget its remembered commands"
+permissions = ["allow-desktop-workspace-permissions-save", "allow-desktop-workspace-permissions-forget-commands"]
+
+[[set]]
 identifier = "fleet-admin"
 description = "Runtime invitations, client access requests, decisions, removal and rename"
 permissions = [
@@ -328,4 +338,6 @@ permissions = [
   "eval-control",
   "allowed-dirs-read",
   "allowed-dirs-admin",
+  "workspace-permissions-read",
+  "workspace-permissions-admin",
 ]

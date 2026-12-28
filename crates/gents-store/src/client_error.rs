@@ -17,6 +17,8 @@ pub enum BridgeErrorCode {
     GoalControlRejected,
     /// DefraDB explicitly rejected the authenticated operation.
     PermissionDenied,
+    /// The selected Tools need native grants that only the runtime owner can apply.
+    OwnerToolsGrantRequired,
     NotFound,
     InvalidArgument,
     Unsupported,
@@ -52,6 +54,7 @@ impl BridgeErrorCode {
             Self::ProjectionPending => "projectionPending",
             Self::GoalControlRejected => "goalControlRejected",
             Self::PermissionDenied => "permissionDenied",
+            Self::OwnerToolsGrantRequired => "ownerToolsGrantRequired",
             Self::NotFound => "notFound",
             Self::InvalidArgument => "invalidArgument",
             Self::Unsupported => "unsupported",
@@ -140,6 +143,7 @@ pub struct BridgeError {
     pub endpoint: Option<String>,
     pub operation_code: Option<String>,
     pub next_call: Option<Box<BridgeNextCall>>,
+    pub owner_tools_refusal: Option<Box<gents_protocol::operations::agent::OwnerToolsRefusal>>,
     #[serde(skip)]
     #[cfg_attr(feature = "typescript", ts(skip))]
     transport_source: Option<std::sync::Arc<net::Error>>,
@@ -153,6 +157,7 @@ impl PartialEq for BridgeError {
             && self.endpoint == other.endpoint
             && self.operation_code == other.operation_code
             && self.next_call == other.next_call
+            && self.owner_tools_refusal == other.owner_tools_refusal
     }
 }
 impl Eq for BridgeError {}
@@ -221,7 +226,21 @@ impl BridgeError {
             endpoint: None,
             operation_code: None,
             next_call: None,
+            owner_tools_refusal: None,
             transport_source: None,
+        }
+    }
+
+    pub fn owner_tools_refusal(
+        refusal: &gents_protocol::operations::agent::OwnerToolsRefusal,
+        held_by: &str,
+    ) -> Self {
+        Self {
+            owner_tools_refusal: Some(Box::new(refusal.clone())),
+            ..Self::new(
+                BridgeErrorCode::OwnerToolsGrantRequired,
+                refusal.explanation(held_by),
+            )
         }
     }
 
@@ -285,6 +304,11 @@ impl BridgeError {
         {
             return classified.clone();
         }
+        if let Some(refusal) =
+            gents_protocol::operations::agent::OwnerToolsRefusal::in_chain(error.as_ref())
+        {
+            return Self::owner_tools_refusal(refusal, "an unidentified holder");
+        }
         if crate::config_client::TransactionFailure::config_client_error(&error)
             .is_some_and(crate::config_client::ConfigClientError::edge_requires_delegation)
         {
@@ -340,10 +364,15 @@ pub fn agent_operation_failure(
         &gents_protocol::error_chain::ErrorChain(&error).to_string(),
         next_call,
     );
-    anyhow::Error::new(error).context(BridgeError::untyped(message))
+    let bridge = BridgeError {
+        operation_code: error.refusal().map(|refusal| refusal.as_str().to_owned()),
+        next_call: Some(Box::new(next_call.into())),
+        ..BridgeError::untyped(message)
+    };
+    anyhow::Error::new(error).context(bridge)
 }
 
-/// An inference backend or profile write or removal the shared handler
+/// An inference backend or profile write the shared handler
 /// refused or failed, as the message the UI shows: what happened, then the
 /// next step in desktop terms for the call the handler names.
 pub fn inference_operation_failure(
@@ -360,9 +389,6 @@ pub fn inference_operation_failure(
         NextCall::Verb {
             verb: "accounts", ..
         } => "Open Accounts to see the signed-in accounts and which is each provider's default.",
-        NextCall::Verb { verb: "remove", .. } | NextCall::VerbHelp { verb: "remove", .. } => {
-            "Update or remove anything still using it, then try removing it again."
-        }
         NextCall::List { .. } => "Open the list and choose an existing one.",
         NextCall::Inspect { .. } => "Open it and review what it holds.",
         NextCall::Verb { .. } | NextCall::VerbHelp { .. } | NextCall::ResourceHelp { .. } => {
@@ -377,6 +403,36 @@ pub fn inference_operation_failure(
             .trim_end_matches('.')
     );
     anyhow::Error::new(error).context(BridgeError::untyped(message))
+}
+
+/// A refused or failed document delete with its code and next call carried to
+/// the UI. `next_call` is `None` when no resource the UI can open corrects it.
+pub fn delete_operation_failure(
+    error: gents_protocol::operations::document::DocumentDeleteError,
+    next_call: Option<gents_protocol::operations::NextCall>,
+) -> anyhow::Error {
+    use gents_protocol::operations::document::DocumentDeleteError as E;
+    let code = match &error {
+        E::TargetMissing { .. } => BridgeErrorCode::NotFound,
+        E::NoTargets
+        | E::DuplicateTarget { .. }
+        | E::DigestRequired
+        | E::DigestStale { .. }
+        | E::StillReferenced { .. } => BridgeErrorCode::InvalidArgument,
+        E::NotRemoved { .. } | E::Passthrough(_) => BridgeErrorCode::Unknown,
+    };
+    let bridge = BridgeError {
+        operation_code: Some(error.code().to_owned()),
+        next_call: next_call.map(|call| Box::new(call.into())),
+        ..BridgeError::new(
+            code,
+            gents_protocol::error_chain::ErrorChain(&error).to_string(),
+        )
+    };
+    match error {
+        E::Passthrough(cause) => anyhow::Error::new(OperationCause(Box::new(cause))),
+        error => anyhow::Error::new(error).context(bridge),
+    }
 }
 
 /// A refused or failed request operation with its code and next call carried
@@ -514,6 +570,15 @@ fn refusal_message(message: &str, next_call: gents_protocol::operations::NextCal
     let next = match next_call {
         NextCall::Inspect { .. } => {
             "Ask a Node owner or administrator to grant this account access to the agent."
+        }
+        NextCall::List { resource: "profile" } => {
+            "Open the profile list and choose a published inference profile."
+        }
+        NextCall::List { resource: "context" } => {
+            "Open the context list and choose an existing context."
+        }
+        NextCall::List { resource: "workspace-root" } => {
+            "Review the published workspace roots and their reader grants."
         }
         NextCall::List { .. } => {
             "Open the agent list and choose an enabled agent, or enable this one in the same change."
@@ -721,41 +786,8 @@ mod tests {
     }
 
     #[test]
-    fn inference_remove_passthrough_refusal_is_not_duplicated_and_has_no_save_hint() {
-        use gents_protocol::operations::inference::{InferenceDocument, InferenceOperationError};
-        let cause =
-            "InferenceProfile profile-local-2 field backend_id references missing InferenceBackendMetadata \"local-2\"";
-        let error = InferenceOperationError::Passthrough(
-            gents_protocol::error_chain::PassedThrough::new(anyhow::anyhow!(cause)),
-        );
-        let next = error.recovery(InferenceDocument::Backend, "remove");
-        let bridge =
-            BridgeError::classify_transport_error(inference_operation_failure(error, next));
-        assert_eq!(bridge.code, BridgeErrorCode::Unknown);
-        assert_eq!(bridge.message, cause);
-        assert!(!bridge.message.contains("Review the fields and save again"));
-    }
-
-    #[test]
-    fn operation_refusals_do_not_repeat_themselves_and_remove_uses_remove_hint() {
+    fn operation_refusals_do_not_repeat_themselves() {
         use gents_protocol::operations::agent::AgentOperationError;
-        use gents_protocol::operations::inference::{InferenceDocument, InferenceOperationError};
-        let remove = InferenceOperationError::IdRequired(InferenceDocument::Backend);
-        let remove_next = remove.recovery(InferenceDocument::Backend, "remove");
-        let remove_bridge =
-            BridgeError::classify_transport_error(inference_operation_failure(remove, remove_next));
-        assert_eq!(
-            remove_bridge.message,
-            "backend requires a document ID. Update or remove anything still using it, then try removing it again."
-        );
-        assert_eq!(
-            remove_bridge
-                .message
-                .matches("backend requires a document ID")
-                .count(),
-            1
-        );
-
         let agent = AgentOperationError::SystemPromptRequired;
         let agent_next = agent.edit_recovery();
         let agent_bridge =

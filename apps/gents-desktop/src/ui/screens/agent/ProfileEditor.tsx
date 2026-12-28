@@ -3,81 +3,34 @@ import { useState } from "react";
 import { deleteBlocker } from "./dependents";
 import type {
   ProviderAccountView,
-  InferenceExecution,
-  InferenceModelRecommendation,
   InferenceProfile,
-  InferenceSampling,
 } from "@source-inc/gents-desktop-client";
-import { href } from "@/lib/router";
-import {
-  AreaRow,
-  ChoiceRow,
-  DraftActions,
-  FactRow,
-  NumberRow,
-  RefRow,
-  TagsRow,
-  TextRow,
-} from "./editors";
+import { DraftActions, NumberRow, TagsRow } from "./editors";
 import { profileBackend } from "./ProviderAccounts";
 import { useAccounts, useSetupCatalog } from "@/hooks/useProviders";
 import { BackendSheet } from "./BackendSheet";
 import type { InferenceBackendView } from "@source-inc/gents-desktop-client";
 import { SetupScreen } from "../setup/SetupScreen";
-import { newId, str, useDraft } from "./draft";
+import { newId, useDraft } from "./draft";
 import {
   PROFILE_NUMBERS,
   profileDraftFrom,
-  profileNumbers,
   profileProblems,
-  type ExecutionField,
   type ProfileContext,
   type ProfileDraft,
 } from "./profileDraft";
-import { DeleteButton, packOrigin } from "./ListDetail";
-import { Group, NameLinks } from "./rows";
+import { DeleteButton } from "./ListDetail";
+import { Group } from "./rows";
 import {
   InferenceModelControls,
   recommendedInferenceSettings,
-  validateInferenceSettings,
   type InferenceSettingsDraft,
 } from "../inference/InferenceModelControls";
 import { useApp } from "@/app/AppContext";
 import { useModelRecommendation } from "./useModelRecommendation";
-import { Disclosure } from "../../components/Disclosure";
-
-function settingsForDraft(
-  recommendation: InferenceModelRecommendation,
-  draft: {
-    contextWindow: string;
-    maxOutputTokens: string;
-    temperature: string;
-    topP: string;
-    reasoningEffort: string;
-  },
-  maxConcurrent: number | null | undefined,
-  edited: ReadonlySet<keyof InferenceSettingsDraft> = new Set(),
-): InferenceSettingsDraft {
-  const defaults = recommendedInferenceSettings(recommendation);
-  return {
-    ...defaults,
-    contextWindow: edited.has("contextWindow")
-      ? draft.contextWindow
-      : draft.contextWindow || defaults.contextWindow,
-    maxOutputTokens: edited.has("maxOutputTokens")
-      ? draft.maxOutputTokens
-      : draft.maxOutputTokens || defaults.maxOutputTokens,
-    temperature: edited.has("temperature")
-      ? draft.temperature
-      : draft.temperature || defaults.temperature,
-    topP: edited.has("topP") ? draft.topP : draft.topP || defaults.topP,
-    reasoningEffort: edited.has("reasoningEffort")
-      ? (draft.reasoningEffort as InferenceSettingsDraft["reasoningEffort"])
-      : (draft.reasoningEffort as InferenceSettingsDraft["reasoningEffort"]) ||
-        defaults.reasoningEffort,
-    maxConcurrent: str(maxConcurrent) || defaults.maxConcurrent,
-  };
-}
+import { ProfileExecution } from "./ProfileExecution";
+import { ProfileModel } from "./ProfileModel";
+import { settingsForDraft, writeProfileDraft } from "./profileSave";
 
 export function newProfileDocument(
   deployment: NodeView,
@@ -141,137 +94,23 @@ export function ProfileEditor({
   const { accounts } = useAccounts(deployment.nodeDid);
   const d = useDraft(
     saved,
-    async (next) => {
-      if (!recommendation)
-        throw new Error(
-          recommendationError ?? "Wait for model-aware settings before saving",
-        );
-      const selected = deployment.inferenceBackends.find(
-        (backend) => backend.backendId === next.backendId,
-      );
-      const effectiveSettings = settingsForDraft(
-        recommendation,
+    (next) =>
+      writeProfileDraft({
+        changeConfig,
+        deployment,
+        profile,
         next,
-        selected?.maxConcurrent,
-        editedModelFields,
-      );
-      const validationError = validateInferenceSettings(
         recommendation,
-        effectiveSettings,
-      );
-      if (validationError) throw new Error(validationError);
-      const hasSamplingValues = [
-        next.temperature,
-        next.topP,
-        next.topK,
-        next.seed,
-        next.minP,
-        next.frequencyPenalty,
-        next.presencePenalty,
-        next.repetitionPenalty,
-      ].some((value) => value.trim());
-      const effectiveSamplingId =
-        next.samplingId.trim() ||
-        (hasSamplingValues ? `${profile.profile_id}-sampling` : "");
-      const {
-        contextWindow,
-        maxOutputTokens,
-        temperature,
-        topP,
-        topK,
-        seed,
-        minP,
-        frequencyPenalty,
-        presencePenalty,
-        repetitionPenalty,
-        maxTurns,
-        maxTotalTokens,
-        maxInvalidToolCalls,
-        repeatedToolFailureLimit,
-        maxRequestRetries,
-        streamBatchMs,
-        streamLivenessSecs,
-        providerIdleSecs,
-        titleTimeoutSecs,
-        deadlineSecs,
-      } = profileNumbers(next, profileContext(next));
-      const sampling = deployment.inferenceSampling.find(
-        (row) => row.sampling_id === effectiveSamplingId,
-      );
-      const execution = deployment.inferenceExecution.find(
-        (row) => row.execution_id === next.executionId.trim(),
-      );
-      const nextProfile: InferenceProfile = {
-        ...profile,
-        display_name: next.displayName.trim() || null,
-        description: next.description.trim() || null,
-        backend_id: next.backendId,
-        model_name: next.modelName.trim(),
-        reasoning_effort: (next.reasoningEffort || null) as NonNullable<
-          InferenceProfile["reasoning_effort"]
-        > | null,
-        context_window: contextWindow,
-        max_output_tokens: maxOutputTokens,
-        sampling_id: effectiveSamplingId || null,
-        execution_id: next.executionId.trim() || null,
-        tags: next.tags.length ? next.tags : null,
-      };
-      const nextSampling: InferenceSampling | null = effectiveSamplingId
-        ? {
-            ...sampling,
-            node_did: deployment.nodeDid,
-            sampling_id: effectiveSamplingId,
-            temperature,
-            top_p: topP,
-            top_k: topK,
-            seed,
-            min_p: minP,
-            frequency_penalty: frequencyPenalty,
-            presence_penalty: presencePenalty,
-            repetition_penalty: repetitionPenalty,
-          }
-        : null;
-      const nextExecution: InferenceExecution | null = next.executionId.trim()
-        ? {
-            ...execution,
-            node_did: deployment.nodeDid,
-            execution_id: next.executionId.trim(),
-            max_turns: maxTurns,
-            max_total_tokens: maxTotalTokens,
-            max_invalid_tool_calls: maxInvalidToolCalls,
-            repeated_tool_failure_limit: repeatedToolFailureLimit,
-            max_request_retries: maxRequestRetries,
-            stream_batch_ms: streamBatchMs,
-            stream_liveness_timeout_secs: streamLivenessSecs,
-            provider_idle_timeout_secs: providerIdleSecs,
-            title_timeout_secs: titleTimeoutSecs,
-            deadline_duration_secs: deadlineSecs,
-            retry_policy_id: next.retryPolicyId.trim() || null,
-          }
-        : null;
-      await changeConfig("applyConfigComponents", {
-        document: {
-          node: { node_did: deployment.nodeDid },
-          inference_profiles: [nextProfile],
-          ...(nextSampling ? { inference_sampling: [nextSampling] } : {}),
-          ...(nextExecution ? { inference_execution: [nextExecution] } : {}),
-        },
-      });
-    },
+        recommendationError,
+        editedModelFields,
+        profileContext,
+      }),
     { isNew: draftMode !== undefined },
   );
   const { catalog, error: executionDefaultsError } = useSetupCatalog();
   const executionDefaults: Record<string, number | null | undefined> =
     catalog?.executionDefaults ?? {};
-  const executionDefault = (key: string) =>
-    executionDefaults[key] == null ? "Unlimited" : String(executionDefaults[key]);
   const [editedExecution, setEditedExecution] = useState<Set<string>>(new Set());
-  const setExecution = (key: ExecutionField, value: string) => {
-    setEditedExecution((keys) => new Set(keys).add(key));
-    if (value && !d.draft.executionId)
-      d.set("executionId", `${profile.profile_id}-execution`);
-    d.set(key, value);
-  };
   const selectedBackend = deployment.inferenceBackends.find(
     (entry) => entry.backendId === d.draft.backendId,
   );
@@ -356,21 +195,6 @@ export function ProfileEditor({
       )
     : null;
   const id = (f: string) => `${profile.profile_id}-${f}`;
-  const executionRow = (field: ExecutionField, rowId: string, description?: string) => (
-    <NumberRow
-      id={id(rowId)}
-      label={PROFILE_NUMBERS[field].label}
-      description={description}
-      error={problems[field]}
-      value={
-        editedExecution.has(field)
-          ? d.draft[field]
-          : d.draft[field] ||
-            (executionDefaults[field] == null ? "" : String(executionDefaults[field]))
-      }
-      onChange={(v) => setExecution(field, v)}
-    />
-  );
   const [besideBackend, setBesideBackend] = useState<string | null>(null);
   const [addingBackend, setAddingBackend] = useState<
     ((id: string | null) => void) | null
@@ -396,9 +220,6 @@ export function ProfileEditor({
       />
     );
   }
-  const usedBy = deployment.agents.filter(
-    (b) => b.inferenceProfileId === profile.profile_id,
-  );
   return (
     <>
       <BackendSheet
@@ -416,97 +237,19 @@ export function ProfileEditor({
           </p>
         </header>
       )}
-      <Group title="Model">
-        {!draftMode && (
-          <FactRow label="Profile ID" mono>
-            {profile.profile_id}
-          </FactRow>
-        )}
-        <TextRow
-          id={id("name")}
-          label="Display name"
-          value={d.draft.displayName}
-          onChange={(v) => d.set("displayName", v)}
-        />
-        <Disclosure summary="Description" summaryClassName="px-4 py-3">
-          <AreaRow
-            id={id("description")}
-            label="Description"
-            value={d.draft.description}
-            onChange={(v) => d.set("description", v)}
-            rows={2}
-          />
-        </Disclosure>
-        <RefRow
-          id={id("backend")}
-          label="Backend"
-          description="The provider and endpoint the model is served from."
-          value={d.draft.backendId}
-          error={problems.backendId}
-          onChange={(v) => {
-            const modelName =
-              deployment.inferenceBackends.find((backend) => backend.backendId === v)
-                ?.models[0] ?? "";
-            beginModelSelection(v, modelName);
-            d.set("backendId", v);
-            d.set("modelName", modelName);
-          }}
-          items={deployment.inferenceBackends
-            .filter(
-              (b) =>
-                b.backendId === d.draft.backendId || profileBackend(accounts, b).usable,
-            )
-            .map((b) => {
-              const info = profileBackend(accounts, b);
-              return {
-                value: b.backendId,
-                label: info.label,
-                subtitle: info.subtitle,
-                pack: packOrigin(b.tags),
-              };
-            })}
-          createLabel="New backend…"
-          onCreate={() =>
-            new Promise<string | null>((resolve) => {
-              setAddingBackend(() => resolve);
-            })
-          }
-          onOpen={(backendId) => setBesideBackend(backendId)}
-        />
-        <ChoiceRow
-          id={id("model")}
-          label="Model"
-          value={d.draft.modelName}
-          error={problems.modelName}
-          onChange={(v) => {
-            beginModelSelection(d.draft.backendId, v);
-            d.set("modelName", v);
-          }}
-          items={[
-            ...new Set([
-              d.draft.modelName,
-              ...(deployment.inferenceBackends.find(
-                (backend) => backend.backendId === d.draft.backendId,
-              )?.models ?? []),
-            ]),
-          ]
-            .filter(Boolean)
-            .map((model) => ({ value: model, label: model }))}
-        />
-        <FactRow label="Used by">
-          {usedBy.length ? (
-            <NameLinks
-              items={usedBy.map((b) => ({
-                key: b.agentDid,
-                name: b.displayName,
-                href: href({ ...base, section: "agents", item: b.agentDid }),
-              }))}
-            />
-          ) : (
-            "No agent yet. Pick it under an agent’s Model."
-          )}
-        </FactRow>
-      </Group>
+      <ProfileModel
+        deployment={deployment}
+        profile={profile}
+        base={base}
+        draftMode={draftMode !== undefined}
+        d={d}
+        id={id}
+        problems={problems}
+        accounts={accounts}
+        beginModelSelection={beginModelSelection}
+        setAddingBackend={setAddingBackend}
+        setBesideBackend={setBesideBackend}
+      />
       {recommendation && guided ? (
         <Group title="Model-aware defaults">
           <div className="px-5 py-4">
@@ -551,60 +294,16 @@ export function ProfileEditor({
           {recommendationError}
         </p>
       ) : null}
-      <Group title="Execution">
-        {executionDefaultsError && (
-          <p role="alert" className="px-4 py-3 text-sm text-destructive">
-            Couldn’t read the runtime’s execution defaults: {executionDefaultsError}
-          </p>
-        )}
-        <TextRow
-          id={id("execution")}
-          label="Execution document ID"
-          description="Reuse an existing ID or enter a new one for these limits."
-          value={d.draft.executionId}
-          error={problems.executionId}
-          placeholder="Created when limits are customized"
-          onChange={(v) => d.set("executionId", v)}
-          mono
-        />
-        {executionRow("maxTurns", "max-turns")}
-        <NumberRow
-          id={id("max-total")}
-          label={PROFILE_NUMBERS.maxTotalTokens.label}
-          error={problems.maxTotalTokens}
-          value={d.draft.maxTotalTokens}
-          placeholder={executionDefault("maxTotalTokens")}
-          onChange={(v) => setExecution("maxTotalTokens", v)}
-        />
-        {executionRow("maxInvalidToolCalls", "max-invalid-tool-calls")}
-        {executionRow("repeatedToolFailureLimit", "repeated-tool-failure-limit")}
-        {executionRow("maxRequestRetries", "max-request-retries")}
-        {executionRow("streamBatchMs", "batch")}
-        {executionRow(
-          "streamLivenessSecs",
-          "liveness",
-          "Execution ownership expires if the runtime cannot renew this lease.",
-        )}
-        {executionRow(
-          "providerIdleSecs",
-          "provider-idle",
-          "Limits silence while opening or reading a single provider stream.",
-        )}
-        {executionRow("titleTimeoutSecs", "title-timeout")}
-        {executionRow(
-          "deadlineSecs",
-          "deadline",
-          "Default wall-clock budget for a request. An explicit request deadline takes precedence.",
-        )}
-        <TextRow
-          id={id("retry")}
-          label="Retry policy ID"
-          value={d.draft.retryPolicyId}
-          placeholder="Runtime default"
-          onChange={(v) => d.set("retryPolicyId", v)}
-          mono
-        />
-      </Group>
+      <ProfileExecution
+        profile={profile}
+        d={d}
+        id={id}
+        problems={problems}
+        executionDefaults={executionDefaults}
+        executionDefaultsError={executionDefaultsError}
+        editedExecution={editedExecution}
+        setEditedExecution={setEditedExecution}
+      />
       <Group title="Metadata">
         <TagsRow
           id={id("tags")}

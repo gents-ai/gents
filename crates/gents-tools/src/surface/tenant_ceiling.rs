@@ -9,7 +9,7 @@ mod conformance {
     use gents_protocol::operations::tools::ToolsOperationError;
     use gents_session::agent_operations::grants::OperatorGrants;
     use gents_store::config_client::NodePermission;
-    use gents_store::local::tool_permission_projection::tenant_bounded_operation_allowed;
+    use gents_store::local::tenant_projection::tenant_bounded_operation_allowed;
     use gents_store::local::ToolSourcePolicy;
     use serde::{Deserialize, Serialize};
 

@@ -60,10 +60,21 @@ export function folderOf(
   return folders[sessionId ?? NEW_CHAT] || null;
 }
 
-/** The folder a session's next message runs in: the one picked on this
-    computer, or else, for a session on this computer's node, the one its
-    latest request ran in. A folder another computer's node recorded is never
-    used here, since a message may name only a folder on this computer. */
+/** Whether a message to this node may name a folder: a folder is picked on
+    this computer, and another computer's node would look for its path on its
+    own disk. */
+export function takesFolder(
+  fleet: FleetState,
+  homeDid: string | null | undefined,
+  nodeDid: string | null | undefined,
+): boolean {
+  const node = nodeDid ? nodeOf(fleet, nodeDid) : null;
+  return !node || isWorkingNode(node, homeDid);
+}
+
+/** The folder a session's next message runs in: the one picked for it, or
+    else the one its latest request ran in. None for a session on another
+    computer's node. */
 export function sessionFolder(
   folders: ChatFolders,
   fleet: FleetState,
@@ -71,10 +82,9 @@ export function sessionFolder(
   nodeDid: string | null | undefined,
   sessionId: string | null,
 ): string | null {
+  if (!takesFolder(fleet, homeDid, nodeDid)) return null;
   const picked = folders[sessionId ?? NEW_CHAT];
   if (picked !== undefined || !sessionId) return picked || null;
-  const node = nodeDid ? nodeOf(fleet, nodeDid) : null;
-  if (!node || !isWorkingNode(node, homeDid)) return null;
   return listedSession(fleet, nodeDid, sessionId)?.cwd ?? null;
 }
 

@@ -9,7 +9,7 @@ import unittest
 
 SOURCE = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SOURCE / "scripts/evals"))
-from release_evidence import check, compare, required_cases  # noqa: E402
+from release_evidence import attribute_failures, check, compare, required_cases  # noqa: E402
 from test_suites import commit, write_suite  # noqa: E402
 
 
@@ -40,6 +40,21 @@ class ReleaseEvidenceTests(unittest.TestCase):
         self.assertEqual(result["suites"]["second"]["status"], "below_bar")
         self.assertFalse(result["passed"])
         self.assertTrue(check(self.expected, reports, self.configuration, 3, Decimal("0.65"))["passed"])
+
+    def test_diagnose_failures_even_in_passing_suites(self):
+        report = self.report(("first", "case-a", "train", 3, 2))
+        result = check({"first": {("first", "case-a", "train")}}, [report],
+                       self.configuration, 3, Decimal("0.5"))
+        record = dict(suite="first", case_id="case-a", split="train", cause="product",
+                      issue="https://github.com/gents-ai/gents/issues/42")
+        self.assertTrue(result["passed"])
+        for invalid in ([], [record, record], [dict(record, split="validation")],
+                        [dict(record, cause="grader", issue=None)], [dict(record, cause="other")],
+                        [dict(record, issue="https://github.com/gents-ai/gents/pull/42")]):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                attribute_failures(result, invalid)
+        attribute_failures(result, [record])
+        self.assertEqual(result["failed_cases"][0]["diagnosis"]["issue"], record["issue"])
 
     def test_absent_or_ungraded_case_blocks_even_when_report_succeeded(self):
         report = self.report(("first", "case-a", "train", 2, 2),
@@ -204,6 +219,17 @@ class ReleaseEvidenceTests(unittest.TestCase):
         case = ("first", "case-a", "train")
         null_smoke = self.report((*case, 3, 3), smoke_runs=None)
         self.assertTrue(check({"first": {case}}, [null_smoke], self.configuration, 3, Decimal("1"))["passed"])
+
+    def test_malformed_evidence_cannot_hide_a_checkout_mismatch(self):
+        case = ("first", "case-a", "train")
+        mismatch = {"kind": "binary_not_checkout"}
+        for fields in ({"smoke_runs": {}}, {"smoke_runs": [None]},
+                       {"divergences": mismatch}, {"divergences": [{}]},
+                       {"smoke_runs": [{"divergences": [None]}]},
+                       {"smoke_runs": [{"divergences": mismatch}]}):
+            report = self.report((*case, 3, 3), **fields)
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                check({"first": {case}}, [report], self.configuration, 3, Decimal("1"))
 
     def test_failure_evidence_includes_losing_trials_in_a_passing_case(self):
         case = ("first", "case-a", "train")

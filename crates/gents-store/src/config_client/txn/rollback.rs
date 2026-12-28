@@ -265,7 +265,9 @@ where
         }
     })
     .await;
-    record_slow_native_phase(Some(operation.as_str()), "begin", started.elapsed());
+    let elapsed = started.elapsed();
+    crate::database_timing::DatabaseTiming::record_for_node(&node, elapsed);
+    record_slow_native_phase(Some(operation.as_str()), "begin", elapsed);
     let handle = result.map_err(|_| {
         embedded_phase_timeout("begin", EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT)
     })??;

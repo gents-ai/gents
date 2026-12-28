@@ -14,6 +14,8 @@ mod notifications;
 mod plugin_window;
 mod product_telemetry;
 #[cfg(desktop)]
+mod reveal;
+#[cfg(desktop)]
 mod run_on_startup;
 #[cfg(target_os = "macos")]
 mod swipe;
@@ -99,6 +101,8 @@ pub fn run() {
     }
 
     let builder = tauri::Builder::default();
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let builder = builder.plugin(tauri_plugin_opener::init());
     #[cfg(desktop)]
     let builder = builder
         .plugin(single_instance())
@@ -174,7 +178,6 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(init(bridge_config))
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init());
     #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_barcode_scanner::init());
@@ -188,8 +191,10 @@ pub fn run() {
         plugin_window::desktop_plugin_prompt_to_main,
         notifications::desktop_notification_permission,
         notifications::desktop_request_notifications,
+        notifications::desktop_open_notification_settings,
         notifications::desktop_post_notification,
         notifications::desktop_withdraw_notifications,
+        reveal::desktop_reveal_in_folder,
         tray::desktop_set_menu_bar_status,
         menu_bar::desktop_menu_bar_shown,
         menu_bar::desktop_set_menu_bar_shown,
@@ -206,7 +211,8 @@ pub fn run() {
         product_telemetry::product_telemetry_set_enabled,
         run_on_startup::desktop_run_on_startup,
         run_on_startup::desktop_set_run_on_startup,
-        desktop_show_main
+        desktop_show_main,
+        desktop_open_url
     ]);
     #[cfg(all(desktop, not(target_os = "macos")))]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -215,9 +221,11 @@ pub fn run() {
         plugin_window::desktop_plugin_window_navigate,
         plugin_window::desktop_plugin_prompt_to_main,
         focus::desktop_app_in_front,
+        reveal::desktop_reveal_in_folder,
         run_on_startup::desktop_run_on_startup,
         run_on_startup::desktop_set_run_on_startup,
         desktop_show_main,
+        desktop_open_url,
         product_telemetry::product_telemetry_app_opened,
         product_telemetry::product_telemetry_status,
         product_telemetry::product_telemetry_set_enabled
@@ -225,6 +233,7 @@ pub fn run() {
     #[cfg(not(desktop))]
     let builder = builder.invoke_handler(tauri::generate_handler![
         desktop_show_main,
+        desktop_open_url,
         product_telemetry::product_telemetry_app_opened,
         product_telemetry::product_telemetry_status,
         product_telemetry::product_telemetry_set_enabled
@@ -650,6 +659,34 @@ where
     bring_last_view(app, main_closed(app));
     #[cfg(not(target_os = "macos"))]
     show_main_window(app);
+}
+
+/// Opens an external URL via the native mobile opener on iOS/Android and via
+/// the desktop bridge browser launcher on desktop targets.
+#[tauri::command]
+async fn desktop_open_url<R>(app: tauri::AppHandle<R>, url: String) -> Result<(), String>
+where
+    R: tauri::Runtime,
+{
+    let url = url.trim();
+    if !gents_desktop_bridge::host_browser::is_openable(url) {
+        return Err("Only web and mail links can be opened.".to_owned());
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        use tauri_plugin_opener::OpenerExt;
+        return app
+            .opener()
+            .open_url(url, None::<&str>)
+            .map_err(|error| error.to_string());
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let _ = app;
+        gents_desktop_bridge::host_browser::open_url(url)
+            .await
+            .map_err(|error| error.to_string())
+    }
 }
 
 /// Brings the main view forward for the view itself, as the shell's own ways

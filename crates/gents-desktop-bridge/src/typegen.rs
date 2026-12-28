@@ -208,6 +208,9 @@ fn export_all(dir: &Path) -> Result<(), String> {
         crate::host::permissions::WorkspacePermissionsForgetCommandsRequest,
         crate::host::permissions::WorkspacePermissionScope,
         crate::host::permissions::WorkspacePermissionsState,
+        crate::tauri_commands::workspace_permissions::ChatPermissionsScope,
+        crate::tauri_commands::workspace_permissions::ChatPermissionsSaveRequest,
+        crate::tauri_commands::workspace_permissions::ChatPermissionsForgetCommandsRequest,
         RequestOutputView,
         gents_protocol::file_changes::ToolFileChanges,
         gents_protocol::session_review::SessionReview,
@@ -334,6 +337,7 @@ fn export_all(dir: &Path) -> Result<(), String> {
     export_types!(
         BridgeErrorCode,
         BridgeError,
+        gents_protocol::operations::agent::OwnerToolsRefusal,
         DesktopClientSnapshot,
         DesktopInitSummary,
         ManagedServerState,

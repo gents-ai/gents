@@ -58,6 +58,7 @@ pub(in crate::runner::embedded) fn usage_of(calls: &[InferenceCallEvidence]) -> 
     TrialUsage {
         input_tokens: total(calls.iter().map(|call| call.prompt_tokens)),
         output_tokens: total(calls.iter().map(|call| call.completion_tokens)),
+        database_ms: None,
     }
 }
 

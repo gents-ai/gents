@@ -230,6 +230,9 @@ test.describe("kit shell", () => {
     const failed = page.getByRole("menuitemcheckbox", { name: /Failed$/ });
     await expect(failed).toHaveAttribute("aria-checked", "true");
     await expect(failed).not.toHaveAttribute("aria-disabled");
+    /* a menu's row on a mouse or trackpad layout */
+    await expect(failed).toHaveCSS("height", "28px");
+    await expect(failed).toHaveCSS("font-size", "13px");
     await page.keyboard.press("Escape");
     await narrowed.getByRole("button", { name: "Clear filters" }).click();
     await expect(narrowed).toHaveCount(0);

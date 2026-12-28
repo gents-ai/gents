@@ -27,6 +27,7 @@ import {
   observeElementRect,
   useVirtualizer,
 } from "@tanstack/react-virtual";
+import { INTENT_MS, inScrollbar, scrollKeyOf } from "./scroll";
 import { REST_MS, STILL_FRAMES, viewRests } from "./viewRest";
 import { reducedMotion } from "@/motion";
 
@@ -34,8 +35,6 @@ import { reducedMotion } from "@/motion";
 const READING_LINE_PX = 72;
 /* back within this distance of the foot, the reader follows again */
 const REPIN_PX = 24;
-/* a scroll this soon after the reader's input is the reader's */
-const INTENT_MS = 300;
 /* how far ahead of the top older rows are asked for, in views */
 const AHEAD_VIEWS = 3;
 /* a sent turn settles this far below the inset, so a line of what came
@@ -55,16 +54,6 @@ const AWAIT_PLACE_MS = 2000;
    row never measures rows above it for the first time */
 const ABOVE_READER = 2;
 const BELOW_READER = 12;
-const UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
-const DOWN_KEYS = new Set(["ArrowDown", "PageDown", " "]);
-/* keys typed into a field edit it, and keys in a dialog, menu or list move
-   within it; they never scroll the transcript behind */
-const editing = (target: EventTarget | null) =>
-  target instanceof HTMLElement &&
-  (target.isContentEditable ||
-    target.closest(
-      'input, textarea, select, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
-    ) !== null);
 /* WebKit drops a position written while the reader's fling is moving; other
    engines take it */
 const DEFERS_WRITES =
@@ -740,20 +729,12 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
     };
     const onKey = (event: KeyboardEvent) => {
       clearWheel();
-      if (
-        event.defaultPrevented ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.altKey ||
-        editing(event.target)
-      )
-        return;
-      /* Shift+Space pages up */
-      if (UP_KEYS.has(event.key) || (event.key === " " && event.shiftKey)) release();
-      else if (event.key === "End") {
+      const key = scrollKeyOf(event);
+      if (key === "up") release();
+      else if (key === "end") {
         setMode({ kind: "follow" });
         reconcile();
-      } else if (DOWN_KEYS.has(event.key)) {
+      } else if (key === "down") {
         lastInputAt = performance.now();
         readerScrolling = true;
         scheduleRest();
@@ -761,9 +742,7 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
     };
     const onPointerDown = (event: PointerEvent) => {
       clearWheel();
-      if (
-        (event.target as Element | null)?.closest("[data-slot=scroll-area-scrollbar]")
-      ) {
+      if (inScrollbar(event)) {
         dragging = true;
         readerScrolling = true;
         lastInputAt = performance.now();
@@ -786,7 +765,8 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
       const top = topOf(key);
       if (top === null) return;
       seenTop = s.scrollTop;
-      setMode({ kind: "read", key, offset: top - s.scrollTop });
+      const lower = (event as CustomEvent<number | null>).detail ?? 0;
+      setMode({ kind: "read", key, offset: top - s.scrollTop + lower });
       reconcile();
     };
     /* the turn shortcuts: from the last turn at or above the reading line
@@ -855,6 +835,7 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
         window.addEventListener("keydown", onKey);
         window.addEventListener("pointerdown", onPointerDown, true);
         window.addEventListener("pointerup", onPointerUp, true);
+        window.addEventListener("pointercancel", onPointerUp, true);
         return () => {
           s.removeEventListener("scroll", onScrollEvent);
           s.removeEventListener("wheel", onWheel);
@@ -867,6 +848,7 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
           window.removeEventListener("keydown", onKey);
           window.removeEventListener("pointerdown", onPointerDown, true);
           window.removeEventListener("pointerup", onPointerUp, true);
+          window.removeEventListener("pointercancel", onPointerUp, true);
           window.clearTimeout(restTimer);
           window.clearTimeout(awaitingPlace);
         };
@@ -1090,17 +1072,21 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
         visibility: landing ? "hidden" : undefined,
       },
     } satisfies ComponentProps<"div">,
-    attributes(index: number, start: number): ComponentProps<"div"> {
+    /* `laidOut` places the row by its top, not by a transform: what sticks
+       to the view inside a row is placed from where the row is laid out,
+       and a transform does not move that */
+    attributes(index: number, start: number, laidOut = false): ComponentProps<"div"> {
+      const at = start - virtual.options.scrollMargin;
       return {
         ref: measureRow,
         "data-index": index,
         "data-row-key": keyOf(entries[index]!),
         style: {
           position: "absolute",
-          top: 0,
+          top: laidOut ? at : 0,
           left: 0,
           width: "100%",
-          transform: `translateY(${start - virtual.options.scrollMargin}px)`,
+          transform: laidOut ? undefined : `translateY(${at}px)`,
         },
       } as ComponentProps<"div">;
     },

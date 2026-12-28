@@ -5,7 +5,6 @@
 pub mod accounts;
 #[cfg(feature = "tauri-host")]
 mod app_exit;
-pub mod approvals_watch;
 pub mod cause_derivation;
 pub mod client_runtime;
 #[cfg(any(test, feature = "test-fixtures"))]

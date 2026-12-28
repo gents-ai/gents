@@ -140,6 +140,7 @@ pub fn completion() -> TrialCompletion {
         usage: TrialUsage {
             input_tokens: Some(10),
             output_tokens: None,
+            database_ms: None,
         },
         anchor: Anchor {
             terminal_states: vec![RequestLifecycleState::Completed],
@@ -164,6 +165,7 @@ pub fn rival_completion() -> TrialCompletion {
         usage: TrialUsage {
             input_tokens: Some(99),
             output_tokens: Some(7),
+            database_ms: None,
         },
         anchor: Anchor {
             terminal_states: vec![RequestLifecycleState::Failed],

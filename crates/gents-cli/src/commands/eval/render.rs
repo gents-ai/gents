@@ -295,6 +295,7 @@ fn subject_lines(subject: &SubjectUsage, out: &mut dyn Write) -> io::Result<()> 
         tokens(&TrialUsage {
             input_tokens: turns.input_tokens,
             output_tokens: turns.output_tokens,
+            database_ms: None,
         }),
         count(turns.cached_input_tokens),
         turns.unreported,
@@ -302,6 +303,7 @@ fn subject_lines(subject: &SubjectUsage, out: &mut dyn Write) -> io::Result<()> 
         tokens(&TrialUsage {
             input_tokens: subject.compaction.input_tokens,
             output_tokens: subject.compaction.output_tokens,
+            database_ms: None,
         })
     )?;
     if let Some(first) = &subject.first_request {

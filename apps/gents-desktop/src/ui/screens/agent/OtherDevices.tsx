@@ -14,7 +14,10 @@ import { Spinner } from "@gents/ui/components/spinner";
 import { Switch } from "@gents/ui/components/switch";
 import { useApp } from "@/app/AppContext";
 import { errorText } from "../../../lib/errorText";
-import { parseRuntimeInvite } from "../../../lib/runtimeInvite";
+import {
+  parseRuntimeInvite,
+  type RuntimeInvitePreview,
+} from "../../../lib/runtimeInvite";
 import { CopyButton } from "../sharing/parts";
 import { NodeQrCode } from "./NodeQrCode";
 import { Fact, Group, Row, StackedRow } from "./rows";
@@ -33,7 +36,7 @@ export function OtherDevices({ nodeDid }: { nodeDid: string }) {
   const [error, setError] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [acting, setActing] = useState(false);
-  const [invite, setInvite] = useState<string | null>(null);
+  const [issuedInvite, setInvite] = useState<RuntimeInvitePreview | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [creatingInvite, setCreatingInvite] = useState(false);
   const busy = acting || operating;
@@ -50,6 +53,16 @@ export function OtherDevices({ nodeDid }: { nodeDid: string }) {
   useEffect(() => {
     if (offered) void read();
   }, [offered, read, status?.state]);
+  useEffect(() => {
+    if (!issuedInvite) return;
+    const timer = setTimeout(
+      () => {
+        setInvite(null);
+      },
+      Math.max(0, Date.parse(issuedInvite.expiresAt) - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [issuedInvite]);
   if (!offered) return null;
 
   const listening = reach?.listenAddress ?? null;
@@ -60,7 +73,7 @@ export function OtherDevices({ nodeDid }: { nodeDid: string }) {
   const phoneAddress =
     advertised ??
     (listening !== null && reach && !gone ? nodeAddress(listening, reach.port) : null);
-  const invitePreview = invite ? parseRuntimeInvite(invite) : null;
+  const invite = issuedInvite?.nodeDid === nodeDid ? issuedInvite : null;
 
   const apply = async (address: string | null) => {
     setActing(true);
@@ -89,7 +102,13 @@ export function OtherDevices({ nodeDid }: { nodeDid: string }) {
     setCreatingInvite(true);
     setInviteError(null);
     try {
-      setInvite(await actions.createRuntimeInvite(nodeDid));
+      const link = await actions.createRuntimeInvite(nodeDid);
+      const issued = parseRuntimeInvite(link);
+      if (issued?.nodeDid !== nodeDid || issued.expired) {
+        setInviteError("Could not create a current invitation for this node.");
+        return;
+      }
+      setInvite(issued);
     } catch (cause) {
       setInviteError(errorText(cause));
     } finally {
@@ -174,23 +193,21 @@ export function OtherDevices({ nodeDid }: { nodeDid: string }) {
           </Row>
           <StackedRow
             label="Invite a device"
-            description="Create a signed link the recipient can review before requesting access. You still approve the device under Sharing."
+            description="Approving this device under Sharing gives it full node access, including all agents. The recipient can review the invitation before requesting access."
             error={inviteError}
           >
             {invite ? (
               <div className="grid min-w-0 gap-2">
                 <span className="flex min-w-0 items-center gap-1">
-                  <Fact mono title={invite}>
-                    {invite}
+                  <Fact mono title={invite.link}>
+                    {invite.link}
                   </Fact>
-                  <CopyButton text={invite} label="Copy invitation link" />
+                  <CopyButton text={invite.link} label="Copy invitation link" />
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
-                  {invitePreview && (
-                    <span className="text-xs text-muted-foreground">
-                      Expires {new Date(invitePreview.expiresAt).toLocaleString()}
-                    </span>
-                  )}
+                  <span className="text-xs text-muted-foreground">
+                    Expires {new Date(invite.expiresAt).toLocaleString()}
+                  </span>
                   <Button
                     type="button"
                     variant="outline"

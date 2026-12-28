@@ -376,6 +376,40 @@ theorem admission_ignores_front_end (a b : FrontEnd) (profiles : List String)
     (c : AgentCatalog) (actor : Actor) (r : AgentRequest) :
     frontEndAdmission a profiles c actor r = frontEndAdmission b profiles c actor r := rfl
 
+/-- Whether a request of `caller` is admitted on `node`, from the grants
+observed for it. -/
+def callerAdmitted (s : Identity.Household.State) (node : String) (profiles : List String)
+    (c : AgentCatalog) (caller : Option Identity.DID) (kind : ActorKind) (r : AgentRequest) :
+    Bool :=
+  match caller, observedGrants s caller node [r.target] with
+  | some did, some grants => admitted profiles c { did, kind, grants } r
+  | _, _ => false
+
+theorem absent_caller_is_never_admitted (s : Identity.Household.State) (node : String)
+    (profiles : List String) (c : AgentCatalog) (kind : ActorKind) (r : AgentRequest) :
+    callerAdmitted s node profiles c none kind r = false := rfl
+
+/-- No escalation through agent admission: whoever creates or clones an Agent
+or chooses the default names an actor document ACP grants `manage_agents` on
+the Node, and whoever edits an Agent names one it grants `update` on it. -/
+theorem admitted_caller_holds_the_grants (s : Identity.Household.State) (node : String)
+    (profiles : List String) (c : AgentCatalog) (caller : Option Identity.DID)
+    (kind : ActorKind) (r : AgentRequest)
+    (h : callerAdmitted s node profiles c caller kind r = true) :
+    ∃ did, caller = some did ∧
+      (r.needsCatalog = true →
+        Identity.Household.allowed 8 s did "nodes" node "manage_agents" = true) ∧
+      (r.needsAgent = true →
+        Identity.Household.allowed 8 s did "agents" r.target "update" = true) := by
+  cases caller with
+  | none => simp [callerAdmitted] at h
+  | some did =>
+    have facts := admitted_facts profiles c _ r h
+    refine ⟨did, rfl, facts.1, fun needs => ?_⟩
+    have held := facts.2.1 needs
+    simp only [actorGrantsOf, List.mem_filter] at held
+    exact held.2
+
 /-- Admission does not depend on whether the actor is a person or an Agent. -/
 theorem admission_ignores_actor_kind (profiles : List String) (c : AgentCatalog)
     (actor : Actor) (k : ActorKind) (r : AgentRequest) :

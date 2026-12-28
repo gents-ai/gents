@@ -577,3 +577,129 @@ async fn agent_create_on_a_named_home_prints_a_grant_that_works_as_printed() -> 
     );
     Ok(())
 }
+
+#[nuclei::test(threads = 2)]
+async fn agent_tools_selects_owner_tools_through_the_desired_state_path() -> Result<()> {
+    let tempdir = tempfile::tempdir().context("creating tempdir")?;
+    let home_dir = tempdir.path().join("home");
+    std::fs::create_dir_all(&home_dir)?;
+
+    let model_name = format!("mock-agent-{}", Uuid::new_v4().simple());
+    let mock_endpoint =
+        gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model_name)
+            .unscripted(gents_inference::test_support::scripted_backend::Unscripted::Hold)
+            .start()?;
+    let init = run_init_json(
+        &home_dir,
+        &[
+            "--node-name",
+            &format!("cli-tools-{}", Uuid::new_v4().simple()),
+            "--model-name",
+            &model_name,
+            "--inference-url",
+            mock_endpoint.endpoint(),
+        ],
+    )?;
+    let node_did = node_did_from_init(&init)?;
+    let profile_id = init
+        .get("inference_profile_id")
+        .and_then(Value::as_str)
+        .context("init output missing inference_profile_id")?
+        .to_string();
+    let tool_root = init
+        .get("tool_root")
+        .and_then(Value::as_str)
+        .context("init output missing tool_root")?
+        .to_string();
+
+    let (serve, port, _) =
+        spawn_server_with_ready_json_recovering(&home_dir, allocate_port()?, &[], &[])?;
+    let graphql = graphql_url(port);
+    serve
+        .capturing(async {
+            let created = run_cli_json(
+                &home_dir,
+                &[
+                    "config",
+                    "agent",
+                    "create",
+                    "--graphql",
+                    &graphql,
+                    "--node-did",
+                    &node_did,
+                    "--display-name",
+                    "Tools Owner Test",
+                    "--system-prompt",
+                    "Inspect the requested files and report findings.",
+                    "--preset",
+                    "readonly",
+                    "--root",
+                    &tool_root,
+                    "--profile-id",
+                    &profile_id,
+                ],
+            )?;
+            let agent_did = created
+                .get("agent_did")
+                .and_then(Value::as_str)
+                .context("create output missing agent_did")?
+                .to_string();
+
+            let tools_file = tempdir.path().join("owner-tools.json");
+            write_json_file(
+                &tools_file,
+                &serde_json::json!({
+                    "tools_id": "owner-tools",
+                    "node_did": &node_did,
+                    "display_name": "Owner Tools",
+                    "host": {
+                        "files": {"mode": "ReadWrite"},
+                        "bash": {"mode": "Unrestricted"}
+                    },
+                    "built_ins": {"enable_schema_tool": true}
+                }),
+            )?;
+            run_cli_json(
+                &home_dir,
+                &[
+                    "config",
+                    "tools",
+                    "set",
+                    "--graphql",
+                    &graphql,
+                    "--file",
+                    tools_file.to_str().unwrap(),
+                ],
+            )?;
+
+            let selected = run_cli_json(
+                &home_dir,
+                &[
+                    "config",
+                    "agent",
+                    "tools",
+                    &agent_did,
+                    "owner-tools",
+                    "--graphql",
+                    &graphql,
+                    "--node-did",
+                    &node_did,
+                ],
+            )?;
+            assert_eq!(selected["node_did"].as_str(), Some(node_did.as_str()));
+            assert_eq!(selected["agent_did"].as_str(), Some(agent_did.as_str()));
+            assert_eq!(selected["tools_id"], "owner-tools");
+
+            let shown = run_cli_json(
+                &home_dir,
+                &["config", "agent", "show", &agent_did, "--graphql", &graphql],
+            )?;
+            assert_eq!(shown["resolved"]["tools"]["tools_id"], "owner-tools");
+            assert_eq!(
+                shown["resolved"]["tools"]["built_ins"]["enable_schema_tool"],
+                true
+            );
+            Ok(())
+        })
+        .await
+}

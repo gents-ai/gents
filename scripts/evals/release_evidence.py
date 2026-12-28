@@ -2,6 +2,7 @@
 """Check retained Engineer eval results against an explicit release bar."""
 
 import argparse
+import re
 from decimal import Decimal, InvalidOperation
 import json
 from pathlib import Path
@@ -66,6 +67,15 @@ def trial_counts(rows, planned, label, *, contained):
     return (finished, passes), sorted(failures, key=lambda failure: failure["trial_index"])
 
 
+def evidence_rows(report, field):
+    rows = report.get(field)
+    if rows is None:
+        return []
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise ValueError(f"report {field} must be a list of objects")
+    return rows
+
+
 def check(expected, reports, configuration, trials, minimum):
     selected = set().union(*expected.values())
     observed = {}
@@ -74,14 +84,13 @@ def check(expected, reports, configuration, trials, minimum):
         for field, required in configuration.items():
             if report.get(field) != required:
                 raise ValueError(f"report {field} does not match the required value")
-        smoke_runs = report.get("smoke_runs") or ()
-        if not isinstance(smoke_runs, (list, tuple)):
-            raise ValueError("report smoke_runs must be a list")
-        divergence_kinds = {
-            item.get("kind")
-            for run in (report, *smoke_runs) if isinstance(run, dict)
-            for item in run.get("divergences") or [] if isinstance(item, dict)
-        }
+        divergence_kinds = set()
+        for run in (report, *evidence_rows(report, "smoke_runs")):
+            for item in evidence_rows(run, "divergences"):
+                kind = item.get("kind")
+                if not isinstance(kind, str) or not kind.strip():
+                    raise ValueError("missing or invalid divergence kind")
+                divergence_kinds.add(kind)
         if "binary_not_checkout" in divergence_kinds:
             raise ValueError("report binary does not match the checkout")
         if overrides := divergence_kinds & {"definition_override", "subject_override"}:
@@ -174,6 +183,31 @@ def compare(expected, candidate_reports, baseline_reports, configuration, baseli
             "suites": rows, "passed": candidate["passed"] and all(row["within_margin"] for row in rows.values())}
 
 
+def attribute_failures(result, records):
+    """Require a human diagnosis for every failed candidate case, even above the floor."""
+    if not isinstance(records, list):
+        raise ValueError("expected a JSON array of failure diagnoses")
+
+    def key(row):
+        return row["suite"], row["case_id"], row["split"]
+
+    pending = {key(row): row for row in result["failed_cases"]}
+    for record in records:
+        case = key(record)
+        if case not in pending:
+            raise ValueError(f"duplicate or unexpected diagnosis for {case}")
+        cause = record["cause"]
+        if cause not in ("product", "grader", "model", "tool_text"):
+            raise ValueError(f"unknown cause for {case}")
+        issue = record.get("issue")
+        if issue is not None or cause in ("product", "grader"):
+            if not re.fullmatch(r"https://github[.]com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/[1-9][0-9]*", issue or ""):
+                raise ValueError(f"expected a GitHub issue URL for {case}")
+        pending.pop(case)["diagnosis"] = {"cause": cause, "issue": issue}
+    if pending:
+        raise ValueError(f"missing diagnoses for {sorted(pending)}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", nargs="+", type=Path, help="retained live_engineer_eval.py result.json files")
@@ -191,6 +225,9 @@ def main():
                         help="retained result.json for the stock model, repeat for each report")
     parser.add_argument("--baseline-model", help="model name in the baseline reports")
     parser.add_argument("--max-regression", help="largest allowed drop in a suite's pass rate, as a fraction in [0, 1]")
+    parser.add_argument("--diagnoses", type=Path,
+                        help="JSON array with suite, case_id, split, cause (product, grader, model, tool_text) "
+                             "and issue URL (required for product and grader) for every failed candidate case")
     args = parser.parse_args()
     comparison = (args.baseline_report, args.baseline_model, args.max_regression)
     if any(value is not None for value in comparison) and not all(value is not None for value in comparison):
@@ -224,6 +261,8 @@ def main():
                              args.trials, minimum, max_regression)
         else:
             result = check(expected, candidate, configuration, args.trials, minimum)
+        if args.diagnoses:
+            attribute_failures(result.get("candidate", result), json.loads(args.diagnoses.read_text()))
     except (OSError, ValueError, KeyError, TypeError, InvalidOperation, subprocess.CalledProcessError) as error:
         parser.error(str(error))
     print(json.dumps(result, indent=2))

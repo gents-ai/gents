@@ -108,6 +108,27 @@ structure SourceChangeInput where
   authorized : Bool
   deriving ToJson
 
+structure OwnerToolInput where
+  permission : String
+  held : List String
+  before : Bool
+  after : Bool
+  deriving ToJson
+
+@[conformance_family]
+def ownerToolMissing : Family OwnerToolInput Bool where
+  inputs := ["read-document", "bypass-dac"].flatMap fun p =>
+    [[], [p], [p, "add-nac-relation"], [p, "delete-nac-relation"],
+      [p, "add-nac-relation", "delete-nac-relation"]].flatMap fun held =>
+      [false, true].flatMap fun b => [false, true].map fun a => ⟨p, held, b, a⟩
+  model := fun i => GrantSets.missingToolGrant { admin := false, held := i.held }
+    i.permission i.before i.after
+
+@[conformance_family]
+def exclusiveToolContext : Family Nat Bool where
+  inputs := [0, 1, 2, 3]
+  model := GrantSets.exclusiveToolContext
+
 structure GrantorInput where
   step : String
   grantor : String

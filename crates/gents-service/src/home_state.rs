@@ -323,6 +323,18 @@ pub fn cli_identity_paths(home: &Path) -> Result<gents_store::client_journal::pa
     }
 }
 
+/// The CLI client identity directory `home` uses when it records `did` as its
+/// User.
+pub fn cli_identity_dir_for(home: &Path, did: &str) -> Option<PathBuf> {
+    let paths = cli_identity_paths(home).ok()?;
+    (gents_store::client_journal::principal_identity::PrincipalIdentity::recorded_did(
+        paths.principal_metadata_path(),
+    )
+    .as_deref()
+        == Some(did))
+    .then(|| paths.root().to_path_buf())
+}
+
 /// The CLI client identity under the default desktop home. Unit tests share
 /// one throwaway CLI client home; see [`use_unit_test_homes`].
 pub fn default_cli_identity_paths() -> Result<gents_store::client_journal::paths::DesktopPaths> {

@@ -919,15 +919,31 @@ pub(crate) async fn reopen_session_in_txn(
     Ok(was_closed)
 }
 
+/// Write the session as a transaction's `TransactionFence.commonWrite`. The
+/// store takes a write that changes no value as no write, so the activity time
+/// moves forward even where `now` is not later than it.
 pub(crate) async fn touch_session_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     row: &gents_protocol::session::SessionOwnerRow,
     now: &str,
 ) -> Result<()> {
+    let mut observation = touched_observation(row, now);
+    let unchanged = row
+        .session
+        .observation
+        .as_ref()
+        .is_some_and(|held| held.last_activity_at == observation.last_activity_at);
+    if unchanged {
+        observation.last_activity_at =
+            (chrono::DateTime::parse_from_rfc3339(&observation.last_activity_at)
+                .context("invalid session activity time")?
+                + chrono::TimeDelta::microseconds(1))
+            .to_rfc3339();
+    }
     patch_session_in_txn(
         txn,
         &row.doc_id,
-        serde_json::json!({ "observation": touched_observation(row, now) }),
+        serde_json::json!({ "observation": observation }),
     )
     .await
 }

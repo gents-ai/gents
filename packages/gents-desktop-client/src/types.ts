@@ -195,6 +195,11 @@ export type {
   DefaultPackFailure,
 } from "./types/packs.js";
 export type {
+  AccessMode,
+  AccessModeForgetCommands,
+  AccessModeSave,
+  AccessModeScope,
+  AccessModeState,
   AllowedFolder,
   AllowedFolderAccess,
   AllowedFolders,

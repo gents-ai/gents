@@ -13,6 +13,8 @@ pub mod client_error;
 pub mod client_journal;
 pub mod collection;
 pub mod config_client;
+#[cfg(feature = "embedded-node")]
+pub mod database_timing;
 pub mod drop_cleanup;
 pub mod edge_runtime;
 pub mod graphql;

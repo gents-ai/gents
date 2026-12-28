@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use gents_store::database_timing::DatabaseTimingReport;
 use gents_store::local::document_acp::DocumentAcp;
 use gents_store::local::home::{write_init_config, StoredInitConfig, EVAL_DIR_NAME};
 use gents_store::local::store_key::{home_key_file, StoreEncryption};
@@ -178,11 +179,14 @@ struct SharedChildState {
     event_sources_reconciled: bool,
     event_sources_error: Option<String>,
     exited_rx: watch::Receiver<bool>,
+    database_ms: Option<u64>,
+    restarted: bool,
 }
 
 struct LiveChild {
     kill_tx: Option<oneshot::Sender<KillMode>>,
     supervisor: nuclei::Task<()>,
+    stdout: Option<nuclei::Task<Option<u64>>>,
     bridge: Option<nuclei::Task<()>>,
     container_name: Option<String>,
     _control_dir: Option<tempfile::TempDir>,
@@ -230,6 +234,8 @@ impl ChildProcessNodeControl {
                 event_sources_reconciled: false,
                 event_sources_error: None,
                 exited_rx,
+                database_ms: None,
+                restarted: false,
             }),
             live: nuclei::sync::Mutex::new(None),
         };
@@ -354,7 +360,7 @@ impl ChildProcessNodeControl {
         let (ready_tx, ready_rx) = oneshot::channel::<ReadinessInfo>();
         let stdout_tail = Arc::new(Mutex::new(String::new()));
         let stdout_log = eval_dir.join("server.stdout.log");
-        if let Some(stdout) = stdout {
+        let stdout = stdout.map(|stdout| {
             let tail = stdout_tail.clone();
             nuclei::spawn(async move {
                 let mut ready_tx = Some(ready_tx);
@@ -367,6 +373,7 @@ impl ChildProcessNodeControl {
                     .await
                     .ok();
                 let mut accumulated = String::new();
+
                 while let Ok(Some(line)) = reader.next_line().await {
                     if let Some(f) = file.as_mut() {
                         let _ = f.write_all(line.as_bytes()).await;
@@ -394,12 +401,13 @@ impl ChildProcessNodeControl {
                             if let Some(tx) = ready_tx.take() {
                                 let _ = tx.send(info);
                             }
+                            accumulated.clear();
                         }
                     }
                 }
+                parse_database_time(&read_tail(&tail))
             })
-            .detach();
-        }
+        });
 
         let (exited_tx, exited_rx) = watch::channel(false);
         let (kill_tx, mut kill_rx) = oneshot::channel::<KillMode>();
@@ -454,6 +462,7 @@ impl ChildProcessNodeControl {
         *self.live.lock().await = Some(LiveChild {
             kill_tx: Some(kill_tx),
             supervisor,
+            stdout,
             bridge: bridge_task,
             container_name,
             _control_dir: control_dir,
@@ -511,6 +520,7 @@ impl ChildProcessNodeControl {
             .arg(&key_path)
             .arg("--http-port")
             .arg(http_port.to_string())
+            .arg("--report-database-time")
             .arg("--no-keychain-prompts")
             .arg("--tool-ceiling")
             .arg("readwrite")
@@ -573,7 +583,7 @@ impl ChildProcessNodeControl {
              python3 -B /launcher/relay.py bridge --socket /control/g.sock --port {container_port} & \
              exec /opt/gents/bin/gents runtime server \
                --home /eval/home --key-path /eval/home/node.key --http-port {container_port} \
-               --no-keychain-prompts --tool-ceiling readwrite --tool-root /workspace \
+               --report-database-time --no-keychain-prompts --tool-ceiling readwrite --tool-root /workspace \
                --bash-mode {bash_mode} --store-memory desktop {p2p_flag}",
             model_port = container.model_port,
             bash_mode = self.config.bash_mode.as_cli_arg(),
@@ -695,6 +705,10 @@ impl ChildProcessNodeControl {
                 let _ = tx.send(mode);
             }
             let _ = live.supervisor.join().await;
+            if let Some(stdout) = live.stdout.take() {
+                let report = nuclei::time::timeout(GRACEFUL_SHUTDOWN_TIMEOUT, stdout.join()).await;
+                self.shared().database_ms = report.ok().and_then(Result::ok).flatten();
+            }
             if let Some(bridge) = live.bridge.take() {
                 bridge.abort();
                 let _ = bridge.join().await;
@@ -765,6 +779,14 @@ impl NodeControl for ChildProcessNodeControl {
         (pid != 0).then_some(pid)
     }
 
+    fn database_ms(&self) -> Option<u64> {
+        let shared = self.shared();
+        if shared.restarted {
+            return None;
+        }
+        shared.database_ms
+    }
+
     fn is_running(&self) -> bool {
         self.running.load(Ordering::Acquire)
     }
@@ -803,6 +825,7 @@ impl NodeControl for ChildProcessNodeControl {
     }
 
     async fn restart(&self) -> Result<String, ClusterError> {
+        self.shared().restarted = true;
         self.force_terminate_live().await;
         self.spawn_inner().await
     }
@@ -860,6 +883,16 @@ fn allocate_udp_port() -> Result<u16, ClusterError> {
     Ok(socket.local_addr()?.port())
 }
 
+fn parse_database_time(stdout: &str) -> Option<u64> {
+    stdout.match_indices('{').find_map(|(index, _)| {
+        serde_json::Deserializer::from_str(&stdout[index..])
+            .into_iter::<DatabaseTimingReport>()
+            .next()?
+            .ok()
+            .map(|DatabaseTimingReport::DatabaseTiming { database_ms }| database_ms)
+    })
+}
+
 fn parse_readiness_json(stdout: &str) -> Option<ReadinessInfo> {
     let mut offset = 0;
     while let Some(brace) = stdout[offset..].find('{') {
@@ -913,6 +946,21 @@ fn parse_readiness_json(stdout: &str) -> Option<ReadinessInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn database_time_is_read_from_the_shutdown_report() {
+        let report = DatabaseTimingReport::DatabaseTiming { database_ms: 72 };
+        let output = format!(
+            "message\n{}\n",
+            serde_json::to_string_pretty(&report).unwrap()
+        );
+        assert_eq!(parse_database_time(&output), Some(72));
+        assert_eq!(parse_database_time("message\n"), None);
+        assert_eq!(
+            parse_database_time(r#"{"event":"log","database_ms":99}"#),
+            None
+        );
+    }
 
     #[test]
     fn parse_readiness_json_extracts_graphql_and_pinc_metadata() {
