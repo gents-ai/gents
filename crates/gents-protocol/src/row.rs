@@ -260,6 +260,11 @@ impl AgentRequestRow {
             .is_some_and(RequestLifecycleState::is_terminal)
     }
 
+    pub fn is_interruptible(&self) -> bool {
+        self.lifecycle_state
+            .is_some_and(RequestLifecycleState::is_interruptible)
+    }
+
     pub fn is_interrupted(&self) -> bool {
         self.lifecycle_state == Some(RequestLifecycleState::Interrupted)
     }

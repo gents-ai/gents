@@ -99,3 +99,20 @@ pub(crate) struct RuntimeMcpServeArgs {
     )]
     pub(crate) listen: SocketAddr,
 }
+
+#[derive(clap::Args)]
+pub(crate) struct AcpArgs {
+    #[arg(long, help = "Node home directory. Defaults to ~/.gents")]
+    pub(crate) home: Option<PathBuf>,
+    #[arg(
+        long,
+        help = "Explicit GraphQL endpoint of a running Gents runtime (overrides local discovery)"
+    )]
+    pub(crate) graphql: Option<String>,
+    #[arg(
+        long,
+        value_name = "AGENT",
+        help = "Default agent DID or display name for new ACP sessions"
+    )]
+    pub(crate) agent: Option<String>,
+}

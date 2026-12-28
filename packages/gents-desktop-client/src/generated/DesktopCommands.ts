@@ -11,6 +11,8 @@ import type { BackendHealthView } from "./BackendHealthView.js";
 import type { BackendRotationSetRequest } from "./BackendRotationSetRequest.js";
 import type { BackendSaveRequest } from "./BackendSaveRequest.js";
 import type { Channel } from "@tauri-apps/api/core";
+import type { ChatPermissionsForgetCommandsRequest } from "./ChatPermissionsForgetCommandsRequest.js";
+import type { ChatPermissionsSaveRequest } from "./ChatPermissionsSaveRequest.js";
 import type { ChatSendRequest } from "./ChatSendRequest.js";
 import type { ChatSendResult } from "./ChatSendResult.js";
 import type { ClaudeLoginRequest } from "./ClaudeLoginRequest.js";
@@ -188,6 +190,8 @@ import type { UxDataWatchEvent } from "./UxDataWatchEvent.js";
 import type { WorkflowPromoteRequest } from "./WorkflowPromoteRequest.js";
 import type { WorkflowPromoteView } from "./WorkflowPromoteView.js";
 import type { WorkspaceListingView } from "./WorkspaceListingView.js";
+import type { WorkspacePermissionsRequest } from "./WorkspacePermissionsRequest.js";
+import type { WorkspacePermissionsState } from "./WorkspacePermissionsState.js";
 
 export type DesktopCommands = {
   desktop_agent_delete: { args: { request: AgentDeleteRequest }; result: DesktopClientSnapshot };
@@ -358,4 +362,7 @@ export type DesktopCommands = {
   desktop_workflow_promote: { args: { request: WorkflowPromoteRequest }; result: WorkflowPromoteView };
   desktop_workflows_dynamic: { args: Record<string, never>; result: DynamicWorkflowsView };
   desktop_workspace_list: { args: { subpath?: string | null }; result: WorkspaceListingView };
+  desktop_workspace_permissions: { args: { request: WorkspacePermissionsRequest }; result: WorkspacePermissionsState };
+  desktop_workspace_permissions_forget_commands: { args: { request: ChatPermissionsForgetCommandsRequest }; result: WorkspacePermissionsState };
+  desktop_workspace_permissions_save: { args: { request: ChatPermissionsSaveRequest }; result: WorkspacePermissionsState };
 };

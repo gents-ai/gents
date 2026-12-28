@@ -13,6 +13,7 @@ import {
 } from "@source-inc/gents-desktop-client";
 import type { BackendHealth, DefaultPack } from "@source-inc/gents-desktop-client";
 import { deriveDisplayState } from "@source-inc/gents-desktop-operations";
+import { type AccessModeSeed, createAccessModeHarness } from "./accessModeHarness";
 import type {
   AllowedFolder,
   DesktopApiAdapter,
@@ -364,6 +365,8 @@ export type DesktopUiHarnessOptions = {
   compactionUnmarked?: boolean;
   /* offer the starter packs in a scenario that has none of its own */
   starterPacks?: boolean;
+  /* the access mode every folder starts with; none without it */
+  accessMode?: AccessModeSeed;
 };
 
 export type MobilePerformanceBridgeCall = {
@@ -1996,6 +1999,10 @@ export function createDesktopUiHarness(
     async subscribePluginApprovals() {},
     async unsubscribePluginApprovals() {},
     async decidePluginApproval() {},
+    ...createAccessModeHarness({
+      seed: options.accessMode,
+      hosted: (nodeDid) => nodeDid === deployment.nodeDid,
+    }),
     /* no runtime doors in the harness: the shell lists nothing and a plugin
        that reaches the bridge is told so */
     async listUxPlugins() {

@@ -3385,7 +3385,7 @@ async fn expired_lease_recovery_releases_active_writer_binding() {
         .await;
     let binding = crate::workspace::WorkspaceBindingDoc {
         workspace_doc_id: None,
-        binding_id: format!("binding:{workspace_id}:{request_id}"),
+        binding_id: crate::workspace::binding_id_for(workspace_id, request_id),
         workspace_id: workspace_id.to_owned(),
         request_id: request_id.to_owned(),
         request_doc_id: doc_id.clone(),

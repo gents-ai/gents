@@ -216,6 +216,8 @@ pub(crate) struct Cli {
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
+    #[command(about = "Run the Agent Client Protocol (ACP) adapter over stdio for IDEs")]
+    Acp(AcpArgs),
     #[command(about = "Show the current local runtime status", after_help = STATUS_AFTER_HELP)]
     Status(StatusArgs),
     #[command(about = "List, show and fork sessions", after_help = SESSION_AFTER_HELP)]
