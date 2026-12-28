@@ -82,7 +82,8 @@ pub async fn load_sequenced_history_for_request(
         node.clone(),
         identity::Did::new(request.agent_did.clone())?,
     );
-    super::output::sequenced::load_sequenced_messages_using(
+    let started = std::time::Instant::now();
+    let history = super::output::sequenced::load_sequenced_messages_using(
         super::output::access::ReadAccess::Config(&access),
         &request.session_id,
         &request.node_did,
@@ -94,7 +95,13 @@ pub async fn load_sequenced_history_for_request(
             replay_profile: Some(provider_profile),
         },
     )
-    .await
+    .await?;
+    tracing::info!(
+        request_doc_id = %request.doc_id,
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        "loaded active request history"
+    );
+    Ok(history)
 }
 
 #[cfg(feature = "embedded-node")]
@@ -277,7 +284,6 @@ pub(crate) async fn load_sequenced_history_projection(
     )
     .await?;
 
-    tracing::Span::current().record("history_message_count", history.len() as i64);
     tracing::debug!(session_id = %session_id, ?through_sequence, ?after_sequence, ?current_input_request_doc_id, count = history.len(), "loaded canonical history");
     Ok(history)
 }
