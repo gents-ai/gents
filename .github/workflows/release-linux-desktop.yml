@@ -78,6 +78,8 @@ jobs:
       - name: Build and stage managed runtime CLI
         env:
           GENTS_REQUIRE_CORE_PACKS: "1"
+          GENTS_GOOGLE_AI_ULTRA_CLIENT_ID: ${{ secrets.GENTS_GOOGLE_AI_ULTRA_CLIENT_ID }}
+          GENTS_GOOGLE_AI_ULTRA_CLIENT_SECRET: ${{ secrets.GENTS_GOOGLE_AI_ULTRA_CLIENT_SECRET }}
         run: |
           (cd target/core-packs && sha256sum -c SHA256SUMS-core-packs.txt)
           cargo_home="${CARGO_HOME:-${HOME}/.cargo}"
@@ -96,6 +98,8 @@ jobs:
         env:
           GENTS_UMAMI_ENDPOINT: ${{ vars.GENTS_UMAMI_ENDPOINT }}
           GENTS_UMAMI_WEBSITE_ID: ${{ vars.GENTS_UMAMI_WEBSITE_ID }}
+          GENTS_GOOGLE_AI_ULTRA_CLIENT_ID: ${{ secrets.GENTS_GOOGLE_AI_ULTRA_CLIENT_ID }}
+          GENTS_GOOGLE_AI_ULTRA_CLIENT_SECRET: ${{ secrets.GENTS_GOOGLE_AI_ULTRA_CLIENT_SECRET }}
         run: npm run tauri -- build --config src-tauri/tauri.bundle.conf.json --ci --bundles deb,appimage -- --locked
       - name: Verify and smoke-test installed package
         run: bash scripts/verify-linux-desktop.sh

@@ -176,6 +176,9 @@ jobs:
         run: .github/scripts/fetch-release-core-packs.sh "${{ github.ref_name }}" target/core-packs
 
       - name: Build release binary
+        env:
+          GENTS_GOOGLE_AI_ULTRA_CLIENT_ID: ${{ secrets.GENTS_GOOGLE_AI_ULTRA_CLIENT_ID }}
+          GENTS_GOOGLE_AI_ULTRA_CLIENT_SECRET: ${{ secrets.GENTS_GOOGLE_AI_ULTRA_CLIENT_SECRET }}
         run: |
           set -euo pipefail
           (cd target/core-packs && sha256sum -c SHA256SUMS-core-packs.txt)
