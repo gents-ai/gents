@@ -1134,8 +1134,12 @@ impl Shell {
 
 /// The shell's UI on the source, and what it intends.
 fn connected_app() -> (App, std::sync::mpsc::Receiver<Intent>) {
+    connected_app_with(KeySet::Vim)
+}
+
+fn connected_app_with(set: KeySet) -> (App, std::sync::mpsc::Receiver<Intent>) {
     let (intents, intended) = std::sync::mpsc::channel();
-    (App::connected(KeySet::Vim, 120, 36, intents), intended)
+    (App::connected(set, 120, 36, intents), intended)
 }
 
 fn is_begin(update: &Update) -> bool {
@@ -7067,7 +7071,9 @@ async fn waiting_edit(
 }
 
 /// A shell on session `s1`, whose edit of `notes.txt` waits for approval, once its panel shows.
-async fn asked_to_edit() -> (
+async fn asked_to_edit(
+    set: KeySet,
+) -> (
     ChatNode,
     Shell,
     App,
@@ -7097,7 +7103,7 @@ async fn asked_to_edit() -> (
             ..Default::default()
         },
     );
-    let (mut app, intended) = connected_app();
+    let (mut app, intended) = connected_app_with(set);
     app.tabs[0].session = Some("s1".to_string());
     let ready = |update: &Update| matches!(update, Update::Background { .. });
     shell.apply_through(&mut app, ready).await;
@@ -7121,46 +7127,62 @@ fn is_unasked(update: &Update) -> bool {
 
 #[nuclei::test]
 async fn a_waiting_edit_is_allowed_or_denied_from_its_panel() {
-    for (key, allowed) in [('1', true), ('3', false)] {
-        let (_node, shell, mut app, intended, _home, id, asking) = asked_to_edit().await;
-        assert!(
-            row_of(&app, "! edit  notes.txt").is_some_and(|at| {
-                app.conversation_rows(120)[at]
-                    .0
-                    .ends_with("waiting for you")
-            }),
-            "{:#?}",
-            app.conversation_rows(120)
-        );
-        let mailbox = |update: &Update| matches!(update, Update::Mailbox(list) if !list.is_empty());
-        if app.mailbox.is_empty() {
-            shell.apply_through(&mut app, mailbox).await;
+    for set in [KeySet::Regular, KeySet::Vim, KeySet::Emacs] {
+        for (key, allowed) in [('1', true), ('3', false)] {
+            check_edit_choice(set, key, allowed).await;
         }
-        assert!(app.mailbox[0].needs_you());
-        let opens = app.mailbox[0].opens.as_ref().expect("its session");
-        assert_eq!(opens.root, "s1");
-
-        app.focus = gents_shell::app::Pane::Panel;
-        press(&mut app, key);
-        let answered = intended.try_iter().last().expect("the answer");
-        let Intent::Approve { item, .. } = &answered else {
-            panic!("{answered:?}");
-        };
-        assert_eq!(*item, id);
-        shell.intend(answered);
-        assert_eq!(asking.await.unwrap(), allowed, "{key}");
-        shell.apply_through(&mut app, is_unasked).await;
-        assert!(
-            row_of(&app, "… edit  notes.txt").is_some(),
-            "the call runs on until its own end is told"
-        );
     }
+}
+
+async fn check_edit_choice(set: KeySet, key: char, allowed: bool) {
+    let (_node, shell, mut app, intended, home, id, asking) = asked_to_edit(set).await;
+    assert!(
+        row_of(&app, "! edit  notes.txt").is_some_and(|at| {
+            app.conversation_rows(120)[at]
+                .0
+                .ends_with("waiting for you")
+        }),
+        "{:#?}",
+        app.conversation_rows(120)
+    );
+    let mailbox = |update: &Update| matches!(update, Update::Mailbox(list) if !list.is_empty());
+    if app.mailbox.is_empty() {
+        shell.apply_through(&mut app, mailbox).await;
+    }
+    assert!(app.mailbox[0].needs_you());
+    let opens = app.mailbox[0].opens.as_ref().expect("its session");
+    assert_eq!(opens.root, "s1");
+
+    app.focus = gents_shell::app::Pane::Panel;
+    press(&mut app, '2');
+    assert_eq!(
+        app.notice.as_deref(),
+        Some("each file change is approved on its own: allow it or deny it"),
+        "{set:?}"
+    );
+    assert!(intended.try_recv().is_err(), "{set:?}");
+    let pending = gents_session::plugin_approval::pending_requests(home.path()).unwrap();
+    assert!(pending.iter().any(|request| request.id == id), "{set:?}");
+
+    press(&mut app, key);
+    let answered = intended.try_recv().expect("the answer");
+    let Intent::Approve { item, .. } = &answered else {
+        panic!("{answered:?}");
+    };
+    assert_eq!(*item, id);
+    shell.intend(answered);
+    assert_eq!(asking.await.unwrap(), allowed, "{set:?} {key}");
+    shell.apply_through(&mut app, is_unasked).await;
+    assert!(
+        row_of(&app, "… edit  notes.txt").is_some(),
+        "the call runs on until its own end is told"
+    );
 }
 
 /// The queue takes the first answer, whichever client gives it.
 #[nuclei::test]
 async fn an_approval_another_client_answered_first_says_so_and_leaves() {
-    let (_node, shell, mut app, _intended, home, id, asking) = asked_to_edit().await;
+    let (_node, shell, mut app, _intended, home, id, asking) = asked_to_edit(KeySet::Vim).await;
     let deny = gents_session::plugin_approval::Answer::Deny;
     gents_session::plugin_approval::decide(home.path(), &id, deny).unwrap();
     assert!(!asking.await.unwrap(), "the first answer decides");
@@ -7179,7 +7201,7 @@ async fn an_approval_another_client_answered_first_says_so_and_leaves() {
 
 #[nuclei::test]
 async fn d_shows_the_diff_of_the_waiting_edit() {
-    let (_node, shell, mut app, intended, _home, id, _asking) = asked_to_edit().await;
+    let (_node, shell, mut app, intended, _home, id, _asking) = asked_to_edit(KeySet::Vim).await;
     app.focus = gents_shell::app::Pane::Panel;
     press(&mut app, 'd');
     let read = intended.try_iter().last();

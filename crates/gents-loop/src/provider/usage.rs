@@ -28,6 +28,7 @@ pub fn observed_token_usage(usage: &Value) -> TokenUsage {
         output_tokens: output,
         cached_input_tokens: detail("input_tokens_details", "cached_tokens")
             .or_else(|| detail("prompt_tokens_details", "cached_tokens"))
+            .or_else(|| number("prompt_cache_hit_tokens"))
             .or_else(|| number("cached_input_tokens")),
         cache_creation_input_tokens: number("cache_creation_input_tokens"),
         reasoning_output_tokens: detail("output_tokens_details", "reasoning_tokens")

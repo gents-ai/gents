@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use gents_protocol::{
     background_completion::CompletionNotice,
     message::Message,
+    rendering::{provider_answer, NOTIFICATION_SUMMARY_BYTES},
     row::{AgentRequest, AgentRequestRow},
     tool_names::AGENT_TOOL_NAME,
 };
@@ -212,22 +213,24 @@ pub(super) async fn project(
     evidence["stale"] = json!(view.stale);
     evidence["action"] = json!(view.action);
     evidence["basis"] = json!(view.basis);
-    evidence["result"] = json!(if !view.show_answer {
-        "omitted"
-    } else if notice.truncated {
-        "truncated"
-    } else {
-        "summary"
-    });
-    if view.show_answer {
+    let result = if view.show_answer {
         let text = publication
             .rag_text()
             .context("completion notice has no text")?;
         let answer = meta
             .result_text(&text)
             .context("completion notice has invalid result boundaries")?;
+        let (answer, truncated) = provider_answer(&answer, NOTIFICATION_SUMMARY_BYTES);
         evidence["answer"] = json!(answer);
-    }
+        if notice.truncated || truncated {
+            "truncated"
+        } else {
+            "summary"
+        }
+    } else {
+        "omitted"
+    };
+    evidence["result"] = json!(result);
     Ok(Message::user(meta.provider_notice(&evidence)))
 }
 

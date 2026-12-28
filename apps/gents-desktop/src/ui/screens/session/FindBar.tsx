@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { useStore } from "zustand";
 import { Button } from "@gents/ui/components/button";
@@ -213,7 +221,7 @@ const rowOf = (list: Element, key: string) =>
     in the rows read so far, steps between matches and marks them in the
     rows drawn. Rows are windowed, so matches come from the rows' data and
     the marks from whichever of them are drawn. */
-export function FindBar({
+export const FindBar = memo(function FindBar({
   scroller,
   sessionKey,
   entries,
@@ -453,6 +461,11 @@ export function FindBar({
     };
   }, [open, query, scroller, current, goTo]);
 
+  const keyHandlers = useRef({ close, step });
+  useLayoutEffect(() => {
+    keyHandlers.current = { close, step };
+  });
+
   /* ⌘F opens or selects; ⌘G and ⌘⇧G (and F3 off a Mac) step while it is open. The webview's
      own find bar would take ⌘F on Windows, so the key is kept. */
   useEffect(() => {
@@ -470,7 +483,7 @@ export function FindBar({
         );
         if (!typing && !layered) {
           e.preventDefault();
-          close();
+          keyHandlers.current.close();
         }
         return;
       }
@@ -478,7 +491,7 @@ export function FindBar({
       if (!IS_MAC && e.key === "F3" && !e.altKey && !commandKey(e)) {
         if (!findBar.getState().open) return;
         e.preventDefault();
-        step(e.shiftKey ? -1 : 1);
+        keyHandlers.current.step(e.shiftKey ? -1 : 1);
         return;
       }
       if (!commandKey(e) || e.altKey) return;
@@ -498,12 +511,12 @@ export function FindBar({
         openFind();
       } else if (key === "g" && findBar.getState().open) {
         e.preventDefault();
-        step(e.shiftKey ? -1 : 1);
+        keyHandlers.current.step(e.shiftKey ? -1 : 1);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  });
+  }, []);
 
   if (!open) return null;
   const count = !query.trim()
@@ -610,4 +623,4 @@ export function FindBar({
       </div>
     </div>
   );
-}
+});

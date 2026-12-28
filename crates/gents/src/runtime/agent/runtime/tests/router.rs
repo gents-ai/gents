@@ -9,7 +9,6 @@ use crate::test_support::running_runtime::AgentRuntimeHome;
 use crate::test_support::runtime::ScriptedWatcher;
 use gents_inference::test_support::scripted_backend::{ScriptedBackend, Unscripted};
 use gents_observe::triggers::request_queue::{request_queue, RequestQueue, RequestReceiver};
-use gents_store::test_support::snapshot_reader::SnapshotReader as _;
 use gents_store::test_support::{read_when_changed, STALL_CEILING};
 use rapidhash::{HashMapExt, RapidHashMap};
 use tracing::instrument::WithSubscriber as _;
@@ -267,23 +266,6 @@ async fn unresolvable_session_terminalizes_the_request_at_the_attempt_bound() {
         .unwrap();
     status_owner.close().await.unwrap();
     node.shutdown().await.expect("node shutdown");
-}
-
-async fn read_request_state_and_generation(
-    access: &gents_store::config_client::ConfigAccess,
-    request_id: &str,
-) -> (Option<String>, Option<i64>) {
-    let escaped = escape_graphql_string(request_id);
-    let data = access
-        .read_data(&format!(
-            r#"{{ AgentRequest(filter: {{ request_id: {{ _eq: "{escaped}" }} }}, limit: 1) {{ lifecycle_state executed_runtime_generation }} }}"#
-        ))
-        .await;
-    let row = &data["AgentRequest"][0];
-    (
-        row["lifecycle_state"].as_str().map(str::to_owned),
-        row["executed_runtime_generation"].as_i64(),
-    )
 }
 
 const FILLED_AGENT_REQUESTS: usize = 45;

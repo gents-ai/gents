@@ -79,6 +79,11 @@ impl BoundedQueryTool {
         self
     }
 
+    pub(crate) fn with_data_scope(mut self, scope: gents_documents::DatastoreSurfaceScope) -> Self {
+        self.surface_scope = Some(scope);
+        self
+    }
+
     pub(crate) fn with_visible_surface_owner(mut self, owner: String) -> Self {
         self.surface_scope = Some(gents_documents::DatastoreSurfaceScope::VisibleCaller(owner));
         self

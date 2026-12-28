@@ -665,7 +665,7 @@ async fn per_turn_compaction_is_captured_and_governs_later_turns() {
     let marker = "capture-compaction";
     let backend = ScriptedBackend::start_with_plans(
         CAPTURE_MODEL,
-        vec![StreamPlan::new(
+        vec![StreamPlan::current_authored_user(
             marker,
             vec![
                 StreamResponse::streams(
@@ -784,6 +784,15 @@ async fn per_turn_compaction_is_captured_and_governs_later_turns() {
     assert!(
         !effective.contains(BIG_MARKER) && effective.contains("full output: sessions {"),
         "the assembly trace must be the post-compaction message list"
+    );
+
+    let prefix = observed[1]["messages"].as_array().unwrap();
+    let continued = observed[2]["messages"].as_array().unwrap();
+    assert!(continued.len() > prefix.len());
+    assert_eq!(
+        serde_json::to_vec(prefix).unwrap(),
+        serde_json::to_vec(&continued[..prefix.len()]).unwrap(),
+        "the next tool result must extend the stubbed Chat Completions history"
     );
 
     let turn_two = row_text(&rows[2]);
