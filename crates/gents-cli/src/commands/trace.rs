@@ -14,17 +14,20 @@ use gents_observe::observe::run_timeline::{
     rows::{RunTimelineRows, TimelineToolCallRow},
 };
 use gents_observe::observe::run_timeline_fetch::{
-    load_run_timeline, load_settled_run_timeline_rows, RUN_TIMELINE_SETTLE_BOUND,
+    load_run_timeline, load_settled_run_timeline_rows, load_timeline_request_by_id,
+    RUN_TIMELINE_SETTLE_BOUND,
 };
 use gents_observe::observe::trace_export::{
     analyze_request_failure, analyze_tool_call_with_persisted_outcome, extract_raw_tool_call_json,
-    latency_ms, raw_message_json, AmyToolCallTraceRecord,
+    latency_ms, raw_message_json, resolve_selected_tool, trace_tool_selection_query,
+    AmyToolCallTraceRecord, TraceToolSelection,
 };
 use gents_protocol::adapter_projection_kind::AdapterProjectionKind;
+use gents_protocol::document_query::Rendered;
 use gents_protocol::tool_call::ToolCallState;
 use gents_store::graphql::escape_graphql_string;
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::cli::args::{
@@ -379,14 +382,6 @@ pub(crate) fn projection_redaction_mode(
     }
 }
 
-#[derive(Deserialize)]
-struct TraceToolSelection {
-    #[serde(rename = "_docID")]
-    doc_id: String,
-    request_id: String,
-    request_doc_id: String,
-}
-
 async fn trace_export(args: TraceExportArgs) -> Result<()> {
     let (access, _home_dir) = crate::resolve_config_access_for(
         args.home.as_deref(),
@@ -394,78 +389,57 @@ async fn trace_export(args: TraceExportArgs) -> Result<()> {
         Some("gents utils debug trace export"),
     )
     .await?;
+    let result = export_records(&access, &args).await;
+    crate::close_offline_access(access).await;
+    let records = result?;
+    write_jsonl(args.output_file.as_deref(), &records)
+}
+
+async fn export_records(
+    access: &ConfigAccess,
+    args: &TraceExportArgs,
+) -> Result<Vec<AmyToolCallTraceRecord>> {
     let mut timelines = RapidHashMap::new();
+    // Resolve only the request header before selecting `AgentToolCall` rows, so
+    // each canonical timeline is loaded strictly after selection
+    // (`tla/TraceExportReadOrder.tla`).
     let requested = if let Some(request_id) = args.request_id.as_deref() {
-        let rows =
-            load_settled_run_timeline_rows(&access, request_id, RUN_TIMELINE_SETTLE_BOUND).await?;
+        let request = load_timeline_request_by_id(access, request_id).await?;
         if let Some(session_id) = args.session_id.as_deref() {
             anyhow::ensure!(
-                rows.request.session_id.as_deref() == Some(session_id),
+                request.session_id.as_deref() == Some(session_id),
                 "--session-id does not match the selected request"
             );
         }
-        let physical = rows
-            .request
+        let physical = request
             .doc_id
             .clone()
             .context("selected request has no physical document ID")?;
-        timelines.insert(request_id.to_owned(), rows);
         Some(physical)
     } else {
         None
     };
-    let filter = if let Some(doc_id) = requested.as_deref() {
-        format!(
-            r#"filter: {{request_doc_id: {{_eq: "{}"}}}},"#,
-            escape_graphql_string(doc_id)
-        )
-    } else if let Some(session_id) = args.session_id.as_deref() {
-        format!(
-            r#"filter: {{session_id: {{_eq: "{}"}}}},"#,
-            escape_graphql_string(session_id)
-        )
-    } else {
-        String::new()
-    };
-    let query = format!(
-        r#"{{AgentToolCall({filter} order:{{started_at:DESC}}, limit:{}) {{_docID request_doc_id request_id}}}}"#,
-        args.limit
+    let rendered = trace_tool_selection_query(
+        requested.as_deref(),
+        args.session_id.as_deref(),
+        args.limit as u64,
     );
-    let calls: Vec<TraceToolSelection> = load_rows(&access, "AgentToolCall", &query).await?;
+    let calls: Vec<TraceToolSelection> =
+        load_strict_rows(access, "AgentToolCall", &rendered).await?;
     let mut records = Vec::with_capacity(calls.len());
     for call in calls {
         if !timelines.contains_key(&call.request_id) {
             timelines.insert(
                 call.request_id.clone(),
-                load_settled_run_timeline_rows(
-                    &access,
-                    &call.request_id,
-                    RUN_TIMELINE_SETTLE_BOUND,
-                )
-                .await?,
+                load_settled_run_timeline_rows(access, &call.request_id, RUN_TIMELINE_SETTLE_BOUND)
+                    .await?,
             );
         }
         let rows = &timelines[&call.request_id];
-        anyhow::ensure!(
-            rows.request.doc_id.as_deref() == Some(call.request_doc_id.as_str()),
-            "selected tool {} conflicts with the physical request identity",
-            call.doc_id
-        );
-        let mut matching = rows
-            .tool_calls
-            .iter()
-            .filter(|tool| tool.doc_id.as_deref() == Some(call.doc_id.as_str()));
-        let tool = matching
-            .next()
-            .context("selected tool is absent from canonical timeline")?;
-        anyhow::ensure!(
-            matching.next().is_none(),
-            "duplicate physical tool in canonical timeline"
-        );
-        records.push(build_record(tool, Some(rows), &args)?);
+        let tool = resolve_selected_tool(&call, rows)?;
+        records.push(build_record(tool, Some(rows), args)?);
     }
-    crate::close_offline_access(access).await;
-    write_jsonl(args.output_file.as_deref(), &records)
+    Ok(records)
 }
 
 fn build_record(
@@ -607,6 +581,55 @@ where
         .with_context(|| format!("decoding {collection} rows"))
 }
 
+async fn load_strict_rows<T>(
+    access: &ConfigAccess,
+    collection: &str,
+    rendered: &Rendered,
+) -> Result<Vec<T>>
+where
+    T: DeserializeOwned,
+{
+    let response = match access.read(rendered).await {
+        Ok(response) => response,
+        Err(error) => {
+            let error: anyhow::Error = error.into();
+            if crate::graphql_access::is_collection_missing_error(collection, &error) {
+                return Ok(Vec::new());
+            }
+            return Err(error);
+        }
+    };
+    decode_strict_rows(&response, collection)
+}
+
+fn decode_strict_rows<T>(response: &Value, collection: &str) -> Result<Vec<T>>
+where
+    T: DeserializeOwned,
+{
+    if response
+        .get("errors")
+        .is_some_and(|errors| !errors.is_null() && !errors.as_array().is_some_and(Vec::is_empty))
+    {
+        anyhow::bail!("{collection} query returned GraphQL errors: {response}");
+    }
+    let rows = response
+        .get("data")
+        .and_then(|data| data.get(collection))
+        .and_then(Value::as_array)
+        .with_context(|| {
+            format!("{collection} query returned malformed GraphQL envelope: {response}")
+        })?;
+    anyhow::ensure!(
+        rows.iter().all(Value::is_object),
+        "{collection} query returned non-object row in GraphQL envelope: {response}"
+    );
+    rows.iter()
+        .cloned()
+        .map(serde_json::from_value)
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .with_context(|| format!("decoding {collection} rows"))
+}
+
 fn push_nonempty(parts: &mut Vec<String>, value: Option<&str>) {
     if let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) {
         parts.push(value.to_owned());
@@ -633,4 +656,267 @@ where
         print!("{output}");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gents_observe::observe::trace_export::{
+        selected_tool_lookup_error, SelectedToolLookupError,
+    };
+
+    #[test]
+    fn decode_strict_rows_rejects_malformed_envelopes() {
+        for envelope in [
+            json!({}),
+            json!({"data": {}}),
+            json!({"data": {"AgentToolCall": null}}),
+            json!({"data": {"AgentToolCall": {"not": "an array"}}}),
+            json!({"data": {"AgentToolCall": [["doc-1", "req-1", "req-doc-1"]]}}),
+            json!({"data": {"AgentToolCall": []}, "errors": [{"message": "boom"}]}),
+        ] {
+            assert!(
+                decode_strict_rows::<TraceToolSelection>(&envelope, "AgentToolCall").is_err(),
+                "malformed envelope must fail: {envelope}"
+            );
+        }
+    }
+
+    #[nuclei::test(threads = 4)]
+    async fn trace_export_succeeds_when_tool_call_starts_between_reads() -> Result<()> {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+
+        use gents::runtime::agent::DocumentRuntimeOptions;
+        use gents::test_support::running_runtime::{AgentRuntimeHome, BootedRuntime};
+        use gents_host::test_support::{ForwardingProxy, ProxyDecision};
+        use gents_inference::test_support::scripted_backend::{
+            ScriptedBackend, StreamChunk, StreamPlan, StreamResponse,
+        };
+        use gents_protocol::document_query::{
+            fields::agent_tool_call as tool_fields, Create, Direction, Filter, Input, Query,
+            Selection,
+        };
+        use gents_protocol::graphql::extract_mutation_doc_id;
+        use gents_store::test_support::read_when_changed;
+
+        let prompt_marker = "trace-export-interleave";
+        let plan = StreamPlan::new(
+            prompt_marker,
+            vec![
+                StreamResponse::streams(
+                    prompt_marker,
+                    vec![StreamChunk::tool_call("call-early", "read", "{}")],
+                ),
+                StreamResponse::streams(
+                    "call-early",
+                    vec![StreamChunk::tool_call("call-late", "read", "{}")],
+                ),
+                StreamResponse::completes("call-late", ["done"]),
+            ],
+        );
+        let backend = ScriptedBackend::start_with_plans("default", vec![plan])?;
+        let hold_second_turn = backend.hold("call-early");
+        let hold_third_turn = backend.hold("call-late");
+
+        let home = AgentRuntimeHome::start_with_wire_api(
+            "trace-export-race",
+            None,
+            backend.endpoint(),
+            1,
+            gents_inference::backends::registry::HEALTHY_PROBE_STATUS,
+            Some(gents_loop::openai_wire::OpenAiWireApi::Responses),
+        )
+        .await;
+        let runtime = BootedRuntime::boot(&home, DocumentRuntimeOptions::default()).await;
+
+        let request_id = "req-trace-interleave";
+        let session_id = "session-trace-interleave";
+        let request_doc_id = home
+            .submit_request(
+                &home.binding.agent_did,
+                request_id,
+                session_id,
+                prompt_marker,
+            )
+            .await;
+
+        hold_second_turn.entered().await;
+        let agent_access = home.agent_access();
+        let tool_query = Query::select(
+            Selection::doc_id()
+                .field(tool_fields::TOOL_CALL_ID)
+                .field(tool_fields::LIFECYCLE_STATE),
+        )
+        .filter(Filter::eq(tool_fields::REQUEST_DOC_ID, &request_doc_id))
+        .order_by(tool_fields::STARTED_AT, Direction::Asc)
+        .render();
+        let initial_ids: Vec<String> = read_when_changed(
+            home.home.node.as_ref(),
+            "AgentToolCall",
+            "first tool call persisted",
+            || async {
+                let response = agent_access
+                    .read(&tool_query)
+                    .await
+                    .map_err(|err| format!("{err:#}"))?;
+                let rows = response["data"]["AgentToolCall"]
+                    .as_array()
+                    .ok_or_else(|| format!("missing AgentToolCall rows: {response}"))?;
+                if rows.len() == 1 {
+                    let ids = rows
+                        .iter()
+                        .filter_map(|row| row["tool_call_id"].as_str().map(ToOwned::to_owned))
+                        .collect::<Vec<_>>();
+                    Ok(ids)
+                } else {
+                    Err(format!("expected 1 tool call, saw {}", rows.len()))
+                }
+            },
+        )
+        .await;
+        let first_call_id = initial_ids[0].clone();
+
+        let trigger_late = Arc::new(nuclei::sync::Notify::new());
+        let late_persisted = Arc::new(nuclei::sync::Notify::new());
+        let triggered = Arc::new(AtomicBool::new(false));
+        let hook = Arc::new({
+            let triggered = Arc::clone(&triggered);
+            let trigger_late = Arc::clone(&trigger_late);
+            let late_persisted = Arc::clone(&late_persisted);
+            move |path: String, body: axum::body::Bytes| {
+                let triggered = Arc::clone(&triggered);
+                let trigger_late = Arc::clone(&trigger_late);
+                let late_persisted = Arc::clone(&late_persisted);
+                Box::pin(async move {
+                    let is_selection = path.starts_with("/api/v0/graphql")
+                        && std::str::from_utf8(&body).is_ok_and(|text| {
+                            text.contains("AgentToolCall(") && text.contains("DESC")
+                        });
+                    if is_selection && !triggered.swap(true, Ordering::SeqCst) {
+                        trigger_late.notify_one();
+                        late_persisted.notified().await;
+                    }
+                    ProxyDecision::Forward
+                }) as futures_util::future::BoxFuture<'static, ProxyDecision>
+            }
+        });
+        let proxy = ForwardingProxy::spawn(home.home.graphql_endpoint(), hook).await;
+        let proxy_access = ConfigAccess::Graphql(gents_host::test_support::user_endpoint(
+            &proxy.graphql,
+            &home.home.user,
+        ));
+
+        let args = TraceExportArgs {
+            home: None,
+            graphql: None,
+            request_id: Some(request_id.to_owned()),
+            session_id: None,
+            stamp_run_id: None,
+            case_id: None,
+            limit: 100,
+            output_file: None,
+        };
+
+        let mut export_fut = std::pin::pin!(export_records(&proxy_access, &args));
+        let (records, all_call_ids) = nuclei::select! {
+            result = &mut export_fut => (result?, Vec::new()),
+            () = trigger_late.notified() => {
+                hold_second_turn.release();
+                let ids: Vec<String> = read_when_changed(
+                    home.home.node.as_ref(),
+                    "AgentToolCall",
+                    "second tool call persisted",
+                    || async {
+                        let response = agent_access
+                            .read(&tool_query)
+                            .await
+                            .map_err(|err| format!("{err:#}"))?;
+                        let rows = response["data"]["AgentToolCall"]
+                            .as_array()
+                            .ok_or_else(|| format!("missing AgentToolCall rows: {response}"))?;
+                        if rows.len() == 2 {
+                            let ids = rows
+                                .iter()
+                                .filter_map(|row| {
+                                    row["tool_call_id"].as_str().map(ToOwned::to_owned)
+                                })
+                                .collect::<Vec<_>>();
+                            Ok(ids)
+                        } else {
+                            Err(format!("expected 2 tool calls, saw {}", rows.len()))
+                        }
+                    },
+                )
+                .await;
+                late_persisted.notify_one();
+                (export_fut.await?, ids)
+            }
+        };
+        assert!(
+            triggered.load(Ordering::SeqCst),
+            "proxy must have interleaved the second tool call before forwarding selection"
+        );
+        let second_call_id = all_call_ids
+            .iter()
+            .find(|id| *id != &first_call_id)
+            .cloned()
+            .context("second tool_call_id")?;
+        assert_eq!(
+            records.len(),
+            2,
+            "export must include both calls under selection-first ordering: {records:?}"
+        );
+        let exported_ids: Vec<&str> = records
+            .iter()
+            .map(|record| record.tool_call_id.as_str())
+            .collect();
+        assert!(
+            exported_ids.contains(&first_call_id.as_str())
+                && exported_ids.contains(&second_call_id.as_str()),
+            "expected both {first_call_id} and {second_call_id} in {exported_ids:?}"
+        );
+        assert!(records
+            .iter()
+            .all(|record| record.request_id.as_deref() == Some(request_id)));
+
+        let orphan_create = Create::new(
+            Input::new()
+                .set(tool_fields::TOOL_CALL_KEY, "orphan-scope-call")
+                .set(tool_fields::NODE_DID, home.home.node_did())
+                .set(tool_fields::AGENT_DID, &home.binding.agent_did)
+                .set(tool_fields::CREATOR_DID, &home.binding.agent_did)
+                .set(tool_fields::REQUEST_ID, request_id)
+                .set(tool_fields::REQUEST_DOC_ID, &request_doc_id)
+                .set(tool_fields::SESSION_ID, "foreign-session")
+                .set(tool_fields::MESSAGE_SEQUENCE, 99i64)
+                .set(tool_fields::TOOL_NAME, "read")
+                .set(tool_fields::TOOL_CALL_ID, "call-orphan")
+                .set(tool_fields::STATUS, "completed")
+                .set(tool_fields::LIFECYCLE_STATE, "completed")
+                .set(tool_fields::STARTED_AT, "2099-01-01T00:00:00Z"),
+        )
+        .returning(Selection::doc_id())
+        .render();
+        let orphan_response = agent_access
+            .write_rendered("test.orphan_tool_call", &orphan_create)
+            .await?;
+        let orphan_doc_id = extract_mutation_doc_id(&orphan_response, "AgentToolCall")?;
+        let orphan_err = export_records(&agent_access, &args).await.expect_err(
+            "a call absent from the canonical timeline for a non-race reason must still fail",
+        );
+        assert!(
+            matches!(
+                selected_tool_lookup_error(orphan_err.as_ref()),
+                Some(SelectedToolLookupError::AbsentFromTimeline(doc_id)) if doc_id == &orphan_doc_id
+            ),
+            "{orphan_err:#}"
+        );
+
+        hold_third_turn.release();
+        drop(proxy);
+        runtime.shutdown().await?;
+        backend.shutdown().await;
+        Ok(())
+    }
 }

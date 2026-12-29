@@ -16,6 +16,7 @@ export type { InterruptRequestResult } from "../generated/InterruptRequestResult
 export type { MCPServiceHealthView } from "../generated/MCPServiceHealthView.js";
 export type { McpServiceProbeResult } from "../generated/McpServiceProbeResult.js";
 export type { NativeExecutorStatusView } from "../generated/NativeExecutorStatusView.js";
+export type { ProgressObservationView } from "../generated/ProgressObservationView.js";
 export type { RuntimeLivenessView } from "../generated/RuntimeLivenessView.js";
 export type { SessionProvenanceView } from "../generated/SessionProvenanceView.js";
 export type { StuckWorkDiagnosticView } from "../generated/StuckWorkDiagnosticView.js";

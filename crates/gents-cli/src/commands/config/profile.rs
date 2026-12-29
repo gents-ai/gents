@@ -1,5 +1,5 @@
 use super::inference_failure::InferenceFailure;
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::{JsonOutputFormat, TableJsonOutputFormat};
 use crate::cli::{
     ConfigListArgs, ConfigShowArgs, InferenceProfileSetAccountArgs, InferenceProfileSetArgs,
 };
@@ -311,16 +311,13 @@ pub(super) async fn target(
 pub(super) async fn profile_list(args: ConfigListArgs) -> Result<()> {
     let (access, node_did) = target(args.home.as_deref(), args.graphql.as_deref()).await?;
     let rows = profile_rows(&access, &node_did, None).await?;
-    match args.output.ensure_supported(
-        "config profile list",
-        &[OutputFormat::Table, OutputFormat::Json],
-    )? {
-        OutputFormat::Json => crate::print_json(&json!({
+    match args.output {
+        TableJsonOutputFormat::Json => crate::print_json(&json!({
             "collection": gents_store::collection::Collection::InferenceProfile.graphql_type(),
             "count": rows.len(),
             "items": rows,
         })),
-        _ => {
+        TableJsonOutputFormat::Table => {
             print!("{}", render_profile_table(&rows));
             Ok(())
         }
@@ -334,8 +331,6 @@ pub(super) async fn profile_show(args: ConfigShowArgs) -> Result<()> {
         args.id.as_deref(),
         args.id_flag.as_deref(),
     )?;
-    args.output
-        .ensure_supported("config profile show", &[OutputFormat::Json])?;
     let (access, node_did) = target(args.home.as_deref(), args.graphql.as_deref()).await?;
     let row = profile_rows(&access, &node_did, Some(&id))
         .await?
@@ -345,7 +340,9 @@ pub(super) async fn profile_show(args: ConfigShowArgs) -> Result<()> {
     if let Some(warning) = profile_effort_warning(&access, &node_did, &row).await {
         eprintln!("warning: {warning}");
     }
-    crate::print_json(&row)
+    match args.output {
+        JsonOutputFormat::Json => crate::print_json(&row),
+    }
 }
 
 async fn profile_rows(

@@ -1499,10 +1499,28 @@ async fn health_body(response: Response) -> (StatusCode, Value) {
     (status, serde_json::from_slice(&bytes).expect("health json"))
 }
 
-fn progress_age_ms(body: &Value) -> i64 {
-    body.pointer("/liveness/requests/0/last_progress_age_ms")
-        .and_then(Value::as_i64)
-        .expect("liveness request row")
+fn assert_unavailable_progress(body: &Value) {
+    let request = body
+        .pointer("/liveness/requests/0")
+        .expect("liveness request row");
+    assert_eq!(
+        request.get("progress_observation"),
+        Some(&json!("unavailable"))
+    );
+    assert_eq!(
+        request.get("last_progress_at"),
+        Some(&Value::Null),
+        "{request}"
+    );
+    assert_eq!(
+        request.get("last_progress_age_ms"),
+        Some(&Value::Null),
+        "{request}"
+    );
+    assert!(
+        request.get("claimed_at").and_then(Value::as_str).is_some(),
+        "{request}"
+    );
 }
 
 #[nuclei::test]
@@ -1518,7 +1536,7 @@ async fn stalled_liveness_activity_read_does_not_hold_health() {
     );
     assert_eq!(status, StatusCode::OK, "{healthz}");
     assert_eq!(healthz["ok"], json!(true), "{healthz}");
-    assert!((120_000..180_000).contains(&progress_age_ms(&healthz)));
+    assert_unavailable_progress(&healthz);
 
     let started = std::time::Instant::now();
     let (_, status_body) =
@@ -1529,7 +1547,7 @@ async fn stalled_liveness_activity_read_does_not_hold_health() {
         started.elapsed()
     );
     assert_eq!(status_body["ok"], json!(true), "{status_body}");
-    assert!((120_000..180_000).contains(&progress_age_ms(&status_body)));
+    assert_unavailable_progress(&status_body);
 }
 
 #[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
@@ -1560,7 +1578,7 @@ async fn late_core_read_leaves_status_ok_when_activity_stalls() {
         started.elapsed()
     );
     assert_eq!(status_body["ok"], json!(true), "{status_body}");
-    assert!((120_000..180_000).contains(&progress_age_ms(&status_body)));
+    assert_unavailable_progress(&status_body);
 }
 
 #[nuclei::test]

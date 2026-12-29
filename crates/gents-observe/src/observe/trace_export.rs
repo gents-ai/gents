@@ -1,5 +1,8 @@
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
+use gents_protocol::document_query::{
+    fields::agent_tool_call as tool_fields, Direction, Filter, Query, Rendered, Selection,
+};
 use gents_protocol::message::{AssistantContent, Message};
 use gents_protocol::transcript::{present_message, PersistedMessagePresentation};
 use serde::{Deserialize, Serialize};
@@ -8,7 +11,79 @@ use serde_json::Value;
 use gents_protocol::tool_call::ToolCallState;
 use gents_session::session::SequencedMessage;
 
+use crate::observe::run_timeline::rows::{RunTimelineRows, TimelineToolCallRow};
+
 pub use gents_loop::tool_call_lifecycle::FailureClass as ToolFailureClass;
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct TraceToolSelection {
+    #[serde(rename = "_docID")]
+    pub doc_id: String,
+    pub request_id: String,
+    pub request_doc_id: String,
+}
+
+pub fn trace_tool_selection_query(
+    request_doc_id: Option<&str>,
+    session_id: Option<&str>,
+    limit: u64,
+) -> Rendered {
+    let mut query = Query::select(
+        Selection::doc_id()
+            .field(tool_fields::REQUEST_DOC_ID)
+            .field(tool_fields::REQUEST_ID),
+    )
+    .order_by(tool_fields::STARTED_AT, Direction::Desc)
+    .limit(limit);
+    if let Some(doc_id) = request_doc_id {
+        query = query.filter(Filter::eq(tool_fields::REQUEST_DOC_ID, doc_id));
+    } else if let Some(session_id) = session_id {
+        query = query.filter(Filter::eq(tool_fields::SESSION_ID, session_id));
+    }
+    query.render()
+}
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum SelectedToolLookupError {
+    #[error("selected tool {doc_id} conflicts with the physical request identity")]
+    RequestIdentityConflict { doc_id: String },
+    #[error("selected tool {0} is absent from canonical timeline")]
+    AbsentFromTimeline(String),
+    #[error("duplicate physical tool {0} in canonical timeline")]
+    DuplicateInTimeline(String),
+}
+
+pub fn selected_tool_lookup_error<'a>(
+    error: &'a (dyn std::error::Error + 'static),
+) -> Option<&'a SelectedToolLookupError> {
+    gents_protocol::error_chain::find_map_source(error, |cause| {
+        cause.downcast_ref::<SelectedToolLookupError>()
+    })
+}
+
+pub fn resolve_selected_tool<'a>(
+    call: &TraceToolSelection,
+    rows: &'a RunTimelineRows,
+) -> std::result::Result<&'a TimelineToolCallRow, SelectedToolLookupError> {
+    if rows.request.doc_id.as_deref() != Some(call.request_doc_id.as_str()) {
+        return Err(SelectedToolLookupError::RequestIdentityConflict {
+            doc_id: call.doc_id.clone(),
+        });
+    }
+    let mut matching = rows
+        .tool_calls
+        .iter()
+        .filter(|tool| tool.doc_id.as_deref() == Some(call.doc_id.as_str()));
+    let tool = matching
+        .next()
+        .ok_or_else(|| SelectedToolLookupError::AbsentFromTimeline(call.doc_id.clone()))?;
+    if matching.next().is_some() {
+        return Err(SelectedToolLookupError::DuplicateInTimeline(
+            call.doc_id.clone(),
+        ));
+    }
+    Ok(tool)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

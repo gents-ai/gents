@@ -518,9 +518,8 @@ use event_loaders::{
 };
 use goal_history::load_timeline_goal_versions_for_session;
 use query_helpers::load_rows;
-use request_loaders::{
-    load_timeline_child_requests, load_timeline_request_by_id, load_timeline_requests_for_session,
-};
+pub use request_loaders::load_timeline_request_by_id;
+use request_loaders::{load_timeline_child_requests, load_timeline_requests_for_session};
 use validation::{
     ensure_unique_timeline_request_ids, merge_timeline_request, request_scoped_row_is_in_timeline,
     timeline_request_bindings, timeline_request_doc_ids, timeline_session_ids,

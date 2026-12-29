@@ -8,7 +8,7 @@ use super::shell::sharing::{execute_plan, plan_for_device, state_name};
 use crate::cli::args::{
     ClientAccessCommand, ClientAccessDecideArgs, ClientAccessListArgs, ManifestNodeDidBindingArg,
 };
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::{TableJsonOutputFormat, TextJsonOutputFormat};
 use crate::{close_offline_access, print_json, resolve_config_access};
 
 pub(crate) async fn dispatch(command: ClientAccessCommand) -> Result<()> {
@@ -68,10 +68,6 @@ fn live_binding_if_remote(
 }
 
 async fn list(args: ClientAccessListArgs) -> Result<()> {
-    let output = args.output.ensure_supported(
-        "runtime client-access list",
-        &[OutputFormat::Table, OutputFormat::Json],
-    )?;
     let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref())
         .await
         .context("resolving access for runtime client-access list")?;
@@ -91,17 +87,16 @@ async fn list(args: ClientAccessListArgs) -> Result<()> {
     close_offline_access(access).await;
     let (node_did, requests) = result?;
 
-    match output {
-        OutputFormat::Json => print_json(&json!({
+    match args.output {
+        TableJsonOutputFormat::Json => print_json(&json!({
             "node_did": node_did,
             "count": requests.len(),
             "requests": requests,
         })),
-        OutputFormat::Table => {
+        TableJsonOutputFormat::Table => {
             print!("{}", render_table(&requests));
             Ok(())
         }
-        _ => unreachable!("ensure_supported restricts client-access list output formats"),
     }
 }
 
@@ -161,10 +156,6 @@ async fn decide(args: ClientAccessDecideArgs, decision: ClientAccessDecision) ->
         ClientAccessDecision::Reject => "deny",
         ClientAccessDecision::Revoke => "revoke",
     };
-    let output = args.output.ensure_supported(
-        &format!("runtime client-access {verb}"),
-        &[OutputFormat::Json, OutputFormat::Text],
-    )?;
     let endpoint = gents_service::home_state::resolve_graphql_endpoint(
         args.graphql.as_deref(),
         args.home.as_deref(),
@@ -182,14 +173,14 @@ async fn decide(args: ClientAccessDecideArgs, decision: ClientAccessDecision) ->
     .await?;
     let (client_did, receipts) =
         apply_decision(&endpoint, &access, &node_did, &args.target, decision).await?;
-    match output {
-        OutputFormat::Json => print_json(&json!({
+    match args.output {
+        TextJsonOutputFormat::Json => print_json(&json!({
             "node_did": node_did,
             "client_did": client_did,
             "count": receipts.len(),
             "receipts": receipts,
         })),
-        OutputFormat::Text => {
+        TextJsonOutputFormat::Text => {
             for receipt in &receipts {
                 println!(
                     "{} {} {}",
@@ -200,7 +191,6 @@ async fn decide(args: ClientAccessDecideArgs, decision: ClientAccessDecision) ->
             }
             Ok(())
         }
-        _ => unreachable!("ensure_supported restricts client-access decide output formats"),
     }
 }
 

@@ -18,7 +18,6 @@ use gents_session::surface_root::presets;
 use gents_store::collection::Collection;
 use serde_json::{json, Value};
 
-use crate::cli::output_format::OutputFormat;
 use crate::cli::*;
 use crate::config_writes::ConfigAccess;
 use crate::request_helpers::resolve_dual_id;
@@ -537,8 +536,6 @@ pub(super) async fn agent_show(args: AgentShowArgs) -> Result<()> {
         node_did,
     } = args;
     let id = resolve_dual_id("agent", "--id", args.id.as_deref(), args.id_flag.as_deref())?;
-    args.output
-        .ensure_supported("config agent show", &[OutputFormat::Json])?;
     let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref())
         .await
         .context("resolving access for config agent show")?;
