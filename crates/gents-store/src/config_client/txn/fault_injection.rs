@@ -358,20 +358,23 @@ impl ConfigApplyTxn<'_> {
     /// Resets the signing connection of the `after`-th successful mutation of
     /// `future`, once: the mutation is staged on the server and the client
     /// sees the connection lost, as when a peer drops it mid-conversation.
-    pub async fn with_signing_connection_reset_after<F>(after: usize, future: F) -> F::Output
+    /// Also reports whether that mutation was reached.
+    pub async fn with_signing_connection_reset_after<F>(
+        after: usize,
+        future: F,
+    ) -> (F::Output, bool)
     where
         F: Future,
     {
         assert!(after > 0);
-        SIGNING_CONNECTION_RESET
-            .scope(
-                Arc::new(SigningConnectionReset {
-                    after,
-                    count: AtomicUsize::new(0),
-                }),
-                future,
-            )
-            .await
+        let reset = Arc::new(SigningConnectionReset {
+            after,
+            count: AtomicUsize::new(0),
+        });
+        let output = SIGNING_CONNECTION_RESET
+            .scope(Arc::clone(&reset), future)
+            .await;
+        (output, reset.count.load(Ordering::Relaxed) >= after)
     }
 
     pub async fn with_embedded_before_commit_pause<F>(

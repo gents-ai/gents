@@ -460,7 +460,7 @@ pub(crate) async fn supersede_chunk_docs(
         let batch_owned = batch.to_vec();
         let ts_owned = superseded_at.to_owned();
         access
-            .transact_signed_replayable_unit("external_import.supersede_chunks", |txn| {
+            .transact_signed_conflict_rebuild("external_import.supersede_chunks", |txn| {
                 let ids = batch_owned.clone();
                 let ts = ts_owned.clone();
                 Box::pin(async move { supersede_chunk_docs_in_txn(txn, &ids, &ts).await })

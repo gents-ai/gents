@@ -747,6 +747,9 @@ impl ConfigClientError {
     /// store error is a transient contention or timeout failure, and whether
     /// its write outcome may have landed despite returning an error.
     pub fn transient_store_class(&self) -> StoreTransientClass {
+        if self.lost_before_commit() {
+            return StoreTransientClass::TransientUncommitted;
+        }
         if gents_protocol::database_error::is_storage_full(self) || self.is_permission_denied() {
             return StoreTransientClass::NotTransient;
         }
@@ -932,21 +935,22 @@ impl ConfigClientError {
         matches!(self.access(), Self::StorageFailure(_))
     }
 
-    /// Whether the attempt failed before it could commit, on the transaction's
-    /// own carrier: the signing connection was lost, or its authorization
-    /// expired before a turn ran. The transaction stays uncommitted, so a
-    /// unit whose writes are idempotent may run again on a fresh transaction.
-    pub fn is_lost_before_commit(&self) -> bool {
+    /// Whether the attempt ended before it could commit, on the transaction's
+    /// own carrier: the signing connection reset, or the request's
+    /// authorization expired before its transaction's turn.
+    fn lost_before_commit(&self) -> bool {
         use gents_protocol::database_error::is_authorization_expired_message;
 
         match self.access() {
+            Self::StorageFailure(source) | Self::HttpQuery { source, .. } => {
+                source.lost_before_commit()
+            }
             Self::ClientAgentSigning(source) => matches!(
                 source.as_ref(),
                 super::client_signed_socket::ClientSignedTransportError::Session(
                     db::stream::signing::ClientSigningError::Connection(_)
                 )
             ),
-            Self::ClientAgentConnection(_) => true,
             Self::RelationshipStatus { status, body }
             | Self::DocumentRelationshipStatus { status, body } => {
                 *status == net::http::StatusCode::FORBIDDEN
@@ -1407,6 +1411,26 @@ mod tests {
                 "owned_operation_ended" => {
                     ConfigClientError::OwnedOperationEnded(recv_error.clone())
                 }
+                "signing_connection_lost" => ConfigClientError::ClientAgentSigning(Box::new(
+                    super::super::client_signed_socket::ClientSignedTransportError::Session(
+                        db::stream::signing::ClientSigningError::Connection(
+                            "WebSocket protocol error: Connection reset without closing handshake"
+                                .to_owned(),
+                        ),
+                    ),
+                )),
+                "authorization_expired" => ConfigClientError::Database(
+                    gents_protocol::database_error::GraphqlFailure::new(
+                        "update",
+                        serde_json::json!([{
+                            "message": format!(
+                                "permission denied: {}",
+                                gents_protocol::database_error::AUTHORIZATION_EXPIRED_BEFORE_TURN
+                            ),
+                            "extensions": { "code": gents_protocol::database_error::PERMISSION_DENIED_CODE }
+                        }]),
+                    ),
+                ),
                 "other" => ConfigClientError::VariablesNotObject,
                 other => panic!("unmapped StoreFailure {other}"),
             }
@@ -1469,8 +1493,10 @@ mod tests {
 
 #[cfg(test)]
 mod lost_before_commit_tests {
-    use super::ConfigClientError;
-    use gents_protocol::database_error::AUTHORIZATION_EXPIRED_BEFORE_TURN;
+    use super::{ConfigClientError, StoreTransientClass};
+    use gents_protocol::database_error::{
+        GraphqlFailure, AUTHORIZATION_EXPIRED_BEFORE_TURN, PERMISSION_DENIED_CODE,
+    };
 
     fn relationship(status: net::http::StatusCode, body: &str) -> ConfigClientError {
         ConfigClientError::RelationshipStatus {
@@ -1479,8 +1505,12 @@ mod lost_before_commit_tests {
         }
     }
 
+    fn class(error: ConfigClientError) -> StoreTransientClass {
+        error.transient_store_class()
+    }
+
     #[test]
-    fn only_attempts_that_never_reached_a_commit_are_lost() {
+    fn only_attempts_that_never_reached_a_commit_are_transient_and_uncommitted() {
         let reset = ConfigClientError::ClientAgentSigning(Box::new(
             super::super::client_signed_socket::ClientSignedTransportError::Session(
                 db::stream::signing::ClientSigningError::Connection(
@@ -1489,17 +1519,36 @@ mod lost_before_commit_tests {
                 ),
             ),
         ));
-        assert!(reset.is_lost_before_commit());
-        let expired = format!("permission denied: {AUTHORIZATION_EXPIRED_BEFORE_TURN}");
-        assert!(relationship(net::http::StatusCode::FORBIDDEN, &expired).is_lost_before_commit());
-        assert!(!relationship(
-            net::http::StatusCode::FORBIDDEN,
-            "permission denied: no access"
-        )
-        .is_lost_before_commit());
-        assert!(
-            !relationship(net::http::StatusCode::INTERNAL_SERVER_ERROR, &expired)
-                .is_lost_before_commit()
+        assert_eq!(
+            class(ConfigClientError::StorageFailure(Box::new(reset))),
+            StoreTransientClass::TransientUncommitted
         );
+        let expired = format!("permission denied: {AUTHORIZATION_EXPIRED_BEFORE_TURN}");
+        assert_eq!(
+            class(relationship(net::http::StatusCode::FORBIDDEN, &expired)),
+            StoreTransientClass::TransientUncommitted
+        );
+        let graphql = GraphqlFailure::new(
+            "update",
+            serde_json::json!([{
+                "message": expired,
+                "extensions": { "code": PERMISSION_DENIED_CODE }
+            }]),
+        );
+        assert_eq!(
+            class(ConfigClientError::StorageFailure(Box::new(
+                ConfigClientError::Database(graphql)
+            ))),
+            StoreTransientClass::TransientUncommitted
+        );
+        for refused in [
+            relationship(
+                net::http::StatusCode::FORBIDDEN,
+                "permission denied: no access",
+            ),
+            relationship(net::http::StatusCode::INTERNAL_SERVER_ERROR, &expired),
+        ] {
+            assert_eq!(class(refused), StoreTransientClass::NotTransient);
+        }
     }
 }

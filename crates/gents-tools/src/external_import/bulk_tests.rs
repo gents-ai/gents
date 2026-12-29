@@ -49,6 +49,14 @@ impl Session {
     }
 
     async fn import(&self, home: &AgentHome) -> anyhow::Result<ImportApplyReport> {
+        self.run(home, false).await
+    }
+
+    async fn import_forced(&self, home: &AgentHome) -> anyhow::Result<ImportApplyReport> {
+        self.run(home, true).await
+    }
+
+    async fn run(&self, home: &AgentHome, force: bool) -> anyhow::Result<ImportApplyReport> {
         let roots = ImportRoots {
             claude_dir: Some(self.dir.path().to_owned()),
             ..Default::default()
@@ -56,6 +64,7 @@ impl Session {
         let options = ImportOptions {
             include_env: false,
             include_tmp: true,
+            force,
             ..Default::default()
         };
         let target = ImportTarget {
@@ -173,6 +182,18 @@ async fn bulk_import_writes_each_record_once_and_replays_empty() -> anyhow::Resu
     );
     assert_eq!(counts.mutations(), 0, "a replay writes nothing");
     assert_eq!(stored(&home).await?, written);
+
+    let forced = session.import_forced(&home).await?;
+    assert!(forced.errors.is_empty(), "{:?}", forced.errors);
+    assert_eq!(
+        (
+            forced.messages_written,
+            forced.inference_calls_written,
+            forced.chunks_indexed
+        ),
+        (0, 0, 0)
+    );
+    assert_eq!(stored(&home).await?, written);
     Ok(())
 }
 
@@ -181,11 +202,12 @@ async fn bulk_import_statements_per_session_do_not_grow_per_record() -> anyhow::
     let home = AgentHome::start("bulk-import-statements").await;
     let session = Session::new(TURNS)?;
 
-    let ((report, counts), signed_mutations) = ConfigApplyTxn::with_successful_mutation_failure_and_trace(
-        None,
-        count_statements(session.import(&home)),
-    )
-    .await;
+    let ((report, counts), signed_mutations) =
+        ConfigApplyTxn::with_successful_mutation_failure_and_trace(
+            None,
+            count_statements(session.import(&home)),
+        )
+        .await;
     let report = report?;
     assert!(report.errors.is_empty(), "{:?}", report.errors);
     assert_eq!(report.messages_written, TURNS);
@@ -223,20 +245,32 @@ async fn bulk_import_statements_per_session_do_not_grow_per_record() -> anyhow::
     Ok(())
 }
 
-#[nuclei::test]
-async fn signing_connection_reset_mid_session_is_retried_without_duplicates() -> anyhow::Result<()>
-{
-    let home = AgentHome::start("bulk-import-reset").await;
+async fn reset_is_resumed(name: &str, after: usize) -> anyhow::Result<()> {
+    let home = AgentHome::start(name).await;
     let session = Session::new(TURNS)?;
 
-    let report =
-        ConfigApplyTxn::with_signing_connection_reset_after(4, session.import(&home)).await?;
+    let (report, reached) =
+        ConfigApplyTxn::with_signing_connection_reset_after(after, session.import(&home)).await;
+    let report = report?;
+    assert!(reached, "the import never made {after} signed mutations");
     assert!(report.errors.is_empty(), "{:?}", report.errors);
-    assert_eq!(report.messages_written, TURNS);
-    assert_eq!(report.inference_calls_written, ASSISTANT_TURNS);
     assert_complete(&stored(&home).await?);
 
-    let replay = session.import(&home).await?;
+    let replay = session.import_forced(&home).await?;
+    assert!(replay.errors.is_empty(), "{:?}", replay.errors);
     assert_eq!(replay.messages_written, 0);
+    assert_complete(&stored(&home).await?);
     Ok(())
+}
+
+#[nuclei::test]
+async fn signing_connection_reset_in_the_first_unit_is_retried_without_duplicates(
+) -> anyhow::Result<()> {
+    reset_is_resumed("bulk-import-reset-first", 4).await
+}
+
+#[nuclei::test]
+async fn signing_connection_reset_after_a_unit_committed_resumes_without_duplicates(
+) -> anyhow::Result<()> {
+    reset_is_resumed("bulk-import-reset-later", 10).await
 }

@@ -845,6 +845,8 @@ inductive StoreFailure where
   | executionTaskEnded
   | autoCommitTaskEnded
   | ownedOperationEnded
+  | signingConnectionLost
+  | authorizationExpired
   | other
   deriving DecidableEq, Repr
 
@@ -852,7 +854,7 @@ def StoreFailure.transientClass : StoreFailure → StoreTransientClass
   | .storageFull | .permissionDenied | .other => .notTransient
   | .transactionConflict | .retryableDatabaseConflict
   | .writeAdmissionTimeout | .poisonedByAbandonedOperation
-  | .rollbackDeferred => .transientUncommitted
+  | .rollbackDeferred | .signingConnectionLost | .authorizationExpired => .transientUncommitted
   | .queryTimeout | .embeddedQueryTimeout
   | .phaseTimeout | .executeCallerTimeout | .autoCommitCallerTimeout
   | .commitAfterAbandonedOperation | .executionTaskEnded
@@ -877,5 +879,13 @@ theorem unknown_outcome_timeouts_are_transient_and_unknown :
       StoreFailure.phaseTimeout.transientClass = .transientUnknownOutcome ∧
       StoreFailure.commitAfterAbandonedOperation.transientClass = .transientUnknownOutcome :=
   ⟨rfl, rfl, rfl⟩
+
+/-- A signing connection that reset, or a request whose authorization lapsed
+before its transaction's turn, ends an attempt that never reached its commit:
+nothing landed, so the work may run again. -/
+theorem losses_before_commit_are_transient_and_uncommitted :
+    StoreFailure.signingConnectionLost.transientClass = .transientUncommitted ∧
+      StoreFailure.authorizationExpired.transientClass = .transientUncommitted :=
+  ⟨rfl, rfl⟩
 
 end AccessClassification

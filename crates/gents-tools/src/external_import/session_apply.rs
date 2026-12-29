@@ -49,10 +49,10 @@ const CREATE_INFERENCE_CALL_BATCH_MUTATION: &str =
 // authorization its requests carry and the signing transport's message limit.
 const UNIT_MAX_TURNS: usize = 256;
 const UNIT_MAX_TURN_BYTES: usize = 512 * 1024;
-const UNIT_MAX_CALLS: usize = 256;
+const UNIT_MAX_NEW_CALLS: usize = 256;
 const UNIT_MAX_CHUNKS: usize = 64;
 const UNIT_MAX_CHUNK_BYTES: usize = 768 * 1024;
-const INFERENCE_CALL_BYTES: usize = 1024;
+const UNIT_MAX_RECONCILED_CALLS: usize = 64;
 const EMBEDDING_FLOAT_BYTES: usize = 12;
 
 pub(crate) struct SessionApplyContext<'a> {
@@ -136,6 +136,44 @@ async fn resolve_base_session_id_for_agent(
     Ok(base_session_id.to_owned())
 }
 
+const SESSION_ATTEMPTS: u32 = 3;
+
+/// Runs [`apply_one_session`], and again from the start when it failed on a
+/// transient store failure ([`gents_store::config_client::is_transient_store_failure_in`],
+/// which includes a signing connection that reset and an authorization that
+/// expired before its transaction's turn). Safe because every record a
+/// session writes has a stable identity and is skipped when it exists, so a
+/// rerun resumes where the failed attempt committed to, and an uncommitted
+/// unit is written again.
+pub(crate) async fn apply_one_session_resuming(
+    ctx: &SessionApplyContext<'_>,
+    session: Arc<DiscoveredSession>,
+    cursor: Option<&StoredCursor>,
+    action: SyncAction,
+) -> Result<SessionApplyOutcome> {
+    let mut attempt = 1;
+    loop {
+        let result = apply_one_session(ctx, Arc::clone(&session), cursor, action).await;
+        match &result {
+            Err(error)
+                if attempt < SESSION_ATTEMPTS
+                    && gents_store::config_client::is_transient_store_failure_in(
+                        error.as_ref(),
+                    ) =>
+            {
+                tracing::warn!(
+                    session = %session.session_id,
+                    attempt,
+                    error = %format!("{error:#}"),
+                    "resuming an external session import after a transient store failure"
+                );
+                attempt += 1;
+            }
+            _ => return result,
+        }
+    }
+}
+
 pub(crate) async fn apply_one_session(
     ctx: &SessionApplyContext<'_>,
     session: Arc<DiscoveredSession>,
@@ -212,6 +250,7 @@ pub(crate) async fn apply_one_session(
             &session.inference_calls,
             &chunks,
             &embeddings,
+            UNIT_MAX_NEW_CALLS,
         );
         if let Some(outcome) =
             import_new_session(ctx, session, &target_session_id, &units, &cursor_plan, &now).await?
@@ -222,7 +261,7 @@ pub(crate) async fn apply_one_session(
 
     let header = ctx
         .access
-        .transact_signed_replayable_unit("external_import.session_header", |txn| {
+        .transact_signed_conflict_rebuild("external_import.session_header", |txn| {
             Box::pin(ensure_session_header_in_txn(
                 txn,
                 ctx,
@@ -329,6 +368,7 @@ pub(crate) async fn apply_one_session(
         &session.inference_calls,
         &prepared_chunks,
         &embeddings,
+        UNIT_MAX_RECONCILED_CALLS,
     )
     .iter()
     .filter(|unit| !unit.is_empty())
@@ -337,7 +377,7 @@ pub(crate) async fn apply_one_session(
         let now = &now;
         let written = ctx
             .access
-            .transact_signed_replayable_unit("external_import.session_unit", |txn| {
+            .transact_signed_conflict_rebuild("external_import.session_unit", |txn| {
                 Box::pin(write_unit_in_txn(
                     txn,
                     target,
@@ -372,7 +412,7 @@ pub(crate) async fn apply_one_session(
     }
 
     ctx.access
-        .transact_signed_replayable_unit("external_import.session_cursor", |txn| {
+        .transact_signed_conflict_rebuild("external_import.session_cursor", |txn| {
             Box::pin(upsert_imported_cursor_in_txn(
                 txn,
                 ctx,
@@ -496,17 +536,14 @@ fn plan_units<'a>(
     calls: &'a [DiscoveredInferenceCall],
     chunks: &'a [PreparedChunk],
     embeddings: &'a [Vec<f32>],
+    calls_per_unit: usize,
 ) -> Vec<WriteUnit<'a>> {
     let turn_ranges = bounded_ranges(
         turns.iter().map(|turn| turn.text.len()),
         UNIT_MAX_TURNS,
         UNIT_MAX_TURN_BYTES,
     );
-    let call_ranges = bounded_ranges(
-        calls.iter().map(|_| INFERENCE_CALL_BYTES),
-        UNIT_MAX_CALLS,
-        usize::MAX,
-    );
+    let call_ranges = bounded_ranges(calls.iter().map(|_| 0), calls_per_unit, usize::MAX);
     let chunk_ranges = bounded_ranges(
         chunks
             .iter()
@@ -606,7 +643,7 @@ async fn import_new_session(
         let known = created.as_ref();
         let step = ctx
             .access
-            .transact_signed_replayable_unit("external_import.session_unit", |txn| {
+            .transact_signed_conflict_rebuild("external_import.session_unit", |txn| {
                 Box::pin(async move {
                     let mut opened = None;
                     let header = match known {
@@ -850,7 +887,7 @@ pub(crate) async fn record_errored_cursor(
 
     if let Err(err) = ctx
         .access
-        .transact_signed_replayable_unit("external_import.session_cursor_error", |txn| {
+        .transact_signed_conflict_rebuild("external_import.session_cursor_error", |txn| {
             let cursor_key = cursor_key.clone();
             let node_did = node_did.clone();
             let agent_did = agent_did.clone();
@@ -1676,7 +1713,7 @@ async fn supersede_inference_call_docs(access: &ConfigAccess, doc_ids: &[String]
     for batch in doc_ids.chunks(40) {
         let batch_owned = batch.to_vec();
         access
-            .transact_signed_replayable_unit("external_import.supersede_inference_calls", |txn| {
+            .transact_signed_conflict_rebuild("external_import.supersede_inference_calls", |txn| {
                 let ids = batch_owned.clone();
                 Box::pin(async move {
                     for doc_id in &ids {
@@ -1868,7 +1905,7 @@ mod tests {
     fn units_cover_every_turn_once_within_count_and_byte_bounds() {
         let mut turns: Vec<DiscoveredTurn> = (0..1000).map(|seq| turn(seq, 1000)).collect();
         turns[300] = turn(300, UNIT_MAX_TURN_BYTES * 4);
-        let units = plan_units(&turns, &[], &[], &[]);
+        let units = plan_units(&turns, &[], &[], &[], UNIT_MAX_NEW_CALLS);
         let covered: Vec<u32> = units
             .iter()
             .flat_map(|unit| unit.turns.iter().map(|t| t.sequence))
@@ -1890,7 +1927,7 @@ mod tests {
 
     #[test]
     fn an_empty_session_is_one_empty_unit() {
-        let units = plan_units(&[], &[], &[], &[]);
+        let units = plan_units(&[], &[], &[], &[], UNIT_MAX_NEW_CALLS);
         assert_eq!(units.len(), 1);
         assert!(units[0].is_empty());
     }

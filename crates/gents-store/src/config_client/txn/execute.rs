@@ -332,6 +332,7 @@ impl ConfigApplyTxn<'_> {
             return Err(ConfigClientError::ClientConfigurationUpdateInvalid);
         }
         let collection = schemas[0].name.clone();
+        let expected = inputs.len();
 
         if self.has_pack_interpreter() {
             let mut ids = Vec::with_capacity(inputs.len());
@@ -353,7 +354,7 @@ impl ConfigApplyTxn<'_> {
             let response = self
                 .execute_with_variables(batch_mutation, &json!({ "input": inputs }))
                 .await?;
-            return Ok(crate::graphql::created_doc_ids(&response, &collection)?);
+            return Self::created_batch_ids(&response, &collection, expected);
         };
         #[cfg(not(feature = "embedded-node"))]
         let TxnBackend::Http { endpoint, id, .. } = &self.backend;
@@ -376,7 +377,24 @@ impl ConfigApplyTxn<'_> {
             .fetch_add(graphql::affected_documents(&response), Ordering::Relaxed);
         #[cfg(any(test, feature = "test-fixtures"))]
         after_successful_mutation_for_test(self.operation).await?;
-        Ok(crate::graphql::created_doc_ids(&response, &collection)?)
+        Self::created_batch_ids(&response, &collection, expected)
+    }
+
+    fn created_batch_ids(
+        response: &Value,
+        collection: &str,
+        expected: usize,
+    ) -> Result<Vec<String>> {
+        let ids = crate::graphql::created_doc_ids(response, collection)?;
+        if ids.len() != expected {
+            return Err(
+                crate::graphql::GraphqlResponseError::MissingCreatedIdentity {
+                    collection: collection.to_owned(),
+                }
+                .into(),
+            );
+        }
+        Ok(ids)
     }
 
     /// Create using the authenticated client's key and an application-owned bundled SDL.
