@@ -655,7 +655,7 @@ impl ConfigApplyTxn<'_> {
         let existing = self
             .execute_local_response_with_actor(
                 &format!(
-                    r#"{{ EventSourceCursor(filter: {{cursor_key: {{_eq: "{}"}}}}, limit: 2) {{ _docID after }} }}"#,
+                    r#"{{ EventSourceCursor(filter: {{cursor_key: {{_eq: "{}"}}}}, limit: 2) {{ _docID consumer after }} }}"#,
                     escape_graphql_string(&cursor_key),
                 ),
                 None,

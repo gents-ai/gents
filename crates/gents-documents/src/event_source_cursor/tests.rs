@@ -367,8 +367,8 @@ async fn tenant_user_seeds_isolated_event_source_cursors_without_node_binding() 
     let dir = tempfile::tempdir()?;
     let user_a = KeyIdentity::load_or_create(dir.path().join("user_a.key"), None)?;
     let user_b = KeyIdentity::load_or_create(dir.path().join("user_b.key"), None)?;
-    let agent_a = KeyIdentity::load_or_create(dir.path().join("agent_a.key"), None)?;
-    let agent_b = KeyIdentity::load_or_create(dir.path().join("agent_b.key"), None)?;
+    let agent_a = home.provision_agent().await;
+    let agent_b = home.provision_agent().await;
 
     create_tenant(
         operator,
@@ -523,9 +523,9 @@ async fn tenant_user_seeds_isolated_event_source_cursors_without_node_binding() 
             })
         })
         .await?;
-    for (tenant_id, user_access, agent_key, nonce) in [
-        ("tenant-a", &access_a, &agent_a, "nonce-a"),
-        ("tenant-b", &access_b, &agent_b, "nonce-b"),
+    for (tenant_id, user_access, agent_binding) in [
+        ("tenant-a", &access_a, &agent_a),
+        ("tenant-b", &access_b, &agent_b),
     ] {
         let base_plan = DesiredStateApplyPlan::new(
             vec![
@@ -554,8 +554,8 @@ async fn tenant_user_seeds_isolated_event_source_cursors_without_node_binding() 
                     json!({
                         "node_did": node_did,
                         "tenant_id": tenant_id,
-                        "agent_did": agent_key.did(),
-                        "creation_nonce": nonce,
+                        "agent_did": agent_binding.agent_did,
+                        "creation_nonce": agent_binding.creation_nonce,
                         "inference_profile_id": "p1",
                     }),
                 ),
@@ -587,16 +587,16 @@ async fn tenant_user_seeds_isolated_event_source_cursors_without_node_binding() 
             &admin,
             &node_did,
             tenant_id,
-            agent_key.did(),
+            &agent_binding.agent_did,
             UserEnrollmentRole::Member,
         )
         .await?;
     }
 
-    seed_tenant("tenant-a", agent_a.did(), &access_a)
+    seed_tenant("tenant-a", &agent_a.agent_did, &access_a)
         .await
         .context("tenant-a must seed EventSource + Trigger + CallbackBinding without Node")?;
-    seed_tenant("tenant-b", agent_b.did(), &access_b)
+    seed_tenant("tenant-b", &agent_b.agent_did, &access_b)
         .await
         .context("tenant-b must seed EventSource + Trigger + CallbackBinding without Node")?;
 
@@ -622,6 +622,279 @@ async fn tenant_user_seeds_isolated_event_source_cursors_without_node_binding() 
             );
         }
     }
+
+    // Embedded configuration admission (issue #5172 regression):
+    // 1. TenantUser-seeded Trigger and CallbackBinding cursors are admitted for
+    //    both the served Node and the tenant's embedded Agent, and
+    //    `load_or_seed_for_source` reuses the existing cursor without hitting
+    //    a unique-index collision on `cursor_key`.
+    let agent_a_did = identity::Did::new(&agent_a.agent_did)?;
+    let agent_a_local = home.agent_access(&agent_a);
+    let trigger_consumer_a = EventConsumer::Trigger {
+        trigger_id: gents_protocol::trigger_delivery::scoped_automation_key("tenant-a", "on-alert"),
+    };
+    let callback_consumer_a = EventConsumer::CallbackBinding {
+        binding_id: gents_protocol::trigger_delivery::scoped_automation_key(
+            "tenant-a",
+            "on-alert-cb",
+        ),
+    };
+    for consumer in [&trigger_consumer_a, &callback_consumer_a] {
+        let loaded_as_node = admin
+            .transact_readonly("test.tenant.load_cursor_as_node", |txn| {
+                let node_did = &node_did;
+                Box::pin(async move { load_for_source(txn, node_did, consumer, "AlertItem").await })
+            })
+            .await?
+            .expect("TenantUser-seeded cursor must be admitted when read by served Node");
+        let loaded_as_agent = agent_a_local
+            .transact_readonly("test.tenant.load_cursor_as_agent", |txn| {
+                let node_did = &node_did;
+                Box::pin(async move { load_for_source(txn, node_did, consumer, "AlertItem").await })
+            })
+            .await?
+            .expect("TenantUser-seeded cursor must be admitted when read by tenant Agent");
+        assert_eq!(loaded_as_agent.doc_id, loaded_as_node.doc_id);
+        let reused = agent_a_local
+            .transact_write("test.tenant.load_or_seed_existing", |txn| {
+                let node_did = &node_did;
+                Box::pin(async move {
+                    load_or_seed_for_source(txn, node_did, consumer, "AlertItem").await
+                })
+            })
+            .await
+            .context("load_or_seed_for_source must reuse admitted TenantUser-seeded cursor")?;
+        assert_eq!(reused.doc_id, loaded_as_node.doc_id);
+    }
+
+    // 2. Tenant-Agent-seeded cursor is admitted on subsequent embedded loads and
+    //    `load_or_seed_for_source` calls.
+    let tenant_a_doc = admin
+        .execute(
+            r#"{ TenantRegistration(filter: { tenant_id: { _eq: "tenant-a" } }) { tenant_doc_id } }"#,
+        )
+        .await?["data"]["TenantRegistration"][0]["tenant_doc_id"]
+        .as_str()
+        .expect("tenant-a registration")
+        .to_owned();
+    access_a
+        .transact_write("test.tenant.trigger_without_cursor", |txn| {
+            let (node_did, tenant_a_doc) = (&node_did, &tenant_a_doc);
+            Box::pin(async move {
+                let created = txn
+                    .execute_client_signed_create(
+                        "mutation($input: TriggerMutationInputArg!) { create_Trigger(input: $input) { _docID } }",
+                        &json!({
+                            "input": {
+                                "node_did": node_did,
+                                "tenant_id": "tenant-a",
+                                "trigger_id": "on-alert-agent-seeded",
+                                "task_id": "handle-alert",
+                                "source": {
+                                    "kind": "event",
+                                    "event_source_id": "alerts-src",
+                                },
+                            }
+                        }),
+                        gents_protocol::schemas::TRIGGER,
+                    )
+                    .await?;
+                let doc_id = gents_store::graphql::created_doc_id(&created, "Trigger")?;
+                txn.add_resource_relationship(
+                    "Trigger",
+                    &doc_id,
+                    "tenant_parent",
+                    "tenants",
+                    tenant_a_doc,
+                )
+                .await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await?;
+    let agent_seeded_consumer = EventConsumer::Trigger {
+        trigger_id: gents_protocol::trigger_delivery::scoped_automation_key(
+            "tenant-a",
+            "on-alert-agent-seeded",
+        ),
+    };
+    let seeded_by_agent = agent_a_local
+        .transact_write("test.tenant.agent_seeds_cursor", |txn| {
+            let (node_did, consumer) = (&node_did, &agent_seeded_consumer);
+            Box::pin(
+                async move { load_or_seed_for_source(txn, node_did, consumer, "AlertItem").await },
+            )
+        })
+        .await
+        .context("tenant Agent must seed its own cursor")?;
+    let reloaded_by_agent = agent_a_local
+        .transact_write("test.tenant.agent_reloads_cursor", |txn| {
+            let (node_did, consumer) = (&node_did, &agent_seeded_consumer);
+            Box::pin(
+                async move { load_or_seed_for_source(txn, node_did, consumer, "AlertItem").await },
+            )
+        })
+        .await
+        .context("tenant Agent must reload its own admitted cursor without colliding")?;
+    assert_eq!(reloaded_by_agent.doc_id, seeded_by_agent.doc_id);
+    let reloaded_by_node = admin
+        .transact_readonly("test.tenant.node_reloads_agent_cursor", |txn| {
+            let (node_did, consumer) = (&node_did, &agent_seeded_consumer);
+            Box::pin(async move { load_for_source(txn, node_did, consumer, "AlertItem").await })
+        })
+        .await?
+        .expect("Tenant-Agent-seeded cursor must be admitted when read by served Node");
+    assert_eq!(reloaded_by_node.doc_id, seeded_by_agent.doc_id);
+
+    // 3. Forged cross-tenant cursor claiming Tenant A's consumer owned by Tenant B
+    //    is visible in raw GraphQL when shared, but still refused by configuration
+    //    admission (`load_for_source` -> `Ok(None)`).
+    let forged_consumer = EventConsumer::Trigger {
+        trigger_id: gents_protocol::trigger_delivery::scoped_automation_key(
+            "tenant-a",
+            "forged-by-tenant-b",
+        ),
+    };
+    let forged_key = forged_consumer.cursor_key(&node_did, "AlertItem");
+    let node_actor = identity::Did::new(&node_did)?;
+    access_b
+        .transact_write("test.tenant.forged_cursor", |txn| {
+            let (node_did, forged_key, forged_consumer, node_actor, agent_a_did) = (
+                &node_did,
+                &forged_key,
+                &forged_consumer,
+                &node_actor,
+                &agent_a_did,
+            );
+            Box::pin(async move {
+                let created = txn
+                    .execute_client_signed_create(
+                        "mutation($input: EventSourceCursorMutationInputArg!) { create_EventSourceCursor(input: $input) { _docID } }",
+                        &json!({
+                            "input": {
+                                "cursor_key": forged_key,
+                                "owner_did": node_did,
+                                "consumer": forged_consumer,
+                                "source_collection": "AlertItem",
+                                "after": "0",
+                            }
+                        }),
+                        gents_protocol::schemas::EVENT_SOURCE_CURSOR,
+                    )
+                    .await?;
+                let doc_id = gents_store::graphql::created_doc_id(&created, "EventSourceCursor")?;
+                txn.add_actor_relationship("EventSourceCursor", &doc_id, "reader", node_actor)
+                    .await?;
+                txn.add_actor_relationship("EventSourceCursor", &doc_id, "reader", agent_a_did)
+                    .await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await?;
+    let raw_forged = admin
+        .execute(&format!(
+            r#"{{ EventSourceCursor(filter: {{ cursor_key: {{ _eq: "{}" }} }}) {{ _docID consumer }} }}"#,
+            escape_graphql_string(&forged_key)
+        ))
+        .await?;
+    assert_eq!(
+        raw_forged["data"]["EventSourceCursor"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1,
+        "forged row must be visible to raw GraphQL so admission is what refuses it"
+    );
+    for (label, reader) in [("node", &admin), ("agent-a", &agent_a_local)] {
+        let admitted_forged = reader
+            .transact_readonly("test.tenant.refuse_forged_cursor", |txn| {
+                let (node_did, consumer) = (&node_did, &forged_consumer);
+                Box::pin(async move { load_for_source(txn, node_did, consumer, "AlertItem").await })
+            })
+            .await?;
+        assert!(
+            admitted_forged.is_none(),
+            "{label} must refuse cross-tenant forged cursor owned by tenant-b"
+        );
+    }
+
+    // 4. Malformed or omitted `consumer` fails closed to `Tier::Node` (refused for
+    //    tenant-owned rows).
+    let malformed_key = "malformed-consumer-cursor-key";
+    access_a
+        .transact_write("test.tenant.malformed_cursor", |txn| {
+            let (node_did, node_actor) = (&node_did, &node_actor);
+            Box::pin(async move {
+                let created = txn
+                    .execute_client_signed_create(
+                        "mutation($input: EventSourceCursorMutationInputArg!) { create_EventSourceCursor(input: $input) { _docID } }",
+                        &json!({
+                            "input": {
+                                "cursor_key": malformed_key,
+                                "owner_did": node_did,
+                                "consumer": { "kind": "bogus", "tenant_id": "tenant-a" },
+                                "source_collection": "AlertItem",
+                                "after": "0",
+                            }
+                        }),
+                        gents_protocol::schemas::EVENT_SOURCE_CURSOR,
+                    )
+                    .await?;
+                let doc_id = gents_store::graphql::created_doc_id(&created, "EventSourceCursor")?;
+                txn.add_actor_relationship("EventSourceCursor", &doc_id, "reader", node_actor)
+                    .await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await?;
+    let raw_malformed = admin
+        .execute(&format!(
+            r#"{{ EventSourceCursor(filter: {{ cursor_key: {{ _eq: "{}" }} }}) {{ _docID consumer }} }}"#,
+            escape_graphql_string(malformed_key)
+        ))
+        .await?;
+    assert_eq!(
+        raw_malformed["data"]["EventSourceCursor"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1,
+        "malformed row must be visible to raw GraphQL before admission"
+    );
+    let admitted_malformed = admin
+        .execute_configuration(
+            &node_did,
+            &format!(
+                r#"{{ EventSourceCursor(filter: {{ cursor_key: {{ _eq: "{}" }} }}) {{ _docID consumer }} }}"#,
+                escape_graphql_string(malformed_key)
+            ),
+            &["EventSourceCursor"],
+        )
+        .await?;
+    assert!(
+        admitted_malformed["data"]["EventSourceCursor"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "malformed consumer on tenant-owned cursor must fail closed"
+    );
+    let omitted_consumer = admin
+        .execute_configuration(
+            &node_did,
+            &format!(
+                r#"{{ EventSourceCursor(filter: {{ cursor_key: {{ _eq: "{}" }} }}) {{ _docID after }} }}"#,
+                escape_graphql_string(&trigger_consumer_a.cursor_key(&node_did, "AlertItem"))
+            ),
+            &["EventSourceCursor"],
+        )
+        .await?;
+    assert!(
+        omitted_consumer["data"]["EventSourceCursor"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "omitting consumer from EventSourceCursor selection must fail closed for tenant-owned rows"
+    );
 
     home.store.node.shutdown().await?;
     Ok(())

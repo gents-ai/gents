@@ -1,5 +1,8 @@
+use std::borrow::Cow;
+
 use identity::Did;
 use rapidhash::{RapidHashMap, RapidHashSet};
+use serde::Deserialize;
 use serde_json::Value;
 
 use super::apply_txn::TxnBackend;
@@ -25,6 +28,20 @@ pub struct ConfigurationRows<'a, 't> {
 
 fn text<'v>(row: &'v Value, field: &str) -> &'v str {
     row.get(field).and_then(Value::as_str).unwrap_or_default()
+}
+
+fn row_tenant_id<'v>(collection: &str, row: &'v Value) -> Cow<'v, str> {
+    if collection == gents_protocol::schemas::EVENT_SOURCE_CURSOR_NAME {
+        return row
+            .get("consumer")
+            .and_then(|value| {
+                gents_protocol::event_delivery::EventConsumer::deserialize(value).ok()
+            })
+            .and_then(|consumer| consumer.tenant_id().map(str::to_owned))
+            .map(Cow::Owned)
+            .unwrap_or(Cow::Borrowed(""));
+    }
+    Cow::Borrowed(text(row, "tenant_id"))
 }
 
 fn rows<'v>(data: &'v Value, collection: &str) -> &'v [Value] {
@@ -103,9 +120,9 @@ impl<'a, 't> ConfigurationRows<'a, 't> {
         let mut contained = RapidHashSet::default();
         for row in rows(data, collection) {
             let doc_id = text(row, "_docID");
-            let tenant_id = text(row, "tenant_id");
+            let tenant_id = row_tenant_id(collection, row);
             let tenant_doc = if self.node_state == NodeState::Resolved {
-                self.tenant_document(tenant_id).await?
+                self.tenant_document(&tenant_id).await?
             } else {
                 None
             };
@@ -127,7 +144,7 @@ impl<'a, 't> ConfigurationRows<'a, 't> {
                         && !matches!(subject, Subject::AgentCatalog | Subject::NodeRecord)
                 }) {
                     if self
-                        .is_agent(owner, tenant_id, tenant_doc.as_deref())
+                        .is_agent(owner, &tenant_id, tenant_doc.as_deref())
                         .await?
                     {
                         author = Author::Agent;
@@ -332,8 +349,8 @@ impl ConfigApplyTxn<'_> {
     /// `NodeState::Unresolved` / `NodeState::Pending` when the served Node
     /// document is absent, ambiguous, or lacks a registered owner.
     /// Each row must select `_docID`, `tenant_id` when its collection has one,
-    /// and `metadata_doc_id` for an observation. Returns the document IDs of
-    /// the contained rows.
+    /// `consumer` for `EventSourceCursor`, and `metadata_doc_id` for an
+    /// observation. Returns the document IDs of the contained rows.
     pub(in crate::config_client) async fn retain_served_configuration(
         &self,
         node_did: &str,
@@ -363,5 +380,105 @@ impl ConfigApplyTxn<'_> {
             contained.extend(admission.admit(collection, data).await?);
         }
         Ok(contained)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gents_protocol::schemas::EVENT_SOURCE_CURSOR_NAME;
+    use serde_json::json;
+
+    #[test]
+    fn row_tenant_id_reads_top_level_field_for_regular_collections() {
+        assert_eq!(
+            row_tenant_id("Trigger", &json!({ "tenant_id": "tenant-a" })),
+            "tenant-a"
+        );
+        assert_eq!(row_tenant_id("Trigger", &json!({ "tenant_id": "" })), "");
+        assert_eq!(row_tenant_id("Trigger", &json!({})), "");
+        assert_eq!(row_tenant_id("Trigger", &json!({ "tenant_id": 42 })), "");
+    }
+
+    #[test]
+    fn row_tenant_id_extracts_tenant_from_event_source_cursor_consumer() {
+        assert_eq!(
+            row_tenant_id(
+                EVENT_SOURCE_CURSOR_NAME,
+                &json!({
+                    "consumer": {
+                        "kind": "trigger",
+                        "trigger_id": "tenant-a::on-alert",
+                    }
+                }),
+            ),
+            "tenant-a"
+        );
+        assert_eq!(
+            row_tenant_id(
+                EVENT_SOURCE_CURSOR_NAME,
+                &json!({
+                    "consumer": {
+                        "kind": "callback_binding",
+                        "binding_id": "tenant-b::on-alert-cb",
+                    }
+                }),
+            ),
+            "tenant-b"
+        );
+        assert_eq!(
+            row_tenant_id(
+                EVENT_SOURCE_CURSOR_NAME,
+                &json!({
+                    "consumer": {
+                        "kind": "trigger",
+                        "trigger_id": "node-alert",
+                    }
+                }),
+            ),
+            ""
+        );
+        assert_eq!(
+            row_tenant_id(
+                EVENT_SOURCE_CURSOR_NAME,
+                &json!({
+                    "consumer": {
+                        "kind": "callback_binding",
+                        "binding_id": "node-cb",
+                    }
+                }),
+            ),
+            ""
+        );
+    }
+
+    #[test]
+    fn row_tenant_id_fails_closed_for_missing_or_malformed_cursor_consumer() {
+        for row in [
+            json!({}),
+            json!({ "tenant_id": "tenant-a" }),
+            json!({ "consumer": null }),
+            json!({ "consumer": "tenant-a::on-alert" }),
+            json!({ "consumer": { "kind": "unknown", "trigger_id": "tenant-a::on-alert" } }),
+            json!({
+                "consumer": {
+                    "kind": "trigger",
+                    "trigger_id": "tenant-a::on-alert",
+                    "extra": true,
+                }
+            }),
+            json!({
+                "consumer": {
+                    "kind": "trigger",
+                    "trigger_id": "::on-alert",
+                }
+            }),
+        ] {
+            assert_eq!(
+                row_tenant_id(EVENT_SOURCE_CURSOR_NAME, &row),
+                "",
+                "row must fail closed to Node tier: {row}"
+            );
+        }
     }
 }
