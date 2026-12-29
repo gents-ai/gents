@@ -287,7 +287,17 @@ async fn background_plugin_child_remains_readable_after_completion_notification(
         .admit_background_plugin_effect(1, "workflow", arguments)
         .await
         .unwrap();
+    let mut forged_child = parent
+        .admit_background_plugin_effect(2, "workflow", arguments)
+        .await
+        .unwrap();
+    let mut settled_child = parent
+        .admit_background_plugin_effect(3, "workflow", arguments)
+        .await
+        .unwrap();
     let child_doc = child.doc_id().unwrap().to_owned();
+    let forged_doc = forged_child.doc_id().unwrap().to_owned();
+    let settled_doc = settled_child.doc_id().unwrap().to_owned();
     let node_did = parent.node_did().to_owned();
     let session_id = parent.session_id().to_owned();
     let requester = parent.requester_did().map(str::to_owned);
@@ -296,6 +306,16 @@ async fn background_plugin_child_remains_readable_after_completion_notification(
     child.start_running().await.unwrap();
     assert!(child
         .publish_background_receipt("accepted background workflow")
+        .await
+        .unwrap());
+    forged_child.start_running().await.unwrap();
+    assert!(forged_child
+        .publish_background_receipt("accepted forged workflow")
+        .await
+        .unwrap());
+    settled_child.start_running().await.unwrap();
+    assert!(settled_child
+        .publish_background_receipt("accepted settled workflow")
         .await
         .unwrap());
     parent.complete("script returned handle").await.unwrap();
@@ -379,6 +399,178 @@ async fn background_plugin_child_remains_readable_after_completion_notification(
     assert_eq!(
         presentation.result.as_deref(),
         Some("full calibration workflow output")
+    );
+
+    let notification_header = headers
+        .iter()
+        .find(|row| {
+            matches!(
+                &row.message.publication,
+                MessagePublication::ToolDelivery { tool_call_doc_id } if tool_call_doc_id == &child_doc
+            )
+        })
+        .unwrap()
+        .clone();
+
+    forged_child
+        .complete("full calibration workflow output")
+        .await
+        .unwrap();
+    let forged_close_doc_id = {
+        let row = access
+            .execute(&format!(
+                r#"{{ AgentToolCall(docID: "{}") {{ terminal_output }} }}"#,
+                escape_graphql_string(&forged_doc)
+            ))
+            .await
+            .unwrap();
+        let payload: PresentedPayload =
+            serde_json::from_value(row["data"]["AgentToolCall"][0]["terminal_output"].clone())
+                .unwrap();
+        payload.output.close_doc_id
+    };
+    let (_, forged_parts) = gents_protocol::rendering::tool_completion_presentation(
+        &format!("plugin-effect:{}:2", parent.doc_id().unwrap()),
+        "workflow",
+        "completed",
+        "full calibration workflow output",
+        None,
+        gents_protocol::rendering::NOTIFICATION_SUMMARY_BYTES,
+    );
+    let mut forged_message = notification_header.message.clone();
+    forged_message.message_key =
+        gents_protocol::background_completion::background_completion_notification_message_key(
+            &forged_doc,
+            "tool",
+        );
+    forged_message.request_doc_id = Some("bae-nonexistent-wake-request".into());
+    forged_message.sequence += 1;
+    forged_message.publication = MessagePublication::ToolDelivery {
+        tool_call_doc_id: forged_doc.clone(),
+    };
+    forged_message.blocks = vec![gents_protocol::output::MessageBlock::Text {
+        text: PresentedPayload {
+            output: gents_protocol::output::PayloadRef {
+                close_doc_id: forged_close_doc_id,
+                stream: 0,
+            },
+            presentation: gents_protocol::output::PayloadPresentation::Composed {
+                parts: forged_parts,
+            },
+        },
+    }];
+    child
+        .access()
+        .unwrap()
+        .transact_write("test.bg_plugin_forged_wake_request", |txn| {
+            let forged_message = forged_message.clone();
+            Box::pin(async move {
+                let (vars, session_doc_id, inline_linked) =
+                    gents_store::config_client::session_children::transcript_message_inline_bound_variables(
+                        txn,
+                        &forged_message,
+                    )
+                    .await?;
+                let created = txn
+                    .execute_with_variables(
+                        gents_protocol::output::rows::CREATE_AGENT_MESSAGE_MUTATION,
+                        &vars,
+                    )
+                    .await?;
+                let doc_id = gents_store::graphql::created_doc_id(&created, "AgentMessage")?;
+                gents_store::config_client::session_children::stage_inline_session_child_in_txn(
+                    txn,
+                    gents_store::config_client::session_children::SessionChildCollection::AgentMessage,
+                    &doc_id,
+                    &session_doc_id,
+                    inline_linked,
+                )
+                .await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await
+        .unwrap();
+    let forged_err = load_tool_call_presentation(
+        &access,
+        &forged_doc,
+        &node_did,
+        &session_id,
+        requester.as_deref(),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        format!("{forged_err:#}").contains("unknown request"),
+        "{forged_err:#}"
+    );
+
+    settled_child
+        .complete("settled without wake workflow output")
+        .await
+        .unwrap();
+    let parent_request_doc_id = parent.request_doc_id().unwrap().to_owned();
+    child
+        .access()
+        .unwrap()
+        .write(
+            "test.bg_plugin_fail_parent_for_settled_without_wake",
+            &format!(
+                r#"mutation {{ update_AgentRequest(docID: "{}", input: {{ lifecycle_state: "failed" }}) {{ _docID }} }}"#,
+                escape_graphql_string(&parent_request_doc_id),
+            ),
+        )
+        .await
+        .unwrap();
+    gents_toolcalls::background::completion::append_background_tool_completion(
+        &node,
+        &settled_child.access().unwrap(),
+        &gents_toolcalls::background::completion::BackgroundToolCompletion {
+            parent_session_id: &session_id,
+            parent_request_id: &parent_request_id,
+            tool_call_doc_id: &settled_doc,
+            tool_name: "workflow",
+            status: "completed",
+            result: "settled without wake workflow output",
+            reason: None,
+            wake: gents_protocol::request_lifecycle::RequestHopCause::Continuation,
+        },
+    )
+    .await
+    .unwrap();
+    let settled_headers = scoped_canonical_headers(
+        ReadSource::Access(&access),
+        &node_did,
+        &session_id,
+        requester.as_deref(),
+    )
+    .await
+    .unwrap();
+    let settled_notice = settled_headers
+        .iter()
+        .find(|row| {
+            matches!(
+                &row.message.publication,
+                MessagePublication::ToolDelivery { tool_call_doc_id } if tool_call_doc_id == &settled_doc
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        settled_notice.message.request_doc_id.as_deref(),
+        Some(parent_request_doc_id.as_str())
+    );
+    let settled_presentation = load_tool_call_presentation(
+        &access,
+        &settled_doc,
+        &node_did,
+        &session_id,
+        requester.as_deref(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        settled_presentation.result.as_deref(),
+        Some("settled without wake workflow output")
     );
 
     drop(request_owner);

@@ -578,13 +578,6 @@ async fn finish_tool_call_read(
         })
         .collect();
     if call.plugin_parent_tool_call_doc_id.is_some() {
-        validate_plugin_effect_deliveries(
-            &delivery_rows,
-            tool_call_doc_id,
-            call.await_mode.as_deref(),
-            lifecycle_state,
-            call.terminal_output.as_ref(),
-        )?;
         let request_doc_id = call
             .request_doc_id
             .clone()
@@ -614,6 +607,22 @@ async fn finish_tool_call_read(
                 &output.text,
                 &payload.presentation,
             )?;
+            validate_plugin_effect_deliveries(
+                &delivery_rows,
+                tool_call_doc_id,
+                call.await_mode.as_deref(),
+                lifecycle_state,
+                Some((payload, output.text.as_str())),
+            )?;
+            validate_plugin_effect_notification_request_binding(
+                source,
+                &delivery_rows,
+                &request_doc_id,
+                node_did,
+                session_id,
+                requester_did,
+            )
+            .await?;
             (
                 Some(Message::User {
                     content: vec![UserContent::tool_result(
@@ -623,44 +632,55 @@ async fn finish_tool_call_read(
                 }),
                 Some(output.text),
             )
-        } else if call.await_mode.as_deref() == Some("background") && !lifecycle_state.is_terminal()
-        {
-            let receipt_source =
-                crate::session::plugin_effect_rows::receipt_source(session_id, tool_call_doc_id);
-            let query = gents_protocol::output::rows::source_output_segments_query(
-                gents_protocol::output::rows::RequestOutputScope {
+        } else {
+            validate_plugin_effect_deliveries(
+                &delivery_rows,
+                tool_call_doc_id,
+                call.await_mode.as_deref(),
+                lifecycle_state,
+                None,
+            )?;
+            if call.await_mode.as_deref() == Some("background") && !lifecycle_state.is_terminal() {
+                let receipt_source = crate::session::plugin_effect_rows::receipt_source(
+                    session_id,
+                    tool_call_doc_id,
+                );
+                let query = gents_protocol::output::rows::source_output_segments_query(
+                    gents_protocol::output::rows::RequestOutputScope {
+                        node_did,
+                        session_id,
+                        request_doc_id: &request_doc_id,
+                    },
+                    &receipt_source,
+                )?;
+                let response = source.execute(&query).await?;
+                let rows = response["data"]["AgentOutputSegment"]
+                    .as_array()
+                    .context("plugin receipt read omitted segments")?;
+                let receipt = crate::session::plugin_effect_rows::receipt_from_rows(
+                    rows,
                     node_did,
                     session_id,
-                    request_doc_id: &request_doc_id,
-                },
-                &receipt_source,
-            )?;
-            let response = source.execute(&query).await?;
-            let rows = response["data"]["AgentOutputSegment"]
-                .as_array()
-                .context("plugin receipt read omitted segments")?;
-            let receipt = crate::session::plugin_effect_rows::receipt_from_rows(
-                rows,
-                node_did,
-                session_id,
-                requester_did,
-                &request_doc_id,
-                tool_call_doc_id,
-            )?;
-            let result = receipt.as_ref().map(|text| Message::User {
-                content: vec![UserContent::tool_result(
-                    call.tool_call_id.clone(),
-                    vec![ToolResultContent::text(text.clone())],
-                )],
-            });
-            (result, receipt)
-        } else {
-            anyhow::ensure!(
-                !lifecycle_state.is_terminal()
-                    || (lifecycle_state == ToolCallState::Cancelled && call.started_at.is_none()),
-                "terminal plugin effect is missing its canonical presentation"
-            );
-            (None, None)
+                    requester_did,
+                    &request_doc_id,
+                    tool_call_doc_id,
+                )?;
+                let result = receipt.as_ref().map(|text| Message::User {
+                    content: vec![UserContent::tool_result(
+                        call.tool_call_id.clone(),
+                        vec![ToolResultContent::text(text.clone())],
+                    )],
+                });
+                (result, receipt)
+            } else {
+                anyhow::ensure!(
+                    !lifecycle_state.is_terminal()
+                        || (lifecycle_state == ToolCallState::Cancelled
+                            && call.started_at.is_none()),
+                    "terminal plugin effect is missing its canonical presentation"
+                );
+                (None, None)
+            }
         };
         return Ok(CanonicalToolCallRead {
             accepted_header_doc_id,
@@ -1283,18 +1303,24 @@ pub fn is_invocation_reply(header: &TranscriptMessage, tool_call_doc_id: &str) -
 fn is_background_completion_notification(
     header: &TranscriptMessage,
     tool_call_doc_id: &str,
-    terminal_output: &gents_protocol::output::PresentedPayload,
-) -> bool {
+    terminal_output: &PresentedPayload,
+    terminal_text: &str,
+) -> Result<()> {
     let Some(notice) = header.completion_notice() else {
-        return false;
+        anyhow::bail!("plugin effect must not publish a transcript invocation reply");
     };
     let [MessageBlock::Text { text }] = header.blocks.as_slice() else {
-        return false;
+        anyhow::bail!("plugin effect must not publish a transcript invocation reply");
     };
-    notice.tool_call_doc_id == tool_call_doc_id
-        && header.outcome == OutputOutcome::Complete
-        && header.request_doc_id.is_some()
-        && text.output == terminal_output.output
+    anyhow::ensure!(
+        notice.tool_call_doc_id == tool_call_doc_id
+            && header.outcome == OutputOutcome::Complete
+            && header.request_doc_id.is_some()
+            && text.output == terminal_output.output,
+        "plugin effect must not publish a transcript invocation reply"
+    );
+    crate::session::tool_presentation::render_presentation(terminal_text, &text.presentation)?;
+    Ok(())
 }
 
 pub(crate) fn validate_plugin_effect_deliveries(
@@ -1302,7 +1328,7 @@ pub(crate) fn validate_plugin_effect_deliveries(
     tool_call_doc_id: &str,
     await_mode: Option<&str>,
     lifecycle_state: ToolCallState,
-    terminal_output: Option<&gents_protocol::output::PresentedPayload>,
+    terminal_output: Option<(&PresentedPayload, &str)>,
 ) -> Result<()> {
     if delivery_rows.is_empty() {
         return Ok(());
@@ -1315,20 +1341,75 @@ pub(crate) fn validate_plugin_effect_deliveries(
         lifecycle_state.is_terminal(),
         "nonterminal plugin effect must not publish a background completion notification"
     );
-    let terminal_output = terminal_output.ok_or_else(|| {
+    let (terminal_output, terminal_text) = terminal_output.ok_or_else(|| {
         anyhow!("plugin effect without terminal output must not publish a completion notification")
     })?;
     anyhow::ensure!(
         delivery_rows.len() <= 1,
         "background plugin effect must not duplicate its completion notification"
     );
+    is_background_completion_notification(
+        &delivery_rows[0].message,
+        tool_call_doc_id,
+        terminal_output,
+        terminal_text,
+    )
+}
+
+pub(crate) async fn validate_plugin_effect_notification_request_binding(
+    source: ReadSource<'_, '_>,
+    delivery_rows: &[&gents_protocol::output::rows::TranscriptMessageRow],
+    parent_request_doc_id: &str,
+    node_did: &str,
+    session_id: &str,
+    requester_did: Option<&str>,
+) -> Result<()> {
+    let Some(notice) = delivery_rows.first() else {
+        return Ok(());
+    };
+    let notice_request_doc_id = notice
+        .message
+        .request_doc_id
+        .as_deref()
+        .context("background plugin effect completion notification lacks request binding")?;
+    if notice_request_doc_id == parent_request_doc_id {
+        return Ok(());
+    }
+    let rendered = {
+        use gents_protocol::document_query::{
+            fields::agent_request as fields, session_scope, Filter, Query, Selection,
+        };
+        Query::select(Selection::doc_id().field(fields::INPUT))
+            .filter(Filter::eq(fields::DOC_ID, notice_request_doc_id))
+            .filter(session_scope(node_did, session_id, requester_did))
+            .limit(2)
+            .render()
+    };
+    let response = source.run(&rendered).await?;
+    let rows = response["data"]["AgentRequest"]
+        .as_array()
+        .context("background plugin effect wake request lookup omitted rows")?;
     anyhow::ensure!(
-        is_background_completion_notification(
-            &delivery_rows[0].message,
-            tool_call_doc_id,
-            terminal_output,
-        ),
-        "plugin effect must not publish a transcript invocation reply"
+        rows.len() == 1,
+        "background plugin effect completion notification names an unknown request"
+    );
+    let input: Option<gents_protocol::request_input::RequestInput> =
+        serde_json::from_value(rows[0]["input"].clone())?;
+    let expected_key =
+        gents_protocol::request_input::QueueSource::BackgroundCompletion.queue_key(session_id);
+    anyhow::ensure!(
+        input
+            .as_ref()
+            .and_then(|input| input.queue.as_ref())
+            .is_some_and(|queue| {
+                queue.source == gents_protocol::request_input::QueueSource::BackgroundCompletion
+                    && queue.policy == gents_protocol::request_input::QueuePolicy::Coalesce
+                    && queue
+                        .key
+                        .as_deref()
+                        .is_some_and(|candidate| candidate.trim() == expected_key)
+            }),
+        "background plugin effect completion notification request is not a background completion wake"
     );
     Ok(())
 }
@@ -1714,6 +1795,7 @@ mod plugin_effect_delivery_tests {
     #[test]
     fn background_plugin_effect_allows_single_terminal_text_notification_only() {
         let doc = "effect-doc-1";
+        let terminal_text = "full calibration workflow output";
         let terminal_output = sample_payload("seg-1");
         let canonical_key = background_completion_notification_message_key(doc, "tool");
         let notification = delivery_row(
@@ -1773,7 +1855,7 @@ mod plugin_effect_delivery_tests {
             doc,
             Some("foreground"),
             ToolCallState::Completed,
-            Some(&terminal_output),
+            Some((&terminal_output, terminal_text)),
         )
         .unwrap();
         validate_plugin_effect_deliveries(
@@ -1790,7 +1872,7 @@ mod plugin_effect_delivery_tests {
             doc,
             Some("background"),
             ToolCallState::Completed,
-            Some(&terminal_output),
+            Some((&terminal_output, terminal_text)),
         )
         .unwrap();
 
@@ -1808,7 +1890,7 @@ mod plugin_effect_delivery_tests {
                 doc,
                 Some("background"),
                 ToolCallState::Completed,
-                Some(&terminal_output),
+                Some((&terminal_output, terminal_text)),
             )
             .unwrap_err();
             assert!(
@@ -1817,6 +1899,63 @@ mod plugin_effect_delivery_tests {
                 "{err:#}"
             );
         }
+
+        let err = validate_plugin_effect_deliveries(
+            &[&notification],
+            doc,
+            Some("background"),
+            ToolCallState::Completed,
+            Some((&terminal_output, "short")),
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("tool presentation range is not a UTF-8 source boundary"),
+            "{err:#}"
+        );
+
+        let multibyte_source = "café";
+        let (_, mut multibyte_parts) = tool_completion_presentation(
+            "plugin-effect:parent:1",
+            "workflow",
+            "completed",
+            multibyte_source,
+            None,
+            NOTIFICATION_SUMMARY_BYTES,
+        );
+        for part in &mut multibyte_parts {
+            if let gents_protocol::output::PresentationPart::OutputRange { end_byte, .. } = part {
+                *end_byte = 4;
+            }
+        }
+        let mid_utf8 = delivery_row(
+            doc,
+            background_completion_notification_message_key(doc, "tool"),
+            vec![MessageBlock::Text {
+                text: PresentedPayload {
+                    output: PayloadRef {
+                        close_doc_id: "seg-1".into(),
+                        stream: 0,
+                    },
+                    presentation: PayloadPresentation::Composed {
+                        parts: multibyte_parts,
+                    },
+                },
+            }],
+        );
+        let err = validate_plugin_effect_deliveries(
+            &[&mid_utf8],
+            doc,
+            Some("background"),
+            ToolCallState::Completed,
+            Some((&terminal_output, multibyte_source)),
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("tool presentation range is not a UTF-8 source boundary"),
+            "{err:#}"
+        );
 
         let err = validate_plugin_effect_deliveries(
             &[&notification],
@@ -1837,7 +1976,7 @@ mod plugin_effect_delivery_tests {
             doc,
             Some("foreground"),
             ToolCallState::Completed,
-            Some(&terminal_output),
+            Some((&terminal_output, terminal_text)),
         )
         .unwrap_err();
         assert!(
@@ -1865,7 +2004,7 @@ mod plugin_effect_delivery_tests {
             doc,
             Some("background"),
             ToolCallState::Completed,
-            Some(&terminal_output),
+            Some((&terminal_output, terminal_text)),
         )
         .unwrap_err();
         assert!(err.to_string().contains("must not duplicate"), "{err:#}");

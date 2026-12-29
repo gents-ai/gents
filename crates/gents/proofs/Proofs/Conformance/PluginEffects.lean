@@ -461,7 +461,7 @@ private def wakeNotificationAccepted (background terminal replay changed : Bool)
       (ToolDelivery.publishWakeNotification base 601 binding notice).toOption.getD base
     else base
   let candidate := if changed then
-      effectWakeNotification 711 2 "tool-notification-601-dup"
+      { notice with blocks := [.text ⟨⟨603, 0⟩, .composed [.literal [91], .range 0 2, .literal [93]]⟩] }
     else notice
   return succeeds (ToolDelivery.publishWakeNotification before 601
     (ToolDelivery.Cases.wakeBinding candidate) candidate)

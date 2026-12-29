@@ -275,6 +275,7 @@ async fn validate_derived_chain_arguments(
 }
 
 async fn validate_derived_completed_read(
+    txn: &ConfigApplyTxn<'_>,
     reader: &mut crate::session::TxnCanonicalReader<'_, '_>,
     index: &AccountingIndex<'_>,
     tool: &ToolDocument,
@@ -297,13 +298,6 @@ async fn validate_derived_completed_read(
         .get(tool.doc_id.as_str())
         .map_or(&[][..], Vec::as_slice);
     if tool.row.plugin_parent_tool_call_doc_id.is_some() {
-        crate::tool_call::query::result::validate_plugin_effect_deliveries(
-            delivery_rows,
-            &tool.doc_id,
-            tool.row.await_mode.as_deref(),
-            lifecycle_state,
-            tool.row.terminal_output.as_ref(),
-        )?;
         if let Some(payload) = &tool.row.terminal_output {
             anyhow::ensure!(
                 lifecycle_state.is_terminal(),
@@ -343,27 +337,52 @@ async fn validate_derived_completed_read(
                 &output.text,
                 &payload.presentation,
             )?;
-        } else if tool.row.await_mode.as_deref() == Some("background")
-            && !lifecycle_state.is_terminal()
-        {
-            let receipt_source =
-                crate::session::plugin_effect_rows::receipt_source(session, &tool.doc_id);
-            let segments = reader
-                .load_cached_request_source_rows(request_id, session, &receipt_source)
-                .await?;
-            crate::session::plugin_effect_rows::receipt_from_decoded_rows(
-                &segments,
-                session,
-                request_id,
+            crate::tool_call::query::result::validate_plugin_effect_deliveries(
+                delivery_rows,
                 &tool.doc_id,
+                tool.row.await_mode.as_deref(),
+                lifecycle_state,
+                Some((payload, output.text.as_str())),
             )?;
+            crate::tool_call::query::result::validate_plugin_effect_notification_request_binding(
+                crate::tool_call::query::result::ReadSource::Txn(txn),
+                delivery_rows,
+                request_id,
+                &tool.node_did,
+                session,
+                tool.row.requester_did.as_deref(),
+            )
+            .await?;
         } else {
-            anyhow::ensure!(
-                !lifecycle_state.is_terminal()
-                    || (lifecycle_state == ToolCallState::Cancelled
-                        && tool.row.started_at.is_none()),
-                "terminal plugin effect is missing its canonical presentation"
-            );
+            crate::tool_call::query::result::validate_plugin_effect_deliveries(
+                delivery_rows,
+                &tool.doc_id,
+                tool.row.await_mode.as_deref(),
+                lifecycle_state,
+                None,
+            )?;
+            if tool.row.await_mode.as_deref() == Some("background")
+                && !lifecycle_state.is_terminal()
+            {
+                let receipt_source =
+                    crate::session::plugin_effect_rows::receipt_source(session, &tool.doc_id);
+                let segments = reader
+                    .load_cached_request_source_rows(request_id, session, &receipt_source)
+                    .await?;
+                crate::session::plugin_effect_rows::receipt_from_decoded_rows(
+                    &segments,
+                    session,
+                    request_id,
+                    &tool.doc_id,
+                )?;
+            } else {
+                anyhow::ensure!(
+                    !lifecycle_state.is_terminal()
+                        || (lifecycle_state == ToolCallState::Cancelled
+                            && tool.row.started_at.is_none()),
+                    "terminal plugin effect is missing its canonical presentation"
+                );
+            }
         }
         return Ok(());
     }
@@ -510,7 +529,7 @@ pub async fn account_tools_in_txn(
                 )
                 .await?;
                 if completed {
-                    validate_derived_completed_read(reader, &index, tool, request_id, session)
+                    validate_derived_completed_read(txn, reader, &index, tool, request_id, session)
                         .await?;
                 }
             }
