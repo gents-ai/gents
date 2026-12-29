@@ -17,6 +17,9 @@ export type Question = {
   yes: string;
   /** the button that doesn't, which Escape stands for too */
   no: string;
+  /** a pack page asks, and this is its own text, shown whole and apart from
+      the app's words */
+  pageText?: string;
 };
 
 export type Ask = (question: Question) => Promise<boolean>;
@@ -73,10 +76,15 @@ export function useQuestion(): [ask: Ask, question: ReactNode] {
           <AlertDialogTitle>{asked?.title}</AlertDialogTitle>
           <AlertDialogDescription>{asked?.description}</AlertDialogDescription>
         </AlertDialogHeader>
+        {asked?.pageText !== undefined && (
+          <p className="max-h-64 overflow-y-auto rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm break-words whitespace-pre-wrap">
+            {asked.pageText}
+          </p>
+        )}
         <AlertDialogFooter>
           <AlertDialogCancel>{asked?.no}</AlertDialogCancel>
           <AlertDialogAction
-            variant="destructive"
+            variant={asked?.pageText === undefined ? "destructive" : "default"}
             disabled={held}
             onClick={() => answer(true)}
           >

@@ -174,12 +174,12 @@ function PluginWindowReactions({
 }) {
   useClientRuntime(app, bridge.listenToUpdates);
   usePlatformSetup();
-  useUxHost(app, bridge.listenToUpdates, start.pluginId);
+  const question = useUxHost(app, bridge.listenToUpdates, start.pluginId);
   const { selectNode } = app.actions;
   useEffect(() => {
     if (start.nodeDid) selectNode(start.nodeDid);
   }, [selectNode, start.nodeDid]);
-  return null;
+  return question;
 }
 
 /* only the page: no Sidebar, Panel, composer or setup */
@@ -218,10 +218,15 @@ function AppReactions({ app, bridge }: { app: DesktopApp; bridge: DesktopBridge 
   useManagedServerTrayControls(app);
   useEffect(() => markMenuBar(app.stores), [app]);
   /* the UX plugin host and its doors: reads the stores, re-renders nothing */
-  useUxHost(app, bridge.listenToUpdates);
+  const question = useUxHost(app, bridge.listenToUpdates);
   useMainNavigation();
   useOpenedPlaces(app.actions.selectNode);
-  return <NodeNavigationGuard />;
+  return (
+    <>
+      <NodeNavigationGuard />
+      {question}
+    </>
+  );
 }
 
 export function AppBody() {

@@ -4,14 +4,14 @@
    (`getState()`), so a plugin always sees the live snapshot and nothing
    here re-renders; the route is kept current through a ref. Called from
    App's reactions leaf. */
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { useQuestion, type Ask } from "@/ui/components/useQuestion";
 import type { DesktopApp, DesktopBridge } from "@/hooks/desktopApp";
 import { nodeOf } from "@/hooks/fleetStore";
 import { fleetNodes } from "@/ui/lib/scope";
 import { href, navigate, useRoute, type Route } from "@/ui/lib/router";
 import {
   confirmEvalOAuthLaunch,
-  confirmPluginMessage,
   inNativeShell,
   navigateMainWindow,
   onWindowFocused,
@@ -146,6 +146,8 @@ export function buildUxHost(
   app: DesktopApp,
   route: () => Route,
   page?: string,
+  /** asks the person; a host given no way to ask takes that as a no */
+  ask: Ask = async () => false,
 ): UxHost {
   let confirmingMessage = false;
   let confirmingEvalOAuth = false;
@@ -332,7 +334,14 @@ export function buildUxHost(
           throw new Error("ctx.send: a message is already awaiting confirmation");
         confirmingMessage = true;
         try {
-          if (!(await confirmPluginMessage(caller.name, content))) {
+          const sure = await ask({
+            title: "Send this message?",
+            description: `${caller.name} wants to send this to the selected chat, as you:`,
+            pageText: content,
+            yes: "Send message",
+            no: "Don't send",
+          });
+          if (!sure) {
             throw new Error("ctx.send: message was not confirmed");
           }
           const current = selection();
@@ -557,12 +566,15 @@ export function openUxDoors(app: DesktopApp, page?: string): void {
 const showsPages = (route: Route): boolean =>
   route.name === "plugin" || route.name === "packs";
 
-/** `page`: the plugin whose page fills this window, in a window of its own */
+/** `page`: the plugin whose page fills this window, in a window of its own.
+    Returns the dialog a page's request is confirmed in, for the window to
+    show. */
 export function useUxHost(
   app: DesktopApp,
   listenToUpdates: DesktopBridge["listenToUpdates"],
   page?: string,
-): void {
+): ReactNode {
+  const [ask, question] = useQuestion();
   const route = useRoute();
   const routeRef = useRef(route);
   routeRef.current = route;
@@ -571,9 +583,9 @@ export function useUxHost(
     if (showsPages(route)) rescanRuntimeUxPluginsSoon();
   }, [route]);
   useEffect(() => {
-    installUxHost(buildUxHost(app, () => routeRef.current, page));
+    installUxHost(buildUxHost(app, () => routeRef.current, page, ask));
     openUxDoors(app, page);
-  }, [app, page]);
+  }, [app, page, ask]);
   /* A pack reinstalled from the CLI changes nothing this window hears of;
      coming back to the window is when its user expects the new pages. Only a
      shell with a local home has packs to reinstall, so mobile adds no bridge
@@ -602,6 +614,7 @@ export function useUxHost(
       unlisten?.();
     };
   }, [listenToUpdates]);
+  return question;
 }
 
 /** test seam */

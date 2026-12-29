@@ -8,12 +8,14 @@ import {
 } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { DesktopApiAdapter } from "@source-inc/gents-desktop-client";
-import { useQuestion, type Ask } from "@/ui/components/useQuestion";
+import { useQuestion, type Ask, type Question } from "@/ui/components/useQuestion";
+import { uxHost } from "@/ui/contrib/plugin";
+import { useUxHost } from "@/ui/hooks/useUxHost";
 import {
   EvalTrialSurface,
   type SharedEvalRunSnapshot,
 } from "@/ui/screens/eval/EvalTrialSurface";
-import { answer, node, renderIn, testApp } from "./app-fixture";
+import { answer, node, renderIn, renderRouted, testApp } from "./app-fixture";
 
 const QUESTION = {
   title: "Remove it?",
@@ -22,13 +24,13 @@ const QUESTION = {
   no: "Keep it",
 };
 
-function show() {
+function show(asked: Question = QUESTION) {
   const said = vi.fn();
   function Page() {
     const [ask, question] = useQuestion();
     return (
       <>
-        <button onClick={() => void ask(QUESTION).then(said)}>Ask</button>
+        <button onClick={() => void ask(asked).then(said)}>Ask</button>
         {question}
       </>
     );
@@ -47,6 +49,15 @@ it.each([
   expect(await answer("Remove it?", button)).toBe("It goes for good.");
   expect(said.mock.calls).toEqual([[yes]]);
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+});
+
+it("shows a page's own text whole", async () => {
+  const pageText = "First line\n  second line";
+  const { said } = show({ ...QUESTION, pageText });
+  const dialog = await screen.findByRole("alertdialog");
+  expect(dialog.querySelector("p.whitespace-pre-wrap")?.textContent).toBe(pageText);
+  await answer("Remove it?", "Remove it");
+  expect(said.mock.calls).toEqual([[true]]);
 });
 
 it("takes Escape, or the page going away, as a no", async () => {
@@ -105,6 +116,30 @@ it("takes a newer question, or one asked after the page went away, as a no", asy
   await expect(second).resolves.toBe(true);
   page.unmount();
   await expect(ask(QUESTION)).resolves.toBe(false);
+});
+
+it("shows the question a pack page's message is confirmed in", async () => {
+  vi.stubGlobal("navigator", {
+    ...window.navigator,
+    userActivation: { isActive: true },
+  });
+  try {
+    const app = testApp({
+      deployments: [node()],
+      selection: { sessionId: "s1", nodeDid: node().nodeDid, agentDid: "default" },
+    });
+    const send = vi.spyOn(app.actions, "sendMessage").mockResolvedValue(null);
+    function Reactions() {
+      return useUxHost(app, async () => () => {});
+    }
+    renderRouted(app, { name: "sessions" }, () => <Reactions />);
+    const sent = uxHost()!.shell.send("Read the board", { id: "b", name: "Board" });
+    await answer("Send this message?", "Send message");
+    await sent;
+    expect(send).toHaveBeenCalledWith("Read the board", "default");
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it("asks before it cancels an eval run", async () => {
