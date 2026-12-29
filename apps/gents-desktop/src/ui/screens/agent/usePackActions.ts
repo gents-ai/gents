@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import type { PackEditedChoice } from "@source-inc/gents-desktop-client";
+import {
+  packInstallRefusal,
+  type PackEditedChoice,
+} from "@source-inc/gents-desktop-client";
 import { useApp } from "@/ui/app/AppContext";
 import { refreshRuntimePackUxPlugins } from "@/ui/contrib/runtime-door";
 import { errorText } from "@/lib/errorText";
@@ -8,7 +11,6 @@ import type { PackReviewRequest } from "@/ui/lib/packReview";
 import type { NodeView } from "@/hooks/fleetStore";
 import { forgetSetAsideReview } from "@/ui/screens/packs/preview";
 import { shortName } from "@/ui/screens/packs/model";
-import { refusalOf } from "@/ui/screens/packs/review";
 import {
   editedQuestion,
   failedWithDetails,
@@ -20,6 +22,14 @@ import {
   type PackUse,
 } from "@/ui/screens/packs/removal";
 import { toastFailure } from "@/ui/lib/failure";
+import { useQuestion } from "@/ui/components/useQuestion";
+
+/** The refusal of an update or a removal because documents the pack installed
+    were edited since; null for any other failure. */
+function editedRefusal(error: unknown) {
+  const refusal = packInstallRefusal(error);
+  return refusal?.class === "documents_edited" ? refusal : null;
+}
 
 /** What the person chose in an install's review. */
 export type PackInstallChoice = {
@@ -44,6 +54,7 @@ export type PackInstallChoice = {
     one finishes. */
 export function usePackActions(refresh: () => Promise<void>) {
   const { actions } = useApp();
+  const [ask, question] = useQuestion();
   const [busy, setBusy] = useState<string | null>(null);
   const [review, setReview] = useState<PackReviewRequest | null>(null);
   /* each review opened anew, so its choices start from nothing or from
@@ -103,11 +114,10 @@ export function usePackActions(refresh: () => Promise<void>) {
     try {
       for (const pack of packs) {
         try {
-          await actions.updatePack(pack, "refuse").catch((error) => {
-            if (refusalOf(error) !== "edited") throw error;
-            const overwrite = window.confirm(
-              `${errorText(error)}\n\nOK replaces them, Cancel keeps your edits.`,
-            );
+          await actions.updatePack(pack, "refuse").catch(async (error) => {
+            const refusal = editedRefusal(error);
+            if (!refusal) throw error;
+            const overwrite = await ask(editedQuestion(pack, refusal, "update"));
             return actions.updatePack(pack, overwrite ? "overwrite" : "keep");
           });
           updated.push(pack);
@@ -178,7 +188,7 @@ export function usePackActions(refresh: () => Promise<void>) {
     const name = shortName(pack);
     try {
       const uses = await usesOf(pack, node);
-      if (!window.confirm(removalQuestion(pack, uses))) return false;
+      if (!(await ask(removalQuestion(pack, uses)))) return false;
       let edited: PackEditedChoice = "refuse";
       let unwired = false;
       for (;;) {
@@ -187,8 +197,9 @@ export function usePackActions(refresh: () => Promise<void>) {
           break;
         } catch (error) {
           const text = errorText(error);
-          if (edited === "refuse" && refusalOf(error) === "edited") {
-            if (!window.confirm(editedQuestion(pack, text))) {
+          const refusal = edited === "refuse" ? editedRefusal(error) : null;
+          if (refusal) {
+            if (!(await ask(editedQuestion(pack, refusal, "remove")))) {
               if (out.length > 0) toast.error(saying(`${name} wasn't removed.`));
               return false;
             }
@@ -225,6 +236,8 @@ export function usePackActions(refresh: () => Promise<void>) {
   }
 
   return {
+    /** the dialog an update or a removal asks in, for the page to show */
+    question,
     busy,
     setBusy,
     install,

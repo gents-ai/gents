@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 const invoke = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+import type { Ask } from "@/ui/components/useQuestion";
 import { buildUxHost } from "@/ui/hooks/useUxHost";
 import { node, testApp } from "../app-fixture";
 import {
@@ -75,23 +76,24 @@ it("binds plugin loading and message consent to the executable shell model", asy
       selection: { sessionId: "s1", nodeDid: "did:a", agentDid: "a1" },
     });
     const send = vi.spyOn(app.actions, "sendMessage").mockResolvedValue(null);
-    const confirm = vi.spyOn(window, "confirm").mockImplementation(() => {
+    const confirm = vi.fn<Ask>(async () => {
       if (!row.sameTarget) app.stores.selection.setState({ sessionId: "s2" });
       return row.confirmed;
     });
-    const result = buildUxHost(app, () => ({ name: "sessions" })).shell.send(
-      "Exact proposed text ✓",
-      { id: "probe", name: "probe" },
-    );
+    const result = buildUxHost(
+      app,
+      () => ({ name: "sessions" }),
+      undefined,
+      confirm,
+    ).shell.send("Exact proposed text ✓", { id: "probe", name: "probe" });
     if (row.expected) await expect(result).resolves.toBeUndefined();
     else await expect(result).rejects.toThrow("ctx.send:");
     expect(send.mock.calls.length, JSON.stringify(row)).toBe(row.expected ? 1 : 0);
     if (row.gesture)
       expect(confirm).toHaveBeenCalledWith(
-        expect.stringContaining("Exact proposed text ✓"),
+        expect.objectContaining({ pageText: "Exact proposed text ✓" }),
       );
     else expect(confirm).not.toHaveBeenCalled();
-    confirm.mockRestore();
   }
   expect(cases.openExternal).toHaveLength(2);
   for (const row of cases.openExternal) {
