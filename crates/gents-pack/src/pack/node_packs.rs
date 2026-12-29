@@ -427,6 +427,50 @@ impl<'a> NodePacks<'a> {
                 "asks": format!("privileged Tools fields: {}", entry.fields.join(", ")),
             }));
         }
+        let pack_scopes = prepared
+            .dependencies
+            .iter()
+            .filter(|dep| dep.writes_documents())
+            .map(|dep| {
+                (
+                    dep.coordinate(),
+                    &dep.config,
+                    dep.declared_collections.as_slice(),
+                )
+            })
+            .chain(std::iter::once((
+                coordinate.as_str(),
+                &prepared.config,
+                prepared.declared_collections.as_slice(),
+            )));
+        for (pack_coord, config, declared) in pack_scopes {
+            let declared_names: std::collections::BTreeSet<&str> = declared
+                .iter()
+                .map(|col| col.name.as_str())
+                .filter(|name| !gents_documents::is_protected_or_managed_collection(name))
+                .collect();
+            for tools in &config.tools {
+                let mut collections: Vec<String> = tools
+                    .datastore
+                    .as_ref()
+                    .and_then(|datastore| datastore.write_collections.as_ref())
+                    .into_iter()
+                    .flatten()
+                    .filter(|col| declared_names.contains(col.as_str()))
+                    .cloned()
+                    .collect();
+                collections.sort();
+                collections.dedup();
+                if !collections.is_empty() {
+                    asked.push(json!({
+                        "coordinate": pack_coord,
+                        "tools": tools.tools_id,
+                        "write_collections": collections,
+                        "asks": format!("datastore.write_collections: {}", collections.join(", ")),
+                    }));
+                }
+            }
+        }
         Ok(asked)
     }
 

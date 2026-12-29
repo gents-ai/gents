@@ -448,6 +448,9 @@ impl PreparedDependency {
     pub fn coordinate(&self) -> &str {
         &self.coordinate
     }
+    pub fn writes_documents(&self) -> bool {
+        self.snapshot.is_none() || self.reconfigure
+    }
     pub(crate) fn resolved_variables(&self) -> &BTreeMap<String, Option<String>> {
         &self.variables
     }
@@ -1652,11 +1655,9 @@ pub trait DocumentGraphGuard: Send + Sync {
     fn check_in_txn<'a>(
         &'a self,
         txn: &'a gents_store::config_client::ConfigApplyTxn<'a>,
-        declared_collections: Option<
-            &'a BTreeMap<
-                String,
-                Vec<super::super::collection_ownership::PackDeclaredCollectionStatus>,
-            >,
+        declared_collections: &'a BTreeMap<
+            String,
+            Vec<super::super::collection_ownership::PackDeclaredCollectionStatus>,
         >,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>>;
 }
@@ -1797,10 +1798,8 @@ pub async fn install_prepared_document_pack_with_options(
             "{}/{}",
             stage.manifest.metadata.namespace, stage.manifest.name
         );
-        if stage.collections.is_empty() {
-            if let Some(recorded) = applied_schemas.plan.pack_collections.get(&coordinate) {
-                stage.collections = recorded.clone();
-            }
+        if let Some(recorded) = applied_schemas.plan.pack_collections.get(&coordinate) {
+            stage.collections = recorded.clone();
         }
     }
     let (reports, plugins) = match install_document_graph_with_finality(
@@ -1810,7 +1809,7 @@ pub async fn install_prepared_document_pack_with_options(
         grant_authority,
         prepared.node_binding.clone(),
         guard,
-        Some(applied_schemas.plan.declared_collections.clone()),
+        applied_schemas.plan.declared_collections.clone(),
     )
     .await
     {
@@ -2024,7 +2023,7 @@ pub async fn install_prepared_document_graph_with_finality(
         consent,
         prepared.node_binding.clone(),
         None,
-        None,
+        BTreeMap::new(),
     )
     .await?;
     let report = assemble_document_graph_report(prepared, reports)
@@ -2468,7 +2467,7 @@ pub(super) async fn install_document_graph(
         consent,
         node_binding,
         None,
-        None,
+        BTreeMap::new(),
     )
     .await
     .map_err(|(error, _)| *error)
@@ -2481,8 +2480,9 @@ pub(super) async fn install_document_graph_with_finality(
     consent: bool,
     node_binding: Option<gents_documents::ConfigurationNodeBinding>,
     guard: Option<std::sync::Arc<dyn DocumentGraphGuard>>,
-    declared_collections: Option<
-        BTreeMap<String, Vec<super::super::collection_ownership::PackDeclaredCollectionStatus>>,
+    declared_collections: BTreeMap<
+        String,
+        Vec<super::super::collection_ownership::PackDeclaredCollectionStatus>,
     >,
 ) -> std::result::Result<
     (
@@ -2612,9 +2612,7 @@ pub(super) async fn install_document_graph_with_finality(
                 let declared_collections = declared_collections.clone();
                 Box::pin(async move {
                     if let Some(guard) = &guard {
-                        guard
-                            .check_in_txn(txn, declared_collections.as_ref())
-                            .await?;
+                        guard.check_in_txn(txn, &declared_collections).await?;
                     }
                     txn.stage_plugin_delete_roots(
                         &previous_plugins

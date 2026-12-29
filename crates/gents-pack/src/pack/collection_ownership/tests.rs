@@ -1566,3 +1566,151 @@ async fn application_collection_users_requires_readable_archives_even_for_engine
 
     node.shutdown().await.unwrap();
 }
+
+#[nuclei::test]
+async fn in_graph_dependency_collection_is_not_published_or_introduced_by_dependent() {
+    let (_dir, runtime, node, _access) = super::super::agent_bindings::tests::fixture().await;
+    let owner = runtime.did();
+    let node_access = ConfigAccess::local_as(node.clone(), identity::Did::new(owner).unwrap());
+    let sdl = sdl_for("DepItem", "v1");
+    let dep = build_pack_archive(
+        "acme/dep",
+        &[("DepItem".to_owned(), sdl.clone())],
+        &[],
+        "dep-tools",
+        "Dep Tools",
+    );
+    let root = build_pack_archive(
+        "acme/root",
+        &[("DepItem".to_owned(), sdl)],
+        &[],
+        "root-tools",
+        "Root Tools",
+    );
+    let inputs = vec![
+        PackSchemaInput::from_archive(&dep).unwrap(),
+        PackSchemaInput::from_archive(&root).unwrap(),
+    ];
+    let plan = plan_pack_graph_schemas(&node_access, owner, &inputs)
+        .await
+        .unwrap();
+
+    let dep_declared = &plan.declared_collections["acme/dep"];
+    assert_eq!(dep_declared.len(), 1);
+    assert!(dep_declared[0].published_by_this_pack);
+    assert!(!dep_declared[0].already_live_before_install);
+    assert!(!dep_declared[0].published_by_other_pack_in_same_graph);
+    assert!(plan.pack_collections["acme/dep"][0].introduced_by_pack);
+
+    let root_declared = &plan.declared_collections["acme/root"];
+    assert_eq!(root_declared.len(), 1);
+    assert!(!root_declared[0].published_by_this_pack);
+    assert!(!root_declared[0].already_live_before_install);
+    assert!(root_declared[0].published_by_other_pack_in_same_graph);
+    assert!(!plan.pack_collections["acme/root"][0].introduced_by_pack);
+
+    node.shutdown().await.unwrap();
+}
+
+#[nuclei::test]
+async fn raced_schema_publication_clears_ownership_and_introduction_flags() {
+    let (_dir, runtime, node, _access) = super::super::agent_bindings::tests::fixture().await;
+    let owner = runtime.did();
+    let node_access = ConfigAccess::local_as(node.clone(), identity::Did::new(owner).unwrap());
+    let sdl = sdl_for("RacedItem", "v1");
+    let pack = build_pack_archive(
+        "acme/racer",
+        &[("RacedItem".to_owned(), sdl.clone())],
+        &[],
+        "racer-tools",
+        "Racer Tools",
+    );
+    let inputs = vec![PackSchemaInput::from_archive(&pack).unwrap()];
+    let plan = plan_pack_graph_schemas(&node_access, owner, &inputs)
+        .await
+        .unwrap();
+    assert!(plan.declared_collections["acme/racer"][0].published_by_this_pack);
+    assert!(plan.pack_collections["acme/racer"][0].introduced_by_pack);
+
+    let pre = gents_store::config_client::preview_schema_install(&node_access, &sdl)
+        .await
+        .unwrap();
+    gents_store::config_client::apply_schema_install(&node_access, &sdl, &pre.artifact_digest)
+        .await
+        .unwrap();
+
+    let applied = apply_planned_pack_graph_schemas(&node_access, Some(owner), plan)
+        .await
+        .unwrap();
+    assert!(applied.published_collections.is_empty());
+    assert!(applied.plan.created_collections.is_empty());
+    assert!(applied
+        .plan
+        .shared_collections
+        .contains(&"RacedItem".to_owned()));
+    let declared = &applied.plan.declared_collections["acme/racer"][0];
+    assert!(!declared.published_by_this_pack);
+    assert!(declared.already_live_before_install);
+    let recorded = &applied.plan.pack_collections["acme/racer"][0];
+    assert!(!recorded.pack_owned);
+    assert!(!recorded.introduced_by_pack);
+
+    node.shutdown().await.unwrap();
+}
+
+#[nuclei::test]
+async fn share_owned_records_introduced_by_pack_false_while_creator_preserves_true() {
+    let (_dir, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
+    let owner = runtime.did();
+    let node_access = ConfigAccess::local_as(node.clone(), identity::Did::new(owner).unwrap());
+    let sdl = sdl_for("SharedNote", "v1");
+    let creator = build_pack_archive(
+        "acme/creator",
+        &[("SharedNote".to_owned(), sdl.clone())],
+        &[],
+        "creator-tools",
+        "Creator Tools",
+    );
+    install_archive_graph(&access, &node, &runtime, &creator, &[])
+        .await
+        .unwrap();
+    let after_creator = list_pack_collection_records(&node_access, owner)
+        .await
+        .unwrap();
+    assert!(after_creator["acme/creator"][0].pack_owned);
+    assert!(after_creator["acme/creator"][0].introduced_by_pack);
+
+    let codeclarer = build_pack_archive(
+        "acme/codeclarer",
+        &[("SharedNote".to_owned(), sdl.clone())],
+        &[],
+        "codeclarer-tools",
+        "Codeclarer Tools",
+    );
+    install_archive_graph(&access, &node, &runtime, &codeclarer, &[])
+        .await
+        .unwrap();
+    let after_both = list_pack_collection_records(&node_access, owner)
+        .await
+        .unwrap();
+    assert!(after_both["acme/codeclarer"][0].pack_owned);
+    assert!(!after_both["acme/codeclarer"][0].introduced_by_pack);
+
+    let creator_upgrade = build_pack_archive(
+        "acme/creator",
+        &[("SharedNote".to_owned(), sdl)],
+        &[],
+        "creator-tools",
+        "Creator Tools v2",
+    );
+    let upgrade_plan = plan_pack_graph_schemas(
+        &node_access,
+        owner,
+        &[PackSchemaInput::from_archive(&creator_upgrade).unwrap()],
+    )
+    .await
+    .unwrap();
+    assert!(upgrade_plan.pack_collections["acme/creator"][0].introduced_by_pack);
+
+    node.shutdown().await.unwrap();
+}

@@ -89,12 +89,59 @@ def policyGrantBound : Family PolicyGrantBoundInput Bool where
     ({ Grants.bot with policy := i.candidatePolicy } : Grants).boundedBy
       { Grants.bot with policy := i.storedPolicy } { Grants.bot with policy := i.heldPolicy }
 
+structure PackCollectionFactDerivationInput where
+  declaredByThisPack : Bool
+  publishedByThisPackInThisInstall : Bool
+  alreadyLiveBeforeInstall : Bool
+  recordedIntroducedByThisPack : Bool
+  recordedDeclaredByOtherPack : Bool
+  publishedByOtherPackInSameGraph : Bool
+  protectedOrManaged : Bool
+  deriving Lean.ToJson
+
+structure PackCollectionFactWire where
+  preExisting : Bool
+  ownedByThisPack : Bool
+  ownedByOtherPack : Bool
+  protectedOrManaged : Bool
+  deriving Lean.ToJson
+
+/-- Exhaustive derivation of `PackCollectionFact` from raw live and
+install-graph observations. -/
+@[conformance_family]
+def packCollectionFactDerivation :
+    Family PackCollectionFactDerivationInput (Option PackCollectionFactWire) where
+  inputs :=
+    [false, true].flatMap fun declaredByThisPack =>
+      [false, true].flatMap fun publishedByThisPackInThisInstall =>
+        [false, true].flatMap fun alreadyLiveBeforeInstall =>
+          [false, true].flatMap fun recordedIntroducedByThisPack =>
+            [false, true].flatMap fun recordedDeclaredByOtherPack =>
+              [false, true].flatMap fun publishedByOtherPackInSameGraph =>
+                [false, true].map fun protectedOrManaged =>
+                  { declaredByThisPack, publishedByThisPackInThisInstall,
+                    alreadyLiveBeforeInstall, recordedIntroducedByThisPack,
+                    recordedDeclaredByOtherPack, publishedByOtherPackInSameGraph,
+                    protectedOrManaged }
+  model := fun i =>
+    (derivePackCollectionFact "TripPlace"
+      { declaredByThisPack := i.declaredByThisPack
+        publishedByThisPackInThisInstall := i.publishedByThisPackInThisInstall
+        alreadyLiveBeforeInstall := i.alreadyLiveBeforeInstall
+        recordedIntroducedByThisPack := i.recordedIntroducedByThisPack
+        recordedDeclaredByOtherPack := i.recordedDeclaredByOtherPack
+        publishedByOtherPackInSameGraph := i.publishedByOtherPackInSameGraph
+        protectedOrManaged := i.protectedOrManaged }).map fun f =>
+      { preExisting := f.preExisting
+        ownedByThisPack := f.ownedByThisPack
+        ownedByOtherPack := f.ownedByOtherPack
+        protectedOrManaged := f.protectedOrManaged }
+
 structure PackAuthorityWriteGrantBoundInput where
   candidateWrite : Bool
   storedWrite : Bool
   heldWrite : Bool
   heldPackAuthority : Bool
-  declared : Bool
   preExisting : Bool
   ownedByThisPack : Bool
   ownedByOtherPack : Bool
@@ -110,14 +157,13 @@ def packAuthorityWriteGrantBound : Family PackAuthorityWriteGrantBoundInput Bool
       [false, true].flatMap fun storedWrite =>
         [false, true].flatMap fun heldWrite =>
           [false, true].flatMap fun heldPackAuthority =>
-            [false, true].flatMap fun declared =>
-              [false, true].flatMap fun preExisting =>
-                [false, true].flatMap fun ownedByThisPack =>
-                  [false, true].flatMap fun ownedByOtherPack =>
-                    [false, true].map fun protectedOrManaged =>
-                      { candidateWrite, storedWrite, heldWrite, heldPackAuthority,
-                        declared, preExisting, ownedByThisPack, ownedByOtherPack,
-                        protectedOrManaged }
+            [false, true].flatMap fun preExisting =>
+              [false, true].flatMap fun ownedByThisPack =>
+                [false, true].flatMap fun ownedByOtherPack =>
+                  [false, true].map fun protectedOrManaged =>
+                    { candidateWrite, storedWrite, heldWrite, heldPackAuthority,
+                      preExisting, ownedByThisPack, ownedByOtherPack,
+                      protectedOrManaged }
   model := fun i =>
     let col := "TripPlace"
     let candidate : Grants :=
@@ -129,14 +175,11 @@ def packAuthorityWriteGrantBound : Family PackAuthorityWriteGrantBoundInput Bool
         packAuthority := i.heldPackAuthority
         writeCollections := if i.heldWrite then [col] else [] }
     let facts : List PackCollectionFact :=
-      if i.declared then
-        [{ name := col
-           preExisting := i.preExisting
-           ownedByThisPack := i.ownedByThisPack
-           ownedByOtherPack := i.ownedByOtherPack
-           protectedOrManaged := i.protectedOrManaged }]
-      else
-        []
+      [{ name := col
+         preExisting := i.preExisting
+         ownedByThisPack := i.ownedByThisPack
+         ownedByOtherPack := i.ownedByOtherPack
+         protectedOrManaged := i.protectedOrManaged }]
     candidate.boundedBy stored (held.forPackInstall facts)
 
 structure PolicyWordInput where

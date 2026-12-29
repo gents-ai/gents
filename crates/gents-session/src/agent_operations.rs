@@ -31,9 +31,9 @@ pub use documents::{
     summarized, validate_merged_selection, validate_tool_network_selection,
 };
 pub use grants::{
-    guard_reselection_keeps_grants_in_txn, guard_tools_keep_grants,
+    derive_pack_collection_fact, guard_reselection_keeps_grants_in_txn, guard_tools_keep_grants,
     pack_authority_write_collection_admitted, reselection_keeps_grants, OperatorGrants,
-    PackCollectionOwnership,
+    PackCollectionInputs, PackCollectionOwnership,
 };
 pub use guards::{
     guard_agent_keeps_reach, guard_compaction_choice_in_txn, guard_tools_keep_control,
