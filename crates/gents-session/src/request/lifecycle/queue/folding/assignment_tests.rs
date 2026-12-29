@@ -142,6 +142,33 @@ async fn goal_assignment_steering_follows_the_lean_model() {
 }
 
 #[nuclei::test]
+async fn steer_folders_follow_the_lean_model() {
+    let temp = tempfile::tempdir().unwrap();
+    let identity = KeyIdentity::load_or_create(temp.path().join("owner.key"), None).unwrap();
+    let now = chrono::Utc::now();
+    let folder = |id: Option<u64>| id.map(|id| format!("/work/{id}"));
+    for case in gents_lean_vocab::families::contracts_steer_folder::cases() {
+        let mut head = row(&identity, "head-physical", &Value::Null, None).await;
+        head.input.get_or_insert_with(RequestInput::default).cwd = folder(case.input.head_folder);
+        let head = AgentRequest::try_from(head).unwrap();
+        let mut candidate = row(
+            &identity,
+            "candidate-physical",
+            &Value::Null,
+            Some(QueueDelivery::Steer),
+        )
+        .await;
+        candidate
+            .input
+            .get_or_insert_with(RequestInput::default)
+            .cwd = folder(case.input.steer_folder);
+        let steers = super::super::intake::steering_compatible(&head, &candidate, now);
+        assert_eq!(folds_into(&head, &candidate, now), steers);
+        case.check(steers);
+    }
+}
+
+#[nuclei::test]
 async fn unrestricted_run_mismatch_refuses_folding_and_steering() {
     let temp = tempfile::tempdir().unwrap();
     let identity = KeyIdentity::load_or_create(temp.path().join("owner.key"), None).unwrap();
