@@ -81,8 +81,12 @@ export function scan(source: string): {
   const blanked: Array<[number, number]> = [];
   const stack: Array<"expr" | "template"> = [];
   let state:
-    "block-comment" | "code" | "double" | "line-comment" | "single" | "template" =
-    "code";
+    | "block-comment"
+    | "code"
+    | "double"
+    | "line-comment"
+    | "single"
+    | "template" = "code";
   let codeStart = 0;
   let blankStart = -1;
   /* set when a slash that could open a regex found no close on its line:

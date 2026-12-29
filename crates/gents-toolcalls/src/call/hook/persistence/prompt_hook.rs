@@ -572,9 +572,15 @@ impl DefraSessionHook {
                     (ToolOutcome::Failed { class, .. }, Some((bounded, presentation))) => {
                         lc.fail_raw_with_presentation(result, &bounded, *class, presentation).await?;
                     }
+                    (ToolOutcome::CommandTimedOut { .. }, Some((bounded, presentation))) => {
+                        lc.timeout_raw_with_presentation(result, &bounded, presentation).await?;
+                    }
                     (ToolOutcome::Completed(_), None) => lc.complete_with_presentation(result, presentation).await?,
                     (ToolOutcome::Failed { class, .. }, None) => {
                         lc.fail_with_presentation(result, *class, presentation).await?;
+                    }
+                    (ToolOutcome::CommandTimedOut { .. }, None) => {
+                        lc.timeout_with_presentation(result, presentation).await?;
                     }
                     (ToolOutcome::TimedOut { .. } | ToolOutcome::Cancelled, _) => {
                         unreachable!("managed terminals returned above")

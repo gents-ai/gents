@@ -816,10 +816,11 @@ fn session_operations_match_lean() {
 
     families::operation_recovery_session_next_call::replay::<NextCallKind, LeanSessionError>(
         |input| {
-            to_family_next_call!(
-                operation_recovery_session_next_call,
-                input.error.into_prod().next_call()
-            )
+            input
+                .error
+                .into_prod()
+                .next_call()
+                .map(|call| to_family_next_call!(operation_recovery_session_next_call, call))
         },
     );
 }

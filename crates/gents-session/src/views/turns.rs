@@ -131,26 +131,35 @@ pub async fn load_turn_reports(
     scopes: Vec<SessionScope>,
 ) -> Result<RapidHashMap<Key, SessionTurnReport>, gents_store::views::ViewError> {
     let mut reports = RapidHashMap::new();
+    let scopes = super::unique_scopes(&scopes);
     if scopes.is_empty() {
         return Ok(reports);
     }
-    let rows = gents_store::views::read_view(access, &SessionTurnRequests { scopes }).await?;
     // The newest request per session. `created_at` is immutable per request, so
     // ordering by it and breaking its ties on the document id makes the choice
     // total: a repeated read cannot name a different request.
     let mut latest: RapidHashMap<Key, SessionTurnRequestRow> = RapidHashMap::new();
-    for row in rows {
-        let (Some(node_did), Some(session_id)) =
-            (row.node_did.as_deref(), row.session_id.as_deref())
-        else {
-            continue;
-        };
-        let key = key(node_did, session_id);
-        let order = |row: &SessionTurnRequestRow| (row.created_at.clone(), row.doc_id.clone());
-        match latest.get(&key) {
-            Some(current) if order(current) >= order(&row) => {}
-            _ => {
-                latest.insert(key, row);
+    for chunk in scopes.chunks(super::SESSION_SCOPE_QUERY_CHUNK_SIZE) {
+        let rows = gents_store::views::read_view(
+            access,
+            &SessionTurnRequests {
+                scopes: chunk.to_vec(),
+            },
+        )
+        .await?;
+        for row in rows {
+            let (Some(node_did), Some(session_id)) =
+                (row.node_did.as_deref(), row.session_id.as_deref())
+            else {
+                continue;
+            };
+            let key = key(node_did, session_id);
+            let order = |row: &SessionTurnRequestRow| (row.created_at.clone(), row.doc_id.clone());
+            match latest.get(&key) {
+                Some(current) if order(current) >= order(&row) => {}
+                _ => {
+                    latest.insert(key, row);
+                }
             }
         }
     }

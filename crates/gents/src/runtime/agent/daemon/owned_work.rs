@@ -533,8 +533,12 @@ struct SettlementContext<'a> {
 
 /// Lean `RuntimeReconcile.InFlightSelection.OwnedWorkFailure`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(test, derive(serde::Deserialize), serde(rename_all = "snake_case"))]
-enum OwnedWorkFailure {
+#[cfg_attr(
+    test,
+    derive(serde::Serialize, serde::Deserialize),
+    serde(rename_all = "snake_case")
+)]
+pub(super) enum OwnedWorkFailure {
     BackendUnavailable,
     ConfigurationUnavailable,
     TransientStore,
@@ -560,6 +564,30 @@ fn classify_error_failure(error: &anyhow::Error) -> OwnedWorkFailure {
         OwnedWorkFailure::TransientStore
     } else {
         OwnedWorkFailure::Permanent
+    }
+}
+
+/// Lean `RuntimeReconcile.InFlightSelection.classifyStreamError`.
+pub(super) fn classify_stream_error(
+    error: &gents_loop::error::LoopStreamError,
+) -> OwnedWorkFailure {
+    match error.loop_verdict() {
+        Some((gents_loop::error::LoopVerdict::BackendUnavailable, _)) => {
+            OwnedWorkFailure::BackendUnavailable
+        }
+        Some((gents_loop::error::LoopVerdict::ConfigurationUnavailable, _)) => {
+            OwnedWorkFailure::ConfigurationUnavailable
+        }
+        _ if gents_store::config_client::is_transient_store_failure_in(error) => {
+            OwnedWorkFailure::TransientStore
+        }
+        _ if error
+            .capture_refusal()
+            .is_some_and(gents_loop::completion_retry::capture_refusal_parks) =>
+        {
+            OwnedWorkFailure::TransientStore
+        }
+        _ => OwnedWorkFailure::Permanent,
     }
 }
 
@@ -710,9 +738,84 @@ impl OwnedWorkOutcome {
 #[cfg(test)]
 mod tests {
     use super::{
-        owned_work_failure_action, park_disposition, shutdown_park_error_action, OwnedWorkAction,
-        OwnedWorkFailure, Ownership, ParkAttempt, ParkDisposition,
+        classify_stream_error, owned_work_failure_action, park_disposition,
+        shutdown_park_error_action, OwnedWorkAction, OwnedWorkFailure, Ownership, ParkAttempt,
+        ParkDisposition,
     };
+
+    #[test]
+    fn classify_stream_error_replays_the_lean_owner() {
+        use gents_loop::error::LoopVerdict;
+        use gents_loop::provider::error::{
+            loop_stream_error, loop_verdict_error, CompletionError, StreamingError,
+        };
+        use gents_loop::rendered_request::scope::CaptureFailureKind;
+        use gents_loop::stream_processor::StreamProcessorError;
+        use gents_protocol::error_chain::ErrorChain;
+        use gents_session::request::seam_error::RuntimeSeamError;
+
+        let transient_store = || gents_store::config_client::ConfigClientError::PhaseTimeout {
+            phase: "commit",
+            timeout: std::time::Duration::from_secs(60),
+        };
+        gents_lean_vocab::families::runtime_reconcile_in_flight_selection_classify_stream_error::replay::<
+            OwnedWorkFailure,
+            String,
+        >(|input| {
+            let error = match input.kind.as_str() {
+                "backend_unavailable" => {
+                    loop_verdict_error(LoopVerdict::BackendUnavailable, "backend down".into())
+                }
+                "configuration_unavailable" => loop_verdict_error(
+                    LoopVerdict::ConfigurationUnavailable,
+                    "config unavailable".into(),
+                ),
+                "steering_publication_transient_store" => {
+                    let seam = RuntimeSeamError::from(anyhow::Error::new(transient_store()));
+                    let proc_error = StreamProcessorError::Writer(Box::new(seam));
+                    loop_stream_error(StreamingError::Completion(
+                        CompletionError::publication_failed(
+                            "steering publication failed",
+                            proc_error,
+                        ),
+                    ))
+                }
+                "steering_publication_permanent" => {
+                    let seam = RuntimeSeamError::from(anyhow::anyhow!("permission denied"));
+                    let proc_error = StreamProcessorError::Writer(Box::new(seam));
+                    loop_stream_error(StreamingError::Completion(
+                        CompletionError::publication_failed(
+                            "steering publication failed",
+                            proc_error,
+                        ),
+                    ))
+                }
+                "natural_finish_transient_store" => {
+                    let seam = RuntimeSeamError::from(anyhow::Error::new(transient_store()));
+                    let proc_error = StreamProcessorError::NaturalFinish(Box::new(seam));
+                    loop_stream_error(StreamingError::Completion(CompletionError::ProviderError(
+                        format!("finish or intake failed: {}", ErrorChain(&proc_error)),
+                    )))
+                }
+                "capture_transient_store" => {
+                    loop_stream_error(StreamingError::Completion(CompletionError::CaptureRefusal {
+                        kind: CaptureFailureKind::PersistTransientStore,
+                        message: "capture timed out".into(),
+                    }))
+                }
+                "generic_transient_store" => {
+                    loop_stream_error(StreamingError::Completion(CompletionError::RequestError(
+                        Box::new(transient_store()),
+                    )))
+                }
+                "other" => loop_stream_error(StreamingError::Completion(
+                    CompletionError::ProviderError("permanent provider error".into()),
+                )),
+                other => panic!("unexpected stream error kind: {other}"),
+            };
+            classify_stream_error(&error)
+        });
+    }
 
     #[test]
     fn park_disposition_replays_the_lean_owner() {

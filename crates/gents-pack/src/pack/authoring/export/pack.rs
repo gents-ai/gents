@@ -646,6 +646,9 @@ fn readme(name: &str, config: &Value, slots: &[Value], schemas: &[String]) -> St
             documents.push_str(&format!("- {} `{id}`\n", collection.graphql_type()));
         }
     }
+    if documents.is_empty() {
+        documents.push_str("None.\n");
+    }
     let mut bindings = String::new();
     for slot in slots {
         bindings.push_str(&format!(
@@ -664,12 +667,18 @@ fn readme(name: &str, config: &Value, slots: &[Value], schemas: &[String]) -> St
     if collections.is_empty() {
         collections.push_str("None.\n");
     }
+    let slot_flags: String = slots
+        .iter()
+        .filter_map(|slot| slot["name"].as_str())
+        .map(|slot| format!(" --inference-slot {slot}=<PROFILE_ID>"))
+        .collect();
     format!(
         "# {name}\n\nExported from documents that were live on a node.\n\n\
-         ## Installation\n\n```sh\ngents config pack install ./{name}\n```\n\n\
-         ## Bindings and prerequisites\n\nBind each inference slot to a profile when installing.\n\n{bindings}\n\
-         ## Documents\n\n{documents}\n\
-         ## Collections\n\n{collections}\n\
-         ## Validation\n\n```sh\ngents config pack check ./{name}\n```\n"
+         ## Configuration\n\nBind each inference slot to a profile when installing.\n\n\
+         ### Bindings and prerequisites\n\n{bindings}\n\
+         ### Documents\n\n{documents}\n\
+         ### Collections\n\n{collections}\n\
+         ## Usage\n\nInstall this pack on a node:\n\n```sh\ngents config pack install ./{name}{slot_flags}\n```\n\n\
+         Validate the pack directory:\n\n```sh\ngents config pack check ./{name}\n```\n"
     )
 }

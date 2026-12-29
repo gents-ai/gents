@@ -29,6 +29,12 @@ export function cadenceInWords(s: Schedule): string {
       return `Every ${secs === 60 ? "minute" : plural(secs / 60, "minute")}`;
     return `Every ${plural(secs, "second")}`;
   }
+  if (s.cadence.kind === "once") {
+    const parsed = Date.parse(s.cadence.at);
+    return Number.isNaN(parsed)
+      ? `Once at ${s.cadence.at}`
+      : `Once at ${new Date(parsed).toLocaleString()}`;
+  }
   const parts = s.cadence.expression.trim().split(/\s+/);
   if (parts.length !== 5) return `Cron ${s.cadence.expression}`;
   const [min, hour, dom, mon, dow] = parts;
@@ -77,7 +83,8 @@ export const lastRunFailed = (t: Pick<TriggerView, "lastStatus">) =>
   t.lastStatus === "error" || t.lastStatus === "failed";
 
 export type Readiness =
-  { ok: true; note: string | null } | { ok: false; reason: string };
+  | { ok: true; note: string | null }
+  | { ok: false; reason: string };
 
 export function triggerReadiness(deployment: NodeView, t: TriggerView): Readiness {
   const cfg = t.config;

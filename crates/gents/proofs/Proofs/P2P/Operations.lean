@@ -11,6 +11,15 @@ wrote: a peer that stopped without deregistering still says `online`. -/
 def peerOnline (reportsOnline heartbeatFresh : Bool) : Bool :=
   reportsOnline && heartbeatFresh
 
+/-- A stale offline registry row for a `node_did` that already has a live
+online peer row (after transport peer-ID rotation) is hidden from discovery
+listings so a live peer is not shown as offline under its retired peer ID. -/
+def peerRowVisible (online hasOnlineSibling : Bool) : Bool :=
+  online || !hasOnlineSibling
+
+theorem offline_row_superseded_by_online_sibling :
+    peerRowVisible false true = false := rfl
+
 theorem a_stale_heartbeat_is_offline (reportsOnline : Bool) :
     peerOnline reportsOnline false = false := by
   cases reportsOnline <;> rfl

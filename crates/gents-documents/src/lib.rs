@@ -184,7 +184,8 @@ pub use surface_tool::{
     merge_datastore_tool_surfaces, MergedSurfaceTools, QueryToolDecl, SurfaceToolDecl, SIGNER_FIELD,
 };
 pub use surface_tool::{
-    validate_datastore_surface, DatastoreSurfaceScope, DatastoreToolSource, InstalledDataAuthority,
+    validate_datastore_surface, DatastoreSurfaceScope, DatastoreToolSource,
+    DeselectedDatastoreTool, InstalledDataAuthority,
 };
 pub use tools::{
     load_agent_context_and_tools_in_txn, load_agent_tools_in_txn, tenant_engineer_tools,
@@ -235,12 +236,13 @@ pub use command_task_run::{fail_manual_command_run, record_manual_command_run};
 pub use event_trigger::count_trigger_cursor_batch_queries;
 #[cfg(feature = "embedded-node")]
 pub use event_trigger::{
+    disarm_one_shot_trigger_runtime_fields, load_trigger_cursors_batch,
     load_trigger_next_run_at_batch, lock_trigger_delivery, record_trigger_command_run,
-    stop_trigger_for_budget, update_trigger_runtime_fields,
+    stop_trigger_for_budget, update_trigger_runtime_fields, TriggerCursor,
 };
 pub use event_trigger::{EventGroup, EventGroupCount, EventSource};
 pub use event_trigger::{TriggerRuntimeUpdate, TRIGGER_CURSOR_BATCH_SIZE};
-pub use schedule::{Schedule, ScheduleCadence, ScheduleObservation};
+pub use schedule::{parse_once_at, Schedule, ScheduleCadence, ScheduleObservation};
 pub use task::{Task, TaskCommand, TaskHook, TaskHookPhase};
 pub use trigger::{
     CommandRun, CommandRunState, ConcurrencyMode, Trigger, TriggerObservation, TriggerSource,

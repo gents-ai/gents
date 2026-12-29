@@ -25,7 +25,7 @@ pub(super) async fn restore_unstarted(
     })
     .await?;
     let opened = opened || published;
-    let same_build = !plan.intent.executable_update && plan.intent.digest == plan.prior_build;
+    let same_build = plan.is_same_build();
     if !phase.can_restore_prior(opened, same_build) {
         return Ok(false);
     }

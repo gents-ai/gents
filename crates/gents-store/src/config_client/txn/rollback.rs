@@ -29,7 +29,8 @@ use super::{
 };
 use super::{graphql, retry, ConfigClientError, GraphqlEndpoint, Result};
 #[cfg(feature = "embedded-node")]
-use crate::config_client::write_telemetry::{record_slow_native_phase, WriteOperation};
+use crate::config_client::write_telemetry::record_slow_native_phase;
+use crate::config_client::write_telemetry::WriteOperation;
 use crate::drop_cleanup::DropCleanup;
 
 #[cfg(feature = "embedded-node")]
@@ -311,6 +312,7 @@ async fn begin_http_owned(
 /// discards the server transaction.
 pub(super) async fn begin_http_detached(
     endpoint: &GraphqlEndpoint,
+    operation: WriteOperation,
     cancellation_rollback_scheduled: Arc<AtomicBool>,
     read_only: bool,
 ) -> Result<(net::http::Client, String, u64, RollbackOnDrop)> {
@@ -322,6 +324,9 @@ pub(super) async fn begin_http_detached(
     })
     .detach();
     done_rx.await.map_err(|_| {
-        ConfigClientError::BeginTask("transaction begin task did not complete".to_owned())
+        ConfigClientError::BeginTask(format!(
+            "transaction begin task did not complete ({})",
+            operation.as_str()
+        ))
     })?
 }

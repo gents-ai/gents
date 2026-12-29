@@ -2158,11 +2158,10 @@ async fn configured_command_output_caps_bound_bash_and_cli_results() {
     assert_eq!(truncation["total_bytes"], 100, "{bash}");
     assert_eq!(truncation["truncated"], true, "{bash}");
     assert_eq!(truncation["returned_bytes"], 10, "{bash}");
+    let bash_stdout = bash["stdout"].as_str().unwrap();
     assert!(
-        bash["stdout"]
-            .as_str()
-            .unwrap()
-            .starts_with(&format!("{:10}\n", "")),
+        bash_stdout.starts_with(&format!("{:5}\n\n[Output omitted: ", ""))
+            && bash_stdout.ends_with("    x"),
         "{bash}"
     );
 
@@ -2180,8 +2179,14 @@ async fn configured_command_output_caps_bound_bash_and_cli_results() {
         .split_once("\nstderr:")
         .unwrap()
         .0;
-    assert!(stdout.starts_with(&format!("{:12}\n", "")), "{cli}");
-    assert!(stdout.contains("first 12 of 100 bytes"), "{cli}");
+    assert!(
+        stdout.starts_with(&format!("{:6}\n\n[Output omitted: ", "")) && stdout.ends_with("     x"),
+        "{cli}"
+    );
+    assert!(
+        stdout.contains("88 of 100 bytes omitted (showing first 6 and last 6 bytes)"),
+        "{cli}"
+    );
 }
 
 #[test]

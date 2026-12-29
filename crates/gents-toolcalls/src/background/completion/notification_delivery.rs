@@ -282,68 +282,104 @@ async fn mark_background_tool_completion_side_effects_done(
     tool_call_doc_id: &str,
     settled_without_wake_reason: Option<&str>,
 ) -> Result<()> {
-    use gents_protocol::document_query::{
-        fields::agent_tool_call as fields, Filter, Query, Selection,
-    };
-    let query = Query::select(
-        Selection::doc_id()
-            .field(fields::STATUS)
-            .field(fields::LIFECYCLE_STATE),
-    )
-    .filter(Filter::eq(fields::DOC_ID, tool_call_doc_id))
-    .limit(1)
-    .render();
-    let response = access.read(&query).await?;
-    let row = response
-        .get("data")
-        .and_then(|data| data.get("AgentToolCall"))
-        .and_then(serde_json::Value::as_array)
-        .and_then(|rows| rows.first())
-        .ok_or_else(|| anyhow!("background completion tool row {tool_call_doc_id} not found"))?;
-    let doc_id = row
-        .get("_docID")
-        .and_then(serde_json::Value::as_str)
-        .ok_or_else(|| anyhow!("background completion tool row {tool_call_doc_id} not found"))?;
-    let status = row
-        .get("status")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or_default();
-    if matches!(
-        CompletionDelivery::parse(status),
-        Some(CompletionDelivery::Delivered | CompletionDelivery::SettledWithoutWake { .. })
-    ) {
-        return Ok(());
-    }
-    let lifecycle_state = row
-        .get("lifecycle_state")
-        .and_then(serde_json::Value::as_str)
-        .unwrap_or_default();
-    if !ToolCallState::from_persisted(lifecycle_state)
-        .is_some_and(|state| owes_completion_delivery(state, Some(status)))
-    {
-        anyhow::bail!(
-            "background completion tool row {tool_call_doc_id} is not awaiting terminal side effects"
-        );
-    }
-    let escaped_doc_id = escape_graphql_string(doc_id);
-    let escaped_status = escape_graphql_string(status);
-    let target_status = match settled_without_wake_reason {
-        Some(reason) => CompletionDelivery::SettledWithoutWake { reason }.render(),
-        None => CompletionDelivery::Delivered.render(),
-    };
-    let escaped_target = escape_graphql_string(&target_status);
-    let datetime_fields = agent_tool_call_datetime_update_fragment(access, doc_id, &[]).await?;
-    let mutation = format!(
-        r#"mutation {{
-            update_AgentToolCall(
-                docID: "{escaped_doc_id}",
-                filter: {{ status: {{ _eq: "{escaped_status}" }} }},
-                input: {{ status: "{escaped_target}"{datetime_fields} }}
-            ) {{ _docID }}
-        }}"#
-    );
+    let escaped_doc_id = escape_graphql_string(tool_call_doc_id);
+    let settled_reason = settled_without_wake_reason.map(str::to_owned);
     access
-        .write("mark_background_completion_side_effects_done", &mutation)
-        .await?;
-    Ok(())
+        .transact_write("mark_background_completion_side_effects_done", |txn| {
+            let escaped_doc_id = &escaped_doc_id;
+            let settled_reason = settled_reason.as_deref();
+            Box::pin(async move {
+                let query = format!(
+                    r#"{{ AgentToolCall(docIDs: ["{escaped_doc_id}"]) {{ _docID status lifecycle_state started_at deadline_at completed_at stuck_since }} }}"#
+                );
+                let response = txn.execute(&query).await?;
+                let row = response
+                    .get("data")
+                    .and_then(|data| data.get("AgentToolCall"))
+                    .and_then(serde_json::Value::as_array)
+                    .and_then(|rows| rows.first())
+                    .ok_or_else(|| {
+                        anyhow!("background completion tool row {tool_call_doc_id} not found")
+                    })?;
+                let doc_id = row
+                    .get("_docID")
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| {
+                        anyhow!("background completion tool row {tool_call_doc_id} not found")
+                    })?;
+                let status = row
+                    .get("status")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default();
+                if matches!(
+                    CompletionDelivery::parse(status),
+                    Some(
+                        CompletionDelivery::Delivered
+                            | CompletionDelivery::SettledWithoutWake { .. }
+                    )
+                ) {
+                    return Ok(());
+                }
+                let lifecycle_state = row
+                    .get("lifecycle_state")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default();
+                if !ToolCallState::from_persisted(lifecycle_state)
+                    .is_some_and(|state| owes_completion_delivery(state, Some(status)))
+                {
+                    anyhow::bail!(
+                        "background completion tool row {tool_call_doc_id} is not awaiting terminal side effects"
+                    );
+                }
+                let escaped_found_id = escape_graphql_string(doc_id);
+                let escaped_status = escape_graphql_string(status);
+                let target_status = match settled_reason {
+                    Some(reason) => CompletionDelivery::SettledWithoutWake { reason }.render(),
+                    None => CompletionDelivery::Delivered.render(),
+                };
+                let escaped_target = escape_graphql_string(&target_status);
+                let mut fields = Vec::new();
+                super::datetime_fields::push_datetime_field(
+                    &mut fields,
+                    &[],
+                    "started_at",
+                    row.get("started_at").and_then(serde_json::Value::as_str),
+                );
+                super::datetime_fields::push_datetime_field(
+                    &mut fields,
+                    &[],
+                    "deadline_at",
+                    row.get("deadline_at").and_then(serde_json::Value::as_str),
+                );
+                super::datetime_fields::push_datetime_field(
+                    &mut fields,
+                    &[],
+                    "completed_at",
+                    row.get("completed_at").and_then(serde_json::Value::as_str),
+                );
+                super::datetime_fields::push_datetime_field(
+                    &mut fields,
+                    &[],
+                    "stuck_since",
+                    row.get("stuck_since").and_then(serde_json::Value::as_str),
+                );
+                let datetime_fields = if fields.is_empty() {
+                    String::new()
+                } else {
+                    format!(", {}", fields.join(", "))
+                };
+                let mutation = format!(
+                    r#"mutation {{
+                        update_AgentToolCall(
+                            docID: "{escaped_found_id}",
+                            filter: {{ status: {{ _eq: "{escaped_status}" }} }},
+                            input: {{ status: "{escaped_target}"{datetime_fields} }}
+                        ) {{ _docID }}
+                    }}"#
+                );
+                txn.execute(&mutation).await?;
+                Ok(())
+            })
+        })
+        .await
 }

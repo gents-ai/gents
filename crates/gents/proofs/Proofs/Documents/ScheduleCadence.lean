@@ -117,4 +117,77 @@ theorem late_latest_only_tick_skips_missed_occurrences (next : Nat → Nat) (due
   refine ⟨past, ?_⟩
   simp [fires, fired, advance, advanceFrom, Nat.not_le_of_lt past]
 
+/-- A schedule's cursor progression rule: recurring cadences (interval, cron)
+advance to `some` strictly later occurrence, while a one-shot cadence (`once`)
+returns `none` once fired so the trigger disarms permanently. -/
+inductive CadenceStep where
+  | recurring (next : Nat → Nat) (policy : MissedRunPolicy)
+  | once
+
+def advanceOption (cadence : CadenceStep) (due now : Nat) : Option Nat :=
+  match cadence with
+  | .recurring next policy => some (advance next policy due now)
+  | .once => none
+
+/-- Occurrences fired across a sequence of ticks starting from an optional
+cursor (`none` means completed / disarmed). -/
+def firesOption (cadence : CadenceStep) : Option Nat → List Nat → List Nat
+  | none, _ => []
+  | some _, [] => []
+  | some due, now :: later =>
+    if due ≤ now then due :: firesOption cadence (advanceOption cadence due now) later
+    else firesOption cadence (some due) later
+
+theorem once_advance_disarms (due now : Nat) :
+    advanceOption .once due now = none := rfl
+
+theorem disarmed_never_fires (cadence : CadenceStep) (ticks : List Nat) :
+    firesOption cadence none ticks = [] := by
+  cases ticks <;> rfl
+
+theorem once_fires_before_at_empty (atTime : Nat) :
+    ∀ (ticks : List Nat), (∀ t ∈ ticks, t < atTime) →
+      firesOption .once (some atTime) ticks = [] := by
+  intro ticks
+  induction ticks with
+  | nil => intro _; rfl
+  | cons now later ih =>
+    intro h
+    have hlt : now < atTime := h now (List.mem_cons_self ..)
+    have hrest : ∀ t ∈ later, t < atTime := fun t ht => h t (List.mem_cons_of_mem _ ht)
+    simp [firesOption, Nat.not_le.mpr hlt, ih hrest]
+
+theorem once_fires_exactly_at_when_due (atTime now : Nat) (later : List Nat)
+    (h : atTime ≤ now) :
+    firesOption .once (some atTime) (now :: later) = [atTime] := by
+  simp [firesOption, h, advanceOption, disarmed_never_fires]
+
+theorem once_never_rearms_after_firing (atTime now : Nat) (later : List Nat) :
+    firesOption .once (advanceOption .once atTime now) later = [] := by
+  simp [advanceOption, disarmed_never_fires]
+
+theorem once_fires_at_most_once (atTime : Nat) :
+    ∀ (ticks : List Nat), (firesOption .once (some atTime) ticks).length ≤ 1 := by
+  intro ticks
+  induction ticks with
+  | nil => simp [firesOption]
+  | cons now later ih =>
+    simp only [firesOption]
+    split
+    · simp [advanceOption, disarmed_never_fires]
+    · exact ih
+
+theorem firesOption_recurring_eq_fires (next : Nat → Nat) (policy : MissedRunPolicy) :
+    ∀ (ticks : List Nat) (due : Nat),
+      firesOption (.recurring next policy) (some due) ticks = fires next policy due ticks := by
+  intro ticks
+  induction ticks with
+  | nil => intro _; rfl
+  | cons now later ih =>
+    intro due
+    simp only [firesOption, fires, advanceOption]
+    split
+    · rw [ih]
+    · rw [ih]
+
 end ScheduleCadence

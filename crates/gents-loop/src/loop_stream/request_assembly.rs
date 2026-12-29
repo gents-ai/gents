@@ -69,7 +69,7 @@ pub(super) fn replay_resolution_error(error: ReplayEvidenceResolveError) -> Stre
         }
         ReplayEvidenceResolveError::Storage { source } => {
             StreamingError::Completion(CompletionError::ProviderError(format!(
-                "loading canonical Claude replay evidence failed: {}",
+                "loading canonical provider replay evidence failed: {}",
                 ErrorChain(source.as_ref()),
             )))
         }
@@ -358,7 +358,14 @@ pub async fn assemble_provider_request(
             .any(|block| matches!(block, AssistantContent::Reasoning(_)))
     });
     let selection = match (has_reasoning, profile_wire, replay.issuer.as_ref()) {
-        (true, Some(wire), Some(issuer)) if replay.wire == Some(wire) => Some((wire, issuer)),
+        (true, Some(wire), Some(issuer))
+            if replay.wire == Some(wire)
+                && rows.iter().any(|row| {
+                    crate::claude_messages_body::has_replayable_reasoning(row, wire)
+                }) =>
+        {
+            Some((wire, issuer))
+        }
         _ => None,
     };
     let Some((wire, issuer)) = selection else {
@@ -370,15 +377,7 @@ pub async fn assemble_provider_request(
         drop_empty_assistants_preserving_prompt(history, new_messages)?;
         return build_core(history, new_messages, tools, config).await;
     };
-    let tags = rows
-        .iter()
-        .filter(|row| {
-            row.content
-                .iter()
-                .any(|block| matches!(block, AssistantContent::Reasoning(_)))
-        })
-        .filter_map(|row| row.source.clone())
-        .collect::<Vec<_>>();
+    let tags = crate::claude_messages_body::needed_replay_tags(&rows, wire);
     let evidence = resolve_replay_evidence(replay, &tags).await?;
     let resolve = |tag: &ReplayTag| -> Vec<ResolvedReplayEvidence> {
         evidence

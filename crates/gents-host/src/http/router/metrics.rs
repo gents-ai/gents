@@ -67,7 +67,7 @@ pub(super) async fn load_p2p_metrics_for_scrape(state: &RuntimeHttpState) -> P2p
         .ok()
         .and_then(|guard| guard.clone());
 
-    let fetch = crate::p2p_status::fetch_live_http_p2p_status(
+    let fetch = crate::p2p_status::fetch_transport_p2p_status(
         state.home.as_deref().map(std::path::Path::new),
         &state.p2p_graphql,
     );

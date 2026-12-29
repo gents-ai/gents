@@ -163,6 +163,7 @@ async fn only_a_verified_workflow_child_is_told_where_its_answer_returns() {
         .expect("workflow child receives context");
     assert_current_time_line(&job_child);
     assert!(job_child.contains(WORKFLOW_RETURN), "{job_child}");
+    assert!(job_child.contains("Session ID: job-child"), "{job_child}");
     assert!(!job_child.contains(DELEGATED_ASSIGNMENT), "{job_child}");
     assert!(!job_child.contains("Your profile's model:"), "{job_child}");
 
@@ -172,6 +173,10 @@ async fn only_a_verified_workflow_child_is_told_where_its_answer_returns() {
     assert_current_time_line(&agent_new_opening);
     assert!(
         agent_new_opening.contains(DELEGATED_ASSIGNMENT),
+        "{agent_new_opening}"
+    );
+    assert!(
+        agent_new_opening.contains("Session ID: agent-new-child"),
         "{agent_new_opening}"
     );
     assert!(
@@ -186,11 +191,11 @@ async fn only_a_verified_workflow_child_is_told_where_its_answer_returns() {
     ] {
         let rendered = render(session_id, doc_id)
             .await
-            .expect("every request receives current time in context");
+            .expect("every request receives session id and current time in context");
         let body = assert_current_time_line(&rendered);
         assert!(
-            body.starts_with("Current time: "),
-            "{session_id}/{doc_id} should receive only current time: {rendered}"
+            body.starts_with(&format!("Session ID: {session_id}\n\nCurrent time: ")),
+            "{session_id}/{doc_id} should receive only session id and current time: {rendered}"
         );
         assert!(!body.contains(WORKFLOW_RETURN), "{rendered}");
         assert!(!body.contains(DELEGATED_ASSIGNMENT), "{rendered}");

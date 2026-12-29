@@ -3,7 +3,12 @@ import { projectRuntimeConnectionStatus } from "@source-inc/gents-desktop-client
 /** `ClientRuntimeAccess.Standing`: where this device's retained access
     request stands. */
 export type AccessStanding =
-  "waiting" | "approved" | "connected" | "declined" | "revoked" | "refused";
+  | "waiting"
+  | "approved"
+  | "connected"
+  | "declined"
+  | "revoked"
+  | "refused";
 
 /** `ClientRuntimeAccess.standing`: a ready connection outranks every saved
     answer; otherwise the node's saved answer speaks, and an approval the node

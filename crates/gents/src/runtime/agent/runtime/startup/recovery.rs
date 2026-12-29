@@ -25,13 +25,17 @@ pub(super) async fn run_and_record_recovery(
     prior_run: PriorRunObservation,
     home_dir: Option<&Path>,
 ) -> StartupRecoveryReport {
+    let recovery_started = std::time::Instant::now();
     // The inference-call sweep is parent-gated and must run after request repair.
+    let sweeps_started = std::time::Instant::now();
     let outcome =
         crate::runtime::startup_recovery::run_startup_recovery_with_executions_and_identities(
             node, node_did, identities, executions,
         )
         .await;
+    let sweeps_elapsed_ms = u64::try_from(sweeps_started.elapsed().as_millis()).unwrap_or(u64::MAX);
 
+    let per_agent_started = std::time::Instant::now();
     let mut counts = StartupRecoveryLayerCounts::default();
     let mut errors = Vec::new();
     for identity in identities {
@@ -119,7 +123,21 @@ pub(super) async fn run_and_record_recovery(
         }
     }
 
+    let per_agent_elapsed_ms =
+        u64::try_from(per_agent_started.elapsed().as_millis()).unwrap_or(u64::MAX);
     let mut report = build_recovery_report(node_did, outcome, prior_run, counts, errors);
+    tracing::info!(
+        stage = "recovery_breakdown",
+        node_did = %node_did,
+        agents = identities.len(),
+        sweeps_elapsed_ms,
+        per_agent_elapsed_ms,
+        total_elapsed_ms =
+            u64::try_from(recovery_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        recovered_total = report.counts.total_recovered(),
+        recovery_errors = report.errors.len(),
+        "startup recovery breakdown completed"
+    );
     let decision = report.decision();
 
     if decision.emit_notice {
