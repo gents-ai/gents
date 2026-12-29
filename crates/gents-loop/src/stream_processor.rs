@@ -75,6 +75,8 @@ pub enum StreamProcessorError {
     Hook(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error(fmt = gents_protocol::error_chain::held)]
     Lifecycle(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error(fmt = gents_protocol::error_chain::held)]
+    NaturalFinish(#[source] Box<dyn std::error::Error + Send + Sync>),
     #[error("{context}: closing partial provider attempt")]
     PartialAttemptClose {
         context: String,
@@ -102,6 +104,10 @@ impl StreamProcessorError {
 
     fn lifecycle(source: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Self {
         Self::Lifecycle(source.into())
+    }
+
+    fn natural_finish(source: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Self {
+        Self::NaturalFinish(source.into())
     }
 }
 
@@ -212,7 +218,7 @@ where
                     stop_reason,
                 )
                 .await
-                .map_err(StreamProcessorError::writer)?
+                .map_err(StreamProcessorError::natural_finish)?
             {
                 self.natural_finished = true;
                 return Ok(crate::loop_stream::FinishOrIntake::Finished);

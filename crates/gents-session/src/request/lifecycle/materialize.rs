@@ -659,35 +659,40 @@ pub async fn build_session_message_request(
     build_signed_request(spec, RequestSigner::Identity(signer)).await
 }
 
-/// Moves a staged request to `pending` in the transaction that admits its
-/// workspace binding: the write of the request row is what makes a concurrent
-/// interrupt conflict with the binding (`WorkspaceStaging.tla`).
+/// Writes the request in the transaction that makes its workspace binding: a
+/// staged one moves to `pending`, a running one keeps its state. The changed
+/// request row is what makes a transaction that ends the request conflict with
+/// the binding (`WorkspaceStaging.tla`).
 #[cfg(feature = "embedded-node")]
-pub async fn activate_workspace_bound_in_txn(
+pub async fn write_workspace_bound_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     request_doc_id: &str,
+    from: RequestLifecycleState,
 ) -> Result<()> {
-    let transition = RequestLifecycleState::WorkspaceBindingPending
-        .transition_to(RequestLifecycleState::Pending)?;
-    let activate = {
+    let write = {
         use gents_protocol::document_query::{
             fields::agent_request as fields, Filter, Input, Update,
         };
-        Update::doc(
-            request_doc_id,
-            Input::new().set(fields::LIFECYCLE_STATE, transition.to().as_str()),
-        )
-        .filter(Filter::eq(fields::DOC_ID, request_doc_id).and(Filter::eq(
-            fields::LIFECYCLE_STATE,
-            transition.from().as_str(),
-        )))
-        .render()
+        let mut input = Input::new().set(
+            fields::WORKSPACE_BINDING_REVISION,
+            uuid::Uuid::new_v4().to_string(),
+        );
+        if from == RequestLifecycleState::WorkspaceBindingPending {
+            let activated = from.transition_to(RequestLifecycleState::Pending)?;
+            input = input.set(fields::LIFECYCLE_STATE, activated.to().as_str());
+        }
+        Update::doc(request_doc_id, input)
+            .filter(
+                Filter::eq(fields::DOC_ID, request_doc_id)
+                    .and(Filter::eq(fields::LIFECYCLE_STATE, from.as_str())),
+            )
+            .render()
     };
-    let response = txn.run(&activate).await?;
+    let response = txn.run(&write).await?;
     anyhow::ensure!(
         gents_store::graphql::mutation_documents(&response, "update_AgentRequest")?
             .is_some_and(|rows| rows.len() == 1),
-        "workspace-bound AgentRequest {request_doc_id} was not staged for activation"
+        "workspace-bound AgentRequest {request_doc_id} changed state while its workspace was bound"
     );
     Ok(())
 }
