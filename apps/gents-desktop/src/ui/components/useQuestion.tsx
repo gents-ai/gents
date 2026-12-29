@@ -28,6 +28,30 @@ export type Ask = (question: Question) => Promise<boolean>;
    question that opened under it */
 const HOLD_MS = 500;
 
+/** A page's own text. A long one says that it goes on below the box, since the
+    system may hide the scrollbar. */
+function PageText({ children }: { children: string }) {
+  const [longer, setLonger] = useState(false);
+  const measure = useCallback((box: HTMLElement | null) => {
+    if (box) setLonger(box.scrollHeight > box.clientHeight);
+  }, []);
+  return (
+    <div>
+      <p
+        ref={measure}
+        className="max-h-64 overflow-y-auto rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm break-words whitespace-pre-wrap"
+      >
+        {children}
+      </p>
+      {longer && (
+        <p className="pt-1.5 text-xs text-muted-foreground">
+          There is more below. Scroll to read it all.
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Asks before something that can't be undone: `ask` answers once a button
     or Escape does, and `question` is the dialog, for the caller to show. A
     question whose page goes away is a no. */
@@ -77,9 +101,7 @@ export function useQuestion(): [ask: Ask, question: ReactNode] {
           <AlertDialogDescription>{asked?.description}</AlertDialogDescription>
         </AlertDialogHeader>
         {asked?.pageText !== undefined && (
-          <p className="max-h-64 overflow-y-auto rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm break-words whitespace-pre-wrap">
-            {asked.pageText}
-          </p>
+          <PageText key={asked.pageText}>{asked.pageText}</PageText>
         )}
         <AlertDialogFooter>
           <AlertDialogCancel>{asked?.no}</AlertDialogCancel>

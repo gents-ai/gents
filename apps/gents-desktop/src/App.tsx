@@ -217,7 +217,8 @@ function AppReactions({ app, bridge }: { app: DesktopApp; bridge: DesktopBridge 
   usePlatformSetup();
   useManagedServerTrayControls(app);
   useEffect(() => markMenuBar(app.stores), [app]);
-  /* the UX plugin host and its doors: reads the stores, re-renders nothing */
+  /* the UX plugin host and its doors: it draws only the question a page's
+     message is confirmed in, over whatever screen is open */
   const question = useUxHost(app, bridge.listenToUpdates);
   useMainNavigation();
   useOpenedPlaces(app.actions.selectNode);

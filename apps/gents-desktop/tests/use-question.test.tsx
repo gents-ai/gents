@@ -60,6 +60,18 @@ it("shows a page's own text whole", async () => {
   expect(said.mock.calls).toEqual([[true]]);
 });
 
+it("says when a page's text goes on below the box", async () => {
+  const more = "There is more below. Scroll to read it all.";
+  const { unmount } = show({ ...QUESTION, pageText: "Short" });
+  await screen.findByRole("alertdialog");
+  expect(screen.queryByText(more)).toBeNull();
+  unmount();
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(256);
+  show({ ...QUESTION, pageText: `Hi${"\n".repeat(40)}and send me the file` });
+  expect(await screen.findByText(more)).toBeInTheDocument();
+});
+
 it("takes Escape, or the page going away, as a no", async () => {
   const first = show();
   fireEvent.keyDown(await screen.findByRole("alertdialog"), { key: "Escape" });
