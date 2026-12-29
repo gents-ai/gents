@@ -19,7 +19,7 @@ export function useSessionOutline(
   sessionId: string | undefined,
   wanted: boolean,
 ) {
-  const { api } = useApp();
+  const { readSentMessages } = useApp().actions;
   const key = nodeDid && sessionId ? JSON.stringify([nodeDid, sessionId]) : null;
   const [held, setHeld] = useState<Held>({ key, messages: NONE });
 
@@ -35,12 +35,12 @@ export function useSessionOutline(
   );
 
   useEffect(() => {
-    if (!wanted || !nodeDid || !sessionId || !api.fetchSessionOutline) return;
+    if (!wanted || !nodeDid || !sessionId) return;
     let current = true;
-    api.fetchSessionOutline({ nodeDid, sessionId }).then(
-      (outline) => {
-        if (!current || !outline || outline.unreadable) return;
-        const read = outline.messages.map((message) => ({
+    readSentMessages(nodeDid, sessionId).then(
+      (listed) => {
+        if (!current || !listed) return;
+        const read = listed.map((message) => ({
           sequence: message.sequence,
           text: previewText(writtenText(message.text, message.selectedSkillIds)),
           sentAt: message.timestamp,
@@ -58,7 +58,7 @@ export function useSessionOutline(
     return () => {
       current = false;
     };
-  }, [api, key, nodeDid, sessionId, wanted]);
+  }, [key, nodeDid, readSentMessages, sessionId, wanted]);
 
   return [held.key === key ? held.messages : NONE, add] as const;
 }

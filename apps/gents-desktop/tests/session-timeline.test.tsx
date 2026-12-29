@@ -8,8 +8,10 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const app = vi.hoisted(() => ({ api: {} as Record<string, unknown> }));
-vi.mock("@/ui/app/AppContext", () => ({ useApp: () => app }));
+const readSentMessages = vi.hoisted(() => vi.fn());
+vi.mock("@/ui/app/AppContext", () => ({
+  useApp: () => ({ actions: { readSentMessages } }),
+}));
 const openAt = vi.hoisted(() => vi.fn());
 const written = vi.hoisted(() => vi.fn());
 vi.mock("@source-inc/gents-desktop-ui", async (original) => ({
@@ -23,12 +25,13 @@ import { SessionTimeline } from "@/ui/screens/session/SessionTimeline";
 import { useReplies, type LoadRows } from "@/ui/screens/session/useReplies";
 import { useSessionOutline } from "@/ui/screens/session/useSessionOutline";
 
+beforeEach(() => void readSentMessages.mockResolvedValue(null));
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
   openAt.mockClear();
   written.mockClear();
-  app.api = {};
+  readSentMessages.mockReset();
 });
 
 const messages = (count: number): OutlineMessage[] =>
@@ -364,14 +367,15 @@ describe("the messages it is drawn from", () => {
   }
   const numbers = () => latest[0].map(({ sequence }) => sequence);
 
-  it("uses the rows read when the node can't list them", () => {
+  it("uses the rows read when the node can't list them", async () => {
     render(<Probe />);
     act(() => latest[1]("s", messages(3)));
+    await act(async () => {});
     expect(numbers()).toEqual([0, 10, 20]);
   });
 
   it("keeps the rows read when the list fails", async () => {
-    app.api = { fetchSessionOutline: vi.fn().mockRejectedValue(new Error("no")) };
+    readSentMessages.mockRejectedValue(new Error("no"));
     render(<Probe />);
     act(() => latest[1]("s", messages(3)));
     await act(async () => {});
@@ -379,16 +383,9 @@ describe("the messages it is drawn from", () => {
   });
 
   it("joins the node's list with the rows read, and drops another session's", async () => {
-    app.api = {
-      fetchSessionOutline: vi.fn(async ({ sessionId }: { sessionId: string }) => ({
-        sessionId,
-        nodeDid: "did:node",
-        unreadable: null,
-        messages: [
-          { sequence: 1, text: "Old", selectedSkillIds: ["check"], timestamp: null },
-        ],
-      })),
-    };
+    readSentMessages.mockResolvedValue([
+      { sequence: 1, text: "Old", selectedSkillIds: ["check"], timestamp: null },
+    ]);
     const view = render(<Probe />);
     act(() => latest[1]("s", messages(3).slice(1)));
     await act(async () => {});
@@ -402,8 +399,7 @@ describe("the messages it is drawn from", () => {
   });
 
   it("asks for nothing where the ticks have no room", () => {
-    app.api = { fetchSessionOutline: vi.fn() };
     render(<Probe wanted={false} />);
-    expect(app.api.fetchSessionOutline).not.toHaveBeenCalled();
+    expect(readSentMessages).not.toHaveBeenCalled();
   });
 });
