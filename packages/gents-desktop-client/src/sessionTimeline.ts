@@ -223,12 +223,18 @@ export function mergeSessionTipSnapshot(
     return tip;
   }
   const firstShown = current.timelineItems.find(hasDurableSequence);
-  const shownFrom = firstShown
+  let shownFrom = firstShown
     ? tip.timelineItems.findIndex(
         (item) =>
           timelineItemIdentity(item) === timelineItemIdentity(firstShown),
       )
     : -1;
+  while (
+    shownFrom > 0 &&
+    tip.timelineItems[shownFrom - 1].kind === "pendingUserTurn"
+  ) {
+    shownFrom--;
+  }
   const trimmed = shownFrom > 0;
   const next = {
     ...tip,
@@ -244,28 +250,30 @@ export function mergeSessionTipSnapshot(
       : tip.timelinePage,
   };
 
-  const firstIncoming = next.timelineItems[0];
+  const firstIncoming = next.timelineItems.find(hasDurableSequence);
   const overlapIndex = firstIncoming
     ? current.timelineItems.findIndex(
         (item) =>
           timelineItemIdentity(item) === timelineItemIdentity(firstIncoming),
       )
     : -1;
-  const retainedPrefix =
-    next.timelinePage.hasOlder && overlapIndex >= 0
-      ? current.timelineItems.slice(0, overlapIndex)
-      : [];
+  let retainedPrefix: RenderedTimelineItem[] = [];
+  if (next.timelinePage.hasOlder && overlapIndex > 0) {
+    const incomingIds = new Set(next.timelineItems.map(timelineItemIdentity));
+    retainedPrefix = current.timelineItems
+      .slice(0, overlapIndex)
+      .filter((item) => !incomingIds.has(timelineItemIdentity(item)));
+  }
   const timelineItems = reuseUnchangedTimelineItems(
     current.timelineItems,
     removeMaterializedPendingTurns([...retainedPrefix, ...next.timelineItems]),
   );
 
   const currentPage = current.timelinePage ?? next.timelinePage;
-  const currentFirstVisibleKey = current.timelineItems[0]?.itemKey ?? null;
   const hasSyntheticOlderCursor =
     overlapIndex >= 0 &&
     currentPage.oldestItemKey != null &&
-    currentPage.oldestItemKey !== currentFirstVisibleKey;
+    currentPage.oldestItemKey !== firstShown?.itemKey;
   const preserveLoadedOlderState =
     retainedPrefix.length > 0 || hasSyntheticOlderCursor;
 
