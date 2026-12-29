@@ -629,6 +629,10 @@ where
         .with_context(|| {
             format!("{collection} query returned malformed GraphQL envelope: {response}")
         })?;
+    anyhow::ensure!(
+        rows.iter().all(Value::is_object),
+        "{collection} query returned non-object row in GraphQL envelope: {response}"
+    );
     rows.iter()
         .cloned()
         .map(serde_json::from_value)
@@ -678,6 +682,7 @@ mod tests {
             json!({"data": {}}),
             json!({"data": {"AgentToolCall": null}}),
             json!({"data": {"AgentToolCall": {"not": "an array"}}}),
+            json!({"data": {"AgentToolCall": [["doc-1", "req-1", "req-doc-1"]]}}),
             json!({"data": {"AgentToolCall": []}, "errors": [{"message": "boom"}]}),
         ] {
             assert!(
