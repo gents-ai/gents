@@ -132,9 +132,12 @@ async fn list_summaries(
     node_did: &str,
     providers: Option<&[&str]>,
 ) -> Result<Vec<OAuthCredentialSummary>> {
-    let response = access
-        .execute(&account_listing_query(node_did, providers))
-        .await?;
+    let response = super::rows::stored_rows(
+        access,
+        node_did,
+        &account_listing_query(node_did, providers),
+    )
+    .await?;
     let mut rows = oauth_credential_summaries_from_response(&response)
         .into_iter()
         .collect::<Result<Vec<_>>>()?;
@@ -261,12 +264,15 @@ pub async fn set_account_label(
         .transact_write("oauth_credential.label", |txn| {
             let label = label.clone();
             Box::pin(async move {
-                let response = txn
-                    .execute(&format!(
+                let response = super::rows::stored_rows_in_txn(
+                    txn,
+                    node_did,
+                    &format!(
                         "query {{ OAuthCredential(filter: {}) {{ {OAUTH_CREDENTIAL_FIELDS} }} }}",
                         account_filter(node_did, Some(credential_id))
-                    ))
-                    .await?;
+                    ),
+                )
+                .await?;
                 let row = oauth_credentials_from_response(&response)
                     .into_iter()
                     .next()
@@ -313,12 +319,15 @@ pub async fn set_account_enabled(
     access
         .transact_write("oauth_credential.enabled", |txn| {
             Box::pin(async move {
-                let response = txn
-                    .execute(&format!(
+                let response = super::rows::stored_rows_in_txn(
+                    txn,
+                    node_did,
+                    &format!(
                         "query {{ OAuthCredential(filter: {}) {{ {OAUTH_CREDENTIAL_FIELDS} }} }}",
-                        account_filter(node_did, Some(credential_id)),
-                    ))
-                    .await?;
+                        account_filter(node_did, Some(credential_id))
+                    ),
+                )
+                .await?;
                 let row = oauth_credentials_from_response(&response)
                     .into_iter()
                     .next()
@@ -344,11 +353,12 @@ pub async fn remove_account_in_txn(
     credential_id: &str,
 ) -> Result<()> {
     let filter = account_filter(node_did, Some(credential_id));
-    let response = txn
-        .execute(&format!(
-            "query {{ OAuthCredential(filter: {filter}) {{ {OAUTH_CREDENTIAL_FIELDS} }} }}"
-        ))
-        .await?;
+    let response = super::rows::stored_rows_in_txn(
+        txn,
+        node_did,
+        &format!("query {{ OAuthCredential(filter: {filter}) {{ {OAUTH_CREDENTIAL_FIELDS} }} }}"),
+    )
+    .await?;
     let row = oauth_credentials_from_response(&response)
         .into_iter()
         .next()

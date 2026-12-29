@@ -1323,6 +1323,7 @@ async fn hidden_tools_stay_out_of_the_provider_request_through_request_binding()
             session_id: "session".into(),
             caused_by_source_doc_id: None,
             admitted_client: None,
+            withhold_ask: false,
         },
     );
     let request = super::build_request(

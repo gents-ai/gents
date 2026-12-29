@@ -3,10 +3,10 @@ use super::*;
 fn goal_creation_claim_selection(node_did: &str, session_id: &str, session_doc_id: &str) -> String {
     format!(
         r#"Goal(
-            filter: {{ node_did: {{ _eq: "{}" }}, session_id: {{ _eq: "{}" }}, session_doc_id: {{ _eq: "{}" }} }},
+            filter: {{ node_did: {{ _eq: "{}" }}, session_id: {{ _eq: "{}" }}, _filed_underID: {{ _eq: "{}" }} }},
             order: [{{ created_at: ASC }}, {{ goal_id: ASC }}]
         ) {{ {GOAL_FIELDS} }}
-        GoalCreationClaim(filter: {{ creation_key: {{ _eq: "{}" }}, session_doc_id: {{ _eq: "{}" }} }}, limit: 2) {{
+        GoalCreationClaim(filter: {{ creation_key: {{ _eq: "{}" }}, _filed_underID: {{ _eq: "{}" }} }}, limit: 2) {{
             goal_id node_did session_id objective token_budget max_infrastructure_retries
         }}"#,
         escape_graphql_string(node_did),
@@ -29,12 +29,13 @@ fn goal_backed_request_recovery_query(
         .context("goal-backed request requires a stable retry_key")?;
     Ok(format!(
         r#"{{
-            AgentRequest(filter: {{ retry_key: {{ _eq: "{}" }} }}, limit: 2) {{
+            AgentRequest(filter: {{ retry_key: {{ _eq: "{}" }}, _filed_underID: {{ _eq: "{}" }} }}, limit: 2) {{
                 {SIGNED_REQUEST_FIELDS}
             }}
             {}
         }}"#,
         escape_graphql_string(retry_key),
+        escape_graphql_string(session_doc_id),
         goal_creation_claim_selection(node_did, session_id, session_doc_id),
     ))
 }

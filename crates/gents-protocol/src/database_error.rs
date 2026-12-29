@@ -79,6 +79,19 @@ pub fn is_node_access_refusal_message(message: &str) -> bool {
     message.starts_with(NODE_ACCESS_REFUSED)
 }
 
+/// Whether an HTTP relationship-endpoint error body reports a document ACP
+/// authorization refusal.
+///
+/// External premise: DefraDB's HTTP relationship endpoints format
+/// `acp::Error::NotManager`, `acp::Error::NotOwner` and
+/// `acp::Error::LinkNotAuthorized` into an HTTP 400 or 422 JSON body carrying
+/// the underlying `acp::Error` display text.
+pub fn is_relationship_access_refusal_message(body: &str) -> bool {
+    body.contains("actor is not a manager of relation")
+        || body.contains("actor is not the owner")
+        || body.contains("not authorized")
+}
+
 /// How DefraDB's message for a create its access policy refused starts; the
 /// document and the reason follow it.
 pub const CREATE_REFUSED: &str = "not authorized to create document";

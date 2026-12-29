@@ -21,7 +21,9 @@ use serde_json::{json, Value};
 use crate::cli::args::{
     JobCommand, JobControlArgs, JobListArgs, JobShowArgs, JobStateArg, JobWatchArgs,
 };
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::{
+    TableJsonOutputFormat, TextJsonNdjsonOutputFormat, TextJsonOutputFormat,
+};
 use crate::commands::chat::streaming::sanitize_summary_text;
 use crate::shared::wire;
 use crate::{print_json, print_ndjson, resolve_config_access};
@@ -48,10 +50,7 @@ const NOT_YET_OBSERVABLE_LIMIT: Duration = Duration::from_secs(120);
 const NOT_OBSERVABLE_EXIT: i32 = 4;
 
 async fn job_watch(args: JobWatchArgs) -> Result<()> {
-    let format = args.output.ensure_supported(
-        "automation job watch",
-        &[OutputFormat::Text, OutputFormat::Json, OutputFormat::Ndjson],
-    )?;
+    let format = args.output;
     let (access, session_id, tool_call_id) = match watch_target(&args).await {
         Ok(target) => target,
         Err(error) => {
@@ -60,7 +59,7 @@ async fn job_watch(args: JobWatchArgs) -> Result<()> {
             std::process::exit(code);
         }
     };
-    let redraw = format == OutputFormat::Text && io::stdout().is_terminal();
+    let redraw = format == TextJsonNdjsonOutputFormat::Text && io::stdout().is_terminal();
     let started = std::time::Instant::now();
     let ended = watch_views(
         || {
@@ -78,9 +77,9 @@ async fn job_watch(args: JobWatchArgs) -> Result<()> {
         Duration::from_millis(args.interval_ms.max(100)),
         args.until_terminal,
         |view| match format {
-            OutputFormat::Json => print_json(view),
-            OutputFormat::Ndjson => print_ndjson(&serde_json::to_value(view)?),
-            _ => {
+            TextJsonNdjsonOutputFormat::Json => print_json(view),
+            TextJsonNdjsonOutputFormat::Ndjson => print_ndjson(&serde_json::to_value(view)?),
+            TextJsonNdjsonOutputFormat::Text => {
                 if redraw {
                     print!("\x1b[2J\x1b[H");
                 }
@@ -240,18 +239,14 @@ where
 }
 
 async fn job_show(args: JobShowArgs) -> Result<()> {
-    let format = args.output.ensure_supported(
-        "automation job show",
-        &[OutputFormat::Text, OutputFormat::Json],
-    )?;
     let node_did = resolve_node_did(args.scope.home.as_deref(), args.scope.node_did.as_deref())
         .context("resolving job owner node_did")?;
     let (access, _home_dir) =
         resolve_config_access(args.scope.home.as_deref(), args.scope.graphql.as_deref()).await?;
     let view = resolve_job(&access, &node_did, &args.selector, args.session.as_deref()).await?;
-    match format {
-        OutputFormat::Json => print_json(&view),
-        _ => {
+    match args.output {
+        TextJsonOutputFormat::Json => print_json(&view),
+        TextJsonOutputFormat::Text => {
             for line in show_lines(&view) {
                 println!("{line}");
             }
@@ -364,10 +359,6 @@ pub(crate) fn control_lines(
 }
 
 async fn job_list(args: JobListArgs) -> Result<()> {
-    let format = args.output.ensure_supported(
-        "automation job list",
-        &[OutputFormat::Table, OutputFormat::Json],
-    )?;
     let (access, _home_dir) =
         resolve_config_access(args.scope.home.as_deref(), args.scope.graphql.as_deref()).await?;
     let views = list_jobs(
@@ -380,9 +371,9 @@ async fn job_list(args: JobListArgs) -> Result<()> {
     )
     .await
     .map_err(read_error)?;
-    match format {
-        OutputFormat::Json => print_json(&views),
-        _ => {
+    match args.output {
+        TableJsonOutputFormat::Json => print_json(&views),
+        TableJsonOutputFormat::Table => {
             print_table(&views, Utc::now().timestamp_millis().max(0) as u64);
             Ok(())
         }

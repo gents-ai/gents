@@ -265,7 +265,7 @@ async fn submit(
         Box::pin(async move {
             let response = txn.execute_client_signed_create(
                 "mutation($input: AgentSessionInputEditMutationInputArg!) { create_AgentSessionInputEdit(input: $input) { _docID } }",
-                &serde_json::json!({"input":input}), gents_protocol::schemas::AGENT_SESSION_INPUT_EDIT,
+                &gents_store::test_support::filed_under(input, &command.session_doc_id), gents_protocol::schemas::AGENT_SESSION_INPUT_EDIT,
             ).await?;
             let doc = gents_store::graphql::created_doc_id(&response, "AgentSessionInputEdit")?;
             txn.add_resource_relationship("AgentSessionInputEdit", &doc, "parent", "sessions", &command.session_doc_id).await?;

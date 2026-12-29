@@ -168,7 +168,14 @@ async fn generated_captures_use_signed_storage_and_fresh_admission() {
             .await
             .unwrap();
         let response = access
-            .write("test.capture.request", &create.graphql_mutation().unwrap())
+            .write(
+                "test.capture.request",
+                &gents_store::test_support::filed_rows_as(
+                    &access,
+                    &create.graphql_mutation().unwrap(),
+                )
+                .await,
+            )
             .await
             .unwrap();
         let documents = gents_store::graphql::mutation_documents(&response, "create_AgentRequest")

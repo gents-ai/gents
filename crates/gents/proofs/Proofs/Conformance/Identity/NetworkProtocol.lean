@@ -18,6 +18,7 @@ def resource : Family ResourceInput (Option String) where
     "NetworkAuthorizationRevision",
     "EnrollmentRenewalIntent",
     "EnrollmentRenewalOffer",
+    "SessionAccessGrant",
     "NodeDirectoryEntry",
     "PeerRegistry",
     "Node",

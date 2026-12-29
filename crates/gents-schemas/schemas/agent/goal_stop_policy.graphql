@@ -1,5 +1,5 @@
-type GoalStopPolicy @governed(root: "gents") @policy(id: "$household", resource: "goal_policies") {
-    goal_doc_id: String @index(unique: true) @immutable
+type GoalStopPolicy @governed(root: "gents") @policy(id: "$household", resource: "goal_policies") @index(fields: ["_agentID", "goal_doc_id"], unique: true) {
+    goal_doc_id: String @index @immutable
     agent: Agent @immutable @policy(relation: "parent")
     session_doc_id: String @index @immutable
     agent_did: String @index @immutable

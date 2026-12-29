@@ -8,8 +8,10 @@ import Proofs.Conformance.EventDeliveryCooldown
 import Proofs.Conformance.Functions.Tools
 import Proofs.Conformance.GoalClaimedPublication
 import Proofs.Conformance.GoalRequestHead
+import Proofs.Conformance.Identity.AgentChildAccess
 import Proofs.Conformance.Identity.CallbackParent
 import Proofs.Conformance.Identity.Conformance
+import Proofs.Conformance.Identity.OwedDeliveryAccess
 import Proofs.Conformance.Identity.SessionInputEdit
 import Proofs.Conformance.Identity.WorkspaceRootAccess
 import Proofs.Conformance.NativeCompletion

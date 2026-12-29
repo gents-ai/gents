@@ -544,6 +544,9 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
             RuntimeCommand::Reset(args) => commands::reset::reset(args).await,
             RuntimeCommand::Diagnose(args) => commands::diagnose::diagnose(args).await,
             RuntimeCommand::P2p { command } => commands::p2p::dispatch(command, &runtime).await,
+            RuntimeCommand::ClientAccess { command } => {
+                commands::client_access::dispatch(command).await
+            }
             RuntimeCommand::Mcp { command } => commands::mcp_adapter::dispatch(command).await,
             RuntimeCommand::Desktop { command } => commands::desktop::run(command).await,
             RuntimeCommand::Version => {

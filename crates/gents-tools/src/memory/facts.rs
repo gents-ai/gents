@@ -83,6 +83,12 @@ pub(crate) struct SearchOutcome {
     pub(crate) hits: Vec<SearchHit>,
 }
 
+pub(crate) struct ListOutcome {
+    pub(crate) hits: Vec<SearchHit>,
+    pub(crate) truncated: bool,
+    pub(crate) limit_capped: bool,
+}
+
 #[derive(Debug, Clone)]
 struct RawHit {
     doc_id: String,
@@ -397,16 +403,18 @@ impl MemoryStore<'_> {
         }
     }
 
-    pub(crate) async fn list(&self, limit: usize) -> anyhow::Result<Vec<SearchHit>> {
-        let limit = limit.clamp(1, MAX_MEMORY_TOP_K);
+    pub(crate) async fn list(&self, requested_limit: usize) -> anyhow::Result<ListOutcome> {
+        let limit_capped = requested_limit > MAX_MEMORY_TOP_K;
+        let limit = requested_limit.clamp(1, MAX_MEMORY_TOP_K);
+        let fetch_limit = limit + 1;
         let value = self
             .read_document(&format!(
-                "{{AgentMemory(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{_agentID: {{_eq: \"{doc}\"}}}}, {{forgotten_at: {{_eq: null}}}}]}}, order: [{{created_at: DESC}}], limit: {limit}) {{ _docID memory_key text kind source carried_from created_at last_used_at }}}}",
+                "{{AgentMemory(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{_agentID: {{_eq: \"{doc}\"}}}}, {{forgotten_at: {{_eq: null}}}}]}}, order: [{{created_at: DESC}}], limit: {fetch_limit}) {{ _docID memory_key text kind source carried_from created_at last_used_at }}}}",
                 agent = gents_store::graphql::escape_graphql_string(self.agent_did),
                 doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
             ))
             .await?;
-        Ok(parse_rows(&value)
+        let mut hits: Vec<SearchHit> = parse_rows(&value)
             .into_iter()
             .map(|row| SearchHit {
                 doc_id: row.doc_id,
@@ -421,7 +429,14 @@ impl MemoryStore<'_> {
                 bm25_rank: None,
                 dense_rank: None,
             })
-            .collect())
+            .collect();
+        let truncated = hits.len() > limit;
+        hits.truncate(limit);
+        Ok(ListOutcome {
+            hits,
+            truncated,
+            limit_capped,
+        })
     }
 
     pub(crate) async fn forget(&self, memory_key: &str) -> anyhow::Result<usize> {
@@ -472,9 +487,10 @@ impl MemoryStore<'_> {
         offset: usize,
     ) -> anyhow::Result<(usize, Option<usize>)> {
         let limit = limit.clamp(1, MAX_INGEST_LIMIT);
+        let filed_under = gents_protocol::session::filed_under_filter(self.node_did, session_id);
         let value = self
             .read_document(&format!(
-                "{{AgentMessage(filter: {{session_id: {{_eq: \"{}\"}}, node_did: {{_eq: \"{}\"}}}}, order: [{{sequence: ASC}}], limit: {limit}, offset: {offset}) {{ message_key sequence blocks }}}}",
+                "{{AgentMessage(filter: {{session_id: {{_eq: \"{}\"}}, node_did: {{_eq: \"{}\"}}, {filed_under}}}, order: [{{sequence: ASC}}], limit: {limit}, offset: {offset}) {{ message_key sequence blocks }}}}",
                 gents_store::graphql::escape_graphql_string(session_id),
                 gents_store::graphql::escape_graphql_string(self.node_did),
                 limit = limit + 1,

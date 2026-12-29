@@ -689,6 +689,10 @@ fn schema_install_recovery_matches_lean() {
 
 lean_map!(LeanSessionError => SessionOperationError {
     FieldRequired => SessionOperationError::FieldRequired("session_id"),
+    InvalidDid => SessionOperationError::InvalidDid {
+        field: "subject_did",
+        value: "not-a-did".into(),
+    },
     IdentityRequired => SessionOperationError::IdentityRequired,
     NotFound => SessionOperationError::NotFound {
         node_did: "did:key:n".into(),
@@ -783,10 +787,11 @@ fn session_operations_match_lean() {
 
     families::operation_recovery_session_next_call::replay::<NextCallKind, LeanSessionError>(
         |input| {
-            to_family_next_call!(
-                operation_recovery_session_next_call,
-                input.error.into_prod().next_call()
-            )
+            input
+                .error
+                .into_prod()
+                .next_call()
+                .map(|call| to_family_next_call!(operation_recovery_session_next_call, call))
         },
     );
 }

@@ -10,7 +10,7 @@ use gents_store::config_client::ConfigAccess;
 use serde_json::Value;
 
 use crate::cli::args::RequestShowArgs;
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::TextJsonOutputFormat;
 use crate::operation_failure::OperationFailure;
 use crate::request_helpers::{request_output_envelope, request_ref};
 use crate::{close_offline_access, print_json, resolve_config_access_for, resolve_request_id};
@@ -38,21 +38,17 @@ pub(crate) async fn request_show(args: RequestShowArgs) -> Result<()> {
         resolve_request_id(args.request_id.as_deref(), args.request_id_flag.as_deref())?;
     let snapshot = load_request_show_snapshot(&access, &node_did, &request_id).await?;
     close_offline_access(access).await;
-    match args.output.ensure_supported(
-        "utils debug request show",
-        &[OutputFormat::Text, OutputFormat::Json],
-    )? {
-        OutputFormat::Json => {
+    match args.output {
+        TextJsonOutputFormat::Json => {
             let value = serde_json::to_value(&snapshot)?;
             print_json(&value)?;
         }
-        OutputFormat::Text => {
+        TextJsonOutputFormat::Text => {
             print!(
                 "{}",
                 render_request_show_text(&snapshot, chrono::Utc::now())
             );
         }
-        _ => unreachable!("ensure_supported restricts request show output formats"),
     }
     Ok(())
 }
@@ -121,6 +117,7 @@ async fn load_request_show_snapshot(
     let blocked = gents_observe::goal::blocked_turn::blocked_turn(
         access,
         &request_node_did,
+        canonical_request.session_id.as_deref().unwrap_or_default(),
         request_id,
     )
     .await

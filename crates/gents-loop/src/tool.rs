@@ -81,6 +81,7 @@ pub struct ToolRequestContext {
     pub session_id: String,
     pub caused_by_source_doc_id: Option<String>,
     pub admitted_client: Option<AdmittedClientContext>,
+    pub withhold_ask: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -378,13 +379,48 @@ impl ToolDyn for RequestBoundTool {
     }
 }
 
+pub fn tool_included_for_request(tool: &dyn ToolDyn, withhold_ask: bool) -> bool {
+    !withhold_ask || tool.name() != gents_protocol::tool_names::ASK_TOOL_NAME
+}
+
+pub fn effective_tool_count(tools: &[Box<dyn ToolDyn>], withhold_ask: bool) -> usize {
+    tools
+        .iter()
+        .filter(|tool| tool_included_for_request(tool.as_ref(), withhold_ask))
+        .count()
+}
+
+pub fn filter_request_tools(
+    tools: Arc<Vec<Box<dyn ToolDyn>>>,
+    withhold_ask: bool,
+) -> Arc<Vec<Box<dyn ToolDyn>>> {
+    if !withhold_ask {
+        return tools;
+    }
+    bind_request_tools(
+        tools,
+        ToolRequestContext {
+            request_id: String::new(),
+            request_doc_id: String::new(),
+            node_did: String::new(),
+            agent_did: String::new(),
+            session_id: String::new(),
+            caused_by_source_doc_id: None,
+            admitted_client: None,
+            withhold_ask: true,
+        },
+    )
+}
+
 pub fn bind_request_tools(
     tools: Arc<Vec<Box<dyn ToolDyn>>>,
     request: ToolRequestContext,
 ) -> Arc<Vec<Box<dyn ToolDyn>>> {
+    let withhold_ask = request.withhold_ask;
     let request = Arc::new(request);
     Arc::new(
         (0..tools.len())
+            .filter(|&index| tool_included_for_request(tools[index].as_ref(), withhold_ask))
             .map(|index| {
                 Box::new(RequestBoundTool {
                     tools: tools.clone(),
@@ -664,6 +700,7 @@ mod tests {
             session_id: "session".into(),
             caused_by_source_doc_id: None,
             admitted_client: None,
+            withhold_ask: false,
         };
         let first = bind_request_tools(shared.clone(), context("one", "alice"));
         let second = bind_request_tools(shared, context("two", "bob"));
@@ -682,6 +719,39 @@ mod tests {
             receipt.deferred_writes.unwrap().downcast_ref::<u64>(),
             Some(&17)
         );
+    }
+
+    #[test]
+    fn bind_request_tools_withholds_ask_only_when_requested() {
+        let shared: Arc<Vec<Box<dyn ToolDyn>>> = Arc::new(vec![
+            Box::new(RequestProbe),
+            Box::new(test_support::fixed_tool::FixedTool::new(
+                gents_protocol::tool_names::ASK_TOOL_NAME,
+                "asked",
+            )),
+        ]);
+        let context = |withhold_ask: bool| ToolRequestContext {
+            request_id: "req".into(),
+            request_doc_id: "doc".into(),
+            node_did: "node".into(),
+            agent_did: "agent".into(),
+            session_id: "session".into(),
+            caused_by_source_doc_id: None,
+            admitted_client: None,
+            withhold_ask,
+        };
+        let normal = bind_request_tools(shared.clone(), context(false));
+        let withheld = bind_request_tools(shared.clone(), context(true));
+        assert_eq!(
+            normal.iter().map(|tool| tool.name()).collect::<Vec<_>>(),
+            vec!["request_probe", "ask"]
+        );
+        assert_eq!(
+            withheld.iter().map(|tool| tool.name()).collect::<Vec<_>>(),
+            vec!["request_probe"]
+        );
+        assert_eq!(effective_tool_count(&shared, false), 2);
+        assert_eq!(effective_tool_count(&shared, true), 1);
     }
 
     #[derive(Debug, Deserialize, PartialEq)]

@@ -83,13 +83,13 @@ is unique and the marker is created in the session's own transaction, so a
 second marker for a session that exists is refused, and a marker another
 actor creates first names an id no session of another signer takes.
 
-The policy cannot refuse such a marker at its create. A create passes the
-Node's create gate on the authenticated actor alone (`Household.directCreate`):
-the policy language has no create permission per resource and no condition on
-another document, so it cannot require that the named session exists or that
-its creator signs the marker. A marker naming a session that does not exist
-is therefore accepted and inert: readers find a session's marker by that
-session's id, which only the session's own signer can produce. -/
+In addition, `session_interrupts` now carries the create gate
+`create: parent->interrupt` on its `parent: sessions` relation, so creating or
+relinking a marker under an existing session requires `interrupt` permission on
+that session (`Household.only_the_owner_and_working_agent_write_into_a_session`).
+A marker naming a nonexistent session is refused at create by the gate, and
+even before a session exists no other signer can derive its genesis document
+id. -/
 theorem marker_squatting_needs_the_creators_key (session squat : SignedCreate)
     (h : squat.signer ≠ session.signer) : idOf squat ≠ idOf session := by
   intro h_eq

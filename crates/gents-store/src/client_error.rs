@@ -491,6 +491,7 @@ pub fn session_operation_failure(
     let code = match &error {
         E::NotFound { .. } => BridgeErrorCode::NotFound,
         E::FieldRequired(_)
+        | E::InvalidDid { .. }
         | E::Ambiguous { .. }
         | E::RequesterMissing { .. }
         | E::RevisionOutOfRange { .. }
@@ -511,12 +512,14 @@ pub fn session_operation_failure(
         | E::ProcessOwnershipUnverifiable { .. }
         | E::Passthrough(_) => BridgeErrorCode::Unknown,
     };
-    let bridge = BridgeError::operation(
-        code,
-        error.code(),
-        gents_protocol::error_chain::ErrorChain(&error).to_string(),
-        error.next_call(),
-    );
+    let bridge = BridgeError {
+        operation_code: Some(error.code().to_owned()),
+        next_call: error.next_call().map(|call| Box::new(call.into())),
+        ..BridgeError::new(
+            code,
+            gents_protocol::error_chain::ErrorChain(&error).to_string(),
+        )
+    };
     match error {
         E::Passthrough(cause) => anyhow::Error::new(OperationCause(Box::new(cause))),
         error => anyhow::Error::new(error).context(bridge),

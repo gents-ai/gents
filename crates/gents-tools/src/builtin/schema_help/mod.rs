@@ -297,11 +297,23 @@ enum CleanupRefusal {
         collection: String,
         users: Vec<gents_pack::pack::collection_ownership::CollectionUser>,
     },
-    #[error("{collection} holds {documents} document(s) and DefraDB removes only an empty collection; empty it with the recovery call, then preview remove again")]
+    #[error("{}", not_empty_message(.collection, *.documents, *.deleted_documents))]
     NotEmpty {
         collection: String,
         documents: usize,
+        deleted_documents: usize,
     },
+}
+
+fn not_empty_message(collection: &str, documents: usize, deleted_documents: usize) -> String {
+    let deleted = if deleted_documents > 0 {
+        format!(" (including {deleted_documents} soft-deleted tombstone(s))")
+    } else {
+        String::new()
+    };
+    format!(
+        "{collection} holds {documents} document(s){deleted} and DefraDB removes only an empty collection; empty it with the recovery call, then preview remove again"
+    )
 }
 
 impl CleanupRefusal {
@@ -442,16 +454,23 @@ impl SchemaTool {
             }));
         }
         let rows = access
-            .execute(&format!("{{ {name} {{ _docID }} }}"))
+            .execute(&format!(
+                "{{ {name}(showDeleted: true) {{ _docID _deleted }} }}"
+            ))
             .await?;
-        let documents = rows["data"][name]
+        let all_rows = rows["data"][name]
             .as_array()
-            .context("document count query did not return rows")?
-            .len();
+            .context("document count query did not return rows")?;
+        let documents = all_rows.len();
+        let deleted_documents = all_rows
+            .iter()
+            .filter(|row| row["_deleted"].as_bool() == Some(true))
+            .count();
         if remove && documents > 0 {
             return Ok(Err(CleanupRefusal::NotEmpty {
                 collection: name.to_owned(),
                 documents,
+                deleted_documents,
             }));
         }
         let versions = access.collection_versions().await?;
@@ -475,6 +494,9 @@ impl SchemaTool {
                 .filter_map(|v| v["Name"].as_str())
                 .collect::<BTreeSet<_>>(),
         });
+        if deleted_documents > 0 {
+            loss["deleted_documents"] = json!(deleted_documents);
+        }
         if !users.is_empty() {
             loss["still_used_by"] = json!(users);
         }

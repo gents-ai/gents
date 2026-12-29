@@ -139,9 +139,10 @@ async fn invalid_session_does_not_starve_other_goal_observations() {
             "test.incomplete_goal_session",
             &format!(
                 r#"mutation {{ create_AgentSession(input: {{
-        node_did: "{}", session_id: "bad-session"
+        node_did: "{}", session_id: "bad-session", _agentID: "{}"
     }}) {{ _docID }} }}"#,
-                escape_graphql_string(identity.did())
+                escape_graphql_string(identity.did()),
+                escape_graphql_string(&f.agent_doc_id)
             ),
         )
         .await
@@ -476,7 +477,7 @@ async fn modeled_responses(case: &Value, agent: &dyn NodeIdentity) -> (Value, Va
             json!([{
                 "_docID": "observation-document", "node_did": observation.node_did,
                 "session_id": observation.session_id,
-                "session_doc_id": observation.session_doc_id,
+                "_filed_underID": observation.session_doc_id,
                 "requester_did": observation.requester_did,
                 "observation_json": serde_json::to_string(&observation).unwrap(),
             }])
@@ -705,15 +706,14 @@ async fn event_for_one_agent_does_not_sweep_other_agents_or_open_write_txns_when
                     .execute_client_signed_create(
                         "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
                         &json!({
-                            "input": {
+                            "input": gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!({
                                 "session_id": "other-agent-session",
                                 "node_did": identity.did(),
                                 "requester_did": user.did(),
                                 "agent_did": other_did.as_str(),
                                 "created_at": "2026-10-10T00:00:00Z",
                                 "relationships_pending": false
-                            }
-                        }),
+                            })).await}),
                         gents_protocol::schemas::AGENT_SESSION,
                     )
                     .await?;

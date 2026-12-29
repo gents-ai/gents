@@ -311,7 +311,7 @@ def tenantPolicy : List ResourceDefinition :=
         [ permission "read" [] [("parent", "update")]
         , permission "update" [] []
         , permission "delete" [] [] ]
-      create := some ("parent", "update") }
+      create := some ("parent", "attest") }
   , { name := "application_pairings"
       relations := [⟨"parent", ["nodes"], []⟩]
       permissions :=
@@ -339,6 +339,13 @@ def tenantPolicy : List ResourceDefinition :=
   , transportResource "discovery"
   , transportResource "scoped_discovery"
   , transportResource "enrollment_records"
+  , { name := "session_access_grants"
+      relations := [⟨"session", ["sessions"], []⟩, ⟨"reader", ["actor"], []⟩,
+        ⟨"writer", ["actor"], []⟩]
+      permissions := [permission "read" ["reader", "writer"] [("session", "manage_access")],
+        permission "update" ["writer"] [("session", "manage_access")],
+        permission "delete" ["writer"] []]
+      create := some ("session", "manage_access") }
   , { name := "command_task_runs"
       relations := [⟨"parent", ["nodes"], []⟩, ⟨"runtime_writer", ["actor"], []⟩]
       permissions :=
@@ -349,13 +356,18 @@ def tenantPolicy : List ResourceDefinition :=
   , { name := "sessions"
       relations :=
         [ ⟨"parent", ["tenant_agents"], []⟩
-        , ⟨"creator", ["actor"], ["reader", "working_agent"]⟩
+        , ⟨"creator", ["actor"], ["reader", "replier", "working_agent"]⟩
         , ⟨"creator_revoker", ["tenants->tenant_owner"], ["creator"]⟩
         , ⟨"reader", ["actor"], []⟩
+        , ⟨"replier", ["actor"], []⟩
         , ⟨"working_agent", ["actor"], []⟩ ]
       permissions :=
-        [ permission "read" ["creator", "reader", "working_agent"] []
+        [ permission "read" ["creator", "reader", "replier", "working_agent"] []
+        , permission "reply" ["replier"] []
+        , permission "manage_access" ["creator"] []
+        , permission "deliver" ["creator", "replier", "working_agent"] []
         , permission "update" ["creator", "working_agent"] []
+        , permission "interrupt" ["creator", "working_agent"] []
         , permission "delete" ["creator"] [("parent", "session_delete")] ]
       create := some ("parent", "invoke") }
   , { name := "delivered_requests"
@@ -370,7 +382,7 @@ def tenantPolicy : List ResourceDefinition :=
         [ permission "read" ["creator", "working_agent", "reader"] [("session", "read")]
         , permission "update" ["creator", "working_agent"] [("session", "update")]
         , permission "delete" ["creator"] [("session", "delete"), ("parent", "session_delete")] ]
-      create := some ("parent", "invoke") }
+      create := some ("session", "deliver") }
   , { name := "request_retry_budgets"
       relations :=
         [ ⟨"parent", ["delivered_requests"], []⟩
@@ -422,10 +434,10 @@ def tenantPolicy : List ResourceDefinition :=
         , ⟨"creator", ["actor"], []⟩
         , ⟨"creator_revoker", ["tenants->tenant_owner"], ["creator"]⟩ ]
       permissions :=
-        [ permission "read" ["creator"] []
-        , permission "update" ["creator"] []
+        [ permission "read" ["creator"] [("parent", "memory_write")]
+        , permission "update" ["creator"] [("parent", "memory_write")]
         , permission "delete" ["creator"] [("parent", "session_delete")] ]
-      create := some ("parent", "invoke") }
+      create := some ("parent", "memory_write") }
   , { name := "agent_memory"
       relations :=
         [ ⟨"parent", ["tenant_agents"], []⟩
@@ -490,9 +502,9 @@ def tenantPolicy : List ResourceDefinition :=
         , ⟨"creator_revoker", ["tenants->tenant_owner"], ["creator"]⟩ ]
       permissions :=
         [ permission "read" ["creator"] [("parent", "read")]
-        , permission "update" ["creator"] [("parent", "update")]
+        , permission "update" ["creator"] [("parent", "interrupt")]
         , permission "delete" ["creator"] [("parent", "delete")] ]
-      create := some ("parent", "update") } ]
+      create := some ("parent", "interrupt") } ]
 
 inductive Collection where
   | node | tenant | tenantRegistration | inferenceBackendMetadata | nodeSecretCredential
@@ -549,8 +561,8 @@ def tenantOwnedResources : List String :=
    "tenant_agents"]
 
 def tenantLineageResources : List String :=
-  ["source_files", "sessions", "delivered_requests", "request_retry_budgets", "goal_controls",
-   "goal_policies", "goal_receipts", "agent_children", "agent_memory",
+  ["source_files", "sessions", "session_access_grants", "delivered_requests", "request_retry_budgets",
+   "goal_controls", "goal_policies", "goal_receipts", "agent_children", "agent_memory",
    "agent_memory_facts", "workspaces", "workspace_children", "children",
    "session_interrupts"]
 
@@ -589,23 +601,35 @@ def subjectAdmitted (rel : Relation) : Bool :=
       | .object targetRes _ => rdef.types.contains targetRes
       | .entitySet targetRes _ targetRel => rdef.types.contains (targetRes ++ "->" ++ targetRel)
 
+/-- The governing parent relation a resource binds at creation, derived from its
+`create` gate (`"session"` for `delivered_requests`, `"parent"` otherwise). -/
+def gatedRelation (res : String) : String :=
+  match (tenantPolicy.find? (·.name == res)).bind (·.create) with
+  | some (rel, _) => rel
+  | none => "parent"
+
 /-- Declared parent type check for `admittedCreate`: `parentRes` must be
-admitted by the resource's `"parent"` relation `types`, and post-bootstrap
-`nodes` creation is forbidden (`res ≠ "nodes"`). -/
+admitted by the resource's governing create-gate relation `types`
+(`gatedRelation res`), and post-bootstrap `nodes` creation is forbidden
+(`res ≠ "nodes"`). -/
 def parentTypeAdmitted (res parentRes : String) : Bool :=
   res != "nodes" &&
     match (tenantPolicy.find? (·.name == res)).bind
-        (fun r => r.relations.find? (·.name == "parent")) with
+        (fun r => r.relations.find? (·.name == gatedRelation res)) with
     | some rdef => rdef.types.contains parentRes
     | none => false
 
-/-- Whether `(res, id)` already has an immutable `"parent"` link in `state`. -/
+/-- Whether `(res, id)` already has an immutable governing parent link
+(`"parent"` or `gatedRelation res`) in `state`. -/
 def hasParentLink (state : State) (res id : String) : Bool :=
-  state.relations.any (fun f => f.resource == res && f.id == id && f.relation == "parent")
+  state.relations.any (fun f =>
+    f.resource == res && f.id == id &&
+    (f.relation == "parent" || f.relation == gatedRelation res))
 
-/-- Walk immutable `"parent"` edges (and `"workspace"` for node-attested
-`source_receipts`) from `(res, id)` up to its governing `tenants` object ID
-(returning `none` for node-level or unbound objects). -/
+/-- Walk immutable governing parent edges (`"workspace"` for node-attested
+`source_receipts`, `"session"` then `"parent"` for `delivered_requests`, and
+`"parent"` for all other resources) from `(res, id)` up to its governing
+`tenants` object ID (returning `none` for node-level or unbound objects). -/
 def resolveOwningTenant : Nat → State → String → String → Option TenantId
   | 0, _, _, _ => none
   | fuel + 1, s, res, id =>
@@ -615,6 +639,20 @@ def resolveOwningTenant : Nat → State → String → String → Option TenantI
             f.resource == "source_receipts" && f.id == id && f.relation == "workspace") with
         | some ⟨_, _, _, .object wRes wId⟩ => resolveOwningTenant fuel s wRes wId
         | _ => none
+      else if res == "session_access_grants" then
+        match s.relations.find? (fun f =>
+            f.resource == "session_access_grants" && f.id == id && f.relation == "session") with
+        | some ⟨_, _, _, .object sRes sId⟩ => resolveOwningTenant fuel s sRes sId
+        | _ => none
+      else if res == "delivered_requests" then
+        match s.relations.find? (fun f =>
+            f.resource == "delivered_requests" && f.id == id && f.relation == "session") with
+        | some ⟨_, _, _, .object sRes sId⟩ => resolveOwningTenant fuel s sRes sId
+        | _ =>
+            match s.relations.find? (fun f =>
+                f.resource == "delivered_requests" && f.id == id && f.relation == "parent") with
+            | some ⟨_, _, _, .object pRes pId⟩ => resolveOwningTenant fuel s pRes pId
+            | _ => none
       else
         match s.relations.find? (fun f =>
             f.resource == res && f.id == id && f.relation == "parent") with
@@ -994,7 +1032,7 @@ def admittedCreate (hostingNodeId : String) (state : State) (actor : DID)
     let (ownerDid, extraRels) := createdCustody state actor resource id parentRes parentId
     { state with
       objects := ⟨resource, id, ownerDid⟩ :: state.objects
-      relations := extraRels ++ ⟨resource, id, "parent", .object parentRes parentId⟩ :: state.relations }
+      relations := extraRels ++ ⟨resource, id, gatedRelation resource, .object parentRes parentId⟩ :: state.relations }
   else state
 
 /-- Relations atomically bound on attested `source_receipts` creation:
@@ -1369,7 +1407,7 @@ theorem tenant_engineer_and_agent_never_read_secrets
 theorem session_and_memory_read_have_no_tenant_admin_edges :
     ((tenantPolicy.find? (·.name == "sessions")).bind
       (fun r => r.permissions.find? (·.name == "read")) ==
-      some (permission "read" ["creator", "reader", "working_agent"] [])) = true ∧
+      some (permission "read" ["creator", "reader", "replier", "working_agent"] [])) = true ∧
     ((tenantPolicy.find? (·.name == "sessions")).bind
       (fun r => r.permissions.find? (·.name == "update")) ==
       some (permission "update" ["creator", "working_agent"] [])) = true ∧
@@ -1438,192 +1476,265 @@ theorem tenant_owner_no_private_lineage_read_or_update
       ((f.resource ∈ ["delivered_requests"] ∧ f.relation = "session") ∨
        (f.resource ∈ ["request_retry_budgets", "goal_controls", "goal_receipts",
           "workspace_children", "children", "session_interrupts"] ∧ f.relation = "parent")) →
-      ∀ pRes pId, f.subject = .object pRes pId → pRes ∈ privateLineageResources) :
+      ∀ pRes pId, f.subject = .object pRes pId → pRes ∈ privateLineageResources)
+    (hNoAgentMemoryWrite : ∀ f ∈ s.relations, f.resource = "agent_children" →
+      f.relation = "parent" → ∀ pRes pId, f.subject = .object pRes pId →
+      ∀ k, allowedIn tenantPolicy k s actor pRes pId "memory_write" = false) :
     ∀ fuel res id, res ∈ privateLineageResources →
       allowed fuel s actor res id "read" = false ∧
       allowed fuel s actor res id "update" = false := by
-  intro fuel
-  induction fuel with
-  | zero => intro res id _; exact ⟨rfl, rfl⟩
-  | succ k ih =>
-    intro res id hRes
-    have hCheckRel : ∀ rName, rName ≠ "parent" → rName ≠ "session" →
-        rName ≠ "creator_revoker" →
-        s.relations.any (fun fact =>
-          fact.resource == res && fact.id == id && fact.relation == rName &&
-          match fact.subject with
-          | .actor did => did == actor
-          | .wildcard => true
-          | .object _ _ => false
-          | .entitySet target targetId targetRel =>
-              allowedIn tenantPolicy k s actor target targetId targetRel) = false := by
-      intro rName h1 h2 h3
-      rw [List.any_eq_false]
-      intro f hf
-      by_cases hM : f.resource == res && f.id == id && f.relation == rName
-      · simp only [Bool.and_eq_true, beq_iff_eq] at hM
-        rcases hM with ⟨⟨hR, _⟩, hRel⟩
-        have hNA := hNoAccessRel f hf (hR ▸ hRes) (hRel ▸ h1) (hRel ▸ h2) (hRel ▸ h3)
+  have hAll :
+      ∀ fuel res id, res ∈ privateLineageResources →
+        allowed fuel s actor res id "read" = false ∧
+        allowed fuel s actor res id "update" = false ∧
+        allowed fuel s actor res id "interrupt" = false := by
+    intro fuel
+    induction fuel with
+    | zero => intro res id _; exact ⟨rfl, rfl, rfl⟩
+    | succ k ih =>
+      intro res id hRes
+      have hCheckRel : ∀ rName, rName ≠ "parent" → rName ≠ "session" →
+          rName ≠ "creator_revoker" →
+          s.relations.any (fun fact =>
+            fact.resource == res && fact.id == id && fact.relation == rName &&
+            match fact.subject with
+            | .actor did => did == actor
+            | .wildcard => true
+            | .object _ _ => false
+            | .entitySet target targetId targetRel =>
+                allowedIn tenantPolicy k s actor target targetId targetRel) = false := by
+        intro rName h1 h2 h3
+        rw [List.any_eq_false]
+        intro f hf
+        by_cases hM : f.resource == res && f.id == id && f.relation == rName
+        · simp only [Bool.and_eq_true, beq_iff_eq] at hM
+          rcases hM with ⟨⟨hR, _⟩, hRel⟩
+          have hNA := hNoAccessRel f hf (hR ▸ hRes) (hRel ▸ h1) (hRel ▸ h2) (hRel ▸ h3)
+          cases hSubj : f.subject with
+          | actor d =>
+            have hNe : d ≠ actor := fun hEq => hNA.1 (by rw [hSubj, hEq])
+            simp [beq_false_of_ne hNe]
+          | wildcard => exact absurd hSubj hNA.2.1
+          | object _ _ => simp
+          | entitySet t tid tr => simp [hNA.2.2 t tid tr hSubj k]
+        · simp only [Bool.not_eq_true] at hM; simp [hM]
+      have hCheckEdge : ∀ eRel perm,
+          ((res ∈ ["delivered_requests"] ∧ eRel = "session") ∨
+           (res ∈ ["request_retry_budgets", "goal_controls", "goal_receipts",
+              "workspace_children", "children", "session_interrupts"] ∧ eRel = "parent")) →
+          (perm = "read" ∨ perm = "update" ∨ perm = "interrupt") →
+          s.relations.any (fun fact =>
+            fact.resource == res && fact.id == id && fact.relation == eRel &&
+            match fact.subject with
+            | .actor _ => false
+            | .wildcard => false
+            | .entitySet _ _ _ => false
+            | .object parentResource parentId =>
+                allowedIn tenantPolicy k s actor parentResource parentId perm) = false := by
+        intro eRel perm hEdge hP
+        rw [List.any_eq_false]
+        intro f hf
         cases hSubj : f.subject with
-        | actor d =>
-          have hNe : d ≠ actor := fun hEq => hNA.1 (by rw [hSubj, hEq])
-          simp [beq_false_of_ne hNe]
-        | wildcard => exact absurd hSubj hNA.2.1
-        | object _ _ => simp
-        | entitySet t tid tr => simp [hNA.2.2 t tid tr hSubj k]
-      · simp only [Bool.not_eq_true] at hM; simp [hM]
-    have hCheckEdge : ∀ eRel perm,
-        ((res ∈ ["delivered_requests"] ∧ eRel = "session") ∨
-         (res ∈ ["request_retry_budgets", "goal_controls", "goal_receipts",
-            "workspace_children", "children", "session_interrupts"] ∧ eRel = "parent")) →
-        (perm = "read" ∨ perm = "update") →
-        s.relations.any (fun fact =>
-          fact.resource == res && fact.id == id && fact.relation == eRel &&
-          match fact.subject with
-          | .actor _ => false
-          | .wildcard => false
-          | .entitySet _ _ _ => false
-          | .object parentResource parentId =>
-              allowedIn tenantPolicy k s actor parentResource parentId perm) = false := by
-      intro eRel perm hEdge hP
-      rw [List.any_eq_false]
-      intro f hf
-      cases hSubj : f.subject with
-      | actor _ => simp
-      | wildcard => simp
-      | entitySet _ _ _ => simp
-      | object pRes pId =>
-        by_cases hF : f.resource == res && f.id == id && f.relation == eRel
-        · simp only [Bool.and_eq_true, beq_iff_eq] at hF
-          have hEdgeF : ((f.resource ∈ ["delivered_requests"] ∧ f.relation = "session") ∨
-            (f.resource ∈ ["request_retry_budgets", "goal_controls", "goal_receipts",
-              "workspace_children", "children", "session_interrupts"] ∧ f.relation = "parent")) := by
-            rw [hF.1.1, hF.2]; exact hEdge
-          have hPIn := hEdgesTyped f hf (hF.1.1 ▸ hRes) hEdgeF pRes pId hSubj
-          have hIH := ih pRes pId hPIn
-          rcases hP with rfl | rfl
-          · simp [allowed] at hIH; simp [hIH.1]
-          · simp [allowed] at hIH; simp [hIH.2]
-        · simp only [Bool.not_eq_true] at hF; simp [hF]
-    have hEval : ∀ perm, perm = "read" ∨ perm = "update" →
-        allowed (k + 1) s actor res id perm = false := by
-      intro perm hP
-      unfold allowed allowedIn
-      cases hObj : s.objects.find? (fun o => o.resource == res && o.id == id) with
-      | none => rfl
-      | some obj =>
-        have hObjMem := List.mem_of_find?_eq_some hObj
-        have hObjEq : obj.resource = res ∧ obj.id = id := by
-          simpa [Bool.and_eq_true, beq_iff_eq] using List.find?_some hObj
-        have hOwnerNe : (obj.owner == actor) = false :=
-          beq_false_of_ne (hNotOwner obj hObjMem (hObjEq.1 ▸ hRes))
-        simp only [privateLineageResources, List.mem_cons, List.not_mem_nil, or_false] at hRes
-        rcases hRes with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-          rcases hP with rfl | rfl
-        · have hD : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader", "working_agent"] []) := rfl
-          rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
-          exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide),
-            hCheckRel "reader" (by decide) (by decide) (by decide),
-            hCheckRel "working_agent" (by decide) (by decide) (by decide)⟩
-        · have hD : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator", "working_agent"] []) := rfl
-          rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
-          exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide),
-            hCheckRel "working_agent" (by decide) (by decide) (by decide)⟩
-        · have hD : (tenantPolicy.find? (·.name == "delivered_requests")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "working_agent", "reader"] [("session", "read")]) := rfl
-          rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
-          exact ⟨⟨hCheckRel "creator" (by decide) (by decide) (by decide),
-            hCheckRel "working_agent" (by decide) (by decide) (by decide),
-            hCheckRel "reader" (by decide) (by decide) (by decide)⟩,
-            hCheckEdge "session" "read" (Or.inl ⟨by simp, rfl⟩) (Or.inl rfl)⟩
-        · have hD : (tenantPolicy.find? (·.name == "delivered_requests")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator", "working_agent"] [("session", "update")]) := rfl
-          rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
-          exact ⟨⟨hCheckRel "creator" (by decide) (by decide) (by decide),
-            hCheckRel "working_agent" (by decide) (by decide) (by decide)⟩,
-            hCheckEdge "session" "update" (Or.inl ⟨by simp, rfl⟩) (Or.inr rfl)⟩
-        · have hD : (tenantPolicy.find? (·.name == "request_retry_budgets")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator"] [("parent", "read")]) := rfl
-          rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
-          exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide),
-            hCheckEdge "parent" "read" (Or.inr ⟨by simp, rfl⟩) (Or.inl rfl)⟩
-        · have hD : (tenantPolicy.find? (·.name == "request_retry_budgets")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator"] []) := rfl
-          rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false]
-          exact hCheckRel "creator" (by decide) (by decide) (by decide)
-        · have hD : (tenantPolicy.find? (·.name == "goal_controls")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "working_agent"] [("parent", "read")]) := rfl
-          rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
-          exact ⟨⟨hCheckRel "creator" (by decide) (by decide) (by decide),
-            hCheckRel "working_agent" (by decide) (by decide) (by decide)⟩,
-            hCheckEdge "parent" "read" (Or.inr ⟨by simp, rfl⟩) (Or.inl rfl)⟩
-        · have hD : (tenantPolicy.find? (·.name == "goal_controls")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator", "working_agent"] [("parent", "update")]) := rfl
-          rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
-          exact ⟨⟨hCheckRel "creator" (by decide) (by decide) (by decide),
-            hCheckRel "working_agent" (by decide) (by decide) (by decide)⟩,
-            hCheckEdge "parent" "update" (Or.inr ⟨by simp, rfl⟩) (Or.inr rfl)⟩
-        · have hD : (tenantPolicy.find? (·.name == "goal_receipts")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader"] [("parent", "read")]) := rfl
-          rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
-          exact ⟨⟨hCheckRel "creator" (by decide) (by decide) (by decide),
-            hCheckRel "reader" (by decide) (by decide) (by decide)⟩,
-            hCheckEdge "parent" "read" (Or.inr ⟨by simp, rfl⟩) (Or.inl rfl)⟩
-        · have hD : (tenantPolicy.find? (·.name == "goal_receipts")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator"] []) := rfl
-          rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false]
-          exact hCheckRel "creator" (by decide) (by decide) (by decide)
-        · have hD : (tenantPolicy.find? (·.name == "agent_children")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator"] []) := rfl
-          rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false]
-          exact hCheckRel "creator" (by decide) (by decide) (by decide)
-        · have hD : (tenantPolicy.find? (·.name == "agent_children")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator"] []) := rfl
-          rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false]
-          exact hCheckRel "creator" (by decide) (by decide) (by decide)
-        · have hD : (tenantPolicy.find? (·.name == "agent_memory")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader"] []) := rfl
-          rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
-          exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide),
-            hCheckRel "reader" (by decide) (by decide) (by decide)⟩
-        · have hD : (tenantPolicy.find? (·.name == "agent_memory")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator"] []) := rfl
-          rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false]
-          exact hCheckRel "creator" (by decide) (by decide) (by decide)
-        · have hD : (tenantPolicy.find? (·.name == "agent_memory_facts")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader"] []) := rfl
-          rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
-          exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide),
-            hCheckRel "reader" (by decide) (by decide) (by decide)⟩
-        · have hD : (tenantPolicy.find? (·.name == "agent_memory_facts")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator"] []) := rfl
-          rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false]
-          exact hCheckRel "creator" (by decide) (by decide) (by decide)
-        · have hD : (tenantPolicy.find? (·.name == "workspaces")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader", "writer", "integrator"] []) := rfl
-          rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
-          exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide),
-            hCheckRel "reader" (by decide) (by decide) (by decide),
-            hCheckRel "writer" (by decide) (by decide) (by decide),
-            hCheckRel "integrator" (by decide) (by decide) (by decide)⟩
-        · have hD : (tenantPolicy.find? (·.name == "workspaces")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator", "writer", "integrator"] []) := rfl
-          rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
-          exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide),
-            hCheckRel "writer" (by decide) (by decide) (by decide),
-            hCheckRel "integrator" (by decide) (by decide) (by decide)⟩
-        · have hD : (tenantPolicy.find? (·.name == "workspace_children")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator"] [("parent", "read")]) := rfl
-          rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
-          exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide),
-            hCheckEdge "parent" "read" (Or.inr ⟨by simp, rfl⟩) (Or.inl rfl)⟩
-        · have hD : (tenantPolicy.find? (·.name == "workspace_children")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator"] [("parent", "update")]) := rfl
-          rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
-          exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide),
-            hCheckEdge "parent" "update" (Or.inr ⟨by simp, rfl⟩) (Or.inr rfl)⟩
-        · have hD : (tenantPolicy.find? (·.name == "children")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader", "working_agent"] [("parent", "read")]) := rfl
-          rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
-          exact ⟨⟨hCheckRel "creator" (by decide) (by decide) (by decide),
-            hCheckRel "reader" (by decide) (by decide) (by decide),
-            hCheckRel "working_agent" (by decide) (by decide) (by decide)⟩,
-            hCheckEdge "parent" "read" (Or.inr ⟨by simp, rfl⟩) (Or.inl rfl)⟩
-        · have hD : (tenantPolicy.find? (·.name == "children")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator", "working_agent"] [("parent", "update")]) := rfl
-          rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
-          exact ⟨⟨hCheckRel "creator" (by decide) (by decide) (by decide),
-            hCheckRel "working_agent" (by decide) (by decide) (by decide)⟩,
-            hCheckEdge "parent" "update" (Or.inr ⟨by simp, rfl⟩) (Or.inr rfl)⟩
-        · have hD : (tenantPolicy.find? (·.name == "session_interrupts")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator"] [("parent", "read")]) := rfl
-          rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
-          exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide),
-            hCheckEdge "parent" "read" (Or.inr ⟨by simp, rfl⟩) (Or.inl rfl)⟩
-        · have hD : (tenantPolicy.find? (·.name == "session_interrupts")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator"] [("parent", "update")]) := rfl
-          rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
-          exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide),
-            hCheckEdge "parent" "update" (Or.inr ⟨by simp, rfl⟩) (Or.inr rfl)⟩
-    exact ⟨hEval "read" (Or.inl rfl), hEval "update" (Or.inr rfl)⟩
+        | actor _ => simp
+        | wildcard => simp
+        | entitySet _ _ _ => simp
+        | object pRes pId =>
+          by_cases hF : f.resource == res && f.id == id && f.relation == eRel
+          · simp only [Bool.and_eq_true, beq_iff_eq] at hF
+            have hEdgeF : ((f.resource ∈ ["delivered_requests"] ∧ f.relation = "session") ∨
+              (f.resource ∈ ["request_retry_budgets", "goal_controls", "goal_receipts",
+                "workspace_children", "children", "session_interrupts"] ∧ f.relation = "parent")) := by
+              rw [hF.1.1, hF.2]; exact hEdge
+            have hPIn := hEdgesTyped f hf (hF.1.1 ▸ hRes) hEdgeF pRes pId hSubj
+            have hIH := ih pRes pId hPIn
+            rcases hP with rfl | rfl | rfl
+            · simp [allowed] at hIH; simp [hIH.1]
+            · simp [allowed] at hIH; simp [hIH.2.1]
+            · simp [allowed] at hIH; simp [hIH.2.2]
+          · simp only [Bool.not_eq_true] at hF; simp [hF]
+      have hEval : ∀ perm, perm = "read" ∨ perm = "update" ∨ perm = "interrupt" →
+          allowed (k + 1) s actor res id perm = false := by
+        intro perm hP
+        unfold allowed allowedIn
+        cases hObj : s.objects.find? (fun o => o.resource == res && o.id == id) with
+        | none => rfl
+        | some obj =>
+          have hObjMem := List.mem_of_find?_eq_some hObj
+          have hObjEq : obj.resource = res ∧ obj.id = id := by
+            simpa [Bool.and_eq_true, beq_iff_eq] using List.find?_some hObj
+          have hOwnerNe : (obj.owner == actor) = false :=
+            beq_false_of_ne (hNotOwner obj hObjMem (hObjEq.1 ▸ hRes))
+          simp only [privateLineageResources, List.mem_cons, List.not_mem_nil, or_false] at hRes
+          rcases hRes with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+            rcases hP with rfl | rfl | rfl
+          · have hD : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader", "replier", "working_agent"] []) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+            exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide),
+              hCheckRel "reader" (by decide) (by decide) (by decide),
+              hCheckRel "replier" (by decide) (by decide) (by decide),
+              hCheckRel "working_agent" (by decide) (by decide) (by decide)⟩
+          · have hD : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator", "working_agent"] []) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+            exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide),
+              hCheckRel "working_agent" (by decide) (by decide) (by decide)⟩
+          · have hD : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "interrupt")) = some (permission "interrupt" ["creator", "working_agent"] []) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+            exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide),
+              hCheckRel "working_agent" (by decide) (by decide) (by decide)⟩
+          · have hD : (tenantPolicy.find? (·.name == "delivered_requests")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "working_agent", "reader"] [("session", "read")]) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+            exact ⟨⟨hCheckRel "creator" (by decide) (by decide) (by decide),
+              hCheckRel "working_agent" (by decide) (by decide) (by decide),
+              hCheckRel "reader" (by decide) (by decide) (by decide)⟩,
+              hCheckEdge "session" "read" (Or.inl ⟨by simp, rfl⟩) (Or.inl rfl)⟩
+          · have hD : (tenantPolicy.find? (·.name == "delivered_requests")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator", "working_agent"] [("session", "update")]) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+            exact ⟨⟨hCheckRel "creator" (by decide) (by decide) (by decide),
+              hCheckRel "working_agent" (by decide) (by decide) (by decide)⟩,
+              hCheckEdge "session" "update" (Or.inl ⟨by simp, rfl⟩) (Or.inr (Or.inl rfl))⟩
+          · have hD : (tenantPolicy.find? (·.name == "delivered_requests")).bind (fun r => r.permissions.find? (·.name == "interrupt")) = none := rfl
+            have hR : ((tenantPolicy.find? (·.name == "delivered_requests")).map (fun d => d.relations.any (·.name == "interrupt"))).getD false = false := rfl
+            rw [hD]; simp [hOwnerNe, hR]
+          · have hD : (tenantPolicy.find? (·.name == "request_retry_budgets")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator"] [("parent", "read")]) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+            exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide),
+              hCheckEdge "parent" "read" (Or.inr ⟨by simp, rfl⟩) (Or.inl rfl)⟩
+          · have hD : (tenantPolicy.find? (·.name == "request_retry_budgets")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator"] []) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false]
+            exact hCheckRel "creator" (by decide) (by decide) (by decide)
+          · have hD : (tenantPolicy.find? (·.name == "request_retry_budgets")).bind (fun r => r.permissions.find? (·.name == "interrupt")) = none := rfl
+            have hR : ((tenantPolicy.find? (·.name == "request_retry_budgets")).map (fun d => d.relations.any (·.name == "interrupt"))).getD false = false := rfl
+            rw [hD]; simp [hOwnerNe, hR]
+          · have hD : (tenantPolicy.find? (·.name == "goal_controls")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "working_agent"] [("parent", "read")]) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+            exact ⟨⟨hCheckRel "creator" (by decide) (by decide) (by decide),
+              hCheckRel "working_agent" (by decide) (by decide) (by decide)⟩,
+              hCheckEdge "parent" "read" (Or.inr ⟨by simp, rfl⟩) (Or.inl rfl)⟩
+          · have hD : (tenantPolicy.find? (·.name == "goal_controls")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator", "working_agent"] [("parent", "update")]) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+            exact ⟨⟨hCheckRel "creator" (by decide) (by decide) (by decide),
+              hCheckRel "working_agent" (by decide) (by decide) (by decide)⟩,
+              hCheckEdge "parent" "update" (Or.inr ⟨by simp, rfl⟩) (Or.inr (Or.inl rfl))⟩
+          · have hD : (tenantPolicy.find? (·.name == "goal_controls")).bind (fun r => r.permissions.find? (·.name == "interrupt")) = none := rfl
+            have hR : ((tenantPolicy.find? (·.name == "goal_controls")).map (fun d => d.relations.any (·.name == "interrupt"))).getD false = false := rfl
+            rw [hD]; simp [hOwnerNe, hR]
+          · have hD : (tenantPolicy.find? (·.name == "goal_receipts")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader"] [("parent", "read")]) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+            exact ⟨⟨hCheckRel "creator" (by decide) (by decide) (by decide),
+              hCheckRel "reader" (by decide) (by decide) (by decide)⟩,
+              hCheckEdge "parent" "read" (Or.inr ⟨by simp, rfl⟩) (Or.inl rfl)⟩
+          · have hD : (tenantPolicy.find? (·.name == "goal_receipts")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator"] []) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false]
+            exact hCheckRel "creator" (by decide) (by decide) (by decide)
+          · have hD : (tenantPolicy.find? (·.name == "goal_receipts")).bind (fun r => r.permissions.find? (·.name == "interrupt")) = none := rfl
+            have hR : ((tenantPolicy.find? (·.name == "goal_receipts")).map (fun d => d.relations.any (·.name == "interrupt"))).getD false = false := rfl
+            rw [hD]; simp [hOwnerNe, hR]
+          · have hD : (tenantPolicy.find? (·.name == "agent_children")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator"] [("parent", "memory_write")]) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+            refine ⟨hCheckRel "creator" (by decide) (by decide) (by decide), ?_⟩
+            rw [List.any_eq_false]
+            intro f hf
+            cases hSubj : f.subject with
+            | actor _ => simp
+            | wildcard => simp
+            | entitySet _ _ _ => simp
+            | object pRes pId =>
+              by_cases hF : f.resource == "agent_children" && f.id == id && f.relation == "parent"
+              · simp only [Bool.and_eq_true, beq_iff_eq] at hF
+                simp [hNoAgentMemoryWrite f hf hF.1.1 hF.2 pRes pId hSubj k]
+              · simp only [Bool.not_eq_true] at hF; simp [hF]
+          · have hD : (tenantPolicy.find? (·.name == "agent_children")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator"] [("parent", "memory_write")]) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+            refine ⟨hCheckRel "creator" (by decide) (by decide) (by decide), ?_⟩
+            rw [List.any_eq_false]
+            intro f hf
+            cases hSubj : f.subject with
+            | actor _ => simp
+            | wildcard => simp
+            | entitySet _ _ _ => simp
+            | object pRes pId =>
+              by_cases hF : f.resource == "agent_children" && f.id == id && f.relation == "parent"
+              · simp only [Bool.and_eq_true, beq_iff_eq] at hF
+                simp [hNoAgentMemoryWrite f hf hF.1.1 hF.2 pRes pId hSubj k]
+              · simp only [Bool.not_eq_true] at hF; simp [hF]
+          · have hD : (tenantPolicy.find? (·.name == "agent_children")).bind (fun r => r.permissions.find? (·.name == "interrupt")) = none := rfl
+            have hR : ((tenantPolicy.find? (·.name == "agent_children")).map (fun d => d.relations.any (·.name == "interrupt"))).getD false = false := rfl
+            rw [hD]; simp [hOwnerNe, hR]
+          · have hD : (tenantPolicy.find? (·.name == "agent_memory")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader"] []) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+            exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide),
+              hCheckRel "reader" (by decide) (by decide) (by decide)⟩
+          · have hD : (tenantPolicy.find? (·.name == "agent_memory")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator"] []) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false]
+            exact hCheckRel "creator" (by decide) (by decide) (by decide)
+          · have hD : (tenantPolicy.find? (·.name == "agent_memory")).bind (fun r => r.permissions.find? (·.name == "interrupt")) = none := rfl
+            have hR : ((tenantPolicy.find? (·.name == "agent_memory")).map (fun d => d.relations.any (·.name == "interrupt"))).getD false = false := rfl
+            rw [hD]; simp [hOwnerNe, hR]
+          · have hD : (tenantPolicy.find? (·.name == "agent_memory_facts")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader"] []) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+            exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide),
+              hCheckRel "reader" (by decide) (by decide) (by decide)⟩
+          · have hD : (tenantPolicy.find? (·.name == "agent_memory_facts")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator"] []) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false]
+            exact hCheckRel "creator" (by decide) (by decide) (by decide)
+          · have hD : (tenantPolicy.find? (·.name == "agent_memory_facts")).bind (fun r => r.permissions.find? (·.name == "interrupt")) = none := rfl
+            have hR : ((tenantPolicy.find? (·.name == "agent_memory_facts")).map (fun d => d.relations.any (·.name == "interrupt"))).getD false = false := rfl
+            rw [hD]; simp [hOwnerNe, hR]
+          · have hD : (tenantPolicy.find? (·.name == "workspaces")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader", "writer", "integrator"] []) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+            exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide),
+              hCheckRel "reader" (by decide) (by decide) (by decide),
+              hCheckRel "writer" (by decide) (by decide) (by decide),
+              hCheckRel "integrator" (by decide) (by decide) (by decide)⟩
+          · have hD : (tenantPolicy.find? (·.name == "workspaces")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator", "writer", "integrator"] []) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+            exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide),
+              hCheckRel "writer" (by decide) (by decide) (by decide),
+              hCheckRel "integrator" (by decide) (by decide) (by decide)⟩
+          · have hD : (tenantPolicy.find? (·.name == "workspaces")).bind (fun r => r.permissions.find? (·.name == "interrupt")) = none := rfl
+            have hR : ((tenantPolicy.find? (·.name == "workspaces")).map (fun d => d.relations.any (·.name == "interrupt"))).getD false = false := rfl
+            rw [hD]; simp [hOwnerNe, hR]
+          · have hD : (tenantPolicy.find? (·.name == "workspace_children")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator"] [("parent", "read")]) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+            exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide),
+              hCheckEdge "parent" "read" (Or.inr ⟨by simp, rfl⟩) (Or.inl rfl)⟩
+          · have hD : (tenantPolicy.find? (·.name == "workspace_children")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator"] [("parent", "update")]) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+            exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide),
+              hCheckEdge "parent" "update" (Or.inr ⟨by simp, rfl⟩) (Or.inr (Or.inl rfl))⟩
+          · have hD : (tenantPolicy.find? (·.name == "workspace_children")).bind (fun r => r.permissions.find? (·.name == "interrupt")) = none := rfl
+            have hR : ((tenantPolicy.find? (·.name == "workspace_children")).map (fun d => d.relations.any (·.name == "interrupt"))).getD false = false := rfl
+            rw [hD]; simp [hOwnerNe, hR]
+          · have hD : (tenantPolicy.find? (·.name == "children")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader", "working_agent"] [("parent", "read")]) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+            exact ⟨⟨hCheckRel "creator" (by decide) (by decide) (by decide),
+              hCheckRel "reader" (by decide) (by decide) (by decide),
+              hCheckRel "working_agent" (by decide) (by decide) (by decide)⟩,
+              hCheckEdge "parent" "read" (Or.inr ⟨by simp, rfl⟩) (Or.inl rfl)⟩
+          · have hD : (tenantPolicy.find? (·.name == "children")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator", "working_agent"] [("parent", "update")]) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+            exact ⟨⟨hCheckRel "creator" (by decide) (by decide) (by decide),
+              hCheckRel "working_agent" (by decide) (by decide) (by decide)⟩,
+              hCheckEdge "parent" "update" (Or.inr ⟨by simp, rfl⟩) (Or.inr (Or.inl rfl))⟩
+          · have hD : (tenantPolicy.find? (·.name == "children")).bind (fun r => r.permissions.find? (·.name == "interrupt")) = none := rfl
+            have hR : ((tenantPolicy.find? (·.name == "children")).map (fun d => d.relations.any (·.name == "interrupt"))).getD false = false := rfl
+            rw [hD]; simp [hOwnerNe, hR]
+          · have hD : (tenantPolicy.find? (·.name == "session_interrupts")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator"] [("parent", "read")]) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+            exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide),
+              hCheckEdge "parent" "read" (Or.inr ⟨by simp, rfl⟩) (Or.inl rfl)⟩
+          · have hD : (tenantPolicy.find? (·.name == "session_interrupts")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator"] [("parent", "interrupt")]) := rfl
+            rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
+            exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide),
+              hCheckEdge "parent" "interrupt" (Or.inr ⟨by simp, rfl⟩) (Or.inr (Or.inr rfl))⟩
+          · have hD : (tenantPolicy.find? (·.name == "session_interrupts")).bind (fun r => r.permissions.find? (·.name == "interrupt")) = none := rfl
+            have hR : ((tenantPolicy.find? (·.name == "session_interrupts")).map (fun d => d.relations.any (·.name == "interrupt"))).getD false = false := rfl
+            rw [hD]; simp [hOwnerNe, hR]
+      exact ⟨hEval "read" (Or.inl rfl), hEval "update" (Or.inr (Or.inl rfl)),
+        hEval "interrupt" (Or.inr (Or.inr rfl))⟩
+  intro fuel res id hRes
+  have h := hAll fuel res id hRes
+  exact ⟨h.1, h.2.1⟩
 
 /-- **Universal Private Session & Memory Privacy Even On Normally Created Docs
 With `creator_revoker` (`agent_owner_has_no_session_or_memory_access`):**
@@ -1707,9 +1818,9 @@ theorem agent_owner_has_no_session_or_memory_access
         have hRead := hCheckRel "reader" (by decide) (by decide)
         have hWork := hCheckRel "working_agent" (by decide) (by decide)
         rcases hPrivRes with rfl | rfl | rfl <;> rcases hP with rfl | rfl | rfl
-        · have hDef : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader", "working_agent"] []) := rfl
+        · have hDef : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader", "replier", "working_agent"] []) := rfl
           rw [hDef]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
-          exact ⟨hCreat, hRead, hWork⟩
+          exact ⟨hCreat, hRead, hCheckRel "replier" (by decide) (by decide), hWork⟩
         · have hDef : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator", "working_agent"] []) := rfl
           rw [hDef]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
           exact ⟨hCreat, hWork⟩
@@ -1778,11 +1889,15 @@ theorem agent_owner_has_no_session_or_memory_access
     rcases hPrivRes with rfl | rfl | rfl
     · have hDef : tenantPolicy.find? (·.name == "sessions") =
           some { name := "sessions"
-                 relations := [⟨"parent", ["tenant_agents"], []⟩, ⟨"creator", ["actor"], ["reader", "working_agent"]⟩,
+                 relations := [⟨"parent", ["tenant_agents"], []⟩, ⟨"creator", ["actor"], ["reader", "replier", "working_agent"]⟩,
                    ⟨"creator_revoker", ["tenants->tenant_owner"], ["creator"]⟩,
-                   ⟨"reader", ["actor"], []⟩, ⟨"working_agent", ["actor"], []⟩]
-                 permissions := [permission "read" ["creator", "reader", "working_agent"] [],
+                   ⟨"reader", ["actor"], []⟩, ⟨"replier", ["actor"], []⟩, ⟨"working_agent", ["actor"], []⟩]
+                 permissions := [permission "read" ["creator", "reader", "replier", "working_agent"] [],
+                   permission "reply" ["replier"] [],
+                   permission "manage_access" ["creator"] [],
+                   permission "deliver" ["creator", "replier", "working_agent"] [],
                    permission "update" ["creator", "working_agent"] [],
+                   permission "interrupt" ["creator", "working_agent"] [],
                    permission "delete" ["creator"] [("parent", "session_delete")]]
                  create := some ("parent", "invoke") } := rfl
       rw [hDef]; dsimp only
@@ -1849,7 +1964,9 @@ theorem tenant_creator_grants_no_node_admin :
 theorem every_tenant_child_resource_has_create_gate :
     (tenantOwnedResources ++ tenantLineageResources).all (fun r =>
       match (tenantPolicy.find? (·.name == r)).bind (·.create) with
-      | some ("parent", _) => true
+      | some (rel, _) =>
+          rel == "parent" ||
+          ((r == "delivered_requests" || r == "session_access_grants") && rel == "session")
       | _ => false) = true := by decide
 
 /-- **Complete Policy Create-Gate Audit (`every_parented_resource_has_create_gate`):**
@@ -1858,17 +1975,19 @@ all Node-tier operational/transport resources: `operations`, `owed_deliveries`,
 `application_pairings`, `pairing_observations`, `discovery`, `scoped_discovery`,
 `enrollment_records`, `command_task_runs`, `tenant_registrations`,
 `shared_inference_backends`, `blob_cache`, `tool_service_registries`, `tenants`,
-and every tenant-tier & lineage resource) has an explicit `create := some ("parent", _)`
-gate; and every resource without a `"parent"` relation (`nodes`, `device_groups`)
-is refused by `parentTypeAdmitted`! -/
+and every tenant-tier & lineage resource) has an explicit `create` gate on its
+governing `"parent"` (or `"session"` for `delivered_requests`) relation; and
+every resource without a `"parent"` relation (`nodes`, `device_groups`) is
+refused by `parentTypeAdmitted`! -/
 theorem every_parented_resource_has_create_gate :
     tenantPolicy.all (fun defn =>
       if defn.relations.any (·.name == "parent") then
         match defn.create with
-        | some ("parent", _) => true
+        | some (rel, _) => rel == "parent" || (defn.name == "delivered_requests" && rel == "session")
         | _ => false
       else
-        defn.name == "nodes" || defn.name == "device_groups") = true := by decide
+        defn.name == "nodes" || defn.name == "device_groups" ||
+        (defn.name == "session_access_grants" && defn.create == some ("session", "manage_access"))) = true := by decide
 
 theorem post_bootstrap_node_creation_refused (hostingNodeId : String) (s : State) (actor : DID)
     (nodeId parentRes parentId : String) :
@@ -1879,7 +1998,7 @@ theorem device_group_admitted_create_refused (hostingNodeId : String) (s : State
     (dgId parentRes parentId : String) :
     admittedCreate hostingNodeId s actor "device_groups" dgId parentRes parentId = s := by
   have hFalse : parentTypeAdmitted "device_groups" parentRes = false := by
-    simp [parentTypeAdmitted, tenantPolicy, transportResource]
+    simp [parentTypeAdmitted, gatedRelation, tenantPolicy, transportResource]
   simp [admittedCreate, hFalse]
 
 /-! ## Single-Parent Invariant & General Isolation / Preservation Theorems -/
@@ -1966,7 +2085,7 @@ inductive AdmittedStep (hostingNodeId : String) : DID → State → State → Pr
         { s with
           objects := ⟨res, id, (createdCustody s actor res id parentRes parentId).1⟩ :: s.objects
           relations := (createdCustody s actor res id parentRes parentId).2 ++
-            ⟨res, id, "parent", .object parentRes parentId⟩ :: s.relations }
+            ⟨res, id, gatedRelation res, .object parentRes parentId⟩ :: s.relations }
   | createSourceReceipt (s : State) (actor : DID) (receiptId : String) (wsOpt : Option String)
       (hNotCust : isCustodianDid actor = false)
       (hFresh : s.objects.any (fun o => o.resource == "source_receipts" && o.id == receiptId) = false)
@@ -2420,7 +2539,7 @@ theorem tenant_read_false_preserved {s s' : State} {d : DID} {tid : String}
 
 private theorem parentTypeAdmitted_nodes_false (parentRes : String) :
     parentTypeAdmitted "nodes" parentRes = false := by
-  simp [parentTypeAdmitted, tenantPolicy]
+  simp [parentTypeAdmitted, gatedRelation, tenantPolicy]
 
 theorem admitted_step_preserves_secret_custody_inv {hostingNodeId : String} {actor : DID}
     {s s' : State}
@@ -2452,17 +2571,17 @@ theorem admitted_step_preserves_secret_custody_inv {hostingNodeId : String} {act
       · exact absurd hR hNotTenant
       · exact ho'
     have hRelSub : ∀ f ∈ (createdCustody s actor res id parentRes parentId).2 ++
-        ⟨res, id, "parent", .object parentRes parentId⟩ :: s.relations,
+        ⟨res, id, gatedRelation res, .object parentRes parentId⟩ :: s.relations,
         f.resource = "nodes" → f.id = hostingNodeId → f.relation = "administrator" →
         f ∈ s.relations := by
-      intro f hf hR _ hA
+      intro f hf hR _ _
       simp only [List.mem_append, List.mem_cons] at hf
       rcases hf with hE | rfl | hf'
       · exact absurd hR (hExtraNoTenant f hE).2.1
-      · simp at hA
+      · exact absurd hR hNotNodes
       · exact hf'
     have hTenRelSub : ∀ f ∈ (createdCustody s actor res id parentRes parentId).2 ++
-        ⟨res, id, "parent", .object parentRes parentId⟩ :: s.relations,
+        ⟨res, id, gatedRelation res, .object parentRes parentId⟩ :: s.relations,
         f.resource = "tenants" → f ∈ s.relations := by
       intro f hf hR
       simp only [List.mem_append, List.mem_cons] at hf
@@ -2474,7 +2593,7 @@ theorem admitted_step_preserves_secret_custody_inv {hostingNodeId : String} {act
         (actorTenants { s with
           objects := ⟨res, id, (createdCustody s actor res id parentRes parentId).1⟩ :: s.objects
           relations := (createdCustody s actor res id parentRes parentId).2 ++
-            ⟨res, id, "parent", .object parentRes parentId⟩ :: s.relations } d).isEmpty = true := by
+            ⟨res, id, gatedRelation res, .object parentRes parentId⟩ :: s.relations } d).isEmpty = true := by
       intro d hEmp
       rw [actorTenants_empty_iff] at hEmp ⊢
       intro o ho hR
@@ -2495,7 +2614,7 @@ theorem admitted_step_preserves_secret_custody_inv {hostingNodeId : String} {act
       rcases hf with hE | rfl | hf'
       · have hBad := (hExtraNoTenant f hE).2.2
         simp [hSec, hRtw] at hBad
-      · simp at hRtw
+      · rw [hNotSecret] at hSec; cases hSec
       · obtain ⟨d, hSubj, hNC, hEmp, hNoAdm⟩ := hRelInv f hf' hSec hRtw
         exact ⟨d, hSubj, hNC, hKeepTenants _ hEmp,
           nodes_update_false_preserved hNoAdm hUniq hAdmActors hObjSub
@@ -3787,7 +3906,7 @@ theorem tenant_subgraph_no_create_or_injection
     (hChild : childRes ∈ tenantOwnedResources ++ tenantLineageResources)
     (hParentIn : inSubgraph parentRes parentId) :
     gatedCreateAllowed tenantPolicy s actor childRes parentRes parentId = false ∧
-    parentLinkAllowed tenantPolicy s actor ⟨childRes, childId, "parent", .object parentRes parentId⟩ = false := by
+    parentLinkAllowed tenantPolicy s actor ⟨childRes, childId, gatedRelation childRes, .object parentRes parentId⟩ = false := by
   have hGate := every_tenant_child_resource_has_create_gate
   rw [List.all_eq_true] at hGate
   have hR := hGate childRes hChild
@@ -3795,17 +3914,13 @@ theorem tenant_subgraph_no_create_or_injection
   | none => simp [hFind] at hR
   | some gate =>
     rcases gate with ⟨parentRel, req⟩
-    simp only [hFind] at hR
-    split at hR
-    · rename_i _ req' hEq
-      have hPair : parentRel = "parent" ∧ req = req' := by simpa using hEq
-      rcases hPair with ⟨rfl, rfl⟩
-      have hNoPerm := tenant_subgraph_isolation s inSubgraph actor hClosed hNoStanding
-        5 parentRes parentId req hParentIn
-      constructor
-      · simp [gatedCreateAllowed, hFind, hNoPerm]
-      · simp [parentLinkAllowed, hFind, hNoPerm]
-    · cases hR
+    have hNoPerm := tenant_subgraph_isolation s inSubgraph actor hClosed hNoStanding
+      5 parentRes parentId req hParentIn
+    have hRelEq : gatedRelation childRes = parentRel := by
+      simp [gatedRelation, hFind]
+    constructor
+    · simp [gatedCreateAllowed, hFind, hNoPerm]
+    · simp [parentLinkAllowed, hFind, hRelEq, hNoPerm]
 
 /-- **Post-State Closure & Existence Preservation Over `AdmittedStep`
 (`admitted_step_preserves_outsider_isolation`):**
@@ -4203,9 +4318,9 @@ theorem tenant_isolation
     allowed fuel s actor res id "update" = false ∧
     allowed fuel s actor res id "delete" = false ∧
     gatedCreateAllowed tenantPolicy s actor childRes res id = false ∧
-    parentLinkAllowed tenantPolicy s actor ⟨childRes, childId, "parent", .object res id⟩ = false ∧
+    parentLinkAllowed tenantPolicy s actor ⟨childRes, childId, gatedRelation childRes, .object res id⟩ = false ∧
     reparentAllowed fuel s actor res id targetParentRes targetParentId = false ∧
-    reparentAllowed fuel s actor childRes childId res id = false ∧
+    linkAllowed fuel s actor ⟨childRes, childId, gatedRelation childRes, .object res id⟩ = false ∧
     mayManage fuel s actor ⟨res, id, relName, subj⟩ = false ∧
     mayManage fuel s actor ⟨"tenants", t, relName, subj⟩ = false := by
   have hRead := tenant_subgraph_isolation s inSubgraph actor hClosed hNoStanding fuel res id "read" hDIn
@@ -4222,7 +4337,7 @@ theorem tenant_isolation
     fuel ⟨"tenants", t, relName, subj⟩ hTIn
   refine ⟨hRead, hUpdate, hDelete, hCreate, hLink, ?_, ?_, hManageD, hManageT⟩
   · simp [reparentAllowed, linkAllowed, hManageOut]
-  · simp [reparentAllowed, linkAllowed, hLink]
+  · simp [linkAllowed, hLink]
 
 /-! ## NAC Recipients, Native Ownership, ACP/NAC Suspension & Multi-Tenant NAC Delegation -/
 
@@ -5026,8 +5141,7 @@ theorem deleting_registration_suspends_only_target_tenant :
 witness. -/
 theorem dangling_ref_witness :
     let s0 := twoTenantWitness
-    let sReq := admittedCreate "node-1" s0 "user-a" "delivered_requests" "ra" "tenant_agents" "eng-a"
-    let sLinked := admittedGrant "node-1" 6 sReq "user-a" ⟨"delivered_requests", "ra", "session", .object "sessions" "sess-a"⟩
+    let sLinked := admittedCreate "node-1" s0 "user-a" "delivered_requests" "ra" "sessions" "sess-a"
     let sSel := admittedGrant "node-1" 6 s0 "user-a" ⟨"tenant_configuration", "tools-a", "selected_by", .entitySet "tenant_agents" "eng-a" "executor"⟩
     let sSelNoSess := admittedDelete "node-1" 6 sSel "user-a" "sessions" "sess-a"
     deletePermitted "node-1" 6 sLinked "user-a" "sessions" "sess-a" = false ∧
@@ -5291,9 +5405,7 @@ holds `session_delete`), yet can erase the entire leaf-to-session chain
 theorem co_owner_private_lineage_no_update_and_erasable :
     let sWithCoOwner := admittedGrant "node-1" 6 twoTenantWitness "user-a"
       ⟨"tenants", "tenant-a", "tenant_owner", .actor "co-owner-a"⟩
-    let sReq := admittedCreate "node-1" sWithCoOwner "user-a" "delivered_requests" "req-a" "tenant_agents" "eng-a"
-    let sReqLinked := admittedGrant "node-1" 6 sReq "user-a"
-      ⟨"delivered_requests", "req-a", "session", .object "sessions" "sess-a"⟩
+    let sReqLinked := admittedCreate "node-1" sWithCoOwner "user-a" "delivered_requests" "req-a" "sessions" "sess-a"
     let sBudget := admittedCreate "node-1" sReqLinked "user-a" "request_retry_budgets" "bud-a" "delivered_requests" "req-a"
     let sDelBud := admittedDelete "node-1" 6 sBudget "co-owner-a" "request_retry_budgets" "bud-a"
     let sDelReq := admittedDelete "node-1" 6 sDelBud "co-owner-a" "delivered_requests" "req-a"
@@ -5407,6 +5519,7 @@ def singleHouseholdState : State :=
       , ⟨"discovery", "disc", "runtime"⟩
       , ⟨"scoped_discovery", "sdisc", "runtime"⟩
       , ⟨"enrollment_records", "enr", "runtime"⟩
+      , ⟨"session_access_grants", "share", "user"⟩
       , ⟨"command_task_runs", "cmd-run", "user"⟩
       , ⟨"default_agent_selections", "sel", "user"⟩
       , ⟨"configuration", "cfg", "user"⟩
@@ -5440,6 +5553,7 @@ def singleHouseholdState : State :=
       , ⟨"discovery", "disc", "parent", .object "nodes" "node"⟩
       , ⟨"scoped_discovery", "sdisc", "parent", .object "nodes" "node"⟩
       , ⟨"enrollment_records", "enr", "parent", .object "nodes" "node"⟩
+      , ⟨"session_access_grants", "share", "session", .object "sessions" "sess"⟩
       , ⟨"command_task_runs", "cmd-run", "parent", .object "nodes" "node"⟩
       , ⟨"default_agent_selections", "sel", "parent", .object "nodes" "node"⟩
       , ⟨"configuration", "cfg", "parent", .object "nodes" "node"⟩
@@ -5484,6 +5598,7 @@ def singleTenantState : State :=
       , ⟨"discovery", "disc", "runtime"⟩
       , ⟨"scoped_discovery", "sdisc", "runtime"⟩
       , ⟨"enrollment_records", "enr", "runtime"⟩
+      , ⟨"session_access_grants", "share", "user"⟩
       , ⟨"command_task_runs", "cmd-run", "user"⟩
       , ⟨"tenant_default_agent_selections", "sel", "custodian:default-tenant"⟩
       , ⟨"tenant_configuration", "cfg", "custodian:default-tenant"⟩
@@ -5521,6 +5636,7 @@ def singleTenantState : State :=
       , ⟨"discovery", "disc", "parent", .object "nodes" "node"⟩
       , ⟨"scoped_discovery", "sdisc", "parent", .object "nodes" "node"⟩
       , ⟨"enrollment_records", "enr", "parent", .object "nodes" "node"⟩
+      , ⟨"session_access_grants", "share", "session", .object "sessions" "sess"⟩
       , ⟨"command_task_runs", "cmd-run", "parent", .object "nodes" "node"⟩
       , ⟨"tenant_default_agent_selections", "sel", "parent", .object "tenants" "default-tenant"⟩
       , ⟨"tenant_configuration", "cfg", "parent", .object "tenants" "default-tenant"⟩
@@ -5585,6 +5701,7 @@ def householdRefinementMatrix : List (String × String × List String) :=
   , ("discovery", "disc", ["read", "update", "delete"])
   , ("scoped_discovery", "sdisc", ["read", "update", "delete"])
   , ("enrollment_records", "enr", ["read", "update", "delete"])
+  , ("session_access_grants", "share", ["read", "update", "delete"])
   , ("command_task_runs", "cmd-run", ["read", "update", "delete"])
   , ("default_agent_selections", "sel", ["read", "update", "delete"])
   , ("configuration", "cfg", ["read", "update", "delete"])

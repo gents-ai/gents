@@ -58,7 +58,7 @@ impl HomePolicyIds {
     /// counter 0, so every such home holds the same IDs.
     pub fn node_store() -> &'static Self {
         const NODE_STORE: HomePolicyIds = HomePolicyIds {
-            household: "6d13b75f247aa8d6733f21a8d1fd423f1e11e65fe40de843070ffbcd08a6a584",
+            household: "eb3b45ee557bd6790a08c37ac9692bacd04a5efba07432c521634691743ca3b3",
             client_journal: "0db680be49781d06d5793ca0eecc8fad2b1a5d05467c535325ddeb148f679b9c",
             tool_file_change: "2e14bb0746cf90a5e955db6b9bb5d9098f6aa0776849c8bcb68db4dd1e67ea82",
             transport_v2: false,
@@ -72,7 +72,7 @@ impl HomePolicyIds {
     /// home holds the same IDs. gents-store checks them against the seeds.
     pub fn embedded_vera() -> &'static Self {
         const EMBEDDED_VERA: HomePolicyIds = HomePolicyIds {
-            household: "41ec8957dc4ec214ee64bdb220fa4550ecafc934bd1ef6c4a26eaeb8ea29f175",
+            household: "669cb055f58e055a91fa718a69065f63d3018842fa0c021f056d7862c218bcff",
             client_journal: "3069ff3160b8a3ed61b522b0e1dff69612fcb309375601269fc41a52d8a603d5",
             tool_file_change: "6188973832f38c37031c02018f41d408e0a442c059c87fe677fb9dd6a632ff97",
             transport_v2: false,
@@ -82,7 +82,7 @@ impl HomePolicyIds {
 
     pub fn embedded_vera_transport_v2() -> &'static Self {
         static V2: HomePolicyIds = HomePolicyIds {
-            household: "a1d632bf8d30244ef6e1cbc77898ee2ee8ea1e6dded6d1dee3a7d84ab1e9cbcb",
+            household: "12a5afd2a181d3bf2be76352e2a328b302a1d44702571835c43f63f4633bb4ed",
             client_journal: "3069ff3160b8a3ed61b522b0e1dff69612fcb309375601269fc41a52d8a603d5",
             tool_file_change: "6188973832f38c37031c02018f41d408e0a442c059c87fe677fb9dd6a632ff97",
             transport_v2: true,
@@ -143,9 +143,9 @@ mod tests {
         for (path, sdl) in bundled_sdl() {
             let v2_sdl = v2.render(&sdl);
             let old_sdl = legacy.render(&sdl);
-            let transport = ["discovery", "scoped_discovery", "enrollment_records"]
+            let transport = crate::REPLICATED_PROTOCOL_COLLECTION_NAMES
                 .iter()
-                .any(|resource| sdl.contains(&format!("resource: \"{resource}\") @branchable {{")));
+                .any(|name| sdl.contains(&format!("type {name} ")));
             gated += usize::from(transport);
             let binding = "publisher_node: Node @immutable @policy(relation: \"parent\")";
             assert_eq!(v2_sdl.contains(binding), transport, "{}", path.display());
@@ -157,7 +157,7 @@ mod tests {
                 path.display()
             );
         }
-        assert_eq!(gated, 9);
+        assert_eq!(gated, crate::REPLICATED_PROTOCOL_COLLECTION_NAMES.len());
     }
 
     #[test]

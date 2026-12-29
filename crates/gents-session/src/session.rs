@@ -54,7 +54,7 @@ pub use history_fixture::import_history_observation_as;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use history_fixture::publish_signed_history;
 #[cfg(any(test, feature = "test-fixtures"))]
-pub use history_fixture::{import_history_observation, HistoryObservation};
+pub use history_fixture::{import_history_observation, HistoryObservation, HistoryObservationRows};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use history_fixture::{
     signed_claimed_authored_request, signed_claimed_authored_request_with_retry,

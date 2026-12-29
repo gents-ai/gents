@@ -19,7 +19,11 @@ async fn seed_unrelated_completed_requests(
     let data = access
         .write(
             "context_accounting.unrelated_fixture",
-            &format!("mutation {{ create_AgentRequest(input: {input}) {{ _docID }} }}"),
+            &gents_store::test_support::filed_rows_as(
+                access,
+                &format!("mutation {{ create_AgentRequest(input: {input}) {{ _docID }} }}"),
+            )
+            .await,
         )
         .await
         .unwrap();

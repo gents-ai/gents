@@ -32,8 +32,10 @@ pub async fn load_latest_session_context_calls(
     let (null_candidates, empty_candidates) = gents_store::views::read_views(
         access,
         &(
-            ContextCalls::retained_null(node_did.trim(), lower_bound.clone()).limit(1),
-            ContextCalls::retained_empty(node_did.trim(), lower_bound.clone()).limit(1),
+            ContextCalls::retained_null(node_did.trim(), session_id.trim(), lower_bound.clone())
+                .limit(1),
+            ContextCalls::retained_empty(node_did.trim(), session_id.trim(), lower_bound.clone())
+                .limit(1),
         ),
     )
     .await?;
@@ -59,16 +61,24 @@ pub async fn load_latest_session_context_calls(
             let mut views = Vec::new();
             if has_null {
                 views.push(
-                    ContextCalls::retained_null(node_did.trim(), lower_bound.clone())
-                        .for_requests(request_ids.clone())
-                        .limit(CONTEXT_CALL_LIMIT as u64),
+                    ContextCalls::retained_null(
+                        node_did.trim(),
+                        session_id.trim(),
+                        lower_bound.clone(),
+                    )
+                    .for_requests(request_ids.clone())
+                    .limit(CONTEXT_CALL_LIMIT as u64),
                 );
             }
             if has_empty {
                 views.push(
-                    ContextCalls::retained_empty(node_did.trim(), lower_bound.clone())
-                        .for_requests(request_ids)
-                        .limit(CONTEXT_CALL_LIMIT as u64),
+                    ContextCalls::retained_empty(
+                        node_did.trim(),
+                        session_id.trim(),
+                        lower_bound.clone(),
+                    )
+                    .for_requests(request_ids)
+                    .limit(CONTEXT_CALL_LIMIT as u64),
                 );
             }
             gents_store::views::read_views(access, &views)

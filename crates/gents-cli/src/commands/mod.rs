@@ -7,6 +7,7 @@ pub(crate) mod bulletin;
 pub(crate) mod chat;
 pub(crate) mod claude_gateway_login;
 pub(crate) mod claude_login;
+pub(crate) mod client_access;
 pub(crate) mod cloud;
 pub(crate) mod codex_auth_probe;
 pub(crate) mod codex_login;

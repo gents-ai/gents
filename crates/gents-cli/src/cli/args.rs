@@ -162,6 +162,7 @@ fn parse_agent_handle(value: &str) -> Result<String, String> {
 #[derive(Parser)]
 #[command(
     name = "gents",
+    version,
     about = "Local-first CLI for bootstrapping, running, and inspecting a gents runtime",
     help_template = ROOT_HELP_TEMPLATE,
     args_conflicts_with_subcommands = true
@@ -327,6 +328,11 @@ pub(crate) enum RuntimeCommand {
     P2p {
         #[command(subcommand)]
         command: P2pCommand,
+    },
+    #[command(about = "List, approve, deny and revoke client runtime access requests")]
+    ClientAccess {
+        #[command(subcommand)]
+        command: ClientAccessCommand,
     },
     #[command(
         about = "Let a remote assistant such as Claude work with this runtime's sessions over MCP",

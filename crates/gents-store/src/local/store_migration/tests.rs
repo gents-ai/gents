@@ -331,6 +331,31 @@ async fn fresh_1_0_store_writes_typed_manifest_and_refuses_incompatible_homes_by
         fixture.data.join(&older_marker),
         fixture.data.join(PROVENANCE_MARKER),
     )?;
+    // A pre-v3 manifest carrying removed v2 policy fields at the current lineage
+    // must be classified as OtherVersionSchema rather than UnsupportedOrCorrupt.
+    fs::write(
+        manifest_path(&fixture.data),
+        serde_json::to_vec(&serde_json::json!({
+            "contract_version": 2,
+            "lineage": LINEAGE_VERSION,
+            "storage_backend": STORAGE_BACKEND_REGOLITH,
+            "document_acp": "local",
+            "policy_ids": {
+                "household": manifest.policy_ids.household,
+                "legacy_policy": "legacy-removed-policy",
+                "client_journal": manifest.policy_ids.client_journal,
+                "tool_file_change": manifest.policy_ids.tool_file_change,
+            },
+            "schema_fingerprint": manifest.schema_fingerprint,
+        }))?,
+    )?;
+    assert_refused_byte_identical(
+        &fixture.home,
+        &fixture.data,
+        IncompatibleStoreKind::OtherVersionSchema,
+        true,
+    )
+    .await?;
     fs::write(manifest_path(&fixture.data), &original_manifest_bytes)?;
 
     // 3. Newer lineage marker refused as ForeignVersion (never offered for deletion).

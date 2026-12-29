@@ -177,7 +177,7 @@ pub async fn write_pending_agent_request_with_identity(
 }
 
 /// The request already holding `retry_key`, which must be the one `create`
-/// describes. `retry_key` is a unique key, so this read is validated at commit
+/// describes. `retry_key` is unique within a session, so this read is validated at commit
 /// like a read by id, and a concurrent insert of the key aborts the writer
 /// that commits second.
 async fn request_by_retry_key_in_txn(
@@ -186,13 +186,14 @@ async fn request_by_retry_key_in_txn(
     create: &gents_protocol::request_admission::AgentRequestCreate,
 ) -> Result<Option<String>> {
     use gents_protocol::document_query::{
-        fields::agent_request as fields, Filter, Query, Selection,
+        fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
     };
     let rendered = Query::select(
         Selection::doc_id()
             .field(fields::REQUEST_ID)
             .field(fields::SESSION_ID),
     )
+    .filter(filed_under_session(&create.node_did, &create.session_id))
     .filter(Filter::eq(fields::RETRY_KEY, retry_key))
     .limit(2)
     .render();
@@ -659,35 +660,40 @@ pub async fn build_session_message_request(
     build_signed_request(spec, RequestSigner::Identity(signer)).await
 }
 
-/// Moves a staged request to `pending` in the transaction that admits its
-/// workspace binding: the write of the request row is what makes a concurrent
-/// interrupt conflict with the binding (`WorkspaceStaging.tla`).
+/// Writes the request in the transaction that makes its workspace binding: a
+/// staged one moves to `pending`, a running one keeps its state. The changed
+/// request row is what makes a transaction that ends the request conflict with
+/// the binding (`WorkspaceStaging.tla`).
 #[cfg(feature = "embedded-node")]
-pub async fn activate_workspace_bound_in_txn(
+pub async fn write_workspace_bound_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     request_doc_id: &str,
+    from: RequestLifecycleState,
 ) -> Result<()> {
-    let transition = RequestLifecycleState::WorkspaceBindingPending
-        .transition_to(RequestLifecycleState::Pending)?;
-    let activate = {
+    let write = {
         use gents_protocol::document_query::{
             fields::agent_request as fields, Filter, Input, Update,
         };
-        Update::doc(
-            request_doc_id,
-            Input::new().set(fields::LIFECYCLE_STATE, transition.to().as_str()),
-        )
-        .filter(Filter::eq(fields::DOC_ID, request_doc_id).and(Filter::eq(
-            fields::LIFECYCLE_STATE,
-            transition.from().as_str(),
-        )))
-        .render()
+        let mut input = Input::new().set(
+            fields::WORKSPACE_BINDING_REVISION,
+            uuid::Uuid::new_v4().to_string(),
+        );
+        if from == RequestLifecycleState::WorkspaceBindingPending {
+            let activated = from.transition_to(RequestLifecycleState::Pending)?;
+            input = input.set(fields::LIFECYCLE_STATE, activated.to().as_str());
+        }
+        Update::doc(request_doc_id, input)
+            .filter(
+                Filter::eq(fields::DOC_ID, request_doc_id)
+                    .and(Filter::eq(fields::LIFECYCLE_STATE, from.as_str())),
+            )
+            .render()
     };
-    let response = txn.run(&activate).await?;
+    let response = txn.run(&write).await?;
     anyhow::ensure!(
         gents_store::graphql::mutation_documents(&response, "update_AgentRequest")?
             .is_some_and(|rows| rows.len() == 1),
-        "workspace-bound AgentRequest {request_doc_id} was not staged for activation"
+        "workspace-bound AgentRequest {request_doc_id} changed state while its workspace was bound"
     );
     Ok(())
 }
@@ -850,9 +856,10 @@ impl RequestLifecycle {
         super::client::submit_client_request(&access, &create).await?;
         let query = {
             use gents_protocol::document_query::{
-                fields::agent_request as fields, Filter, Query, Selection,
+                fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
             };
             Query::select(Selection::doc_id())
+                .filter(filed_under_session(&node_did, &session_id))
                 .filter(Filter::eq(fields::REQUEST_ID, &request_id))
                 .limit(2)
                 .render()
@@ -972,6 +979,7 @@ impl RequestLifecycle {
             session_id: self.request.session_id.clone(),
             caused_by_source_doc_id: self.request.caused_by_source_doc_id.clone(),
             admitted_client,
+            withhold_ask: self.request.input.withhold_ask,
         })
     }
 
@@ -1079,7 +1087,7 @@ pub async fn created_session_provenance_in_txn(
     }
     let query = {
         use gents_protocol::document_query::{
-            fields::trigger_fire as fields, Filter, Query, Selection,
+            fields::trigger_fire as fields, filed_under_session, Filter, Query, Selection,
         };
         Query::select(
             Selection::new()
@@ -1092,6 +1100,7 @@ pub async fn created_session_provenance_in_txn(
                 .field(fields::SOURCE_COLLECTION)
                 .field(fields::SOURCE_DOC_ID),
         )
+        .filter(filed_under_session(&request.node_did, &request.session_id))
         .filter(Filter::eq(fields::OWNER_DID, &request.node_did))
         .filter(Filter::eq(fields::REQUEST_ID, &request.request_id))
         .limit(2)

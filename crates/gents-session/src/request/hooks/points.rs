@@ -1,6 +1,6 @@
 use super::claim::{combine, ClaimVerdict};
 use super::native::TxnHost;
-use super::owed::{owe, request_session_owner, Owing};
+use super::owed::{observed_request, owe, Owing};
 use super::prepared::{admit, inputs_digest, prepare, Binding, Stale};
 use super::queue_scope::{QueueScopes, SessionRequests};
 use super::registry::{
@@ -84,23 +84,33 @@ async fn stage_must_commit<E>(
 }
 
 /// `request.terminal.stage` (must commit). Called after core's terminal
-/// compare-and-set affected the request's row, in the same transaction.
+/// compare-and-set affected the row `request_doc_id`, in the same transaction.
+/// Only that document is the request: another row may carry its `request_id`.
 pub async fn request_terminal(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,
+    request_doc_id: &str,
     request_id: &str,
     state: RequestLifecycleState,
     reason: &str,
     at: &str,
 ) -> anyhow::Result<()> {
+    let registry = Registry::for_transaction(txn, "request.terminal.stage")?;
+    if registry.request_terminal.is_empty() {
+        return Ok(());
+    }
+    let request = observed_request(txn, request_doc_id).await?;
     let event = RequestTerminal {
         node_did: node_did.to_owned(),
+        session_doc_id: request
+            .as_ref()
+            .map(|request| request.session_doc_id.clone())
+            .unwrap_or_default(),
         request_id: request_id.to_owned(),
         state,
         reason: reason.to_owned(),
         at: at.to_owned(),
     };
-    let registry = Registry::for_transaction(txn, "request.terminal.stage")?;
     let host = TxnHost::new(txn, &registry, OperationContext::default());
     let staged = stage_must_commit(
         txn,
@@ -108,17 +118,21 @@ pub async fn request_terminal(
         &registry.request_terminal,
         &event,
         REQUEST_TERMINAL_STAGE,
-        request_id,
+        request_doc_id,
     )
     .await?;
     if staged.iter().any(Staged::is_owed) {
-        let session = owning_session(request_session_owner(txn, request_id).await);
+        let session = match &request {
+            Some(request) => owning_session(request.session_owner(txn).await),
+            None => None,
+        };
         owe(
             txn,
             &Owing {
                 point: REQUEST_TERMINAL_STAGE,
                 subject: OwedSubject::Request,
                 subject_id: request_id,
+                subject_doc_id: request_doc_id,
                 subject_node_did: node_did,
                 owner: session
                     .as_ref()
@@ -173,6 +187,10 @@ pub async fn session_halt(
                 point: CONTROL_SESSION_HALT,
                 subject: OwedSubject::Session,
                 subject_id: session_id,
+                subject_doc_id: session
+                    .as_ref()
+                    .map(|session| session.doc_id.as_str())
+                    .unwrap_or_default(),
                 subject_node_did: node_did,
                 owner: session
                     .as_ref()
@@ -272,7 +290,7 @@ pub async fn claim_applied_in(
     client: bool,
 ) -> anyhow::Result<()> {
     use gents_protocol::document_query::{
-        fields::trigger_fire as fields, Filter, Query, Selection,
+        fields::trigger_fire as fields, filed_under_session, Filter, Query, Selection,
     };
     let response = txn
         .run(
@@ -285,6 +303,7 @@ pub async fn claim_applied_in(
                     .field(fields::GOAL_MAX_INFRASTRUCTURE_RETRIES)
                     .field(fields::GOAL_ASSIGNMENT_APPLIED),
             )
+            .filter(filed_under_session(&request.node_did, &request.session_id))
             .filter(Filter::eq(fields::OWNER_DID, &request.node_did))
             .filter(Filter::eq(fields::REQUEST_ID, &request.request_id))
             .render(),

@@ -282,6 +282,7 @@ inductive StoreWrapper where
   | agentProvisionErrorAccess
   | agentAdmissionObservationErrorAccess
   | remoteAgentProvisionErrorAuthorization
+  | runtimeRouteErrorAuthorization
   | runtimeSchemaErrorConfig
   | authoredDocumentCreateErrorPublication
   | authoredDocumentCreateErrorUnconfirmed

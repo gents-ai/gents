@@ -387,6 +387,31 @@ impl BoundedQueryTool {
             .collect()
     }
 
+    fn has_signer_filter_field(&self) -> bool {
+        self.decl
+            .filter_fields
+            .iter()
+            .any(|field| field.name == "signer")
+    }
+
+    fn resolve_signer(&self, args: &Map<String, Value>) -> Result<Option<bool>> {
+        if self.has_signer_filter_field() {
+            return Ok(None);
+        }
+        match args.get("signer") {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::Bool(flag)) => {
+                ensure!(
+                    self.decl.fields.iter().any(|allowed| allowed == SIGNER_FIELD),
+                    "signer provenance (`{SIGNER_FIELD}`) is not in the projection allowlist for tool `{}`",
+                    self.decl.tool_name
+                );
+                Ok(Some(*flag))
+            }
+            Some(_) => bail!("tool `{}` signer must be a boolean", self.decl.tool_name),
+        }
+    }
+
     fn resolve_filter(
         &self,
         call: &gents_loop::tool::ToolCallEnvelope,
@@ -397,7 +422,8 @@ impl BoundedQueryTool {
             if matches!(
                 key.as_str(),
                 "fields" | "limit" | "offset" | "order" | "field_page"
-            ) {
+            ) || (key == "signer" && !self.has_signer_filter_field())
+            {
                 continue;
             }
             if let Some(fill) = self
@@ -621,6 +647,21 @@ impl Tool for BoundedQueryTool {
         } else {
             self.decl.description.clone()
         };
+        if self
+            .decl
+            .fields
+            .iter()
+            .any(|allowed| allowed == SIGNER_FIELD)
+            && !self.has_signer_filter_field()
+        {
+            properties.insert(
+                "signer".to_string(),
+                json!({
+                    "type": "boolean",
+                    "description": "Include verified document signer provenance (`_signer`) on each row (equivalent to including `_signer` in `fields`)."
+                }),
+            );
+        }
         properties.insert("field_page".into(), json!({"type":"object","additionalProperties":false,"required":["doc_id","field"],"properties":{"doc_id":{"type":"string"},"field":{"type":"string"},"offset_bytes":{"type":"integer","minimum":0},"expected_hash":{"type":"string"}},"description":"Recover a complete String field in bounded UTF-8 pages. Field must be selected. Use offset 0 first; continue with next_offset_bytes and value_hash as expected_hash. Existing filters and authorization still apply; changed values require restarting."}));
         ToolDefinition {
             name: self.decl.tool_name.clone(),
@@ -663,7 +704,27 @@ impl Tool for BoundedQueryTool {
         {
             filter = None;
         }
-        let project_signer = fields.iter().any(|field| field == SIGNER_FIELD);
+        let explicit_signer = self.resolve_signer(&args.0)?;
+        let field_page = args.0.get("field_page").filter(|v| !v.is_null());
+        if explicit_signer == Some(true) && field_page.is_some() {
+            return Err(anyhow!(
+                "tool `{}` cannot combine `signer: true` with `field_page`",
+                self.decl.tool_name
+            )
+            .into());
+        }
+        let explicit_fields_include_signer =
+            args.0.get("fields").is_some_and(|value| !value.is_null())
+                && fields.iter().any(|field| field == SIGNER_FIELD);
+        if explicit_signer == Some(false) && explicit_fields_include_signer {
+            return Err(anyhow!(
+                "tool `{}` cannot combine `signer: false` with `{SIGNER_FIELD}` in `fields`",
+                self.decl.tool_name
+            )
+            .into());
+        }
+        let project_signer =
+            explicit_signer.unwrap_or_else(|| fields.iter().any(|field| field == SIGNER_FIELD));
         fields.retain(|field| field != SIGNER_FIELD);
         if fields.is_empty() {
             fields.push("_docID".into());
@@ -676,7 +737,6 @@ impl Tool for BoundedQueryTool {
         };
         let scope = CollectionScope::restricted(vec![self.decl.collection.clone()]);
         let mut command: super::QueryParams = params.into();
-        let field_page = args.0.get("field_page").filter(|v| !v.is_null());
         if project_signer && field_page.is_none() {
             command.options.insert("signer".into(), json!(true));
         }
@@ -1641,5 +1701,82 @@ mod tests {
         .await
         .expect("null field_page should be ignored");
         assert_eq!(ok["count"], 1, "{ok}");
+    }
+
+    #[nuclei::test]
+    async fn accepts_signer_boolean_option_matching_allowlist() {
+        let node = node_with_findings().await;
+        let mut with_signer_decl = plain_decl();
+        with_signer_decl.fields.push(SIGNER_FIELD.into());
+        let with_signer =
+            BoundedQueryTool::new(ConfigAccess::local(node.clone()), with_signer_decl);
+        let def = with_signer.definition(String::new()).await;
+        assert_eq!(
+            def.parameters["properties"]["signer"]["type"],
+            json!("boolean"),
+            "{def:?}"
+        );
+
+        let explicit_true = call_unscoped(
+            &with_signer,
+            json!({"fields": ["finding_id"], "signer": true, "limit": 1}),
+        )
+        .await
+        .expect("signer: true should project _signer even when omitted from fields");
+        assert!(
+            explicit_true["results"][0].get(SIGNER_FIELD).is_some(),
+            "{explicit_true}"
+        );
+
+        let explicit_false = call_unscoped(&with_signer, json!({"signer": false, "limit": 1}))
+            .await
+            .expect("signer: false should omit _signer");
+        assert!(
+            explicit_false["results"][0].get(SIGNER_FIELD).is_none(),
+            "{explicit_false}"
+        );
+
+        let conflict_err = call_unscoped(
+            &with_signer,
+            json!({"fields": ["finding_id", SIGNER_FIELD], "signer": false}),
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(
+            conflict_err.contains("cannot combine `signer: false`"),
+            "{conflict_err}"
+        );
+
+        let page_err = call_unscoped(
+            &with_signer,
+            json!({"fields": ["title"], "signer": true, "field_page": {"doc_id": "bae-1", "field": "title"}}),
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(
+            page_err.contains("cannot combine `signer: true` with `field_page`"),
+            "{page_err}"
+        );
+
+        let without_signer = BoundedQueryTool::new(ConfigAccess::local(node), plain_decl());
+        let no_signer_def = without_signer.definition(String::new()).await;
+        assert!(
+            no_signer_def.parameters["properties"]
+                .get("signer")
+                .is_none(),
+            "{no_signer_def:?}"
+        );
+        for flag in [true, false] {
+            let err = call_unscoped(&without_signer, json!({"signer": flag}))
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err.contains("not in the projection allowlist"),
+                "signer={flag}: {err}"
+            );
+        }
     }
 }

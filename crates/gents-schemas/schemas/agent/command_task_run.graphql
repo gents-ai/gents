@@ -1,6 +1,6 @@
-type CommandTaskRun @governed(root: "gents") @policy(id: "$household", resource: "command_task_runs") {
+type CommandTaskRun @governed(root: "gents") @policy(id: "$household", resource: "command_task_runs") @index(fields: ["_nodeID", "run_id"], unique: true) {
     node: Node @immutable @policy(relation: "parent")
-    run_id: String @index(unique: true) @immutable
+    run_id: String @index @immutable
     node_did: String @index @immutable
     task_id: String @index @immutable
     task_doc_id: String @immutable

@@ -339,6 +339,10 @@ pub(crate) async fn start_running_in_txn(
             .filter(Filter::eq(fields::DOC_ID, &start.request))
             .filter(Filter::eq(fields::NODE_DID, &start.agent))
             .filter(Filter::eq(fields::SESSION_ID, &start.session))
+            .filter(gents_protocol::document_query::filed_under_session(
+                &start.agent,
+                &start.session,
+            ))
             .limit(2)
             .render();
             txn.run(&rendered).await?
@@ -392,6 +396,10 @@ pub(crate) async fn start_running_in_txn(
         .filter(Filter::eq(fields::DOC_ID, &start.doc_id))
         .filter(Filter::eq(fields::REQUEST_DOC_ID, &start.request))
         .filter(Filter::eq(fields::SESSION_ID, &start.session))
+        .filter(gents_protocol::document_query::filed_under_session(
+            &start.agent,
+            &start.session,
+        ))
         .filter(Filter::eq(fields::NODE_DID, &start.agent))
         .filter(requester_scope)
         .limit(2)
@@ -462,6 +470,10 @@ pub(crate) async fn start_running_in_txn(
         let filter = Filter::eq(fields::DOC_ID, &start.doc_id)
             .and(Filter::eq(fields::REQUEST_DOC_ID, &start.request))
             .and(Filter::eq(fields::SESSION_ID, &start.session))
+            .and(gents_protocol::document_query::filed_under_session(
+                &start.agent,
+                &start.session,
+            ))
             .and(Filter::eq(fields::NODE_DID, &start.agent))
             .and(Filter::eq(fields::TOOL_CALL_ID, &start.id))
             .and(Filter::eq(fields::TOOL_NAME, &start.name))

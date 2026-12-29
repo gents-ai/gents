@@ -1,4 +1,5 @@
-type AgentToolControlClaim @policy(id: "$household", resource: "children") {
+type AgentToolControlClaim @governed(root: "gents") @policy(id: "$household", resource: "children") {
+    filed_under: AgentSession @immutable @policy(relation: "parent")
     intent_doc_id: String @index @immutable
     intent_json: String @immutable
     agent_did: String @index @immutable

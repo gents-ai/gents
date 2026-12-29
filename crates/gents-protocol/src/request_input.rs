@@ -159,6 +159,11 @@ pub struct RequestInput<A = AttachmentReference> {
     /// `Runtime.TurnProgress.Streak.outOfReads`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub write_within: Option<u32>,
+    /// Withhold the built-in `ask` tool from this request's turn so an
+    /// automated caller (such as an optimization proposer) never stalls
+    /// waiting on a person. Narrows only; never widens configured capabilities.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub withhold_ask: bool,
 }
 
 impl<A> Default for RequestInput<A> {
@@ -178,6 +183,7 @@ impl<A> Default for RequestInput<A> {
             unrestricted_run: false,
             max_turns: None,
             write_within: None,
+            withhold_ask: false,
         }
     }
 }
@@ -288,6 +294,7 @@ impl RequestInput {
                 .goal_assignment
                 .as_ref()
                 .map(|reference| reference.continuation(parent_doc_id)),
+            withhold_ask: self.withhold_ask,
             ..Self::default()
         }
     }

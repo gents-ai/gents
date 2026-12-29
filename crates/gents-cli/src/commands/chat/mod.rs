@@ -600,6 +600,8 @@ mod tests {
         let expected = row.lifecycle_state.unwrap().as_str();
         let mut wire = serde_json::to_value(row).unwrap();
         wire["_docID"] = json!(receipt.request_doc_id);
+        wire["filed_under"] =
+            json!({"node_did": receipt.node_did, "session_id": receipt.session_id});
         let attempts = Arc::new(AtomicUsize::new(0));
         let reads = attempts.clone();
         let app = Router::new().route("/graphql", post(move || {

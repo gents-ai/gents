@@ -260,8 +260,8 @@ pub(crate) async fn prepare_goal_control(
                     &command.command_id,
                 );
                 let response = txn.execute(&format!(r#"{{
-                    Goal(filter: {{session_doc_id: {{_eq: "{}"}}, goal_id: {{_eq: "{}"}}}}, showDeleted: true) {{_docID}}
-                    GoalCreationClaim(filter: {{session_doc_id: {{_eq: "{}"}}, creation_key: {{_eq: "{}"}}}}, showDeleted: true) {{_docID}}
+                    Goal(filter: {{_filed_underID: {{_eq: "{}"}}, goal_id: {{_eq: "{}"}}}}, showDeleted: true) {{_docID}}
+                    GoalCreationClaim(filter: {{_filed_underID: {{_eq: "{}"}}, creation_key: {{_eq: "{}"}}}}, showDeleted: true) {{_docID}}
                 }}"#, escape_graphql_string(&session.doc_id), escape_graphql_string(&identity.goal_id),
                     escape_graphql_string(&session.doc_id), escape_graphql_string(&identity.creation_key))).await?;
                 if ["Goal", "GoalCreationClaim"].into_iter().any(|collection| {

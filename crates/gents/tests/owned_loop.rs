@@ -611,6 +611,7 @@ async fn a_plugin_call_reaches_ask() {
                 session_doc_id: String::new(),
                 agent_doc_id: String::new(),
             }),
+            withhold_ask: false,
         },
     );
     let collected = Box::pin(collect_owned_scripted_stream(

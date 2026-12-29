@@ -726,9 +726,9 @@ def inputEditObservation (i : InputEditCaseWire) : Option InputEditObservation :
   let (before, after, receipt) ← i.run
   pure { before := EditImageWire.ofModel before, after := EditImageWire.ofModel after, receipt }
 
-/-- The session command table indexes `command_id` as unique, so the queue owner
-stores at most one physical command per ID, and its fixture holds one session's
-queue. -/
+/-- The session command table indexes `command_id` with the session it is filed
+under as unique, so the queue owner stores at most one physical command per ID in a
+session, and its fixture holds one session's queue. -/
 def atomicOwnerCase (c : SessionQueue.InputEditCases.Case) : Bool :=
   c.authority.commandIdentityUnique && c.history.all fun step => match step with
     | .apply _ a _ => a.commandIdentityUnique
@@ -807,21 +807,27 @@ def inputEditConcurrentReplay : Family InputEditCaseWire (Option EndpointObserva
   inputs := inputEditCasesNamed ["exact_replay_after_expiry"]
   model := endpointObservation
 
-/-- Two different intents race for one command ID at the endpoint; its unique
-command identity admits one, which the model decides as a lone fresh command,
-and the refused intent leaves its own session untouched. -/
+/-- Two different intents race for one command ID in one session at the endpoint;
+the unique command identity admits one, which the model decides as a lone fresh
+command, and the refused intent has no effect. -/
 @[conformance_family]
 def inputEditRacingIntents : Family InputEditCaseWire (Option EndpointObservation) where
   inputs := inputEditCasesNamed ["local_self_applied"]
   model := endpointObservation
 
-/-- A later intent reuses an applied command ID from another session. With a
-unique command identity the model looks receipts up by command ID alone, so
-the twin is the model's command-identity collision: no receipt answers it and
-the prior receipt and queue stand. -/
+/-- A later intent reuses an applied command ID in the same session: the model's
+command-identity collision. No receipt answers it and the prior receipt and
+queue stand. -/
 @[conformance_family]
 def inputEditLateTwin : Family InputEditCaseWire (Option EndpointObservation) where
   inputs := inputEditCasesNamed ["command_identity_collision"]
+  model := endpointObservation
+
+/-- A command ID applied in one session is used in another: a command of its own,
+decided as if the first did not exist, whose effects and receipt stand. -/
+@[conformance_family]
+def inputEditOtherSession : Family InputEditCaseWire (Option EndpointObservation) where
+  inputs := inputEditCasesNamed ["other_session_same_command_id_applied"]
   model := endpointObservation
 
 /-- The identical signed intent republished after its receipt is refused as a
@@ -843,13 +849,14 @@ example : (SessionQueue.InputEditCases.cases.filter atomicOwnerCase).length = 11
 
 example : (SessionQueue.InputEditCases.cases.filter (!atomicOwnerCase ·)).map (·.name) =
     ["simultaneous_command_identity_collision", "observed_collision_preserves_prior_receipt",
-     "cross_session_collision_preserves_prior_receipt"] := by native_decide
+     "other_session_same_command_id_applied"] := by native_decide
 
 /-- `process_command` leaves a command unanswered when another physical command
-shares its ID, and production never stores two. The unique `command_id` index
+of its session shares its ID, and production never stores two. The unique index
+over `command_id` and the session a command is filed under
 (agent_session_input_edit.graphql) refuses a second local create, which the
 endpoint tests `different_edit_intents_racing_for_one_command_id_admit_one`,
-`late_command_id_twin_in_another_session_is_refused` and
+`late_command_id_twin_in_the_session_is_refused` and
 `identical_edit_republished_after_receipt_is_refused` observe; and a peer
 cannot deliver a twin, because AgentSessionInputEdit is a runtime-local managed
 collection that `add_replicator` refuses
@@ -857,7 +864,7 @@ collection that `add_replicator` refuses
 non-unique command identity are therefore no family: the model leaves each
 unanswered with the queue unchanged. -/
 theorem command_identity_twins_stay_unanswered :
-    (SessionQueue.InputEditCases.cases.filter (!atomicOwnerCase ·)).all fun c =>
+    (SessionQueue.InputEditCases.cases.filter (!·.authority.commandIdentityUnique)).all fun c =>
       SessionQueue.InputEditCases.run c = (c.before, none) := by native_decide
 
 example : (SessionQueue.InputEditCases.cases.find? (·.name == "exact_replay_after_expiry")).all

@@ -206,7 +206,8 @@ impl UserSeededHome {
 
     pub async fn execute(&self, query: &str) -> SeedResponse {
         let result = if query.trim_start().starts_with("mutation") {
-            self.access.write("test.seed", query).await
+            let query = gents_store::test_support::filed_rows_as(&self.access, query).await;
+            self.access.write("test.seed", &query).await
         } else {
             self.access.execute(query).await
         };
@@ -351,7 +352,7 @@ impl UserSeededHome {
                             &serde_json::json!({"input": {
                                 "node_did": node_did, "session_id": session_id,
                                 "requester_did": agent_did, "agent_did": agent_did,
-                                "created_at": "2026-10-24T00:00:00Z",
+                                "_agentID": agent_doc, "created_at": "2026-10-24T00:00:00Z",
                                 "relationships_pending": false,
                             }}),
                         )
@@ -379,6 +380,26 @@ impl UserSeededHome {
             .await?;
         Ok(agent)
     }
+}
+
+/// The document of `agent_did`'s session `other-session`, created when missing.
+pub async fn other_session(
+    home: &UserSeededHome,
+    node_did: &str,
+    agent_did: &str,
+) -> anyhow::Result<String> {
+    let filed = gents_store::test_support::filed_input_as(
+        &home.access,
+        "AgentRequest",
+        serde_json::json!({
+            "node_did": node_did, "session_id": "other-session", "agent_did": agent_did,
+        }),
+    )
+    .await;
+    filed["_filed_underID"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| anyhow::anyhow!("other session document"))
 }
 
 /// Seeds a mutation as the home's User, failing on any GraphQL error.

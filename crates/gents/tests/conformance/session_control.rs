@@ -46,7 +46,7 @@ pub(super) async fn seed_agent_session(
                 "relationships_pending":false});
             let response = txn.execute_with_variables(
                 "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) {_docID} }",
-                &serde_json::json!({"input":input}),
+                &serde_json::json!({"input":gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!(input)).await}),
             ).await?;
             let session_doc = gents_store::graphql::created_doc_id(&response,"AgentSession")?;
             txn.add_resource_relationship("AgentSession", &session_doc, "parent", "agents", agent_doc).await?;
@@ -105,7 +105,13 @@ pub(super) async fn seed_agent_request(
             let create = &create;
             Box::pin(async move {
                 let response = txn
-                    .execute(&create.graphql_mutation().map_err(anyhow::Error::msg)?)
+                    .execute(
+                        &gents_store::test_support::filed_rows_in_txn(
+                            txn,
+                            &create.graphql_mutation().map_err(anyhow::Error::msg)?,
+                        )
+                        .await,
+                    )
                     .await?;
                 let doc = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
                 txn.add_resource_relationship("AgentRequest", &doc, "parent", "agents", agent_doc)

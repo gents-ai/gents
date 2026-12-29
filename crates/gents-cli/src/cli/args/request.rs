@@ -2,8 +2,10 @@ use std::path::PathBuf;
 
 use clap::Subcommand;
 
-use super::{ConfigListArgs, ConfigShowArgs};
-use crate::cli::output_format::OutputFormat;
+use super::ConfigShowArgs;
+use crate::cli::output_format::{
+    TableJsonNdjsonOutputFormat, TableJsonOutputFormat, TextJsonOutputFormat,
+};
 
 #[derive(Subcommand)]
 pub(crate) enum RequestCommand {
@@ -42,8 +44,8 @@ pub(crate) struct RequestPendingArgs {
     pub(crate) node_did: Option<String>,
     #[arg(long)]
     pub(crate) session_id: String,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = TextJsonOutputFormat::Text)]
+    pub(crate) output: TextJsonOutputFormat,
 }
 
 #[derive(clap::Args)]
@@ -155,10 +157,10 @@ pub(crate) struct RequestStopBacklogArgs {
     #[arg(
         long,
         value_enum,
-        default_value_t = OutputFormat::Text,
+        default_value_t = TextJsonOutputFormat::Text,
         help = "Output format; use json for scripts"
     )]
-    pub(crate) output: OutputFormat,
+    pub(crate) output: TextJsonOutputFormat,
 }
 
 #[derive(clap::Args)]
@@ -181,10 +183,10 @@ pub(crate) struct RequestInterruptArgs {
     #[arg(
         long,
         value_enum,
-        default_value_t = OutputFormat::Text,
+        default_value_t = TextJsonOutputFormat::Text,
         help = "Output format; use json for scripts"
     )]
-    pub(crate) output: OutputFormat,
+    pub(crate) output: TextJsonOutputFormat,
     #[arg(long = "request-id")]
     pub(crate) request_id_flag: Option<String>,
     #[arg(value_name = "REQUEST_ID")]
@@ -221,8 +223,8 @@ pub(crate) struct RequestShowArgs {
     pub(crate) graphql: Option<String>,
     #[arg(long)]
     pub(crate) node_did: Option<String>,
-    #[arg(long = "output", value_enum, default_value_t = OutputFormat::Text)]
-    pub(crate) output: OutputFormat,
+    #[arg(long = "output", value_enum, default_value_t = TextJsonOutputFormat::Text)]
+    pub(crate) output: TextJsonOutputFormat,
     #[arg(long = "request-id")]
     pub(crate) request_id_flag: Option<String>,
     #[arg(value_name = "REQUEST_ID")]
@@ -239,12 +241,65 @@ pub(crate) enum SessionCommand {
     Fork(SessionForkArgs),
     #[command(about = "Build or backfill hybrid BM25 + vector search chunks for native sessions")]
     Reindex(SessionReindexArgs),
+    #[command(about = "Grant, revoke, or list access to one session")]
+    Access {
+        #[command(subcommand)]
+        command: SessionAccessCommand,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum SessionAccessCommand {
+    #[command(about = "Grant a DID reader or replier access to one session")]
+    Grant(SessionAccessArgs),
+    #[command(about = "Revoke a DID's reader or replier access to one session")]
+    Revoke(SessionAccessArgs),
+    #[command(about = "List session access grants")]
+    List(SessionAccessListArgs),
+}
+
+#[derive(clap::Args)]
+pub(crate) struct SessionAccessArgs {
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
+    #[arg(long)]
+    pub(crate) graphql: Option<String>,
+    #[arg(long)]
+    pub(crate) node_did: Option<String>,
+    #[arg(long)]
+    pub(crate) session: String,
+    #[arg(long)]
+    pub(crate) requester_did: Option<String>,
+    #[arg(long = "did", value_name = "DID")]
+    pub(crate) subject_did: String,
+    #[arg(long, value_parser = ["reader", "replier"])]
+    pub(crate) role: String,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct SessionAccessListArgs {
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
+    #[arg(long)]
+    pub(crate) graphql: Option<String>,
+    #[arg(long, requires = "session")]
+    pub(crate) node_did: Option<String>,
+    #[arg(long)]
+    pub(crate) session: Option<String>,
+    #[arg(long, requires = "session")]
+    pub(crate) requester_did: Option<String>,
+    #[arg(long)]
+    pub(crate) include_revoked: bool,
 }
 
 #[derive(clap::Args)]
 pub(crate) struct SessionListArgs {
-    #[command(flatten)]
-    pub(crate) list: ConfigListArgs,
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
+    #[arg(long)]
+    pub(crate) graphql: Option<String>,
+    #[arg(long, value_enum, default_value_t = TableJsonNdjsonOutputFormat::Table)]
+    pub(crate) output: TableJsonNdjsonOutputFormat,
     #[arg(long, help = "Include archived sessions")]
     pub(crate) include_archived: bool,
     #[arg(
@@ -323,8 +378,8 @@ pub(crate) struct SessionReindexArgs {
         help = "Include externally imported sessions when repairing missing search chunks"
     )]
     pub(crate) include_imported: bool,
-    #[arg(long, value_enum, default_value_t = crate::cli::output_format::OutputFormat::Json)]
-    pub(crate) output: crate::cli::output_format::OutputFormat,
+    #[arg(long, value_enum, default_value_t = TableJsonOutputFormat::Json)]
+    pub(crate) output: TableJsonOutputFormat,
 }
 
 #[derive(Subcommand)]

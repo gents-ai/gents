@@ -17,7 +17,7 @@ impl ExecutionOwnershipLost {
     /// Whether the lost lease is the root or a context of an erased
     /// execution failure.
     pub fn occurs_in(error: &anyhow::Error) -> bool {
-        error.is::<Self>()
+        gents_protocol::error_chain::find_source::<Self>(error.as_ref()).is_some()
     }
 }
 
@@ -1276,6 +1276,7 @@ async fn write_terminal_dependents(
     crate::request::hooks::points::request_terminal(
         txn,
         agent,
+        request_doc_id,
         &row.request_id,
         effective_outcome.request_state(),
         outcome_reason,

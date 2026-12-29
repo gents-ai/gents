@@ -200,7 +200,11 @@ async fn signed(
     if sent.tamper {
         create.content = format!("{} (changed after signing)", create.content);
     }
-    let response = node.execute(&create.graphql_mutation().unwrap()).await;
+    let response = node
+        .execute(
+            &gents_store::test_support::filed_rows(node, &create.graphql_mutation().unwrap()).await,
+        )
+        .await;
     let doc = single_mutation_document(&response, "create_AgentRequest")
         .unwrap()
         .unwrap();

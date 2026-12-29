@@ -33,6 +33,8 @@ use crate::session::CanonicalRequestOutput;
 
 #[cfg(test)]
 mod conformance;
+#[cfg(test)]
+mod filed_request_tests;
 mod follow;
 mod read;
 mod reissue;

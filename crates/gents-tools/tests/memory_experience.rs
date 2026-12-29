@@ -1019,3 +1019,56 @@ async fn an_outcome_without_a_request_keys_on_its_content() {
     );
     assert_eq!(rows(&db, "{AgentMemoryOutcome { _docID }}").await.len(), 2);
 }
+
+#[nuclei::test]
+async fn memory_list_reports_truncation_and_limit_capping() {
+    let db = AgentHome::start("memory-list-truncation").await;
+    let tool = memory_tool(&db).await;
+    let request = ClaimedRequest::client_signed(&db.home, &db.binding)
+        .ids("request-memory-list-trunc", "session-memory-list-trunc")
+        .drive(Stage::Executing)
+        .await;
+    let runtime = runtime_for(&db, &request);
+
+    call(
+        tool.as_ref(),
+        json!({
+            "action": "remember",
+            "texts": ["fact alpha", "fact beta", "fact gamma"]
+        }),
+        Some(runtime),
+    )
+    .await;
+
+    let truncated = call(tool.as_ref(), json!({"action": "list", "limit": 2}), None).await;
+    assert_eq!(
+        truncated["hits"].as_array().unwrap().len(),
+        2,
+        "{truncated}"
+    );
+    assert_eq!(truncated["truncated"], json!(true), "{truncated}");
+    assert!(truncated.get("limit_capped").is_none(), "{truncated}");
+
+    let exact = call(tool.as_ref(), json!({"action": "list", "limit": 3}), None).await;
+    assert_eq!(exact["hits"].as_array().unwrap().len(), 3, "{exact}");
+    assert_eq!(exact["truncated"], json!(false), "{exact}");
+    assert!(exact.get("limit_capped").is_none(), "{exact}");
+
+    let capped = call(
+        tool.as_ref(),
+        json!({
+            "action": "list",
+            "limit": gents_documents::tool_limits::MAX_MEMORY_TOP_K + 10
+        }),
+        None,
+    )
+    .await;
+    assert_eq!(capped["hits"].as_array().unwrap().len(), 3, "{capped}");
+    assert_eq!(capped["truncated"], json!(false), "{capped}");
+    assert_eq!(capped["limit_capped"], json!(true), "{capped}");
+    assert_eq!(
+        capped["max_limit"],
+        json!(gents_documents::tool_limits::MAX_MEMORY_TOP_K),
+        "{capped}"
+    );
+}

@@ -427,3 +427,75 @@ async fn the_client_send_path_does_not_carry_the_asking_agents_own_reply() {
     assert!(answers(&turn, &question.doc_id).await.is_empty());
     runtime.shutdown().await;
 }
+
+#[nuclei::test(threads = 2)]
+async fn a_turn_withholding_ask_offers_no_ask_tool_to_the_provider() {
+    let db = trial_store("question-withhold-ask").await;
+    let open_prompt = "question-probe-open";
+    let withheld_prompt = "question-probe-withheld";
+    let (runtime, turn) = boot(
+        &db,
+        open_prompt,
+        "question-withhold-session",
+        vec![
+            StreamPlan::current_authored_user(
+                open_prompt,
+                vec![StreamResponse::completes(open_prompt, ["open ok"])],
+            ),
+            StreamPlan::current_authored_user(
+                withheld_prompt,
+                vec![StreamResponse::completes(withheld_prompt, ["withheld ok"])],
+            ),
+        ],
+    )
+    .await;
+    let receipt = gents::operations::request::send(
+        &turn.client,
+        &turn.user,
+        MessageSendInput {
+            node_did: turn.node_did.clone(),
+            session_id: Some("question-withhold-session".into()),
+            agent_did: Some(turn.agent.did().to_owned()),
+            request_id: Some("withheld-ask-turn".into()),
+            content: withheld_prompt.into(),
+            input: gents_protocol::request_input::RequestInput {
+                withhold_ask: true,
+                ..Default::default()
+            },
+            delivery: Default::default(),
+            valid_until: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        wait_for_request_terminal(&turn.client, &receipt.request_id).await,
+        "completed"
+    );
+    let tool_names = |body: &serde_json::Value| {
+        body["tools"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|tool| {
+                tool["function"]["name"]
+                    .as_str()
+                    .or_else(|| tool["name"].as_str())
+                    .map(str::to_owned)
+            })
+            .collect::<Vec<_>>()
+    };
+    let bodies = runtime.backend.observed_completion_bodies();
+    assert_eq!(bodies.len(), 2, "expected open turn then withheld turn");
+    assert!(
+        tool_names(&bodies[0]).contains(&"ask".to_owned()),
+        "normal turn must offer ask: {:?}",
+        tool_names(&bodies[0])
+    );
+    assert!(
+        !tool_names(&bodies[1]).contains(&"ask".to_owned()),
+        "withhold_ask turn must not offer ask: {:?}",
+        tool_names(&bodies[1])
+    );
+    runtime.shutdown().await;
+}

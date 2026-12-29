@@ -73,7 +73,8 @@ import { Hint } from "./Hint";
 import { SearchPreview } from "./SearchPreview";
 import { IS_MAC, isEnter } from "./shortcutKeys";
 import { SEARCH_FIELD } from "@/ui/lib/textAssist";
-import { readInstalledPacks, shortName, useInstalledPacks } from "./packs/model";
+import { shortName } from "./packs/model";
+import { usePackInventory } from "./packs/usePackInventory";
 
 /** The part of the sessions a page asks search to keep to, until the person
     takes it off. */
@@ -204,8 +205,6 @@ function useEntries(): SearchEntry[] {
   const commands = useCommands();
   const automationsOn = useFlag("automations");
   const hidden = useHidden();
-  const { actions } = useApp();
-  const installed = useInstalledPacks().packs;
   const fleet = useFleet(
     useShallow((s) => ({
       nodes: s.nodes,
@@ -215,10 +214,8 @@ function useEntries(): SearchEntry[] {
     })),
   );
   const selectedNode = fleet.nodes[selected ?? fleet.nodeKeys[0] ?? ""];
-  const packsHere = selectedNode !== undefined && isLocalNode(selectedNode, homeDid);
-  useEffect(() => {
-    if (packsHere && installed === null) void readInstalledPacks(actions);
-  }, [packsHere, installed, actions]);
+  const { listing } = usePackInventory(selectedNode ?? null, "cached");
+  const installed = selectedNode ? listing.packs : null;
   return useMemo(() => {
     const nodes = fleet.nodeKeys.flatMap((key) => fleet.nodes[key] ?? []);
     const nodeName = (nodeDid: string) => {
@@ -292,7 +289,7 @@ function useEntries(): SearchEntry[] {
           route: { name: "settings", section: s.id } as Route,
           icon: s.icon,
         })),
-        ...(packsHere && nodeDid
+        ...(nodeDid
           ? (installed ?? []).map((p) => ({
               key: `setting:pack:${p.pack}`,
               title: shortName(p.pack),
@@ -313,17 +310,7 @@ function useEntries(): SearchEntry[] {
           run: () => void c.run(0),
         })),
     });
-  }, [
-    fleet,
-    selected,
-    sections,
-    homeDid,
-    commands,
-    automationsOn,
-    hidden,
-    packsHere,
-    installed,
-  ]);
+  }, [fleet, selected, sections, homeDid, commands, automationsOn, hidden, installed]);
 }
 
 function PaletteBody({

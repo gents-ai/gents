@@ -13,6 +13,8 @@ use gents_store::graphql::escape_graphql_string;
 use crate::job_control::job_control;
 use crate::types::DesktopJobControlRequest;
 
+const UNREADABLE_SESSION: &str = "unshared-session";
+
 /// A runtime node served over HTTP that the desktop client controls through
 /// its client-signed GraphQL path, with a selected Agent key that answers
 /// control intents in place of the runtime's control owner.
@@ -98,35 +100,58 @@ async fn control_runtime() -> ControlRuntime {
 }
 
 impl ControlRuntime {
-    /// Seed one invocation owned by the runtime Node and selected for the
-    /// Agent; only a granted client may read it.
+    /// Seed one invocation owned by the runtime Node: in the session of the
+    /// Agent the client administers, or in one of an Agent it has no access to.
     pub async fn invocation(&self, call: &str, readable: bool) -> String {
         let owner = ConfigAccess::local_as(self.runtime.clone(), self.node_did.parse().unwrap());
-        let mutation = format!(
-            r#"mutation {{ create_AgentToolCall(input: {{ tool_call_key: "session:{call}", node_did: "{node}", agent_did: "{agent}", requester_did: "{client}", session_id: "session", session_doc_id: "session-doc", request_id: "request", request_doc_id: "request-doc", tool_name: "workflow", tool_call_id: "{call}", message_sequence: 1, status: "running", lifecycle_state: "running", await_mode: "background" }}) {{ _docID }} }}"#,
-            call = escape_graphql_string(call),
-            node = escape_graphql_string(&self.node_did),
-            agent = escape_graphql_string(self.agent.did()),
-            client = escape_graphql_string(&self.client_did),
-        );
-        let response = owner
-            .write("test.control.invocation", &mutation)
-            .await
-            .unwrap();
-        let doc =
-            gents_protocol::graphql::extract_mutation_doc_id(&response, "AgentToolCall").unwrap();
+        let (session, agent) = if readable {
+            ("session", self.agent.did())
+        } else {
+            (UNREADABLE_SESSION, "did:test:unshared-agent")
+        };
+        let mut input = gents_store::test_support::filed_input_as(
+            &owner,
+            "AgentToolCall",
+            serde_json::json!({
+                "tool_call_key": format!("{session}:{call}"), "node_did": self.node_did,
+                "agent_did": agent, "requester_did": self.client_did, "session_id": session,
+                "request_id": "request", "request_doc_id": "request-doc",
+                "tool_name": "workflow", "tool_call_id": call, "message_sequence": 1,
+                "status": "running", "lifecycle_state": "running", "await_mode": "background",
+            }),
+        )
+        .await;
+        let session_doc = input["_filed_underID"].as_str().unwrap().to_owned();
         if readable {
+            let filed = owner
+                .execute(&format!(
+                    r#"{{ AgentSession(docID: "{}") {{ _agentID }} }}"#,
+                    escape_graphql_string(&session_doc)
+                ))
+                .await
+                .unwrap();
             owner
                 .add_actor_relationship(
-                    "AgentToolCall",
-                    &doc,
-                    "reader",
+                    "Agent",
+                    filed["data"]["AgentSession"][0]["_agentID"]
+                        .as_str()
+                        .unwrap(),
+                    "administrator",
                     &self.client_did.parse().unwrap(),
                 )
                 .await
                 .unwrap();
         }
-        doc
+        input["session_doc_id"] = session_doc.into();
+        let input = gents_protocol::graphql::graphql_input_literal(&input).unwrap();
+        let response = owner
+            .write(
+                "test.control.invocation",
+                &format!("mutation {{ create_AgentToolCall(input: {input}) {{ _docID }} }}"),
+            )
+            .await
+            .unwrap();
+        gents_protocol::graphql::extract_mutation_doc_id(&response, "AgentToolCall").unwrap()
     }
 
     /// Answers the first control intent the Agent can see for `tool_call_doc_id`
@@ -232,7 +257,17 @@ async fn assert_client_signed_intent(
     assert_eq!(intent.node_did, control.node_did);
     assert_eq!(intent.agent_did, control.agent.did());
     assert_eq!(intent.session_id, "session");
-    assert_eq!(intent.session_doc_id, "session-doc");
+    let filed = control
+        .runtime
+        .execute(&format!(
+            r#"{{ AgentToolCall(docID: "{}") {{ _filed_underID }} }}"#,
+            escape_graphql_string(tool_call_doc_id)
+        ))
+        .await;
+    assert_eq!(
+        filed.data.unwrap()["AgentToolCall"][0]["_filed_underID"],
+        intent.session_doc_id.as_str()
+    );
     assert_eq!(intent.request_doc_id, "request-doc");
     assert_eq!(
         intent.requester_did.as_deref(),
@@ -322,12 +357,13 @@ async fn job_and_process_control_publish_client_signed_intents_and_require_agent
     assert!(job_control(&control.core, &other).await.is_err());
 
     // Process control shares the same signed-intent / verified-receipt channel.
-    let process_cmd = |doc: &str, call: &str| OperatorProcessControlRequest {
+    let process_cmd_in = |session: &str, doc: &str, call: &str| OperatorProcessControlRequest {
         node_did: control.node_did.clone(),
-        session_id: "session".into(),
+        session_id: session.into(),
         tool_call_id: call.into(),
         tool_call_doc_id: doc.into(),
     };
+    let process_cmd = |doc: &str, call: &str| process_cmd_in("session", doc, call);
     for (call, outcome) in [
         (
             "cancelled",
@@ -388,7 +424,11 @@ async fn job_and_process_control_publish_client_signed_intents_and_require_agent
     let process_unreadable = control.invocation("process-unreadable", false).await;
     for request in [
         process_cmd(&mismatched, "other-call"),
-        process_cmd(&process_unreadable, "process-unreadable"),
+        process_cmd_in(
+            UNREADABLE_SESSION,
+            &process_unreadable,
+            "process-unreadable",
+        ),
     ] {
         assert_eq!(
             crate::process_control::process_control(&control.core, &request)

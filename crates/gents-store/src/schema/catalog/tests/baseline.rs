@@ -10,23 +10,33 @@ use crate::schema::catalog::{
 };
 
 #[nuclei::test]
-async fn memory_keys_are_unique_only_within_their_agent_document() {
+async fn gated_keys_are_unique_only_within_their_parent_document() {
     let node = fresh_node().await;
     ensure_runtime(node.as_ref()).await.expect("ensure");
-    for (collection, fields) in [
-        ("AgentMemoryProblem", vec!["_agentID", "problem_key"]),
-        ("AgentMemoryAttempt", vec!["_agentID", "attempt_key"]),
-        ("AgentMemoryOutcome", vec!["_agentID", "outcome_key"]),
-        ("AgentMemoryAlias", vec!["_agentID", "from_problem_key"]),
-        ("AgentMemory", vec!["_agentID", "memory_key"]),
-        ("AgentMemory", vec!["_agentID", "content_hash"]),
-        ("AgentMemoryAliasGuard", vec!["_agentID"]),
-    ] {
+    let cross_parent_exceptions: &[(&str, &[&str])] = &[
+        ("AgentSession", &["node_did", "session_id"]),
+        (
+            "TriggerFire",
+            &["owner_did", "trigger_id", "actor_did", "fire_sequence"],
+        ),
+    ];
+    let mut observed_exceptions = BTreeSet::new();
+    let mut checked_collections = 0usize;
+    for entry in baseline(schemas::HomePolicyIds::node_store()) {
         let version = node
-            .get_collection(collection)
+            .get_collection(entry.name)
             .expect("get_collection")
-            .unwrap_or_else(|| panic!("missing {collection}"));
-        let unique_fields = version
+            .unwrap_or_else(|| panic!("missing {}", entry.name));
+        let parent_fks: Vec<&str> = version
+            .fields
+            .iter()
+            .map(|field| field.name.as_str())
+            .filter(|name| name.starts_with('_') && name.ends_with("ID") && *name != "_docID")
+            .collect();
+        if parent_fks.is_empty() {
+            continue;
+        }
+        let unique_indexes: Vec<Vec<&str>> = version
             .indexes
             .iter()
             .filter(|index| index.resolved_unique())
@@ -35,20 +45,40 @@ async fn memory_keys_are_unique_only_within_their_agent_document() {
                     .fields
                     .iter()
                     .map(|field| field.name.as_str())
-                    .collect::<Vec<_>>()
+                    .collect()
             })
-            .collect::<Vec<_>>();
-        assert!(
-            unique_fields.iter().any(|actual| actual == &fields),
-            "{collection} is not unique on {fields:?}: {unique_fields:?}"
-        );
-        assert!(
-            !unique_fields
+            .collect();
+        if unique_indexes.is_empty() {
+            continue;
+        }
+        checked_collections += 1;
+        for fields in &unique_indexes {
+            if fields.iter().any(|field| parent_fks.contains(field)) {
+                continue;
+            }
+            if let Some((index, _)) = cross_parent_exceptions
                 .iter()
-                .any(|actual| actual.len() == 1 && actual[0] != "_agentID"),
-            "{collection} has a global unique key: {unique_fields:?}"
-        );
+                .enumerate()
+                .find(|(_, (name, allowed))| *name == entry.name && *allowed == fields.as_slice())
+            {
+                observed_exceptions.insert(index);
+                continue;
+            }
+            panic!(
+                "{} has unique index {fields:?} without any of its gated parent foreign keys {parent_fks:?}",
+                entry.name
+            );
+        }
     }
+    assert!(
+        checked_collections >= 40,
+        "expected derived scan to check all parent-gated collections, checked {checked_collections}"
+    );
+    assert_eq!(
+        observed_exceptions.len(),
+        cross_parent_exceptions.len(),
+        "every documented cross-parent unique index exception must stay live"
+    );
     node.shutdown().await.expect("shut down test node");
 }
 
@@ -201,7 +231,6 @@ async fn ensure_registers_the_baseline_on_its_roots_and_is_idempotent() {
         (schemas::ENROLLMENT_OPERATOR_NONCE_NAME, "parent_linked"),
         (schemas::ENROLLMENT_RENEWAL_POLICY_NAME, "parent_linked"),
         (schemas::NETWORK_ADMIN_PIN_NAME, "parent_linked"),
-        (schemas::OWED_DELIVERY_NAME, "parent_linked"),
         (schemas::PEER_PAIRING_APPLIED_NAME, "parent_linked"),
         (schemas::PEER_PAIRING_DESIRED_NAME, "parent_linked"),
         (schemas::AGENT_TOOL_CONTROL_CLAIM_NAME, "settled"),
@@ -300,7 +329,9 @@ async fn ensure_registers_the_baseline_on_its_roots_and_is_idempotent() {
 
     let first_claim = node
         .execute(
-            r#"mutation { create_GoalCreationClaim(input: {
+            &crate::test_support::filed_rows(
+                &node,
+                r#"mutation { create_GoalCreationClaim(input: {
                 creation_key: "goal-create:key"
                 goal_id: "keyed-1"
                 session_id: "session-1"
@@ -310,6 +341,8 @@ async fn ensure_registers_the_baseline_on_its_roots_and_is_idempotent() {
                 token_budget: 100
                 created_at: "2026-09-02T00:00:00Z"
             }) { creation_key goal_id } }"#,
+            )
+            .await,
         )
         .await;
     assert!(
@@ -319,7 +352,9 @@ async fn ensure_registers_the_baseline_on_its_roots_and_is_idempotent() {
     );
     let duplicate = node
         .execute(
-            r#"mutation { create_GoalCreationClaim(input: {
+            &crate::test_support::filed_rows(
+                &node,
+                r#"mutation { create_GoalCreationClaim(input: {
                 creation_key: "goal-create:key"
                 goal_id: "keyed-2"
                 session_id: "session-1"
@@ -329,6 +364,8 @@ async fn ensure_registers_the_baseline_on_its_roots_and_is_idempotent() {
                 token_budget: 200
                 created_at: "2026-09-02T00:00:01Z"
             }) { creation_key goal_id } }"#,
+            )
+            .await,
         )
         .await;
     assert!(
@@ -337,7 +374,9 @@ async fn ensure_registers_the_baseline_on_its_roots_and_is_idempotent() {
     );
     let other_session = node
         .execute(
-            r#"mutation { create_GoalCreationClaim(input: {
+            &crate::test_support::filed_rows(
+                &node,
+                r#"mutation { create_GoalCreationClaim(input: {
                 creation_key: "goal-create:key"
                 goal_id: "keyed-3"
                 session_id: "session-2"
@@ -347,6 +386,8 @@ async fn ensure_registers_the_baseline_on_its_roots_and_is_idempotent() {
                 token_budget: 100
                 created_at: "2026-09-02T00:00:02Z"
             }) { creation_key goal_id } }"#,
+            )
+            .await,
         )
         .await;
     assert!(
@@ -365,7 +406,7 @@ async fn agent_request_on_its_root_keeps_its_rows_and_ensure_is_idempotent() {
         .iter()
         .find(|entry| entry.name == gents_protocol::schemas::AGENT_REQUEST_NAME)
         .expect("AgentRequest baseline");
-    node.add_collection(&gents_protocol::schemas::HomePolicyIds::node_store().render(baseline.sdl))
+    crate::test_support::register_with_related(&node, baseline.sdl)
         .await
         .expect("register request baseline");
 
@@ -377,7 +418,9 @@ async fn agent_request_on_its_root_keeps_its_rows_and_ensure_is_idempotent() {
             content: "hello"
         }) { request_id content }
     }"#;
-    let response = node.execute(create).await;
+    let response = node
+        .execute(&crate::test_support::filed_rows(&node, create).await)
+        .await;
     assert!(
         !response.has_errors(),
         "create request: {:?}",
@@ -433,20 +476,22 @@ async fn agent_request_on_its_root_keeps_its_rows_and_ensure_is_idempotent() {
 #[nuclei::test]
 async fn rendered_request_reaches_a_pre_existing_store_through_the_baseline() {
     let node = fresh_node().await;
-    for entry in baseline(gents_protocol::schemas::HomePolicyIds::node_store()).iter() {
-        if entry.name == gents_protocol::schemas::RENDERED_REQUEST_NAME {
-            continue;
-        }
-        node.add_collection(
-            &gents_protocol::schemas::HomePolicyIds::node_store().render(entry.sdl),
-        )
+    let ids = gents_protocol::schemas::HomePolicyIds::node_store();
+    let earlier = baseline(ids)
+        .iter()
+        .filter(|entry| entry.name != gents_protocol::schemas::RENDERED_REQUEST_NAME)
+        .map(|entry| entry.sdl)
+        .collect::<Vec<_>>()
+        .join("\n");
+    node.add_collection(&ids.render(&earlier))
         .await
-        .unwrap_or_else(|error| panic!("register {}: {error}", entry.name));
-    }
+        .expect("register the earlier collections");
     let create = r#"mutation {
-        create_AgentSession(input: { session_id: "pre-upgrade-session" }) { session_id }
+        create_AgentSession(input: { node_did: "did:key:existing", agent_did: "did:key:existing", session_id: "pre-upgrade-session" }) { session_id }
     }"#;
-    let response = node.execute(create).await;
+    let response = node
+        .execute(&crate::test_support::filed_rows(&node, create).await)
+        .await;
     assert!(
         !response.has_errors(),
         "seed pre-upgrade session: {:?}",
@@ -511,13 +556,14 @@ async fn rendered_request_reaches_a_pre_existing_store_through_the_baseline() {
             created_at: "2026-08-06T00:00:00Z"
         }) { capture_key turn_index attempt capture_version }
     }"#;
-    let response = node.execute(capture).await;
+    let capture = crate::test_support::filed_rows(&node, capture).await;
+    let response = node.execute(&capture).await;
     assert!(
         !response.has_errors(),
         "create RenderedRequest: {:?}",
         response.errors
     );
-    let duplicate = node.execute(capture).await;
+    let duplicate = node.execute(&capture).await;
     assert!(
         duplicate.has_errors(),
         "unique capture_key must reject a second row: {:?}",
@@ -749,12 +795,16 @@ async fn file_observation_install_preserves_retained_collection_lineages_and_doc
     ensure(&node, &catalog).await.unwrap();
     let created = node
         .execute(
-            r#"mutation { create_AgentToolCall(input: {
+            &crate::test_support::filed_rows(
+                &node,
+                r#"mutation { create_AgentToolCall(input: {
         tool_call_key: "retained-session:retained-tool", request_id: "retained-request",
         request_doc_id: "retained-physical-request", session_id: "retained-session",
         node_did: "did:key:retained-node", requester_did: "did:key:retained-requester",
         tool_call_id: "retained-tool", lifecycle_state: "completed"
     }) { _docID } }"#,
+            )
+            .await,
         )
         .await;
     assert!(!created.has_errors(), "{:?}", created.errors);
@@ -844,23 +894,25 @@ async fn agent_message_keeps_its_current_schema_and_rows() {
         .unwrap();
 
     let node = fresh_node().await;
-    node.add_collection(
-        &gents_protocol::schemas::HomePolicyIds::node_store().render(schemas::AGENT_MESSAGE),
-    )
-    .await
-    .unwrap();
+    crate::test_support::register_with_related(&node, schemas::AGENT_MESSAGE)
+        .await
+        .unwrap();
     let legacy = node.get_collection("AgentMessage").unwrap().unwrap();
     assert_eq!(legacy.version_id, canonical);
     let created = node
         .execute(
-            r#"mutation {
-        add_AgentMessage(input: {
+            &crate::test_support::filed_rows(
+                &node,
+                r#"mutation {
+        create_AgentMessage(input: {
             message_key: "provider-turn" session_id: "session" node_did: "did:key:node"
             publication: "{\"kind\":\"request_execution\",\"native_request_id\":\"req_1\"}"
             outcome: "complete" sequence: 1
             role: "assistant" native_id: "msg_1" blocks: "[]" created_at: "2026-10-21T00:00:00Z"
         }) {_docID}
     }"#,
+            )
+            .await,
         )
         .await;
     assert!(!created.has_errors(), "seed legacy message: {created:?}");
@@ -1161,19 +1213,24 @@ async fn a_store_from_before_the_question_resources_is_refused_and_left_as_it_is
     }
     let earlier_household = earlier_household.expect("the earlier household policy");
     assert_ne!(earlier_household, ids.id(BuiltInPolicy::Household));
-    for entry in baseline(ids).iter() {
-        if entry.name == QUESTION_NAME || entry.name == QUESTION_ANSWER_NAME {
-            continue;
-        }
-        let sdl = entry
-            .sdl
-            .replace(BuiltInPolicy::Household.placeholder(), &earlier_household);
-        node.add_collection(&ids.render(&sdl))
-            .await
-            .unwrap_or_else(|error| panic!("register {}: {error}", entry.name));
-    }
+    let earlier_sdl = baseline(ids)
+        .iter()
+        .filter(|entry| entry.name != QUESTION_NAME && entry.name != QUESTION_ANSWER_NAME)
+        .map(|entry| {
+            entry
+                .sdl
+                .replace(BuiltInPolicy::Household.placeholder(), &earlier_household)
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    node.add_collection(&ids.render(&earlier_sdl))
+        .await
+        .expect("register earlier baseline");
+    let create = r#"mutation {
+        create_AgentSession(input: { node_did: "did:key:before-questions", agent_did: "did:key:before-questions", session_id: "before-questions" }) { session_id }
+    }"#;
     let response = node
-        .execute(r#"mutation { create_AgentSession(input: { session_id: "before-questions" }) { session_id } }"#)
+        .execute(&crate::test_support::filed_rows(&node, create).await)
         .await;
     assert!(
         !response.has_errors(),

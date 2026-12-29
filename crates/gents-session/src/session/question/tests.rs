@@ -75,6 +75,7 @@ pub(crate) fn client_request(signer: &str) -> ToolRequestContext {
             session_doc_id: "ask-session-doc".into(),
             agent_doc_id: "ask-agent-doc".into(),
         }),
+        withhold_ask: false,
     }
 }
 
