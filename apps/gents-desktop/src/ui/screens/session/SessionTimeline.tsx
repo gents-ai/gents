@@ -168,6 +168,10 @@ export const SessionTimeline = memo(function SessionTimeline({
           aria-describedby={shown === null ? undefined : aboutId}
           /* narrower than the gutter, so it never lies over the text */
           className="pointer-events-auto flex max-h-[45dvh] w-7 cursor-pointer touch-none flex-col rounded-md pl-1 outline-none select-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          /* what a finger or a pen left behind for its click is old by now */
+          onPointerEnter={() => {
+            pointer.current.sequence = null;
+          }}
           onPointerDown={(event) => {
             pointer.current.pressed = true;
             point(event);

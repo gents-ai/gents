@@ -88,7 +88,8 @@ const key = (name: string) => fireEvent.keyDown(strip(), { key: name });
 /* `down` is how far along the strip, from 0 to 1 */
 const point = (down: number, init = {}) =>
   fireEvent.pointerMove(strip(), { clientY: down * HEIGHT, ...init });
-const leave = () => fireEvent.pointerLeave(strip(), { pointerType: "mouse" });
+const leave = (pointerType = "mouse") =>
+  fireEvent.pointerLeave(strip(), { pointerType });
 const rest = () => act(async () => void (await vi.advanceTimersByTimeAsync(100)));
 
 describe("the session timeline", () => {
@@ -186,6 +187,31 @@ describe("the session timeline", () => {
     fireEvent.pointerUp(strip(), { clientY: 0.7 * HEIGHT });
     fireEvent.click(strip());
     expect(openAt).toHaveBeenCalledWith(expect.objectContaining({ sequence: 30 }));
+  });
+
+  it("shows the same message again to a pen that left and came back", async () => {
+    draw(5);
+    for (let visit = 0; visit < 2; visit++) {
+      fireEvent.pointerEnter(strip(), { pointerType: "pen" });
+      point(0.5, { pointerType: "pen" });
+      await rest();
+      expect(card()).toHaveTextContent("Message 2");
+      leave("pen");
+      expect(card()).toBeNull();
+    }
+  });
+
+  it("stays closed after Escape while the pointer is on the same message", async () => {
+    draw(5);
+    point(0.5);
+    await rest();
+    fireEvent.keyDown(strip(), { key: "Escape" });
+    point(0.51);
+    await rest();
+    expect(card()).toBeNull();
+    point(0.9);
+    await rest();
+    expect(card()).toHaveTextContent("Message 4");
   });
 
   it("goes to the message tapped, and to the one reached with the arrows when no pointer is there", () => {
