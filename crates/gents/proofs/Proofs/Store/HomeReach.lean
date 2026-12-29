@@ -1,13 +1,14 @@
 /-! Where the account's other devices reach a shared home's device. Each
 device's node listens for the others on a port the system picked at the home's
-first start, the home keeps that port, and its device list names the device at
+first start, or the one a joining device's request named, the home keeps that port, and its device list names the device at
 the address the others dial. -/
 
 namespace HomeReach
 
 /-- The port a start asks its listener for. -/
 inductive Port where
-  /-- The port an earlier start bound. -/
+  /-- The port an earlier start bound, or the one a joining device's request
+  named. -/
   | kept
   /-- One the system picks. -/
   | fresh
