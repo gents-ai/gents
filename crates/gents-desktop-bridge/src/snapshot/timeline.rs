@@ -479,6 +479,7 @@ mod tests {
             node_did: Some("did:test:row-owner".into()),
             request_turn: Some(crate::types::RequestTurnView {
                 request_doc_id: "physical-parent".into(),
+                executed_inference: None,
                 request_id: "parent-1".into(),
                 settled: Some(false),
             }),

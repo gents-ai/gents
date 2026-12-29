@@ -7,9 +7,23 @@ use gents_observe::client_projection::canonical_output::{
 #[path = "request_handoff_tests.rs"]
 mod request_handoff_tests;
 
+fn executed_inference(request: &AgentRequestRow) -> Option<crate::types::ExecutedInferenceView> {
+    request.doc_id.as_deref().filter(|id| !id.is_empty())?;
+    let model = request
+        .executed_model_name
+        .as_ref()
+        .filter(|name| !name.trim().is_empty())?;
+    Some(crate::types::ExecutedInferenceView {
+        model_name: model.clone(),
+        reasoning_effort: request.executed_reasoning_effort.clone(),
+        service_tier: request.executed_service_tier.clone(),
+    })
+}
+
 fn request_turn(request: &AgentRequestRow) -> Option<crate::types::RequestTurnView> {
     Some(crate::types::RequestTurnView {
         request_doc_id: request.doc_id.clone()?,
+        executed_inference: executed_inference(request),
         request_id: request.request_id.clone(),
         settled: request
             .lifecycle_state
@@ -750,6 +764,7 @@ pub(super) fn build_session_snapshot_from_store_for_node_with_transcript(
         turn_state: turn_state_label,
         inference_activity: None,
         inference_refused_model: None,
+        latest_executed_inference: latest_request.and_then(executed_inference),
         latest_request_doc_id: latest_request
             .and_then(|row| row.doc_id.clone())
             .or_else(|| {
