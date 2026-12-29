@@ -97,11 +97,11 @@ impl PackInstaller {
                 })),
         )?);
         let planned_for_check = std::sync::Arc::new(planned_declared_collections);
-        access
+        let authorized_write_collections = access
             .transact_readonly("self_config.pack_tools_grants", |txn| {
                 let guard = grants_guard.clone();
                 let planned = planned_for_check.clone();
-                Box::pin(async move { guard.check_in_txn(txn, &planned).await })
+                Box::pin(async move { guard.check_in_txn_with_report(txn, &planned).await })
             })
             .await?;
         let blockers = packs.install_blockers_for_prepared(
@@ -119,7 +119,9 @@ impl PackInstaller {
             self.fence_bindings(&dependency.inference.bindings).await?;
         }
         let schemas = packs.schema_previews(distribution).await?;
-        let authority = packs.authority_asked_for_prepared(distribution.manifest(), &prepared)?;
+        let mut authority =
+            packs.authority_asked_for_prepared(distribution.manifest(), &prepared)?;
+        authority.extend(authorized_write_collections);
         // A shipped job block is granted by this install under pack authority
         // (Lean `packJobBlockAdmissible`); the receipt records the grant and
         // what `check` leaves refused.
@@ -296,6 +298,13 @@ pub(super) type DeclaredCollectionsByPack = std::collections::BTreeMap<
     Vec<gents_pack::pack::collection_ownership::PackDeclaredCollectionStatus>,
 >;
 
+struct ShippedContext {
+    coordinate: String,
+    context_id: String,
+    document: serde_json::Map<String, Value>,
+    tools_id: Option<String>,
+}
+
 /// Enforces `SelfConfig.keepsGrants` and `SelfConfig.reselectionKeepsGrants`
 /// over the effective pack graph (shipped `Tools`, `AgentContext`, and `Agent`
 /// rows across writing dependencies + root in stage order) inside the
@@ -308,9 +317,9 @@ pub(super) struct PackGrantsGuard {
     node_did: String,
     drift: gents_pack::pack::DriftPolicy,
     shipped_tools: Vec<(String, String, serde_json::Map<String, Value>)>,
-    final_shipped_tools: rapidhash::RapidHashMap<String, serde_json::Map<String, Value>>,
-    shipped_contexts: Vec<(String, String, Option<String>)>,
-    final_shipped_contexts: rapidhash::RapidHashMap<String, Option<String>>,
+    final_shipped_tools: rapidhash::RapidHashMap<String, (String, serde_json::Map<String, Value>)>,
+    shipped_contexts: Vec<ShippedContext>,
+    final_shipped_contexts: rapidhash::RapidHashMap<String, ShippedContext>,
     shipped_agents: Vec<(String, String, Option<String>)>,
     shipped_tasks: Vec<gents_documents::Task>,
 }
@@ -335,7 +344,10 @@ impl PackGrantsGuard {
                     .as_object()
                     .cloned()
                     .context("pack Tools document must serialize as a JSON object")?;
-                final_shipped_tools.insert(tools.tools_id.clone(), candidate.clone());
+                final_shipped_tools.insert(
+                    tools.tools_id.clone(),
+                    (scope.coordinate.to_owned(), candidate.clone()),
+                );
                 shipped_tools.push((
                     scope.coordinate.to_owned(),
                     tools.tools_id.clone(),
@@ -343,17 +355,30 @@ impl PackGrantsGuard {
                 ));
             }
             for context in &scope.config.contexts {
+                let candidate = serde_json::to_value(context)?
+                    .as_object()
+                    .cloned()
+                    .context("pack AgentContext document must serialize as a JSON object")?;
                 let tools_id = context
                     .tools_id
                     .as_deref()
                     .filter(|id| !id.is_empty())
                     .map(ToOwned::to_owned);
-                final_shipped_contexts.insert(context.context_id.clone(), tools_id.clone());
-                shipped_contexts.push((
-                    scope.coordinate.to_owned(),
+                final_shipped_contexts.insert(
                     context.context_id.clone(),
+                    ShippedContext {
+                        coordinate: scope.coordinate.to_owned(),
+                        context_id: context.context_id.clone(),
+                        document: candidate.clone(),
+                        tools_id: tools_id.clone(),
+                    },
+                );
+                shipped_contexts.push(ShippedContext {
+                    coordinate: scope.coordinate.to_owned(),
+                    context_id: context.context_id.clone(),
+                    document: candidate,
                     tools_id,
-                ));
+                });
             }
             for agent in &scope.config.agents {
                 let context_id = agent
@@ -447,16 +472,32 @@ impl PackGrantsGuard {
         let Some(id) = tools_id.filter(|id| !id.is_empty()) else {
             return Ok(None);
         };
-        let shipped = self.final_shipped_tools.get(id);
-        if shipped.is_none() || self.drift == gents_pack::pack::DriftPolicy::Keep {
-            let live = self
+        let Some((coordinate, shipped)) = self.final_shipped_tools.get(id) else {
+            return self
                 .read_doc_in_txn(txn, gents_store::collection::Collection::Tools, id)
-                .await?;
-            if live.is_some() {
-                return Ok(live);
+                .await;
+        };
+        if self.drift == gents_pack::pack::DriftPolicy::Keep {
+            if let Some(live) = self
+                .read_doc_in_txn(txn, gents_store::collection::Collection::Tools, id)
+                .await?
+            {
+                if gents_pack::pack::will_keep_live_document_in_txn(
+                    txn,
+                    &self.node_did,
+                    coordinate,
+                    gents_store::collection::Collection::Tools,
+                    id,
+                    &live,
+                    shipped,
+                )
+                .await?
+                {
+                    return Ok(Some(live));
+                }
             }
         }
-        Ok(shipped.cloned())
+        Ok(Some(shipped.clone()))
     }
 
     async fn stored_context_tools_in_txn(
@@ -494,23 +535,82 @@ impl PackGrantsGuard {
         let Some(id) = context_id.filter(|id| !id.is_empty()) else {
             return Ok(None);
         };
-        let shipped = self.final_shipped_contexts.get(id);
-        let live = if shipped.is_none() || self.drift == gents_pack::pack::DriftPolicy::Keep {
-            self.read_doc_in_txn(txn, gents_store::collection::Collection::AgentContext, id)
+        let tools_id = match self.final_shipped_contexts.get(id) {
+            None => self
+                .read_doc_in_txn(txn, gents_store::collection::Collection::AgentContext, id)
                 .await?
-        } else {
-            None
-        };
-        let tools_id = match (live, shipped) {
-            (Some(context), _) => context
-                .get("tools_id")
-                .and_then(Value::as_str)
-                .filter(|tid| !tid.is_empty())
-                .map(ToOwned::to_owned),
-            (None, Some(shipped)) => shipped.clone(),
-            (None, None) => None,
+                .and_then(|context| {
+                    context
+                        .get("tools_id")
+                        .and_then(Value::as_str)
+                        .filter(|tid| !tid.is_empty())
+                        .map(ToOwned::to_owned)
+                }),
+            Some(shipped) => {
+                let mut kept_tools_id = None;
+                if self.drift == gents_pack::pack::DriftPolicy::Keep {
+                    if let Some(live) = self
+                        .read_doc_in_txn(txn, gents_store::collection::Collection::AgentContext, id)
+                        .await?
+                    {
+                        if gents_pack::pack::will_keep_live_document_in_txn(
+                            txn,
+                            &self.node_did,
+                            &shipped.coordinate,
+                            gents_store::collection::Collection::AgentContext,
+                            id,
+                            &live,
+                            &shipped.document,
+                        )
+                        .await?
+                        {
+                            kept_tools_id = Some(
+                                live.get("tools_id")
+                                    .and_then(Value::as_str)
+                                    .filter(|tid| !tid.is_empty())
+                                    .map(ToOwned::to_owned),
+                            );
+                        }
+                    }
+                }
+                kept_tools_id.unwrap_or_else(|| shipped.tools_id.clone())
+            }
         };
         self.effective_tools_in_txn(txn, tools_id.as_deref()).await
+    }
+
+    fn record_pack_authorized_writes(
+        &self,
+        disclosed: &mut std::collections::BTreeMap<
+            (String, String),
+            std::collections::BTreeSet<String>,
+        >,
+        coordinate: &str,
+        tools_id: &str,
+        effective_held: &ops::OperatorGrants,
+        before: Option<&serde_json::Map<String, Value>>,
+        after: &serde_json::Map<String, Value>,
+    ) -> anyhow::Result<()> {
+        if self.held_grants.all_write_collections || !self.held_grants.pack_authority {
+            return Ok(());
+        }
+        let before_grants = before
+            .map(ops::OperatorGrants::from_tools_json)
+            .transpose()?
+            .unwrap_or_default();
+        let after_grants = ops::OperatorGrants::from_tools_json(after)?;
+        for col in &after_grants.write_collections {
+            if !before_grants.write_collections.contains(col)
+                && !self.held_grants.write_collections.contains(col)
+                && effective_held.write_collections.contains(col)
+            {
+                disclosed
+                    .entry((coordinate.to_owned(), tools_id.to_owned()))
+                    .or_default()
+                    .insert(col.clone());
+            }
+        }
+        Ok(())
     }
 
     pub(super) async fn check_in_txn(
@@ -518,6 +618,20 @@ impl PackGrantsGuard {
         txn: &gents_store::config_client::ConfigApplyTxn<'_>,
         declared_collections: &DeclaredCollectionsByPack,
     ) -> anyhow::Result<()> {
+        self.check_in_txn_with_report(txn, declared_collections)
+            .await
+            .map(|_| ())
+    }
+
+    pub(super) async fn check_in_txn_with_report(
+        &self,
+        txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+        declared_collections: &DeclaredCollectionsByPack,
+    ) -> anyhow::Result<Vec<Value>> {
+        let mut disclosed: std::collections::BTreeMap<
+            (String, String),
+            std::collections::BTreeSet<String>,
+        > = std::collections::BTreeMap::new();
         let live_records =
             gents_pack::pack::collection_ownership::list_pack_collection_records_in_txn(
                 txn,
@@ -538,6 +652,24 @@ impl PackGrantsGuard {
             let stored = self
                 .read_doc_in_txn(txn, gents_store::collection::Collection::Tools, tools_id)
                 .await?;
+            let kept_live = match (&stored, self.drift) {
+                (Some(live), gents_pack::pack::DriftPolicy::Keep) => {
+                    gents_pack::pack::will_keep_live_document_in_txn(
+                        txn,
+                        &self.node_did,
+                        coordinate,
+                        gents_store::collection::Collection::Tools,
+                        tools_id,
+                        live,
+                        candidate,
+                    )
+                    .await?
+                }
+                _ => false,
+            };
+            if kept_live {
+                continue;
+            }
             let effective_held = self.effective_held_grants(
                 coordinate,
                 declared_collections,
@@ -545,8 +677,20 @@ impl PackGrantsGuard {
                 &live_owners_by_collection,
             );
             ops::guard_tools_keep_grants(&effective_held, stored.as_ref(), candidate)?;
+            self.record_pack_authorized_writes(
+                &mut disclosed,
+                coordinate,
+                tools_id,
+                &effective_held,
+                stored.as_ref(),
+                candidate,
+            )?;
         }
-        for (coordinate, context_id, after_tools_id) in &self.shipped_contexts {
+        for context in &self.shipped_contexts {
+            let coordinate = context.coordinate.as_str();
+            let context_id = context.context_id.as_str();
+            let shipped_context = &context.document;
+            let after_tools_id = &context.tools_id;
             let stored = self
                 .read_doc_in_txn(
                     txn,
@@ -554,6 +698,24 @@ impl PackGrantsGuard {
                     context_id,
                 )
                 .await?;
+            let kept_live = match (&stored, self.drift) {
+                (Some(live), gents_pack::pack::DriftPolicy::Keep) => {
+                    gents_pack::pack::will_keep_live_document_in_txn(
+                        txn,
+                        &self.node_did,
+                        coordinate,
+                        gents_store::collection::Collection::AgentContext,
+                        context_id,
+                        live,
+                        shipped_context,
+                    )
+                    .await?
+                }
+                _ => false,
+            };
+            if kept_live {
+                continue;
+            }
             let before_tools_id = stored
                 .as_ref()
                 .and_then(|doc| doc.get("tools_id"))
@@ -581,6 +743,18 @@ impl PackGrantsGuard {
                     before_tools.as_ref(),
                     after_tools.as_ref(),
                 )?;
+                if let (Some(tid), Some(after_map)) =
+                    (after_tools_id.as_deref(), after_tools.as_ref())
+                {
+                    self.record_pack_authorized_writes(
+                        &mut disclosed,
+                        coordinate,
+                        tid,
+                        &effective_held,
+                        before_tools.as_ref(),
+                        after_map,
+                    )?;
+                }
             }
         }
         for (agent_did, coordinate, after_context_id) in &self.shipped_agents {
@@ -610,6 +784,20 @@ impl PackGrantsGuard {
                     before_tools.as_ref(),
                     after_tools.as_ref(),
                 )?;
+                if let Some(after_map) = after_tools.as_ref() {
+                    let tid = after_map
+                        .get("tools_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    self.record_pack_authorized_writes(
+                        &mut disclosed,
+                        coordinate,
+                        tid,
+                        &effective_held,
+                        before_tools.as_ref(),
+                        after_map,
+                    )?;
+                }
             }
         }
         for task in &self.shipped_tasks {
@@ -678,7 +866,18 @@ impl PackGrantsGuard {
                 );
             }
         }
-        Ok(())
+        Ok(disclosed
+            .into_iter()
+            .map(|((coordinate, tools_id), cols)| {
+                let collections: Vec<String> = cols.into_iter().collect();
+                json!({
+                    "coordinate": coordinate,
+                    "tools": tools_id,
+                    "write_collections": collections,
+                    "asks": format!("datastore.write_collections: {}", collections.join(", ")),
+                })
+            })
+            .collect())
     }
 }
 

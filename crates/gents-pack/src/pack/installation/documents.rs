@@ -439,6 +439,30 @@ impl PreparedDocumentPackInstall {
     pub fn preserves_root_values(&self) -> bool {
         self.root_snapshot.is_some()
     }
+    pub fn sync_applied_collections(
+        &mut self,
+        root_coordinate: &str,
+        applied: &super::super::collection_ownership::AppliedPackGraphSchemas,
+    ) {
+        if let Some(recorded) = applied.plan.pack_collections.get(root_coordinate) {
+            self.collections = recorded.clone();
+        }
+        if let Some(declared) = applied.plan.declared_collections.get(root_coordinate) {
+            self.declared_collections = declared.clone();
+        }
+        for dependency in &mut self.dependencies {
+            if let Some(recorded) = applied.plan.pack_collections.get(&dependency.coordinate) {
+                dependency.collections = recorded.clone();
+            }
+            if let Some(declared) = applied
+                .plan
+                .declared_collections
+                .get(&dependency.coordinate)
+            {
+                dependency.declared_collections = declared.clone();
+            }
+        }
+    }
     pub(crate) fn resolved_variables(&self) -> &BTreeMap<String, Option<String>> {
         &self.variables
     }
@@ -2167,6 +2191,19 @@ pub struct HostedDocumentGraph {
     records: Vec<StageRecord>,
     node_binding: Option<gents_documents::ConfigurationNodeBinding>,
     plugin_root: bool,
+}
+
+impl HostedDocumentGraph {
+    pub(super) fn sync_applied_collections(
+        &mut self,
+        applied: &super::super::collection_ownership::AppliedPackGraphSchemas,
+    ) {
+        for identity in &mut self.identities {
+            if let Some(recorded) = applied.plan.pack_collections.get(&identity.coordinate) {
+                identity.collections = recorded.clone();
+            }
+        }
+    }
 }
 
 pub fn hosted_document_graph(

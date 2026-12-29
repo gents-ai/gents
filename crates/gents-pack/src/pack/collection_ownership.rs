@@ -237,14 +237,33 @@ pub struct AppliedPackGraphSchemas {
     pub published_collections: Vec<String>,
     pub plan: PackGraphSchemaPlan,
     pub phase: Option<PackSchemaPhase>,
+    pub owner: Option<String>,
 }
 
 impl AppliedPackGraphSchemas {
     /// Rolls back only collections newly published by this install after a
-    /// confirmed document-transaction rejection. Pre-existing and shared
-    /// collections are never touched.
+    /// confirmed document-transaction rejection. Pre-existing, shared, and
+    /// concurrently adopted collections are never touched.
     pub async fn rollback(&self, access: &ConfigAccess) -> Result<()> {
-        rollback_published_collections(access, &self.published_collections).await
+        if self.published_collections.is_empty() {
+            return Ok(());
+        }
+        let adopted: BTreeSet<String> = match self.owner.as_deref() {
+            Some(owner) => list_pack_collection_records(access, owner)
+                .await?
+                .into_values()
+                .flatten()
+                .map(|entry| entry.name)
+                .collect(),
+            None => BTreeSet::new(),
+        };
+        let safe_to_remove: Vec<String> = self
+            .published_collections
+            .iter()
+            .filter(|name| !adopted.contains(name.as_str()))
+            .cloned()
+            .collect();
+        rollback_published_collections(access, &safe_to_remove).await
     }
 }
 
@@ -631,8 +650,7 @@ pub async fn plan_pack_graph_schemas(
                                 name: collection.name.clone(),
                                 schema_digest: digest,
                                 pack_owned: true,
-                                introduced_by_pack: previously_introduced_by_this_pack
-                                    && !published_by_other_pack_in_same_graph,
+                                introduced_by_pack: previously_introduced_by_this_pack,
                             },
                         );
                     }
@@ -966,6 +984,7 @@ pub(crate) async fn apply_planned_pack_graph_schemas(
         published_collections,
         plan,
         phase,
+        owner: owner.map(ToOwned::to_owned),
     })
 }
 

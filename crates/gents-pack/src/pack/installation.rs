@@ -907,6 +907,46 @@ async fn write_record_in_txn(
     Ok(())
 }
 
+pub(crate) fn keep_live_document_decision(
+    live_digest: &str,
+    previous_digest: Option<&str>,
+    shipped_digest: &str,
+    policy: DriftPolicy,
+) -> bool {
+    if policy != DriftPolicy::Keep {
+        return false;
+    }
+    match previous_digest {
+        Some(prev) => live_digest != prev,
+        None => live_digest != shipped_digest,
+    }
+}
+
+pub async fn will_keep_live_document_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    owner: &str,
+    coordinate: &str,
+    collection: Collection,
+    id: &str,
+    live: &serde_json::Map<String, Value>,
+    shipped: &serde_json::Map<String, Value>,
+) -> Result<bool> {
+    let prior = read_record(txn, owner, coordinate).await?;
+    let name = key(collection.graphql_type(), id);
+    let previous_digest = prior
+        .documents
+        .get(&name)
+        .map(|entry| entry.digest.as_str());
+    let live_digest = super::pack_artifact_document_digest(&Value::Object(live.clone()))?;
+    let shipped_digest = super::pack_artifact_document_digest(&Value::Object(shipped.clone()))?;
+    Ok(keep_live_document_decision(
+        &live_digest,
+        previous_digest,
+        &shipped_digest,
+        DriftPolicy::Keep,
+    ))
+}
+
 pub(crate) async fn install_in_txn(
     txn: &ConfigApplyTxn<'_>,
     owner: &str,
@@ -999,14 +1039,16 @@ pub(crate) async fn install_in_txn(
                 true
             }
             (Some(live), Some(previous)) if live.digest != previous.digest => {
+                if keep_live_document_decision(&live.digest, Some(&previous.digest), "", policy) {
+                    report.kept.push(name.clone());
+                    keep.push(name.clone());
+                    recorded.insert(name, previous.clone());
+                    continue;
+                }
                 match policy {
                     DriftPolicy::Refuse => edited.push(name.clone()),
-                    DriftPolicy::Overwrite => report.replaced.push(name.clone()),
-                    DriftPolicy::Keep => {
-                        report.kept.push(name.clone());
-                        keep.push(name.clone());
-                        recorded.insert(name, previous.clone());
-                        continue;
+                    DriftPolicy::Overwrite | DriftPolicy::Keep => {
+                        report.replaced.push(name.clone())
                     }
                 }
                 previous.created
@@ -1016,20 +1058,16 @@ pub(crate) async fn install_in_txn(
                 previous.created
             }
             (Some(live), None) => {
-                // A document the pack did not install is taken over only as
-                // the pack ships it, unless its tags already record this pack
-                // as its origin (e.g. an imported config before pack install).
                 let owned_by_pack = live.origin.as_deref() == Some(pack.coordinate.as_str());
-                if live.digest != super::pack_artifact_document_digest(&document.add)? {
-                    match policy {
-                        DriftPolicy::Refuse if !owned_by_pack => differing.push(name.clone()),
-                        DriftPolicy::Refuse | DriftPolicy::Overwrite => {}
-                        DriftPolicy::Keep => {
-                            report.kept.push(name.clone());
-                            keep.push(name.clone());
-                            continue;
-                        }
-                    }
+                let shipped_digest = super::pack_artifact_document_digest(&document.add)?;
+                if keep_live_document_decision(&live.digest, None, &shipped_digest, policy) {
+                    report.kept.push(name.clone());
+                    keep.push(name.clone());
+                    continue;
+                }
+                if live.digest != shipped_digest && policy == DriftPolicy::Refuse && !owned_by_pack
+                {
+                    differing.push(name.clone());
                 }
                 report.adopted.push(name.clone());
                 false

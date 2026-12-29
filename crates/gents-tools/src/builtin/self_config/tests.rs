@@ -4628,9 +4628,9 @@ async fn pack_grants_guard_blocks_in_graph_takeover_id_shadowing_races_and_keep_
     let keep_owned_declared = Arc::new(keep_owned_declared);
     let keep_owned_guard = Arc::new(
         super::pack_documents::PackGrantsGuard::new(
-            authority,
+            authority.clone(),
             false,
-            owner,
+            owner.clone(),
             DriftPolicy::Keep,
             std::iter::once(super::pack_documents::PackGrantScope {
                 coordinate: "acme/keep",
@@ -4639,14 +4639,131 @@ async fn pack_grants_guard_blocks_in_graph_takeover_id_shadowing_races_and_keep_
         )
         .unwrap(),
     );
-    home.user_access
+    let keep_disclosed = home
+        .user_access
         .transact_readonly("test.keep_drift_owned_admitted", |txn| {
             let guard = keep_owned_guard.clone();
             let declared = keep_owned_declared.clone();
-            Box::pin(async move { guard.check_in_txn(txn, &declared).await })
+            Box::pin(async move { guard.check_in_txn_with_report(txn, &declared).await })
         })
         .await
         .expect(
             "DriftPolicy::Keep selecting live pack-introduced write_collections should succeed",
         );
+    assert!(
+        keep_disclosed.iter().any(|item| {
+            item["coordinate"] == "acme/keep"
+                && item["tools"] == "live-owned"
+                && item["write_collections"] == json!(["OwnedKeepCol"])
+        }),
+        "reselection of kept live Tools must disclose pack-authorized writes: {keep_disclosed:?}"
+    );
+
+    let unedited_live_tools = canonical(
+        Collection::Tools,
+        &owner,
+        json!({"tools_id": "root-upgrade-tools"}),
+    );
+    apply(
+        &home.user_access,
+        vec![config(Collection::Tools, unedited_live_tools)],
+    )
+    .await
+    .unwrap();
+    let v1_root_cfg: gents_documents::PackConfig = serde_json::from_value(json!({
+        "tools": [{"tools_id": "root-upgrade-tools", "node_did": owner}]
+    }))
+    .unwrap();
+    let live_digest = gents_pack::pack::pack_document_digests(&v1_root_cfg)
+        .unwrap()
+        .remove(&("Tools".to_owned(), "root-upgrade-tools".to_owned()))
+        .unwrap();
+    node_access
+        .write_with_variables(
+            "test.seed_root_unedited_install",
+            "mutation($input: PackInstallationMutationInputArg!) { create_PackInstallation(input: $input) { _docID } }",
+            &json!({
+                "input": {
+                    "node_did": owner,
+                    "coordinate": "acme/root-up",
+                    "version": "1.0.0",
+                    "digest": format!("sha256:{}", "d".repeat(64)),
+                    "explicit": true,
+                    "plugin_store": false,
+                    "documents": [{
+                        "collection": "Tools",
+                        "id": "root-upgrade-tools",
+                        "digest": live_digest,
+                        "created": true
+                    }],
+                    "collections": [{
+                        "name": "RootUpCol",
+                        "schema_digest": "d1",
+                        "pack_owned": true,
+                        "introduced_by_pack": true
+                    }]
+                }
+            }),
+        )
+        .await
+        .unwrap();
+    let dep_selecting_root_cfg: gents_documents::PackConfig = serde_json::from_value(json!({
+        "contexts": [{
+            "context_id": "dep-selects-root",
+            "node_did": owner,
+            "tools_id": "root-upgrade-tools"
+        }]
+    }))
+    .unwrap();
+    let root_replacing_tools_cfg: gents_documents::PackConfig = serde_json::from_value(json!({
+        "tools": [{
+            "tools_id": "root-upgrade-tools",
+            "node_did": owner,
+            "datastore": {"write_collections": ["RootUpCol"]}
+        }]
+    }))
+    .unwrap();
+    let mut keep_replace_declared = super::pack_documents::DeclaredCollectionsByPack::new();
+    keep_replace_declared.insert(
+        "acme/root-up".to_owned(),
+        vec![PackDeclaredCollectionStatus {
+            name: "RootUpCol".to_owned(),
+            published_by_this_pack: false,
+            already_live_before_install: true,
+            published_by_other_pack_in_same_graph: false,
+        }],
+    );
+    let keep_replace_declared = Arc::new(keep_replace_declared);
+    let keep_replace_guard = Arc::new(
+        super::pack_documents::PackGrantsGuard::new(
+            authority,
+            false,
+            owner,
+            DriftPolicy::Keep,
+            [
+                super::pack_documents::PackGrantScope {
+                    coordinate: "acme/dep-select",
+                    config: &dep_selecting_root_cfg,
+                },
+                super::pack_documents::PackGrantScope {
+                    coordinate: "acme/root-up",
+                    config: &root_replacing_tools_cfg,
+                },
+            ]
+            .into_iter(),
+        )
+        .unwrap(),
+    );
+    let keep_replace_err = node_access
+        .transact_readonly("test.keep_drift_unedited_replace_refused", |txn| {
+            let guard = keep_replace_guard.clone();
+            let declared = keep_replace_declared.clone();
+            Box::pin(async move { guard.check_in_txn(txn, &declared).await })
+        })
+        .await
+        .expect_err("under DriftPolicy::Keep, unedited live Tools replaced by root upgrade must bound dependency context selection");
+    assert!(
+        format!("{keep_replace_err:#}").contains("datastore.write_collections"),
+        "{keep_replace_err:#}"
+    );
 }

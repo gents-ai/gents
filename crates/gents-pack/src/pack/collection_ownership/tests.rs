@@ -128,7 +128,7 @@ async fn install_archive_graph(
         identity::Did::new(access.actor_did().unwrap())?,
     );
     let node_access = ConfigAccess::local_as(node.clone(), identity::Did::new(owner)?);
-    let prepared = prepare_document_pack_archive_with_runtime(
+    let mut prepared = prepare_document_pack_archive_with_runtime(
         &InstallTarget {
             access: &local_user,
             owner,
@@ -145,8 +145,14 @@ async fn install_archive_graph(
     )
     .await
     .map_err(crate::pack::PackChangeError::into_anyhow)?;
+    let root_coordinate = format!(
+        "{}/{}",
+        root.manifest().metadata.namespace,
+        root.manifest().name
+    );
     let applied_schemas =
         apply_pack_graph_schemas_for_prepared(&node_access, owner, root, &prepared).await?;
+    prepared.sync_applied_collections(&root_coordinate, &applied_schemas);
     match install_prepared_document_graph_with_finality(
         &InstallTarget {
             access,
@@ -1711,6 +1717,130 @@ async fn share_owned_records_introduced_by_pack_false_while_creator_preserves_tr
     .await
     .unwrap();
     assert!(upgrade_plan.pack_collections["acme/creator"][0].introduced_by_pack);
+
+    node.shutdown().await.unwrap();
+}
+
+#[nuclei::test]
+async fn rollback_preserves_concurrently_adopted_collection() {
+    let (_dir, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
+    let owner = runtime.did();
+    let node_access = ConfigAccess::local_as(node.clone(), identity::Did::new(owner).unwrap());
+    let shared_sdl = sdl_for("AdoptedCol", "v1");
+    let solo_sdl = sdl_for("SoloCol", "v1");
+    let pack_a = build_pack_archive(
+        "acme/pack_a",
+        &[
+            ("AdoptedCol".to_owned(), shared_sdl.clone()),
+            ("SoloCol".to_owned(), solo_sdl),
+        ],
+        &[],
+        "a-tools",
+        "Pack A Tools",
+    );
+    let applied_a = apply_pack_graph_schemas(
+        &node_access,
+        owner,
+        &[PackSchemaInput::from_archive(&pack_a).unwrap()],
+    )
+    .await
+    .unwrap();
+    assert!(node_access
+        .collection_version("AdoptedCol")
+        .await
+        .unwrap()
+        .is_some());
+    assert!(node_access
+        .collection_version("SoloCol")
+        .await
+        .unwrap()
+        .is_some());
+
+    let pack_b = build_pack_archive(
+        "acme/pack_b",
+        &[("AdoptedCol".to_owned(), shared_sdl)],
+        &[],
+        "b-tools",
+        "Pack B Tools",
+    );
+    install_archive_graph(&access, &node, &runtime, &pack_b, &[])
+        .await
+        .unwrap();
+
+    applied_a.rollback(&node_access).await.unwrap();
+    assert!(
+        node_access
+            .collection_version("AdoptedCol")
+            .await
+            .unwrap()
+            .is_some(),
+        "rollback must preserve collections adopted by another committed PackInstallation"
+    );
+    assert!(
+        node_access
+            .collection_version("SoloCol")
+            .await
+            .unwrap()
+            .is_none(),
+        "rollback must still remove unreferenced newly published collections"
+    );
+
+    node.shutdown().await.unwrap();
+}
+
+#[nuclei::test]
+async fn creator_upgrade_with_codeclaring_dependency_preserves_introduced_by_pack() {
+    let (_dir, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
+    let owner = runtime.did();
+    let node_access = ConfigAccess::local_as(node.clone(), identity::Did::new(owner).unwrap());
+    let sdl = sdl_for("CreatorCol", "v1");
+    let creator_v1 = build_pack_archive(
+        "acme/creator",
+        &[("CreatorCol".to_owned(), sdl.clone())],
+        &[],
+        "creator-tools",
+        "Creator Tools",
+    );
+    install_archive_graph(&access, &node, &runtime, &creator_v1, &[])
+        .await
+        .unwrap();
+
+    let dep = build_pack_archive(
+        "acme/dep",
+        &[("CreatorCol".to_owned(), sdl.clone())],
+        &[],
+        "dep-tools",
+        "Dep Tools",
+    );
+    let creator_v2 = build_pack_archive(
+        "acme/creator",
+        &[("CreatorCol".to_owned(), sdl)],
+        &[],
+        "creator-tools",
+        "Creator Tools v2",
+    );
+    let plan = plan_pack_graph_schemas(
+        &node_access,
+        owner,
+        &[
+            PackSchemaInput::from_archive(&dep).unwrap(),
+            PackSchemaInput::from_archive(&creator_v2).unwrap(),
+        ],
+    )
+    .await
+    .unwrap();
+    assert!(
+        plan.pack_collections["acme/creator"][0].introduced_by_pack,
+        "historical creation provenance must be preserved when a dependency co-declares"
+    );
+    assert!(
+        !plan.pack_collections["acme/dep"][0].introduced_by_pack,
+        "co-declaring dependency must not receive creation provenance"
+    );
+    assert!(
+        plan.declared_collections["acme/creator"][0].published_by_other_pack_in_same_graph,
+        "co-declaration in same graph still gates write widening while dependency co-declares"
+    );
 
     node.shutdown().await.unwrap();
 }
