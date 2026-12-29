@@ -131,28 +131,39 @@ nuclei::task_local! {
     static SUCCESSFUL_MUTATION_TRACE: Arc<std::sync::Mutex<Vec<Option<&'static str>>>>;
 }
 
-struct SigningConnectionReset {
+struct LossBeforeCommit {
     after: usize,
+    authorization_expired: bool,
     count: AtomicUsize,
 }
 
 nuclei::task_local! {
-    static SIGNING_CONNECTION_RESET: Arc<SigningConnectionReset>;
+    static LOSS_BEFORE_COMMIT: Arc<LossBeforeCommit>;
 }
 
 pub(super) async fn after_successful_mutation_for_test(
     operation: Option<&'static str>,
 ) -> Result<()> {
-    if let Ok(reset) = SIGNING_CONNECTION_RESET.try_with(Arc::clone) {
-        if reset.count.fetch_add(1, Ordering::Relaxed) + 1 == reset.after {
-            return Err(ConfigClientError::ClientAgentSigning(Box::new(
-                super::super::client_signed_socket::ClientSignedTransportError::Session(
-                    db::stream::signing::ClientSigningError::Connection(
-                        "WebSocket protocol error: Connection reset without closing handshake"
-                            .to_owned(),
+    if let Ok(loss) = LOSS_BEFORE_COMMIT.try_with(Arc::clone) {
+        if loss.count.fetch_add(1, Ordering::Relaxed) + 1 == loss.after {
+            return Err(if loss.authorization_expired {
+                ConfigClientError::RelationshipStatus {
+                    status: net::http::StatusCode::FORBIDDEN,
+                    body: format!(
+                        "permission denied: {}",
+                        gents_protocol::database_error::AUTHORIZATION_EXPIRED_BEFORE_TURN
                     ),
-                ),
-            )));
+                }
+            } else {
+                ConfigClientError::ClientAgentSigning(Box::new(
+                    super::super::client_signed_socket::ClientSignedTransportError::Session(
+                        db::stream::signing::ClientSigningError::Connection(
+                            "WebSocket protocol error: Connection reset without closing handshake"
+                                .to_owned(),
+                        ),
+                    ),
+                ))
+            });
         }
     }
     let Ok(fault) = SUCCESSFUL_MUTATION_FAULT.try_with(Arc::clone) else {
@@ -366,15 +377,35 @@ impl ConfigApplyTxn<'_> {
     where
         F: Future,
     {
+        Self::with_loss_before_commit_after(after, false, future).await
+    }
+
+    /// Answers the `after`-th successful mutation of `future`, once, with the
+    /// refusal DefraDB gives a request whose authorization expired before its
+    /// transaction's turn. Also reports whether that mutation was reached.
+    pub async fn with_authorization_expiry_after<F>(after: usize, future: F) -> (F::Output, bool)
+    where
+        F: Future,
+    {
+        Self::with_loss_before_commit_after(after, true, future).await
+    }
+
+    async fn with_loss_before_commit_after<F>(
+        after: usize,
+        authorization_expired: bool,
+        future: F,
+    ) -> (F::Output, bool)
+    where
+        F: Future,
+    {
         assert!(after > 0);
-        let reset = Arc::new(SigningConnectionReset {
+        let loss = Arc::new(LossBeforeCommit {
             after,
+            authorization_expired,
             count: AtomicUsize::new(0),
         });
-        let output = SIGNING_CONNECTION_RESET
-            .scope(Arc::clone(&reset), future)
-            .await;
-        (output, reset.count.load(Ordering::Relaxed) >= after)
+        let output = LOSS_BEFORE_COMMIT.scope(Arc::clone(&loss), future).await;
+        (output, loss.count.load(Ordering::Relaxed) >= after)
     }
 
     pub async fn with_embedded_before_commit_pause<F>(

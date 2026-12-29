@@ -129,6 +129,7 @@ async fn stored(home: &AgentHome) -> anyhow::Result<Stored> {
 }
 
 fn assert_complete(stored: &Stored) {
+    assert_eq!(stored.sequences.len(), TURNS, "no turn is missing");
     let expected: Vec<u64> = stored
         .sequences
         .first()
@@ -245,15 +246,30 @@ async fn bulk_import_statements_per_session_do_not_grow_per_record() -> anyhow::
     Ok(())
 }
 
-async fn reset_is_resumed(name: &str, after: usize) -> anyhow::Result<()> {
+#[derive(Clone, Copy)]
+enum Loss {
+    SigningReset,
+    AuthorizationExpired,
+}
+
+async fn loss_is_resumed(name: &str, loss: Loss, after: usize) -> anyhow::Result<()> {
     let home = AgentHome::start(name).await;
     let session = Session::new(TURNS)?;
 
-    let (report, reached) =
-        ConfigApplyTxn::with_signing_connection_reset_after(after, session.import(&home)).await;
+    let import = session.import(&home);
+    let (report, reached) = match loss {
+        Loss::SigningReset => {
+            ConfigApplyTxn::with_signing_connection_reset_after(after, import).await
+        }
+        Loss::AuthorizationExpired => {
+            ConfigApplyTxn::with_authorization_expiry_after(after, import).await
+        }
+    };
     let report = report?;
     assert!(reached, "the import never made {after} signed mutations");
     assert!(report.errors.is_empty(), "{:?}", report.errors);
+    assert_eq!(report.messages_written, TURNS, "every attempt is counted");
+    assert_eq!(report.inference_calls_written, ASSISTANT_TURNS);
     assert_complete(&stored(&home).await?);
 
     let replay = session.import_forced(&home).await?;
@@ -266,11 +282,17 @@ async fn reset_is_resumed(name: &str, after: usize) -> anyhow::Result<()> {
 #[nuclei::test]
 async fn signing_connection_reset_in_the_first_unit_is_retried_without_duplicates(
 ) -> anyhow::Result<()> {
-    reset_is_resumed("bulk-import-reset-first", 4).await
+    loss_is_resumed("bulk-import-reset-first", Loss::SigningReset, 4).await
 }
 
 #[nuclei::test]
 async fn signing_connection_reset_after_a_unit_committed_resumes_without_duplicates(
 ) -> anyhow::Result<()> {
-    reset_is_resumed("bulk-import-reset-later", 10).await
+    loss_is_resumed("bulk-import-reset-later", Loss::SigningReset, 10).await
+}
+
+#[nuclei::test]
+async fn authorization_expiry_after_a_unit_committed_resumes_without_duplicates(
+) -> anyhow::Result<()> {
+    loss_is_resumed("bulk-import-expired-later", Loss::AuthorizationExpired, 10).await
 }

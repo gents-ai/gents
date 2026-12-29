@@ -24,7 +24,10 @@ use gents_protocol::usage::{TokenUsage, UsageCompleteness};
 use gents_session::session::{
     ensure_session_in_txn, stage_created_session_relationships_in_txn, NewAgentSession,
 };
-use gents_store::config_client::{ConfigAccess, ConfigApplyTxn, ResourceRelationship};
+use gents_store::config_client::{
+    transient_store_class_in, ConfigAccess, ConfigApplyTxn, ResourceRelationship,
+    StoreTransientClass,
+};
 use rapidhash::{RapidHashMap, RapidHashSet};
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
@@ -139,37 +142,38 @@ async fn resolve_base_session_id_for_agent(
 const SESSION_ATTEMPTS: u32 = 3;
 
 /// Runs [`apply_one_session`], and again from the start when it failed on a
-/// transient store failure ([`gents_store::config_client::is_transient_store_failure_in`],
-/// which includes a signing connection that reset and an authorization that
-/// expired before its transaction's turn). Safe because every record a
+/// loss that never reached a commit
+/// ([`StoreTransientClass::TransientUncommitted`]: a signing connection that
+/// reset, an authorization that expired before its transaction's turn). A
+/// failure whose outcome is unknown is not rerun. Safe because every record a
 /// session writes has a stable identity and is skipped when it exists, so a
 /// rerun resumes where the failed attempt committed to, and an uncommitted
-/// unit is written again.
+/// unit is written again. The counts cover every attempt.
 pub(crate) async fn apply_one_session_resuming(
     ctx: &SessionApplyContext<'_>,
     session: Arc<DiscoveredSession>,
     cursor: Option<&StoredCursor>,
     action: SyncAction,
 ) -> Result<SessionApplyOutcome> {
+    let mut written = SessionApplyOutcome::default();
     let mut attempt = 1;
     loop {
-        let result = apply_one_session(ctx, Arc::clone(&session), cursor, action).await;
-        match &result {
+        match apply_one_session(ctx, Arc::clone(&session), cursor, action, &mut written).await {
+            Ok(()) => return Ok(written),
             Err(error)
                 if attempt < SESSION_ATTEMPTS
-                    && gents_store::config_client::is_transient_store_failure_in(
-                        error.as_ref(),
-                    ) =>
+                    && transient_store_class_in(error.as_ref())
+                        == StoreTransientClass::TransientUncommitted =>
             {
                 tracing::warn!(
                     session = %session.session_id,
                     attempt,
                     error = %format!("{error:#}"),
-                    "resuming an external session import after a transient store failure"
+                    "resuming an external session import after a loss before commit"
                 );
                 attempt += 1;
             }
-            _ => return result,
+            Err(error) => return Err(error),
         }
     }
 }
@@ -179,9 +183,10 @@ pub(crate) async fn apply_one_session(
     session: Arc<DiscoveredSession>,
     cursor: Option<&StoredCursor>,
     action: SyncAction,
-) -> Result<SessionApplyOutcome> {
+    written: &mut SessionApplyOutcome,
+) -> Result<()> {
     if action == SyncAction::SkipUnchanged {
-        return Ok(SessionApplyOutcome::default());
+        return Ok(());
     }
     let session: &DiscoveredSession = &session;
 
@@ -252,10 +257,18 @@ pub(crate) async fn apply_one_session(
             &embeddings,
             UNIT_MAX_NEW_CALLS,
         );
-        if let Some(outcome) =
-            import_new_session(ctx, session, &target_session_id, &units, &cursor_plan, &now).await?
+        if import_new_session(
+            ctx,
+            session,
+            &target_session_id,
+            &units,
+            &cursor_plan,
+            &now,
+            written,
+        )
+        .await?
         {
-            return Ok(outcome);
+            return Ok(());
         }
     }
 
@@ -362,7 +375,6 @@ pub(crate) async fn apply_one_session(
         session_id: &target_session_id,
         session_doc_id: &header.doc_id,
     };
-    let mut outcome = SessionApplyOutcome::default();
     for unit in plan_units(
         &turns_to_write,
         &session.inference_calls,
@@ -375,7 +387,7 @@ pub(crate) async fn apply_one_session(
     {
         let target = &target;
         let now = &now;
-        let written = ctx
+        let unit_written = ctx
             .access
             .transact_signed_conflict_rebuild("external_import.session_unit", |txn| {
                 Box::pin(write_unit_in_txn(
@@ -388,7 +400,7 @@ pub(crate) async fn apply_one_session(
                 ))
             })
             .await?;
-        outcome.add(written);
+        written.add(unit_written);
     }
 
     let supersede_grok_summaries = session.source == ExternalSource::Grok
@@ -424,7 +436,7 @@ pub(crate) async fn apply_one_session(
         })
         .await?;
 
-    Ok(outcome)
+    Ok(())
 }
 
 struct CursorPlan {
@@ -531,6 +543,26 @@ fn bounded_ranges(
     ranges
 }
 
+// The pieces of one oversized turn share a `turn_end`, and a resume skips every
+// turn up to the highest stored `turn_end`, so a unit boundary never falls
+// between them.
+fn keep_turns_whole(ranges: Vec<Range<usize>>, chunks: &[PreparedChunk]) -> Vec<Range<usize>> {
+    let mut whole = Vec::with_capacity(ranges.len());
+    let mut start = 0;
+    for range in ranges {
+        let mut end = range.end;
+        while end > start && end < chunks.len() && chunks[end - 1].turn_end == chunks[end].turn_end
+        {
+            end += 1;
+        }
+        if end > start {
+            whole.push(start..end);
+            start = end;
+        }
+    }
+    whole
+}
+
 fn plan_units<'a>(
     turns: &'a [DiscoveredTurn],
     calls: &'a [DiscoveredInferenceCall],
@@ -544,13 +576,16 @@ fn plan_units<'a>(
         UNIT_MAX_TURN_BYTES,
     );
     let call_ranges = bounded_ranges(calls.iter().map(|_| 0), calls_per_unit, usize::MAX);
-    let chunk_ranges = bounded_ranges(
-        chunks
-            .iter()
-            .zip(embeddings)
-            .map(|(chunk, vector)| chunk.text.len() + vector.len() * EMBEDDING_FLOAT_BYTES),
-        UNIT_MAX_CHUNKS,
-        UNIT_MAX_CHUNK_BYTES,
+    let chunk_ranges = keep_turns_whole(
+        bounded_ranges(
+            chunks
+                .iter()
+                .zip(embeddings)
+                .map(|(chunk, vector)| chunk.text.len() + vector.len() * EMBEDDING_FLOAT_BYTES),
+            UNIT_MAX_CHUNKS,
+            UNIT_MAX_CHUNK_BYTES,
+        ),
+        chunks,
     );
     let count = turn_ranges
         .len()
@@ -625,9 +660,10 @@ enum UnitStep {
 
 /// Writes a session that does not exist yet as one transaction per unit. The
 /// first creates the session and its access links, the last records the
-/// cursor, so the cursor never claims a session that is not fully written. A
-/// lost unit runs again whole on a fresh transaction (its writes were never
-/// committed); `None` when the session turns out to exist already.
+/// cursor, so the cursor never claims a session that is not fully written.
+/// Each committed unit is counted in `written` at once, so a failure later in
+/// the session keeps the count of what is already stored; `false` when the
+/// session turns out to exist already.
 async fn import_new_session(
     ctx: &SessionApplyContext<'_>,
     session: &DiscoveredSession,
@@ -635,9 +671,9 @@ async fn import_new_session(
     units: &[WriteUnit<'_>],
     cursor: &CursorPlan,
     now: &str,
-) -> Result<Option<SessionApplyOutcome>> {
+    written: &mut SessionApplyOutcome,
+) -> Result<bool> {
     let mut created: Option<CreatedSession> = None;
-    let mut outcome = SessionApplyOutcome::default();
     for (index, unit) in units.iter().enumerate() {
         let last = index + 1 == units.len();
         let known = created.as_ref();
@@ -699,17 +735,17 @@ async fn import_new_session(
             })
             .await?;
         match step {
-            UnitStep::SessionExists => return Ok(None),
+            UnitStep::SessionExists => return Ok(false),
             UnitStep::Written {
                 created: opened,
-                outcome: written,
+                outcome: unit_written,
             } => {
                 created = created.or(opened);
-                outcome.add(written);
+                written.add(unit_written);
             }
         }
     }
-    Ok(Some(outcome))
+    Ok(true)
 }
 
 async fn create_session_header_in_txn(
@@ -1930,5 +1966,37 @@ mod tests {
         let units = plan_units(&[], &[], &[], &[], UNIT_MAX_NEW_CALLS);
         assert_eq!(units.len(), 1);
         assert!(units[0].is_empty());
+    }
+
+    #[test]
+    fn the_pieces_of_one_oversized_turn_share_a_unit() {
+        let chunks: Vec<PreparedChunk> = (0..140)
+            .map(|index| {
+                let turn_end = if (60..80).contains(&index) { 60 } else { index };
+                PreparedChunk {
+                    chunk_index: index,
+                    turn_start: turn_end,
+                    turn_end,
+                    text: String::new(),
+                    content_hash: format!("hash-{index}"),
+                    chunk_cut: None,
+                }
+            })
+            .collect();
+        let embeddings = vec![Vec::new(); chunks.len()];
+        let units = plan_units(&[], &[], &chunks, &embeddings, UNIT_MAX_NEW_CALLS);
+        let covered: Vec<i64> = units
+            .iter()
+            .flat_map(|unit| unit.chunks.iter().map(|chunk| chunk.chunk_index))
+            .collect();
+        assert_eq!(covered, (0..140).collect::<Vec<i64>>());
+        for pair in units.windows(2) {
+            let (last, first) = (pair[0].chunks.last(), pair[1].chunks.first());
+            assert_ne!(
+                last.map(|chunk| chunk.turn_end),
+                first.map(|chunk| chunk.turn_end),
+                "a unit boundary splits one turn"
+            );
+        }
     }
 }
