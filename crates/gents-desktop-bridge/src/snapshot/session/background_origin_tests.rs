@@ -7,27 +7,22 @@ use gents_protocol::output::rows::{
     CREATE_AGENT_MESSAGE_MUTATION, CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
 };
 use gents_protocol::output::{MessageBlock, MessageRole};
-use gents_store::config_client::ConfigAccess;
 
 #[nuclei::test]
 async fn persisted_background_inputs_keep_origin_across_transcript_windows() {
-    let signed_home = gents_documents::test_support::SignedHome::start(
+    let home = gents_session::test_support::AgentHome::start_with(
         "background-origin",
         gents_observe::lifecycle_hooks::composition(),
     )
     .await;
-    let binding = gents_inference::test_support::default_agent(&signed_home).await;
-    let (db, _user, _user_access) = signed_home.into_parts();
-    let node = db.node.clone();
-    let amy = db.node_identity.did().to_owned();
-    let agent = binding.agent_did;
-    let access = ConfigAccess::local_as(node.clone(), identity::Did::new(&amy).unwrap());
-    ConfigAccess::write_local(
-        &node,
-        "test.background_origin",
-        &format!(
+    let node = home.node.clone();
+    let amy = home.node_identity.did().to_owned();
+    let agent = home.agent_did();
+    let access = home.user_access.clone();
+    home.agent_access.write(
+        "test.background_origin", &gents_store::test_support::filed_rows_as(&home.agent_access, &format!(
             r#"mutation {{ create_AgentSession(input: {{node_did:"{amy}", agent_did:"{agent}", session_id:"origin", created_at:"2026-10-26T00:00:00Z"}}) {{ _docID }} }}"#
-        ),
+        )).await,
     )
     .await
     .unwrap();
@@ -42,7 +37,12 @@ async fn persisted_background_inputs_keep_origin_across_transcript_windows() {
         let query = format!(
             r#"mutation {{ create_AgentRequest(input: {{purpose:"normal", node_did:"{amy}", agent_did:"{agent}", request_id:"{id}", session_id:"origin", lifecycle_state:"completed", input:{input}, created_at:"2026-10-26T00:00:00Z"}}) {{ _docID }} }}"#
         );
-        let response = ConfigAccess::write_local(&node, "test.background_origin", &query)
+        let response = home
+            .agent_access
+            .write(
+                "test.background_origin",
+                &gents_store::test_support::filed_rows_as(&home.agent_access, &query).await,
+            )
             .await
             .unwrap();
         requests.push(gents_store::graphql::created_doc_id(&response, "AgentRequest").unwrap());
@@ -87,30 +87,42 @@ async fn persisted_background_inputs_keep_origin_across_transcript_windows() {
         let mut segment = rows.output_segments.pop().unwrap().segment;
         header.node_did.clone_from(&amy);
         segment.node_did.clone_from(&amy);
-        ConfigAccess::transact_local_write(&node, None, "test.background_origin_output", |txn| {
-            let mut header = header.clone();
-            let segment = segment.clone();
-            Box::pin(async move {
-                let response = txn
-                    .execute_with_variables(
-                        CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-                        &output_segment_create_variables(&segment)?,
+        home.agent_access
+            .transact_write("test.background_origin_output", |txn| {
+                let mut header = header.clone();
+                let segment = segment.clone();
+                Box::pin(async move {
+                    let response = txn
+                        .execute_with_variables(
+                            CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
+                            &gents_store::test_support::filed_variables_in_txn(
+                                txn,
+                                "AgentOutputSegment",
+                                output_segment_create_variables(&segment)?,
+                            )
+                            .await,
+                        )
+                        .await?;
+                    let close =
+                        gents_store::graphql::created_doc_id(&response, "AgentOutputSegment")?;
+                    if let MessageBlock::Text { text } = &mut header.blocks[0] {
+                        text.output.close_doc_id = close;
+                    }
+                    txn.execute_with_variables(
+                        CREATE_AGENT_MESSAGE_MUTATION,
+                        &gents_store::test_support::filed_variables_in_txn(
+                            txn,
+                            "AgentMessage",
+                            transcript_message_create_variables(&header)?,
+                        )
+                        .await,
                     )
                     .await?;
-                let close = gents_store::graphql::created_doc_id(&response, "AgentOutputSegment")?;
-                if let MessageBlock::Text { text } = &mut header.blocks[0] {
-                    text.output.close_doc_id = close;
-                }
-                txn.execute_with_variables(
-                    CREATE_AGENT_MESSAGE_MUTATION,
-                    &transcript_message_create_variables(&header)?,
-                )
-                .await?;
-                Ok::<_, anyhow::Error>(())
+                    Ok::<_, anyhow::Error>(())
+                })
             })
-        })
-        .await
-        .unwrap();
+            .await
+            .unwrap();
     }
     for window in [TranscriptWindow::Tip, TranscriptWindow::Before(5)] {
         let page = gents_observe::client_projection::query::load_session_transcript_window_on(

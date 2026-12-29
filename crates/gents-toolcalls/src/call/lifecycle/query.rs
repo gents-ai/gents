@@ -166,8 +166,11 @@ impl ToolCallLifecycle {
         requester_did: Option<&str>,
     ) -> Result<Option<Self>> {
         let physical = escape_graphql_string(doc_id);
-        let scope =
-            gents_protocol::session::session_scope_filter(node_did, session_id, requester_did);
+        let scope = gents_protocol::session::filed_session_scope_filter(
+            node_did,
+            session_id,
+            requester_did,
+        );
         Self::load_filtered_in_txn(txn, node, &format!("{scope},_docID:{{_eq:\"{physical}\"}}"))
             .await
     }
@@ -710,9 +713,14 @@ mod tests {
                         for message in &added {
                             txn.execute_with_variables(
                                 gents_protocol::output::rows::CREATE_AGENT_MESSAGE_MUTATION,
-                                &gents_protocol::output::rows::transcript_message_create_variables(
-                                    message,
-                                )?,
+                                &gents_store::test_support::filed_variables_in_txn(
+                                    txn,
+                                    "AgentMessage",
+                                    gents_protocol::output::rows::transcript_message_create_variables(
+                                        message,
+                                    )?,
+                                )
+                                .await,
                             )
                             .await?;
                         }

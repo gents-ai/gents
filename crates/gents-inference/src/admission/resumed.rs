@@ -16,6 +16,10 @@ pub async fn last_recorded_call_seq(
     use anyhow::Context;
     let query = Query::select(Selection::new().field(inference_call::CALL_SEQ))
         .filter(Filter::eq(inference_call::REQUEST_DOC_ID, &request.doc_id))
+        .filter(gents_protocol::document_query::filed_under_session(
+            &request.node_did,
+            &request.session_id,
+        ))
         .filter(Filter::not_null(inference_call::CALL_SEQ))
         .render();
     let response = access.read(&query).await?;

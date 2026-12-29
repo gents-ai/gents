@@ -1,8 +1,9 @@
 # Author-signed queue edit intent; the runtime verifies the immutable payload
 # and current enrollment before applying it — replication alone grants no
 # authority.
-type AgentSessionInputEdit @policy(id: "$household", resource: "goal_controls") {
-    command_id: String @index(unique: true) @immutable
+type AgentSessionInputEdit @governed(root: "gents") @policy(id: "$household", resource: "goal_controls") @index(fields: ["command_id", "_filed_underID"], unique: true) {
+    filed_under: AgentSession @immutable @policy(relation: "parent")
+    command_id: String @index @immutable
     requester_did: String @index @immutable
     requester_peer_id: String @immutable
     node_did: String @index @immutable

@@ -62,6 +62,28 @@ describe("a session link that leads nowhere", () => {
     expect(screen.getByRole("link", { name: "Sessions" })).toBeTruthy();
   });
 
+  it("ignores a missing result for the same session on another node", () => {
+    const app = appOn(ELSEWHERE, [node(), node({ nodeDid: ELSEWHERE })]);
+    renderIn(app, <Probe />);
+    lookedAndFoundNothing(app);
+    expect(screen.getByText("the session screen")).toBeTruthy();
+  });
+
+  it("does not let a listing elsewhere hide the selected node's refusal", () => {
+    const app = appOn(NODE, [
+      node({ runtimeConnection: "refused" }),
+      node({
+        nodeDid: ELSEWHERE,
+        sessions: [{ nodeDid: ELSEWHERE, sessionId: "s-gone", title: "Other" }],
+      }),
+    ]);
+    renderIn(app, <Probe />);
+    lookedAndFoundNothing(app);
+    expect(
+      screen.getByRole("heading", { name: /doesn’t accept this app/ }),
+    ).toBeTruthy();
+  });
+
   it("takes the node's own answer that it has no record of the session", async () => {
     const fetchSessionSnapshot = vi.fn().mockRejectedValue(
       new BridgeInvokeError({

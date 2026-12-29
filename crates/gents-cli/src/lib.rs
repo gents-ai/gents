@@ -397,6 +397,7 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
                     print: cli.print,
                     max_turns: cli.max_turns,
                     write_within: cli.write_within,
+                    cwd: cli.cwd,
                     steer: cli.steer,
                     detach: cli.detach,
                     prompt: cli.prompt,

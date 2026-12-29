@@ -1,7 +1,8 @@
 # The bytes of one file a session holds, named by the BLAKE3 digest of its raw
 # bytes. Signed requests and messages name the file by digest and size; this is
 # the only copy of its bytes in the session.
-type Attachment @policy(id: "$household", resource: "children") @index(fields: ["session_doc_id", "digest"], unique: true) {
+type Attachment @governed(root: "gents") @policy(id: "$household", resource: "children") @index(fields: ["digest", "_filed_underID"], unique: true) {
+    filed_under: AgentSession @immutable @policy(relation: "parent")
     session_doc_id: String @index @immutable
     digest: String @immutable
     size: Int @immutable

@@ -61,7 +61,10 @@ async fn parent(
                     now,
                 )
                 .await?;
-                Ok::<_, anyhow::Error>(txn.execute(mutation).await?)
+                Ok::<_, anyhow::Error>(
+                    txn.execute(&gents_store::test_support::filed_rows_in_txn(txn, mutation).await)
+                        .await?,
+                )
             })
         })
         .await
@@ -138,6 +141,15 @@ async fn generated_goal_wake_scopes_preserve_atomic_notification_bindings() {
     {
         let name = case.input.name.as_str();
         let db = AgentHome::start_with(name, crate::lifecycle_hooks::composition()).await;
+        crate::goal::test_helpers::grant_node_permissions(
+            &gents_store::config_client::ConfigAccess::local_as(
+                db.node.clone(),
+                db.node_did().parse().unwrap(),
+            ),
+            &db.agent_did().parse().unwrap(),
+            [gents_store::config_client::NodePermission::DocumentDelete],
+        )
+        .await;
         let mut documents = RapidHashMap::new();
         let first = parent(&db, name, &case.input.first, &mut documents).await;
         let second = parent(&db, name, &case.input.second, &mut documents).await;
@@ -146,25 +158,21 @@ async fn generated_goal_wake_scopes_preserve_atomic_notification_bindings() {
         for assignment in &case.input.observed {
             let goal_id = assignment.goal;
             let value = json!({
-                "goal_id":format!("goal-{goal_id}"), "node_did":db.node_did(), "session_id":name,
+                "goal_id":format!("goal-{goal_id}"), "node_did":db.node_did(), "agent_did":db.agent_did(), "session_id":name,
                 "objective":"Keep each wake with its original work", "status":"active",
                 "assignment_root_request_doc_id":assignment.root.map(|root| documents[&root].doc_id.clone()),
                 "created_at":"2026-10-21T00:00:00Z", "updated_at":"2026-10-21T00:00:00Z"
             });
             let doc = goals.get(&goal_id).cloned();
-            let agent = ::identity::Did::new(db.agent_did()).unwrap();
-            let root = ::identity::Did::new(db.node_did()).unwrap();
-            let result = gents_store::config_client::ConfigAccess::transact_local_write(&db.node, Some(root), "test.retained_wake_assignment", |txn| {
-                let doc=doc.clone();let value=value.clone();let agent=agent.clone();
+            let result = db.agent_access.transact_write("test.retained_wake_assignment", |txn| {
+                let doc=doc.clone();let value=value.clone();
                 Box::pin(async move {
                     if let Some(doc) = doc {
                         txn.execute_with_variables("mutation($doc: [ID!], $input: GoalMutationInputArg!) {update_Goal(docID: $doc, input: $input) {_docID}}", &json!({"doc":[doc],"input":value})).await?;
                         Ok::<_, anyhow::Error>(doc)
                     } else {
-                        let result = txn.execute_with_variables("mutation($input: GoalMutationInputArg!) {create_Goal(input: $input) {_docID}}", &json!({"input":value})).await?;
-                        let doc = gents_store::graphql::created_doc_id(&result,"Goal")?;
-                        txn.add_actor_relationship("Goal", &doc, "reader", &agent).await?;
-                        Ok(doc)
+                        let result = txn.execute_with_variables("mutation($input: GoalMutationInputArg!) {create_Goal(input: $input) {_docID}}", &gents_store::test_support::filed_variables_in_txn(txn, "Goal", json!({"input":value})).await).await?;
+                        Ok(gents_store::graphql::created_doc_id(&result,"Goal")?)
                     }
                 })
             }).await.unwrap();
@@ -172,19 +180,16 @@ async fn generated_goal_wake_scopes_preserve_atomic_notification_bindings() {
             goals.insert(goal_id, result);
         }
         if case.input.retire_first {
-            gents_store::config_client::ConfigAccess::local_as(
-                db.node.clone(),
-                ::identity::Did::new(db.node_did()).unwrap(),
-            )
-            .write(
-                "test.retire_wake_assignment",
-                &format!(
-                    "mutation {{delete_Goal(docID: \"{}\") {{_docID}}}}",
-                    escape_graphql_string(first_goal.as_ref().unwrap())
-                ),
-            )
-            .await
-            .unwrap();
+            db.agent_access
+                .write(
+                    "test.retire_wake_assignment",
+                    &format!(
+                        "mutation {{delete_Goal(docID: \"{}\") {{_docID}}}}",
+                        escape_graphql_string(first_goal.as_ref().unwrap())
+                    ),
+                )
+                .await
+                .unwrap();
         }
         let numbers: RapidHashMap<String, u64> = documents
             .iter()

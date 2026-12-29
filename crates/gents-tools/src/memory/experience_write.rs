@@ -152,7 +152,7 @@ pub(crate) async fn stage_attempt_in_txn(
         }
     };
     let rationale = experience.rationale.trim().to_owned();
-    let context = caller_context_in_txn(txn, Some(request_id), session_id).await?;
+    let context = caller_context_in_txn(txn, node_did, Some(request_id), session_id).await?;
     let session_id = context.session_id.clone();
     let agent_doc_id = agent_doc_id_in_txn(txn, node_did, agent_did).await?;
     if let Some((name, normalized)) = new_name {

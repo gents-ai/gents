@@ -433,6 +433,43 @@ describe("SessionScreen transcript render boundary", () => {
     expect(screen.queryByText("This turn couldn't finish")).toBeNull();
   });
 
+  it("opens shortened-context details on demand beside a failure", () => {
+    const base = session("partial response");
+    renderIn(
+      testApp(),
+      <TranscriptPanel
+        {...UNRELATED}
+        inFlight={false}
+        scroller={null}
+        session={{
+          ...base,
+          turnState: "failed",
+          latestRequestOutcome: { failureReason: "Overloaded", cancelCause: null },
+          timelineItems: [
+            ...base.timelineItems,
+            {
+              kind: "requestContextReductionSummary",
+              itemKey: "reduction",
+              sequence: 2,
+              requestDocId: "doc-1",
+              requestId: "request-1",
+              latestTimestamp: null,
+              reductionCount: 3,
+              compactedCount: 0,
+              repairedCount: 1,
+              latestEstimatedInputTokens: 84_210,
+            },
+          ],
+        }}
+      />,
+    );
+    const numbers = screen.getByText(/3 requests were shortened/);
+    expect(numbers).not.toBeVisible();
+    fireEvent.click(screen.getByText("Earlier messages were shortened for the model"));
+    expect(numbers).toBeVisible();
+    expect(screen.getByText("This turn couldn't finish")).toBeVisible();
+  });
+
   it("shows the target that served a turn and its switch notice", () => {
     const base = session("stable markdown");
     const props = { ...UNRELATED, inFlight: false, scroller: null, content: null };

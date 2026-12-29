@@ -1,4 +1,7 @@
-type AgentOutputSegment @policy(id: "$household", resource: "children") {
+type AgentOutputSegment
+  @governed(root: "gents")
+  @policy(id: "$household", resource: "children") {
+    filed_under: AgentSession @immutable @policy(relation: "parent")
     node_did: String @index @immutable
     requester_did: String @index @immutable
     session_id: String @index @immutable

@@ -1,11 +1,13 @@
 use anyhow::{Context, Result};
 use gents_protocol::operations::session::{
-    SessionEntry, SessionForkBoundary, SessionForkInput, SessionListInput, SessionRef,
+    SessionAccessInput, SessionAccessListInput, SessionAccessRole, SessionEntry,
+    SessionForkBoundary, SessionForkInput, SessionListInput, SessionRef,
 };
 use serde_json::json;
 
 use crate::cli::args::{
-    ConfigShowArgs, SessionCommand, SessionForkArgs, SessionListArgs, SessionReindexArgs,
+    ConfigShowArgs, SessionAccessArgs, SessionAccessCommand, SessionCommand, SessionForkArgs,
+    SessionListArgs, SessionReindexArgs,
 };
 use crate::cli::output_format::{
     JsonOutputFormat, TableJsonNdjsonOutputFormat, TableJsonOutputFormat,
@@ -21,7 +23,91 @@ pub(crate) async fn dispatch(command: SessionCommand) -> Result<()> {
         SessionCommand::Show(args) => session_show(args).await,
         SessionCommand::Fork(args) => session_fork(args).await,
         SessionCommand::Reindex(args) => session_reindex(args).await,
+        SessionCommand::Access { command } => session_access(command).await,
     }
+}
+
+fn session_access_role(value: &str) -> Result<SessionAccessRole> {
+    SessionAccessRole::parse(value)
+        .with_context(|| format!("unknown session access role {value:?}"))
+}
+
+async fn session_access(command: SessionAccessCommand) -> Result<()> {
+    match command {
+        SessionAccessCommand::Grant(args) => {
+            let (access, input) = session_access_target(args).await?;
+            let receipt = gents_session::operations::session_access::grant(&access, &input)
+                .await
+                .map_err(OperationFailure::from)?;
+            print_json(&receipt)
+        }
+        SessionAccessCommand::Revoke(args) => {
+            let (access, input) = session_access_target(args).await?;
+            let receipt = gents_session::operations::session_access::revoke(&access, &input)
+                .await
+                .map_err(OperationFailure::from)?;
+            print_json(&receipt)
+        }
+        SessionAccessCommand::List(args) => {
+            let session = match args.session.as_deref() {
+                Some(session_id) => Some(SessionRef {
+                    node_did: resolve_node_did(args.home.as_deref(), args.node_did.as_deref())?,
+                    session_id: session_id.to_owned(),
+                    requester_did: args.requester_did,
+                }),
+                None => None,
+            };
+            let (access, _) = resolve_config_access_for(
+                args.home.as_deref(),
+                args.graphql.as_deref(),
+                Some("gents sessions access"),
+            )
+            .await?;
+            let grants = gents_session::operations::session_access::list(
+                &access,
+                &SessionAccessListInput {
+                    session,
+                    include_revoked: args.include_revoked,
+                },
+            )
+            .await
+            .map_err(OperationFailure::from);
+            close_offline_access(access).await;
+            let grants = grants?;
+            print_json(&json!({"count": grants.len(), "items": grants}))
+        }
+    }
+}
+
+async fn session_access_target(
+    args: SessionAccessArgs,
+) -> Result<(gents_store::config_client::ConfigAccess, SessionAccessInput)> {
+    let role = session_access_role(&args.role)?;
+    let node_did = resolve_node_did(args.home.as_deref(), args.node_did.as_deref())?;
+    let (access, _) = resolve_config_access_for(
+        args.home.as_deref(),
+        args.graphql.as_deref(),
+        Some("gents sessions access"),
+    )
+    .await?;
+    if access.local_node().is_some() {
+        close_offline_access(access).await;
+        anyhow::bail!(
+            "start `gents runtime server` for this home or pass --graphql to manage session access"
+        );
+    }
+    Ok((
+        access,
+        SessionAccessInput {
+            session: SessionRef {
+                node_did,
+                session_id: args.session,
+                requester_did: args.requester_did,
+            },
+            subject_did: args.subject_did,
+            role,
+        },
+    ))
 }
 
 async fn session_list(args: SessionListArgs) -> Result<()> {

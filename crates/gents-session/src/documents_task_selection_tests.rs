@@ -53,13 +53,13 @@ async fn task_and_agent_target_visibility_follows_modeled_native_selection() -> 
     // Configuration publication reads every configuration collection, so the
     // node declares them all, configuration under the modeled policy.
     gents_store::test_support::acp_policies::install_identity_acp_policies(&node).await?;
-    for (name, schema) in gents_protocol::schemas::RUNTIME_COLLECTION_NAMES
+    for (name, schema) in gents_protocol::schemas::ALL_COLLECTION_NAMES
         .iter()
-        .zip(gents_protocol::schemas::RUNTIME_ALL)
+        .zip(gents_protocol::schemas::ALL)
         .chain(
-            gents_protocol::schemas::ALL_COLLECTION_NAMES
+            gents_protocol::schemas::RUNTIME_COLLECTION_NAMES
                 .iter()
-                .zip(gents_protocol::schemas::ALL),
+                .zip(gents_protocol::schemas::RUNTIME_ALL),
         )
     {
         if gents_protocol::schemas::RUNTIME_COLLECTION_NAMES.contains(name)

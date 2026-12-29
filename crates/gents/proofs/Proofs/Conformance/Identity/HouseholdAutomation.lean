@@ -117,7 +117,6 @@ structure ChildInput where
   name : String
   fresh : Bool
   committed : Bool
-  revoke : Bool
   deriving ToJson
 
 structure ChildRead where
@@ -127,16 +126,14 @@ structure ChildRead where
 
 @[conformance_family]
 def callbackChild : Family ChildInput ChildRead where
-  inputs := [⟨"commit", true, true, false⟩, ⟨"abort", true, false, false⟩,
-    ⟨"duplicate", false, true, true⟩]
+  inputs := [⟨"commit", true, true⟩, ⟨"abort", true, false⟩, ⟨"duplicate", false, true⟩]
   model := fun i =>
     let initial : State :=
       { objects := [⟨"nodes", "home", userDid⟩, ⟨"agents", "agent-doc", userDid⟩],
         relations := [⟨"agents", "agent-doc", "parent", .object "nodes" "home"⟩,
           ⟨"agents", "agent-doc", "executor", .actor agentDid⟩], enrolled := [] }
     let published := Automation.publishCallbackChild initial agentDid agentDid "child" "agent-doc" true true
-    let before := if i.revoke then Household.apply published
-      (.revoke ⟨"agent_children", "child", "parent", .object "agents" "agent-doc"⟩) else initial
+    let before := if i.fresh then initial else published
     let result := Automation.publishCallbackChild before agentDid agentDid "child" "agent-doc"
       i.fresh i.committed
     { userRead := Household.allowed 5 result userDid "agent_children" "child" "read"

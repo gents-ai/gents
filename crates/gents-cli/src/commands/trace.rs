@@ -1,4 +1,5 @@
 use rapidhash::{HashMapExt, RapidHashMap};
+use std::collections::BTreeSet;
 use std::fs;
 
 use anyhow::{Context, Result};
@@ -14,7 +15,8 @@ use gents_observe::observe::run_timeline::{
     rows::{RunTimelineRows, TimelineToolCallRow},
 };
 use gents_observe::observe::run_timeline_fetch::{
-    load_run_timeline, load_settled_run_timeline_rows, load_timeline_request_by_id,
+    load_run_timeline, load_settled_run_timeline_rows_in_session,
+    load_settled_run_timeline_rows_of_document, load_timeline_request_by_id,
     RUN_TIMELINE_SETTLE_BOUND,
 };
 use gents_observe::observe::trace_export::{
@@ -24,10 +26,11 @@ use gents_observe::observe::trace_export::{
 };
 use gents_protocol::adapter_projection_kind::AdapterProjectionKind;
 use gents_protocol::document_query::Rendered;
+use gents_protocol::session::{filed_under_named_session, FILED_UNDER_SELECTION};
 use gents_protocol::tool_call::ToolCallState;
-use gents_store::graphql::escape_graphql_string;
+use gents_store::graphql::{escape_graphql_string, graphql_string_list_literal};
 use serde::de::DeserializeOwned;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::cli::args::{
@@ -35,7 +38,7 @@ use crate::cli::args::{
     TraceProjectionArg, TraceProjectionFormatArg, TraceProjectionRedactionArg, TraceTimelineArgs,
 };
 use crate::config_writes::ConfigAccess;
-use crate::{graphql_rows_or_empty_if_collection_missing, print_json, write_json_output_file};
+use crate::{print_json, write_json_output_file};
 
 mod projection_acp;
 
@@ -101,7 +104,7 @@ async fn trace_capture(args: TraceCaptureArgs) -> Result<()> {
                 capture_key
                 request_doc_id
                 request_id
-                session_id
+                {FILED_UNDER_SELECTION}
                 capture_scope
                 turn_index
                 attempt
@@ -114,8 +117,8 @@ async fn trace_capture(args: TraceCaptureArgs) -> Result<()> {
         }}"#,
         filter = clauses.join(", "),
     );
-    let raw_rows =
-        graphql_rows_or_empty_if_collection_missing(&access, "RenderedRequest", &query).await?;
+    let raw_rows: Vec<Value> =
+        super::background::load_filed_rows(&access, "RenderedRequest", &query).await?;
 
     let mut entries = raw_rows
         .into_iter()
@@ -287,8 +290,13 @@ async fn trace_project(args: TraceProjectArgs) -> Result<()> {
         agent_did: optional_scope_arg("scope-agent-did", args.scope_agent_did)?,
         session_id: optional_scope_arg("scope-session-id", args.scope_session_id)?,
     };
-    let rows = load_settled_run_timeline_rows(&access, &args.request_id, RUN_TIMELINE_SETTLE_BOUND)
-        .await?;
+    let rows = load_settled_run_timeline_rows_in_session(
+        &access,
+        &args.request_id,
+        scope.session_id.as_deref(),
+        RUN_TIMELINE_SETTLE_BOUND,
+    )
+    .await?;
     let acp_scope = projection_acp::projection_acp_read_scope(
         &access,
         args.acp_policy_id.as_deref(),
@@ -382,6 +390,52 @@ pub(crate) fn projection_redaction_mode(
     }
 }
 
+#[derive(Deserialize)]
+struct FiledToolSelection {
+    #[serde(flatten)]
+    selection: TraceToolSelection,
+    node_did: String,
+    session_id: String,
+}
+
+/// The session a request document is filed under.
+#[derive(Deserialize)]
+struct TraceRequestSession {
+    #[serde(rename = "_docID")]
+    doc_id: String,
+    node_did: String,
+    session_id: String,
+}
+
+/// Keeps the calls whose request is filed under the call's own session.
+async fn retain_calls_of_their_request(
+    access: &ConfigAccess,
+    calls: &mut Vec<FiledToolSelection>,
+) -> Result<()> {
+    let requests = calls
+        .iter()
+        .map(|call| call.selection.request_doc_id.as_str())
+        .collect::<BTreeSet<_>>();
+    if requests.is_empty() {
+        return Ok(());
+    }
+    let query = format!(
+        "{{AgentRequest(docIDs: {}) {{_docID {FILED_UNDER_SELECTION}}}}}",
+        graphql_string_list_literal(requests)
+    );
+    let sessions =
+        super::background::load_filed_rows::<TraceRequestSession>(access, "AgentRequest", &query)
+            .await?
+            .into_iter()
+            .map(|request| (request.doc_id, (request.node_did, request.session_id)))
+            .collect::<RapidHashMap<_, _>>();
+    calls.retain(|call| {
+        sessions
+            .get(&call.selection.request_doc_id)
+            .is_some_and(|(node, session)| *node == call.node_did && *session == call.session_id)
+    });
+    Ok(())
+}
 async fn trace_export(args: TraceExportArgs) -> Result<()> {
     let (access, _home_dir) = crate::resolve_config_access_for(
         args.home.as_deref(),
@@ -404,7 +458,8 @@ async fn export_records(
     // each canonical timeline is loaded strictly after selection
     // (`tla/TraceExportReadOrder.tla`).
     let requested = if let Some(request_id) = args.request_id.as_deref() {
-        let request = load_timeline_request_by_id(access, request_id).await?;
+        let request =
+            load_timeline_request_by_id(access, request_id, args.session_id.as_deref()).await?;
         if let Some(session_id) = args.session_id.as_deref() {
             anyhow::ensure!(
                 request.session_id.as_deref() == Some(session_id),
@@ -424,19 +479,24 @@ async fn export_records(
         args.session_id.as_deref(),
         args.limit as u64,
     );
-    let calls: Vec<TraceToolSelection> =
-        load_strict_rows(access, "AgentToolCall", &rendered).await?;
+    let mut calls: Vec<FiledToolSelection> =
+        load_strict_filed_rows(access, "AgentToolCall", &rendered).await?;
+    retain_calls_of_their_request(access, &mut calls).await?;
     let mut records = Vec::with_capacity(calls.len());
     for call in calls {
-        if !timelines.contains_key(&call.request_id) {
+        if !timelines.contains_key(&call.selection.request_doc_id) {
             timelines.insert(
-                call.request_id.clone(),
-                load_settled_run_timeline_rows(access, &call.request_id, RUN_TIMELINE_SETTLE_BOUND)
-                    .await?,
+                call.selection.request_doc_id.clone(),
+                load_settled_run_timeline_rows_of_document(
+                    access,
+                    &call.selection.request_doc_id,
+                    RUN_TIMELINE_SETTLE_BOUND,
+                )
+                .await?,
             );
         }
-        let rows = &timelines[&call.request_id];
-        let tool = resolve_selected_tool(&call, rows)?;
+        let rows = &timelines[&call.selection.request_doc_id];
+        let tool = resolve_selected_tool(&call.selection, rows)?;
         records.push(build_record(tool, Some(rows), args)?);
     }
     Ok(records)
@@ -569,19 +629,7 @@ fn build_record(
     })
 }
 
-async fn load_rows<T>(access: &ConfigAccess, collection: &str, query: &str) -> Result<Vec<T>>
-where
-    T: DeserializeOwned,
-{
-    graphql_rows_or_empty_if_collection_missing(access, collection, query)
-        .await?
-        .into_iter()
-        .map(serde_json::from_value)
-        .collect::<std::result::Result<Vec<_>, _>>()
-        .with_context(|| format!("decoding {collection} rows"))
-}
-
-async fn load_strict_rows<T>(
+async fn load_strict_filed_rows<T>(
     access: &ConfigAccess,
     collection: &str,
     rendered: &Rendered,
@@ -599,7 +647,12 @@ where
             return Err(error);
         }
     };
-    decode_strict_rows(&response, collection)
+    let mut rows: Vec<Value> = decode_strict_rows(&response, collection)?;
+    rows.retain(filed_under_named_session);
+    rows.into_iter()
+        .map(serde_json::from_value)
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .with_context(|| format!("decoding {collection} rows"))
 }
 
 fn decode_strict_rows<T>(response: &Value, collection: &str) -> Result<Vec<T>>
@@ -629,7 +682,6 @@ where
         .collect::<std::result::Result<Vec<_>, _>>()
         .with_context(|| format!("decoding {collection} rows"))
 }
-
 fn push_nonempty(parts: &mut Vec<String>, value: Option<&str>) {
     if let Some(value) = value.map(str::trim).filter(|value| !value.is_empty()) {
         parts.push(value.to_owned());
@@ -880,15 +932,34 @@ mod tests {
             .iter()
             .all(|record| record.request_id.as_deref() == Some(request_id)));
 
+        let session_query = Query::select(Selection::doc_id())
+            .filter(
+                Filter::eq(
+                    gents_protocol::document_query::fields::agent_session::NODE_DID,
+                    home.home.node_did(),
+                )
+                .and(Filter::eq(
+                    gents_protocol::document_query::fields::agent_session::SESSION_ID,
+                    session_id,
+                )),
+            )
+            .render();
+        let session_doc = agent_access.read(&session_query).await?["data"]["AgentSession"][0]
+            ["_docID"]
+            .as_str()
+            .context("session _docID")?
+            .to_owned();
         let orphan_create = Create::new(
             Input::new()
                 .set(tool_fields::TOOL_CALL_KEY, "orphan-scope-call")
                 .set(tool_fields::NODE_DID, home.home.node_did())
                 .set(tool_fields::AGENT_DID, &home.binding.agent_did)
                 .set(tool_fields::CREATOR_DID, &home.binding.agent_did)
+                .set(tool_fields::REQUESTER_DID, "did:key:foreign-requester")
                 .set(tool_fields::REQUEST_ID, request_id)
                 .set(tool_fields::REQUEST_DOC_ID, &request_doc_id)
-                .set(tool_fields::SESSION_ID, "foreign-session")
+                .set(tool_fields::SESSION_ID, session_id)
+                .set(tool_fields::FILED_UNDER_ID, &session_doc)
                 .set(tool_fields::MESSAGE_SEQUENCE, 99i64)
                 .set(tool_fields::TOOL_NAME, "read")
                 .set(tool_fields::TOOL_CALL_ID, "call-orphan")

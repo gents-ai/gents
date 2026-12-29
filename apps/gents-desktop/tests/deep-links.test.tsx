@@ -56,6 +56,8 @@ describe("parseLink", () => {
   it("opens nothing it doesn't know, messages included", () => {
     for (const href of [
       "gents://session/",
+      "gents://session/s-1?node=%20",
+      "gents://session/s-1?node=did:key:a&node=did:key:b",
       "gents://session/s-1/message/4",
       "gents://pack/acme",
       "gents://pack/Acme/game",

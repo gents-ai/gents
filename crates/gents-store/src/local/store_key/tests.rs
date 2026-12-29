@@ -1,5 +1,6 @@
 use super::*;
 use crate::local::storage_backend::incompatible_store;
+use serde_json::json;
 use storage::corekv::{AppendLog, Reader, Store, Writer};
 
 const ACCESS_TOKEN: &str = "at-rest-access-token-5f0c1d";
@@ -26,20 +27,35 @@ async fn read_log_head(store: &dyn Store, log: &AppendLog) -> Option<Vec<u8>> {
     head
 }
 
+async fn as_node(node: &defra_node::Node, document: &str) -> defra_node::QueryResponse {
+    let actor = node
+        .node_identity_did()
+        .map(|did| did.parse().expect("the node's DID"));
+    node.execute_request(defra_node::QueryRequest::new(document).with_identity(actor))
+        .await
+}
+
 async fn write_credential(node: &defra_node::Node) {
     crate::schema::ensure_runtime_schemas(node)
         .await
         .expect("schemas");
-    let response = node
-        .execute(&format!(
-            r#"mutation {{ create_OAuthCredential(input: {{ credential_id: "claude-oauth:did:key:zA", node_did: "did:key:zA", provider: "claude-oauth", access_token: "{ACCESS_TOKEN}", refresh_token: "{REFRESH_TOKEN}", is_fedramp: false, enabled: true }}) {{ _docID }} }}"#
+    let published = as_node(
+        node,
+        r#"mutation { create_Node(input: { node_did: "did:key:zA" }) { _docID } }"#,
+    )
+    .await;
+    assert!(!published.has_errors(), "{:?}", published.errors);
+    let node_doc =
+        crate::graphql::created_doc_id(&json!({"data": published.data}), "Node").unwrap();
+    let response = as_node(node, &format!(
+            r#"mutation {{ create_OAuthCredential(input: {{ _nodeID: "{node_doc}", credential_id: "claude-oauth:did:key:zA", node_did: "did:key:zA", provider: "claude-oauth", access_token: "{ACCESS_TOKEN}", refresh_token: "{REFRESH_TOKEN}", is_fedramp: false, enabled: true }}) {{ _docID }} }}"#
         ))
         .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
 }
 
 async fn read_refresh_token(node: &defra_node::Node) -> Option<String> {
-    let response = node.execute("{ OAuthCredential { refresh_token } }").await;
+    let response = as_node(node, "{ OAuthCredential { refresh_token } }").await;
     assert!(!response.has_errors(), "{:?}", response.errors);
     response.data.as_ref()?["OAuthCredential"][0]["refresh_token"]
         .as_str()

@@ -47,15 +47,7 @@ const REVIEW: SessionReview = {
   ],
 };
 
-beforeEach(() => {
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
-});
+beforeEach(() => {});
 
 afterEach(() => {
   vi.unstubAllGlobals();

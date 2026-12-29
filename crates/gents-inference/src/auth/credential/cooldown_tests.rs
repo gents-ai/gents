@@ -26,7 +26,7 @@ async fn set_label(
     label: Option<&str>,
 ) {
     let credential_id = oauth_credential_id(did, crate::clients::xai_grok::XAI_OAUTH_PROVIDER);
-    let credential = lookup_oauth_credential_by_id_on(access, &credential_id)
+    let credential = lookup_oauth_credential_by_id_on(access, did, &credential_id)
         .await
         .unwrap()
         .unwrap();
@@ -68,7 +68,7 @@ async fn clear_credential(
     did: &str,
     credential_id: &str,
 ) {
-    if lookup_oauth_credential_by_id_on(access, credential_id)
+    if lookup_oauth_credential_by_id_on(access, did, credential_id)
         .await
         .unwrap()
         .is_some()
@@ -102,7 +102,7 @@ async fn credential_cooldown_and_account_error_naming() {
     let grok_id = oauth_credential_id(did, grok);
 
     // Failed refresh is not retried during the cooldown.
-    seed_credential(&access, did, grok, Utc::now() - Duration::minutes(1)).await;
+    seed_credential(&user_access, did, grok, Utc::now() - Duration::minutes(1)).await;
     let (first, second, request) = revoked_twice(grok_bearer(node.clone(), did)).await;
     assert!(request.contains("grant_type=refresh_token"), "{request}");
     assert!(first.contains("is expired or revoked"), "{first}");
@@ -110,7 +110,7 @@ async fn credential_cooldown_and_account_error_naming() {
 
     // Failed refresh keeps the bearer forced and never re-serves the bad token.
     let chatgpt = crate::clients::chatgpt_codex::CHATGPT_CODEX_PROVIDER;
-    seed_credential(&access, did, chatgpt, Utc::now() + Duration::hours(1)).await;
+    seed_credential(&user_access, did, chatgpt, Utc::now() + Duration::hours(1)).await;
     let (url, handle) = one_shot_token_server(401, r#"{"error":"invalid_grant"}"#).await;
     let bearer = DbCredentialBearer::new(
         node.clone(),
@@ -137,8 +137,8 @@ async fn credential_cooldown_and_account_error_naming() {
 
     // A revoked refresh names the account (or default product name when unlabeled).
     for (label, named) in [(Some("label-a"), "label-a"), (None, "Grok")] {
-        remove_credential(&access, did, &grok_id).await;
-        seed_credential(&access, did, grok, Utc::now() - Duration::minutes(1)).await;
+        remove_credential(&user_access, did, &grok_id).await;
+        seed_credential(&user_access, did, grok, Utc::now() - Duration::minutes(1)).await;
         set_label(&access, did, label).await;
         let (first, second, _) = revoked_twice(grok_bearer(node.clone(), did)).await;
         for error in [&first, &second] {
@@ -161,8 +161,8 @@ async fn credential_cooldown_and_account_error_naming() {
     }
 
     // A revoked refresh never uses another account.
-    remove_credential(&access, did, &grok_id).await;
-    seed_credential(&access, did, grok, Utc::now() - Duration::minutes(1)).await;
+    remove_credential(&user_access, did, &grok_id).await;
+    seed_credential(&user_access, did, grok, Utc::now() - Duration::minutes(1)).await;
     let mut other = lookup_oauth_credential_by_id(&node, &grok_id)
         .await
         .unwrap()
@@ -172,24 +172,26 @@ async fn credential_cooldown_and_account_error_naming() {
     other.account_ref = Some("acct-b".into());
     other.refresh_token = "refresh-B".into();
     other.access_token_expires_at = Utc::now() + Duration::hours(1);
-    upsert_oauth_credential_on(&access, &other).await.unwrap();
+    upsert_oauth_credential_on(&user_access, &other)
+        .await
+        .unwrap();
     let (_, _, request) = revoked_twice(grok_bearer(node.clone(), did)).await;
     assert!(request.contains("refresh-TEST"), "{request}");
     assert!(!request.contains("refresh-B"), "{request}");
-    remove_credential(&access, did, &other.credential_id).await;
+    remove_credential(&user_access, did, &other.credential_id).await;
 
     // A reused slot names the new account.
-    remove_credential(&access, did, &grok_id).await;
-    seed_credential(&access, did, grok, Utc::now() - Duration::minutes(1)).await;
+    remove_credential(&user_access, did, &grok_id).await;
+    seed_credential(&user_access, did, grok, Utc::now() - Duration::minutes(1)).await;
     set_label(&access, did, Some("label-a")).await;
     let cached = lookup_oauth_credential_by_id(&node, &grok_id)
         .await
         .unwrap()
         .unwrap();
     let bearer = grok_bearer(node.clone(), did).with_cache_seed(cached);
-    remove_credential(&access, did, &grok_id).await;
+    remove_credential(&user_access, did, &grok_id).await;
     seed_credential_with_refresh_token(
-        &access,
+        &user_access,
         did,
         grok,
         Utc::now() - Duration::minutes(1),
@@ -206,7 +208,7 @@ async fn credential_cooldown_and_account_error_naming() {
     );
 
     // A disabled or removed row names the account.
-    remove_credential(&access, did, &grok_id).await;
+    remove_credential(&user_access, did, &grok_id).await;
     seed_credential(&user_access, did, grok, Utc::now() - Duration::minutes(1)).await;
     set_label(&user_access, did, Some("label-a")).await;
     let cached = lookup_oauth_credential_by_id(&node, &grok_id)
@@ -246,8 +248,8 @@ async fn credential_cooldown_and_account_error_naming() {
 
     // A limit-like label is not classified as a provider limit.
     for label in ["usage limit", "maximum context length"] {
-        clear_credential(&access, did, &grok_id).await;
-        seed_credential(&access, did, grok, Utc::now() - Duration::minutes(1)).await;
+        clear_credential(&user_access, did, &grok_id).await;
+        seed_credential(&user_access, did, grok, Utc::now() - Duration::minutes(1)).await;
         set_label(&access, did, Some(label)).await;
         let (first, _, _) = revoked_twice(grok_bearer(node.clone(), did)).await;
         assert!(first.starts_with("Grok account \"Grok\""), "{first}");

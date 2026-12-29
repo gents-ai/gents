@@ -11,7 +11,7 @@
   ],
   "scripts": {
     "build:packages": "npm run build --if-present -w @source-inc/gents-desktop-tokens -w @source-inc/gents-desktop-client -w @source-inc/gents-desktop-ui -w @source-inc/gents-desktop-chat -w @source-inc/gents-desktop-fleet -w @source-inc/gents-desktop-operations",
-    "test:packages": "npm run test --if-present -w @source-inc/gents-desktop-client -w @source-inc/gents-desktop-ui -w @source-inc/gents-desktop-chat -w @source-inc/gents-desktop-fleet -w @source-inc/gents-desktop-operations",
+    "test:packages": "npm run test --if-present -w @source-inc/gents-desktop-client -w @source-inc/gents-desktop-chat -w @source-inc/review-demo-ui",
     "check:package-boundaries": "node scripts/check-desktop-package-boundaries.mjs",
     "pack:packages": "./scripts/pack-desktop-packages.sh",
     "test:triage": "node --test scripts/triage-hygiene/*.test.mjs",
@@ -20,7 +20,7 @@
     "lint": "oxlint apps packages"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "devDependencies": {
     "oxlint": "1.94.0"

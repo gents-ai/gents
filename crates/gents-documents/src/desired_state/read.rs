@@ -120,6 +120,110 @@ async fn read_records_paged(
     Ok(out)
 }
 
+/// Of rows that share one identity, a client keeps the one it stored itself:
+/// over HTTP it learns of no other owner.
+async fn keep_own_rows(txn: &ConfigApplyTxn<'_>, name: &str, rows: &mut Vec<Value>) -> Result<()> {
+    let doc_id = |row: &Value| row["_docID"].as_str().unwrap_or_default().to_owned();
+    let ids: Vec<_> = rows.iter().map(doc_id).collect();
+    let own = txn.documents_owned_by_actor(name, &ids).await?;
+    if own.len() == 1 {
+        rows.retain(|row| own.contains(&doc_id(row)));
+    }
+    Ok(())
+}
+
+/// [`keep_own_rows`] for every identity several of `rows` share.
+pub(crate) async fn keep_own_twins(
+    txn: &ConfigApplyTxn<'_>,
+    collection: Collection,
+    rows: &mut Vec<Value>,
+) -> Result<()> {
+    let mut by_identity: BTreeMap<_, Vec<Value>> = BTreeMap::new();
+    for row in rows.drain(..) {
+        let text = |field: &str| row[field].as_str().unwrap_or_default().to_owned();
+        by_identity
+            .entry((text("tenant_id"), text(collection.unique_field())))
+            .or_default()
+            .push(row);
+    }
+    for mut twins in by_identity.into_values() {
+        if twins.len() > 1 {
+            keep_own_rows(txn, collection.graphql_type(), &mut twins).await?;
+        }
+        rows.append(&mut twins);
+    }
+    Ok(())
+}
+
+/// Every `collection` row of `node_did` that [`ConfigApplyTxn::admitted_configuration`]
+/// admits, decoded by `decode` from its document ID, its tenant and its
+/// `fields`. A contained
+/// row that does not decode is left out alone, and so is one a client did not
+/// store itself: nobody admitted it for that client.
+pub(crate) async fn list_records<T, F>(
+    txn: &ConfigApplyTxn<'_>,
+    collection: Collection,
+    node_did: &str,
+    fields: &[&str],
+    decode: F,
+) -> Result<Vec<T>>
+where
+    F: Fn(&str, &str, Value) -> Result<T>,
+{
+    let name = collection.graphql_type();
+    let tenant_field = if super::projection::collection_supports_tenant_id(collection) {
+        "tenant_id "
+    } else {
+        ""
+    };
+    let (response, contained) = txn
+        .admitted_configuration(
+            node_did,
+            &format!(
+                r#"{{ {name}(filter: {{ node_did: {{ _eq: "{}" }} }}) {{ _docID {tenant_field}{} }} }}"#,
+                escape_graphql_string(node_did),
+                fields.join(" ")
+            ),
+            &[name],
+        )
+        .await?;
+    let mut rows = graphql_rows_from_response(&response, name);
+    keep_own_twins(txn, collection, &mut rows).await?;
+    let mut decoded = Vec::with_capacity(rows.len());
+    for mut row in rows {
+        let object = row
+            .as_object_mut()
+            .context("configuration row must be an object")?;
+        let doc_id = object.remove("_docID");
+        let tenant = object.remove("tenant_id");
+        let tenant_id = tenant
+            .as_ref()
+            .and_then(Value::as_str)
+            .unwrap_or(gents_store::identity::DEFAULT_TENANT_ID);
+        let doc_id = doc_id.as_ref().and_then(Value::as_str).unwrap_or_default();
+        match decode(doc_id, tenant_id, row) {
+            Ok(value) => decoded.push(value),
+            Err(error)
+                if contained.contains(doc_id)
+                    || (txn.is_client()
+                        && !txn
+                            .documents_owned_by_actor(name, &[doc_id.to_owned()])
+                            .await?
+                            .contains(doc_id)) =>
+            {
+                tracing::warn!(
+                    collection = name,
+                    doc_id,
+                    error = %format!("{error:#}"),
+                    "leaving out a configuration row that does not decode"
+                );
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(decoded)
+}
+
 async fn read_records_paged_scoped(
     txn: &ConfigApplyTxn<'_>,
     collection: Collection,
@@ -170,7 +274,11 @@ async fn read_records_paged_scoped(
             )
         };
         let response = txn
-            .execute(&format!("{{ {name}(filter: {filter}) {{ {selection} }} }}"))
+            .execute_configuration(
+                owner,
+                &format!("{{ {name}(filter: {filter}) {{ {selection} }} }}"),
+                &[name],
+            )
             .await?;
         #[cfg(test)]
         record_desired_state_read_page_query();
@@ -192,6 +300,9 @@ async fn read_records_paged_scoped(
             by_key.entry((tenant_id, id)).or_default().push(row);
         }
         for ((tenant_id, id), mut rows) in by_key {
+            if rows.len() > 1 {
+                keep_own_rows(txn, name, &mut rows).await?;
+            }
             anyhow::ensure!(
                 rows.len() <= 1,
                 "multiple live {name} documents share owner {owner:?}, tenant {tenant_id:?}, and ID {id:?}"
@@ -393,4 +504,123 @@ pub(crate) async fn expect_existing_documents_unchanged(
     }
     let guarded = DesiredStateApplyPlan::new(Vec::new())?.with_expected(expected)?;
     ensure_expectations_hold(txn, &guarded).await
+}
+
+#[cfg(test)]
+mod admission_tests {
+    use crate::test_support::SignedHome;
+    use gents_store::identity::{GrantSet, NodeIdentity as _};
+    use serde_json::{json, Value};
+
+    /// The inference lists decode the documents admitted under their Node.
+    #[nuclei::test]
+    async fn inference_lists_decode_admitted_documents() {
+        let home = SignedHome::start(
+            "elsewhere-inference-rows",
+            gents_store::node_extension::Extensions::none(),
+        )
+        .await;
+        home.create_agent("Listed", &crate::test_support::AdmitAllProfiles)
+            .await;
+        let node_did = home.node_did().to_owned();
+        let unrelated = nuclei::task::spawn_blocking(|| {
+            gents_store::test_support::test_identity("elsewhere-inference-rows-unrelated")
+        })
+        .await;
+        GrantSet::AgentBaseline
+            .grant(&home.node_access(), &unrelated.did().parse().unwrap())
+            .await
+            .unwrap();
+        let foreign = home.client_access(&unrelated);
+        crate::test_support::bootstrap_signed_test_node(&foreign, unrelated.did()).await;
+        let own_node = foreign
+            .transact_readonly("test.elsewhere.node", |txn| {
+                let unrelated = &unrelated;
+                Box::pin(
+                    async move { crate::registered_node_doc_in_txn(txn, unrelated.did()).await },
+                )
+            })
+            .await
+            .unwrap();
+        let listed = async || {
+            let mut listed = Vec::new();
+            for access in [&home.node_access(), &home.user_access] {
+                let rows = access
+                    .transact_readonly("test.elsewhere.list", |txn| {
+                        let node_did = &node_did;
+                        Box::pin(async move {
+                            let backends =
+                                crate::list_inference_backends_in_txn(txn, node_did).await?;
+                            let profiles =
+                                crate::list_inference_profiles_in_txn(txn, node_did).await?;
+                            let default_tenant =
+                                crate::list_inference_profiles_for_tenant_in_txn(txn, node_did, "")
+                                    .await?;
+                            Ok::<_, anyhow::Error>([
+                                serde_json::to_value(backends)?,
+                                serde_json::to_value(profiles)?,
+                                serde_json::to_value(default_tenant)?,
+                            ])
+                        })
+                    })
+                    .await
+                    .unwrap();
+                listed.push(rows);
+            }
+            listed
+        };
+        let before = listed().await;
+        assert!(before
+            .iter()
+            .all(|[backends, profiles, _]| backends != &json!([]) && profiles != &json!([])));
+        let elsewhere: [(&str, &str, &str, Value); 2] = [
+            (
+                "InferenceProfile",
+                gents_protocol::schemas::INFERENCE_PROFILE,
+                "reader",
+                json!({"node_did": node_did, "tenant_id": "", "profile_id": "elsewhere"}),
+            ),
+            (
+                "InferenceBackendMetadata",
+                gents_protocol::schemas::INFERENCE_BACKEND_METADATA,
+                "reader",
+                json!({"_nodeID": own_node, "node_did": node_did, "backend_id": "elsewhere"}),
+            ),
+        ];
+        for (collection, sdl, relation, input) in &elsewhere {
+            let doc = foreign
+                .transact_write("test.elsewhere.create", |txn| {
+                    let input = json!({"input": input});
+                    Box::pin(async move {
+                        let created = txn
+                            .execute_client_signed_create(
+                                &format!("mutation($input: {collection}MutationInputArg!) {{ create_{collection}(input: $input) {{ _docID }} }}"),
+                                &input,
+                                sdl,
+                            )
+                            .await?;
+                        Ok::<_, anyhow::Error>(gents_store::graphql::created_doc_id(
+                            &created, collection,
+                        )?)
+                    })
+                })
+                .await
+                .unwrap();
+            for reader in [node_did.as_str(), home.user.did()] {
+                foreign
+                    .add_actor_relationship(collection, &doc, relation, &reader.parse().unwrap())
+                    .await
+                    .unwrap();
+            }
+            let seen = home
+                .node_access()
+                .execute(&format!(
+                    r#"{{ {collection}(filter: {{ _docID: {{ _eq: "{doc}" }} }}) {{ _docID }} }}"#
+                ))
+                .await
+                .unwrap();
+            assert_eq!(seen["data"][collection][0]["_docID"], json!(doc));
+        }
+        assert_eq!(listed().await, before);
+    }
 }

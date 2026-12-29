@@ -203,7 +203,7 @@ async fn shared_snapshot_keeps_previous_accounting_until_new_request_dispatches(
                     let response = txn
                         .execute_with_variables(
                             "mutation($input: InferenceCallMutationInputArg!) { create_InferenceCall(input: $input) {_docID} }",
-                            &serde_json::json!({"input": call}),
+                            &gents_store::test_support::filed_under(call, session.as_str()),
                         )
                         .await?;
                     let doc = gents_store::graphql::created_doc_id(&response, "InferenceCall")?;

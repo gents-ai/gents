@@ -625,80 +625,97 @@ mod tests {
             .map_err(anyhow::Error::msg)?;
         let policy = build_policy(&parsed, 0)?;
         for case in gents_lean_vocab::families::household_policy_trace::cases() {
-            let trace = &case.input;
-            let store = Arc::new(MemoryZanzibarStore::new());
-            store.store_policy(&policy).await?;
-            let acp = ZanzibarDocumentACP::new(store.clone());
-            let mut engine = acp::PermissionEngine::new(store);
-            engine.add_policy(&policy);
-            for object in &trace.objects {
-                acp.register_doc_object(
-                    &Did::new(&object.owner)?,
-                    &policy.id,
-                    &object.resource,
-                    &object.id,
-                    &[],
-                )
-                .await?;
-            }
-            for relation in &trace.relations {
-                household_relationship(&acp, &policy.id, trace, relation, true).await?;
-            }
-            for enrolled in &trace.enrolled {
-                Did::new(enrolled)?;
-            }
-            let mut outcomes = Vec::new();
-            for step in &trace.steps {
-                let outcome = match (step.action.as_str(), &step.relation, &step.actor) {
-                    ("grant", Some(relation), _) => {
-                        household_relationship(&acp, &policy.id, trace, relation, true).await?;
-                        None
-                    }
-                    ("revoke", Some(relation), _) => {
-                        household_relationship(&acp, &policy.id, trace, relation, false).await?;
-                        None
-                    }
-                    ("grant_as", Some(relation), Some(actor)) => Some(
-                        household_relationship_as(&acp, &policy.id, actor, relation, true).await?,
-                    ),
-                    ("revoke_as", Some(relation), Some(actor)) => Some(
-                        household_relationship_as(&acp, &policy.id, actor, relation, false).await?,
-                    ),
-                    ("check", _, Some(actor)) => {
-                        let (Some(resource), Some(id), Some(permission)) =
-                            (&step.resource, &step.id, &step.permission)
-                        else {
-                            anyhow::bail!("incomplete modeled check {step:?}");
-                        };
-                        let actor = Did::new(actor)?;
-                        Some(match permission.as_str() {
-                            "read" | "update" | "delete" => {
-                                let native = match permission.as_str() {
-                                    "read" => DocumentPermission::Read,
-                                    "update" => DocumentPermission::Update,
-                                    _ => DocumentPermission::Delete,
-                                };
-                                acp.check_doc_access(
-                                    &Identity::Authenticated(actor),
-                                    native,
-                                    &policy.id,
-                                    resource,
-                                    id,
-                                )
-                                .await?
-                            }
-                            "invoke" => {
-                                engine
-                                    .check(&policy.id, resource, id, permission, &actor)
+            let outcomes = async {
+                let trace = &case.input;
+                let store = Arc::new(MemoryZanzibarStore::new());
+                store.store_policy(&policy).await?;
+                let acp = ZanzibarDocumentACP::new(store.clone());
+                let mut engine = acp::PermissionEngine::new(store.clone());
+                engine.add_policy(&policy);
+                for object in &trace.objects {
+                    acp.register_doc_object(
+                        &Did::new(&object.owner)?,
+                        &policy.id,
+                        &object.resource,
+                        &object.id,
+                        &[],
+                    )
+                    .await?;
+                }
+                // The trace starts with existing relationships. Replaying their creation
+                // would require historical authority that the initial state need not retain.
+                for relation in &trace.relations {
+                    let edge = acp::Relationship::new(
+                        relation.resource.as_str(),
+                        relation.id.as_str(),
+                        relation.relation.as_str(),
+                        household_subject(&relation.subject)?,
+                    );
+                    edge.validate(&policy)?;
+                    store.store_relationship(&policy.id, &edge).await?;
+                }
+                for enrolled in &trace.enrolled {
+                    Did::new(enrolled)?;
+                }
+                let mut outcomes = Vec::new();
+                for step in &trace.steps {
+                    let outcome = match (step.action.as_str(), &step.relation, &step.actor) {
+                        ("grant", Some(relation), _) => {
+                            household_relationship(&acp, &policy.id, trace, relation, true).await?;
+                            None
+                        }
+                        ("revoke", Some(relation), _) => {
+                            household_relationship(&acp, &policy.id, trace, relation, false)
+                                .await?;
+                            None
+                        }
+                        ("grant_as", Some(relation), Some(actor)) => Some(
+                            household_relationship_as(&acp, &policy.id, actor, relation, true)
+                                .await?,
+                        ),
+                        ("revoke_as", Some(relation), Some(actor)) => Some(
+                            household_relationship_as(&acp, &policy.id, actor, relation, false)
+                                .await?,
+                        ),
+                        ("check", _, Some(actor)) => {
+                            let (Some(resource), Some(id), Some(permission)) =
+                                (&step.resource, &step.id, &step.permission)
+                            else {
+                                anyhow::bail!("incomplete modeled check {step:?}");
+                            };
+                            let actor = Did::new(actor)?;
+                            Some(match permission.as_str() {
+                                "read" | "update" | "delete" => {
+                                    let native = match permission.as_str() {
+                                        "read" => DocumentPermission::Read,
+                                        "update" => DocumentPermission::Update,
+                                        _ => DocumentPermission::Delete,
+                                    };
+                                    acp.check_doc_access(
+                                        &Identity::Authenticated(actor),
+                                        native,
+                                        &policy.id,
+                                        resource,
+                                        id,
+                                    )
                                     .await?
-                            }
-                            other => anyhow::bail!("unknown modeled native permission {other}"),
-                        })
-                    }
-                    _ => anyhow::bail!("unmodeled household step {step:?}"),
-                };
-                outcomes.push(outcome);
+                                }
+                                "invoke" => {
+                                    engine
+                                        .check(&policy.id, resource, id, permission, &actor)
+                                        .await?
+                                }
+                                other => anyhow::bail!("unknown modeled native permission {other}"),
+                            })
+                        }
+                        _ => anyhow::bail!("unmodeled household step {step:?}"),
+                    };
+                    outcomes.push(outcome);
+                }
+                Ok::<_, anyhow::Error>(outcomes)
             }
+            .await
+            .expect("replay household policy actions");
             case.check(outcomes);
         }
         Ok(())

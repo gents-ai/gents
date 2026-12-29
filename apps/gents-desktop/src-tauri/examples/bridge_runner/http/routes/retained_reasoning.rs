@@ -24,8 +24,9 @@ pub(super) async fn retained_provider_reasoning(
     let node = gents_store::graphql::escape_graphql_string(node_did);
     let session = gents_store::graphql::escape_graphql_string(session_id);
     let logical = gents_store::graphql::escape_graphql_string(request_id);
+    let filed_under = gents_protocol::session::filed_under_filter(node_did, session_id);
     let request_query = format!(
-        r#"{{ AgentRequest(filter: {{ node_did: {{ _eq: "{node}" }}, session_id: {{ _eq: "{session}" }}, request_id: {{ _eq: "{logical}" }} }}, limit: 2) {{ _docID }} }}"#
+        r#"{{ AgentRequest(filter: {{ node_did: {{ _eq: "{node}" }}, session_id: {{ _eq: "{session}" }}, {filed_under}, request_id: {{ _eq: "{logical}" }} }}, limit: 2) {{ _docID }} }}"#
     );
     let response = access.execute(&request_query).await?;
     let requests = response["data"]["AgentRequest"]
@@ -39,7 +40,7 @@ pub(super) async fn retained_provider_reasoning(
         .to_owned();
     let physical = gents_store::graphql::escape_graphql_string(&request_doc_id);
     let segment_query = format!(
-        r#"{{ AgentOutputSegment(filter: {{ node_did: {{ _eq: "{node}" }}, session_id: {{ _eq: "{session}" }}, request_doc_id: {{ _eq: "{physical}" }} }}) {{ {AGENT_OUTPUT_SEGMENT_FIELDS} }} }}"#
+        r#"{{ AgentOutputSegment(filter: {{ node_did: {{ _eq: "{node}" }}, session_id: {{ _eq: "{session}" }}, {filed_under}, request_doc_id: {{ _eq: "{physical}" }} }}) {{ {AGENT_OUTPUT_SEGMENT_FIELDS} }} }}"#
     );
     let response = access.execute(&segment_query).await?;
     let values = response["data"]["AgentOutputSegment"]

@@ -490,6 +490,7 @@ pub fn session_operation_failure(
     let code = match &error {
         E::NotFound { .. } => BridgeErrorCode::NotFound,
         E::FieldRequired(_)
+        | E::InvalidDid { .. }
         | E::Ambiguous { .. }
         | E::RequesterMissing { .. }
         | E::RevisionOutOfRange { .. }

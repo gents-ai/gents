@@ -18,8 +18,11 @@ name: Live Engineer eval
 #   Engineer guests is the practical ceiling of one workstation, and two
 #   trials of the suites' cases fit the deadline beside the runner's other
 #   jobs. Raise trials by dispatch for tighter intervals.
-# - Dispatch, scope `ladder`: the ladder's rungs on the configuration-only
-#   Engineer, command execution off, embedded trials.
+# - Nightly, scope `ladder`: the ladder's rungs on the configuration-only
+#   Engineer, command execution off, embedded trials. Require every planned
+#   grade and the per-rung pass floor. The ladder has a 100-minute eval budget
+#   inside the job's five-hour limit, with the same trial count and concurrency
+#   as the suites run.
 #
 # Scheduled runs require the configured model. Manual runs can skip when it
 # is unavailable. The workflow does not run on pull requests. The
@@ -37,6 +40,7 @@ on:
   schedule:
     - cron: "17 1 * * *"
     - cron: "17 7 * * *"
+    - cron: "17 13 * * *"
   workflow_dispatch:
     inputs:
       scope:
@@ -85,7 +89,7 @@ jobs:
       GENTS_CI_LIVE_MODEL_BASE_URL: ${{ secrets.GENTS_CI_LIVE_MODEL_BASE_URL }}
       GENTS_CI_LIVE_MODEL_NAME: ${{ vars.GENTS_CI_LIVE_MODEL_NAME || 'inkling-2-mini' }}
       LIVE_EVAL_MODEL_FLAG: ${{ github.event_name == 'schedule' && '--require-model' || '' }}
-      LIVE_EVAL_SCOPE: ${{ inputs.scope || (github.event.schedule == '17 1 * * *' && 'smoke') || 'suites' }}
+      LIVE_EVAL_SCOPE: ${{ inputs.scope || (github.event.schedule == '17 1 * * *' && 'smoke') || (github.event.schedule == '17 13 * * *' && 'ladder') || 'suites' }}
       LIVE_EVAL_TRIALS: ${{ inputs.trials || '2' }}
       LIVE_EVAL_CONCURRENCY: ${{ inputs.concurrency || '8' }}
       LIVE_EVAL_MIN_PASS_RATE: ${{ inputs.min_pass_rate || '0.5' }}

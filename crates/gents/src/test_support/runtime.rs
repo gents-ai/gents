@@ -1,5 +1,5 @@
 use std::pin::Pin;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 
@@ -183,9 +183,50 @@ impl TaskHookExec for RevokingTaskHookExec<'_> {
     }
 }
 
+pub(crate) struct ObservedTickChanges {
+    waiting: Arc<Notify>,
+    feed_closed: Arc<AtomicBool>,
+}
+
+impl ObservedTickChanges {
+    pub(crate) fn new() -> Self {
+        Self {
+            waiting: Arc::new(Notify::new()),
+            feed_closed: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    pub(crate) fn waiting(&self) -> Arc<Notify> {
+        self.waiting.clone()
+    }
+
+    pub(crate) fn ticks(
+        &self,
+        ticks: futures::channel::mpsc::UnboundedReceiver<()>,
+    ) -> ObservedTicks {
+        ObservedTicks {
+            ticks,
+            waiting: self.waiting.clone(),
+            feed_closed: self.feed_closed.clone(),
+        }
+    }
+
+    pub(crate) fn changes(
+        &self,
+        changes: futures::channel::mpsc::UnboundedReceiver<events::DocumentChangeBatch>,
+    ) -> ObservedChanges {
+        ObservedChanges {
+            changes,
+            waiting: self.waiting.clone(),
+            feed_closed: self.feed_closed.clone(),
+        }
+    }
+}
+
 pub(crate) struct ObservedTicks {
-    pub(crate) waiting: Arc<Notify>,
-    pub(crate) ticks: futures::channel::mpsc::UnboundedReceiver<()>,
+    ticks: futures::channel::mpsc::UnboundedReceiver<()>,
+    waiting: Arc<Notify>,
+    feed_closed: Arc<AtomicBool>,
 }
 
 impl futures::Stream for ObservedTicks {
@@ -193,8 +234,31 @@ impl futures::Stream for ObservedTicks {
 
     fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<()>> {
         let result = Pin::new(&mut self.ticks).poll_next(context);
-        if result.is_pending() {
+        if result.is_pending() && self.feed_closed.load(Ordering::SeqCst) {
             self.waiting.notify_one();
+        }
+        result
+    }
+}
+
+pub(crate) struct ObservedChanges {
+    changes: futures::channel::mpsc::UnboundedReceiver<events::DocumentChangeBatch>,
+    waiting: Arc<Notify>,
+    feed_closed: Arc<AtomicBool>,
+}
+
+impl futures::Stream for ObservedChanges {
+    type Item = events::DocumentChangeBatch;
+
+    fn poll_next(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+    ) -> Poll<Option<events::DocumentChangeBatch>> {
+        let result = Pin::new(&mut self.changes).poll_next(context);
+        match &result {
+            Poll::Pending => self.waiting.notify_one(),
+            Poll::Ready(None) => self.feed_closed.store(true, Ordering::SeqCst),
+            Poll::Ready(Some(_)) => {}
         }
         result
     }

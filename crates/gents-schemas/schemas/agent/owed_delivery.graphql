@@ -3,15 +3,18 @@
 # identifiers and the event's scalars only; a redrive rebuilds the event from
 # core's rows and runs as `runner_did`, never as the runtime: the Agent owning
 # the subject session for a must-commit staging, `actor_did` otherwise.
-type OwedDelivery @policy(id: "$household", resource: "owed_deliveries") {
-    delivery_key: String @index(unique: true) @immutable
+type OwedDelivery
+    @governed(root: "gents")
+    @policy(id: "$household", resource: "owed_deliveries")
+    @index(fields: ["delivery_key", "_nodeID"], unique: true) {
+    node: Node @immutable @policy(relation: "parent")
+    delivery_key: String @immutable
     node_did: String @index @immutable
-    node_doc_id: String
-    parent_linked: Boolean @index
     point: String @immutable
     plugin: String @immutable
     subject_kind: String @immutable
     subject_id: String @index @immutable
+    subject_doc_id: String @immutable
     subject_node_did: String @immutable
     actor_did: String @immutable
     runner_did: String @immutable

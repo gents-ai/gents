@@ -1177,6 +1177,11 @@ impl AgentRequestCreate {
             "session_doc_id",
             self.session_doc_id.as_deref(),
         );
+        optional_text(
+            &mut fields,
+            crate::session::FILED_UNDER_ID,
+            self.session_doc_id.as_deref(),
+        );
         optional_text(&mut fields, "agent_doc_id", self.agent_doc_id.as_deref());
         optional_text(
             &mut fields,

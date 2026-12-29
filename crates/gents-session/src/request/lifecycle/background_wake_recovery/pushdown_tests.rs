@@ -135,9 +135,15 @@ async fn load_candidates_short_circuits_when_no_failed_wakes_exist() {
             let session_doc = &session_doc;
             Box::pin(async move {
                 let response = txn
-                    .execute(&format!(
-                        "mutation {{ create_AgentRequest(input: {literal}) {{ _docID }} }}"
-                    ))
+                    .execute(
+                        &gents_store::test_support::filed_rows_in_txn(
+                            txn,
+                            &format!(
+                                "mutation {{ create_AgentRequest(input: {literal}) {{ _docID }} }}"
+                            ),
+                        )
+                        .await,
+                    )
                     .await?;
                 let doc = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
                 let (agent_doc, _) = gents_documents::read_desired_state_record_in_txn(
@@ -216,9 +222,15 @@ async fn redrive_skips_pin_queries_for_already_redriven_and_non_wake_rows() {
                     let session_doc = &session_doc;
                     Box::pin(async move {
                         let response = txn
-                            .execute(&format!(
+                            .execute(
+                                &gents_store::test_support::filed_rows_in_txn(
+                                    txn,
+                                    &format!(
                                 "mutation {{ create_AgentRequest(input: {literal}) {{ _docID }} }}"
-                            ))
+                            ),
+                                )
+                                .await,
+                            )
                             .await?;
                         let doc = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
                         let (agent_doc, _) = gents_documents::read_desired_state_record_in_txn(
@@ -375,6 +387,7 @@ async fn standing_usage_limit_defers_background_wake_until_reset_or_later_comple
             ..Default::default()
         };
     let literal = gents_protocol::graphql::graphql_input_literal(&json!({
+        "_filed_underID": session_doc,
         "request_id": "usage-limited-wake",
         "purpose": "normal",
         "node_did": node_did,
@@ -470,6 +483,7 @@ async fn standing_usage_limit_defers_background_wake_until_reset_or_later_comple
     let future_reset = (chrono::Utc::now() + chrono::Duration::hours(48)).to_rfc3339();
     let refused_at = (chrono::Utc::now() - chrono::Duration::minutes(30)).to_rfc3339();
     let call_literal = gents_protocol::graphql::graphql_input_literal(&json!({
+        "_filed_underID": session_doc,
         "call_id": "call-usage-limited-1",
         "node_did": node_did,
         "request_id": "usage-limited-wake",
@@ -510,6 +524,7 @@ async fn standing_usage_limit_defers_background_wake_until_reset_or_later_comple
 
     let completed_at = (chrono::Utc::now() - chrono::Duration::minutes(1)).to_rfc3339();
     let completed_literal = gents_protocol::graphql::graphql_input_literal(&json!({
+        "_filed_underID": session_doc,
         "call_id": "call-completed-after-limit",
         "node_did": node_did,
         "request_id": "other-request",

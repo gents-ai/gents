@@ -13,23 +13,12 @@ use gents_protocol::document_query::{
 use gents_protocol::operations::session::SessionListInput;
 use gents_protocol::session::{decode_session_row, AgentSession, SessionScope};
 use gents_protocol::views::View;
-use rapidhash::{HashSetExt, RapidHashSet};
+use rapidhash::RapidHashMap;
 use serde::{Deserialize, Deserializer, Serialize};
 
-/// Caps `_or` branches per session-scope view query so large session listings
-/// stay well within DefraDB's query-planner nesting limit.
+/// Caps session-scope view query batches so large session listings stay well
+/// within DefraDB's query-planner limits.
 pub(crate) const SESSION_SCOPE_QUERY_CHUNK_SIZE: usize = 20;
-
-pub(crate) fn unique_scopes(scopes: &[SessionScope]) -> Vec<SessionScope> {
-    let mut seen = RapidHashSet::with_capacity(scopes.len());
-    let mut unique = Vec::with_capacity(scopes.len());
-    for scope in scopes {
-        if seen.insert(scope.clone()) {
-            unique.push(scope.clone());
-        }
-    }
-    unique
-}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct SessionRow {
@@ -200,26 +189,73 @@ impl View for SessionPage {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
-pub struct RequestSessionRow {
-    pub node_did: String,
-    pub session_id: String,
-    pub requester_did: Option<String>,
+/// The sessions a view reads the rows of: the documents the rows are filed
+/// under, and the IDs they carry, which their index is ordered by.
+#[derive(Debug, Clone, Default)]
+pub struct FiledSessions {
+    scopes: RapidHashMap<String, SessionScope>,
 }
 
-impl RequestSessionRow {
-    pub fn scope(self) -> gents_protocol::session::SessionScope {
-        gents_protocol::session::SessionScope {
-            node_did: self.node_did,
-            session_id: self.session_id,
-            requester_did: self.requester_did,
+impl FiledSessions {
+    pub fn of<'a>(sessions: impl IntoIterator<Item = &'a SessionRow>) -> Self {
+        Self {
+            scopes: sessions
+                .into_iter()
+                .map(|row| (row.doc_id.clone(), SessionScope::from(&row.session)))
+                .collect(),
         }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.scopes.is_empty()
+    }
+
+    pub(crate) fn chunks(&self, chunk_size: usize) -> Vec<Self> {
+        let mut entries: Vec<(&String, &SessionScope)> = self.scopes.iter().collect();
+        entries.sort_by_key(|(left, _)| *left);
+        entries
+            .chunks(chunk_size.max(1))
+            .map(|chunk| Self {
+                scopes: chunk
+                    .iter()
+                    .map(|(doc_id, scope)| ((*doc_id).clone(), (*scope).clone()))
+                    .collect(),
+            })
+            .collect()
+    }
+
+    fn documents(&self) -> impl Iterator<Item = &str> {
+        self.scopes.keys().map(String::as_str)
+    }
+
+    fn session_ids(&self) -> impl Iterator<Item = &str> {
+        self.scopes.values().map(|scope| scope.session_id.as_str())
+    }
+
+    /// The session `row` belongs to: the one it is filed under, when it names
+    /// that session as its own.
+    pub fn session_of(&self, row: &RequestSessionRow) -> Option<&SessionScope> {
+        self.scopes.get(&row.filed_under).filter(|scope| {
+            row.node_did.as_ref() == Some(&scope.node_did)
+                && row.session_id.as_ref() == Some(&scope.session_id)
+                && row.requester_did == scope.requester_did
+        })
     }
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct RequestSessionRow {
+    #[serde(rename = "_filed_underID")]
+    pub filed_under: String,
+    pub node_did: Option<String>,
+    pub session_id: Option<String>,
+    pub requester_did: Option<String>,
+}
+
+/// The session of each public request of `sessions`.
 #[derive(Debug, Clone)]
 pub struct SessionRequestScopes {
-    pub scopes: Vec<gents_protocol::session::SessionScope>,
+    pub sessions: FiledSessions,
 }
 
 impl View for SessionRequestScopes {
@@ -227,9 +263,10 @@ impl View for SessionRequestScopes {
     type Row = RequestSessionRow;
 
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
-        use gents_protocol::document_query::{fields::agent_request as request, session_scope};
+        use gents_protocol::document_query::fields::agent_request as request;
         Query::select(
             Selection::new()
+                .field(request::FILED_UNDER_ID)
                 .field(request::NODE_DID)
                 .field(request::SESSION_ID)
                 .field(request::REQUESTER_DID),
@@ -238,33 +275,29 @@ impl View for SessionRequestScopes {
             request::PURPOSE,
             gents_protocol::request_admission::RequestPurpose::PUBLIC.as_str(),
         ))
-        .filter(Filter::any(self.scopes.iter().map(|scope| {
-            session_scope(
-                &scope.node_did,
-                &scope.session_id,
-                scope.requester_did.as_deref(),
-            )
-        })))
+        .filter(Filter::any_of(
+            request::SESSION_ID,
+            self.sessions.session_ids(),
+        ))
+        .filter(Filter::any_of(
+            request::FILED_UNDER_ID,
+            self.sessions.documents(),
+        ))
     }
 }
 
 pub async fn load_request_scopes(
     access: &dyn gents_store::config_client::ConfigRead,
-    scopes: &[SessionScope],
+    sessions: &FiledSessions,
 ) -> Result<Vec<RequestSessionRow>, gents_store::views::ViewError> {
-    let unique = unique_scopes(scopes);
-    if unique.is_empty() {
+    if sessions.is_empty() {
         return Ok(Vec::new());
     }
     let mut rows = Vec::new();
-    for chunk in unique.chunks(SESSION_SCOPE_QUERY_CHUNK_SIZE) {
-        let batch = gents_store::views::read_view(
-            access,
-            &SessionRequestScopes {
-                scopes: chunk.to_vec(),
-            },
-        )
-        .await?;
+    for chunk in sessions.chunks(SESSION_SCOPE_QUERY_CHUNK_SIZE) {
+        let batch =
+            gents_store::views::read_view(access, &SessionRequestScopes { sessions: chunk })
+                .await?;
         rows.extend(batch);
     }
     Ok(rows)
@@ -336,17 +369,45 @@ mod scope_chunking_tests {
             db.node_identity.did().parse().unwrap(),
         );
         let node_did = db.node_identity.did().to_owned();
+        let agent_input = gents_protocol::graphql::graphql_input_literal(&json!({
+            "node_did": node_did,
+            "agent_did": "default",
+            "display_name": "default",
+        }))
+        .unwrap();
+        let agent_created = access
+            .write(
+                "views.scope_chunking.seed_agent",
+                &format!("mutation {{ create_Agent(input: {agent_input}) {{ _docID }} }}"),
+            )
+            .await
+            .unwrap();
+        let agent_doc_id = gents_store::graphql::created_doc_id(&agent_created, "Agent").unwrap();
         let total_sessions = 60usize;
-        let mut scopes = Vec::with_capacity(total_sessions);
         for index in 0..total_sessions {
             let session_id = format!("session-{index:03}");
-            scopes.push(SessionScope {
-                node_did: node_did.clone(),
-                session_id: session_id.clone(),
-                requester_did: None,
-            });
+            let session_input = gents_protocol::graphql::graphql_input_literal(&json!({
+                "_agentID": agent_doc_id,
+                "node_did": node_did,
+                "session_id": session_id,
+                "agent_did": "default",
+                "created_at": format!("2026-01-01T00:00:{index:02}Z"),
+            }))
+            .unwrap();
+            let created = access
+                .write(
+                    "views.scope_chunking.seed_session",
+                    &format!(
+                        "mutation {{ create_AgentSession(input: {session_input}) {{ _docID }} }}"
+                    ),
+                )
+                .await
+                .unwrap();
+            let session_doc_id =
+                gents_store::graphql::created_doc_id(&created, "AgentSession").unwrap();
             if matches!(index, 0 | 19 | 20 | 39 | 40 | 59) {
                 let input = gents_protocol::graphql::graphql_input_literal(&json!({
+                    "_filed_underID": session_doc_id,
                     "purpose": "normal",
                     "request_id": format!("req-{index:03}"),
                     "node_did": node_did,
@@ -369,16 +430,28 @@ mod scope_chunking_tests {
             }
         }
 
-        let mut with_duplicates = scopes.clone();
-        with_duplicates.push(scopes[0].clone());
-        with_duplicates.push(scopes[59].clone());
+        let session_rows = access
+            .read_view(&SessionPage {
+                input: SessionListInput {
+                    node_did: Some(node_did.clone()),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(session_rows.len(), total_sessions);
+        let mut with_duplicates = session_rows.clone();
+        with_duplicates.push(session_rows[0].clone());
+        with_duplicates.push(session_rows[59].clone());
+        let filed = FiledSessions::of(&with_duplicates);
 
-        let request_rows = load_request_scopes(&access, &with_duplicates)
+        let request_rows = load_request_scopes(&access, &filed)
             .await
             .expect("chunked request scopes query should succeed for 60+ scopes");
         assert_eq!(request_rows.len(), 6);
 
-        let reports = turns::load_turn_reports(&access, with_duplicates)
+        let reports = turns::load_turn_reports(&access, filed)
             .await
             .expect("chunked turn reports query should succeed for 60+ scopes");
         assert_eq!(reports.len(), 6);

@@ -2,8 +2,9 @@ use serde::{Deserialize, Serialize};
 
 mod owner_row;
 pub use owner_row::{
-    decode_session_row, session_scope_filter, validate_agent_session, SessionOwnerRow,
-    SessionRowError, SessionScope, AGENT_SESSION_FIELDS, SESSION_SCOPE_FIELDS,
+    decode_session_row, filed_session_scope_filter, filed_under_filter, filed_under_named_session,
+    session_scope_filter, validate_agent_session, SessionOwnerRow, SessionRowError, SessionScope,
+    AGENT_SESSION_FIELDS, FILED_UNDER_ID, FILED_UNDER_SELECTION, SESSION_SCOPE_FIELDS,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

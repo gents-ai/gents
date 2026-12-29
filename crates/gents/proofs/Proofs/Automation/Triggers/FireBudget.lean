@@ -26,13 +26,16 @@ matches ACP visibility: after re-targeting a Trigger from Agent A to Agent B,
 an unscoped `(owner_did, trigger_id, fire_sequence)` index collides permanently
 on sequence `0` (`global_sequence_collides_on_retarget`), whereas the
 actor-scoped index lets Agent B admit new arrivals starting at sequence `0`,
-then `1` (`actor_scoped_sequence_admits_after_retarget`). Note: `fire_key`
-remains globally unique per `(owner_did, trigger_id, source_collection,
-source_doc_id)` to prevent duplicate delivery of one arrival; redelivering an
-arrival whose `fire_key` Agent A already committed before a lost checkpoint
-remains governed by `fire_key` uniqueness and `children` ACP. Manual task runs
-do not pass through `stage_budget` and use distinct `manual:{task}:...` trigger
-identities.
+then `1` (`actor_scoped_sequence_admits_after_retarget`). Note: `fire_key` is
+session-scoped via `@index(fields: ["fire_key", "_filed_underID"], unique: true)`
+so an unrelated author filing under its own session cannot squat another
+session's `fire_key`, while the rolling fire budget fence remains the
+cross-session actor-scoped unique index `(owner_did, trigger_id, actor_did,
+fire_sequence)` so concurrent per-fire sessions by the same actor cannot bypass
+`max_fires_per_hour`; `TriggerFire` carries only `filed_under: AgentSession`
+(`children` ACP) and has no separate Agent/Trigger gated parent relation.
+Manual task runs do not pass through `stage_budget` and use distinct
+`manual:{task}:...` trigger identities.
 
 Exhaustion stops the Trigger through `enabled`, the existing owner of "no
 further delivery": the cursor keeps its position and re-enabling resumes

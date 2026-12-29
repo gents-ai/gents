@@ -76,6 +76,11 @@ async fn exact_enrollment_push_does_not_itself_propagate_native_reader_grants() 
     for node in [candidate_node, admin_node] {
         node.add_collection(
             &gents_protocol::schemas::HomePolicyIds::node_store()
+                .render(gents_protocol::schemas::AGENT),
+        )
+        .await?;
+        node.add_collection(
+            &gents_protocol::schemas::HomePolicyIds::node_store()
                 .render(gents_protocol::schemas::AGENT_SESSION),
         )
         .await?;
@@ -310,11 +315,22 @@ async fn exact_enrollment_push_does_not_itself_propagate_native_reader_grants() 
         },
         "the receiver must name the writer from the synced signature"
     );
-    let session = http(admin_address, &candidate)?.write(
-        "test.transport.private_session",
-        &format!(r#"mutation {{ create_AgentSession(input:{{session_id:"private",node_did:"{}",agent_did:"{}"}}) {{_docID}} }}"#,
-            escape_graphql_string(candidate.did()), escape_graphql_string(agent.did())),
-    ).await?;
+    let session_author = http(admin_address, &candidate)?;
+    let session = gents_store::test_support::filed_input_as(
+        &session_author,
+        "AgentSession",
+        serde_json::json!({
+            "session_id": "private", "node_did": candidate.did(), "agent_did": agent.did(),
+        }),
+    )
+    .await;
+    let session = session_author
+        .write_with_variables(
+            "test.transport.private_session",
+            "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
+            &serde_json::json!({"input": session}),
+        )
+        .await?;
     let session = gents_protocol::graphql::extract_mutation_doc_id(&session, "AgentSession")?;
     let session_query = format!(
         r#"{{ AgentSession(filter: {{_docID: {{_eq: "{}"}}}}) {{_docID}} }}"#,

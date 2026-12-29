@@ -204,9 +204,10 @@ theorem a_reader_of_the_marker_yields_to_the_interrupt
     (by simp [TransactionFence.Fence.holds, List.contains_iff_mem, h_read, h_write])
 
 /-- What a session interrupt's transaction does that the store validates: it
-reads its marker by id and writes it. It finds the marker by the session key
-the marker carries and reads no session document; the marker's access check
-reads relationships, which no document write changes. External premise
+reads its marker by id and writes it. It finds the session by its immutable key
+outside the transaction (`run_committed`), which nothing validates, and the
+marker by the session it is filed under, and reads no session document; the
+marker's access check reads relationships, which no document write changes. External premise
 (`only_another_interrupt_aborts_a_session_interrupt`, gents-session): a write of
 the session document or of its running request committed inside an
 interrupt's attempt costs it no attempt; another interrupt of the session
@@ -226,8 +227,9 @@ theorem only_another_interrupt_aborts_an_interrupt
 
 /-- What a transaction checking a session's interrupt marker (such as dispatch
 start `tool_call.start_running_canonical`, admission, or completion enqueue)
-reads that the store validates: it locates the marker by `(node_did, session_id)`
-and reads the marker by id, without reading `AgentSession`. External premise
+reads that the store validates: it finds the session by its immutable key
+outside the transaction and the marker by the session it is filed under, and
+reads the marker by id, without reading `AgentSession` in the transaction. External premise
 (`only_an_interrupt_aborts_a_marker_read`, gents-session): a concurrent write
 of `AgentSession` (such as a sibling background child's observation refresh)
 commits beside the marker read and costs it no attempt; only an interrupt

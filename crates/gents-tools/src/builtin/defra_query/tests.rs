@@ -169,12 +169,15 @@ async fn seeded_node() -> Arc<defra_node::Node> {
                     request_id: "{request_id}",
                     purpose: "normal",
                     node_did: "did:key:z-test",
+                    session_id: "session-query",
                     lifecycle_state: "{lifecycle_state}",
                     content: "hello"
                 }}) {{ _docID }}
             }}"#
         );
-        let resp = node.execute(&mutation).await;
+        let resp = node
+            .execute(&gents_store::test_support::filed_rows(&node, &mutation).await)
+            .await;
         assert!(!resp.has_errors(), "seed insert failed: {:?}", resp.errors);
     }
 
@@ -200,12 +203,15 @@ async fn oversized_field_is_truncated_json_stays_valid() {
                 request_id: "req-big-content",
                 purpose: "normal",
                 node_did: "did:key:z-test",
+                session_id: "session-query",
                 lifecycle_state: "pending",
                 content: "{big_content}"
             }}) {{ _docID }}
         }}"#
     );
-    let resp = node.execute(&mutation).await;
+    let resp = node
+        .execute(&gents_store::test_support::filed_rows(&node, &mutation).await)
+        .await;
     assert!(!resp.has_errors(), "seed insert failed: {:?}", resp.errors);
 
     let tool = query_tool(Arc::clone(&node), CollectionScope::all());

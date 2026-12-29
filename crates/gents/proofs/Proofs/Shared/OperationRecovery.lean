@@ -645,6 +645,7 @@ def sessionStopStatus (interruptedARequest : Bool) : SessionStopStatus :=
 
 inductive SessionError where
   | fieldRequired
+  | invalidDid
   | identityRequired
   | notFound
   | ambiguous
@@ -670,6 +671,7 @@ inductive SessionError where
 def sessionErrorCode (error : SessionError) : String :=
   match error with
   | .fieldRequired => "field_required"
+  | .invalidDid => "invalid_did"
   | .identityRequired => "identity_required"
   | .notFound => "session_not_found"
   | .ambiguous => "session_ambiguous"
@@ -696,7 +698,7 @@ def sessionNextCall (error : SessionError) : Option NextCall :=
   | .passthrough => none
   | .forkTurnOutOfRange | .forkMessageNotEditable | .forkChildNotCanonical
   | .crossAgentForkUnavailable => some (NextCall.verbHelp "session" "fork")
-  | .fieldRequired | .revisionOutOfRange => some (NextCall.resourceHelp "session")
+  | .fieldRequired | .invalidDid | .revisionOutOfRange => some (NextCall.resourceHelp "session")
   | .identityRequired | .forkClientMismatch | .remoteNodeUnsupported =>
       some (NextCall.inspect "node")
   | .notFound | .ambiguous | .requesterMismatch => some (NextCall.list "session")
@@ -974,7 +976,7 @@ theorem session_fork_help_is_only_for_fork_errors (e : SessionError)
   cases e <;> simp [sessionNextCall, NextCall.verbHelp, NextCall.resourceHelp,
     NextCall.inspect, NextCall.list] at h ⊢
 
-/-- `sessionErrorCode` is non-empty and injective across all 21 variants. -/
+/-- `sessionErrorCode` is non-empty and injective across all 22 variants. -/
 theorem session_error_codes_nonempty_and_unique (a b : SessionError) :
     (sessionErrorCode a ≠ "") ∧ (sessionErrorCode a = sessionErrorCode b → a = b) := by
   cases a <;> cases b <;> decide

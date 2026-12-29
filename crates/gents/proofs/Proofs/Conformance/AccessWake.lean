@@ -4,8 +4,8 @@ import Proofs.Conformance.DocumentAcpChoice
 
 namespace AccessWake
 
-deriving instance Lean.ToJson for Event, Delivery
+deriving instance Lean.ToJson for Event, Delivery, Reach
 
-attribute [conformance_function] listens delivery
+attribute [conformance_function] listens delivery reach
 
 end AccessWake

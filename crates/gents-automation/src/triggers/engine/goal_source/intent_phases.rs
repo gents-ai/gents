@@ -62,7 +62,12 @@ impl GoalSource {
             )
         {
             if let Some(reason) = self
-                .request_usage_limit_failure(actor, &goal.node_did, &latest.request_id)
+                .request_usage_limit_failure(
+                    actor,
+                    &goal.node_did,
+                    &goal.session_id,
+                    &latest.request_id,
+                )
                 .await?
             {
                 let post = gents_observe::goal::GoalState::of(goal)

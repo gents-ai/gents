@@ -22,8 +22,8 @@ use crate::test_support::vera_test_home::{
 };
 
 const REQUEST_RESOURCE: &str = "delivered_requests";
-const SESSION_DOC: &str = "bae-stored-create-session";
-const AGENT_DOC: &str = "bae-stored-create-agent";
+const SESSION_DOC: &str = "bae-d41cadd3-9af0-5467-9ab3-c44041c93bb5";
+const AGENT_DOC: &str = "bae-63c43cba-87ba-557b-833a-08e24956d589";
 
 async fn client_user(root: &std::path::Path, name: &str) -> anyhow::Result<ClientUser> {
     let capability = client_key(root, name).await?;
@@ -207,6 +207,7 @@ pub(super) async fn fixture(name: &str) -> anyhow::Result<Fixture> {
             .grant_node_permission(&identity::Did::new(agent.did())?, permission)
             .await?;
     }
+    file_session_administered_by(&node, &home, &user).await?;
     Ok(Fixture {
         _directory: directory,
         home,
@@ -215,6 +216,44 @@ pub(super) async fn fixture(name: &str) -> anyhow::Result<Fixture> {
         stranger,
         agent,
     })
+}
+
+/// Registers the Agent and the session the requests are filed under, whose
+/// administrator the client is: Vera lets nobody else file a request there.
+async fn file_session_administered_by(
+    node: &defra_node::Node,
+    home: &Home,
+    user: &ClientUser,
+) -> anyhow::Result<()> {
+    let runtime = identity::Did::new(home.node.did())?;
+    let household =
+        gents_store::local::document_acp::node_policy_ids(node).id(BuiltInPolicy::Household);
+    let acp = node.document_acp();
+    acp.register_doc_object(&runtime, household, "agents", AGENT_DOC, &[])
+        .await?;
+    acp.add_actor_relationship(
+        &runtime,
+        &identity::Did::new(user.did())?,
+        household,
+        "agents",
+        AGENT_DOC,
+        "administrator",
+        &[],
+    )
+    .await?;
+    acp.register_doc_object(
+        &runtime,
+        household,
+        "sessions",
+        SESSION_DOC,
+        &[acp::DerivedRelationship {
+            relation: "parent".into(),
+            target_resource: "agents".into(),
+            target_doc_id: AGENT_DOC.into(),
+        }],
+    )
+    .await?;
+    Ok(())
 }
 
 async fn nothing_before_commit() {}
@@ -281,11 +320,7 @@ async fn a_stored_create_runs_under_the_request_bound_credentials_its_client_sig
     let credentials = client
         .stored_create_credentials(&user, &signed.create, &signed.evidence)
         .await?;
-    assert_eq!(
-        credentials.len(),
-        4,
-        "a registration and three relationships"
-    );
+    assert_eq!(credentials.len(), 3, "a registration and two relationships");
     let created = stage(&node, &agent, &signed, &credentials, nothing_before_commit)
         .await?
         .expect("the create its client signed for is admitted");

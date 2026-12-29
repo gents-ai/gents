@@ -58,13 +58,27 @@ impl LivenessActivityRow {
 #[derive(Default)]
 pub(crate) struct LivenessActivity<'a> {
     pub rows: Vec<LivenessActivityRow>,
-    pub completed: RapidHashSet<(&'a str, &'a str)>,
+    pub completed: RapidHashSet<ActivityKey<'a>>,
 }
 
-pub(crate) fn activity_request_key(row: &LivenessRequestRow) -> Option<(&str, &str)> {
-    let doc_id = row.doc_id.as_deref()?.trim();
-    let node_did = row.node_did.as_deref()?.trim();
-    (!doc_id.is_empty() && !node_did.is_empty()).then_some((doc_id, node_did))
+/// The request whose activity is read: its rows are those filed under its session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct ActivityKey<'a> {
+    pub request_doc_id: &'a str,
+    pub node_did: &'a str,
+    pub session_id: &'a str,
+}
+
+pub(crate) fn activity_request_key(row: &LivenessRequestRow) -> Option<ActivityKey<'_>> {
+    let key = ActivityKey {
+        request_doc_id: row.doc_id.as_deref()?.trim(),
+        node_did: row.node_did.as_deref()?.trim(),
+        session_id: row.session_id.as_deref()?.trim(),
+    };
+    [key.request_doc_id, key.node_did, key.session_id]
+        .iter()
+        .all(|part| !part.is_empty())
+        .then_some(key)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -182,9 +196,10 @@ pub(crate) fn compute_request_liveness_summary(
                 .rows
                 .iter()
                 .filter(|activity| {
-                    observed_key.is_some_and(|(doc_id, node_did)| {
-                        activity.request_doc_id.as_deref().map(str::trim) == Some(doc_id)
-                            && activity.node_did.as_deref().map(str::trim) == Some(node_did)
+                    observed_key.is_some_and(|key| {
+                        activity.request_doc_id.as_deref().map(str::trim)
+                            == Some(key.request_doc_id)
+                            && activity.node_did.as_deref().map(str::trim) == Some(key.node_did)
                     })
                 })
                 .filter_map(LivenessActivityRow::latest_at)
@@ -279,6 +294,7 @@ mod tests {
             let expected_activity_age = millis_between(activity_at, reference_now).max(0);
             gents_lean_vocab::families::status_progress_reported_progress::replay::<ProgressSource>(
                 |inputs| {
+                    let completed_row = request("req-1", claim_offset_secs, 600);
                     let mut row = request("req-1", claim_offset_secs, 600);
                     if !inputs.request_scoped {
                         row.doc_id = None;
@@ -297,7 +313,7 @@ mod tests {
                             Vec::new()
                         },
                         completed: if inputs.read_completed {
-                            [("doc-req-1", "did:test:local")].into_iter().collect()
+                            activity_request_key(&completed_row).into_iter().collect()
                         } else {
                             RapidHashSet::default()
                         },
@@ -344,6 +360,7 @@ mod tests {
             "_docID": format!("doc-{request_id}"),
             "request_id": request_id,
             "node_did": "did:test:local",
+            "session_id": "session",
             "claimed_at": iso(claimed_offset_secs),
             "deadline": iso(deadline_offset_secs),
         }))
@@ -448,7 +465,9 @@ mod tests {
             tools,
             LivenessActivity {
                 rows: activity,
-                completed: [("doc-req-1", "did:test:local")].into_iter().collect(),
+                completed: activity_request_key(&request("req-1", -300, 600))
+                    .into_iter()
+                    .collect(),
             },
         );
         snapshot.requests[0]
@@ -577,7 +596,7 @@ mod tests {
             Vec::new(),
             LivenessActivity {
                 rows: Vec::new(),
-                completed: [("doc-req-1", "did:test:local")].into_iter().collect(),
+                completed: activity_request_key(&requests[0]).into_iter().collect(),
             },
         );
         let req = &observed.requests[0];

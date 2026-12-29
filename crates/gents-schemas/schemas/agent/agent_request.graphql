@@ -1,4 +1,5 @@
-type AgentRequest @policy(id: "$household", resource: "delivered_requests") {
+type AgentRequest @governed(root: "gents") @policy(id: "$household", resource: "delivered_requests") @index(fields: ["retry_key", "_filed_underID"], unique: true) {
+    filed_under: AgentSession @immutable @policy(relation: "session")
     request_id: String @index @immutable
     purpose: String @index @immutable
     node_did: String @index @immutable
@@ -22,7 +23,7 @@ type AgentRequest @policy(id: "$household", resource: "delivered_requests") {
     retry_parent_request: String @immutable
     retry_parent_request_doc_id: String @index @immutable
     retry_root_request: String @immutable
-    retry_key: String @index(unique: true) @immutable
+    retry_key: String @index @immutable
     superseded_by_request: String
     superseded_by_request_doc_id: String @index
     content: String @immutable

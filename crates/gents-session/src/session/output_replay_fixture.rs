@@ -61,6 +61,9 @@ pub async fn fixture_write(
     mutation: &str,
     variables: &serde_json::Value,
 ) -> Result<serde_json::Value, gents_store::config_client::ConfigClientError> {
+    let variables =
+        &gents_store::test_support::filed_create_variables_as(access, mutation, variables.clone())
+            .await;
     access
         .transact_write("test.replay_fixture", |txn| {
             Box::pin(async move { txn.execute_with_variables(mutation, variables).await })

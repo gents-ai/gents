@@ -36,20 +36,6 @@ export function renderTauriAppDriverWithBridge(
   timingConfig: TauriDriverTimingConfig | null = null,
 ) {
   setTimingForTests(timingConfig);
-  if (typeof globalThis.IntersectionObserver === "undefined") {
-    globalThis.IntersectionObserver = class IntersectionObserver {
-      readonly root = null;
-      readonly rootMargin = "0px";
-      readonly scrollMargin = "0px";
-      readonly thresholds = [0];
-      disconnect() {}
-      observe() {}
-      takeRecords() {
-        return [];
-      }
-      unobserve() {}
-    };
-  }
 
   const user = userEvent.setup();
   const rendered = render(

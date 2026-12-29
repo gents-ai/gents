@@ -50,7 +50,6 @@ pub(crate) struct CallbackEngine {
     lifecycle_subscription: Option<gents_store::subscription_source::ChangeSubscription>,
     config_collection_ids: RapidHashSet<String>,
     invocation_collection_id: Option<String>,
-    result_collection_id: Option<String>,
     desired_collections: RapidHashSet<String>,
     active_binding_agents: RapidHashSet<String>,
     loaded_bindings: Vec<scan::LoadedCallbackConfig>,
@@ -120,7 +119,6 @@ async fn run_recovery_sweep(engine: &mut CallbackEngine, context: &str) {
 async fn run_scoped_lifecycle_recovery(
     engine: &mut CallbackEngine,
     changed_invocation_doc_ids: &[String],
-    changed_result_doc_ids: &[String],
 ) {
     let node = engine.node.clone();
     let node_did = engine.node_did.clone();
@@ -133,7 +131,6 @@ async fn run_scoped_lifecycle_recovery(
         &plugins,
         engine,
         changed_invocation_doc_ids,
-        changed_result_doc_ids,
     )
     .await
     {
@@ -166,28 +163,22 @@ async fn handle_lifecycle_batch(engine: &mut CallbackEngine, batch: events::Docu
             engine.rescan_created_docs().await;
         }
         run_recovery_sweep(engine, "callback recovery sweep failed").await;
-    } else if engine.invocation_collection_id.is_none() || engine.result_collection_id.is_none() {
+    } else if engine.invocation_collection_id.is_none() {
         run_recovery_sweep(engine, "callback recovery sweep failed").await;
     } else {
         let mut changed_invocations = Vec::new();
-        let mut changed_results = Vec::new();
         let mut seen_invocations = RapidHashSet::default();
-        let mut seen_results = RapidHashSet::default();
         for change in batch.changes {
             if change.doc_id.is_empty() {
                 continue;
             }
-            if engine.invocation_collection_id.as_deref() == Some(change.collection_id.as_str()) {
-                if seen_invocations.insert(change.doc_id.clone()) {
-                    changed_invocations.push(change.doc_id);
-                }
-            } else if engine.result_collection_id.as_deref() == Some(change.collection_id.as_str())
-                && seen_results.insert(change.doc_id.clone())
+            if engine.invocation_collection_id.as_deref() == Some(change.collection_id.as_str())
+                && seen_invocations.insert(change.doc_id.clone())
             {
-                changed_results.push(change.doc_id);
+                changed_invocations.push(change.doc_id);
             }
         }
-        run_scoped_lifecycle_recovery(engine, &changed_invocations, &changed_results).await;
+        run_scoped_lifecycle_recovery(engine, &changed_invocations).await;
     }
 }
 
@@ -404,8 +395,17 @@ pub(crate) fn test_snapshot(
 
 #[cfg(any(test, feature = "test-fixtures"))]
 pub async fn seed_test_agent(node: &std::sync::Arc<defra_node::Node>, owner: &str) {
-    use gents_store::test_support::{fixture_agent_did, FIXTURE_AGENT_NONCE};
-    let agent = fixture_agent_did(FIXTURE_AGENT_NONCE);
+    seed_test_agent_with_nonce(node, owner, gents_store::test_support::FIXTURE_AGENT_NONCE).await;
+}
+
+#[cfg(any(test, feature = "test-fixtures"))]
+pub async fn seed_test_agent_with_nonce(
+    node: &std::sync::Arc<defra_node::Node>,
+    owner: &str,
+    nonce: &str,
+) {
+    use gents_store::test_support::fixture_agent_did;
+    let agent = fixture_agent_did(nonce);
     let local = node
         .node_identity_did()
         .expect("test node runtime identity");
@@ -428,7 +428,8 @@ pub async fn seed_test_agent(node: &std::sync::Arc<defra_node::Node>, owner: &st
             let node_doc = gents_store::graphql::created_doc_id(&created, "Node")?;
             let created = txn.execute(&format!(
                 "mutation {{ create_Agent(input: {{node_did: \"{owner}\", agent_did: \"{}\", creation_nonce: \"{}\", inference_profile_id: \"fixture-profile\", enabled: true}}) {{ _docID }} }}",
-                gents_store::graphql::escape_graphql_string(agent), FIXTURE_AGENT_NONCE,
+                gents_store::graphql::escape_graphql_string(agent),
+                gents_store::graphql::escape_graphql_string(nonce),
             )).await?;
             let agent_doc = gents_store::graphql::created_doc_id(&created, "Agent")?;
             txn.add_resource_relationship("Agent", &agent_doc, "parent", "nodes", &node_doc).await?;

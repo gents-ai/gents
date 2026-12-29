@@ -1,6 +1,6 @@
 import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { AppBody } from "@/App";
 import { writeSessionLoad } from "@/hooks/sessionStore";
@@ -161,13 +161,6 @@ describe("repair banner", () => {
   });
 
   const openLocalSessionThenDeleteItsFolder = (statusNamesIt: () => boolean) => {
-    vi.stubGlobal(
-      "IntersectionObserver",
-      class {
-        observe() {}
-        disconnect() {}
-      },
-    );
     const local = node({
       label: "Forge",
       inferenceBackends: [

@@ -184,6 +184,24 @@ describe("pending message controls", () => {
     );
   });
 
+  it("offers no steer behind a message already steered", () => {
+    const queue = [{ ...entry("b"), steerable: false }, entry("a")];
+    renderIn(
+      testApp(),
+      <PendingTray
+        queued={queue.map((row, index) => turn(row, `2026-10-10T00:00:0${index}Z`))}
+        queue={queue}
+        onEdit={vi.fn()}
+        onSteer={vi.fn()}
+      />,
+    );
+    expect(screen.getAllByTestId("queued-text").map((row) => row.textContent)).toEqual([
+      "message b",
+      "message a",
+    ]);
+    expect(screen.queryByRole("button", { name: "Steer" })).toBeNull();
+  });
+
   it("says on hover how each queued message will be sent", () => {
     setup([{ ...entry("b"), steerable: false }, entry("a")]);
     expect(screen.getByText("message a")).toHaveAttribute(

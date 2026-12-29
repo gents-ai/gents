@@ -26,6 +26,8 @@ async fn context_view_nullable_keyset_matches_model_on_served_node() -> Result<(
     )
     .await;
     let access = ConfigAccess::local_as(db.node.clone(), db.node_identity.did().parse()?);
+    let session = gents_store::test_support::bare_session(&db.node, "node", "session").await;
+    let elsewhere = gents_store::test_support::bare_session(&db.node, "node", "elsewhere").await;
     let mut documents = Vec::new();
     for (index, (queued, sequence, call)) in [
         (None, None, None),
@@ -40,6 +42,7 @@ async fn context_view_nullable_keyset_matches_model_on_served_node() -> Result<(
     {
         let create = Create::new(
             Input::new()
+                .set(inference_call::FILED_UNDER_ID, &session)
                 .set(inference_call::NODE_DID, "node")
                 .set(inference_call::SESSION_ID, "session")
                 .set(inference_call::CALL_KIND, "inference")
@@ -57,10 +60,26 @@ async fn context_view_nullable_keyset_matches_model_on_served_node() -> Result<(
             "InferenceCall",
         )?);
     }
+    let foreign = Create::new(
+        Input::new()
+            .set(inference_call::FILED_UNDER_ID, &elsewhere)
+            .set(inference_call::NODE_DID, "node")
+            .set(inference_call::SESSION_ID, "session")
+            .set(inference_call::CALL_KIND, "inference")
+            .set(inference_call::REQUEST_ID, "request-elsewhere"),
+    )
+    .render();
+    access
+        .write_rendered("test.context.views.seed", &foreign)
+        .await?;
     documents[..2].sort();
     let rows = access
         .read_view(&ContextCalls::indexed("node", "session"))
         .await?;
+    anyhow::ensure!(
+        rows.len() == documents.len(),
+        "a call filed under another session is no context of the session it names"
+    );
     let reader = db.client_access(db.node_identity.as_ref());
     for case in cases {
         let label = match case.input.cursor {

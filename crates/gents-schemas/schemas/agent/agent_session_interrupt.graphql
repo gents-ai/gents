@@ -3,8 +3,9 @@
 # `generation`; a claim, a wake publication and a redrive read it by id and
 # record the generation they saw on the request they write
 # (`SessionQueue.InterruptGeneration`).
-type AgentSessionInterrupt @policy(id: "$household", resource: "session_interrupts") {
-    session_doc_id: String @index(unique: true) @immutable
+type AgentSessionInterrupt @index(fields: ["_filed_underID"], unique: true) @governed(root: "gents") @policy(id: "$household", resource: "session_interrupts") {
+    filed_under: AgentSession @immutable @policy(relation: "parent")
+    session_doc_id: String @index @immutable
     node_did: String @index @immutable
     session_id: String @index @immutable
     generation: Int

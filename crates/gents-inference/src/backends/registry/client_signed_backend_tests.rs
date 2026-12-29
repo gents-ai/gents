@@ -68,19 +68,17 @@ async fn user_signed_backend_separates_metadata_and_private_credential() -> anyh
         0,
     )
     .await?;
-    for schema in [
-        gents_protocol::schemas::NODE,
-        gents_protocol::schemas::INFERENCE_BACKEND,
-        gents_protocol::schemas::INFERENCE_BACKEND_METADATA,
-        gents_protocol::schemas::INFERENCE_BACKEND_OBSERVATION,
-        gents_protocol::schemas::BACKEND_CREDENTIAL,
-    ] {
-        node.add_collection_as(
-            &context,
-            &gents_protocol::schemas::HomePolicyIds::node_store().render(schema),
-        )
-        .await?;
-    }
+    let batch = gents_protocol::schemas::HomePolicyIds::node_store().render(
+        &[
+            gents_protocol::schemas::NODE,
+            gents_protocol::schemas::INFERENCE_BACKEND,
+            gents_protocol::schemas::INFERENCE_BACKEND_METADATA,
+            gents_protocol::schemas::INFERENCE_BACKEND_OBSERVATION,
+            gents_protocol::schemas::BACKEND_CREDENTIAL,
+        ]
+        .join("\n"),
+    );
+    node.add_collection_as(&context, &batch).await?;
     // Configuration reference loading reads every configuration collection
     // on each apply, so the node must declare them all.
     for (name, schema) in gents_protocol::schemas::ALL_COLLECTION_NAMES
@@ -132,20 +130,22 @@ async fn user_signed_backend_separates_metadata_and_private_credential() -> anyh
         .await?;
     // The runtime observes configuration through its Node relationship, as
     // in production; native ACP has no Node fallback.
+    let node_doc = gents_store::graphql::created_doc_id(&node_response, "Node")?;
     access
         .add_actor_relationship(
             "Node",
-            &gents_store::graphql::created_doc_id(&node_response, "Node")?,
+            &node_doc,
             "runtime_reader",
             &identity::Did::new(runtime.did())?,
         )
         .await?;
     let legacy = access.transact_write("test.backend.protected_legacy", |txn| {
         let runtime_did = runtime.did();
+        let node_doc = &node_doc;
         Box::pin(async move {
             txn.execute_client_signed_create(
                 "mutation($input: InferenceBackendMutationInputArg!) { create_InferenceBackend(input:$input) { _docID _version { cid } } }",
-                &json!({"input": {"node_did":runtime_did,"backend_id":"legacy", "name":"legacy", "provider_kind":"OpenAiCompatible", "endpoint":"https://provider.example", "auth":{"kind":"api_key", "key":"legacy-secret"}}}),
+                &json!({"input": {"_nodeID":node_doc,"node_did":runtime_did,"backend_id":"legacy", "name":"legacy", "provider_kind":"OpenAiCompatible", "endpoint":"https://provider.example", "auth":{"kind":"api_key", "key":"legacy-secret"}}}),
                 gents_protocol::schemas::INFERENCE_BACKEND,
             ).await
         })

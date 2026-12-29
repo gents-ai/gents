@@ -94,7 +94,11 @@ async fn transcript_stub_recovery_reads_the_owning_session() {
     let created = caller_access
         .write(
             "test.transcript_recovery.worker_request",
-            &opening.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows_as(
+                &caller_access,
+                &opening.graphql_mutation().unwrap(),
+            )
+            .await,
         )
         .await
         .unwrap();

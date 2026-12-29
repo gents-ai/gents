@@ -19,7 +19,7 @@ use gents_protocol::job::DataWrite;
 use serde_json::{Map, Value};
 
 use super::documents::{
-    create_callback_result_mutation, update_invocation_in_txn, CallbackInvocationDoc,
+    create_callback_result_in_txn, update_invocation_in_txn, CallbackInvocationDoc,
     CallbackResultDoc,
 };
 use super::run::{deny, encode_journal, persist_journal, CallbackAccess};
@@ -352,22 +352,7 @@ async fn commit_success(
                     )
                     .await?;
                 }
-                let parent = super::documents::callback_agent_parent_in_txn(
-                    txn,
-                    &result.owner_node_did,
-                    &result.agent_did,
-                )
-                .await?;
-                let response = txn
-                    .execute(&create_callback_result_mutation(result, &parent, true))
-                    .await?;
-                super::documents::stage_callback_child_parent(
-                    txn,
-                    "CallbackResult",
-                    &response,
-                    &parent,
-                )
-                .await?;
+                create_callback_result_in_txn(txn, result).await?;
                 Ok(())
             })
         })

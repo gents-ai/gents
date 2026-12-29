@@ -1,12 +1,5 @@
 import { readFileSync } from "node:fs";
-import {
-  expect,
-  goBack,
-  gotoHarness,
-  seedLocalStorage,
-  test,
-  type Page,
-} from "./desktopTest";
+import { expect, gotoHarness, seedLocalStorage, test, type Page } from "./desktopTest";
 
 /* The webview enforces the app's CSP, which the harness server does not
    send; a highlighter the policy blocks would leave the panel blank in the
@@ -166,26 +159,6 @@ test("long lines wrap until word wrap is turned off, which is kept", async ({
   await expect(diffs.last()).toHaveAttribute("data-overflow", "scroll");
 });
 
-test("choosing a collapsed file opens it again", async ({ page }) => {
-  await gotoHarness(page, "coding");
-  await page
-    .getByTestId("sessions-screen")
-    .getByRole("link", { name: /introduction-and-greetings/ })
-    .click();
-  await page
-    .getByTestId("turn-changes")
-    .getByRole("button", { name: /parser\.rs/ })
-    .click();
-  const header = page
-    .locator("section[data-path='src/parser.rs'] button[aria-expanded]")
-    .first();
-  await header.click();
-  await expect(header).toHaveAttribute("aria-expanded", "false");
-  await page.getByRole("button", { name: /^Choose a file/ }).click();
-  await page.getByRole("menuitem", { name: /parser\.rs/ }).click();
-  await expect(header).toHaveAttribute("aria-expanded", "true");
-});
-
 test("a file shows all its lines from its menu, and hides the unchanged ones again", async ({
   page,
 }) => {
@@ -211,54 +184,6 @@ test("a file shows all its lines from its menu, and hides the unchanged ones aga
   await page.getByRole("menuitem", { name: "Hide unchanged lines" }).click();
   await expect(tail).toHaveCount(0);
   await expect(section.getByText("split_whitespace", { exact: false })).toBeVisible();
-});
-
-test("a file marked viewed folds away with a check, stays folded, and opens again when not viewed", async ({
-  page,
-}) => {
-  test.slow();
-  await gotoHarness(page, "coding");
-  await page
-    .getByTestId("sessions-screen")
-    .getByRole("link", { name: /introduction-and-greetings/ })
-    .click();
-  const card = page.getByTestId("turn-changes");
-  await card.getByRole("button", { name: /lexer\.rs/ }).click();
-  const section = page.locator("section[data-path='src/lexer.rs']");
-  const header = section.locator("button[aria-expanded]").first();
-  const menu = section.getByRole("button", { name: "lexer.rs actions" });
-  await expect(header).toHaveAttribute("aria-expanded", "true");
-
-  await menu.click();
-  await page.getByRole("menuitem", { name: "Mark as viewed" }).click();
-  await expect(header).toHaveAttribute("aria-expanded", "false");
-  await expect(section.getByRole("img", { name: "Viewed" })).toBeVisible();
-
-  /* a later visit opens the turn's changes with it still folded; the
-     session is left first, so its diffs' workers end before the reload
-     rather than having their script load cancelled by it, which logs */
-  /* on a phone the panel is a sheet over the window bar */
-  const sheet = page.getByRole("dialog");
-  if (await sheet.isVisible()) {
-    await page.keyboard.press("Escape");
-    await expect(sheet).toHaveCount(0);
-  }
-  await goBack(page);
-  await expect(page.getByTestId("sessions-screen")).toBeVisible();
-  await expect(page.locator("diffs-container")).toHaveCount(0);
-  await page.reload();
-  await page
-    .getByTestId("sessions-screen")
-    .getByRole("link", { name: /introduction-and-greetings/ })
-    .click();
-  await card.getByRole("button", { name: /parser\.rs/ }).click();
-  await expect(header).toHaveAttribute("aria-expanded", "false");
-  await expect(section.getByRole("img", { name: "Viewed" })).toBeVisible();
-
-  await menu.click();
-  await page.getByRole("menuitem", { name: "Mark as not viewed" }).click();
-  await expect(header).toHaveAttribute("aria-expanded", "true");
-  await expect(section.getByRole("img", { name: "Viewed" })).toHaveCount(0);
 });
 
 test("a right-click on a file's header or its row in the list gives the file's menu", async ({

@@ -29,13 +29,6 @@ vi.mock("@/ui/screens/BehaviorPicker", () => ({
 const NODE = deployment.nodeDid;
 const REVISION = GOAL_REVISION;
 beforeEach(() => {
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
   vi.stubGlobal("localStorage", goalDeliveryStorage());
 });
 afterEach(() => vi.unstubAllGlobals());
