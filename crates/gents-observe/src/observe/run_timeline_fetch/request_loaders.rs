@@ -45,6 +45,18 @@ pub(super) enum RootRequest<'a> {
     Document(&'a str),
 }
 
+pub async fn load_timeline_request_by_id(
+    access: &ConfigAccess,
+    request_id: &str,
+    session_id: Option<&str>,
+) -> Result<TimelineRequestRow> {
+    let root = match session_id {
+        Some(session_id) => RootRequest::IdInSession(request_id, session_id),
+        None => RootRequest::Id(request_id),
+    };
+    load_timeline_root_request(access, root).await
+}
+
 pub(super) async fn load_timeline_root_request(
     access: &ConfigAccess,
     root: RootRequest<'_>,

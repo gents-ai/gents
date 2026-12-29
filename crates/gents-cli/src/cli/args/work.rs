@@ -3,7 +3,9 @@ use std::path::PathBuf;
 use clap::{Subcommand, ValueEnum};
 
 use super::{ScopeArgs, ACCOUNT_PROVIDERS};
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::{
+    JsonOutputFormat, TableJsonOutputFormat, TextJsonNdjsonOutputFormat, TextJsonOutputFormat,
+};
 
 #[derive(Subcommand)]
 pub(crate) enum JobCommand {
@@ -53,8 +55,8 @@ pub(crate) struct JobListArgs {
     pub(crate) state: Vec<JobStateArg>,
     #[arg(long, value_name = "NS/NAME", help = "Only jobs of this plugin")]
     pub(crate) plugin: Option<String>,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Table)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = TableJsonOutputFormat::Table)]
+    pub(crate) output: TableJsonOutputFormat,
 }
 
 #[derive(clap::Args)]
@@ -69,8 +71,8 @@ pub(crate) struct JobShowArgs {
         help = "Resolve a handle within this session"
     )]
     pub(crate) session: Option<String>,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = TextJsonOutputFormat::Text)]
+    pub(crate) output: TextJsonOutputFormat,
 }
 
 #[derive(clap::Args)]
@@ -108,8 +110,8 @@ pub(crate) struct JobWatchArgs {
     pub(crate) until_terminal: bool,
     #[arg(long, default_value_t = 1_000)]
     pub(crate) interval_ms: u64,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = TextJsonNdjsonOutputFormat::Text)]
+    pub(crate) output: TextJsonNdjsonOutputFormat,
 }
 
 #[derive(Subcommand)]
@@ -153,8 +155,8 @@ pub(crate) struct GoalScopeArgs {
 pub(crate) struct GoalShowArgs {
     #[command(flatten)]
     pub(crate) scope: GoalScopeArgs,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = JsonOutputFormat::Json)]
+    pub(crate) output: JsonOutputFormat,
 }
 
 #[derive(clap::Args)]
@@ -167,8 +169,8 @@ pub(crate) struct GoalResumeArgs {
         help = "Terminal predecessor; reuse this ID when retrying the same resume"
     )]
     pub(crate) from: String,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = JsonOutputFormat::Json)]
+    pub(crate) output: JsonOutputFormat,
 }
 
 #[derive(clap::Args)]
@@ -191,8 +193,8 @@ pub(crate) struct GoalResumeOnArgs {
     /// Also move the other profiles of the profile's agents on the same account.
     #[arg(long)]
     pub(crate) with_compaction: bool,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = JsonOutputFormat::Json)]
+    pub(crate) output: JsonOutputFormat,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -211,8 +213,8 @@ pub(crate) struct GoalStartArgs {
     pub(crate) objective: String,
     #[arg(long, value_name = "TOKENS", help = "Positive charged-token budget")]
     pub(crate) token_budget: Option<i64>,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = JsonOutputFormat::Json)]
+    pub(crate) output: JsonOutputFormat,
 }
 
 #[derive(clap::Args)]
@@ -238,8 +240,8 @@ pub(crate) struct GoalSetArgs {
         help = "Resume a usage-limited goal by itself at the reset the provider reported"
     )]
     pub(crate) auto_resume: Option<bool>,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = JsonOutputFormat::Json)]
+    pub(crate) output: JsonOutputFormat,
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -298,6 +300,6 @@ pub(crate) struct GoalPolicyArgs {
         help = "Lift both ceilings without forgetting them"
     )]
     pub(crate) lifted: Option<bool>,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = JsonOutputFormat::Json)]
+    pub(crate) output: JsonOutputFormat,
 }

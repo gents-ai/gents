@@ -15,7 +15,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::cli::args::{AccountsCommand, AccountsTargetArgs};
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::TableJsonOutputFormat;
 use crate::config_writes::ConfigAccess;
 use crate::{print_json, resolve_config_access};
 use gents_service::home_state::resolve_node_did;
@@ -58,11 +58,9 @@ pub(crate) async fn dispatch(command: AccountsCommand) -> Result<()> {
                 &mut std::io::stderr(),
             )
             .await?;
-            match output
-                .ensure_supported("accounts list", &[OutputFormat::Table, OutputFormat::Json])?
-            {
-                OutputFormat::Json => print_json(&serde_json::to_value(rows)?),
-                _ => {
+            match output {
+                TableJsonOutputFormat::Json => print_json(&serde_json::to_value(rows)?),
+                TableJsonOutputFormat::Table => {
                     print!("{}", render_table(&rows, now));
                     Ok(())
                 }

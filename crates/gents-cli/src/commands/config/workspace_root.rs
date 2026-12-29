@@ -6,7 +6,7 @@ use gents_protocol::operations::workspace_root::{
 use gents_protocol::operations::StringUpdate;
 use serde_json::json;
 
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::{JsonOutputFormat, TableJsonOutputFormat};
 use crate::cli::*;
 use crate::commands::refusal::Refusal;
 use crate::request_helpers::resolve_dual_id;
@@ -38,14 +38,11 @@ pub(super) async fn workspace_root_list(args: ConfigListArgs) -> Result<()> {
         .iter()
         .map(serde_json::to_value)
         .collect::<Result<Vec<_>, _>>()?;
-    match args.output.ensure_supported(
-        "config workspace-root list",
-        &[OutputFormat::Table, OutputFormat::Json],
-    )? {
-        OutputFormat::Json => {
+    match args.output {
+        TableJsonOutputFormat::Json => {
             print_json(&json!({"collection":"WorkspaceRoot","count":rows.len(),"items":rows}))
         }
-        OutputFormat::Table => {
+        TableJsonOutputFormat::Table => {
             super::crud::print_workspace_root_readers_table(
                 &roots
                     .iter()
@@ -71,7 +68,6 @@ pub(super) async fn workspace_root_list(args: ConfigListArgs) -> Result<()> {
             );
             Ok(())
         }
-        _ => unreachable!("validated output"),
     }
 }
 
@@ -82,15 +78,15 @@ pub(super) async fn workspace_root_show(args: ConfigShowArgs) -> Result<()> {
         args.id.as_deref(),
         args.id_flag.as_deref(),
     )?;
-    args.output
-        .ensure_supported("config workspace-root show", &[OutputFormat::Json])?;
     let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
     let root = gents_session::surface_root::root_publication::show_workspace_root_with_readers(
         &access, &id,
     )
     .await
     .map_err(refused(WorkspaceRootVerb::Show))?;
-    print_json(&root)
+    match args.output {
+        JsonOutputFormat::Json => print_json(&root),
+    }
 }
 
 pub(super) async fn workspace_root_set(args: WorkspaceRootUpsertArgs) -> Result<()> {
@@ -180,9 +176,6 @@ pub(super) async fn workspace_root_rm(args: WorkspaceRootRmArgs) -> Result<()> {
             false,
         ),
     };
-    args.show
-        .output
-        .ensure_supported("config workspace-root rm", &[OutputFormat::Json])?;
     let (access, _) =
         resolve_config_access(args.show.home.as_deref(), args.show.graphql.as_deref()).await?;
     let result = remove_target(&access, &target, explicit_path)
@@ -190,7 +183,11 @@ pub(super) async fn workspace_root_rm(args: WorkspaceRootRmArgs) -> Result<()> {
         .map_err(refused(WorkspaceRootVerb::Remove));
     crate::close_offline_access(access).await;
     let removed = result?;
-    print_json(&json!({ "deleted": 1, "root_path": removed.root_path }))
+    match args.show.output {
+        JsonOutputFormat::Json => {
+            print_json(&json!({ "deleted": 1, "root_path": removed.root_path }))
+        }
+    }
 }
 
 #[cfg(test)]

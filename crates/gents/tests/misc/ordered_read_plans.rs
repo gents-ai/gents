@@ -824,6 +824,23 @@ async fn ordered_bounded_reads_keep_filtering_above_unbounded_scans() {
             );
         }
     }
+    for (request_doc_id, session_id) in [(Some("probe"), None), (None, Some("probe")), (None, None)]
+    {
+        let page = gents_observe::observe::trace_export::trace_tool_selection_query(
+            request_doc_id,
+            session_id,
+            1,
+        );
+        let query = page.document.replacen(" {", " @explain {", 1);
+        let plan = access
+            .execute_with_variables(&query, &page.variables)
+            .await
+            .unwrap();
+        assert!(
+            has_order_node(&plan) || indexes_leave_limits_above_filtering(&plan),
+            "{query}: {plan}"
+        );
+    }
     let unsafe_query = r#"query @explain { AgentRequest(filter: {request_id: {_eq: "probe"}, content: {_eq: "probe"}}, order: {request_id: ASC}, limit: 1) {_docID} }"#;
     let unsafe_plan = gents_store::graphql::graphql_with_transaction_retry(
         node,

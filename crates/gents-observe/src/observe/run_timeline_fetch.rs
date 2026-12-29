@@ -561,6 +561,7 @@ use event_loaders::{
 };
 use goal_history::load_timeline_goal_versions_for_session;
 use query_helpers::load_rows;
+pub use request_loaders::load_timeline_request_by_id;
 use request_loaders::{
     load_timeline_child_requests, load_timeline_requests_for_session, load_timeline_root_request,
     RootRequest,

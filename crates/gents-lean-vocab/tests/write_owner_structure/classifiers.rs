@@ -41,6 +41,7 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-loop/src/loop_stream/aggregate_budget.rs", &["aggregate_token_budget_exhaustion_message"]),
     ("crates/gents-loop/src/loop_stream/contract.rs", &["ProviderConfigurationGuardError::in_chain", "ReplayEvidenceViolation::in_chain"]),
     ("crates/gents-loop/src/rendered_request/transport.rs", &["TransportError::capture_failure_kind_in"]),
+    ("crates/gents-observe/src/observe/trace_export.rs", &["selected_tool_lookup_error"]),
     ("crates/gents-p2p/src/p2p_reconcile/enrollment_store/projection.rs", &["EnrollmentDecisionRefusal::in_chain"]),
     ("crates/gents-p2p/src/p2p_reconcile/trait_def.rs", &["RemoteP2pAdminError::in_error"]),
     ("crates/gents-pack/src/pack/inference.rs", &["SlotBindingError::incompatible_plugin_slot"]),

@@ -89,8 +89,9 @@ fn backend_capacity_metrics_resolve_nullable_config_through_backend_defaults() {
 }
 
 #[nuclei::test]
-async fn failed_liveness_activity_read_degrades_to_claimed_at() {
+async fn failed_liveness_activity_read_reports_unavailable_progress() {
     let claimed_at = (Utc::now() - Duration::seconds(120)).to_rfc3339();
+    let recent_tool_at = (Utc::now() - Duration::seconds(9)).to_rfc3339();
     let database = gents_store::test_support::wire_database::WireDatabase::spawn(
         serde_json::json!({
             "AgentRequest": [{
@@ -101,6 +102,14 @@ async fn failed_liveness_activity_read_degrades_to_claimed_at() {
                 "filed_under": {"node_did": "did:test:local", "session_id": "session"},
                 "lifecycle_state": "processing",
                 "claimed_at": claimed_at,
+            }],
+            "AgentToolCall": [{
+                "request_doc_id": "doc-req-1",
+                "node_did": "did:test:local",
+                "request_id": "req-1",
+                "tool_call_key": "recent-tool",
+                "lifecycle_state": "completed",
+                "completed_at": recent_tool_at,
             }],
         }),
         std::sync::Arc::new(|collection| {
@@ -120,14 +129,18 @@ async fn failed_liveness_activity_read_degrades_to_claimed_at() {
         .expect("an activity read failure must not fail the liveness owner");
     let request = &data.liveness.requests[0];
     assert_eq!(request.request_id, "req-1");
+    assert_eq!(request.claimed_at.as_deref(), Some(claimed_at.as_str()));
     assert_eq!(
         request.progress_observation,
         crate::http::liveness::ProgressObservation::Unavailable
     );
-    assert!(
-        (120_000..180_000).contains(&request.last_progress_age_ms),
-        "progress falls back to claimed_at: {}",
-        request.last_progress_age_ms
+    assert_eq!(
+        request.last_progress_at, None,
+        "an incomplete activity read must not fabricate last_progress_at from claimed_at"
+    );
+    assert_eq!(
+        request.last_progress_age_ms, None,
+        "an incomplete activity read must not fabricate last_progress_age_ms from claimed_at"
     );
 }
 
@@ -198,16 +211,19 @@ async fn check_liveness_activity_reads() {
                 .iter()
                 .find(|request| request.request_id == request_id)
                 .unwrap();
-            let expected = if stalled { claim } else { timestamp };
-            assert_eq!(request.last_progress_at, Some(expected.parse().unwrap()));
-            assert_eq!(
-                request.progress_observation,
-                if stalled {
+            assert_eq!(request.claimed_at.as_deref(), Some(claim));
+            if stalled {
+                assert_eq!(
+                    request.progress_observation,
                     ProgressObservation::Unavailable
-                } else {
-                    ProgressObservation::Observed
-                },
-            );
+                );
+                assert_eq!(request.last_progress_at, None);
+                assert_eq!(request.last_progress_age_ms, None);
+            } else {
+                assert_eq!(request.progress_observation, ProgressObservation::Observed);
+                assert_eq!(request.last_progress_at, Some(timestamp.parse().unwrap()));
+                assert!(request.last_progress_age_ms.is_some());
+            }
         }
     }
 }

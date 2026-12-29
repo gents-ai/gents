@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use std::io::IsTerminal as _;
 
 use crate::access::current_keychain_wait;
-use crate::args::{OutputFormat, StatusArgs};
+use crate::args::{StatusArgs, TextJsonOutputFormat};
 use crate::report::print_json;
 use gents_service::home_state::read_runtime_state;
 use gents_service::home_state::resolve_graphql_endpoint;
@@ -22,11 +22,9 @@ use gents_store::config_client::ConfigAccess;
 
 pub async fn status(args: StatusArgs) -> Result<()> {
     let format = match args.output {
-        Some(format) => {
-            format.ensure_supported("status", &[OutputFormat::Text, OutputFormat::Json])?
-        }
-        None if std::io::stdout().is_terminal() => OutputFormat::Text,
-        None => OutputFormat::Json,
+        Some(format) => format,
+        None if std::io::stdout().is_terminal() => TextJsonOutputFormat::Text,
+        None => TextJsonOutputFormat::Json,
     };
     let graphql = resolve_graphql_endpoint(args.graphql.as_deref(), args.home.as_deref())
         .await
@@ -48,7 +46,7 @@ pub async fn status(args: StatusArgs) -> Result<()> {
                     .and_then(current_keychain_wait)
             })
         })?;
-    if format == OutputFormat::Json {
+    if format == TextJsonOutputFormat::Json {
         return print_json(&output);
     }
     let home_flag = args
@@ -142,6 +140,29 @@ fn status_summary(output: &Value, home_flag: &str) -> Vec<String> {
             if report.should_notify() {
                 lines.push(format!("recovery   {}", report.summary));
             }
+        }
+    }
+    if let Some(requests) = output
+        .pointer("/liveness/requests")
+        .and_then(Value::as_array)
+        .filter(|requests| !requests.is_empty())
+    {
+        lines.push(format!("requests   {} active", requests.len()));
+        for request in requests {
+            let id = request
+                .get("request_id")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown");
+            let progress = match (
+                request.get("progress_observation").and_then(Value::as_str),
+                request.get("last_progress_age_ms").and_then(Value::as_i64),
+            ) {
+                (Some("observed"), Some(age_ms)) => {
+                    format!("last progress {}s ago", age_ms.max(0) / 1_000)
+                }
+                _ => "progress unknown".to_owned(),
+            };
+            lines.push(format!("  {id}: {progress}"));
         }
     }
     if readiness != "ready" {
@@ -707,5 +728,54 @@ mod tests {
         }))
         .iter()
         .any(|line| line == "p2p        pinc (unavailable: connection refused)"));
+    }
+
+    #[test]
+    fn summary_shows_progress_unknown_for_unobserved_active_requests() {
+        let output = json!({
+            "home": "/h",
+            "graphql": "http://127.0.0.1:9191/api/v0/graphql",
+            "node_did": "did:key:node",
+            "runtime_state": {"node_name": "default"},
+            "readiness_status": "ready",
+            "runnable_agent_count": 1,
+            "unavailable_agent_count": 0,
+            "backend_probes": {"claude": {"state": "healthy"}},
+            "liveness": {
+                "requests": [
+                    {
+                        "request_id": "req-unobserved",
+                        "claimed_at": "2026-12-23T20:20:00Z",
+                        "last_progress_at": null,
+                        "last_progress_age_ms": null,
+                        "progress_observation": "unavailable",
+                    },
+                    {
+                        "request_id": "req-observed",
+                        "claimed_at": "2026-12-23T20:20:00Z",
+                        "last_progress_at": "2026-12-23T22:30:51Z",
+                        "last_progress_age_ms": 9_000,
+                        "progress_observation": "observed",
+                    }
+                ]
+            }
+        });
+        let lines = status_summary(&output, "");
+        assert!(
+            lines.iter().any(|line| line == "requests   2 active"),
+            "{lines:?}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|line| line == "  req-unobserved: progress unknown"),
+            "{lines:?}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|line| line == "  req-observed: last progress 9s ago"),
+            "{lines:?}"
+        );
     }
 }

@@ -6,7 +6,7 @@ use gents_session::operations::document;
 use gents_store::collection::Collection;
 use serde_json::{json, Value};
 
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::{JsonOutputFormat, TableJsonOutputFormat};
 use crate::cli::{ConfigListArgs, ConfigShowArgs};
 use crate::config_writes::ConfigAccess;
 use crate::request_helpers::resolve_dual_id;
@@ -89,20 +89,16 @@ pub(super) async fn config_list(spec: ConfigDocumentSpec, args: ConfigListArgs) 
     .await?;
     let rows = query_collection_sorted(&access, spec, &node_did).await?;
 
-    match args.output.ensure_supported(
-        &format!("config {} list", spec.noun),
-        &[OutputFormat::Table, OutputFormat::Json],
-    )? {
-        OutputFormat::Json => print_json(&json!({
+    match args.output {
+        TableJsonOutputFormat::Json => print_json(&json!({
             "collection": spec.collection.graphql_type(),
             "count": rows.len(),
             "items": rows,
         })),
-        OutputFormat::Table => {
+        TableJsonOutputFormat::Table => {
             print_list_table(spec, &rows);
             Ok(())
         }
-        _ => unreachable!("ensure_supported restricts config list output formats"),
     }
 }
 
@@ -128,20 +124,13 @@ pub(super) async fn config_show(spec: ConfigDocumentSpec, args: ConfigShowArgs) 
         }
     }
 
-    match args
-        .output
-        .ensure_supported(&format!("config {} show", spec.noun), &[OutputFormat::Json])?
-    {
-        OutputFormat::Json => print_json(&row),
-        _ => unreachable!("ensure_supported restricts config show output formats"),
+    match args.output {
+        JsonOutputFormat::Json => print_json(&row),
     }
 }
 
 pub(super) async fn config_rm(spec: ConfigDocumentSpec, args: ConfigShowArgs) -> Result<()> {
     let id = resolve_config_id(spec, &args)?;
-    let output = args
-        .output
-        .ensure_supported(&format!("config {} rm", spec.noun), &[OutputFormat::Json])?;
     let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref())
         .await
         .with_context(|| format!("resolving access for config {} rm", spec.noun))?;
@@ -154,13 +143,12 @@ pub(super) async fn config_rm(spec: ConfigDocumentSpec, args: ConfigShowArgs) ->
     )
     .await?;
     let receipt = delete_document(&access, &node_did, spec.target()?, &id).await?;
-    match output {
-        OutputFormat::Json => print_json(&json!({
+    match args.output {
+        JsonOutputFormat::Json => print_json(&json!({
             "collection": spec.collection.graphql_type(),
             "id": id,
             "deleted": receipt.targets.len(),
         })),
-        _ => unreachable!("ensure_supported restricts config rm output formats"),
     }
 }
 

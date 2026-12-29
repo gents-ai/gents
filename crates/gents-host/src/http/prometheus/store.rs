@@ -392,14 +392,14 @@ async fn load_liveness_activity<'a>(
             Ok(Err(error)) => tracing::warn!(
                 request_count = chunk.len(),
                 error = format!("{error:#}"),
-                "liveness activity read failed; progress falls back to claimed_at"
+                "liveness activity read failed; progress reported as unavailable"
             ),
             Err(_) => {
                 let request_count = chunk.len() + chunks.map(<[_]>::len).sum::<usize>();
                 tracing::warn!(
                     request_count,
                     budget_ms = LIVENESS_ACTIVITY_BUDGET.as_millis() as u64,
-                    "liveness activity budget exhausted; progress falls back to claimed_at"
+                    "liveness activity budget exhausted; progress reported as unavailable"
                 );
                 break;
             }
