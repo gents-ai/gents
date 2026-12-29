@@ -2,12 +2,13 @@ use super::*;
 use crate::request::lifecycle::test_support::{hints, parent_request, wake_queue_input};
 use crate::test_support::AgentHome;
 
-use crate::request::lifecycle::{extract_single_doc_id, ClaimOutcome, RequestLifecycle};
+use crate::request::lifecycle::{ClaimOutcome, RequestLifecycle};
 use crate::request::streaming::DefraStreamWriter;
 
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use std::time::Duration;
 
+mod filed_session;
 mod folding;
 mod management;
 mod steering;
@@ -161,24 +162,6 @@ fn raw_queue_create_mutation(
     mutation
 }
 
-async fn insert_raw_queue_request(
-    db: &AgentHome,
-    request_id: &str,
-    session_id: &str,
-    input: &RequestInput,
-) -> String {
-    let mutation = raw_queue_create_mutation(db, request_id, session_id, input);
-    let response = gents_store::config_client::ConfigAccess::write_local_response(
-        &db.node,
-        "test.insert_raw_queue_request",
-        &mutation,
-    )
-    .await
-    .unwrap();
-    extract_single_doc_id(&response, "create_AgentRequest")
-        .expect("raw queue create returns _docID")
-}
-
 /// Agent-owned queue fixture: written through the Agent's own signed access so
 /// the Agent's reads and transactions see the row it owns.
 async fn insert_agent_queue_request(
@@ -205,7 +188,10 @@ async fn insert_agent_queue_request(
                     now,
                 )
                 .await?;
-                Ok::<_, anyhow::Error>(txn.execute(mutation).await?)
+                Ok::<_, anyhow::Error>(
+                    txn.execute(&gents_store::test_support::filed_rows_in_txn(txn, mutation).await)
+                        .await?,
+                )
             })
         })
         .await
@@ -268,11 +254,14 @@ async fn publish_signed_queue_request(
 async fn request_doc_lookup_rejects_duplicate_logical_request_ids() {
     let db = AgentHome::start("ambiguous-request-doc-lookup").await;
     let input = wake_queue_input(hints(QueueSource::User, QueuePolicy::Append));
-    insert_raw_queue_request(&db, "duplicate-logical-id", "session-a", &input).await;
-    insert_raw_queue_request(&db, "duplicate-logical-id", "session-b", &input).await;
+    insert_agent_queue_request(&db, "duplicate-logical-id", "session-a", &input).await;
+    insert_agent_queue_request(&db, "duplicate-logical-id", "session-b", &input).await;
 
-    let error = crate::request::binding::resolve_request_doc_id(&db.node, "duplicate-logical-id")
-        .await
-        .expect_err("duplicate logical ids must not resolve to an arbitrary document");
-    assert!(error.to_string().contains("ambiguous across 2 documents"));
+    let error = crate::request::binding::load_agent_request_with_access(
+        &db.agent_access,
+        "duplicate-logical-id",
+    )
+    .await
+    .expect_err("duplicate logical ids must not resolve to an arbitrary document");
+    assert!(error.to_string().contains("logical binding is ambiguous"));
 }

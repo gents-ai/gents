@@ -4,10 +4,10 @@ const native = vi.hoisted(() => ({ mac: true, setTheme: vi.fn() }));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ setTheme: native.setTheme }),
 }));
-vi.mock("../src/lib/shellPlatform", () => ({
+vi.mock("@/lib/shellPlatform", () => ({
   isMacTauriShell: () => native.mac,
 }));
-import { applyTheme } from "../src/ui/theme";
+import { applyTheme } from "@/ui/theme";
 
 beforeEach(() => {
   native.mac = true;
@@ -26,7 +26,7 @@ it("applies the saved theme to native macOS chrome on each view's startup", asyn
     JSON.stringify({ state: { theme: "dark" }, version: 1 }),
   );
   vi.resetModules();
-  const { applyChosenAppearance, preferences } = await import("../src/ui/preferences");
+  const { applyChosenAppearance, preferences } = await import("@/ui/preferences");
   applyChosenAppearance();
   expect(native.setTheme).toHaveBeenCalledWith("dark");
   preferences.setTheme("light");
@@ -62,7 +62,7 @@ function systemAppearance(dark: boolean) {
 it("follows the system's appearance by default, and as the system changes", async () => {
   const system = systemAppearance(false);
   vi.resetModules();
-  const { applyChosenAppearance } = await import("../src/ui/preferences");
+  const { applyChosenAppearance } = await import("@/ui/preferences");
   applyChosenAppearance();
   /* the window is left to follow the system too */
   expect(native.setTheme).toHaveBeenLastCalledWith(null);
@@ -80,7 +80,7 @@ it("keeps a chosen theme whatever the system does", async () => {
   );
   const system = systemAppearance(false);
   vi.resetModules();
-  const { applyChosenAppearance } = await import("../src/ui/preferences");
+  const { applyChosenAppearance } = await import("@/ui/preferences");
   applyChosenAppearance();
   system.turn(true);
   expect(document.documentElement.dataset.theme).toBeUndefined();

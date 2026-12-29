@@ -15,7 +15,11 @@ async fn request(
     let data = access
         .write(
             "context_accounting.request_fixture",
-            &format!("mutation {{ create_AgentRequest(input: {input}) {{ _docID }} }}"),
+            &gents_store::test_support::filed_rows_as(
+                access,
+                &format!("mutation {{ create_AgentRequest(input: {input}) {{ _docID }} }}"),
+            )
+            .await,
         )
         .await
         .unwrap();
@@ -30,19 +34,41 @@ async fn call(
     queued_at: Option<&str>,
     sequence: Option<i64>,
 ) {
-    let input = gents_protocol::graphql::graphql_input_literal(&json!({
+    let mut row = json!({
         "call_id": call_id, "request_id": "shared-logical-id", "request_doc_id": doc,
         "session_id": session, "node_did": "did:test:accounting", "call_kind": "inference",
         "queued_at": queued_at, "call_seq": sequence, "context_accounting_json": "{}",
-    }))
-    .unwrap();
+    });
+    if session == Some("") {
+        row["_filed_underID"] = session_of(access, doc).await.into();
+    }
+    let input = gents_protocol::graphql::graphql_input_literal(&row).unwrap();
     access
         .write(
             "context_accounting.call_fixture",
-            &format!("mutation {{ create_InferenceCall(input: {input}) {{ _docID }} }}"),
+            &gents_store::test_support::filed_rows_as(
+                access,
+                &format!("mutation {{ create_InferenceCall(input: {input}) {{ _docID }} }}"),
+            )
+            .await,
         )
         .await
         .unwrap();
+}
+
+/// The session the request `doc` is filed under.
+async fn session_of(access: &gents_store::config_client::ConfigAccess, doc: &str) -> String {
+    let doc = gents_store::graphql::escape_graphql_string(doc);
+    let rows = access
+        .execute(&format!(
+            r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{doc}" }} }}) {{ _filed_underID }} }}"#
+        ))
+        .await
+        .unwrap();
+    rows["data"]["AgentRequest"][0]["_filed_underID"]
+        .as_str()
+        .unwrap()
+        .to_owned()
 }
 
 #[nuclei::test]
@@ -88,7 +114,11 @@ async fn inference_order_and_physical_scope_survive_index_hints() {
     let other = access
         .write(
             "context_accounting.other_node_fixture",
-            &format!("mutation {{ create_AgentRequest(input: {input}) {{ _docID }} }}"),
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                &format!("mutation {{ create_AgentRequest(input: {input}) {{ _docID }} }}"),
+            )
+            .await,
         )
         .await
         .unwrap();
@@ -102,7 +132,11 @@ async fn inference_order_and_physical_scope_survive_index_hints() {
     access
         .write(
             "context_accounting.other_node_call",
-            &format!("mutation {{ create_InferenceCall(input: {input}) {{ _docID }} }}"),
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                &format!("mutation {{ create_InferenceCall(input: {input}) {{ _docID }} }}"),
+            )
+            .await,
         )
         .await
         .unwrap();
@@ -215,7 +249,11 @@ async fn inference_order_and_physical_scope_survive_index_hints() {
     access
         .write(
             "context_accounting.identity_fixture",
-            &format!("mutation {{ create_InferenceCall(input: {corrupt}) {{ _docID }} }}"),
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                &format!("mutation {{ create_InferenceCall(input: {corrupt}) {{ _docID }} }}"),
+            )
+            .await,
         )
         .await
         .unwrap();
@@ -341,7 +379,13 @@ async fn retained_branches_truncate_to_latest_before_validating_older_rows() {
     access
         .write(
             "context_accounting.older_malformed_fixture",
-            &format!("mutation {{ create_InferenceCall(input: {older_malformed}) {{ _docID }} }}"),
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                &format!(
+                    "mutation {{ create_InferenceCall(input: {older_malformed}) {{ _docID }} }}"
+                ),
+            )
+            .await,
         )
         .await
         .unwrap();
@@ -352,6 +396,76 @@ async fn retained_branches_truncate_to_latest_before_validating_older_rows() {
     assert_eq!(rows.len(), CONTEXT_CALL_LIMIT);
     assert_eq!(rows[0]["call_id"], "empty-valid-09");
     assert_eq!(rows[CONTEXT_CALL_LIMIT - 1]["call_id"], "empty-valid-00");
+}
+
+#[nuclei::test]
+async fn calls_filed_elsewhere_without_a_session_name_reach_no_other_session() {
+    let db = gents_store::test_support::TestStore::start(
+        "retained-filed-elsewhere",
+        crate::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let access = gents_store::config_client::ConfigAccess::local_as(
+        db.node.clone(),
+        db.node_identity.did().parse().unwrap(),
+    );
+    let own = request(&access, "session", None, "2026-10-01T00:00:00Z").await;
+    let other = request(&access, "other", None, "2026-10-01T00:00:00Z").await;
+    let elsewhere = session_of(&access, &other).await;
+    let load =
+        || load_latest_session_context_calls(&access, "did:test:accounting", None, "session");
+    let mut expected = Vec::new();
+    for (index, session) in [None, Some("")]
+        .into_iter()
+        .cycle()
+        .take(CONTEXT_CALL_LIMIT)
+        .enumerate()
+    {
+        let call_id = format!("own-{index:02}");
+        call(
+            &access,
+            &own,
+            &call_id,
+            session,
+            Some(&format!("2026-10-02T00:00:{index:02}Z")),
+            Some(index as i64),
+        )
+        .await;
+        expected.insert(0, call_id);
+    }
+    for (index, (session, request_id)) in [
+        (None, "shared-logical-id"),
+        (Some(""), "shared-logical-id"),
+        (None, "another-logical-id"),
+        (Some(""), "another-logical-id"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let input = gents_protocol::graphql::graphql_input_literal(&json!({
+            "_filed_underID": elsewhere, "call_id": format!("elsewhere-{index}"),
+            "request_id": request_id, "request_doc_id": own, "session_id": session,
+            "node_did": "did:test:accounting", "call_kind": "inference",
+            "queued_at": format!("2026-10-03T00:00:{index:02}Z"),
+        }))
+        .unwrap();
+        access
+            .write(
+                "context_accounting.filed_elsewhere",
+                &format!("mutation {{ create_InferenceCall(input: {input}) {{ _docID }} }}"),
+            )
+            .await
+            .unwrap();
+        let rows = load()
+            .await
+            .expect("a call of another session does not fail this session's read");
+        assert_eq!(
+            rows.iter()
+                .map(|row| row["call_id"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            expected
+        );
+    }
 }
 
 mod query_cost;

@@ -10,53 +10,49 @@ import {
 import { toast } from "sonner";
 import { ChevronRight, CornerDownRight, Lock, Waypoints } from "lucide-react";
 import { cn } from "@gents/ui/lib/utils";
-import { MorphProvider, stillMorph, useMorph } from "@/lib/morph";
+import { MorphProvider, stillMorph, useMorph } from "@/ui/lib/morph";
 import { PortalContainerProvider } from "@gents/ui/lib/portal-container";
-import { isLocalNode } from "@/lib/firstRun";
-import { href, type Route } from "@/lib/router";
+import { isLocalNode } from "@/ui/lib/firstRun";
+import { href, type Route } from "@/ui/lib/router";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import type { NavMode } from "@/preferences";
-import { NodeAvatar, nodeAvatarOf } from "@/screens/AgentAvatar";
-import { ListedSessionStatus } from "@/screens/SessionStatus";
-import { RenameField } from "@/screens/SessionHeader";
+import type { NavMode } from "@/ui/preferences";
+import { NodeAvatar, nodeAvatarOf } from "@/ui/screens/AgentAvatar";
+import { ListedSessionStatus } from "@/ui/screens/SessionStatus";
+import { RenameField } from "@/ui/screens/SessionHeader";
 import { useApp } from "./AppContext";
 import { NavSessionMenu, NavSessionActions } from "./NavSessionMenu";
-import { SessionHoverCard, SessionHoverCards } from "@/screens/HoverCards";
-import { Hint } from "@/screens/Hint";
-import { parentOf, useFleet } from "@/hooks/useFleet";
-import { sessionKeyOf } from "../../hooks/fleetStore";
+import { SessionHoverCard, SessionHoverCards } from "@/ui/screens/HoverCards";
+import { Hint } from "@/ui/screens/Hint";
+import { parentOf, useFleet } from "@/ui/hooks/useFleet";
+import { sessionKeyOf } from "@/hooks/fleetStore";
 import { SyncHealth } from "./SyncHealth";
 import { NodeSwitcher } from "./NodeSwitcher";
 import { RecentFilter } from "./RecentFilter";
 import { listViews, recentDefault, useListViews } from "./listViews";
-import { sameFilter } from "@/lib/session-filter";
+import { sameFilter } from "@/ui/lib/session-filter";
 import { navRowState, type NavContext } from "./navRegistry";
 import {
   drawNavRows,
-  mailboxGroupOf,
   useNavFooter,
   useNavRows,
   useNavSections,
   type NavRow,
   type NavSection,
 } from "./navLayout";
-import { useMailboxList } from "@/screens/MailboxStack";
 import { NavMenu } from "./CustomizeNav";
-import { useKeysHint } from "@/commands/commands";
+import { useKeysHint } from "@/ui/commands/commands";
 import { NavScroll } from "./NavScroll";
-import { NavMailbox } from "./NavMailbox";
 import { NavNodes } from "./NavNodes";
-import { ContribBoundary } from "@/contrib/react/boundary";
+import { ContribBoundary } from "@/ui/contrib/react/boundary";
 import { ICON_PART } from "./sidebarChange";
 import {
-  useMailboxCount,
   useNodeCount,
   useOnline,
   useNavSessions,
   useSelectedNode,
   useSyncHealth,
   useHomeDid,
-} from "@/hooks/useClient";
+} from "@/ui/hooks/useClient";
 
 const OPEN_AFTER = 80;
 const CLOSE_AFTER = 180;
@@ -159,9 +155,7 @@ export function NavPanel({
   const shellMorph = useMorph();
   const { part } = morphIcons ? shellMorph : stillMorph;
   const online = useOnline();
-  const mailboxCount = useMailboxCount();
-  const { sections, recent: recentCount, listed } = useNavSections();
-  const { groups: mailboxGroups } = useMailboxList("");
+  const { sections, recent: recentCount } = useNavSections();
   const { pinned, recent, recentCandidates } = useNavSessions(recentCount);
   const recentFiltered = useListViews(
     (views) => !sameFilter(views.recentFilter, recentDefault),
@@ -173,7 +167,6 @@ export function NavPanel({
   const rows = useNavRows();
   const footer = useNavFooter();
   const navContext: NavContext = {
-    mailboxCount,
     selectedNodeDid: selected?.nodeDid ?? null,
   };
   /* a row a UX plugin contributed is drawn like the app's own; its
@@ -209,23 +202,6 @@ export function NavPanel({
   /* a section, or nothing while it has nothing to list, so a divider
      beside it isn't drawn either */
   const drawSection = (section: NavSection): ReactNode => {
-    const group = mailboxGroupOf(section.id);
-    if (group) {
-      /* every item, a decision before what went wrong before what's worth
-         a look before what's done, so the few shown are those that most
-         need the person */
-      const found =
-        group === "all"
-          ? {
-              key: group,
-              label: "Mailbox",
-              items: mailboxGroups.flatMap((g) => g.items),
-            }
-          : mailboxGroups.find((g) => g.key === group);
-      return found && found.items.length > 0 ? (
-        <NavMailbox key={section.id} group={found} limit={listed(section.id)} />
-      ) : null;
-    }
     if (section.id === "node-list")
       return nodeCount > 1 ? (
         <NavNodes key="node-list" route={route} current={selected?.nodeDid ?? null} />

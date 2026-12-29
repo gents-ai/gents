@@ -1,9 +1,9 @@
 import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { AgentView, SessionSummary } from "@source-inc/gents-desktop-client";
-import { nodeOf, type FleetState } from "../../hooks/fleetStore";
-import { useFleet } from "../hooks/useFleet";
-import { agentOf } from "@/lib/agents";
+import { nodeOf, type FleetState } from "@/hooks/fleetStore";
+import { useFleet } from "@/ui/hooks/useFleet";
+import { agentOf } from "@/ui/lib/agents";
 import { agentName, isShared, sharedNames } from "./behavior";
 import { AgentInitials } from "./parts";
 

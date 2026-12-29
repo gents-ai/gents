@@ -1,16 +1,16 @@
 import type { ReactNode } from "react";
 import { cn } from "@gents/ui/lib/utils";
-import { useDock } from "@/app/workspace";
-import { useFlag } from "@/preferences";
-import { CARD_FILES } from "@/lib/rowHeights";
-import type { SessionScope } from "../../lib/recordedFiles";
+import { useDock } from "@/ui/app/workspace";
+import { useFlag } from "@/ui/preferences";
+import { CARD_FILES } from "@/ui/lib/rowHeights";
+import type { SessionScope } from "@/lib/recordedFiles";
 import {
   netCounts,
   relativeTo,
   sharedFolder,
   shortFolder,
   type ChangedFile,
-} from "@/lib/turnChanges";
+} from "@/ui/lib/turnChanges";
 import { changesView, useChosenPath } from "./changes";
 
 /* The card stays small however many files a turn changed, and its height

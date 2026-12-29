@@ -1,14 +1,10 @@
 import { useMemo } from "react";
 import type { FileContents } from "@pierre/diffs";
 import { MultiFileDiff } from "@pierre/diffs/react";
-import {
-  recordedKey,
-  retryRecordedDiffs,
-  useRecordedDiff,
-} from "../../hooks/fileChanges";
-import type { RecordedDiff, SessionScope } from "../../lib/recordedFiles";
-import type { ChangedFile } from "@/lib/turnChanges";
-import { useTheme } from "@/preferences";
+import { recordedKey, retryRecordedDiffs, useRecordedDiff } from "@/hooks/fileChanges";
+import type { RecordedDiff, SessionScope } from "@/lib/recordedFiles";
+import type { ChangedFile } from "@/ui/lib/turnChanges";
+import { useTheme } from "@/ui/preferences";
 import { useWrap } from "./changes";
 import { DiffWorkers } from "./diffWorkers";
 import { optionsFor, TOKENS } from "./pierreDiff";

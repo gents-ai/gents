@@ -5,8 +5,8 @@ import { Checkbox } from "@gents/ui/components/checkbox";
 import { Input } from "@gents/ui/components/input";
 import { Textarea } from "@gents/ui/components/textarea";
 import { StackedRow } from "./rows";
-import { errorText } from "../../../lib/errorText";
-import { SEARCH_FIELD } from "@/lib/textAssist";
+import { errorText } from "@/lib/errorText";
+import { SEARCH_FIELD } from "@/ui/lib/textAssist";
 
 const SEARCH_FROM = 8;
 

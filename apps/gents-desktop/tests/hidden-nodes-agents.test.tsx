@@ -10,19 +10,19 @@ vi.mock("sonner", async (actual) => ({
   toast,
 }));
 
-import { applyFleetSnapshot } from "../src/hooks/fleetStore";
-import { createDraftStore, writeDraft } from "../src/hooks/draftStore";
-import { OPEN_ON_WAIT_MS, reconcileSelection } from "../src/hooks/selectionReconcile";
-import { selection } from "../src/hooks/selectionStore";
-import { NodeSwitcher } from "../src/ui/app/NodeSwitcher";
-import { bindNav } from "../src/ui/lib/router";
+import { applyFleetSnapshot } from "@/hooks/fleetStore";
+import { createDraftStore, writeDraft } from "@/hooks/draftStore";
+import { OPEN_ON_WAIT_MS, reconcileSelection } from "@/hooks/selectionReconcile";
+import { selection } from "@/hooks/selectionStore";
+import { NodeSwitcher } from "@/ui/app/NodeSwitcher";
+import { bindNav } from "@/ui/lib/router";
 import type { Nav } from "@gents/shell";
-import { openOnNode, preferences } from "../src/ui/preferences";
-import { AgentsScreen } from "../src/ui/screens/AgentsScreen";
-import { AgentPicker } from "../src/ui/screens/BehaviorPicker";
-import { openSearch, SearchPalette } from "../src/ui/screens/SearchPalette";
-import { AgentsPanel } from "../src/ui/screens/agent/BehaviorsPanel";
-import { NodesGroup } from "../src/ui/screens/settings/NodesGroup";
+import { openOnNode, preferences } from "@/ui/preferences";
+import { AgentsScreen } from "@/ui/screens/AgentsScreen";
+import { AgentPicker } from "@/ui/screens/BehaviorPicker";
+import { openSearch, SearchPalette } from "@/ui/screens/SearchPalette";
+import { AgentsPanel } from "@/ui/screens/agent/BehaviorsPanel";
+import { NodesGroup } from "@/ui/screens/settings/NodesGroup";
 import { node, renderIn, testApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 import { shellStores } from "./shell-fixture";
@@ -132,7 +132,7 @@ describe("the startup node", () => {
 
     const moved = launch("did:key:vega", withoutVega());
     bindNav({ route: { name: "sessions" } } as unknown as Nav);
-    bindNav({ route: { name: "mailbox" } } as unknown as Nav);
+    bindNav({ route: { name: "agents" } } as unknown as Nav);
     bindNav(null);
     moved.arrive(fleet());
     expect(moved.at()).toBe(HOME);
@@ -161,7 +161,7 @@ describe("a hidden node", () => {
     renderIn(
       testApp({ deployments: fleet(), selection: { nodeDid: HOME } }),
       <TooltipProvider>
-        <NodeSwitcher route={{ name: "mailbox" }} current={HOME} />
+        <NodeSwitcher route={{ name: "sessions" }} current={HOME} />
       </TooltipProvider>,
     );
     await userEvent

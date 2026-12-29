@@ -1,4 +1,4 @@
-import { cancelCauseText } from "../../lib/reasonText";
+import { cancelCauseText } from "@/lib/reasonText";
 import type {
   RenderedToolCallView,
   ToolDiffLineKind,
@@ -6,7 +6,7 @@ import type {
   ToolPresentationView,
 } from "@source-inc/gents-desktop-client";
 import type { ToolStepStatus } from "@gents/ui/conversation";
-import { shortPath } from "../lib/paths";
+import { shortPath } from "@/ui/lib/paths";
 
 const toolPath = (path: string) => shortPath(path, { keep: 3 });
 
@@ -62,30 +62,6 @@ const readCount = (p: Extract<ToolPresentationView, { kind: "fileRead" }>) => {
       ? ` of ${p.totalCount}`
       : "";
   return `${p.returnedCount}${total}${p.truncated ? " · truncated" : ""}`;
-};
-
-/* the mailbox tool's own arguments say what it filed */
-export const mailboxFiling = (
-  input: string | null,
-): { kind: string | null; title: string | null } => {
-  try {
-    const args = JSON.parse(input ?? "") as {
-      argv?: unknown;
-      options?: { title?: unknown; question?: unknown } | null;
-    };
-    const verb =
-      Array.isArray(args.argv) && typeof args.argv[0] === "string"
-        ? args.argv[0]
-        : null;
-    const options =
-      args.options && typeof args.options === "object" ? args.options : null;
-    return {
-      kind: verb === "ask" || (verb === null && options?.question) ? "ask" : verb,
-      title: typeof options?.title === "string" ? options.title : null,
-    };
-  } catch {
-    return { kind: null, title: null };
-  }
 };
 
 /** "You stopped it at 12:16 AM." */
@@ -175,34 +151,6 @@ export function toolSummary(t: RenderedToolCallView): {
         secondary: p.serviceId,
       };
     default:
-      if (t.toolName === "mailbox" && p.kind === "generic") {
-        const filed = mailboxFiling(p.input);
-        const primary =
-          filed.kind === "ask"
-            ? "Asked you a question"
-            : filed.kind === "list"
-              ? "Checked mailbox"
-              : filed.kind === "get"
-                ? "Read mailbox item"
-                : filed.kind === "update"
-                  ? "Updated mailbox item"
-                  : filed.kind === "dismiss"
-                    ? "Dismissed mailbox item"
-                    : filed.kind === "delete"
-                      ? "Deleted mailbox item"
-                      : filed.kind === "help"
-                        ? "Checked mailbox help"
-                        : filed.kind === "file" ||
-                            filed.kind === "create" ||
-                            filed.kind === null
-                          ? "Sent to your mailbox"
-                          : "Used mailbox";
-        return {
-          kind: "",
-          primary,
-          secondary: filed.title,
-        };
-      }
       return { kind: "", primary: t.toolName, secondary: compact(p.summary) };
   }
 }

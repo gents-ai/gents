@@ -1,4 +1,4 @@
-import { isValidUxPluginId } from "@/sandbox/contract";
+import { isValidUxPluginId } from "@/ui/sandbox/contract";
 import type { Route } from "./router";
 import { isPackDigest, isPackName, isPackVersion, packPreviewKey } from "./packReview";
 
@@ -47,7 +47,9 @@ function sessionLink(parts: string[], query: string | undefined): AppLink | null
   if (parts.length !== 1) return null;
   const sessionId = decoded(parts[0]!);
   if (!sessionId) return null;
-  const nodeDid = new URLSearchParams(query ?? "").get("node")?.trim();
+  const nodes = new URLSearchParams(query ?? "").getAll("node");
+  const nodeDid = nodes[0]?.trim();
+  if (nodes.length > 1 || nodeDid === "") return null;
   return { kind: "session", sessionId, ...(nodeDid ? { nodeDid } : {}) };
 }
 

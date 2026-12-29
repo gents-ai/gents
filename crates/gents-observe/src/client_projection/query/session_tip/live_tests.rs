@@ -13,13 +13,13 @@ async fn live_read_observes_exact_request_lifecycle_and_every_crdt_record_withou
     gents_store::schema::ensure_runtime_schemas(&node)
         .await
         .unwrap();
-    ConfigAccess::write_local(&node, "test.live_request", r#"mutation {
+    ConfigAccess::write_local(&node, "test.live_request", &gents_store::test_support::filed_rows(&node, r#"mutation {
         create_AgentRequest(input: {request_id:"logical", purpose:"normal", node_did:"agent",
             requester_did:"reader", session_id:"session", lifecycle_state:"processing",
             execution_generation:"generation"}) { _docID }
         create_AgentOutputSegment(input: {node_did:"agent", session_id:"session",
             request_doc_id:"historic", source:{kind:"invalid"}, payload:"must not be decoded"}) { _docID }
-    }"#).await.unwrap();
+    }"#).await).await.unwrap();
     let request = fixture_view_access(&node)
         .read_view(
             &RequestRows::new(Scope::Node("agent".into())).request_ids(vec!["logical".into()]),
@@ -39,24 +39,28 @@ async fn live_read_observes_exact_request_lifecycle_and_every_crdt_record_withou
         let bytes = text.len();
         let text = escape_graphql_string(text);
         let requester = escape_graphql_string(requester);
-        ConfigAccess::write_local(&node, "test.live_segment", &format!(r#"mutation {{
+        ConfigAccess::write_local(&node, "test.live_segment", &gents_store::test_support::filed_rows(&node, &format!(r#"mutation {{
             create_AgentOutputSegment(input: {{node_did:"agent", requester_did:"{requester}",
                 session_id:"session", request_doc_id:"{doc}", source:{source}, writer:{writer},
                 ordinal:{ordinal}, runs:[{{stream:0, bytes:{bytes}, declaration:{{block_index:0, part_index:0,
                     payload:{{kind:"text"}}}}}}], payload:"{text}", created_at:"2026-10-07T12:00:00Z"}}) {{ _docID }}
-        }}"#)).await.unwrap();
+        }}"#)).await).await.unwrap();
     }
     ConfigAccess::write_local(
         &node,
         "test.live_close",
-        &format!(
-            r#"mutation {{
+        &gents_store::test_support::filed_rows(
+            &node,
+            &format!(
+                r#"mutation {{
         create_AgentOutputSegment(input: {{node_did:"agent", requester_did:"reader",
             session_id:"session", request_doc_id:"{doc}", source:{source}, writer:{writer},
             ordinal:null, runs:null, payload:"", close:{{kind:"retracted"}},
             created_at:"2026-10-07T12:00:01Z"}}) {{ _docID }}
     }}"#
-        ),
+            ),
+        )
+        .await,
     )
     .await
     .unwrap();
@@ -73,7 +77,7 @@ async fn live_read_observes_exact_request_lifecycle_and_every_crdt_record_withou
         ConfigAccess::write_local(
             &node,
             "test.request_cardinality",
-            &format!("mutation {{ {batch} }}"),
+            &gents_store::test_support::filed_rows(&node, &format!("mutation {{ {batch} }}")).await,
         )
         .await
         .unwrap();
@@ -92,7 +96,7 @@ async fn live_read_observes_exact_request_lifecycle_and_every_crdt_record_withou
     ConfigAccess::write_local(
         &node,
         "test.live_history",
-        &format!("mutation {{ {history} }}"),
+        &gents_store::test_support::filed_rows(&node, &format!("mutation {{ {history} }}")).await,
     )
     .await
     .unwrap();
@@ -109,13 +113,17 @@ async fn live_read_observes_exact_request_lifecycle_and_every_crdt_record_withou
         ConfigAccess::write_local(
             &node,
             "test.inert_payload",
-            &format!(
-                r#"mutation {{
+            &gents_store::test_support::filed_rows(
+                &node,
+                &format!(
+                    r#"mutation {{
             create_AgentOutputSegment(input: {{node_did:"agent", requester_did:"reader",
                 session_id:"session", request_doc_id:"{doc}", source:{inert_source},
                 payload:"{large_payload}"}}) {{ _docID }}
         }}"#
-            ),
+                ),
+            )
+            .await,
         )
         .await
         .unwrap();
@@ -128,16 +136,27 @@ async fn live_read_observes_exact_request_lifecycle_and_every_crdt_record_withou
         serde_json::to_vec(&oversized.segments).unwrap().len() < 8192,
         "inert payloads must not cross the query boundary"
     );
+    let served = |mut row: serde_json::Value| {
+        row["filed_under"] = serde_json::json!({"node_did": "agent", "session_id": "session"});
+        row
+    };
     let request_rows = oversized
         .requests
         .iter()
         .map(|row| {
             let mut value = serde_json::to_value(row).unwrap();
             value["_docID"] = serde_json::to_value(&row.doc_id).unwrap();
-            value
+            served(value)
         })
         .collect::<Vec<_>>();
-    let response_body = serde_json::json!({"data": {"view_0":request_rows,"view_1":oversized.messages,"view_2":oversized.segments}});
+    let segment_rows = oversized
+        .segments
+        .iter()
+        .map(|row| served(serde_json::to_value(row).unwrap()))
+        .collect::<Vec<_>>();
+    assert!(oversized.messages.is_empty());
+    let response_body =
+        serde_json::json!({"data": {"view_0":request_rows,"view_1":[],"view_2":segment_rows}});
     let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let hits_handler = hits.clone();
     let (addr, _server) = gents_store::test_support::spawn_test_router(axum::Router::new().route(
@@ -322,6 +341,10 @@ async fn session_live_text_reads_the_running_turn_and_ends_with_its_lifecycle() 
         "view_2": [segment_json],
     }});
     body["data"]["view_0"][0]["_docID"] = serde_json::json!("physical");
+    for view in ["view_0", "view_2"] {
+        body["data"][view][0]["filed_under"] =
+            serde_json::json!({"node_did": "node", "session_id": "session"});
+    }
     let current_body = std::sync::Arc::new(std::sync::Mutex::new(body.clone()));
     let body_handler = current_body.clone();
     let (addr, _server) = gents_store::test_support::spawn_test_router(axum::Router::new().route(

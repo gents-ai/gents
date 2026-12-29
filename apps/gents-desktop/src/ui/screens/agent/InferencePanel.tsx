@@ -1,12 +1,12 @@
-import type { NodeView } from "../../../hooks/fleetStore";
-import { errorWords } from "../../../lib/reasonText";
-import { Notice } from "../../components/Notice";
+import type { NodeView } from "@/hooks/fleetStore";
+import { errorWords } from "@/lib/reasonText";
+import { Notice } from "@/ui/components/Notice";
 import { setEnabled } from "./enabled";
 import { deleteBlocker } from "./dependents";
 import { useState } from "react";
-import { SetupScreen } from "../setup/SetupScreen";
-import { isProviderId, PROVIDER_VISUALS } from "../setup/InferenceSetup";
-import type { ProviderId } from "../setup/inferenceSetupForm";
+import { SetupScreen } from "@/ui/screens/setup/SetupScreen";
+import { isProviderId, PROVIDER_VISUALS } from "@/ui/screens/setup/InferenceSetup";
+import type { ProviderId } from "@/ui/screens/setup/inferenceSetupForm";
 import { toast } from "sonner";
 import type { InferenceBackendView } from "@source-inc/gents-desktop-client";
 import {
@@ -24,10 +24,15 @@ import {
   DropdownMenuTrigger,
 } from "@gents/ui/components/dropdown-menu";
 import { Plus } from "lucide-react";
-import { ProviderLogo } from "../ProviderLogo";
-import { useApp } from "@/app/AppContext";
-import { useAccounts, useProviderUsage, useSetupCatalog } from "@/hooks/useProviders";
-import { healthy, KINDS, SUBSCRIPTION } from "./inferenceKinds";
+import { ProviderLogo } from "@/ui/screens/ProviderLogo";
+import { useApp } from "@/ui/app/AppContext";
+import {
+  useAccounts,
+  useProviderUsage,
+  useSetupCatalog,
+} from "@/ui/hooks/useProviders";
+import { healthy, KINDS, offersSignIn, SUBSCRIPTION } from "./inferenceKinds";
+import { agentOf, backendOf } from "@/ui/lib/agents";
 import { UsageSummary, AllProviderLimits } from "./ProviderUsage";
 import {
   AccountDialogs,
@@ -35,10 +40,10 @@ import {
   backendSubtitle,
   type AccountAction,
 } from "./ProviderAccounts";
-import { RenameDialog } from "../AgentsScreen";
+import { RenameDialog } from "@/ui/screens/AgentsScreen";
 import { BackendEditor } from "./BackendEditor";
 import { addItem, addingFrom } from "./draftItems";
-import { leave, navigate } from "@/lib/router";
+import { leave, navigate } from "@/ui/lib/router";
 
 function providerOf(b: InferenceBackendView): ProviderId {
   switch (b.providerKind) {
@@ -93,6 +98,13 @@ export function InferencePanel({
   const catalog = useSetupCatalog();
   const providers = catalog.providers;
   const readiness = selectedNodeReadinessDecision(deployment, null);
+  const agent = agentOf(deployment, readiness.agentDid);
+  const backend = agent && backendOf(deployment, agent);
+  const subscription = SUBSCRIPTION[backend?.providerKind ?? ""];
+  const needsDesktop =
+    subscription &&
+    catalog.catalog &&
+    !providers.some((provider) => offersSignIn(provider, subscription));
   const accountRecovery =
     readiness.kind === "unavailable" &&
     (readiness.reason === "credentials_required" ||
@@ -186,7 +198,9 @@ export function InferencePanel({
           <p className="text-sm font-medium">{accountRecovery.label}</p>
           <p className="text-xs text-muted-foreground">
             {accountRecovery.reason === "credentials_required"
-              ? "Open the selected agent’s provider below and reconnect, or choose another configured account."
+              ? needsDesktop
+                ? "Sign in from the desktop app, or choose another configured account."
+                : "Open the selected agent’s provider below and reconnect, or choose another configured account."
               : accountRecovery.detail}
           </p>
         </div>
@@ -326,7 +340,7 @@ export function InferencePanel({
                 !account.pendingSave &&
                 Object.values(SUBSCRIPTION).some(
                   (subscription) =>
-                    subscription.providerId === p.id &&
+                    offersSignIn(p, subscription) &&
                     subscription.provider === account.provider,
                 ),
             )

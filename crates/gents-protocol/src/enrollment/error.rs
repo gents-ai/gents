@@ -81,6 +81,18 @@ pub enum EnrollmentError {
     OperatorQueryFromFuture,
     #[error("operator query command expired")]
     OperatorQueryExpired,
+    #[error("unsupported operator request command version {version}")]
+    UnsupportedOperatorRequestVersion { version: u8 },
+    #[error("operator request command {name} contains control characters")]
+    OperatorRequestControlCharacters { name: &'static str },
+    #[error("operator request command offer_token exceeds the size limit")]
+    OperatorRequestOfferTooLarge,
+    #[error("invalid operator request command signature length")]
+    OperatorRequestSignatureLength,
+    #[error("operator request command is issued in the future")]
+    OperatorRequestFromFuture,
+    #[error("operator request command expired")]
+    OperatorRequestExpired,
     #[error("unsupported enrollment decision version {version}")]
     UnsupportedDecisionVersion { version: u8 },
     #[error("decision request_id mismatch")]

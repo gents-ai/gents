@@ -7,7 +7,6 @@ import Proofs.Conformance.Contracts.Machines.InferenceCall
 import Proofs.Conformance.Contracts.Machines.ToolCall
 import Proofs.Conformance.Contracts.Machines.ManagedExec
 import Proofs.Conformance.Contracts.Machines.Goal
-import Proofs.Conformance.Contracts.Machines.Mailbox
 import Proofs.Conformance.CompletionRetry.Contracts
 import Proofs.Runtime.Eval
 import Proofs.Conformance.Family
@@ -25,10 +24,6 @@ attribute [conformance_vocabulary] ManagedExec.CancelReply.toContract
 attribute [conformance_vocabulary] ToolExecution.FailureClass.toDefraDB
 attribute [conformance_vocabulary] ToolExecution.AwaitMode.toDefraDB
 attribute [conformance_vocabulary] Goals.Status.toDefraDB
-attribute [conformance_vocabulary] Mailbox.Status.toDefraDB
-attribute [conformance_vocabulary] Mailbox.Kind.toDefraDB
-attribute [conformance_vocabulary] Mailbox.Handling.toDefraDB
-attribute [conformance_vocabulary] Mailbox.SourceKind.toDefraDB
 attribute [conformance_vocabulary] Eval.OutcomeKind.toDefraDB
 attribute [conformance_vocabulary] Eval.ProviderReason.toDefraDB
 attribute [conformance_vocabulary] Eval.EvidenceClass.toDefraDB
@@ -44,7 +39,6 @@ def stateMachines : List StateMachineContract :=
   , toolCallMachine
   , managedExecMachine
   , goalMachine
-  , mailboxMachine
   ]
 
 end Conformance.Contracts

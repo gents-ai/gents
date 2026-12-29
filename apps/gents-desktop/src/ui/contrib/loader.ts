@@ -13,15 +13,15 @@
    land on the plugin's own inventory row; a broken plugin can never take
    the app down. The frame is the capability boundary: an opaque origin
    with no IPC and no parent document, reached only over its port
-   (`@/sandbox/protocol.ts`). The allowlist is an honest-author lint, kept
+   (`@/ui/sandbox/protocol.ts`). The allowlist is an honest-author lint, kept
    so a bad import fails on the row with its name rather than as the
    frame's silence. */
 import { activateUxPlugin, unloadUxPlugin, type ActivateOptions } from "./activate";
 import type { GentsUxPlugin, UxContext } from "./plugin";
 import { dropUxPlugin, publishUxPlugin, uxPluginRecords } from "./plugins-store";
 import { SandboxHost, type SandboxHostOptions } from "./sandbox-host";
-import { ALLOWED_SPECIFIERS } from "@/sdk/runtime";
-import { unsupportedImports } from "@/sandbox/module";
+import { ALLOWED_SPECIFIERS } from "@/ui/sdk/runtime";
+import { unsupportedImports } from "@/ui/sandbox/module";
 
 export {
   COMPUTED_IMPORT,
@@ -30,7 +30,7 @@ export {
   rewriteSpecifiers,
   scan,
   unsupportedImports,
-} from "@/sandbox/module";
+} from "@/ui/sandbox/module";
 
 export interface RuntimeModule {
   /** the ESM source of the plugin */

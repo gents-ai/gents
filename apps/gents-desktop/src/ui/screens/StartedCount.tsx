@@ -2,9 +2,9 @@ import { SquareStack } from "lucide-react";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@gents/ui/components/tooltip";
 import { cn } from "@gents/ui/lib/utils";
-import { href } from "@/lib/router";
-import { sessionKeyOf } from "../../hooks/fleetStore";
-import { workersOf } from "../hooks/useFleet";
+import { href } from "@/ui/lib/router";
+import { sessionKeyOf } from "@/hooks/fleetStore";
+import { workersOf } from "@/ui/hooks/useFleet";
 import { useWorkerAgents, WorkerAgents } from "./WorkerAgents";
 
 const TRIGGER =

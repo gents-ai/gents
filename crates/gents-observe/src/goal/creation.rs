@@ -24,7 +24,7 @@ pub(super) async fn stage_goal_relationships_in_txn(
 pub(super) async fn create_goal_child_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     collection: &str,
-    input: serde_json::Value,
+    mut input: serde_json::Value,
     session_doc_id: &str,
     agent_did: &str,
 ) -> Result<String> {
@@ -40,6 +40,7 @@ pub(super) async fn create_goal_child_in_txn(
             && input["creator_did"].as_str() == txn.actor_did(),
         "Goal child publication binding differs from its transaction"
     );
+    input["_filed_underID"] = session_doc_id.into();
     let mutation = format!("mutation($input: {collection}MutationInputArg!) {{ create_{collection}(input: $input) {{ _docID }} }}");
     let created = txn
         .execute_client_signed_create(&mutation, &serde_json::json!({"input": input}), schema)
@@ -77,13 +78,13 @@ pub(crate) async fn finish_goal_relationships(
                 let rendered = QuerySet::new()
                     .plain(
                         &Query::select(Selection::doc_id().field(goal::AGENT_DID))
-                            .filter(Filter::eq(goal::SESSION_DOC_ID, &session.doc_id))
+                            .filter(Filter::eq(goal::FILED_UNDER_ID, &session.doc_id))
                             .filter(Filter::eq(goal::CREATOR_DID, actor))
                             .filter(Filter::eq(goal::PARENT_LINKED, false)),
                     )
                     .plain(
                         &Query::select(Selection::doc_id().field(goal_creation_claim::AGENT_DID))
-                            .filter(Filter::eq(goal_creation_claim::SESSION_DOC_ID, &session.doc_id))
+                            .filter(Filter::eq(goal_creation_claim::FILED_UNDER_ID, &session.doc_id))
                             .filter(Filter::eq(goal_creation_claim::CREATOR_DID, actor))
                             .filter(Filter::eq(goal_creation_claim::PARENT_LINKED, false)),
                     )
@@ -105,7 +106,7 @@ pub(crate) async fn finish_goal_relationships(
                     stage_goal_relationships_in_txn(txn, collection, doc, &session.doc_id, &session.session.agent_did).await?;
                     let escaped_doc = escape_graphql_string(doc);
                     let mutation = format!(r#"mutation($input: {collection}MutationInputArg!) {{
-                        update_{collection}(filter: {{_docID: {{_eq: "{escaped_doc}"}}, creator_did: {{_eq: "{creator}"}}, session_doc_id: {{_eq: "{parent}"}}, parent_linked: {{_eq: false}}}}, input: $input) {{_docID}}
+                        update_{collection}(filter: {{_docID: {{_eq: "{escaped_doc}"}}, creator_did: {{_eq: "{creator}"}}, _filed_underID: {{_eq: "{parent}"}}, parent_linked: {{_eq: false}}}}, input: $input) {{_docID}}
                     }}"#);
                     let changed = txn.execute_client_signed_update(&mutation, &serde_json::json!({"input": {"parent_linked": true}}), schema).await?;
                     let changed_rows = changed["data"][format!("update_{collection}")].as_array().context("Goal relationship marker omitted rows")?;
@@ -155,7 +156,7 @@ fn goal_creation_claim_query(creation_key: String, session_doc_id: &str) -> Stri
     let key = escape_graphql_string(&creation_key);
     let session_doc_id = escape_graphql_string(session_doc_id);
     format!(
-        r#"{{ GoalCreationClaim(filter: {{ session_doc_id: {{ _eq: "{session_doc_id}" }}, creation_key: {{ _eq: "{key}" }} }}, limit: 2) {{
+        r#"{{ GoalCreationClaim(filter: {{ _filed_underID: {{ _eq: "{session_doc_id}" }}, creation_key: {{ _eq: "{key}" }} }}, limit: 2) {{
             node_did session_id objective token_budget max_infrastructure_retries
         }} }}"#
     )
@@ -379,7 +380,7 @@ async fn stage_goal_and_claim_typed(
                 &Query::select(Selection::owned(GOAL_FIELDS))
                     .filter(Filter::eq(goal::NODE_DID, node_did))
                     .filter(Filter::eq(goal::SESSION_ID, session_id))
-                    .filter(Filter::eq(goal::SESSION_DOC_ID, &session.doc_id)),
+                    .filter(Filter::eq(goal::FILED_UNDER_ID, &session.doc_id)),
             )
             .plain(
                 &Query::select(
@@ -392,7 +393,7 @@ async fn stage_goal_and_claim_typed(
                         .field(goal_creation_claim::MAX_INFRASTRUCTURE_RETRIES),
                 )
                 .filter(Filter::eq(
-                    goal_creation_claim::SESSION_DOC_ID,
+                    goal_creation_claim::FILED_UNDER_ID,
                     &session.doc_id,
                 ))
                 .filter(Filter::eq(goal_creation_claim::CREATION_KEY, &creation_key)),

@@ -253,7 +253,7 @@ Page and recipe: ["help","agent"]
 agent: an agent role. create bundles its Context and Tools; a profile supplies inference settings. get without an ID inspects your current role.
 Verbs: list | get ID | create (options.display-name, options.profile from ["profile","list"], plus system-prompt/preset or context-id; allocates ID) | update ID | delete ID. Preview: agent preview create (same options) | update|delete ID.
 Also: agent clone, disable, default. Use context get/update for its selected Context.
-Fields of Agent: ["display_name","description","context_id","inference_profile_id","enabled","tags"]. Append --help to create/update for shapes.
+Fields of Agent: display_name:str?, description:str?, context_id:str?, inference_profile_id:str, enabled:bool, tags:str[]. --help for shapes.
 Create allocates and returns an agent_did; it takes no id. Copy that exact DID from the receipt or agent list when selecting the agent. A change is durable once its transaction commits and runs after the runtime reconciler swaps generations; select the agent in a new session, since existing sessions remain bound to their original agent; canonical documents replicate to authorized paired clients and are reloaded after restart. Creating, cloning and choosing the default need manage_agents on the Node; changing an Agent needs update on that Agent. A profile or backend pick may keep the current account, use an account-free backend, or move to another provider's default account; it never switches between accounts of one provider.
 Recipe: a new agent with its own model and run limits
   {"argv":["execution","create"],"target_id":"lead-exec","set":{"deadline_duration_secs":86400,"max_turns":200}}

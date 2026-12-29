@@ -1705,6 +1705,7 @@ async fn external_import_persists_deduplicated_inference_calls_and_backfills_ide
     };
     let options = ImportOptions {
         include_env: false,
+        include_tmp: true,
         include_history: true,
         ..Default::default()
     };
@@ -1718,7 +1719,7 @@ async fn external_import_persists_deduplicated_inference_calls_and_backfills_ide
         .await
         .expect("import with usage succeeds");
     assert!(report.errors.is_empty(), "errors: {:?}", report.errors);
-    assert_eq!(report.sessions_imported, 5);
+    assert_eq!(report.sessions_imported, 5, "{:?}", report.skipped_counts);
     assert_eq!(report.inference_calls_written, 5);
 
     // Query as the managed agent to verify ACP parent linkage + exact per-source counters.
@@ -1817,6 +1818,36 @@ async fn external_import_persists_deduplicated_inference_calls_and_backfills_ide
     assert_eq!(force_report.messages_written, 0);
     assert_eq!(force_report.inference_calls_written, 0);
     assert_eq!(force_report.chunks_indexed, 0);
+
+    // After the Node's chunk size changes, a forced import replaces the old
+    // cut in place and is idempotent again.
+    gents_documents::test_support::set_test_node_field_as(
+        &user_access,
+        target.node_did,
+        "memory_chunking",
+        json!({ "session_chars": 1000 }),
+    )
+    .await;
+    let recut = apply_import(&user_access, &target, &roots, &force_options, None)
+        .await
+        .expect("forced import after a changed cut");
+    assert!(recut.errors.is_empty(), "{:?}", recut.errors);
+    assert!(recut.chunks_indexed > 0);
+    let active = user_access
+        .execute("{ SessionSearchChunk(filter: { superseded_at: { _eq: null } }) { chunk_cut } }")
+        .await
+        .expect("query active chunks");
+    let active = active["data"]["SessionSearchChunk"].as_array().unwrap();
+    assert!(
+        active
+            .iter()
+            .all(|row| row["chunk_cut"].is_null() || row["chunk_cut"] == "1000/300"),
+        "{active:?}"
+    );
+    let settled = apply_import(&user_access, &target, &roots, &force_options, None)
+        .await
+        .expect("forced import of a current cut");
+    assert_eq!(settled.chunks_indexed, 0);
 
     // Simulate a pre-existing session imported before usage tracking existed:
     // import a Grok session with only chat_history.jsonl (0 InferenceCall rows),

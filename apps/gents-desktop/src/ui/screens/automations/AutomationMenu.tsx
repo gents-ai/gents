@@ -1,10 +1,10 @@
-import { useApp } from "@/app/AppContext";
-import type { NodeView } from "../../../hooks/fleetStore";
-import { setEnabled } from "../agent/enabled";
-import { RowMenu } from "../agent/RowMenu";
-import { taskDocument } from "../agent/TasksPanel";
-import { deleteBlocker } from "../agent/dependents";
-import { newId } from "../agent/draft";
+import { useApp } from "@/ui/app/AppContext";
+import type { NodeView } from "@/hooks/fleetStore";
+import { setEnabled } from "@/ui/screens/agent/enabled";
+import { RowMenu } from "@/ui/screens/agent/RowMenu";
+import { taskDocument } from "@/ui/screens/agent/TasksPanel";
+import { deleteBlocker } from "@/ui/screens/agent/dependents";
+import { newId } from "@/ui/screens/agent/draft";
 import { MANUAL, type Automation } from "./model";
 
 /** An automation's on/off switch and its menu: open, duplicate (off, like

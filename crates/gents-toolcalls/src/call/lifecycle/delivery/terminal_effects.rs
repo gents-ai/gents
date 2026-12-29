@@ -4,6 +4,7 @@ use gents_store::config_client::ConfigApplyTxn;
 
 /// Retained images share the accepted tool's DID and request binding and commit
 /// only after its terminal compare wins. They are not part of provider output.
+/// Only this actor's own observations count as already retained.
 pub(super) async fn retain_file_changes(
     txn: &ConfigApplyTxn<'_>,
     tool_call_doc_id: &str,
@@ -44,7 +45,7 @@ pub(super) async fn retain_file_changes(
         "node_did": node_did, "session_id": session_id,
         "requester_did": requester_did,
     });
-    let existing = {
+    let mut existing = {
         use gents_protocol::document_query::{
             fields::tool_file_change as fields, Filter, Query, Selection,
         };
@@ -58,10 +59,11 @@ pub(super) async fn retain_file_changes(
                 .field(fields::FILE_CHANGES),
         )
         .filter(Filter::eq(fields::TOOL_CALL_DOC_ID, tool_call_doc_id))
-        .limit(2)
         .render();
         txn.run(&rendered).await?
     };
+    txn.retain_rows_owned_by_actor(&mut existing, "ToolFileChange")
+        .await?;
     let rows = existing["data"]["ToolFileChange"]
         .as_array()
         .context("file change lookup omitted observations")?;

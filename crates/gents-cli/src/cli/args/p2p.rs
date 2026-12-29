@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use clap::{Subcommand, ValueEnum};
 
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::TableJsonOutputFormat;
 
 #[derive(Subcommand)]
 pub(crate) enum P2pCommand {
@@ -103,6 +103,12 @@ pub(crate) enum P2pEnrollmentCommand {
     AdmitDevice(DeviceGroupMemberArgs),
     /// Withdraw a device's membership in the account's Vera transport group.
     RemoveDevice(DeviceGroupMemberArgs),
+    #[command(about = "Mint a signed authenticated enrollment offer from this running runtime")]
+    Offer(P2pAccessArgs),
+    #[command(
+        about = "Submit a signed enrollment request for an offer token from this running runtime"
+    )]
+    Request(P2pEnrollmentRequestArgs),
     #[command(about = "List fresh pending authenticated enrollment requests")]
     Pending(P2pAccessArgs),
     #[command(about = "Grant a pending client Node administration explicitly")]
@@ -196,6 +202,19 @@ pub(crate) struct DeviceGroupMemberArgs {
 }
 
 #[derive(Debug, clap::Args)]
+pub(crate) struct P2pEnrollmentRequestArgs {
+    /// Signed enrollment offer token minted by the offering node (`p2p enrollment offer`).
+    pub(crate) offer_token: String,
+    /// Optional display name bound into the signed enrollment request.
+    #[arg(long)]
+    pub(crate) name: Option<String>,
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
+    #[arg(long)]
+    pub(crate) graphql: Option<String>,
+}
+
+#[derive(Debug, clap::Args)]
 pub(crate) struct P2pEnrollmentGrantArgs {
     /// Immutable enrollment request ID shown by the operator pending queue.
     pub(crate) request_id: String,
@@ -235,8 +254,8 @@ pub(crate) struct P2pNetworkListArgs {
     pub(crate) home: Option<PathBuf>,
     #[arg(long)]
     pub(crate) graphql: Option<String>,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Table)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = TableJsonOutputFormat::Table)]
+    pub(crate) output: TableJsonOutputFormat,
 }
 
 #[derive(Debug, clap::Args)]
@@ -260,8 +279,8 @@ pub(crate) enum P2pTemplatesCommand {
 
 #[derive(clap::Args)]
 pub(crate) struct P2pTemplatesListArgs {
-    #[arg(long, value_enum, default_value_t = OutputFormat::Table)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = TableJsonOutputFormat::Table)]
+    pub(crate) output: TableJsonOutputFormat,
 }
 
 #[derive(Subcommand)]
@@ -379,8 +398,8 @@ pub(crate) struct P2pPairingsListArgs {
     pub(crate) home: Option<PathBuf>,
     #[arg(long)]
     pub(crate) graphql: Option<String>,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Table)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = TableJsonOutputFormat::Table)]
+    pub(crate) output: TableJsonOutputFormat,
 }
 
 #[derive(clap::Args)]

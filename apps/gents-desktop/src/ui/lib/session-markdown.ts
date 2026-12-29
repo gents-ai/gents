@@ -2,7 +2,7 @@ import type {
   RenderedTimelineItem,
   RenderedToolCallView,
 } from "@source-inc/gents-desktop-client";
-import { toolSummary } from "@/screens/tool-summary";
+import { toolSummary } from "@/ui/screens/tool-summary";
 
 function toolLine(tool: RenderedToolCallView): string {
   const { kind, primary, full, secondary, mono } = toolSummary(tool);

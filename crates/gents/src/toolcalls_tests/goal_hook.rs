@@ -35,7 +35,11 @@ pub async fn bind_signed_request(
     let response = access
         .write(
             "test.goal_tool_bound_request",
-            &request.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                &request.graphql_mutation().unwrap(),
+            )
+            .await,
         )
         .await
         .unwrap();

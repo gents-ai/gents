@@ -16,17 +16,17 @@ import { Button } from "@gents/ui/components/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@gents/ui/components/popover";
 import { ToggleGroup, ToggleGroupItem } from "@gents/ui/components/toggle-group";
 import { cn } from "@gents/ui/lib/utils";
-import type { NodeView } from "../../../hooks/fleetStore";
-import { canPickDirectory } from "../../../lib/nativeShell";
-import { useApp } from "../../app/AppContext";
-import { useAccessMode } from "../../hooks/useAccessMode";
-import { useChatFolder, useHomeDid } from "../../hooks/useClient";
-import { useExclusivePopover } from "../../hooks/useExclusivePopover";
-import { useHomeFolder } from "../../hooks/useHomeFolder";
-import { isLocalNode } from "../../lib/firstRun";
-import { href } from "../../lib/router";
-import { shortPath } from "../../lib/paths";
-import { Hint } from "../Hint";
+import type { NodeView } from "@/hooks/fleetStore";
+import { canPickDirectory } from "@/lib/nativeShell";
+import { useApp } from "@/ui/app/AppContext";
+import { useAccessMode } from "@/ui/hooks/useAccessMode";
+import { useChatFolder, useHomeDid } from "@/ui/hooks/useClient";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
+import { useHomeFolder } from "@/ui/hooks/useHomeFolder";
+import { isLocalNode } from "@/ui/lib/firstRun";
+import { href } from "@/ui/lib/router";
+import { shortPath } from "@/ui/lib/paths";
+import { Hint } from "@/ui/screens/Hint";
 import {
   ACCESS_MODES,
   type AccessChip,

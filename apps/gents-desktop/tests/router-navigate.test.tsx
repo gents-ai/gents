@@ -1,7 +1,7 @@
 import { act, render } from "@testing-library/react";
 import { MemoryNavProvider, useNav, type Nav } from "@gents/shell";
 import { describe, expect, it } from "vitest";
-import { bindNav, leave, navigate, replace } from "../src/ui/lib/router";
+import { bindNav, leave, navigate, replace } from "@/ui/lib/router";
 
 describe("navigate", () => {
   it("does not push the route already shown", () => {
@@ -16,8 +16,8 @@ describe("navigate", () => {
         <Bind />
       </MemoryNavProvider>,
     );
-    act(() => navigate({ name: "mailbox" }));
-    act(() => navigate({ name: "mailbox" }));
+    act(() => navigate({ name: "packs" }));
+    act(() => navigate({ name: "packs" }));
     act(() => nav!.back());
     expect(nav!.route).toEqual({ name: "sessions" });
     expect(nav!.canBack).toBe(false);

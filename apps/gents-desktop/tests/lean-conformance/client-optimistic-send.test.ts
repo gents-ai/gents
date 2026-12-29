@@ -5,13 +5,10 @@ import type {
   DesktopSessionSnapshot,
 } from "@source-inc/gents-desktop-client";
 
-import {
-  CHAT_SEND_DEADLINE_MS,
-  observeLandedChatSends,
-} from "../../src/hooks/chatDelivery";
-import { writeSession } from "../../src/hooks/sessionStore";
-import { keepSendDeadlineClock } from "../../src/hooks/sendDeadlineClock";
-import { loadChatDrafts } from "../../src/hooks/chatDrafts";
+import { CHAT_SEND_DEADLINE_MS, observeLandedChatSends } from "@/hooks/chatDelivery";
+import { writeSession } from "@/hooks/sessionStore";
+import { keepSendDeadlineClock } from "@/hooks/sendDeadlineClock";
+import { loadChatDrafts } from "@/hooks/chatDrafts";
 import {
   deliveryAffordances,
   resendRefused,
@@ -20,20 +17,18 @@ import {
   type DeliveryAffordances,
   type KeptRow,
   type SendStatus,
-} from "../../src/hooks/chatDeliveryView";
+} from "@/hooks/chatDeliveryView";
 import { acceptedChat, chatDeliveryFixture } from "../chat-delivery-fixture";
 import { goalDeliveryStorage } from "../goal-delivery-storage";
 import { runLeanGeneratorJson } from "./leanGenerator";
 
 type ViewCase = Omit<DeliveryAffordances, "view"> & {
   status: SendStatus;
-  mailbox: boolean;
   refused: boolean;
   view: DeliveryAffordances["view"];
 };
 type RowCase = {
   status: SendStatus;
-  mailbox: boolean;
   observed: boolean;
   row: KeptRow | null;
 };
@@ -73,7 +68,7 @@ const flush = async () => {
  * wire until the trace commits, refuses or drops it, and each reply waits
  * until the trace delivers or loses it. The client's state is only what the
  * code saved. */
-async function replay(trace: Trace, mailbox: boolean) {
+async function replay(trace: Trace) {
   vi.useFakeTimers();
   vi.stubGlobal("localStorage", goalDeliveryStorage());
   type Dispatched = {
@@ -114,8 +109,7 @@ async function replay(trace: Trace, mailbox: boolean) {
       wire: wire.length,
       retryOffered:
         status !== null &&
-        deliveryAffordances(status, mailbox, Boolean(draft && resendRefused(draft)))
-          .retry,
+        deliveryAffordances(status, Boolean(draft && resendRefused(draft))).retry,
     };
   };
   for (const [index, action] of trace.actions.entries()) {
@@ -131,15 +125,11 @@ async function replay(trace: Trace, mailbox: boolean) {
               content: "authored",
               attachments: [],
               delivery: null,
-              causedBySourceDocId: mailbox ? "item" : null,
               cwd: null,
             },
             "session",
             false,
             applied,
-            mailbox
-              ? { nodeDid: "node", itemId: "item", summary: "authored" }
-              : undefined,
           )
           .catch(() => {});
         await flush();
@@ -213,22 +203,19 @@ async function replay(trace: Trace, mailbox: boolean) {
 
 it("derives the send view and actions from the Lean optimistic send owner", async () => {
   const { views } = await leanCases();
-  expect(views).toHaveLength(16);
-  for (const { status, mailbox, refused, ...expected } of views)
+  expect(views).toHaveLength(8);
+  for (const { status, refused, ...expected } of views)
     expect(
-      deliveryAffordances(status, mailbox, refused),
-      `${status} mailbox=${mailbox} refused=${refused}`,
+      deliveryAffordances(status, refused),
+      `${status} refused=${refused}`,
     ).toEqual(expected);
 }, 300_000);
 
 it("draws a kept message's transcript row from the Lean optimistic send owner", async () => {
   const { rows } = await leanCases();
-  expect(rows).toHaveLength(16);
-  for (const { status, mailbox, observed, row } of rows)
-    expect(
-      keptRow(status, mailbox, observed),
-      `${status} mailbox=${mailbox} observed=${observed}`,
-    ).toBe(row);
+  expect(rows).toHaveLength(8);
+  for (const { status, observed, row } of rows)
+    expect(keptRow(status, observed), `${status} observed=${observed}`).toBe(row);
 }, 300_000);
 
 it("runs chatDelivery through every Lean optimistic send trace", async () => {
@@ -253,6 +240,5 @@ it("runs chatDelivery through every Lean optimistic send trace", async () => {
       "timeout",
     ].sort(),
   );
-  for (const trace of all)
-    for (const mailbox of [false, true]) await replay(trace, mailbox);
+  for (const trace of all) await replay(trace);
 }, 900_000);

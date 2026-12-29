@@ -9,7 +9,7 @@ import {
   isWindowsTauriShell,
   ownsAutomaticRecovery,
   supportsLocalManagedServer,
-} from "../src/lib/shellPlatform";
+} from "@/lib/shellPlatform";
 
 const windowMocks = vi.hoisted(() => ({
   label: "main",

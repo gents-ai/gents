@@ -18,7 +18,6 @@ use super::rollback::RollbackDropCleanupPause;
 use super::rollback::{begin_embedded_owned, EmbeddedBegin, EmbeddedOwnerHandles};
 use super::rollback::{begin_http_detached, RollbackOnDrop};
 use super::{ConfigClientError, GraphqlEndpoint, Result};
-#[cfg(feature = "embedded-node")]
 use crate::config_client::write_telemetry::WriteOperation;
 use crate::config_client::AgentPublicationObserver;
 use crate::config_client::ConfigRelationshipGrant;
@@ -49,7 +48,8 @@ pub struct ConfigApplyTxn<'a> {
     pub(super) operation: Option<&'static str>,
     pub(super) contends_with_request_siblings: AtomicBool,
     pub(super) client_signed_write_dispatched: AtomicBool,
-    pub(super) changed_relationships: AtomicBool,
+    #[cfg(feature = "embedded-node")]
+    pub(super) access_change: Mutex<crate::subscription_source::AccessChange>,
     pub(super) relationship_fence_epoch: u64,
     pub(super) relationship_grant_seq: u64,
     pub(super) relationship_grants: Mutex<Vec<ConfigRelationshipGrant>>,
@@ -170,6 +170,11 @@ impl<'a> ConfigApplyTxn<'a> {
             TxnBackend::Embedded { handle, .. } => Some(handle.clone()),
             TxnBackend::Http { .. } => None,
         }
+    }
+
+    /// Whether this transaction runs over HTTP, where rows arrive unadmitted.
+    pub fn is_client(&self) -> bool {
+        matches!(self.backend, TxnBackend::Http { .. })
     }
 
     #[cfg(feature = "embedded-node")]
@@ -414,7 +419,8 @@ impl<'a> ConfigApplyTxn<'a> {
             affected_documents: AtomicU64::new(0),
             contends_with_request_siblings: AtomicBool::new(false),
             client_signed_write_dispatched: AtomicBool::new(false),
-            changed_relationships: AtomicBool::new(false),
+            #[cfg(feature = "embedded-node")]
+            access_change: Mutex::default(),
             relationship_fence_epoch,
             relationship_grant_seq,
             relationship_grants: Mutex::new(Vec::new()),
@@ -522,6 +528,7 @@ impl<'a> ConfigApplyTxn<'a> {
 
     pub(super) async fn begin_http(
         endpoint: &'a GraphqlEndpoint,
+        operation: WriteOperation,
         cancellation_rollback_scheduled: Arc<AtomicBool>,
         read_only: bool,
     ) -> Result<Self> {
@@ -553,7 +560,8 @@ impl<'a> ConfigApplyTxn<'a> {
                 affected_documents: AtomicU64::new(0),
                 contends_with_request_siblings: AtomicBool::new(false),
                 client_signed_write_dispatched: AtomicBool::new(false),
-                changed_relationships: AtomicBool::new(false),
+                #[cfg(feature = "embedded-node")]
+                access_change: Mutex::default(),
                 relationship_fence_epoch: 0,
                 relationship_grant_seq: 0,
                 relationship_grants: Mutex::new(Vec::new()),
@@ -572,11 +580,16 @@ impl<'a> ConfigApplyTxn<'a> {
                 loopback_node: None,
                 presented_delegation: None,
                 stored_creates: Default::default(),
-                operation: None,
+                operation: Some(operation.as_str()),
             });
         }
-        let (client, id, relationship_fence_epoch, rollback_on_drop) =
-            begin_http_detached(endpoint, cancellation_rollback_scheduled, read_only).await?;
+        let (client, id, relationship_fence_epoch, rollback_on_drop) = begin_http_detached(
+            endpoint,
+            operation,
+            cancellation_rollback_scheduled,
+            read_only,
+        )
+        .await?;
         let txn = Self {
             backend: TxnBackend::Http {
                 endpoint,
@@ -587,7 +600,8 @@ impl<'a> ConfigApplyTxn<'a> {
             affected_documents: AtomicU64::new(0),
             contends_with_request_siblings: AtomicBool::new(false),
             client_signed_write_dispatched: AtomicBool::new(false),
-            changed_relationships: AtomicBool::new(false),
+            #[cfg(feature = "embedded-node")]
+            access_change: Mutex::default(),
             relationship_fence_epoch,
             relationship_grant_seq: 0,
             relationship_grants: Mutex::new(Vec::new()),
@@ -606,7 +620,7 @@ impl<'a> ConfigApplyTxn<'a> {
             loopback_node: None,
             presented_delegation: None,
             stored_creates: Default::default(),
-            operation: None,
+            operation: Some(operation.as_str()),
         };
         Ok(txn)
     }

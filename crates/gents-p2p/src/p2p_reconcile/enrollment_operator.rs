@@ -4,7 +4,8 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, SecondsFormat, Utc};
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::enrollment::{
-    EnrollmentOperatorDecisionCommand, EnrollmentOperatorQuery, EnrollmentOperatorQueryCommand,
+    EnrollmentCandidateRequestCommand, EnrollmentOperatorDecisionCommand, EnrollmentOperatorQuery,
+    EnrollmentOperatorQueryCommand,
 };
 use gents_store::identity::NodeIdentity;
 
@@ -23,27 +24,54 @@ pub async fn consume_operator_nonce(
     )
 }
 
+async fn verify_operator_signer(
+    identity: &dyn NodeIdentity,
+    admin_did: &str,
+    payload: &[u8],
+    admin_sig: &[u8],
+    kind: &str,
+) -> Result<()> {
+    anyhow::ensure!(
+        admin_did == identity.did(),
+        "operator {kind} signer does not own this runtime"
+    );
+    anyhow::ensure!(
+        identity.verify(admin_did, payload, admin_sig).await?,
+        "operator {kind} signature is invalid"
+    );
+    Ok(())
+}
+
 pub async fn authenticate_operator_command(
     identity: &dyn NodeIdentity,
     command: &EnrollmentOperatorDecisionCommand,
     now: chrono::DateTime<Utc>,
 ) -> Result<()> {
     command.validate_at(now)?;
-    anyhow::ensure!(
-        command.admin_did == identity.did(),
-        "operator command signer does not own this runtime"
-    );
-    anyhow::ensure!(
-        identity
-            .verify(
-                &command.admin_did,
-                &command.signing_payload(),
-                &command.admin_sig,
-            )
-            .await?,
-        "operator command signature is invalid"
-    );
-    Ok(())
+    verify_operator_signer(
+        identity,
+        &command.admin_did,
+        &command.signing_payload(),
+        &command.admin_sig,
+        "command",
+    )
+    .await
+}
+
+pub async fn authenticate_operator_candidate_request(
+    identity: &dyn NodeIdentity,
+    command: &EnrollmentCandidateRequestCommand,
+    now: chrono::DateTime<Utc>,
+) -> Result<()> {
+    command.validate_at(now)?;
+    verify_operator_signer(
+        identity,
+        &command.admin_did,
+        &command.signing_payload(),
+        &command.admin_sig,
+        "request",
+    )
+    .await
 }
 
 /// The runtime's one entry for an enrollment decision, whichever surface
@@ -115,21 +143,14 @@ pub async fn authenticate_operator_query(
     now: chrono::DateTime<Utc>,
 ) -> Result<()> {
     command.validate_at(now)?;
-    anyhow::ensure!(
-        command.admin_did == identity.did(),
-        "operator query signer does not own this runtime"
-    );
-    anyhow::ensure!(
-        identity
-            .verify(
-                &command.admin_did,
-                &command.signing_payload(),
-                &command.admin_sig,
-            )
-            .await?,
-        "operator query signature is invalid"
-    );
-    Ok(())
+    verify_operator_signer(
+        identity,
+        &command.admin_did,
+        &command.signing_payload(),
+        &command.admin_sig,
+        "query",
+    )
+    .await
 }
 
 /// The operator Pending, Members and History read model over one enrollment

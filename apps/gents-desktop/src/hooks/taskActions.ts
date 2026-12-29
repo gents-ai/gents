@@ -4,14 +4,14 @@ import type {
   TaskRunRequest,
   TaskRunResult,
 } from "@source-inc/gents-desktop-client";
-import { actionFailure, shownFailure } from "./actionFailure";
+import { plainFailure, shownFailure, type ReportFailure } from "./actionFailure";
 import { selection, type SelectionStore } from "./selectionStore";
 
 type TaskActionParams = {
   api: DesktopApiAdapter;
   store: SelectionStore;
   refreshSnapshot: () => Promise<void>;
-  reportFailure: (message: string) => void;
+  reportFailure: ReportFailure;
 };
 
 export function createTaskActions({
@@ -28,7 +28,7 @@ export function createTaskActions({
       return result;
     } catch (err) {
       if (!selection.acceptsIntent(store, intentGeneration)) throw err;
-      reportFailure(actionFailure(label, err));
+      reportFailure(...plainFailure(label, err));
       throw shownFailure(err);
     }
   }

@@ -70,7 +70,6 @@ function deployment(
     eventSources: [],
     triggers: [],
     sessions: [],
-    mailboxItems: [],
     node: {
       nodeDid: "did:key:node",
       defaultAgentDid: "default",

@@ -4,11 +4,11 @@ import { Button } from "@gents/ui/components/button";
 import { Input } from "@gents/ui/components/input";
 import { Spinner } from "@gents/ui/components/spinner";
 import { cn } from "@gents/ui/lib/utils";
-import { InferenceModelControls } from "../inference/InferenceModelControls";
+import { InferenceModelControls } from "@/ui/screens/inference/InferenceModelControls";
 import { Field, IconAction } from "./parts";
 import type { SetupEvent, SetupForm } from "./inferenceSetupForm";
 import { setupBackendName, setupProfileName } from "./inferenceSetupForm";
-import { SEARCH_FIELD } from "@/lib/textAssist";
+import { SEARCH_FIELD } from "@/ui/lib/textAssist";
 
 export function ModelChoice({
   choice,

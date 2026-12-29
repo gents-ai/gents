@@ -40,6 +40,8 @@ async fn modeled_skill_selection_and_revocation_follow_native_source_edges() -> 
     }
     let previous_policy = gents_protocol::schemas::BuiltInPolicy::Household.placeholder();
     for schema in [
+        gents_protocol::schemas::NODE,
+        gents_protocol::schemas::TENANT_REGISTRATION,
         gents_protocol::schemas::AGENT,
         gents_protocol::schemas::AGENT_CONTEXT,
         gents_protocol::schemas::TOOLS,
@@ -260,7 +262,15 @@ async fn modeled_skill_selection_and_revocation_follow_native_source_edges() -> 
                 &gents_loop::tool::ToolCallEnvelope::default(),
             )
             .await;
-        assert_eq!(catalog.is_ok(), tool_loaded, "{}", case.input.name);
+        let catalog_error = catalog
+            .expect_err("missing skill must return an error")
+            .to_string();
+        assert_eq!(
+            catalog_error.contains("No skill named"),
+            tool_loaded,
+            "{}: {catalog_error}",
+            case.input.name
+        );
         case.check(
             gents_lean_vocab::families::household_skill_selection::SkillVisibility {
                 read: visible,

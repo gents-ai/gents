@@ -2,15 +2,20 @@
 \* lean: WorkspaceFire.bindable
 \* crates: gents-session, gents-automation
 \* models: RequestContext.step?
-\* An interrupt of a trigger's request while the trigger still prepares its
-\* workspace.
+\* The end of a request from outside while its workspace is being bound.
 \*
 \* The materializer stages the request in `workspaceBindingPending`, then one
 \* transaction (`workspace.admit_binding`) reads the request by id, writes the
-\* active binding and moves the request to `pending`. The interrupt
-\* (`interrupt.request`) reads the request by id, writes it `interrupted` and
-\* releases the active binding it finds by a scan; the session stop's drain and
-\* a supersession end a staged request the same way.
+\* active binding and moves the request to `pending`. A request admitted without
+\* staging (a Goal's continuation) is bound by the same transaction once it
+\* runs, which then changes only its `workspace_binding_revision`.
+\*
+\* The end from outside reads the request by id, writes it ended and releases
+\* the active binding it finds by a scan. For a staged or pending request that
+\* is the interrupt (`interrupt.request`), the session stop's drain or a
+\* supersession; for a running one, a supersession or the recovery of its
+\* expired lease. An interrupt of a running request only marks its session, and
+\* the owner then ends it. The variables call every such end the interrupt.
 \*
 \* External premise: DefraDB aborts a transaction when a document it read by id
 \* was written after it began, and does not validate a scan: a binding created
@@ -20,6 +25,7 @@
 \*
 \* REDs: `SplitActivation` commits the binding and the activation apart, so an
 \* interrupt between them, or one that scanned first, leaves the binding;
+\* `UnfencedBinding` binds a running request without changing its row;
 \* `UnguardedBinding` binds without asking whether the request ended;
 \* `StagedSkipped` leaves a staged request to the session's marker, and the
 \* request starts.
@@ -27,10 +33,12 @@ EXTENDS Naturals, LeanDecision_WorkspaceFire
 
 CONSTANTS
   Atomic,      \* the binding and the activation commit together
+  Fenced,      \* binding a running request changes its row
   Guarded,     \* the binding asks `bindable`
   EndsStaged   \* the interrupt ends a staged request
 
 ASSUME /\ Atomic \in BOOLEAN
+       /\ Fenced \in BOOLEAN
        /\ Guarded \in BOOLEAN
        /\ EndsStaged \in BOOLEAN
 
@@ -46,13 +54,13 @@ VARIABLES
 vars == <<request, ver, binding, trigger, tSnap, interrupt, iSnap>>
 
 Init ==
-  /\ request = "workspaceBindingPending"
+  /\ request \in {"workspaceBindingPending", "claimed"}
   /\ ver = 0
   /\ binding = "none"
   /\ trigger = "staged"
-  /\ tSnap = [ver |-> 0, request |-> "workspaceBindingPending"]
+  /\ tSnap = [ver |-> 0, request |-> request]
   /\ interrupt = "idle"
-  /\ iSnap = [ver |-> 0, request |-> "workspaceBindingPending", binding |-> "none"]
+  /\ iSnap = [ver |-> 0, request |-> request, binding |-> "none"]
 
 OpenBinding ==
   /\ \/ trigger = "staged"
@@ -72,8 +80,11 @@ CommitBinding ==
                  THEN /\ request' = "pending"
                       /\ ver' = ver + 1
                       /\ trigger' = "done"
-                 ELSE /\ trigger' = IF Atomic THEN "done" ELSE "bound"
-                      /\ UNCHANGED <<request, ver>>
+                 ELSE /\ trigger' = IF ~Atomic /\ tSnap.request = "workspaceBindingPending"
+                                      THEN "bound" ELSE "done"
+                      /\ request' = request
+                      /\ ver' = IF Fenced /\ tSnap.request = "claimed"
+                                  THEN ver + 1 ELSE ver
   /\ UNCHANGED <<tSnap, interrupt, iSnap>>
 
 \* The former second transaction: a compare-and-set on the staged state.
@@ -97,7 +108,7 @@ CommitInterrupt ==
   /\ interrupt = "open"
   /\ iSnap.ver = ver
   /\ interrupt' = "done"
-  /\ IF iSnap.request = "pending" \/ EndsStaged
+  /\ IF iSnap.request # "workspaceBindingPending" \/ EndsStaged
        THEN /\ request' = "interrupted"
             /\ ver' = ver + 1
             /\ binding' = IF iSnap.binding = "active" THEN "released" ELSE binding
@@ -109,7 +120,7 @@ Next == OpenBinding \/ CommitBinding \/ Activate \/ OpenInterrupt \/ CommitInter
 Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 
 TypeOK ==
-  /\ request \in {"workspaceBindingPending", "pending", "interrupted"}
+  /\ request \in {"workspaceBindingPending", "pending", "claimed", "interrupted"}
   /\ ver \in 0..2
   /\ binding \in {"none", "active", "released"}
   /\ trigger \in {"staged", "binding", "bound", "done"}

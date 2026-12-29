@@ -4,8 +4,13 @@ import type { RenderedToolCallView } from "@source-inc/gents-desktop-client";
 import { Button } from "@gents/ui/components/button";
 import { cn } from "@gents/ui/lib/utils";
 import { ToolStep, ToolSteps } from "@gents/ui/conversation";
-import { messagePlaces, useOpeningAmong } from "@/app/messagePlaces";
-import { holdRow, scrollViewport, useFollowNewest, useScrollEdges } from "@/lib/scroll";
+import { messagePlaces, useOpeningAmong } from "@/ui/app/messagePlaces";
+import {
+  holdRow,
+  scrollViewport,
+  useFollowNewest,
+  useScrollEdges,
+} from "@/ui/lib/scroll";
 import {
   Collapsible,
   CollapsibleContent,
@@ -20,7 +25,6 @@ import { ScrollArea } from "@gents/ui/components/scroll-area";
 import { Spinner } from "@gents/ui/components/spinner";
 import { AgentMark } from "./parts";
 import { Markdown } from "./Markdown";
-import { FiledQuestion, filedQuestion } from "./FiledQuestion";
 import { ToolBody } from "./tool-views";
 import {
   isWorkerStep,
@@ -41,10 +45,10 @@ import {
   type GroupMember,
   type TranscriptEntry,
 } from "./transcript-groups";
-import { useSelectedNode } from "@/hooks/useClient";
-import { useNow } from "@/lib/clock";
-import { duration } from "@/lib/duration";
-import { groupTook, runningSince } from "@/lib/turnWorked";
+import { useSelectedNode } from "@/ui/hooks/useClient";
+import { useNow } from "@/ui/lib/clock";
+import { duration } from "@/ui/lib/duration";
+import { groupTook, runningSince } from "@/ui/lib/turnWorked";
 import { Hint } from "./Hint";
 
 function Step({
@@ -86,7 +90,6 @@ function Step({
       ? diffTally(p.diff)
       : null;
   const status = stepStatus(tool);
-  const asked = filedQuestion(tool);
   const outcome =
     status === "failed" || status === "stopped" ? summary.secondary : null;
   return (
@@ -115,11 +118,7 @@ function Step({
           {open ? (
             /* find counts a step's output on its own */
             <div data-find-part={`step:${tool.itemKey}`} className="contents">
-              {asked ? (
-                <FiledQuestion itemId={asked.itemId} question={asked.question} />
-              ) : (
-                <ToolBody tool={tool} />
-              )}
+              <ToolBody tool={tool} />
             </div>
           ) : null}
         </>

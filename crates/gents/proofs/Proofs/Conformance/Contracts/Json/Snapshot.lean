@@ -36,9 +36,11 @@ import Proofs.Conformance.MemoryExperience
 import Proofs.Conformance.SessionRecall
 import Proofs.Conformance.ExternalImport
 import Proofs.Conformance.DatasetExport
+import Proofs.Conformance.TraceExport
 import Proofs.Conformance.NodePort
 import Proofs.Conformance.NodeReach
 import Proofs.Conformance.ClientShellPackReview
+import Proofs.Conformance.ClientScrollAttribution
 import Proofs.Conformance.ClientInterruptDecisions
 import Proofs.Conformance.ClientNotifyPermission
 import Proofs.Conformance.ClientNotifyLength
@@ -46,6 +48,7 @@ import Proofs.Conformance.PackPinMigration
 import Proofs.Conformance.PackEmbeddedScript
 import Proofs.Conformance.PluginActor
 import Proofs.Conformance.RouterRestart
+import Proofs.Conformance.RecoveryMode
 import Proofs.Conformance.ParkedUnassigned
 import Proofs.Conformance.ParkOutcome
 import Proofs.Conformance.CompletionPresentation
@@ -64,7 +67,6 @@ import Proofs.Conformance.SourceWorkspace.View
 import Proofs.Conformance.PruneCursor
 import Proofs.Conformance.MultiTenant.TenantAccess
 import Proofs.Conformance.MultiTenant.TenantEnrollment
-import Proofs.Conformance.MultiTenant.TenantMailbox
 import Proofs.Conformance.MultiTenant.TenantToolsCeiling
 import Proofs.Conformance.MultiTenant.TenantProbe
 import Proofs.Conformance.VoiceDictionary

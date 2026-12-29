@@ -16,6 +16,7 @@ nuclei::task_local! {
 
 pub async fn started_by_job(
     access: &ConfigAccess,
+    node_did: &str,
     session_id: &str,
     request_hop: u32,
 ) -> Result<bool> {
@@ -31,7 +32,7 @@ pub async fn started_by_job(
         if sessions.is_empty() {
             break;
         }
-        let calls = cross_session_calls(access, &sessions).await?;
+        let calls = cross_session_calls(access, node_did, &sessions).await?;
         if calls.is_empty() {
             break;
         }
@@ -39,16 +40,12 @@ pub async fn started_by_job(
             use gents_protocol::document_query::{
                 fields::agent_tool_call as fields, Filter, Query, Selection,
             };
-            Query::select(
-                Selection::new()
-                    .field(fields::SESSION_ID)
-                    .field(fields::JOB_PIN),
-            )
-            .filter(Filter::any_of(
-                fields::DOC_ID,
-                calls.iter().map(String::as_str),
-            ))
-            .render()
+            Query::select(Selection::new().field(fields::JOB_PIN).filed_session())
+                .filter(Filter::any_of(
+                    fields::DOC_ID,
+                    calls.iter().map(String::as_str),
+                ))
+                .render()
         };
         let mut parents = Vec::new();
         let mut started = false;
@@ -58,9 +55,9 @@ pub async fn started_by_job(
                 started = true;
             } else {
                 let session = row
-                    .get("session_id")
+                    .pointer("/filed_under/session_id")
                     .and_then(Value::as_str)
-                    .context("AgentToolCall ancestry row omitted session_id")?;
+                    .context("AgentToolCall ancestry row is filed under no session")?;
                 parents.push(session.to_owned());
             }
         }
@@ -91,14 +88,18 @@ async fn read(
         .with_context(|| format!("{collection} ancestry query omitted rows"))
 }
 
-async fn cross_session_calls(access: &ConfigAccess, sessions: &[String]) -> Result<Vec<String>> {
+async fn cross_session_calls(
+    access: &ConfigAccess,
+    node_did: &str,
+    sessions: &[String],
+) -> Result<Vec<String>> {
     let document = {
         use gents_protocol::document_query::{
-            fields::agent_request as fields, Filter, Query, Selection,
+            fields::agent_request as fields, filed_under_sessions, Filter, Query, Selection,
         };
         Query::select(Selection::new().field(fields::CAUSED_BY_PARENT_TOOL_CALL_DOC_ID))
-            .filter(Filter::any_of(
-                fields::SESSION_ID,
+            .filter(filed_under_sessions(
+                node_did,
                 sessions.iter().map(String::as_str),
             ))
             .filter(Filter::not_null(fields::CAUSED_BY_PARENT_REQUEST_DOC_ID))
@@ -139,15 +140,44 @@ mod tests {
         .await
     }
 
+    async fn session(node: &std::sync::Arc<EmbeddedNode>, session_id: &str) -> String {
+        let rendered = {
+            use gents_protocol::document_query::{
+                fields::agent_session as fields, Filter, Query, Selection,
+            };
+            Query::select(Selection::doc_id())
+                .filter(Filter::eq(fields::SESSION_ID, session_id))
+                .render()
+        };
+        let found = ConfigAccess::local(node.clone())
+            .read(&rendered)
+            .await
+            .unwrap();
+        match found["data"]["AgentSession"][0]["_docID"].as_str() {
+            Some(doc) => doc.to_owned(),
+            None => gents_store::test_support::bare_session(node, "owner", session_id).await,
+        }
+    }
+
     async fn insert(node: &std::sync::Arc<EmbeddedNode>, collection: &str, value: Value) -> String {
+        let session = session(node, value["session_id"].as_str().unwrap()).await;
+        insert_filed(node, collection, value, &session).await
+    }
+
+    async fn insert_filed(
+        node: &std::sync::Arc<EmbeddedNode>,
+        collection: &str,
+        value: Value,
+        session: &str,
+    ) -> String {
         ConfigAccess::transact_local_write(node, None, "test.plugin_job_ancestry", |txn| {
-            let value = &value;
+            let variables = gents_store::test_support::filed_under(&value, session);
             Box::pin(async move {
                 let query = format!(
                     "mutation($input: {collection}MutationInputArg!) {{create_{collection}(input:$input){{_docID}}}}"
                 );
                 let response = txn
-                    .execute_with_variables(&query, &json!({ "input": value }))
+                    .execute_with_variables(&query, &variables)
                     .await?;
                 Ok::<_, anyhow::Error>(gents_protocol::graphql::extract_mutation_doc_id(&response, collection)?)
             })
@@ -219,7 +249,10 @@ mod tests {
     ) -> (anyhow::Result<bool>, usize) {
         let queries = Arc::new(AtomicUsize::new(0));
         let output = ANCESTRY_QUERIES
-            .scope(queries.clone(), started_by_job(access, session_id, hop))
+            .scope(
+                queries.clone(),
+                started_by_job(access, "owner", session_id, hop),
+            )
             .await;
         (output, queries.load(Ordering::Relaxed))
     }
@@ -274,7 +307,9 @@ mod tests {
     async fn direct_job_child_session_is_started_by_job() {
         let chain = chain().await;
         let access = ConfigAccess::local(chain.node.clone());
-        assert!(started_by_job(&access, &chain.child, 1).await.unwrap());
+        assert!(started_by_job(&access, "owner", &chain.child, 1)
+            .await
+            .unwrap());
         chain.node.shutdown().await.expect("shut down test node");
     }
 
@@ -282,7 +317,9 @@ mod tests {
     async fn agent_new_grandchild_of_a_job_is_started_by_job() {
         let chain = chain().await;
         let access = ConfigAccess::local(chain.node.clone());
-        assert!(started_by_job(&access, &chain.grand, 2).await.unwrap());
+        assert!(started_by_job(&access, "owner", &chain.grand, 2)
+            .await
+            .unwrap());
         chain.node.shutdown().await.expect("shut down test node");
     }
 
@@ -290,10 +327,40 @@ mod tests {
     async fn unrelated_session_chain_is_not_started_by_job() {
         let chain = chain().await;
         let access = ConfigAccess::local(chain.node.clone());
-        assert!(!started_by_job(&access, &chain.plain_child, 2)
+        assert!(!started_by_job(&access, "owner", &chain.plain_child, 2)
             .await
             .unwrap());
-        assert!(!started_by_job(&access, &chain.plain_root, 1).await.unwrap());
+        assert!(!started_by_job(&access, "owner", &chain.plain_root, 1)
+            .await
+            .unwrap());
+        chain.node.shutdown().await.expect("shut down test node");
+    }
+
+    #[nuclei::test]
+    async fn a_request_filed_under_another_session_is_no_ancestor_of_the_session_it_names() {
+        let chain = chain().await;
+        let elsewhere = session(&chain.node, "elsewhere").await;
+        let root = request(&chain.node, "job-root", "elsewhere", None, None).await;
+        let job = tool(&chain.node, "elsewhere-job", "elsewhere", &root, true).await;
+        insert_filed(
+            &chain.node,
+            "AgentRequest",
+            json!({
+                "request_id": "misfiled", "purpose": "normal", "node_did": "owner",
+                "session_id": chain.plain_child, "agent_did": "configured",
+                "lifecycle_state": "processing",
+                "caused_by_parent_request_id": "job-root",
+                "caused_by_parent_request_doc_id": root,
+                "caused_by_parent_tool_call_id": "elsewhere-job",
+                "caused_by_parent_tool_call_doc_id": job,
+            }),
+            &elsewhere,
+        )
+        .await;
+        let access = ConfigAccess::local(chain.node.clone());
+        assert!(!started_by_job(&access, "owner", &chain.plain_child, 2)
+            .await
+            .unwrap());
         chain.node.shutdown().await.expect("shut down test node");
     }
 

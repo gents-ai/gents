@@ -602,17 +602,17 @@ mod tests {
         );
         assert_eq!(
             graphql_op_summary(
-                "mutation($id: ID!) { update_MailboxItem(filter: { _docID: { _eq: $id } }) { _docID } }"
+                "mutation($id: ID!) { update_AgentSession(filter: { _docID: { _eq: $id } }) { _docID } }"
             ),
-            ("update_document", "MailboxItem")
+            ("update_document", "AgentSession")
         );
         assert_eq!(
             graphql_op_summary("mutation { delete_AgentRequest(filter: {}) { _docID } }"),
             ("delete_document", "AgentRequest")
         );
         assert_eq!(
-            graphql_op_summary("{ _cursor { MailboxItem(first: 16) { _docID } } }"),
-            ("query_documents", "MailboxItem")
+            graphql_op_summary("{ _cursor { AgentSession(first: 16) { _docID } } }"),
+            ("query_documents", "AgentSession")
         );
         assert_eq!(
             graphql_op_summary("query($did: String!) { node: Node(filter: {}) { _docID } }"),

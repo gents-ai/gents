@@ -4,6 +4,8 @@
 EXTENDS LeanDecision_HomeReach, Naturals
 
 \* An open of a shared home whose device nobody dials, beside another program.
+\* The home a joining device creates starts its node by the same steps: the
+\* port it keeps is the one its request named, which nothing holds for it.
 \* The open asks its node for the port the home keeps and the node binds it;
 \* the other program takes the port whenever nothing holds it and lets it go
 \* again, at any step between the two. A bind refused because the program

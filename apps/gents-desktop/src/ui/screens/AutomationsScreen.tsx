@@ -26,12 +26,12 @@ import {
 import { Input } from "@gents/ui/components/input";
 import { ScrollArea } from "@gents/ui/components/scroll-area";
 import { cn } from "@gents/ui/lib/utils";
-import { href, navigate } from "@/lib/router";
-import { SEARCH_FIELD } from "@/lib/textAssist";
-import { browserStorage } from "@/lib/storage";
-import { reducedMotion } from "@/motion";
-import { useSelectedNode } from "@/hooks/useClient";
-import { pageConnection } from "@/lib/nodeConnection";
+import { href, navigate } from "@/ui/lib/router";
+import { SEARCH_FIELD } from "@/ui/lib/textAssist";
+import { browserStorage } from "@/ui/lib/storage";
+import { reducedMotion } from "@/ui/motion";
+import { useSelectedNode } from "@/ui/hooks/useClient";
+import { pageConnection } from "@/ui/lib/nodeConnection";
 import { Hint } from "./Hint";
 import { ConnectionPlaceholder, StaleNotice } from "./NodeConnectionState";
 import { usePackGroups } from "./agent/ListDetail";

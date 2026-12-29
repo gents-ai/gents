@@ -17,28 +17,20 @@ import type {
   PendingTurnView,
 } from "@source-inc/gents-desktop-client";
 import { MemoryNavProvider } from "@gents/shell";
-import { SessionScreen } from "../src/ui/screens/SessionScreen";
-import { writeSession } from "../src/hooks/sessionStore";
+import { SessionScreen } from "@/ui/screens/SessionScreen";
+import { writeSession } from "@/hooks/sessionStore";
 import { node, testApp, withApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 import { composerText, typeInComposer, typeText } from "./composer-field";
 
 const toast = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast }));
-vi.mock("../src/ui/screens/Markdown", () => ({
+vi.mock("@/ui/screens/Markdown", () => ({
   CopyButton: () => null,
   Markdown: ({ children }: { children: string }) => <div>{children}</div>,
 }));
-vi.mock("../src/ui/screens/BehaviorPicker", () => ({ AgentPicker: () => null }));
-beforeEach(() => {
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
-});
+vi.mock("@/ui/screens/BehaviorPicker", () => ({ AgentPicker: () => null }));
+beforeEach(() => {});
 
 const NODE = deployment.nodeDid;
 const entry = (id: string, group: string | null = "same"): PendingQueueEntryView => ({

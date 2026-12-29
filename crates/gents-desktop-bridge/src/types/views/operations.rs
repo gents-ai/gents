@@ -27,6 +27,14 @@ pub struct RuntimeLivenessView {
     pub active_native_executors: Vec<NativeExecutorStatusView>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum ProgressObservationView {
+    Observed,
+    Unavailable,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -41,7 +49,9 @@ pub struct ActiveRequestView {
     #[serde(alias = "deadline_age_ms")]
     pub deadline_age_ms: Option<i64>,
     #[serde(alias = "last_progress_age_ms")]
-    pub last_progress_age_ms: i64,
+    pub last_progress_age_ms: Option<i64>,
+    #[serde(alias = "progress_observation")]
+    pub progress_observation: Option<ProgressObservationView>,
     #[serde(alias = "request_hop")]
     pub request_hop: i64,
     #[serde(alias = "caused_by_parent_request_id")]

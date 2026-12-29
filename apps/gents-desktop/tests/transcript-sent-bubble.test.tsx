@@ -15,27 +15,22 @@ import type {
   RequestAttachment,
 } from "@source-inc/gents-desktop-client";
 
-vi.mock("../src/ui/screens/Markdown", () => ({
+vi.mock("@/ui/screens/Markdown", () => ({
   CopyButton: () => null,
   Markdown: ({ children }: { children: string }) => <div>{children}</div>,
 }));
 
-import { TranscriptPanel } from "../src/ui/screens/Transcript";
-import { SelectedPendingTray } from "../src/ui/screens/PendingTray";
-import { ChatDeliveryFeedback } from "../src/ui/screens/session/ChatDeliveryFeedback";
-import { NO_PARENT } from "../src/ui/screens/parentWork";
-import { NO_WORKERS } from "../src/ui/screens/workers";
-import { useSelectedSession } from "../src/ui/hooks/useSelectedSession";
-import { createChatDelivery } from "../src/hooks/chatDelivery";
-import {
-  chatDraftOf,
-  loadChatDrafts,
-  saveChatDraft,
-  type ChatDraft,
-} from "../src/hooks/chatDrafts";
-import { attachmentMetadata } from "../src/hooks/attachmentMetadata";
-import { writeSession } from "../src/hooks/sessionStore";
-import { sessionDraftKey } from "../src/hooks/shellView";
+import { TranscriptPanel } from "@/ui/screens/Transcript";
+import { SelectedPendingTray } from "@/ui/screens/PendingTray";
+import { ChatDeliveryFeedback } from "@/ui/screens/session/ChatDeliveryFeedback";
+import { NO_PARENT } from "@/ui/screens/parentWork";
+import { NO_WORKERS } from "@/ui/screens/workers";
+import { useSelectedSession } from "@/ui/hooks/useSelectedSession";
+import { createChatDelivery } from "@/hooks/chatDelivery";
+import { chatDraftOf, loadChatDrafts, saveChatDraft } from "@/hooks/chatDrafts";
+import { attachmentMetadata } from "@/hooks/attachmentMetadata";
+import { writeSession } from "@/hooks/sessionStore";
+import { sessionDraftKey } from "@/hooks/shellView";
 import { node, testApp, withApp } from "./app-fixture";
 import { goalDeliveryStorage } from "./goal-delivery-storage";
 import { acceptedChat } from "./chat-delivery-fixture";
@@ -118,15 +113,13 @@ function keep(
     selectedSessionId = input.sessionId ?? null,
     queued = false,
     failed = false,
-    mailbox,
   }: {
     selectedSessionId?: string | null;
     queued?: boolean;
     failed?: boolean;
-    mailbox?: ChatDraft["mailbox"];
   } = {},
 ) {
-  const draft = chatDraftOf(input, selectedSessionId, queued, mailbox);
+  const draft = chatDraftOf(input, selectedSessionId, queued);
   act(() =>
     saveChatDraft(
       app.stores.chat,
@@ -252,20 +245,14 @@ describe("a send drawn only in the session it was sent to", () => {
     expect(within(transcript()).queryByText("Sent from here")).toBeNull();
   });
 
-  it("leaves a new session's first message and an answer by the composer", () => {
+  it("leaves a new session's first message by the composer", () => {
     const { app } = fixture();
     keep(app, request({ requestId: "first", content: "First message" }), {
       selectedSessionId: null,
     });
-    keep(
-      app,
-      request({ requestId: "answer", content: "", causedBySourceDocId: "item" }),
-      { mailbox: { nodeDid: NODE, itemId: "item", summary: "An answer" } },
-    );
-    for (const id of ["first", "answer"]) expect(rowsOf(id)).toHaveLength(0);
+    expect(rowsOf("first")).toHaveLength(0);
     expect(feedback()).toHaveTextContent("Sending the message…");
     expect(feedback()).toHaveTextContent("First message");
-    expect(feedback()).toHaveTextContent("An answer");
   });
 });
 
@@ -356,7 +343,6 @@ describe("a send drawn only once it is saved", () => {
       SESSION,
       false,
       async () => true,
-      undefined,
       handedOver,
     );
     return { ...f, sent, send, reply, handedOver };

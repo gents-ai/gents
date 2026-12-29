@@ -36,6 +36,16 @@ async fn inference_activity_views_match_model_on_served_node() -> anyhow::Result
     let reader_did = reader.did().parse()?;
     GrantSet::OperatorUser.grant(&owner, &reader_did).await?;
     let access = db.client_access(&reader);
+    let mut sessions = Vec::new();
+    for node_did in ["node", "other-node"] {
+        let filed = gents_store::test_support::filed_input_as(
+            &owner,
+            "InferenceCall",
+            serde_json::json!({"node_did": node_did, "session_id": "activity"}),
+        )
+        .await;
+        sessions.push(filed["_filed_underID"].as_str().unwrap().to_owned());
+    }
     let cases =
         gents_lean_vocab::families::inference_activity_views_included::cases::<State, Mode>();
     assert!(!cases.is_empty());
@@ -46,6 +56,10 @@ async fn inference_activity_views_match_model_on_served_node() -> anyhow::Result
         let create = Create::new(
             Input::new()
                 .set(inference_call::CALL_ID, &call_id)
+                .set(
+                    inference_call::FILED_UNDER_ID,
+                    &sessions[usize::from(!input.same_node)],
+                )
                 .set(
                     inference_call::NODE_DID,
                     if input.same_node {

@@ -1,18 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@gents/ui/components/button";
-import { errorWords } from "../../../lib/reasonText";
-import { Notice } from "../../components/Notice";
-import { useApp } from "@/app/AppContext";
-import { workspace } from "@/app/workspace";
-import { navigate } from "@/lib/router";
-import { runtimeName } from "../../../hooks/chatDelivery";
-import {
-  goalDraftCommand,
-  goalDraftsFor,
-  loadGoalDrafts,
-  type GoalDraft,
-} from "../../../hooks/goalDrafts";
+import { errorWords } from "@/lib/reasonText";
+import { Notice } from "@/ui/components/Notice";
+import { useApp } from "@/ui/app/AppContext";
+import { workspace } from "@/ui/app/workspace";
+import { navigate } from "@/ui/lib/router";
+import { runtimeName } from "@/hooks/chatDelivery";
+import { goalDraftCommand, goalDraftsFor, type GoalDraft } from "@/hooks/goalDrafts";
 
 function description(draft: GoalDraft) {
   try {
@@ -38,11 +33,6 @@ export function GoalDeliveryFeedback() {
   const sending = stores.chat.use.sending();
   const commands = stores.chat.use.goalCommandsInFlight();
   const clientDid = snapshot?.client?.clientDid ?? null;
-  useEffect(() => {
-    const reload = () => stores.chat.setState(loadGoalDrafts());
-    window.addEventListener("storage", reload);
-    return () => window.removeEventListener("storage", reload);
-  }, [stores.chat]);
   const drafts = goalDraftsFor(entries, clientDid, nodeDid, sessionId);
   return (
     <>

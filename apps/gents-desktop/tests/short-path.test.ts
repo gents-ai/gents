@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { distinctNames, pathName, shortPath } from "@/lib/paths";
+import { distinctNames, pathName, shortPath } from "@/ui/lib/paths";
 
 describe("shortPath", () => {
   describe("as a tool row keeps its last three segments", () => {

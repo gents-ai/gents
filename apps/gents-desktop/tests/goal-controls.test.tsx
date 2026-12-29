@@ -4,38 +4,31 @@ import { appliedGoalResult } from "./goal-delivery-fixture";
 import { goalDeliveryStorage } from "./goal-delivery-storage";
 import type { GoalControlRequest } from "@source-inc/gents-desktop-client";
 
-import { SessionScreen } from "../src/ui/screens/SessionScreen";
+import { SessionScreen } from "@/ui/screens/SessionScreen";
 import type { DesktopSessionSnapshot } from "@source-inc/gents-desktop-client";
-import type { DesktopApp } from "../src/hooks/desktopApp";
+import type { DesktopApp } from "@/hooks/desktopApp";
 import { node, testApp, withApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 import { MemoryNavProvider } from "@gents/shell";
 import { composerText, typeInComposer } from "./composer-field";
 import { GOAL_REVISION, goalControl, observedGoal } from "./goal-state-fixture";
-import { writeSessionGoalRead } from "../src/hooks/sessionStore";
+import { writeSessionGoalRead } from "@/hooks/sessionStore";
 
-vi.mock("../src/ui/screens/Markdown", () => ({
+vi.mock("@/ui/screens/Markdown", () => ({
   CopyButton: () => null,
   Markdown: ({ children }: { children: string }) => <div>{children}</div>,
 }));
-vi.mock("@/lib/router", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/ui/lib/router")>()),
+vi.mock("@/ui/lib/router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/ui/lib/router")>()),
   navigate: vi.fn(),
 }));
-vi.mock("../src/ui/screens/BehaviorPicker", () => ({
+vi.mock("@/ui/screens/BehaviorPicker", () => ({
   AgentPicker: () => null,
 }));
 
 const NODE = deployment.nodeDid;
 const REVISION = GOAL_REVISION;
 beforeEach(() => {
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
   vi.stubGlobal("localStorage", goalDeliveryStorage());
 });
 afterEach(() => vi.unstubAllGlobals());

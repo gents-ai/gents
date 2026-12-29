@@ -8,9 +8,9 @@ import {
   hooksFromDraft,
   splitCommand,
   toHookDraft,
-} from "../src/ui/screens/agent/HooksRows";
+} from "@/ui/screens/agent/HooksRows";
 
-vi.mock("../src/lib/nativeShell", () => ({}));
+vi.mock("@/lib/nativeShell", () => ({}));
 
 const hook = (command: string[]): TaskHook => ({
   hook_id: "verify",

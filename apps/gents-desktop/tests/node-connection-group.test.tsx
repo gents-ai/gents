@@ -1,11 +1,11 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
-import type { NodeView } from "../src/hooks/fleetStore";
-import { nodeConnectionState } from "../src/ui/lib/nodeConnection";
-import { AgentScreen } from "../src/ui/screens/agent/AgentScreen";
-import { CONNECTION_GROUP } from "../src/ui/screens/agent/ConnectionGroup";
-import { href } from "../src/ui/lib/router";
+import type { NodeView } from "@/hooks/fleetStore";
+import { nodeConnectionState } from "@/ui/lib/nodeConnection";
+import { AgentScreen } from "@/ui/screens/agent/AgentScreen";
+import { CONNECTION_GROUP } from "@/ui/screens/agent/ConnectionGroup";
+import { href } from "@/ui/lib/router";
 import { node, renderIn, testApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 

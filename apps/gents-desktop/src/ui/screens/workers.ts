@@ -10,9 +10,9 @@ import type {
   SessionSummary,
 } from "@source-inc/gents-desktop-client";
 import { useShallow } from "zustand/react/shallow";
-import { useApp } from "@/app/AppContext";
-import { NO_SESSIONS, useFleet } from "@/hooks/useFleet";
-import { useSessionFacts } from "../hooks/useSelectedSession";
+import { useApp } from "@/ui/app/AppContext";
+import { NO_SESSIONS, useFleet } from "@/ui/hooks/useFleet";
+import { useSessionFacts } from "@/ui/hooks/useSelectedSession";
 
 export type Worker = {
   sessionId: string;

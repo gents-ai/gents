@@ -150,7 +150,8 @@ pub struct SessionTurnReport {
 
 /// An absent `requester_did` selects the session of that node and id whatever
 /// its requester; a present one must match the session's requester exactly.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SessionRef {
     pub node_did: String,
     pub session_id: String,
@@ -251,6 +252,84 @@ pub struct SessionResumeReceipt {
     pub session_id: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionAccessRole {
+    Reader,
+    Replier,
+}
+
+impl SessionAccessRole {
+    pub const ALL: [Self; 2] = [Self::Reader, Self::Replier];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Reader => "reader",
+            Self::Replier => "replier",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|role| role.as_str() == value)
+    }
+}
+
+pub const SESSION_ACCESS_GRANT_PATH: &str = "/sessions/access/grant";
+pub const SESSION_ACCESS_REVOKE_PATH: &str = "/sessions/access/revoke";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionAccessInput {
+    pub session: SessionRef,
+    pub subject_did: String,
+    pub role: SessionAccessRole,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionAccessListInput {
+    pub session: Option<SessionRef>,
+    pub include_revoked: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionAccessGrantView {
+    pub doc_id: String,
+    pub session_doc_id: String,
+    pub node_did: String,
+    pub session_id: String,
+    pub agent_did: String,
+    pub subject_did: String,
+    pub role: SessionAccessRole,
+    pub granted_by_did: String,
+    pub granted_at: String,
+    pub revoked_at: Option<String>,
+    pub revoked_by_did: Option<String>,
+}
+
+impl SessionAccessGrantView {
+    pub fn active(&self) -> bool {
+        self.revoked_at.is_none()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionAccessReceipt {
+    pub grant: SessionAccessGrantView,
+    pub keeps_read: bool,
+    pub keeps_reply: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionAccessRevokeReceipt {
+    pub session_doc_id: String,
+    pub node_did: String,
+    pub session_id: String,
+    pub subject_did: String,
+    pub role: SessionAccessRole,
+    pub kept_read: bool,
+    pub kept_reply: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ResumeBlocker {
@@ -283,6 +362,8 @@ impl std::fmt::Display for ResumeBlocker {
 pub enum SessionOperationError {
     #[error("{0} is required")]
     FieldRequired(&'static str),
+    #[error("{field} must be a valid DID, got {value:?}")]
+    InvalidDid { field: &'static str, value: String },
     #[error("this operation needs an authenticated client identity")]
     IdentityRequired,
     #[error("session {session_id} was not found on node {node_did} in this client's scope")]
@@ -376,6 +457,7 @@ impl SessionOperationError {
     pub fn code(&self) -> &'static str {
         match self {
             Self::FieldRequired(_) => "field_required",
+            Self::InvalidDid { .. } => "invalid_did",
             Self::IdentityRequired => "identity_required",
             Self::NotFound { .. } => "session_not_found",
             Self::Ambiguous { .. } => "session_ambiguous",
@@ -399,18 +481,21 @@ impl SessionOperationError {
         }
     }
 
-    pub fn next_call(&self) -> NextCall {
-        match self {
-            Self::FieldRequired(_)
-            | Self::RevisionOutOfRange { .. }
-            | Self::ForkTurnOutOfRange { .. }
+    pub fn next_call(&self) -> Option<NextCall> {
+        Some(match self {
+            Self::Passthrough(_) => return None,
+            Self::ForkTurnOutOfRange { .. }
             | Self::ForkMessageNotEditable { .. }
             | Self::ForkChildNotCanonical { .. }
-            | Self::CrossAgentForkUnavailable
-            | Self::Passthrough(_) => NextCall::VerbHelp {
+            | Self::CrossAgentForkUnavailable => NextCall::VerbHelp {
                 resource: "session",
                 verb: "fork",
             },
+            Self::FieldRequired(_) | Self::InvalidDid { .. } | Self::RevisionOutOfRange { .. } => {
+                NextCall::ResourceHelp {
+                    resource: "session",
+                }
+            }
             Self::IdentityRequired
             | Self::ForkClientMismatch { .. }
             | Self::RemoteNodeUnsupported { .. } => NextCall::Inspect { resource: "node" },
@@ -431,7 +516,7 @@ impl SessionOperationError {
                 resource: "request",
             },
             Self::AgentUnavailable { .. } => NextCall::List { resource: "agent" },
-        }
+        })
     }
 
     pub fn source_passthrough(&self) -> Option<&(dyn Error + Send + Sync + 'static)> {

@@ -4,7 +4,7 @@ import type {
   PendingQueueEntryView,
   PendingTurnView,
 } from "@source-inc/gents-desktop-client";
-import { PendingTray } from "../src/ui/screens/PendingTray";
+import { PendingTray } from "@/ui/screens/PendingTray";
 import { renderIn, testApp } from "./app-fixture";
 import { moveDisabled, moveItem } from "./pending-tray-menu";
 
@@ -182,6 +182,24 @@ describe("pending message controls", () => {
         requestDocId: "doc-b",
       }),
     );
+  });
+
+  it("offers no steer behind a message already steered", () => {
+    const queue = [{ ...entry("b"), steerable: false }, entry("a")];
+    renderIn(
+      testApp(),
+      <PendingTray
+        queued={queue.map((row, index) => turn(row, `2026-10-10T00:00:0${index}Z`))}
+        queue={queue}
+        onEdit={vi.fn()}
+        onSteer={vi.fn()}
+      />,
+    );
+    expect(screen.getAllByTestId("queued-text").map((row) => row.textContent)).toEqual([
+      "message b",
+      "message a",
+    ]);
+    expect(screen.queryByRole("button", { name: "Steer" })).toBeNull();
   });
 
   it("says on hover how each queued message will be sent", () => {

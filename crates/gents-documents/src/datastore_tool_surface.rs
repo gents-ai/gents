@@ -63,18 +63,24 @@ pub async fn list_datastore_tool_surfaces(
     )?;
     let owner = escape_graphql_string(node_did);
     let query = format!(
-        "{{ DatastoreToolSurface(filter: {{ node_did: {{ _eq: \"{owner}\" }} }}) {{ {} }} }}",
+        "{{ DatastoreToolSurface(filter: {{ node_did: {{ _eq: \"{owner}\" }} }}) {{ _docID tenant_id {} }} }}",
         fields.join(" "),
     );
-    let response = access.execute(&query).await?;
+    let mut response = access
+        .execute_configuration(node_did, &query, &["DatastoreToolSurface"])
+        .await?;
     let rows = response
-        .get("data")
-        .and_then(|data| data.get("DatastoreToolSurface"))
-        .and_then(serde_json::Value::as_array)
+        .get_mut("data")
+        .and_then(|data| data.get_mut("DatastoreToolSurface"))
+        .and_then(serde_json::Value::as_array_mut)
         .ok_or_else(|| anyhow::anyhow!("surface query returned no row array"))?;
     let mut ids = rapidhash::RapidHashSet::default();
-    rows.iter()
+    rows.iter_mut()
         .map(|row| {
+            if let Some(row) = row.as_object_mut() {
+                row.remove("_docID");
+                row.remove("tenant_id");
+            }
             let surface: DatastoreToolSurfaceDocument = serde_json::from_value(row.clone())?;
             anyhow::ensure!(surface.node_did == node_did, "surface owner mismatch");
             anyhow::ensure!(

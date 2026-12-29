@@ -4,10 +4,11 @@ use gents_session::usage::context_details::load_session_context_details;
 /// A current capture record holding `body` as one block document, committed
 /// as written.
 async fn single_block_capture(node: &defra_node::Node, body: &str) -> String {
+    let session = gents_store::test_support::bare_session(node, PIN_FIXED_DID, "session-a").await;
     let created = node
         .execute(&format!(
             r#"mutation {{create_RenderedRequestBlock(input: {{
-                content_key:"{}", payload:"{}", byte_len:{}
+                _filed_underID:"{session}", content_key:"{}", payload:"{}", byte_len:{}
             }}) {{_docID}}}}"#,
             gents_inference::rendered_request::encoding::block_content_key(body.as_bytes()),
             escape_graphql_string(body),
@@ -77,7 +78,9 @@ async fn captured_context_details_require_exact_owner_and_admission_identity() {
         escape_graphql_string(&single_block_capture(&node, &body.to_string()).await),
         escape_graphql_string(&json!({"admission":{"call_id":context.call_id}}).to_string())
     );
-    let inserted = node.execute(&mutation).await;
+    let inserted = node
+        .execute(&gents_store::test_support::filed_rows(&node, &mutation).await)
+        .await;
     assert!(!inserted.has_errors(), "{:?}", inserted.errors);
     let details = load_session_context_details(
         &gents_store::config_client::ConfigAccess::local_as(
@@ -141,7 +144,9 @@ async fn captured_context_details_require_exact_owner_and_admission_identity() {
         escape_graphql_string(&missing_block_capture),
         escape_graphql_string(&json!({"admission":{"call_id":context.call_id}}).to_string())
     );
-    let inserted = node.execute(&mutation).await;
+    let inserted = node
+        .execute(&gents_store::test_support::filed_rows(&node, &mutation).await)
+        .await;
     assert!(!inserted.has_errors(), "{:?}", inserted.errors);
     assert!(load_session_context_details(
         &gents_store::config_client::ConfigAccess::local_as(
@@ -186,7 +191,9 @@ async fn captured_context_details_require_exact_owner_and_admission_identity() {
             escape_graphql_string(&single_block_capture(&node, &request_json).await),
             escape_graphql_string(&provenance_json),
         );
-        let inserted = node.execute(&mutation).await;
+        let inserted = node
+            .execute(&gents_store::test_support::filed_rows(&node, &mutation).await)
+            .await;
         assert!(!inserted.has_errors(), "{:?}", inserted.errors);
         assert!(load_session_context_details(
             &gents_store::config_client::ConfigAccess::local_as(
@@ -245,11 +252,11 @@ async fn ui_accounting_separates_compaction_usage_from_current_context() {
         let mut accounting = before.latest_context.as_ref().unwrap().accounting.clone();
         accounting.estimated_input_tokens = input;
         let encoded = escape_graphql_string(&serde_json::to_string(&accounting).unwrap());
-        let response = node.execute(&format!(r#"mutation {{ create_InferenceCall(input: {{
+        let response = node.execute(&gents_store::test_support::filed_rows(&node, &format!(r#"mutation {{ create_InferenceCall(input: {{
                 call_id: "{id}", call_kind: "{kind}", backend_id: "backend-a", call_state: "completed", call_seq: {sequence}, request_id: "request-a-new",
                 request_doc_id: "{}", node_did: "did:key:z6Mkmuzzq2Ea9TgVB5EnaeY655fERuo15hrBtsL2oT3arco7", queued_at: "2026-06-04T12:00:00Z",
                 prompt_tokens: 10, completion_tokens: 5, cached_input_tokens: 0, usage_completeness: "complete", context_accounting_json: "{encoded}"
-            }}) {{_docID}} }}"#, escape_graphql_string(doc))).await;
+            }}) {{_docID}} }}"#, escape_graphql_string(doc))).await).await;
         gents_store::graphql::ensure_no_errors(&response, "context generation fixture").unwrap();
         let observed = load_session_investigation(
             &gents_store::config_client::ConfigAccess::local_as(

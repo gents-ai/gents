@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { ITerminalOptions } from "@xterm/xterm";
-import { openTerminal } from "../src/ui/screens/terminal";
+import { openTerminal } from "@/ui/screens/terminal";
 
 const fixture = vi.hoisted(() => ({
   options: null as ITerminalOptions | null,

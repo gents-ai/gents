@@ -135,9 +135,15 @@ async fn load_candidates_short_circuits_when_no_failed_wakes_exist() {
             let session_doc = &session_doc;
             Box::pin(async move {
                 let response = txn
-                    .execute(&format!(
-                        "mutation {{ create_AgentRequest(input: {literal}) {{ _docID }} }}"
-                    ))
+                    .execute(
+                        &gents_store::test_support::filed_rows_in_txn(
+                            txn,
+                            &format!(
+                                "mutation {{ create_AgentRequest(input: {literal}) {{ _docID }} }}"
+                            ),
+                        )
+                        .await,
+                    )
                     .await?;
                 let doc = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
                 let (agent_doc, _) = gents_documents::read_desired_state_record_in_txn(
@@ -216,9 +222,15 @@ async fn redrive_skips_pin_queries_for_already_redriven_and_non_wake_rows() {
                     let session_doc = &session_doc;
                     Box::pin(async move {
                         let response = txn
-                            .execute(&format!(
+                            .execute(
+                                &gents_store::test_support::filed_rows_in_txn(
+                                    txn,
+                                    &format!(
                                 "mutation {{ create_AgentRequest(input: {literal}) {{ _docID }} }}"
-                            ))
+                            ),
+                                )
+                                .await,
+                            )
                             .await?;
                         let doc = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
                         let (agent_doc, _) = gents_documents::read_desired_state_record_in_txn(
@@ -338,5 +350,216 @@ async fn redrive_skips_pin_queries_for_already_redriven_and_non_wake_rows() {
             .any(|(_, doc)| doc.contains("retry_parent_request_doc_id: { _neq: null }")),
         "successor lookup must be scoped to candidate doc IDs rather than scanning all retries"
     );
+    db.node.shutdown().await.expect("shut down test node");
+}
+
+#[nuclei::test]
+async fn standing_usage_limit_defers_background_wake_until_reset_or_later_completion() {
+    let db = AgentHome::start("wake-usage-limit-defer").await;
+    let node_did = db.node_did();
+    let agent_did = db.agent_did();
+    let requester = db.user.did();
+    let session = "wake-usage-limit-session";
+    let session_doc = crate::test_support::create_agent_owned_session_at(
+        &db.agent_access,
+        node_did,
+        session,
+        Some(requester),
+        "2026-01-01T00:00:00Z",
+    )
+    .await;
+    let terminalized_at = (chrono::Utc::now() - chrono::Duration::hours(1)).to_rfc3339();
+    let wake_input: gents_protocol::request_input::RequestInput =
+        gents_protocol::request_input::RequestInput {
+            queue: Some(gents_protocol::request_input::RequestQueue {
+                delivery: Default::default(),
+                position: None,
+                source: gents_protocol::request_input::QueueSource::BackgroundCompletion,
+                policy: gents_protocol::request_input::QueuePolicy::Coalesce,
+                key: Some(
+                    gents_protocol::request_input::QueueSource::BackgroundCompletion
+                        .queue_key(session),
+                ),
+                queued_after_request_id: None,
+                interrupted_request_id: None,
+                background_completion_wake_version: Some(1),
+            }),
+            ..Default::default()
+        };
+    let literal = gents_protocol::graphql::graphql_input_literal(&json!({
+        "_filed_underID": session_doc,
+        "request_id": "usage-limited-wake",
+        "purpose": "normal",
+        "node_did": node_did,
+        "requester_did": requester,
+        "agent_did": agent_did,
+        "session_id": session,
+        "content": "wake",
+        "input": wake_input,
+        "execution_origin": "scheduled",
+        "lifecycle_state": "failed",
+        "failure_reason": "usage limit reached",
+        "created_at": terminalized_at,
+        "terminalized_at": terminalized_at,
+        "retry_count": 0,
+        "retry_root_request": "usage-limited-wake",
+        "terminal_redrive_attempts": 0,
+        "request_hop": 0,
+    }))
+    .unwrap();
+    let wake_doc = db
+        .agent_access
+        .transact_write("test.wake_usage_limit.seed_request", |txn| {
+            let literal = &literal;
+            let session_doc = &session_doc;
+            Box::pin(async move {
+                let response = txn
+                    .execute(&format!(
+                        "mutation {{ create_AgentRequest(input: {literal}) {{ _docID }} }}"
+                    ))
+                    .await?;
+                let doc = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
+                let (agent_doc, _) = gents_documents::read_desired_state_record_in_txn(
+                    txn,
+                    gents_store::collection::Collection::Agent,
+                    node_did,
+                    agent_did,
+                )
+                .await?
+                .ok_or_else(|| anyhow::anyhow!("fixture Agent unavailable"))?;
+                crate::request::lifecycle::stage_request_relationships_in_txn(
+                    txn,
+                    &doc,
+                    &agent_doc,
+                    session_doc,
+                    agent_did,
+                )
+                .await?;
+                Ok::<_, anyhow::Error>(doc)
+            })
+        })
+        .await
+        .unwrap();
+    crate::test_support::seed_wake_notification_message(
+        &db.agent_access,
+        node_did,
+        &identity::Did::new(agent_did).unwrap(),
+        session,
+        Some(requester),
+        &wake_doc,
+        "usage-limited-wake",
+        2,
+        &terminalized_at,
+    )
+    .await;
+    crate::request::retry_budget::write_pin(
+        db.node.clone(),
+        db.node_identity.clone(),
+        node_did,
+        &wake_doc,
+        3,
+    )
+    .await
+    .unwrap();
+
+    let profile_resp = db
+        .agent_access
+        .execute(&format!(
+            r#"{{ InferenceProfile(filter: {{ node_did: {{ _eq: "{}" }}, profile_id: {{ _eq: "{}:inference" }} }}) {{ backend_id model_name }} }}"#,
+            gents_store::graphql::escape_graphql_string(node_did),
+            gents_store::graphql::escape_graphql_string(agent_did),
+        ))
+        .await
+        .unwrap();
+    let backend_id = profile_resp["data"]["InferenceProfile"][0]["backend_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let model_name = profile_resp["data"]["InferenceProfile"][0]["model_name"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let future_reset = (chrono::Utc::now() + chrono::Duration::hours(48)).to_rfc3339();
+    let refused_at = (chrono::Utc::now() - chrono::Duration::minutes(30)).to_rfc3339();
+    let call_literal = gents_protocol::graphql::graphql_input_literal(&json!({
+        "_filed_underID": session_doc,
+        "call_id": "call-usage-limited-1",
+        "node_did": node_did,
+        "request_id": "usage-limited-wake",
+        "request_doc_id": wake_doc,
+        "agent_did": agent_did,
+        "session_id": session,
+        "backend_id": backend_id,
+        "model_name": model_name,
+        "call_kind": "turn",
+        "attempt": 1,
+        "call_state": "failed",
+        "failure_reason": "usage limit reached",
+        "provider_limit": gents_protocol::provider_limit::ProviderLimitVerdict::UsageLimited.as_str(),
+        "provider_limit_resets_at": future_reset,
+        "queued_at": refused_at,
+        "ended_at": refused_at,
+    }))
+    .unwrap();
+    db.agent_access
+        .write(
+            "test.wake_usage_limit.seed_failed_call",
+            &format!("mutation {{ create_InferenceCall(input: {call_literal}) {{ _docID }} }}"),
+        )
+        .await
+        .unwrap();
+
+    let agent_identity: std::sync::Arc<dyn NodeIdentity> = db.agent_identity.clone();
+    let deferred =
+        crate::request::lifecycle::RequestLifecycle::redrive_failed_background_wakeups_with_identities(
+            &db.node,
+            node_did,
+            std::slice::from_ref(&agent_identity),
+        )
+        .await
+        .unwrap();
+    assert_eq!(deferred.deferred, 1);
+    assert_eq!(deferred.redriven, 0);
+
+    let completed_at = (chrono::Utc::now() - chrono::Duration::minutes(1)).to_rfc3339();
+    let completed_literal = gents_protocol::graphql::graphql_input_literal(&json!({
+        "_filed_underID": session_doc,
+        "call_id": "call-completed-after-limit",
+        "node_did": node_did,
+        "request_id": "other-request",
+        "request_doc_id": "other-request-doc",
+        "agent_did": agent_did,
+        "session_id": session,
+        "backend_id": backend_id,
+        "model_name": model_name,
+        "call_kind": "turn",
+        "attempt": 1,
+        "call_state": "completed",
+        "queued_at": completed_at,
+        "ended_at": completed_at,
+    }))
+    .unwrap();
+    db.agent_access
+        .write(
+            "test.wake_usage_limit.seed_completed_call",
+            &format!(
+                "mutation {{ create_InferenceCall(input: {completed_literal}) {{ _docID }} }}"
+            ),
+        )
+        .await
+        .unwrap();
+
+    let recovered =
+        crate::request::lifecycle::RequestLifecycle::redrive_failed_background_wakeups_with_identities(
+            &db.node,
+            node_did,
+            std::slice::from_ref(&agent_identity),
+        )
+        .await
+        .unwrap();
+    assert_eq!(recovered.redriven, 1);
+    assert_eq!(recovered.deferred, 0);
+
     db.node.shutdown().await.expect("shut down test node");
 }

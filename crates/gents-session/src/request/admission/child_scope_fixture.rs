@@ -45,6 +45,7 @@ pub(super) struct RepairObservation {
 }
 
 async fn create_document(access: &ConfigAccess, collection: &str, input: Value) -> String {
+    let input = gents_store::test_support::filed_input_as(access, collection, input).await;
     let input = gents_protocol::graphql::graphql_input_literal(&input).unwrap();
     let result = access
         .write(
@@ -57,9 +58,11 @@ async fn create_document(access: &ConfigAccess, collection: &str, input: Value) 
 }
 
 /// Signs exactly the fields production verifies, so an absent requester is
-/// signed as absent; an invalid signature covers different content.
+/// signed as absent; an invalid signature covers different content. The row is
+/// filed under the session `session_doc`, whatever session its text names.
 async fn write_request(
     access: &ConfigAccess,
+    session_doc: &str,
     signer: &dyn NodeIdentity,
     mut create: AgentRequestCreate,
     requester: Option<String>,
@@ -85,10 +88,24 @@ async fn write_request(
         );
     }
     let response = access
-        .write("test.child_scope.request", &mutation)
+        .write(
+            "test.child_scope.request",
+            &mutation.replacen(
+                "(input: {",
+                &format!("(input: {{ _filed_underID: \"{session_doc}\","),
+                1,
+            ),
+        )
         .await
         .unwrap();
     gents_store::graphql::created_doc_id(&response, "AgentRequest").unwrap()
+}
+
+/// A session `agent_did` opened for itself, the only place it may file rows.
+async fn own_session(access: &ConfigAccess, node_did: &str, agent_did: &str) -> String {
+    let row = json!({"node_did": node_did, "session_id": "own-session", "agent_did": agent_did});
+    let filed = gents_store::test_support::filed_input_as(access, "AgentRequest", row).await;
+    filed["_filed_underID"].as_str().unwrap().to_owned()
 }
 
 fn absent_doc() -> String {
@@ -241,6 +258,7 @@ impl ChildScopeWorld {
         );
         world.decoy_doc = write_request(
             &root_access,
+            &world.session_doc,
             &world.root,
             decoy,
             Some(world.root.did().to_owned()),
@@ -259,6 +277,7 @@ impl ChildScopeWorld {
             let requester = world.requester(b.parent_requester.as_deref());
             world.parent_doc = write_request(
                 &root_access,
+                &world.session_doc,
                 &world.root,
                 create,
                 requester,
@@ -314,9 +333,15 @@ impl ChildScopeWorld {
                 } else {
                     (&world.foreign_access, world.foreign.as_ref())
                 };
+            let filed_under = if signer_did == world.agent.did() {
+                world.session_doc.clone()
+            } else {
+                own_session(access, world.root.did(), &signer_did).await
+            };
             let requester = world.requester(b.auxiliary_requester.as_deref());
             world.aux_doc = write_request(
                 access,
+                &filed_under,
                 signer,
                 create,
                 requester,
@@ -371,8 +396,7 @@ impl ChildScopeWorld {
         match symbol {
             Some("agent") => self.agent_access.clone(),
             Some("other") => self.foreign_access.clone(),
-            None => ConfigAccess::local(self.node.clone()),
-            Some(value) => panic!("unknown modeled actor {value}"),
+            other => panic!("unknown modeled actor {other:?}"),
         }
     }
 
@@ -442,6 +466,7 @@ impl ChildScopeWorld {
     fn child_input(&self, input: &ChildScopeInput) -> Value {
         let b = &input.binding;
         let common = json!({
+            "_filed_underID": self.session_doc,
             "node_did": self.did(&b.child_node),
             "session_id": self.session(&b.child_session),
             "session_doc_id": self.doc(&b.child_session_doc),
@@ -503,32 +528,56 @@ impl ChildScopeWorld {
         Value::Object(row)
     }
 
-    /// Writes the modeled child as its native owner, completes and revokes its
-    /// link when the case starts there, runs production's detached repair as
+    /// Writes the modeled child as its native owner, who is refused unless it may
+    /// file under the session, completes and revokes its link when the case
+    /// starts there, runs production's detached repair as
     /// the authenticated repairer, and observes the outcome. A child is granted
     /// when the session's reader can read it and a node member without
     /// relationships cannot.
     pub async fn repair(&self, input: &ChildScopeInput) -> RepairObservation {
         let collection = input.binding.collection.clone();
-        let creator = self.access(input.native_owner.as_deref());
         let row = self.child_input(input);
+        let document = format!(
+            "mutation($input: {collection}MutationInputArg!) {{ create_{collection}(input: $input) {{ _docID }} }}"
+        );
+        if input.native_owner.is_none() {
+            assert!(!input.creator_may_file, "{}", input.name);
+            let refused = self
+                .node
+                .runner()
+                .execute(
+                    defra_node::QueryRequest::new(&document)
+                        .with_variables(json!({ "input": row })),
+                )
+                .await;
+            assert!(
+                refused.errors.iter().any(|error| error
+                    .message
+                    .contains("not authorized to perform operation. Permission: get-collection")),
+                "{}: {:?}",
+                input.name,
+                refused.errors
+            );
+        }
+        let creator = self.access(input.native_owner.as_deref().or(Some("other")));
         let create = creator.transact_write("test.child_scope.create", |txn| {
-            let (collection, row) = (&collection, &row);
+            let (collection, row, document) = (&collection, &row, &document);
             Box::pin(async move {
                 let response = txn
-                    .execute_with_variables(
-                        &format!(
-                            "mutation($input: {collection}MutationInputArg!) {{ create_{collection}(input: $input) {{ _docID }} }}"
-                        ),
-                        &json!({"input": row}),
-                    )
+                    .execute_with_variables(document, &json!({"input": row}))
                     .await?;
-                Ok::<_, anyhow::Error>(gents_store::graphql::created_doc_id(
-                    &response, collection,
-                )?)
+                Ok::<_, anyhow::Error>(gents_store::graphql::created_doc_id(&response, collection)?)
             })
         });
-        let child = if input.committed {
+        let child = if !input.creator_may_file {
+            let refused = create.await.expect_err(&input.name);
+            assert!(
+                format!("{refused:#}").contains("not authorized to create"),
+                "{}: {refused:#}",
+                input.name
+            );
+            None
+        } else if input.committed {
             Some(create.await.unwrap())
         } else {
             let (result, _) =

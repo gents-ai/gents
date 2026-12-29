@@ -216,7 +216,7 @@ async fn goal_usage_auto_resume_deletion_and_concurrent_repair_scenarios() {
                 Box::pin(async move {
                     let response = txn.execute_with_variables(
                         "mutation($input: InferenceCallMutationInputArg!) { create_InferenceCall(input: $input) { _docID } }",
-                        &json!({"input": input}),
+                        &gents_store::test_support::filed_under(input, session_doc_id),
                     ).await?;
                     let doc = gents_store::graphql::created_doc_id(&response, "InferenceCall")?;
                     txn.add_resource_relationship("InferenceCall", &doc, "parent", "sessions", session_doc_id).await?;
@@ -340,6 +340,24 @@ async fn goal_usage_auto_resume_deletion_and_concurrent_repair_scenarios() {
         )
         .await
         .unwrap();
+        let session = user_access
+            .execute(
+                r#"{ AgentSession(filter: { session_id: { _eq: "delete-session" } }) { _docID } }"#,
+            )
+            .await
+            .unwrap();
+        gents_store::test_support::relationships::actor_in_txn(
+            user_access,
+            "AgentSession",
+            session["data"]["AgentSession"][0]["_docID"]
+                .as_str()
+                .unwrap(),
+            "reader",
+            &identity::Did::new(owner).unwrap(),
+            false,
+        )
+        .await
+        .unwrap();
         let denied = delete_goal_from_access(&gh.admin, &goal).await;
         assert!(
             denied.is_err(),
@@ -419,7 +437,7 @@ async fn goal_usage_auto_resume_deletion_and_concurrent_repair_scenarios() {
         let session_doc = gh.create_shared_session("repair-session").await;
         let input = json!({
             "goal_id": "race-goal", "creation_key": "race-claim", "node_did": owner,
-            "session_id": "repair-session", "session_doc_id": session_doc, "requester_did": user.did(),
+            "session_id": "repair-session", "session_doc_id": session_doc, "_filed_underID": session_doc, "requester_did": user.did(),
             "agent_did": agent.did(), "creator_did": user.did(), "parent_linked": false,
             "objective": "Finish work", "created_at": "2026-11-04T00:00:00Z"
         });
@@ -535,7 +553,7 @@ async fn goal_and_claim_publication_links_match_lean() {
         };
         let input = json!({
             "goal_id": goal_id, "creation_key": creation_key, "node_did": runtime_did,
-            "session_id": session_id, "session_doc_id": session_doc, "requester_did": user_did,
+            "session_id": session_id, "session_doc_id": session_doc, "_filed_underID": session_doc, "requester_did": user_did,
             "agent_did": agent_did, "creator_did": actor, "parent_linked": mode == "fresh",
             "objective": "Finish work", "created_at": "2026-11-04T00:00:00Z"
         });
@@ -624,12 +642,6 @@ async fn goal_and_claim_publication_links_match_lean() {
                     "reader",
                     &identity::Did::new(actor).unwrap(),
                 )
-                .await
-                .unwrap();
-        }
-        if mode == "partial" {
-            access
-                .add_resource_relationship(collection, &doc, "parent", "sessions", &session_doc)
                 .await
                 .unwrap();
         }

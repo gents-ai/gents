@@ -8,7 +8,7 @@ use gents_service::home_state::resolve_node_did;
 use gents_store::config_client::ConfigAccess;
 
 use crate::access::resolve_config_access;
-use crate::args::{JobPromoteArgs, OutputFormat};
+use crate::args::{JobPromoteArgs, TextJsonOutputFormat};
 use crate::report::print_json;
 
 pub mod promote;
@@ -140,14 +140,10 @@ pub async fn job_promote_value(args: JobPromoteArgs) -> Result<serde_json::Value
 }
 
 pub async fn job_promote(args: JobPromoteArgs) -> Result<()> {
-    let format = args.output.ensure_supported(
-        "automation job promote",
-        &[OutputFormat::Text, OutputFormat::Json],
-    )?;
-    let report = job_promote_report(&args, format == OutputFormat::Text).await?;
-    match format {
-        OutputFormat::Json => print_json(&report),
-        _ => {
+    let report = job_promote_report(&args, args.output == TextJsonOutputFormat::Text).await?;
+    match args.output {
+        TextJsonOutputFormat::Json => print_json(&report),
+        TextJsonOutputFormat::Text => {
             println!(
                 "promoted: {}; call it with args and agent_budget",
                 report.plugin

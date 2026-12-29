@@ -90,17 +90,6 @@ test.describe("desktop stable screenshot states", () => {
     await captureStableScreenshot(page, testInfo, "reconciliation-delete-confirmation");
     await expect(page.getByRole("alertdialog")).toHaveCSS("opacity", "1");
 
-    await gotoHarness(page, "mailbox-overflow");
-    const mailbox = page.getByRole("link", { name: "Mailbox" });
-    if (!(await mailbox.first().isVisible())) {
-      await page.getByRole("button", { name: "Menu" }).click();
-    }
-    await page.getByRole("link", { name: "Mailbox" }).last().click();
-    await expect(page.getByTestId("mailbox-screen")).toBeVisible();
-    const mobileNavigation = page.getByRole("dialog", { name: "Sidebar" });
-    await expect(mobileNavigation).not.toBeVisible();
-    await captureStableScreenshot(page, testInfo, "reconciliation-mailbox-overflow");
-
     await gotoHarness(page, "coding");
     await page
       .getByTestId("sessions-screen")

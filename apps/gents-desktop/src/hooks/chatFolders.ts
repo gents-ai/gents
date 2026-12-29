@@ -1,4 +1,4 @@
-import { isWorkingNode } from "../ui/lib/nodes";
+import { isWorkingNode } from "@/ui/lib/nodes";
 import type { ChatStore } from "./chatStore";
 import { listedSession, nodeOf, type FleetState } from "./fleetStore";
 

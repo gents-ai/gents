@@ -10,8 +10,8 @@ import {
 import userEvent from "@testing-library/user-event";
 import { Toaster } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { selection } from "../src/hooks/selectionStore";
-import { href, type Route } from "../src/ui/lib/router";
+import { selection } from "@/hooks/selectionStore";
+import { href, type Route } from "@/ui/lib/router";
 import {
   publishSnapshot,
   renderIn,
@@ -21,27 +21,24 @@ import {
 } from "./app-fixture";
 
 import type { DesktopClientSnapshot } from "@source-inc/gents-desktop-client";
-import { AgentPanel } from "../src/ui/screens/agent/AgentPanel";
-import { AgentEditor } from "../src/ui/screens/agent/BehaviorEditor";
-import { AgentsPanel } from "../src/ui/screens/agent/BehaviorsPanel";
-import { newAgentView } from "../src/ui/screens/agent/behaviorDraft";
-import { ContextsPanel } from "../src/ui/screens/agent/ContextsPanel";
-import { EventSourcesPanel } from "../src/ui/screens/agent/EventSourcesPanel";
-import { InferencePanel } from "../src/ui/screens/agent/InferencePanel";
-import { useAccounts } from "../src/ui/hooks/useProviders";
-import {
-  ProfileEditor,
-  newProfileDocument,
-} from "../src/ui/screens/agent/ProfileEditor";
-import { ProfilesPanel } from "../src/ui/screens/agent/ProfilesPanel";
-import { ProfileSheet } from "../src/ui/screens/agent/ProfileSheet";
-import { SetupScreen } from "../src/ui/screens/setup/SetupScreen";
-import { SchedulesPanel } from "../src/ui/screens/agent/SchedulesPanel";
-import { SkillsPanel } from "../src/ui/screens/agent/SkillsPanel";
-import { TasksPanel } from "../src/ui/screens/agent/TasksPanel";
-import { ToolServicesPanel } from "../src/ui/screens/agent/ToolServicesPanel";
-import { ToolsPanel } from "../src/ui/screens/agent/ToolsPanel";
-import { TriggersPanel } from "../src/ui/screens/agent/TriggersPanel";
+import { AgentPanel } from "@/ui/screens/agent/AgentPanel";
+import { AgentEditor } from "@/ui/screens/agent/BehaviorEditor";
+import { AgentsPanel } from "@/ui/screens/agent/BehaviorsPanel";
+import { newAgentView } from "@/ui/screens/agent/behaviorDraft";
+import { ContextsPanel } from "@/ui/screens/agent/ContextsPanel";
+import { EventSourcesPanel } from "@/ui/screens/agent/EventSourcesPanel";
+import { InferencePanel } from "@/ui/screens/agent/InferencePanel";
+import { useAccounts } from "@/ui/hooks/useProviders";
+import { ProfileEditor, newProfileDocument } from "@/ui/screens/agent/ProfileEditor";
+import { ProfilesPanel } from "@/ui/screens/agent/ProfilesPanel";
+import { ProfileSheet } from "@/ui/screens/agent/ProfileSheet";
+import { SetupScreen } from "@/ui/screens/setup/SetupScreen";
+import { SchedulesPanel } from "@/ui/screens/agent/SchedulesPanel";
+import { SkillsPanel } from "@/ui/screens/agent/SkillsPanel";
+import { TasksPanel } from "@/ui/screens/agent/TasksPanel";
+import { ToolServicesPanel } from "@/ui/screens/agent/ToolServicesPanel";
+import { ToolsPanel } from "@/ui/screens/agent/ToolsPanel";
+import { TriggersPanel } from "@/ui/screens/agent/TriggersPanel";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 
 type MockApi = Record<string, ReturnType<typeof vi.fn>>;
@@ -656,6 +653,39 @@ describe("configuration panels", () => {
       },
     );
 
+    it("directs Codex recovery to desktop when OpenAI offers only API keys", async () => {
+      const { api, app } = harness();
+      api.getInferenceSetupCatalog.mockResolvedValue(openAiCatalog);
+      const blocked = {
+        ...deployment,
+        inferenceBackends: [
+          {
+            ...deployment.inferenceBackends[0]!,
+            providerKind: "ChatGptCodex" as const,
+          },
+        ],
+        nodeReadiness: {
+          ...deployment.nodeReadiness,
+          source: { state: "current" as const },
+          activeGeneration: 4,
+          routerGeneration: 4,
+          agents: [
+            {
+              state: "unavailable" as const,
+              agentDid: deployment.agents[0]!.agentDid,
+              reason: "credentials_required" as const,
+            },
+          ],
+        },
+      };
+      renderIn(app, <InferencePanel deployment={blocked} />);
+      const recovery = screen.getByTestId("inference-account-recovery");
+      expect(
+        await within(recovery).findByText(/Sign in from the desktop app/),
+      ).toBeVisible();
+      expect(recovery).not.toHaveTextContent("reconnect");
+    });
+
     it("never borrows another account for a backend in the list", async () => {
       const { api, app } = harness();
       api.listProviderAccounts.mockResolvedValue([
@@ -801,6 +831,27 @@ describe("configuration panels", () => {
           />,
         );
         expect(await screen.findByText("Signed in · finish setup")).toBeVisible();
+      });
+
+      it("offers API-key setup when a saved Codex sign-in is unavailable here", async () => {
+        const { api, app } = harness();
+        api.getInferenceSetupCatalog.mockResolvedValue(openAiCatalog);
+        api.listProviderAccounts.mockResolvedValue([
+          account("chatgpt-codex", null, "Main"),
+        ]);
+        renderIn(
+          app,
+          <InferencePanel
+            deployment={{
+              ...rowsDeployment,
+              inferenceBackends: [],
+              inferenceProfiles: [],
+            }}
+          />,
+        );
+        expect(await screen.findByText("OpenAI")).toBeVisible();
+        expect(screen.getByText("Not set up")).toBeVisible();
+        expect(screen.queryByText("Signed in · finish setup")).toBeNull();
       });
 
       it("clears another agent's accounts and ignores its late response", async () => {
@@ -1721,14 +1772,18 @@ describe("configuration panels", () => {
     vi.unstubAllGlobals();
   });
 
-  it("preserves and edits the node request-hop limit", async () => {
+  it("preserves the node chunking and edits its request-hop limit", async () => {
     const { api, app } = harness();
     renderIn(
       app,
       <AgentPanel
         deployment={{
           ...deployment,
-          nodeConfig: { node_did: deployment.nodeDid, max_request_hop: 4 },
+          nodeConfig: {
+            node_did: deployment.nodeDid,
+            max_request_hop: 4,
+            memory_chunking: { session_chars: 1500 },
+          },
         }}
       />,
     );
@@ -1737,7 +1792,10 @@ describe("configuration panels", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(api.saveNodeConfig).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        document: expect.objectContaining({ max_request_hop: 4 }),
+        document: expect.objectContaining({
+          max_request_hop: 4,
+          memory_chunking: { session_chars: 1500 },
+        }),
       }),
     );
     await replace("Maximum request hop", "-1");
@@ -2864,7 +2922,7 @@ describe("configuration panels", () => {
     expect(api.saveEventSourceConfig).not.toHaveBeenCalled();
 
     await user.click(within(dialog).getByLabelText("When something new is added to"));
-    await user.click(await screen.findByRole("option", { name: /Mailbox items/ }));
+    await user.click(await screen.findByRole("option", { name: /Agent requests/ }));
     const turnOn = within(dialog).getByRole("checkbox", { name: "Turn on now" });
     expect(turnOn).toHaveAttribute("aria-checked", "false");
     await user.click(within(dialog).getByText("Turn on now"));
@@ -2874,7 +2932,7 @@ describe("configuration panels", () => {
     const document = api.applyConfigComponents.mock.calls[0][0].document;
     expect(document.event_sources).toEqual([
       expect.objectContaining({
-        source_collection: "MailboxItem",
+        source_collection: "AgentRequest",
         event_kind: "created",
       }),
     ]);
@@ -3213,6 +3271,7 @@ describe("configuration panels", () => {
     await user.click(await screen.findByRole("menuitem", { name: /Delete/ }));
     const dialog = screen.getByRole("alertdialog");
     const button = within(dialog).getByRole("button", { name: /^Delete / });
+    await waitFor(() => expect(within(dialog).getByRole("textbox")).toHaveFocus());
     expect(button).toBeDisabled();
     await user.type(within(dialog).getByRole("textbox"), name);
     await user.click(button);
@@ -3220,6 +3279,30 @@ describe("configuration panels", () => {
       taskId: deployment.tasks[0]!.taskId,
       nodeDid: deployment.nodeDid,
     });
+  });
+
+  it("deletes nothing when a delete is cancelled after its name was typed", async () => {
+    const { api, app } = harness();
+    const user = userEvent.setup();
+    renderIn(
+      app,
+      <AgentsPanel
+        deployment={{
+          ...deployment,
+          node: { ...deployment.node, defaultAgentDid: null },
+          agentTargets: [],
+          tasks: [],
+        }}
+        agentDid="ops"
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Delete agent" }));
+    const dialog = screen.getByRole("alertdialog");
+    await user.type(within(dialog).getByRole("textbox"), "Ops");
+    expect(within(dialog).getByRole("button", { name: "Delete agent" })).toBeEnabled();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(api.deleteAgentConfig).not.toHaveBeenCalled();
   });
 
   describe("routes every destructive panel action through its typed delete command", () => {

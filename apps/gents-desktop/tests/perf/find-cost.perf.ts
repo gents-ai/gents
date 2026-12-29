@@ -2,8 +2,8 @@
    tests run in parallel: `npm run perf:find`. */
 import { describe, expect, it, vi } from "vitest";
 
-import { findMatches, startFind } from "@/screens/session/find";
-import type { TranscriptEntry } from "@/screens/transcript-groups";
+import { findMatches, startFind } from "@/ui/screens/session/find";
+import type { TranscriptEntry } from "@/ui/screens/transcript-groups";
 import { harnessSession, workingSession } from "../find-fixture";
 
 const percentile = (sorted: number[], p: number) =>

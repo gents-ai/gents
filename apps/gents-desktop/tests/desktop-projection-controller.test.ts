@@ -6,7 +6,7 @@ import {
   createProjectionController,
   desktopUpdateRefreshScope,
   type ProjectionController,
-} from "../src/hooks/projectionController";
+} from "@/hooks/projectionController";
 import { deferred } from "./deferred";
 
 /* a request reads once the burst it starts has passed (requests made

@@ -117,6 +117,241 @@ pub async fn standing_refusals(
     Ok(refusals)
 }
 
+#[cfg(feature = "embedded-node")]
+async fn current_agent_backend_model_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    node_did: &str,
+    agent_did: &str,
+) -> Result<Option<(String, String)>, gents_store::config_client::ConfigClientError> {
+    use gents_protocol::document_query::{
+        fields::{agent, inference_profile},
+        Filter, Query, Selection,
+    };
+    let agent_query = Query::select(Selection::new().field(agent::INFERENCE_PROFILE_ID))
+        .filter(Filter::eq(agent::NODE_DID, node_did))
+        .filter(Filter::eq(agent::AGENT_DID, agent_did))
+        .limit(1)
+        .render();
+    let agent_resp = txn.run(&agent_query).await?;
+    let Some(profile_id) = agent_resp
+        .pointer("/data/Agent/0/inference_profile_id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return Ok(None);
+    };
+    let profile_query = Query::select(
+        Selection::new()
+            .field(inference_profile::BACKEND_ID)
+            .field(inference_profile::MODEL_NAME),
+    )
+    .filter(Filter::eq(inference_profile::NODE_DID, node_did))
+    .filter(Filter::eq(inference_profile::PROFILE_ID, profile_id))
+    .limit(1)
+    .render();
+    let profile_resp = txn.run(&profile_query).await?;
+    let Some(row) = profile_resp
+        .pointer("/data/InferenceProfile/0")
+        .and_then(serde_json::Value::as_object)
+    else {
+        return Ok(None);
+    };
+    let backend_id = row
+        .get("backend_id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let model_name = row
+        .get("model_name")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    Ok(backend_id
+        .zip(model_name)
+        .map(|(b, m)| (b.to_owned(), m.to_owned())))
+}
+
+#[cfg(feature = "embedded-node")]
+async fn latest_call_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    node_did: &str,
+    backend_id: &str,
+    model_name: &str,
+    kind: LatestCallKind,
+) -> Result<Option<LatestCallRow>, gents_store::config_client::ConfigClientError> {
+    use gents_protocol::views::View as _;
+    let view = LatestCall {
+        node_did: node_did.to_owned(),
+        backend_id: backend_id.to_owned(),
+        model_name: model_name.to_owned(),
+        kind,
+    };
+    let rendered = view.query("").render();
+    let response = txn.run(&rendered).await?;
+    let Some(row) = response.pointer("/data/InferenceCall/0") else {
+        return Ok(None);
+    };
+    Ok(serde_json::from_value::<LatestCallRow>(row.clone()).ok())
+}
+
+#[cfg(feature = "embedded-node")]
+async fn target_refusal_stands_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    node_did: &str,
+    backend_id: &str,
+    model_name: &str,
+    now: DateTime<Utc>,
+) -> Result<bool, gents_store::config_client::ConfigClientError> {
+    let Some(refused) = latest_call_in_txn(
+        txn,
+        node_did,
+        backend_id,
+        model_name,
+        LatestCallKind::UsageLimited,
+    )
+    .await?
+    else {
+        return Ok(false);
+    };
+    let Some(refused_at) = refused
+        .queued_at
+        .as_deref()
+        .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
+        .map(|at| at.with_timezone(&Utc))
+    else {
+        return Ok(false);
+    };
+    let resets_at = refused
+        .provider_limit_resets_at
+        .as_deref()
+        .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
+        .map(|at| at.with_timezone(&Utc));
+    let last_completion = latest_call_in_txn(
+        txn,
+        node_did,
+        backend_id,
+        model_name,
+        LatestCallKind::Completed,
+    )
+    .await?
+    .and_then(|row| row.queued_at)
+    .and_then(|value| DateTime::parse_from_rfc3339(&value).ok())
+    .map(|at| at.with_timezone(&Utc));
+    Ok(stands(now, refused_at, resets_at, last_completion))
+}
+
+/// Whether the failed physical `AgentRequest` (`request_doc_id`) was stopped
+/// by a provider usage refusal that still stands on the Agent's effective
+/// `(backend_id, model_name)` (`InferenceCall.UsageRefusal.stands`).
+#[cfg(feature = "embedded-node")]
+pub async fn request_usage_limit_standing_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    node_did: &str,
+    session_id: &str,
+    agent_did: &str,
+    request_doc_id: &str,
+    now: DateTime<Utc>,
+) -> Result<bool, gents_store::config_client::ConfigClientError> {
+    use gents_protocol::document_query::{
+        fields::inference_call, filed_under_session, Filter, Query, Selection,
+    };
+
+    let failed_query = Query::select(
+        Selection::new()
+            .field(inference_call::ATTEMPT)
+            .field(inference_call::BACKEND_ID)
+            .field(inference_call::ENDED_AT)
+            .field(inference_call::MODEL_NAME)
+            .field(inference_call::PROVIDER_LIMIT)
+            .field(inference_call::PROVIDER_LIMIT_RESETS_AT)
+            .field(inference_call::QUEUED_AT),
+    )
+    .filter(Filter::eq(inference_call::NODE_DID, node_did))
+    .filter(filed_under_session(node_did, session_id))
+    .filter(Filter::eq(inference_call::REQUEST_DOC_ID, request_doc_id))
+    .filter(Filter::eq(inference_call::CALL_STATE, "failed"))
+    .filter(Filter::not_null(inference_call::QUEUED_AT))
+    .render();
+    let response = txn.run(&failed_query).await?;
+    let Some(call) = response
+        .pointer("/data/InferenceCall")
+        .and_then(serde_json::Value::as_array)
+        .and_then(|rows| {
+            rows.iter()
+                .filter_map(serde_json::Value::as_object)
+                .max_by_key(|row| {
+                    let ended_at = row
+                        .get("ended_at")
+                        .and_then(serde_json::Value::as_str)
+                        .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
+                        .map(|at| at.with_timezone(&Utc));
+                    let attempt = row
+                        .get("attempt")
+                        .and_then(serde_json::Value::as_i64)
+                        .unwrap_or_default();
+                    (ended_at, attempt)
+                })
+        })
+    else {
+        return Ok(false);
+    };
+    if call
+        .get("provider_limit")
+        .and_then(serde_json::Value::as_str)
+        != Some(ProviderLimitVerdict::UsageLimited.as_str())
+    {
+        return Ok(false);
+    }
+    let Some(refused_at) = call
+        .get("queued_at")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
+        .map(|at| at.with_timezone(&Utc))
+    else {
+        return Ok(false);
+    };
+    let resets_at = call
+        .get("provider_limit_resets_at")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
+        .map(|at| at.with_timezone(&Utc));
+    let call_target = call
+        .get("backend_id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .zip(
+            call.get("model_name")
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty()),
+        );
+    if let Some((cur_backend, cur_model)) =
+        current_agent_backend_model_in_txn(txn, node_did, agent_did).await?
+    {
+        if call_target != Some((cur_backend.as_str(), cur_model.as_str())) {
+            return target_refusal_stands_in_txn(txn, node_did, &cur_backend, &cur_model, now)
+                .await;
+        }
+    }
+    let Some((backend_id, model_name)) = call_target else {
+        return Ok(resets_at.is_some_and(|reset| now < reset));
+    };
+    let last_completion = latest_call_in_txn(
+        txn,
+        node_did,
+        backend_id,
+        model_name,
+        LatestCallKind::Completed,
+    )
+    .await?
+    .and_then(|row| row.queued_at)
+    .and_then(|value| DateTime::parse_from_rfc3339(&value).ok())
+    .map(|at| at.with_timezone(&Utc));
+    Ok(stands(now, refused_at, resets_at, last_completion))
+}
+
 fn queued_at(row: &LatestCallRow) -> Result<DateTime<Utc>, UsageRefusalError> {
     time(
         row,

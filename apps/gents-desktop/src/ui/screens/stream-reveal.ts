@@ -4,7 +4,7 @@ import {
   readableReasoning,
 } from "@source-inc/gents-desktop-chat";
 import { placement } from "./pendingInputs";
-import { turnKey, type SentTurn } from "../../hooks/sentTurns";
+import { turnKey, type SentTurn } from "@/hooks/sentTurns";
 import type {
   AttachmentReference,
   RenderedTimelineItem,

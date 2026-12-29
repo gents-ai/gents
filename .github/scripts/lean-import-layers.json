@@ -157,7 +157,6 @@
     "GenerateHouseholdAccess": "conformance",
     "GenerateHouseholdPolicy": "conformance",
     "GenerateHouseholdPolicyV2": "conformance",
-    "GenerateMailboxPolicy": "conformance",
     "Proofs": "conformance"
   },
   "placements": {
@@ -176,10 +175,6 @@
     "Proofs.Automation.Hooks.GoalTask": {
       "rust_owner": "gents-automation",
       "reason": "Goal instance of the hook contract"
-    },
-    "Proofs.Automation.Hooks.Mailbox": {
-      "rust_owner": "gents-automation",
-      "reason": "Mailbox instance of the hook contract"
     },
     "Proofs.Automation.Hooks.QueueScope": {
       "rust_owner": "gents-automation",

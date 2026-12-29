@@ -7,7 +7,7 @@ import type {
   ManagedServerStatus,
   NodeReachView,
 } from "@source-inc/gents-desktop-client";
-import { OtherDevices } from "../src/ui/screens/agent/OtherDevices";
+import { OtherDevices } from "@/ui/screens/agent/OtherDevices";
 
 const originalPointerEvent = window.PointerEvent;
 beforeAll(() => {

@@ -169,7 +169,7 @@ pub fn supported(_name: &str, _job_tools: &BTreeSet<String>) -> bool {
 
 pub fn composition_note() -> String {
     format!(
-        "\nCan call up to {MAX_EFFECTS} request tools ({MAX_PARALLEL_READ_TOOLS} parallel reads/batch) with caller permissions."
+        "\nCan call up to {MAX_EFFECTS} request tools ({MAX_PARALLEL_READ_TOOLS} parallel reads/batch) with caller permissions. Child calls auto-enable `raw_json: true` when supported and return parsed JS objects/arrays for JSON results (not JSON strings)."
     )
 }
 
@@ -214,7 +214,9 @@ fn settle(outcome: Result<ToolOutcome, ToolEffectError>) -> Result<Value, String
                         return Ok(json!({"result": serde_json::from_str::<Value>(&text)
                             .unwrap_or(Value::String(text))}));
                     }
-                    ToolOutcome::Failed { text, .. } => text,
+                    ToolOutcome::Failed { text, .. } | ToolOutcome::CommandTimedOut { text } => {
+                        text
+                    }
                     ToolOutcome::Cancelled => "the tool call was cancelled".to_owned(),
                     ToolOutcome::TimedOut { .. } => "the tool call timed out".to_owned(),
                 }

@@ -23,12 +23,12 @@ use crate::identity::NodeIdentity;
 /// This build's lineage marker (Lean `BackendPreflight.markerPrefix`):
 /// [`MARKER_PREFIX`] followed by [`VERSION`]. A new lineage bumps this name,
 /// [`VERSION`] and [`DOMAIN`] together.
-const MARKER: &str = ".gents-private-backend-v5";
+const MARKER: &str = ".gents-private-backend-v7";
 pub(crate) use super::store_migration::MARKER_PREFIX;
 const VERSION: u64 = super::store_migration::LINEAGE_VERSION;
 pub const LINEAGE_VERSION: u64 = VERSION;
 pub const PROVENANCE_MARKER: &str = MARKER;
-const DOMAIN: &[u8] = b"gents private backend fresh store v5\0";
+const DOMAIN: &[u8] = b"gents private backend fresh store v7\0";
 type MarkerMac = Hmac<Sha256>;
 
 #[derive(Debug, thiserror::Error)]
@@ -353,16 +353,23 @@ pub async fn restarts_fresh(
     own_node: &str,
     asked: document_acp::ListenAsk,
 ) -> Result<bool> {
-    let refused = matches!(
-        error,
-        BackendProtectionError::DocumentAcp(document_acp::DocumentAcpError::ListenerTaken)
-    );
-    match hooks {
-        Some(hooks) if refused && asked == document_acp::ListenAsk::Kept => {
-            Ok(hooks.restarts_fresh(data, own_node).await?)
-        }
-        _ => Ok(false),
-    }
+    let Some(hooks) = hooks.filter(|_| refused_kept_port(error, asked)) else {
+        return Ok(false);
+    };
+    let data = data.to_path_buf();
+    let recorded = nuclei::task::spawn_blocking(move || document_acp::recorded_deployment(&data))
+        .join()
+        .await
+        .map_err(|error| BackendProtectionError::Join(error.to_string()))??;
+    Ok(recorded.is_some_and(|deployment| hooks.restarts_fresh(&deployment, own_node)))
+}
+
+fn refused_kept_port(error: &BackendProtectionError, asked: document_acp::ListenAsk) -> bool {
+    asked == document_acp::ListenAsk::Kept
+        && matches!(
+            error,
+            BackendProtectionError::DocumentAcp(document_acp::DocumentAcpError::ListenerTaken)
+        )
 }
 
 async fn close_temporary_node(
@@ -810,43 +817,52 @@ impl<'a> FreshBackendStore<'a> {
             std::result::Result<document_acp::Deployment, DocumentAcpError>,
         >,
     {
-        let PairedDeployment {
-            account,
-            deployment,
-            device,
-        } = paired;
         let did = node_did(node)?;
-        if account.as_str() == did {
+        if paired.account.as_str() == did {
             return Err(BackendProtectionError::NodeOwnedNodeAcp);
         }
-        let scope = deployment
+        let scope = paired
+            .deployment
             .transport
             .clone()
             .ok_or(BackendProtectionError::InvalidProvenance)?;
-        let ids = document_acp::policy_ids_for_connection(Some(&deployment.connection));
-        let builder = configure_temporary_node(
-            super::store_key::persistent_builder(
-                &self.data,
-                key,
-                crate::local::storage_backend::StoreMemory::SERVER,
+        let ids = document_acp::policy_ids_for_connection(Some(&paired.deployment.connection));
+        let mut listen = document_acp::ListenAsk::Kept;
+        let started = loop {
+            let builder = configure_temporary_node(
+                super::store_key::persistent_builder(
+                    &self.data,
+                    key,
+                    crate::local::storage_backend::StoreMemory::SERVER,
+                )
+                .map_err(|error| BackendProtectionError::Schema(error.into()))?,
+                "defra-temp-paired",
             )
-            .map_err(|error| BackendProtectionError::Schema(error.into()))?,
-            "defra-temp-paired",
-        )
-        .with_storage_durability(self.durability)
-        .with_node_identity_did(did.clone())
-        .with_node_acp_owner(account.as_str());
-        let builder = document_acp::configure_paired(
-            builder,
-            &self.data,
-            key,
-            node,
-            &deployment,
-            device,
-            hooks,
-        )
-        .await?;
-        let started = Arc::new(start(builder).await?);
+            .with_storage_durability(self.durability)
+            .with_node_identity_did(did.clone())
+            .with_node_acp_owner(paired.account.as_str());
+            let builder = document_acp::configure_paired(
+                builder, &self.data, key, node, &paired, hooks, listen,
+            )
+            .await?;
+            match start(builder).await {
+                Ok(started) => break Arc::new(started),
+                Err(error)
+                    if refused_kept_port(&error, listen)
+                        && hooks.restarts_fresh(&paired.deployment, &did) =>
+                {
+                    super::home::wait_for_engine_release_within(&self.data, self.release_wait)
+                        .await?;
+                    listen = document_acp::ListenAsk::Fresh;
+                }
+                Err(error) => return Err(error),
+            }
+        };
+        let PairedDeployment {
+            account,
+            deployment,
+            ..
+        } = paired;
         let result: Result<_> = async {
             let deployment = keep(deployment, &started).await?;
             let mut extensions =
@@ -957,6 +973,7 @@ pub struct ProtectedBackendStore<'a> {
     release_wait: std::time::Duration,
     owing: Owing,
     shared_home: Option<Arc<dyn document_acp::SharedHomeLifecycle>>,
+    copy_checked: bool,
 }
 
 impl<'a> ProtectedBackendStore<'a> {
@@ -988,6 +1005,7 @@ impl<'a> ProtectedBackendStore<'a> {
             release_wait: super::home::STORE_RELEASE_WAIT,
             owing: Owing::default(),
             shared_home: None,
+            copy_checked: false,
         })
     }
 
@@ -1021,6 +1039,34 @@ impl<'a> ProtectedBackendStore<'a> {
     pub fn owing_requests(mut self, owing: Arc<std::sync::atomic::AtomicBool>) -> Self {
         self.owing = Owing::stated(owing);
         self
+    }
+
+    /// Read-only store compatibility check on a temporary copy outside the
+    /// home, writing nothing to `self.data`. Callers that update persistent
+    /// deployment metadata (such as shared-home reachability) run this first
+    /// so any incompatible home is refused cleanly and left byte-untouched.
+    pub async fn check_compatibility(
+        mut self,
+        key: &StoreKey,
+        account: Option<&identity::Did>,
+    ) -> Result<Self> {
+        let connection = document_acp::recorded_connection(&self.data)?;
+        let shared_account = connection
+            .as_ref()
+            .and_then(document_acp::VeraConnection::shared_account);
+        if matches!((account, shared_account), (Some(requested), Some(bound)) if requested != bound)
+        {
+            return Err(BackendProtectionError::WrongTransportAccount);
+        }
+        let ids = document_acp::policy_ids_for_connection(connection.as_ref());
+        if !self.copy_checked && !super::store_compat::stamped(&self.data, ids) {
+            checked_copy(
+                &self.data,
+                super::store_compat::check_copy(&self.data, key, ids).await,
+            )?;
+            self.copy_checked = true;
+        }
+        Ok(self)
     }
 
     /// Check the current binding before opening any network listener.
@@ -1057,7 +1103,7 @@ impl<'a> ProtectedBackendStore<'a> {
         let account = shared_account.or(account);
         let ids = document_acp::policy_ids_for_connection(connection.as_ref());
         let stamped = super::store_compat::stamped(&self.data, ids);
-        if !stamped {
+        if !stamped && !self.copy_checked {
             checked_copy(
                 &self.data,
                 super::store_compat::check_copy(&self.data, key, ids).await,
@@ -1107,6 +1153,51 @@ impl<'a> ProtectedBackendStore<'a> {
             }
             if !stamped {
                 super::store_compat::record_compatible(&self.data, ids)?;
+            }
+            let finish_data = self.data.clone();
+            let finished = nuclei::task::spawn_blocking(
+                move || -> std::result::Result<bool, super::store_migration::StoreMigrationError> {
+                    let Some(journal) = super::store_migration::load_journal(&finish_data)? else {
+                        return Ok(false);
+                    };
+                    let manifest_matches = super::store_migration::read_manifest(&finish_data)?
+                        .is_some_and(|manifest| {
+                            manifest.lineage == journal.to_lineage
+                                && manifest.migrated_from == Some(journal.from_lineage)
+                        });
+                    if !super::store_migration::may_finish(journal.phase, manifest_matches) {
+                        if !manifest_matches {
+                            tracing::warn!(
+                                data_dir = %finish_data.display(),
+                                from_lineage = journal.from_lineage,
+                                to_lineage = journal.to_lineage,
+                                "skipping staged-migration finish because store manifest lineage does not match promoted journal"
+                            );
+                        }
+                        return Ok(false);
+                    }
+                    super::store_migration::finish_staged_migration(&finish_data, true)?;
+                    Ok(true)
+                },
+            )
+            .join()
+            .await
+            .map_err(|error| BackendProtectionError::Join(error.to_string()))?;
+            match finished {
+                Ok(true) => {
+                    tracing::info!(
+                        data_dir = %self.data.display(),
+                        "reclaimed retired staged-migration source store after verified preflight"
+                    );
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::warn!(
+                        data_dir = %self.data.display(),
+                        %error,
+                        "could not reclaim retired staged-migration source store; will retry on next boot"
+                    );
+                }
             }
             let postponed = match (&transport, account) {
                 (Some(gate), Some(account)) if gate.admitted().is_none() => {
@@ -1359,7 +1450,9 @@ impl PreflightProtectedBackendStore<'_> {
                 listen,
             )
             .await?;
-            let builder = configure(builder);
+            let builder = configure(builder).with_replication_filter(Arc::new(
+                super::replicated_documents::ReplicatedDocuments,
+            ));
             let builder = match &self.transport {
                 Some(gate) => builder.with_replica_registration(gate.registration()),
                 None => builder,

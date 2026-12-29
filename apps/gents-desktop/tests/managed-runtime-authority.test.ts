@@ -3,7 +3,7 @@ import {
   authoritiesEqual,
   authorityForSelection,
   authoritySummary,
-} from "../src/ui/lib/managedRuntimeAuthority";
+} from "@/ui/lib/managedRuntimeAuthority";
 
 describe("managed runtime authority selection", () => {
   const home = "/Users/A Person";

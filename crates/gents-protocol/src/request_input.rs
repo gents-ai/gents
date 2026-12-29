@@ -128,8 +128,6 @@ pub struct RequestInput<A = AttachmentReference> {
     /// Signed assignment attribution; authorization remains with admission and ACP.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal_assignment: Option<GoalAssignmentInput>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub question_reply: Option<crate::mailbox_question::MailboxQuestionReply>,
     /// Submitted snapshots, distinct from authored prose and configuration grants.
     #[serde(
         default,
@@ -171,7 +169,6 @@ impl<A> Default for RequestInput<A> {
             queue: None,
             goal_continuation: None,
             goal_assignment: None,
-            question_reply: None,
             captured_context: Vec::new(),
             attachments: Vec::new(),
             unrestricted_run: false,
@@ -215,17 +212,6 @@ impl RequestInput {
             || runtime_version == Some(u64::from(crate::goal_control::GOAL_STOP_CONTRACT_VERSION))
     }
 
-    pub fn question_reply_compatible(&self, runtime_version: Option<u64>) -> bool {
-        self.question_reply.as_ref().is_none_or(|reply| {
-            let required = u64::from(reply.question_version.unwrap_or(2));
-            runtime_version.is_some_and(|version| {
-                required >= 2
-                    && required <= version
-                    && version <= u64::from(crate::mailbox_question::MAILBOX_QUESTION_VERSION)
-            })
-        })
-    }
-
     /// A retry or queue edit is a new physical request in the same session.
     /// Resolve an opening request's self reference and clear the per-run
     /// unrestricted flag before signing the successor.
@@ -260,7 +246,6 @@ impl RequestInput {
         Self {
             session_creation: None,
             started_by: None,
-            question_reply: None,
             queue: None,
             goal_continuation: None,
             goal_assignment: None,

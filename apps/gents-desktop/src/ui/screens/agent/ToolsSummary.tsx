@@ -1,13 +1,13 @@
 import { supportsLoopback, toolsLabel } from "./automation";
 import { Pencil } from "lucide-react";
 import type { Tools } from "@source-inc/gents-desktop-client";
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import { Button } from "@gents/ui/components/button";
-import { shortPath } from "@/lib/paths";
-import { counted } from "../NodeFacts";
-import { href } from "@/lib/router";
-import { AgentMarks, CompactSummary, Summary } from "./AgentCard";
+import { shortPath } from "@/ui/lib/paths";
+import { counted } from "@/ui/screens/NodeFacts";
+import { Summary } from "./AgentCard";
 import { usersOf } from "./behaviorDraft";
+import { UsedByAgents } from "./UsedByAgents";
 
 type Files = "Off" | "ReadOnly" | "ReadWrite";
 type Bash = "Off" | "ReadOnly" | "Unrestricted";
@@ -85,8 +85,7 @@ export const toolsUsers = (deployment: NodeView, toolsId: string) =>
     .filter((c) => c.tools_id === toolsId)
     .flatMap((c) => usersOf(deployment, c.context_id));
 
-/** The tool set's users at the head of its side sheet: their marks, and
-    their names, each leading to the agent. */
+/** The tool set's users at the head of its side sheet. */
 export function ToolsUsedBy({
   deployment,
   tools,
@@ -94,38 +93,11 @@ export function ToolsUsedBy({
   deployment: NodeView;
   tools: Tools;
 }) {
-  const agents = toolsUsers(deployment, tools.tools_id);
   return (
-    <CompactSummary label="Used by">
-      {agents.length ? (
-        <>
-          <AgentMarks
-            deployment={deployment}
-            agentIds={agents.map((a) => a.agentDid)}
-          />
-          <span className="min-w-0 truncate">
-            {agents.map((a, i) => (
-              <span key={a.agentDid}>
-                {i > 0 && ", "}
-                <a
-                  href={href({
-                    name: "agent",
-                    nodeDid: deployment.nodeDid,
-                    section: "agents",
-                    item: a.agentDid,
-                  })}
-                  className="underline-offset-2 hover:underline"
-                >
-                  {a.displayName}
-                </a>
-              </span>
-            ))}
-          </span>
-        </>
-      ) : (
-        <span className="text-muted-foreground">Not used by any agent</span>
-      )}
-    </CompactSummary>
+    <UsedByAgents
+      deployment={deployment}
+      agents={toolsUsers(deployment, tools.tools_id)}
+    />
   );
 }
 

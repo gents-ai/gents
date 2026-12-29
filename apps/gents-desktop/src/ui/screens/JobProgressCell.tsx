@@ -9,15 +9,15 @@ import type { JobControlKind } from "@source-inc/gents-desktop-client/generated/
 import { PanelRightOpen, Pause, Square } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
 import { Hint } from "./Hint";
-import { toastFailure } from "../lib/failure";
-import { useApp } from "../app/AppContext";
+import { toastFailure } from "@/ui/lib/failure";
+import { useApp } from "@/ui/app/AppContext";
 import { PromoteWorkflowDialog } from "./PromoteWorkflowDialog";
-import { nodeOf } from "../../hooks/fleetStore";
-import { useFleet } from "../hooks/useFleet";
-import { useHomeDid } from "../hooks/useClient";
-import { isLocalNode } from "../lib/firstRun";
+import { nodeOf } from "@/hooks/fleetStore";
+import { useFleet } from "@/ui/hooks/useFleet";
+import { useHomeDid } from "@/ui/hooks/useClient";
+import { isLocalNode } from "@/ui/lib/firstRun";
 import { WorkflowRunSheet } from "./WorkflowRunSheet";
-import { getSurface } from "@/app/surfaces";
+import { getSurface } from "@/ui/app/surfaces";
 import { openWorkflowRun, WORKFLOWS_SURFACE } from "./WorkflowsSurface";
 import {
   isTerminalJob,

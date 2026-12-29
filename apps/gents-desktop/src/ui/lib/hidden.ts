@@ -1,12 +1,12 @@
 import { useMemo } from "react";
-import { agentKey, useHiddenAgents, useHiddenNodes } from "@/preferences";
-import { useFleet } from "@/hooks/useFleet";
+import { agentKey, useHiddenAgents, useHiddenNodes } from "@/ui/preferences";
+import { useFleet } from "@/ui/hooks/useFleet";
 import { fleetNodes } from "./scope";
 
 /** What this device leaves out of the menus that offer nodes and agents:
     the node switcher, the nav's nodes, search, and the agent picker. A
-    hidden node or agent is still on its own page, still opens from a link
-    or a session, and its mailbox items still reach the Mailbox. */
+    hidden node or agent is still on its own page and still opens from a
+    link or a session. */
 export type Hidden = {
   node: (nodeDid: string) => boolean;
   /** the agent itself; a menu across nodes also leaves out a hidden

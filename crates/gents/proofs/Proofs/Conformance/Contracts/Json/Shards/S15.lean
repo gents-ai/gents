@@ -10,8 +10,6 @@ import Proofs.Conformance.Functions.Clients
 import Proofs.Conformance.GoalOperatorResume
 import Proofs.Conformance.HookInterrupt
 import Proofs.Conformance.Identity.SessionChildRecovery
-import Proofs.Conformance.MailboxHandoff
-import Proofs.Conformance.MailboxSweep
 import Proofs.Conformance.ProviderUsageRefusal
 import Proofs.Conformance.RootCandidates.StartupBarrier
 import Proofs.Conformance.StartupReadiness

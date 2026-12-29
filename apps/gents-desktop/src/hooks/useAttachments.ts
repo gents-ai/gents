@@ -12,8 +12,8 @@ import type {
   AttachmentReference,
   RequestAttachment,
 } from "@source-inc/gents-desktop-client";
-import { useApp, useView } from "../ui/app/AppContext";
-import { inNativeShell, listenFileDrop, pickFiles } from "../lib/nativeShell";
+import { useApp, useView } from "@/ui/app/AppContext";
+import { inNativeShell, listenFileDrop, pickFiles } from "@/lib/nativeShell";
 import { writeAttachments, type DraftAttachment } from "./draftStore";
 
 const EMPTY: DraftAttachment[] = [];
@@ -303,7 +303,7 @@ export function useSentAttachmentPreviews(
   const signature = items?.map((a) => a.digest).join(",");
   const scope = `${nodeDid}:${sessionId}:${requestId}:${messageKey}:${signature}`;
   useLayoutEffect(() => {
-    setPreviews({});
+    setPreviews((shown) => (Object.keys(shown).length > 0 ? {} : shown));
     setPreviewScope("");
     setError(null);
     if (

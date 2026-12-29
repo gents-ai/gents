@@ -28,6 +28,7 @@ pub(super) struct NativeOperationState {
 
 #[derive(Default)]
 pub(super) struct NativeOperationTracker {
+    #[cfg(feature = "embedded-node")]
     timing: Option<Arc<crate::database_timing::DatabaseTiming>>,
     statement_timeout: Option<std::time::Duration>,
     pub(super) state: StdMutex<NativeOperationState>,
@@ -36,6 +37,7 @@ pub(super) struct NativeOperationTracker {
 }
 
 impl NativeOperationTracker {
+    #[cfg(feature = "embedded-node")]
     pub(super) fn for_node(node: &defra_node::Node) -> Self {
         Self {
             timing: crate::database_timing::DatabaseTiming::attached(node),
@@ -43,6 +45,7 @@ impl NativeOperationTracker {
         }
     }
 
+    #[cfg(feature = "embedded-node")]
     pub(super) fn for_renewal(node: &defra_node::Node) -> Self {
         Self {
             statement_timeout: Some(EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT),
@@ -245,6 +248,7 @@ fn spawn_owned_native_erased(
                 None => native.await,
             };
             let elapsed = native_started.elapsed();
+            #[cfg(feature = "embedded-node")]
             if let Some(timing) = &tracker.timing {
                 timing.record(elapsed);
             }

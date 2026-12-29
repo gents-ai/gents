@@ -131,6 +131,7 @@ async fn reject_pending_admission_in_txn(
         crate::request::hooks::points::request_terminal(
             txn,
             &request.node_did,
+            &request.doc_id,
             &request.request_id,
             transition.to(),
             reason,
@@ -240,6 +241,7 @@ pub(crate) async fn supersede_pending_in_txn(
         crate::request::hooks::points::request_terminal(
             txn,
             node_did,
+            doc_id,
             request_id,
             RequestLifecycleState::Superseded,
             reason,
@@ -286,7 +288,7 @@ where
     F: Fn(&str) -> String + Sync,
 {
     let session_id = request.session_id.as_str();
-    let scope = gents_protocol::session::session_scope_filter(
+    let scope = gents_protocol::session::filed_session_scope_filter(
         &request.node_did,
         session_id,
         request.requester_did.as_deref(),
@@ -449,20 +451,16 @@ where
                         .and_then(|sequence| u32::try_from(sequence).ok());
                     const NOTIFICATION_PAGE_SIZE: usize = 64;
                     let mut notification_rows = Vec::new();
-                    if through_sequence.is_some() {
-                        let mut seen_notification_docs = Vec::new();
+                    if let Some(cutoff) = through_sequence {
+                        let mut last_sequence: Option<u64> = None;
                         loop {
-                            let seek = if seen_notification_docs.is_empty() {
-                                String::new()
-                            } else {
-                                let excluded = gents_store::graphql::graphql_string_list_literal(
-                                    seen_notification_docs.iter().map(String::as_str),
-                                );
-                                format!(", _docID: {{ _nin: {excluded} }}")
+                            let seek = match last_sequence {
+                                None => format!(", sequence: {{ _le: {cutoff} }}"),
+                                Some(seq) => format!(", sequence: {{ _gt: {seq}, _le: {cutoff} }}"),
                             };
                             let page_response = txn
                                 .execute_local_response(&format!(
-                                    r#"{{ AgentMessage(filter: {{ {scope}, request_doc_id: {{ _ne: null }}, message_key: {{ _ge: "{key_ge}", _lt: "{key_lt}" }}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID sequence message_key request_doc_id }} }}"#,
+                                    r#"{{ AgentMessage(filter: {{ {scope}, request_doc_id: {{ _ne: null }}, message_key: {{ _ge: "{key_ge}", _lt: "{key_lt}" }}{seek} }}, order: [{{ sequence: ASC }}], limit: {limit}) {{ _docID sequence message_key request_doc_id }} }}"#,
                                     key_ge = gents_protocol::background_completion::BACKGROUND_COMPLETION_NOTIFICATION_KEY_GE,
                                     key_lt = gents_protocol::background_completion::BACKGROUND_COMPLETION_NOTIFICATION_KEY_LT,
                                     limit = NOTIFICATION_PAGE_SIZE + 1,
@@ -479,11 +477,11 @@ where
                             page.truncate(NOTIFICATION_PAGE_SIZE);
                             let mut advanced = false;
                             for row in page {
-                                let doc_id = row
-                                    .get("_docID")
-                                    .and_then(serde_json::Value::as_str)
-                                    .context("background notification row omitted _docID")?;
-                                seen_notification_docs.push(doc_id.to_owned());
+                                let seq = row
+                                    .get("sequence")
+                                    .and_then(serde_json::Value::as_u64)
+                                    .context("background notification row omitted sequence")?;
+                                last_sequence = Some(seq);
                                 notification_rows.push(row);
                                 advanced = true;
                             }
@@ -491,11 +489,6 @@ where
                                 break;
                             }
                         }
-                        notification_rows.sort_by_key(|row| {
-                            row.get("sequence")
-                                .and_then(serde_json::Value::as_u64)
-                                .unwrap_or(u64::MAX)
-                        });
                     }
                     let notifications = || notification_rows.iter()
                         .filter(|row| row.get("sequence").and_then(serde_json::Value::as_u64)
@@ -577,11 +570,10 @@ where
                         .await?;
                     let captured_keys: Vec<String> = matched_notifications
                         .iter()
+                        .filter(|(key, seq)| !acknowledged.is_consumed(key, *seq))
                         .map(|(key, _)| key.clone())
                         .collect();
-                    let has_unacknowledged = matched_notifications
-                        .iter()
-                        .any(|(key, seq)| !acknowledged.is_consumed(key, *seq));
+                    let has_unacknowledged = !captured_keys.is_empty();
                     let parent_ctx = super::wake_eligibility::load_parent_wake_context_in_txn(
                         txn,
                         &request.node_did,
@@ -633,7 +625,6 @@ where
                 {
                     crate::request::hooks::points::claim_applied(txn, request, claimed_at, client)
                         .await?;
-                    crate::session::mailbox::claim_reply_in_txn(txn, request, claimed_at).await?;
                     super::materialize::apply_request_session_projection(txn, request, claimed_at)
                         .await?;
                     if marker == crate::session::interrupt_marker::SessionMarker::NoSession {
@@ -978,6 +969,7 @@ impl RequestLifecycle {
                             crate::request::hooks::points::request_terminal(
                                 txn,
                                 &request.node_did,
+                                &request.doc_id,
                                 &request.request_id,
                                 transition.to(),
                                 "interrupted before claim",

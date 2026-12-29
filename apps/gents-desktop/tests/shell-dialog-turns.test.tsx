@@ -103,25 +103,17 @@ vi.mock("@gents/ui/components/popover", async () => {
   return { Popover, PopoverTrigger, PopoverContent };
 });
 
-vi.mock("../src/ui/screens/Markdown", () => ({
+vi.mock("@/ui/screens/Markdown", () => ({
   CopyButton: () => null,
   Markdown: ({ children }: { children: string }) => <div>{children}</div>,
 }));
-vi.mock("../src/ui/screens/BehaviorPicker", () => ({ AgentPicker: () => null }));
-vi.stubGlobal(
-  "IntersectionObserver",
-  class {
-    observe() {}
-    disconnect() {}
-  },
-);
-
-import { AppShell } from "../src/ui/app/AppShell";
+vi.mock("@/ui/screens/BehaviorPicker", () => ({ AgentPicker: () => null }));
+import { AppShell } from "@/ui/app/AppShell";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
-import { SessionScreen } from "../src/ui/screens/SessionScreen";
+import { SessionScreen } from "@/ui/screens/SessionScreen";
 import { MemoryNavProvider } from "@gents/shell";
 import { testApp } from "./app-fixture";
-import { AppProvider } from "../src/ui/app/AppContext";
+import { AppProvider } from "@/ui/app/AppContext";
 
 const healthy: SyncHealthView = {
   state: "healthy",

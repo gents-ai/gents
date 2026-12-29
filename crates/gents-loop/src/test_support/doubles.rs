@@ -1333,11 +1333,7 @@ impl Tool for RequestProbe {
         _context: &ToolCallEnvelope,
         request: &ToolRequestContext,
     ) -> Result<String, Self::Error> {
-        Ok(format!(
-            "{}:{}",
-            request.request_doc_id,
-            request.admitted_client.as_ref().unwrap().signer_did
-        ))
+        Ok(format!("{}:{}", request.request_doc_id, request.agent_did))
     }
 }
 

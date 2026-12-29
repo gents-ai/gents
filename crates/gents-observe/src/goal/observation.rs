@@ -52,6 +52,7 @@ struct SweepSessionRow {
 
 #[derive(Deserialize)]
 struct SweepGoalRow {
+    #[serde(rename = "_filed_underID")]
     session_doc_id: Option<String>,
     #[serde(flatten)]
     goal: GoalDocument,
@@ -205,7 +206,7 @@ async fn plan_full_agent_scopes_in_txn(
     }
 
     let goals_query =
-        Query::select(Selection::owned(GOAL_FIELDS).field(goal_fields::SESSION_DOC_ID))
+        Query::select(Selection::owned(GOAL_FIELDS).field(goal_fields::FILED_UNDER_ID))
             .filter(
                 Filter::eq(goal_fields::NODE_DID, identity.did())
                     .and(Filter::eq(goal_fields::AGENT_DID, agent_did)),
@@ -236,7 +237,7 @@ async fn plan_full_agent_scopes_in_txn(
         Selection::doc_id()
             .field(obs_fields::NODE_DID)
             .field(obs_fields::SESSION_ID)
-            .field(obs_fields::SESSION_DOC_ID)
+            .field(obs_fields::FILED_UNDER_ID)
             .field(obs_fields::REQUESTER_DID)
             .field(obs_fields::OBSERVATION_JSON),
     )
@@ -351,13 +352,20 @@ async fn plan_scoped_agent_sessions_in_txn(
 }
 
 #[cfg(feature = "embedded-node")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReconciledGoalSessions {
+    pub unresolved_sessions: Vec<String>,
+}
+
+#[cfg(feature = "embedded-node")]
 pub async fn reconcile_goal_observations_with_identities(
     node: &Arc<EmbeddedNode>,
     identity: &Arc<dyn NodeIdentity>,
     agent_identities: &[Arc<dyn NodeIdentity>],
     full: bool,
     changed: &[(&'static str, String)],
-) -> Result<()> {
+    retry_sessions: &[String],
+) -> Result<ReconciledGoalSessions> {
     anyhow::ensure!(
         node.node_identity_did() == Some(identity.did()),
         "goal observation runtime identity differs from node"
@@ -381,6 +389,11 @@ pub async fn reconcile_goal_observations_with_identities(
     let mut agent_sessions: Vec<BTreeSet<String>> = (0..agent_identities.len())
         .map(|_| BTreeSet::new())
         .collect();
+    if !full {
+        for sessions in &mut agent_sessions {
+            sessions.extend(retry_sessions.iter().cloned());
+        }
+    }
 
     if !full && !changed.is_empty() {
         let mut unresolved: RapidHashSet<(&'static str, String)> =
@@ -392,7 +405,7 @@ pub async fn reconcile_goal_observations_with_identities(
             let (sessions, needs_full) =
                 resolve_changed_for_agent(access, identity.did(), agent.did(), &mut unresolved)
                     .await?;
-            agent_sessions[idx] = sessions;
+            agent_sessions[idx].extend(sessions);
             if needs_full {
                 agent_full[idx] = true;
             }
@@ -408,7 +421,7 @@ pub async fn reconcile_goal_observations_with_identities(
         }
     }
 
-    let mut failed = false;
+    let mut unresolved_sessions: BTreeSet<String> = BTreeSet::new();
     for (idx, (agent, access)) in agent_identities.iter().zip(&accesses).enumerate() {
         let run_full = agent_full[idx];
         let sessions = &agent_sessions[idx];
@@ -438,16 +451,14 @@ pub async fn reconcile_goal_observations_with_identities(
             if let Err(error) =
                 project_session_goal(node, identity, agent, &session, requester.as_deref()).await
             {
-                failed = true;
+                unresolved_sessions.insert(session.clone());
                 tracing::warn!(session_id = session, agent_did = agent.did(), %error, "session goal observation could not be projected");
             }
         }
     }
-    anyhow::ensure!(
-        !failed,
-        "one or more session goal observations remain unresolved"
-    );
-    Ok(())
+    Ok(ReconciledGoalSessions {
+        unresolved_sessions: unresolved_sessions.into_iter().collect(),
+    })
 }
 
 #[derive(Deserialize)]
@@ -456,6 +467,7 @@ struct ObservationRow {
     doc_id: String,
     node_did: String,
     session_id: String,
+    #[serde(rename = "_filed_underID")]
     session_doc_id: String,
     requester_did: Option<String>,
     observation_json: Option<String>,
@@ -472,13 +484,14 @@ async fn rows_in_txn(
         Selection::doc_id()
             .field(fields::NODE_DID)
             .field(fields::SESSION_ID)
-            .field(fields::SESSION_DOC_ID)
+            .field(fields::FILED_UNDER_ID)
             .field(fields::REQUESTER_DID)
             .field(fields::OBSERVATION_JSON),
     )
     .filter(
         Filter::eq(fields::NODE_DID, &session.session.node_did)
-            .and(Filter::eq(fields::SESSION_ID, &session.session.session_id)),
+            .and(Filter::eq(fields::SESSION_ID, &session.session.session_id))
+            .and(Filter::eq(fields::FILED_UNDER_ID, &session.doc_id)),
     )
     .render();
     let response = txn.run(&rendered).await?;
@@ -922,6 +935,7 @@ pub(crate) async fn project_session_goal_for_agent(
                 observation.signature = signer.sign(&observation.signing_payload()?).await?;
                 let input = serde_json::json!({
                     "node_did": observation.node_did, "session_id": observation.session_id,
+                    "_filed_underID": observation.session_doc_id,
                     "session_doc_id": observation.session_doc_id, "requester_did": observation.requester_did,
                     "agent_did": observation.agent_did,
                     "observation_json": serde_json::to_string(&observation)?,

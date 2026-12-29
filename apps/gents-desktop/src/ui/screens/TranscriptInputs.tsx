@@ -26,9 +26,9 @@ import {
   nodeOf,
   type FleetState,
   type NodeView,
-} from "../../hooks/fleetStore";
-import { useSelectedNode } from "@/hooks/useClient";
-import { useFleet } from "../hooks/useFleet";
+} from "@/hooks/fleetStore";
+import { useSelectedNode } from "@/ui/hooks/useClient";
+import { useFleet } from "@/ui/hooks/useFleet";
 
 type Reconstruction = Extract<
   RenderedTimelineItem,
@@ -42,8 +42,8 @@ import {
 } from "@gents/ui/components/collapsible";
 import { UserMessage } from "@gents/ui/conversation";
 import { cn } from "@gents/ui/lib/utils";
-import { href } from "@/lib/router";
-import { holdRow } from "@/lib/scroll";
+import { href } from "@/ui/lib/router";
+import { holdRow } from "@/ui/lib/scroll";
 import { GroupStateContext } from "./ActivityGroup";
 import { Markdown } from "./Markdown";
 import { AgentMark } from "./parts";

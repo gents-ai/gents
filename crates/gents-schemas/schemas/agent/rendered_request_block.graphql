@@ -8,7 +8,8 @@
 # access: reading a capture's body means reading every block it names. Blocks
 # dedupe within a physical session. Indexes are deliberately few:
 # blocks are the highest-volume collection.
-type RenderedRequestBlock @policy(id: "$household", resource: "children") @index(fields: ["content_key", "session_doc_id"], unique: true) {
+type RenderedRequestBlock @governed(root: "gents") @policy(id: "$household", resource: "children") @index(fields: ["content_key", "_filed_underID"], unique: true) {
+    filed_under: AgentSession @immutable @policy(relation: "parent")
     session_doc_id: String @index @immutable
     agent_did: String @immutable
     content_key: String @immutable

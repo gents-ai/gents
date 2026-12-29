@@ -1,5 +1,5 @@
 import type { ConfigComponentPatch } from "@source-inc/gents-desktop-client";
-import type { ShellActions } from "@/../hooks/shellActions";
+import type { ShellActions } from "@/hooks/shellActions";
 
 type Switchable = Extract<
   ConfigComponentPatch["collection"],

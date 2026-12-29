@@ -14,8 +14,8 @@ use gents_store::graphql::escape_graphql_string;
 use serde::Deserialize;
 
 use crate::config_writes::ConfigAccess;
+use crate::graphql_rows_or_empty_if_collection_missing;
 
-use super::load_rows;
 #[derive(Debug, Clone)]
 pub(super) struct ProjectionAcpReadScope {
     /// The caller's own authenticated endpoint. DefraDB authorizes each
@@ -131,7 +131,12 @@ pub(super) async fn discover_projection_acp_binding(
         }}"#,
         node_did = escape_graphql_string(node_did),
     );
-    let rows = load_rows::<ProjectionAcpBindingRow>(access, "ProjectionAcpBinding", &query).await?;
+    let rows = graphql_rows_or_empty_if_collection_missing(access, "ProjectionAcpBinding", &query)
+        .await?
+        .into_iter()
+        .map(serde_json::from_value)
+        .collect::<std::result::Result<Vec<ProjectionAcpBindingRow>, _>>()
+        .context("decoding ProjectionAcpBinding rows")?;
     select_projection_acp_binding(rows, projection_kind, request)
 }
 

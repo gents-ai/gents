@@ -1167,13 +1167,15 @@ structure ReasoningSuffixInput where
   deriving Lean.ToJson
 
 structure ReasoningSuffixOutput where
+  neededTags : List ReplayTagWire
   stage : List ReplayRowWire
   replay : List ReplayRowWire
   deriving Lean.ToJson
 
 /-- The rows a request stages for reasoning replay and the rows it replays
 after restoring the historical reasoning suffix: production
-`project_recovered_prefix`, `replay_stage` and `select_replay`. -/
+`needed_replay_tags`, `project_recovered_prefix`, `replay_stage` and
+`select_replay`. -/
 @[conformance_family]
 def promptAssemblyReasoningSuffix : Family ReasoningSuffixInput ReasoningSuffixOutput where
   inputs := promptAssemblyReasoningSuffixCases.map fun c =>
@@ -1186,9 +1188,12 @@ def promptAssemblyReasoningSuffix : Family ReasoningSuffixInput ReasoningSuffixO
       { family := i.issuerFamily, endpoint := i.issuerEndpoint }
     let wire := replayWireOfName i.wire
     let resolve := resolveFrom (i.resolutions.map ReplayResolutionWire.toModel)
-    let projected := (i.rows.map ReplayRowWire.toModel).map
+    let modelRows := i.rows.map ReplayRowWire.toModel
+    let neededTags := (PromptAssembly.ClaudeMap.neededReplayTags wire modelRows).map .ofModel
+    let projected := modelRows.map
       (PromptAssembly.ClaudeMap.projectRecoveredPrefix resolve)
-    { stage := (PromptAssembly.ClaudeMap.replayStage projected issuer wire resolve).map .ofModel
+    { neededTags
+      stage := (PromptAssembly.ClaudeMap.replayStage projected issuer wire resolve).map .ofModel
       replay := (PromptAssembly.ClaudeMap.restoreHistoricalReasoningSuffix projected issuer wire
         resolve (replayCaseAssemble wire (bytesOfNats i.context))).map .ofModel }
 

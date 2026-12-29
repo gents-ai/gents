@@ -1,8 +1,8 @@
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
-import { preferEdits, preferFile } from "../../lib/fileReads";
-import type { SessionScope } from "../../lib/recordedFiles";
-import type { ChangedFile, ChangedTurn } from "@/lib/turnChanges";
+import { preferEdits, preferFile } from "@/lib/fileReads";
+import type { SessionScope } from "@/lib/recordedFiles";
+import type { ChangedFile, ChangedTurn } from "@/ui/lib/turnChanges";
 
 /** The turn the Changes panel shows, and the file chosen in it. */
 export type ShownChanges = {

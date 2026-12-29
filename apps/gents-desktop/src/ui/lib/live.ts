@@ -1,4 +1,4 @@
-import { isLive } from "../../lib/turnState";
+import { isLive } from "@/lib/turnState";
 
 export { isLive };
 

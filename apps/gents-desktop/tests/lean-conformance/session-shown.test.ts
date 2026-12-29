@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { keepsSeen, sessionShownOn } from "../../src/hooks/sessionShown";
+import { keepsSeen, sessionShownOn } from "@/hooks/sessionShown";
 import { loadLeanFamilyCases } from "./leanGenerator";
 
 type Input = {

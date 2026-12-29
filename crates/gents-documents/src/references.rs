@@ -160,23 +160,38 @@ impl ConfigReferences {
                     ""
                 };
             selections.push(format!(
-                r#"{name}(filter: {{ node_did: {{ _eq: "{escaped}" }} }}) {{ {tenant_field}{fields} }}"#
+                r#"{name}(filter: {{ node_did: {{ _eq: "{escaped}" }} }}) {{ _docID {tenant_field}{fields} }}"#
             ));
         }
-        let response = txn
-            .execute(&format!("{{ {} }}", selections.join(" ")))
+        let names = Collection::ALL.map(|collection| collection.graphql_type());
+        let (mut response, contained) = txn
+            .admitted_configuration(node_did, &format!("{{ {} }}", selections.join(" ")), &names)
             .await?;
         let data = response
-            .get("data")
+            .get_mut("data")
             .context("configuration query did not return data")?;
         let mut documents = Vec::new();
         for collection in Collection::ALL {
             let name = collection.graphql_type();
             let rows = data
-                .get(name)
-                .and_then(Value::as_array)
+                .get_mut(name)
+                .and_then(Value::as_array_mut)
                 .with_context(|| format!("{name} configuration query did not return rows"))?;
+            crate::desired_state::read::keep_own_twins(txn, collection, rows).await?;
             for row in rows {
+                let doc_id = row
+                    .as_object_mut()
+                    .and_then(|row| row.remove("_docID"))
+                    .and_then(|doc_id| doc_id.as_str().map(str::to_owned));
+                if doc_id.is_some_and(|doc_id| contained.contains(&doc_id))
+                    && !names_its_document(collection, row)
+                {
+                    tracing::warn!(
+                        collection = name,
+                        "leaving out an unreadable configuration row"
+                    );
+                    continue;
+                }
                 let value = if collection == Collection::InferenceBackend {
                     let metadata: InferenceBackendMetadata = serde_json::from_value(row.clone())
                         .context("decoding backend metadata in configuration references")?;
@@ -571,7 +586,10 @@ impl ConfigReferences {
             }
         }
         match collection {
-            Collection::Node => {}
+            Collection::Node => {
+                let doc: crate::Node = decode(value)?;
+                crate::memory_chunking::MemoryCuts::resolve(doc.memory_chunking.as_ref())?;
+            }
             Collection::DefaultAgentSelection => {
                 let doc: DefaultAgentSelection = decode(value)?;
                 if let Some(default) = doc.selected() {
@@ -1110,3 +1128,22 @@ where
 
 #[cfg(test)]
 mod tests;
+
+/// Whether `row` decodes as a `collection` document with a logical ID.
+fn names_its_document(collection: Collection, row: &Value) -> bool {
+    let decoded = if collection == Collection::InferenceBackend {
+        serde_json::from_value::<InferenceBackendMetadata>(row.clone())
+            .ok()
+            .and_then(|metadata| metadata.into_backend().ok())
+            .and_then(|backend| serde_json::to_value(backend).ok())
+    } else {
+        config_projection(collection, Some(row))
+            .ok()
+            .and_then(|(_, value)| value)
+    };
+    decoded.is_some_and(|value| {
+        value[collection.unique_field()]
+            .as_str()
+            .is_some_and(|id| !id.trim().is_empty())
+    })
+}

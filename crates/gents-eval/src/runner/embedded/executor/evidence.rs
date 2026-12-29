@@ -19,10 +19,11 @@ pub(in crate::runner::embedded) async fn session_requests_with_access(
     node_did: &str,
     session_id: &str,
 ) -> Result<Vec<SessionRequest>> {
-    let node_did = escape_graphql_string(node_did);
-    let session_id = escape_graphql_string(session_id);
     let scope = gents_session::session::public_request_filter(&format!(
-        r#"node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{session_id}" }}"#
+        r#"node_did: {{ _eq: "{}" }}, session_id: {{ _eq: "{}" }}, {}"#,
+        escape_graphql_string(node_did),
+        escape_graphql_string(session_id),
+        gents_protocol::session::filed_under_filter(node_did, session_id),
     ));
     let query = format!(
         r#"{{ AgentRequest(filter: {{ {scope} }}, order: {{ created_at: ASC }}) {{ request_id lifecycle_state }} }}"#

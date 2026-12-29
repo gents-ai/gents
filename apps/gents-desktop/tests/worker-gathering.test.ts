@@ -1,7 +1,7 @@
 import type { RenderedToolCallView } from "@source-inc/gents-desktop-client";
 import { describe, expect, it } from "vitest";
 
-import { gatherWorkers, workerStory } from "@/screens/worker-gathering";
+import { gatherWorkers, workerStory } from "@/ui/screens/worker-gathering";
 
 let seq = 0;
 const call = (presentation: RenderedToolCallView["presentation"]) =>

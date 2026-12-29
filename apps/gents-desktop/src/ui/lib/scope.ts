@@ -1,11 +1,11 @@
-import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
-import type { FleetState, NodeView } from "../../hooks/fleetStore";
+import type { SessionSummary } from "@source-inc/gents-desktop-client";
+import type { FleetState, NodeView } from "@/hooks/fleetStore";
 import { nodeDidOf, workingNode, type NodeDid, type NodeLike } from "./nodes";
 
 export type NodeScope = "selected" | "working" | "all" | readonly NodeDid[];
 export type Scope = { nodes: NodeScope; agents: readonly string[] };
 
-export type ScopedView = "sessions" | "mailbox" | "recents";
+export type ScopedView = "sessions" | "recents";
 
 export const defaultScope = (_view: ScopedView): Scope => ({
   nodes: "selected",
@@ -16,7 +16,7 @@ export type ScopeContext = {
   nodes: readonly NodeLike[];
   selectedNodeDid: NodeDid | null;
   homeDid: string | null | undefined;
-  fleet: Pick<FleetState, "sessionsOf" | "mailboxOf">;
+  fleet: Pick<FleetState, "sessionsOf">;
 };
 
 export const fleetNodes = (fleet: FleetState): NodeView[] =>
@@ -67,14 +67,6 @@ export function sessionsInScope(
   if (nodes.length === 1 && !scope.agents.length) return sessionsOf(nodes[0]!);
   return nodes.flatMap((n) =>
     sessionsOf(n).filter((s) => agentPasses(scope, s.agentDid)),
-  );
-}
-
-export function mailboxInScope(scope: Scope, ctx: ScopeContext): MailboxItemView[] {
-  return nodesInScope(scope, ctx).flatMap((n) =>
-    (ctx.fleet.mailboxOf[nodeDidOf(n)] ?? []).filter(
-      (m) => m.status === "open" && agentPasses(scope, m.targetAgentDid),
-    ),
   );
 }
 

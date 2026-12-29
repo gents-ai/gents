@@ -14,7 +14,7 @@ import { isAppLink, linkRoute, parseLink } from "./links";
    memory history carries any route object and never re-parses, so the
    extra route costs it nothing; only the path functions must know it. */
 export type Route =
-  | ShellRoute
+  | Exclude<ShellRoute, { name: "mailbox" }>
   /* `path`: a place within the page, which the page reads off the route */
   | { name: "plugin"; pluginId: string; path?: string }
   /* the sessions one session started, a level down the sessions list */
@@ -104,7 +104,8 @@ export function parseRoute(path: string): Route {
   if (parts[0] === "sessions" && parts[1] === "under" && parts[2]) {
     return { name: "sessionsUnder", session: decodeURIComponent(parts[2]) };
   }
-  return shellParseRoute(path);
+  const parsed = shellParseRoute(path);
+  return parsed.name === "mailbox" ? { name: "sessions" } : parsed;
 }
 
 /* the kit's nav typed with the desktop's routes */

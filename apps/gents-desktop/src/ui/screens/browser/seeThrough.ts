@@ -8,7 +8,7 @@
 
    The app also reports what it draws over the page, so clicks there stay
    with the app; every other click in the hole goes to the page. */
-import { browserHide, browserPlace } from "../../../lib/nativeShell";
+import { browserHide, browserPlace } from "@/lib/nativeShell";
 import { nextSeq } from "./order";
 
 export type Rect = { x: number; y: number; width: number; height: number };

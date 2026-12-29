@@ -1067,14 +1067,15 @@ async fn fetch_assistant_headers(
     Ok(headers)
 }
 
+/// Transcript headers by the document of the request that published them.
+type HeadersByRequest = BTreeMap<String, Vec<gents_protocol::output::rows::TranscriptMessageRow>>;
+
 async fn reconstruct_assistant_headers(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     headers: Vec<gents_protocol::output::rows::TranscriptMessageRow>,
 ) -> Result<RapidHashMap<String, AssistantDocOutcome>> {
-    let mut by_scope: BTreeMap<
-        (String, Option<String>),
-        BTreeMap<String, Vec<gents_protocol::output::rows::TranscriptMessageRow>>,
-    > = BTreeMap::new();
+    let mut by_scope: BTreeMap<(String, String, Option<String>), HeadersByRequest> =
+        BTreeMap::new();
     for header in headers {
         let Some(req_doc_id) = header.message.request_doc_id.clone() else {
             continue;
@@ -1082,6 +1083,7 @@ async fn reconstruct_assistant_headers(
         by_scope
             .entry((
                 header.message.node_did.clone(),
+                header.message.session_id.clone(),
                 header.message.requester_did.clone(),
             ))
             .or_default()
@@ -1090,7 +1092,7 @@ async fn reconstruct_assistant_headers(
             .push(header);
     }
     let mut resolved = RapidHashMap::default();
-    for ((node_did, requester_did), by_request) in by_scope {
+    for ((node_did, session_id, requester_did), by_request) in by_scope {
         let mut reader = TxnCanonicalReader::new(txn, &node_did, requester_did.as_deref());
         for group in by_request.values() {
             reader.observe_headers(group);
@@ -1102,7 +1104,9 @@ async fn reconstruct_assistant_headers(
         for chunk in entries.chunks(SEGMENT_PRELOAD_CHUNK) {
             let chunk_doc_ids: Vec<String> =
                 chunk.iter().map(|(doc_id, _)| doc_id.clone()).collect();
-            let _ = reader.preload_request_output_segments(&chunk_doc_ids).await;
+            let _ = reader
+                .preload_request_output_segments(&session_id, &chunk_doc_ids)
+                .await;
             for (req_doc_id, group) in chunk {
                 let outcome = reconstruct_request_assistant_messages(&mut reader, group).await;
                 resolved.insert(req_doc_id.clone(), outcome);

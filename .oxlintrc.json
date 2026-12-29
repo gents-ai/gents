@@ -19,6 +19,111 @@
   },
   "overrides": [
     {
+      "files": ["apps/gents-desktop/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^\\.\\./",
+                "message": "Write a path above this folder from the app's src, as \"@/…\"."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/gents-desktop/src/lib/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^\\.\\./",
+                "message": "Write a path above this folder from the app's src, as \"@/…\"."
+              },
+              {
+                "regex": "^@/(ui|hooks)/",
+                "message": "src/lib is below hooks and ui: move what both need into lib."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/gents-desktop/src/hooks/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^\\.\\./",
+                "message": "Write a path above this folder from the app's src, as \"@/…\"."
+              },
+              {
+                "regex": "^@/ui/",
+                "message": "src/hooks is below ui: move what both need into hooks or lib."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "apps/gents-desktop/src/lib/nativeLocalE2e.ts",
+        "apps/gents-desktop/src/lib/nativeShell.ts",
+        "apps/gents-desktop/src/lib/recordedFiles.ts",
+        "apps/gents-desktop/src/hooks/chatActions.ts",
+        "apps/gents-desktop/src/hooks/chatFolders.ts",
+        "apps/gents-desktop/src/hooks/desktopApp.ts",
+        "apps/gents-desktop/src/hooks/fileChanges.ts",
+        "apps/gents-desktop/src/hooks/jobs.ts",
+        "apps/gents-desktop/src/hooks/mailboxItemSettled.ts",
+        "apps/gents-desktop/src/hooks/menuBarMark.ts",
+        "apps/gents-desktop/src/hooks/selectionReconcile.ts",
+        "apps/gents-desktop/src/hooks/sessionReview.ts",
+        "apps/gents-desktop/src/hooks/sessionStore.ts",
+        "apps/gents-desktop/src/hooks/useAttachments.ts",
+        "apps/gents-desktop/src/hooks/useMobileBackSwipe.ts",
+        "apps/gents-desktop/src/hooks/useProviderRecovery.ts"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^\\.\\./",
+                "message": "Write a path above this folder from the app's src, as \"@/…\"."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/gents-desktop/tests/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^(\\.\\./)+src/",
+                "message": "Write a path into the app's src as \"@/…\"."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "files": ["apps/gents-desktop/tests/playwright/**"],
       "rules": { "react/rules-of-hooks": "off", "no-empty-pattern": "off" }
     }

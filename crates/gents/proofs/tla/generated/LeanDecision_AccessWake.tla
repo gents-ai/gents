@@ -10,4 +10,12 @@ listens_table ==
 listens(provider) ==
   listens_table[<<provider>>]
 
+\* Lean `AccessWake.reach`.
+reach_table ==
+  (<<FALSE>> :> "collection_watchers"
+   @@ <<TRUE>> :> "every_watcher")
+
+reach(inherited) ==
+  reach_table[<<inherited>>]
+
 ====

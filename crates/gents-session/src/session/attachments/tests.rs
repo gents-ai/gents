@@ -70,6 +70,7 @@ async fn child(
     session: &str,
     mut input: serde_json::Value,
 ) {
+    input["_filed_underID"] = session.into();
     input["session_doc_id"] = session.into();
     let variables = serde_json::json!({ "input": input });
     let mutation = format!(

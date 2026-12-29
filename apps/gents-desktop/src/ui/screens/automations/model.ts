@@ -3,17 +3,17 @@ import type {
   TaskView,
   TriggerView,
 } from "@source-inc/gents-desktop-client";
-import type { NodeView } from "../../../hooks/fleetStore";
-import { agentReadiness } from "@/lib/agent-readiness";
-import { requestPhase } from "../workers";
+import type { NodeView } from "@/hooks/fleetStore";
+import { agentReadiness } from "@/ui/lib/agent-readiness";
+import { requestPhase } from "@/ui/screens/workers";
 import {
   actionInWords,
   lastRunFailed,
   sourceInWords,
   triggerReadiness,
   type Readiness,
-} from "../agent/automation";
-import { packOrigin } from "../agent/ListDetail";
+} from "@/ui/screens/agent/automation";
+import { packOrigin } from "@/ui/screens/agent/ListDetail";
 
 /** One thing that runs: a trigger and the task it starts, or a task with no
     trigger, which runs only by hand. */

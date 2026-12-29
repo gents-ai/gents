@@ -1,3 +1,4 @@
+import Proofs.Pack.Data
 import Proofs.Tools.ToolPolicy.Configuration
 import Proofs.ToolCalls.PluginJob.Admission
 
@@ -40,21 +41,6 @@ own access, with no home record. `enabled` is its only state: no versions,
 drafts, or manifest-level UX entries. -/
 def pageLoadable (enabled : Bool) : Bool :=
   enabled
-
-/-- A page document may run a datastore tool only when its own declaration
-names that `(surface, tool)` pair and the page is enabled. Disabling it
-withdraws its data access at once; the node's surface checks and document ACP
-apply after this and are not widened by it. -/
-def pageDataCallAllowed (declared enabled : Bool) : Bool :=
-  declared && enabled
-
-theorem undeclared_page_tool_is_refused (enabled : Bool) :
-    pageDataCallAllowed false enabled = false := by
-  simp [pageDataCallAllowed]
-
-theorem disabled_page_document_has_no_data (declared : Bool) :
-    pageDataCallAllowed declared false = false := by
-  simp [pageDataCallAllowed]
 
 /-- A page may access a host capability port (such as `"eval"`) only when the
 page explicitly declares that capability and the page is enabled. -/

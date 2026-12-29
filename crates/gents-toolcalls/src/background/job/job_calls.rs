@@ -15,6 +15,7 @@ use gents_protocol::job::{
     ChildOutputRequest, ChildOutputResponse, ChildOutputSlice, JobCall, JobChildView, JobPin,
     JobProgress, JobResultRequest, JobResultResponse, RoundResult,
 };
+use gents_protocol::session::{filed_under_named_session, FILED_UNDER_SELECTION};
 use gents_protocol::tool_call::ToolCallState;
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::graphql_string_list_literal;
@@ -210,7 +211,7 @@ async fn child_output_slots(
     let list = graphql_string_list_literal(wanted.iter().map(|(_, view)| view.request_id.as_str()));
     let requests = access
         .execute(&format!(
-            "{{ AgentRequest(filter: {{ request_id: {{ _in: {list} }} }}) {{ _docID request_id }} }}"
+            "{{ AgentRequest(filter: {{ request_id: {{ _in: {list} }} }}) {{ _docID request_id {FILED_UNDER_SELECTION} }} }}"
         ))
         .await?;
     let doc_ids: RapidHashMap<&str, &str> = requests
@@ -219,6 +220,13 @@ async fn child_output_slots(
         .map(Vec::as_slice)
         .unwrap_or_default()
         .iter()
+        .filter(|row| {
+            filed_under_named_session(row)
+                && wanted.iter().any(|(_, view)| {
+                    row["request_id"] == view.request_id.as_str()
+                        && row["session_id"] == view.session_id.as_str()
+                })
+        })
         .filter_map(|row| Some((row["request_id"].as_str()?, row["_docID"].as_str()?)))
         .collect();
     let terminals = load_caused_request_terminals(

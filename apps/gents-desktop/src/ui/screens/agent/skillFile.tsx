@@ -9,7 +9,7 @@ import {
   AlertDialogTitle,
 } from "@gents/ui/components/alert-dialog";
 import { Button } from "@gents/ui/components/button";
-import { useApp } from "@/app/AppContext";
+import { useApp } from "@/ui/app/AppContext";
 
 export const SKILL_FILE_TYPES = ".md,.markdown,.txt,text/markdown,text/plain";
 

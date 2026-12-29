@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isNew, seenMarkOf } from "../src/ui/lib/seen";
+import { isNew, seenMarkOf } from "@/ui/lib/seen";
 
 const SINCE = "2026-10-26T12:00:00Z";
 const done = (latestRequestId: string, over = {}) => ({

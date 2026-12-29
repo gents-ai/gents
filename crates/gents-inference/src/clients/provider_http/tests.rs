@@ -391,7 +391,8 @@ pub(crate) async fn stored_usage_when_recorded(
     node: &std::sync::Arc<defra_node::Node>,
     account: &crate::usage_observation::UsageAccount,
 ) -> crate::usage_observation::UsageObservation {
-    let access = gents_store::config_client::ConfigAccess::local(node.clone());
+    let access =
+        gents_store::config_client::ConfigAccess::local_as_served_node(node).expect("served node");
     when_usage_recorded(cache, &format!("usage for {account:?}"), async || {
         crate::usage_observation::load_usage(cache, &access, account)
             .await

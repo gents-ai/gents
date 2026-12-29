@@ -4,6 +4,7 @@ use super::*;
 use gents_protocol::document_query::Direction;
 use gents_protocol::output::rows::{OutputSegmentRow, TranscriptMessageRow};
 use gents_protocol::output::{MessagePublication, OutputSource};
+use gents_protocol::session::SessionScope;
 use gents_session::views::requests::RequestRows;
 use gents_session::views::transcript::{
     CompactionRows, MessageRows, MessageSequences, Scope, SegmentRows, SequenceRange, ToolCallRows,
@@ -23,7 +24,7 @@ fn scoped_session(
     node_did: Option<&str>,
     requester_did: Option<&str>,
 ) -> Result<Scope> {
-    Ok(Scope::Session(gents_protocol::session::SessionScope {
+    Ok(Scope::Session(SessionScope {
         node_did: node_did
             .context("session read requires a node DID")?
             .to_owned(),
@@ -73,112 +74,6 @@ pub(super) async fn read_request_documents(
         rows.extend(batch_rows);
     }
     Ok((rows, unique_doc_ids.len()))
-}
-
-/// The question items a person's replies answer, read as the caller: a source
-/// the caller cannot see is absent, a denial is the caller's error, and any
-/// other failure leaves the sources out. Like every store read it waits for
-/// the node's answer, never a client clock (`tla/CommitResponseWait.tla`,
-/// `ClientWindow`): a client deadline throws a live node's answer away, and on
-/// a cold client it also covers the endpoint's authentication and the shared
-/// HTTP client's first build, so a first read can end before it is sent.
-async fn read_legacy_question_sources<'a>(
-    access: &ConfigAccess,
-    requests: impl Iterator<Item = &'a AgentRequestRow>,
-) -> Result<(Vec<MailboxItemRow>, u64)> {
-    let mut sources = BTreeMap::<String, BTreeSet<String>>::new();
-    for request in requests {
-        if !matches!(
-            gents_session::request::lifecycle::request_origin(request),
-            gents_session::request::lifecycle::RequestOrigin::Person
-        ) || request
-            .input
-            .as_ref()
-            .is_some_and(|input| input.question_reply.is_some())
-        {
-            continue;
-        }
-        if let (Some(node), Some(doc)) = (
-            request.node_did.as_ref(),
-            request
-                .caused_by_source_doc_id
-                .as_ref()
-                .filter(|id| !id.is_empty()),
-        ) {
-            sources.entry(node.clone()).or_default().insert(doc.clone());
-        }
-    }
-    let mut rows = Vec::new();
-    let mut count = 0;
-    for (node, ids) in sources {
-        let ids = ids.into_iter().collect::<Vec<_>>();
-        for batch in ids.chunks(128) {
-            let view = gents_documents::views::automation::MailboxRows::new(&node)
-                .doc_ids(batch.to_vec())
-                .for_reader();
-            count += 1;
-            match access.read_view(&view).await {
-                Ok(found) => rows.extend(found),
-                Err(error) if error.permission_denied() => return Err(error.into()),
-                Err(error) => tracing::debug!(%error, "question reply sources unavailable"),
-            }
-        }
-    }
-    Ok((rows, count))
-}
-
-#[cfg(test)]
-mod question_source_tests {
-    use super::*;
-    use gents_store::config_client::ConfigAccess;
-    use gents_store::identity::NodeIdentity;
-
-    #[nuclei::test]
-    async fn hidden_question_source_is_empty_but_explicit_denial_is_returned() {
-        let request = AgentRequestRow {
-            request_id: "request".into(),
-            caused_by_source_doc_id: Some("question".into()),
-            node_did: Some("node".into()),
-            ..Default::default()
-        };
-        for denied in [false, true] {
-            let body = if denied {
-                serde_json::json!({"errors":[{"message":"opaque", "extensions":{"code":"PERMISSION_DENIED"}}]})
-            } else {
-                serde_json::json!({"data":{"MailboxItem":[]}})
-            };
-            let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-            let hits_handler = hits.clone();
-            let router = axum::Router::new().route(
-                "/api/v0/graphql",
-                axum::routing::post(move || {
-                    hits_handler.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    let body = body.clone();
-                    async move { axum::Json(body) }
-                }),
-            );
-            let (addr, _server) = gents_store::test_support::spawn_test_router(router).await;
-            let identity = nuclei::task::spawn_blocking(|| {
-                gents_store::test_support::test_identity("question-reader")
-            })
-            .await;
-            let access = ConfigAccess::Graphql(
-                gents_store::config_client::GraphqlEndpoint::with_authenticated_delegation(
-                    format!("http://{addr}/api/v0/graphql"),
-                    "Bearer fixture",
-                    identity.did().parse().unwrap(),
-                )
-                .unwrap(),
-            );
-            let result = read_legacy_question_sources(&access, [&request].into_iter()).await;
-            assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
-            if denied {
-                assert!(result.unwrap_err().permission_denied());
-            } else {
-                assert!(result.unwrap().0.is_empty());
-            }
-        }
-    }
 }
 
 fn insert_exact_header(
@@ -336,6 +231,14 @@ async fn load_fork_copies(
 struct SourceRead {
     source: OutputSource,
     closure_ids: Vec<String>,
+}
+
+fn segment_scope(segment: &gents_protocol::output::OutputSegment) -> SessionScope {
+    SessionScope {
+        node_did: segment.node_did.clone(),
+        session_id: segment.session_id.clone(),
+        requester_did: segment.requester_did.clone(),
+    }
 }
 
 #[derive(Default)]
@@ -542,7 +445,7 @@ async fn load_page_canonical_dependencies(
         }
     }
 
-    let mut sources_by_request = BTreeMap::new();
+    let mut sources_by_request = BTreeMap::<(String, SessionScope), RequestSources>::new();
     for tool in page_tools.iter().filter(|tool| {
         tool.lifecycle_state.as_deref()
             == Some(gents_protocol::tool_call::ToolCallState::Running.as_str())
@@ -552,20 +455,24 @@ async fn load_page_canonical_dependencies(
                 )
                 .is_terminal())
     }) {
-        let (Some(tool_doc_id), Some(request_doc_id), Some(node_did)) = (
+        let (Some(tool_doc_id), Some(request_doc_id), Some(node_did), Some(session_id)) = (
             tool.doc_id.as_deref(),
             tool.request_doc_id.as_deref(),
             tool.node_did.as_deref(),
+            tool.session_id.as_deref(),
         ) else {
             continue;
         };
         sources_by_request
             .entry((
                 request_doc_id.to_owned(),
-                node_did.to_owned(),
-                tool.requester_did.clone(),
+                SessionScope {
+                    node_did: node_did.to_owned(),
+                    session_id: session_id.to_owned(),
+                    requester_did: tool.requester_did.clone(),
+                },
             ))
-            .or_insert_with(RequestSources::default)
+            .or_default()
             .include(OutputSource::ToolCall {
                 tool_call_doc_id: tool_doc_id.to_owned(),
             });
@@ -574,8 +481,7 @@ async fn load_page_canonical_dependencies(
         let group = sources_by_request
             .entry((
                 closure.segment.request_doc_id.clone(),
-                closure.segment.node_did.clone(),
-                closure.segment.requester_did.clone(),
+                segment_scope(&closure.segment),
             ))
             .or_default();
         group.include_closure(closure.segment.source.clone(), closure.doc_id.clone());
@@ -588,7 +494,7 @@ async fn load_page_canonical_dependencies(
     // each subsequent wave's limit by the rows already read for that request,
     // keeping each request's materialized rows bounded by
     // `MAX_CANONICAL_DEPENDENCY_ROWS + 1` and each batch capped at 8 views.
-    let mut rows_per_request = BTreeMap::<&(String, String, Option<String>), usize>::new();
+    let mut rows_per_request = BTreeMap::<&(String, SessionScope), usize>::new();
     let mut pending_waves = Vec::new();
     for (request_scope, group) in &sources_by_request {
         if group.closure_count > MAX_CANONICAL_DEPENDENCY_ROWS {
@@ -611,10 +517,7 @@ async fn load_page_canonical_dependencies(
                 .iter()
                 .map(|(request_scope, source_read)| {
                     let seen = rows_per_request[request_scope];
-                    let mut view = SegmentRows::new(Scope::Origin {
-                        node_did: request_scope.1.clone(),
-                        requester_did: request_scope.2.clone(),
-                    });
+                    let mut view = SegmentRows::new(Scope::Session(request_scope.1.clone()));
                     view.request_doc_ids = Some(vec![request_scope.0.clone()]);
                     view.sources = vec![source_read.source.clone()];
                     // Only the immutable closures already read for this source
@@ -640,8 +543,7 @@ async fn load_page_canonical_dependencies(
                 for row in rows {
                     anyhow::ensure!(
                         row.segment.request_doc_id == request_scope.0
-                            && row.segment.node_did == request_scope.1
-                            && row.segment.requester_did == request_scope.2,
+                            && segment_scope(&row.segment) == request_scope.1,
                         "canonical output source crossed its authorized request scope"
                     );
                     if row.segment.source == source_read.source {
@@ -848,7 +750,7 @@ async fn load_session_transcript_window_with_access(
     tool_view.direction = direction;
     let node_did = node_did.context("session read requires a node DID")?;
     let started = std::time::Instant::now();
-    let mut reads = window::WindowReads::new(node_did, session_id);
+    let mut reads = window::WindowReads::new(node_did, session_id, window == TranscriptWindow::Tip);
     if window == TranscriptWindow::Tip && tool_call_query_limit < max_tool_limit {
         reads.probe_tip(access, &message_view, limit).await?;
         // A compact tip already bounds tools by sequence, or has no deferred
@@ -1025,25 +927,14 @@ async fn load_session_transcript_window_with_access(
         .await?
     };
     let request_query_count = request_doc_ids.len().div_ceil(128) as u64;
-    let (question_sources, question_query_count) = read_legacy_question_sources(
-        access,
-        requests
-            .iter()
-            .chain(&canonical_dependencies.origin_requests),
-    )
-    .await?;
     let source_exhausted = messages_exhausted && tools_exhausted;
     let queried_rows = reads
         .rows
         .saturating_add(dependency_rows)
         .saturating_add(requests.len())
-        .saturating_add(question_sources.len())
         .saturating_add(result_messages.len());
-    let query_count = reads.queries
-        + dependency_query_count
-        + request_query_count
-        + result_query_count
-        + question_query_count;
+    let query_count =
+        reads.queries + dependency_query_count + request_query_count + result_query_count;
     /* the message numbers this read proves: every message inside the span is
     in the page, so a gap inside it is empty rather than unread */
     let kept = messages
@@ -1099,7 +990,6 @@ async fn load_session_transcript_window_with_access(
             transcript_messages: messages,
             output_segments: canonical_dependencies.output_segments.clone(),
             tool_calls,
-            mailbox_items: question_sources,
             ..ClientStoreRows::default()
         }),
         requests,
@@ -1255,7 +1145,7 @@ mod dependency_identity_tests {
             gents_store::config_client::ConfigAccess::write_local(
                 &node,
                 "test.context.compaction",
-                &mutation,
+                &gents_store::test_support::filed_rows(&node, &mutation).await,
             )
             .await?;
         }

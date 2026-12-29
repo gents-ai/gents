@@ -1,6 +1,8 @@
 type EventGroupState
+    @governed(root: "gents")
     @policy(id: "$household", resource: "agent_children")
-    @index(fields: ["node_did", "group_key"], unique: true) {
+    @index(fields: ["node_did", "group_key", "_agentID"], unique: true) {
+    agent: Agent @immutable @policy(relation: "parent")
     group_key: String @immutable
     node_did: String @index @immutable
     consumer: JSON @immutable

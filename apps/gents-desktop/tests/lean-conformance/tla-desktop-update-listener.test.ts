@@ -3,10 +3,10 @@ import {
   BridgeInvokeError,
   type DesktopSessionSnapshot,
 } from "@source-inc/gents-desktop-client";
-import { startClientObservation } from "../../src/hooks/clientObservation";
-import { BURST_MS } from "../../src/hooks/projectionController";
-import { readSession } from "../../src/hooks/sessionStore";
-import { projectSessionLoadingStatus } from "../../src/lib/loadingStatus";
+import { startClientObservation } from "@/hooks/clientObservation";
+import { BURST_MS } from "@/hooks/projectionController";
+import { readSession } from "@/hooks/sessionStore";
+import { projectSessionLoadingStatus } from "@/lib/loadingStatus";
 import { node, testApp } from "../app-fixture";
 import { deferred } from "../deferred";
 import { sessionSnapshot, userMessage } from "../timeline-fixture";

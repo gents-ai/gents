@@ -20,8 +20,8 @@ import type {
   EvalSplitParam,
   EvalTrialDetailResponse,
 } from "@source-inc/gents-desktop-client";
-import type { Route } from "@/lib/router";
-import type { Contribution } from "@/contrib/types";
+import type { Route } from "@/ui/lib/router";
+import type { Contribution } from "@/ui/contrib/types";
 
 /** a contribution as an author writes it: provenance and id scoping are the
     host's job, so those fields are off limits. `render` draws in the frame
@@ -154,7 +154,8 @@ export interface UxNotifyRequest {
 }
 
 export type UxNotifyOutcome =
-  { status: "sent"; via: "system" | "app" } | { status: "blocked" };
+  | { status: "sent"; via: "system" | "app" }
+  | { status: "blocked" };
 
 /** Request to launch a single eval run on the active connected node. */
 export interface UxEvalLaunchInput {

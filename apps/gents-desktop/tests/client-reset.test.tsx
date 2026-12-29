@@ -4,17 +4,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ManagedServerResetResult } from "@source-inc/gents-desktop-client";
 
 import { renderIn, testApp } from "./app-fixture";
-import { IncompatibleHomeScreen } from "../src/components/IncompatibleHomeScreen";
-import { useStartup } from "../src/ui/hooks/useClient";
-import { DeveloperPanel } from "../src/ui/screens/settings/DeveloperPanel";
-import { StartFreshRow } from "../src/ui/screens/settings/StartFreshRow";
+import { IncompatibleHomeScreen } from "@/components/IncompatibleHomeScreen";
+import { useStartup } from "@/ui/hooks/useClient";
+import { DeveloperPanel } from "@/ui/screens/settings/DeveloperPanel";
+import { StartFreshRow } from "@/ui/screens/settings/StartFreshRow";
 
-vi.mock("../src/lib/nativeShell", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/lib/nativeShell")>()),
+vi.mock("@/lib/nativeShell", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/nativeShell")>()),
   inNativeShell: () => true,
 }));
-vi.mock("../src/lib/shellPlatform", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/lib/shellPlatform")>()),
+vi.mock("@/lib/shellPlatform", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/shellPlatform")>()),
   supportsLocalManagedServer: () => false,
   isMacTauriShell: () => false,
   isMobileTauriShell: () => true,

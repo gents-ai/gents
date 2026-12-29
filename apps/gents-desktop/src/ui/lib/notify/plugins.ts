@@ -1,14 +1,14 @@
 import { toast } from "sonner";
-import type { UxNotifyCaller, UxNotifyOutcome } from "@/contrib/plugin";
-import { flag, pluginNotifyOn, preferences } from "@/preferences";
+import type { UxNotifyCaller, UxNotifyOutcome } from "@/ui/contrib/plugin";
+import { flag, pluginNotifyOn, preferences } from "@/ui/preferences";
 import {
   inNativeShell,
   pluginWindowLabel,
   windowLabel,
   windowOpen,
-} from "../../../lib/nativeShell";
-import { isPluginSubpath, linkRoute } from "../links";
-import type { Route } from "../router";
+} from "@/lib/nativeShell";
+import { isPluginSubpath, linkRoute } from "@/ui/lib/links";
+import type { Route } from "@/ui/lib/router";
 import {
   createPacer,
   listed,

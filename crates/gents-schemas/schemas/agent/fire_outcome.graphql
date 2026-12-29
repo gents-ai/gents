@@ -1,5 +1,6 @@
-type FireOutcome @policy(id: "$household", resource: "children") @index(fields: ["handoff_id"], unique: true) {
-    handoff_id: String @immutable
+type FireOutcome @governed(root: "gents") @policy(id: "$household", resource: "children") @index(fields: ["handoff_id", "_filed_underID"], unique: true) {
+    filed_under: AgentSession @immutable @policy(relation: "parent")
+    handoff_id: String @index @immutable
     fire_key: String @index @immutable
     owner_did: String @index @immutable
     trigger_id: String @index @immutable

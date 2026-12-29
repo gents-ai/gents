@@ -6,7 +6,7 @@
    tall minimum inside the agent screen's scrolling column. */
 import { useEffect, useRef } from "react";
 
-import type { SandboxHost } from "../sandbox-host";
+import type { SandboxHost } from "@/ui/contrib/sandbox-host";
 
 export function FrameViewport({
   host,

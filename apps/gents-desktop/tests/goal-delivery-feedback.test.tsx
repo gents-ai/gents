@@ -4,12 +4,12 @@ import type {
   GoalControlRequest,
   GoalSubmissionRecovery,
 } from "@source-inc/gents-desktop-client";
-import { GoalDeliveryFeedback } from "../src/ui/screens/session/GoalDeliveryFeedback";
-import { retainGoalDraft, saveGoalDraft } from "../src/hooks/goalDrafts";
+import { GoalDeliveryFeedback } from "@/ui/screens/session/GoalDeliveryFeedback";
+import { retainGoalDraft, saveGoalDraft } from "@/hooks/goalDrafts";
 import { appliedGoalResult } from "./goal-delivery-fixture";
 import { goalDeliveryStorage } from "./goal-delivery-storage";
-import { loadGoalDrafts } from "../src/hooks/goalDrafts";
-import { navigate } from "../src/ui/lib/router";
+import { goalDraftKey, loadGoalDrafts } from "@/hooks/goalDrafts";
+import { navigate } from "@/ui/lib/router";
 import { node, publishSnapshot, testApp, withApp } from "./app-fixture";
 import { toast } from "sonner";
 import { act } from "@testing-library/react";
@@ -19,8 +19,8 @@ import type {
 } from "@source-inc/gents-desktop-client";
 
 vi.mock("sonner", () => ({ toast: { info: vi.fn() } }));
-vi.mock("@/lib/router", async (original) => ({
-  ...(await original<typeof import("../src/ui/lib/router")>()),
+vi.mock("@/ui/lib/router", async (original) => ({
+  ...(await original<typeof import("@/ui/lib/router")>()),
   navigate: vi.fn(),
 }));
 beforeEach(() => {
@@ -224,4 +224,15 @@ it("retains a confirmed result after its recovery view closes without navigating
   expect(navigate).not.toHaveBeenCalled();
   expect(loadGoalDrafts().goalDrafts[0].result).toEqual(appliedGoalResult(f.request));
   expect(f.app.drafts.getState().drafts.newer).toBe("Keep this newer draft");
+});
+
+it("follows a saved change another window discards while nothing shows it", () => {
+  const f = fixture();
+  f.view.unmount();
+  const key = goalDraftKey(loadGoalDrafts().goalDrafts[0]!);
+  localStorage.removeItem(key);
+  window.dispatchEvent(new StorageEvent("storage", { key: "gents-session-views" }));
+  expect(f.app.stores.chat.getState().goalDrafts).toHaveLength(1);
+  window.dispatchEvent(new StorageEvent("storage", { key }));
+  expect(f.app.stores.chat.getState().goalDrafts).toEqual([]);
 });

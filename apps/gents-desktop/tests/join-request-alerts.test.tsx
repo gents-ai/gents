@@ -3,19 +3,19 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Toaster } from "@gents/ui/components/sonner";
 import { toast } from "sonner";
 import type { JoinRequestView } from "@source-inc/gents-desktop-client";
-import { JoinRequestAlerts } from "../src/ui/app/JoinRequestAlerts";
+import { JoinRequestAlerts } from "@/ui/app/JoinRequestAlerts";
 import {
   JoinRequestDialog,
   resetJoinRequestReview,
-} from "../src/ui/screens/sharing/JoinRequestDialog";
-import type { Route } from "../src/ui/lib/router";
-import { resetPreferences } from "../src/ui/preferences";
+} from "@/ui/screens/sharing/JoinRequestDialog";
+import type { Route } from "@/ui/lib/router";
+import { resetPreferences } from "@/ui/preferences";
 import { node, renderIn, testApp, withFlags } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 
 const navigate = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/router", async (actual) => ({
-  ...(await actual<typeof import("../src/ui/lib/router")>()),
+vi.mock("@/ui/lib/router", async (actual) => ({
+  ...(await actual<typeof import("@/ui/lib/router")>()),
   navigate,
 }));
 
@@ -33,9 +33,13 @@ const request = (id: string, did: string): JoinRequestView => ({
   issuedAt: "2026-11-05T11:55:00Z",
 });
 
-function show(route: Route = { name: "sessions" }, sharing = true) {
+function show(
+  route: Route = { name: "sessions" },
+  sharing = true,
+  initial: JoinRequestView[] = [request("r1", "did:key:z6MkLaptopAAAA1111")],
+) {
   withFlags({ sharing });
-  let listed: JoinRequestView[] = [request("r1", "did:key:z6MkLaptopAAAA1111")];
+  let listed: JoinRequestView[] = initial;
   const api = {
     listJoinRequests: vi.fn(async () => listed),
     decideJoinRequest: vi.fn(async (decision: { requestId: string }) => {
@@ -171,11 +175,38 @@ describe("telling the person about requests to join", () => {
   it("says nothing while Sharing is open, or with the feature off", async () => {
     const { api } = show({ name: "agent", nodeDid: OWN, section: "sharing" });
     await vi.waitFor(() => expect(api.listJoinRequests).toHaveBeenCalled());
+    await act(async () => {});
     expect(screen.queryByRole("status", { name: /asks to join/ })).toBeNull();
     cleanup();
     const off = show({ name: "sessions" }, false);
     await new Promise((r) => setTimeout(r, 50));
     expect(off.api.listJoinRequests).not.toHaveBeenCalled();
     expect(screen.queryByRole("status", { name: /asks to join/ })).toBeNull();
+  });
+
+  it("shows profile and issue time in the dialog when reported", async () => {
+    const pending = request("r1", "did:key:z6MkLaptopAAAA1111");
+    show({ name: "sessions" }, true, [pending]);
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText("Requested profile")).toBeTruthy();
+    expect(dialog.getByText("client")).toBeTruthy();
+    expect(dialog.getByText(/^Asked /).getAttribute("datetime")).toBe(pending.issuedAt);
+    expect(dialog.getByText(/^Expires in /)).toBeTruthy();
+    expect(
+      dialog.getByRole("button", { name: `Copy ${pending.candidateDid}` }),
+    ).toBeTruthy();
+  });
+
+  it("reviews a request that has no reported profile or issue time", async () => {
+    show({ name: "sessions" }, true, [
+      { ...request("r1", "did:key:z6MkLaptopAAAA1111"), profile: null, issuedAt: null },
+    ]);
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.queryByText("Requested profile")).toBeNull();
+    expect(dialog.queryByText(/^Asked /)).toBeNull();
+    expect(dialog.getByText(/^Expires in /)).toBeTruthy();
+    expect(dialog.getByRole("button", { name: "Approve" })).toBeTruthy();
   });
 });

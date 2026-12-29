@@ -7,7 +7,7 @@ use gents_store::config_client::ConfigAccess;
 use serde_json::{json, Value};
 
 use crate::cli::args::RequestInterruptArgs;
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::TextJsonOutputFormat;
 use crate::operation_failure::OperationFailure;
 use crate::request_helpers::{parse_duration_suffix, request_ref};
 use crate::{print_json, resolve_request_id};
@@ -57,13 +57,9 @@ pub(super) async fn request_interrupt(args: RequestInterruptArgs) -> Result<()> 
         interrupt_landed_at,
         receipt.already_interrupted,
     );
-    match args.output.ensure_supported(
-        "utils debug request interrupt",
-        &[OutputFormat::Text, OutputFormat::Json],
-    )? {
-        OutputFormat::Json => print_json(&summary)?,
-        OutputFormat::Text => print_interrupt_text(&summary)?,
-        _ => unreachable!("ensure_supported restricts request interrupt output formats"),
+    match args.output {
+        TextJsonOutputFormat::Json => print_json(&summary)?,
+        TextJsonOutputFormat::Text => print_interrupt_text(&summary)?,
     }
     Ok(())
 }

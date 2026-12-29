@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { asksRetryNow, type AppEvent } from "../../src/hooks/clientObservation";
+import { asksRetryNow, type AppEvent } from "@/hooks/clientObservation";
 import { loadLeanFamilyCases } from "./leanGenerator";
 
 type LeanEvent = "shown_again" | "hidden" | "focused" | "online" | "network_changed";

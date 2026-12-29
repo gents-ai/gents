@@ -345,10 +345,14 @@ structure AdmissionInput where
   reserved : Bool := false
   deriving DecidableEq, Repr
 
-/-- A session is complete once it has its physical document and its `parent`
-Agent relationship; a submission into an incomplete one is refused. -/
+/-- A session is complete once it has its physical document, its `parent` Agent
+relationship and, unless its Agent owns it, that Agent's `working_agent`; a
+submission into an incomplete one is refused. -/
 def AdmissionState.incomplete (s : AdmissionState) : Bool :=
-  s.session.isSome && (s.sessionDoc.isNone || s.sessionParent.isNone)
+  match s.session with
+  | none => false
+  | some session => s.sessionDoc.isNone || s.sessionParent.isNone ||
+      (s.sessionWorker.isNone && s.sessionOwner != some session.agent)
 
 /-- The admission transaction: ensure the session, then insert the request. -/
 def submitRequest (before : AdmissionState) (input : AdmissionInput) : AdmissionState :=

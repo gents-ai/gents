@@ -1,10 +1,10 @@
 /* Facts about a node or agent, drawn the same wherever they are shown: the
    hover cards' lines and the node and agent pages' summary cards. */
 import { cn } from "@gents/ui/lib/utils";
-import type { NodeView } from "../../hooks/fleetStore";
-import { providerLogo } from "@/lib/provider";
+import type { NodeView } from "@/hooks/fleetStore";
+import { providerLogo } from "@/ui/lib/provider";
 import type { OperationalStatusKind } from "@source-inc/gents-desktop-client";
-import { nodeConnectionState } from "@/lib/nodeConnection";
+import { nodeConnectionState } from "@/ui/lib/nodeConnection";
 import { ProviderLogo } from "./ProviderLogo";
 import { healthy } from "./agent/inferenceKinds";
 import { useStoppedLocalNode } from "./agent/LocalServer";

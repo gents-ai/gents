@@ -206,7 +206,7 @@ impl ConfigAccess {
 
     #[cfg(feature = "embedded-node")]
     #[inline(never)]
-    fn execute_local_read<'a>(
+    pub(super) fn execute_local_read<'a>(
         node: &'a EmbeddedNode,
         document: &'a str,
         variables: Option<Value>,

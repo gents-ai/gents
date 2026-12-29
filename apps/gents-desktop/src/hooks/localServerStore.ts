@@ -2,11 +2,16 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 
 import type { ManagedServerStatus } from "@source-inc/gents-desktop-client";
 
-import type { ManagedServerWait } from "../lib/managedServerStartup";
+import type { ManagedServerWait } from "@/lib/managedServerStartup";
 import { createSelectors, type WithSelectors } from "./createSelectors";
 
 export type LocalServerOperation =
-  "start" | "stop" | "restart" | "autostart" | "ensure" | "restore";
+  | "start"
+  | "stop"
+  | "restart"
+  | "autostart"
+  | "ensure"
+  | "restore";
 
 export type LocalServerState = {
   status: ManagedServerStatus | null;

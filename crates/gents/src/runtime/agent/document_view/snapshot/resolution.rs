@@ -226,6 +226,33 @@ pub(super) fn agent_configuration_documents(
                     logical_id: None,
                 },
             );
+            if let Some(surface_ids) = tools_record
+                .value
+                .datastore
+                .as_ref()
+                .and_then(|datastore| datastore.datastore_tool_surface_ids.as_deref())
+            {
+                let mut seen_surfaces = RapidHashSet::default();
+                for surface_id in surface_ids {
+                    if !seen_surfaces.insert(surface_id.as_str()) {
+                        continue;
+                    }
+                    let surface_record = view
+                        .datastore_tool_surfaces
+                        .get_for_tenant(tenant_id, surface_id)
+                        .ok_or_else(|| anyhow!("resolved DatastoreToolSurface disappeared"))?;
+                    configuration_documents.push(
+                        gents_inference::resolved::SelectedConfigurationDocument {
+                            collection: gents_store::collection::Collection::DatastoreToolSurface,
+                            version: surface_record.version.clone().ok_or_else(|| {
+                                anyhow!("resolved configuration has no composite version")
+                            })?,
+                            doc_id: surface_record.doc_id.clone(),
+                            logical_id: Some(surface_id.clone()),
+                        },
+                    );
+                }
+            }
         }
     }
     Ok(AgentConfigurationDocuments {

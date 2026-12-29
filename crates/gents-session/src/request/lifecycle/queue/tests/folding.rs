@@ -31,7 +31,7 @@ async fn insert_row(db: &AgentHome, input: serde_json::Value) -> String {
             let result = txn
                 .execute_with_variables(
                     "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                    &json!({ "input": input }),
+                    &json!({ "input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!(input)).await}),
                 )
                 .await?;
             Ok::<_, anyhow::Error>(gents_protocol::graphql::extract_mutation_doc_id(&result, "AgentRequest")?)

@@ -646,9 +646,9 @@ async fn seed_fixture_agent_session(
                 let response = txn
                     .execute_with_variables(
                         "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
-                        &serde_json::json!({"input": {"node_did": node_did, "agent_did": agent_did,
+                        &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!({"node_did": node_did, "agent_did": agent_did,
                             "requester_did": null, "session_id": session_id,
-                            "created_at": "2026-04-15T00:00:00Z"}}),
+                            "created_at": "2026-04-15T00:00:00Z"})).await}),
                     )
                     .await?;
                 let session_doc = gents_store::graphql::created_doc_id(&response, "AgentSession")?;

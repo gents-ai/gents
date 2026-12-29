@@ -2,10 +2,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect } from "vitest";
 
-import App from "../src/App";
+import App from "@/App";
 import { typeText } from "./composer-field";
-import { setTimingForTests } from "../src/hooks/timing";
-import { navigate, pathFor } from "../src/ui/lib/router";
+import { setTimingForTests } from "@/hooks/timing";
+import { navigate, pathFor } from "@/ui/lib/router";
 import type { DesktopApiAdapter } from "@source-inc/gents-desktop-client";
 import { type DesktopClientUpdatedListenerFactory } from "@source-inc/gents-desktop-client";
 
@@ -36,20 +36,6 @@ export function renderTauriAppDriverWithBridge(
   timingConfig: TauriDriverTimingConfig | null = null,
 ) {
   setTimingForTests(timingConfig);
-  if (typeof globalThis.IntersectionObserver === "undefined") {
-    globalThis.IntersectionObserver = class IntersectionObserver {
-      readonly root = null;
-      readonly rootMargin = "0px";
-      readonly scrollMargin = "0px";
-      readonly thresholds = [0];
-      disconnect() {}
-      observe() {}
-      takeRecords() {
-        return [];
-      }
-      unobserve() {}
-    };
-  }
 
   const user = userEvent.setup();
   const rendered = render(

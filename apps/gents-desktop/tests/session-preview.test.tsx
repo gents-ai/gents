@@ -7,17 +7,17 @@ import type {
 } from "@source-inc/gents-desktop-client";
 import { BridgeInvokeError, sessionGoalReadOf } from "@source-inc/gents-desktop-client";
 
-import { startClientObservation } from "../src/hooks/clientObservation";
-import { BURST_MS } from "../src/hooks/projectionController";
-import { waitingRereadDelay } from "../src/hooks/sessionReads";
+import { startClientObservation } from "@/hooks/clientObservation";
+import { BURST_MS } from "@/hooks/projectionController";
+import { waitingRereadDelay } from "@/hooks/sessionReads";
 
 import {
   writeSessionLoad,
   writeSessionPreview,
   writeSessionRead,
-} from "../src/hooks/sessionStore";
-import { SessionScreen } from "../src/ui/screens/SessionScreen";
-import { sessionViews } from "../src/ui/app/sessionViews";
+} from "@/hooks/sessionStore";
+import { SessionScreen } from "@/ui/screens/SessionScreen";
+import { sessionViews } from "@/ui/app/sessionViews";
 import { node, testApp, withApp } from "./app-fixture";
 import {
   assistantMessage,
@@ -26,19 +26,11 @@ import {
   userMessage,
 } from "./timeline-fixture";
 
-vi.mock("../src/ui/screens/BehaviorPicker", () => ({
+vi.mock("@/ui/screens/BehaviorPicker", () => ({
   AgentPicker: () => <button type="button">Agent</button>,
 }));
 
-beforeEach(() => {
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
-});
+beforeEach(() => {});
 afterEach(cleanup);
 
 const NODE = node().nodeDid;

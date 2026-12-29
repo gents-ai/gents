@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { Reply } from "@/screens/Transcript";
+import { Reply } from "@/ui/screens/Transcript";
 import { assistantMessage, liveAssistant } from "./timeline-fixture";
 
 const start = "The reply streams";
