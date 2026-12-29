@@ -203,7 +203,7 @@ pub(crate) struct DeviceGroupMemberArgs {
 
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
 pub(crate) enum P2pEnrollmentLevelArg {
-    /// Use this Node's Agents in sessions of its own, and nothing else.
+    /// Use this Node's Agents in sessions of its own, and nothing else (requires the runtime's embedded `p2p` tool; refused over HTTP CLI).
     Participant,
     /// Administer this Node.
     Operator,
@@ -211,12 +211,10 @@ pub(crate) enum P2pEnrollmentLevelArg {
 
 #[derive(Debug, clap::Args)]
 pub(crate) struct P2pEnrollmentLevelArgs {
-    /// What to admit the member as.
+    /// What to admit the member as (`operator` over HTTP CLI; use the runtime's embedded `p2p` tool for `participant`).
     #[arg(long, value_enum)]
     pub(crate) level: P2pEnrollmentLevelArg,
-    /// Agent a participant may use, by DID or name (repeatable). Without it, a
-    /// participant may use every enabled Agent that does not administer this
-    /// Node or reach one that does.
+    /// Agent a participant may use, by DID or name (repeatable; only valid with `--level participant` via the embedded `p2p` tool).
     #[arg(long = "agent", value_name = "AGENT")]
     pub(crate) agents: Vec<String>,
 }

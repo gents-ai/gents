@@ -11,8 +11,10 @@ mod level;
 #[path = "enrollment_grant/settlement.rs"]
 mod settlement;
 
+pub(super) use level::resolve_level_with_reader;
 pub use level::{
-    level_step, resolve_level, shareable_agents, AgentReach, EnrollmentLevelError, LevelStep,
+    ensure_participant_agents_stay_unprivileged, level_step, reach_change_admitted, resolve_level,
+    shareable_agents, AgentReach, EnrollmentLevelError, LevelStep,
 };
 
 pub use settlement::{
@@ -238,15 +240,38 @@ fn retry_admitted(
 }
 
 /// The tuples a repeated grant of a live receipt issues again (Lean
-/// `reissued`): those it recorded that this build still derives. Lean also
-/// skips tuples the member holds; issuing a held native tuple changes nothing.
+/// `reissued`): those it recorded and requested that this build still derives.
+/// Lean also skips tuples the member holds; issuing a held native tuple changes
+/// nothing.
 pub fn plan_reissue(receipt: &EnrollmentGrantReceipt) -> Vec<EnrollmentGrantTuple> {
     receipt
         .tuples
         .iter()
-        .filter(|tuple| tuple.derivable())
+        .filter(|tuple| tuple.derivable() && receipt.requested.contains(tuple))
         .cloned()
         .collect()
+}
+
+/// The still-derived node permissions accounted for by `member`'s surviving
+/// live receipts (Lean `survivingPermissions`), re-issued once settlement
+/// clears `member`'s owed relation removals.
+pub fn surviving_permissions(
+    member: &str,
+    receipts: &[EnrollmentGrantReceipt],
+) -> Vec<NodePermission> {
+    let mut permissions = Vec::new();
+    for tuple in receipts
+        .iter()
+        .filter(|receipt| !receipt.withdrawn && receipt.member_did == member)
+        .flat_map(|receipt| &receipt.tuples)
+    {
+        if let EnrollmentGrantTuple::Permission(permission) = tuple {
+            if tuple.derivable() && !permissions.contains(permission) {
+                permissions.push(*permission);
+            }
+        }
+    }
+    permissions
 }
 
 /// The receipts a withdrawal the runtime runs leaves owing the withdrawal of
@@ -403,7 +428,7 @@ pub(crate) async fn keep_runtime_owned(
         .await
 }
 
-async fn keep_runtime_owned_in_txn(
+pub(super) async fn keep_runtime_owned_in_txn(
     txn: &ConfigApplyTxn<'_>,
     runtime: &identity::Did,
     response: &Value,
@@ -461,6 +486,17 @@ pub struct EnrollmentGrantOutcome {
 pub enum EnrollmentGrantError {
     #[error("enrollment {request_id} was revoked; its grant is not reissued")]
     Withdrawn { request_id: String },
+    #[error("enrollment {request_id} was already denied; nothing was granted")]
+    RequestDenied { request_id: String },
+    #[error(
+        "Agent {agent_doc_id} is shared with a live participant enrollment ({request_id}); \
+         revoking that participant enrollment is required before giving the Agent reach to \
+         Node administration"
+    )]
+    ParticipantAgentWouldReachAdministration {
+        agent_doc_id: String,
+        request_id: String,
+    },
     #[error("enrollment grant receipt is malformed: {0}")]
     MalformedReceipt(String),
     #[error("enrollment grant receipt names an invalid member")]
@@ -577,7 +613,7 @@ pub async fn grant_enrollment_authority(
     #[cfg(feature = "embedded-node")]
     if let Some(node) = runtime.local_node() {
         let owner = crate::identity::enrollment_gate::on_node(node, owner).await?;
-        let gate = super::client_access_gate(node);
+        let node = node.clone();
         let (owner, runtime, nac_owner) = (owner, runtime.clone(), nac_owner.clone());
         let (node_doc_id, request_id, member, want) = (
             node_doc_id.to_owned(),
@@ -587,7 +623,7 @@ pub async fn grant_enrollment_authority(
         );
         return super::enrollment_gate::to_completion(
             async move {
-                let decision = gate.lock_owned().await;
+                let decision = super::enrollment_gate::lock_client_access_gate(&node).await;
                 grant_serialized(
                     &decision,
                     NativeTuples {
@@ -627,7 +663,7 @@ pub async fn grant_enrollment_authority(
 
 #[cfg(feature = "embedded-node")]
 pub(super) async fn grant_serialized(
-    _decision: &nuclei::sync::OwnedMutexGuard<()>,
+    _decision: &super::enrollment_gate::ClientAccessGuard,
     tuples: NativeTuples<'_>,
     request_id: &str,
     want: &[EnrollmentGrantTuple],
@@ -717,21 +753,27 @@ impl TupleChanges for NativeTuples<'_> {
     }
 }
 
-/// Whether the Agent `tuple` names was deleted, as the runtime, which reads
-/// every Agent of its Node, sees it: nothing is left to withdraw from it.
+/// Whether the Agent `tuple` names is authoritatively absent from native DAC
+/// registration. An ACP-hidden document is still registered in DAC (`Ok(false)`),
+/// so an inaccessible document never closes removal debt or skips cleanup.
 async fn document_deleted(
     runtime: &ConfigAccess,
     tuple: &EnrollmentGrantTuple,
 ) -> Result<bool, ConfigClientError> {
-    use gents_protocol::document_query::{fields::agent as fields, Query, Selection};
     let EnrollmentGrantTuple::AgentInvoker(agent) = tuple else {
         return Ok(false);
     };
-    let query = Query::select(Selection::<fields::Doc>::doc_id())
-        .doc_id(agent.as_str())
-        .render();
-    let response = runtime.read_for_decision(&query).await?;
-    Ok(gents_protocol::graphql::graphql_rows_from_response(&response, "Agent").is_empty())
+    #[cfg(feature = "embedded-node")]
+    if runtime.local_node().is_some() {
+        return runtime
+            .transact_readonly("enrollment_grant.document_deleted", |txn| {
+                Box::pin(async move { txn.document_unregistered_in_dac("Agent", agent).await })
+            })
+            .await;
+    }
+    #[cfg(not(feature = "embedded-node"))]
+    let _ = (runtime, agent);
+    Ok(false)
 }
 
 /// Recheck the exact Agents selected before any receipt is written or reissued.
@@ -770,6 +812,225 @@ async fn check_shareable(
     ))
 }
 
+/// Whether the runtime has already published a terminal denial for `request_id`.
+pub(super) async fn request_is_denied_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    runtime_did: &identity::Did,
+    request_id: &str,
+) -> Result<bool, EnrollmentGrantError> {
+    if !txn
+        .has_collection(gents_protocol::schemas::NETWORK_ENROLLMENT_DECISION_NAME)
+        .map_err(EnrollmentGrantError::Read)?
+    {
+        return Ok(false);
+    }
+    use gents_protocol::document_query::{
+        fields::network_enrollment_decision as fields, Filter, Query, Selection,
+    };
+    let query = Query::select(Selection::doc_id().field(fields::DECISION))
+        .filter(
+            Filter::eq(fields::REQUEST_ID, request_id).and(Filter::eq(fields::DECISION, "denied")),
+        )
+        .render();
+    let response = txn.run(&query).await.map_err(EnrollmentGrantError::Read)?;
+    let rows = gents_protocol::graphql::graphql_rows_from_response(
+        &response,
+        gents_protocol::schemas::NETWORK_ENROLLMENT_DECISION_NAME,
+    );
+    if rows.is_empty() {
+        return Ok(false);
+    }
+    let ids: Vec<String> = rows
+        .iter()
+        .filter_map(|row| row["_docID"].as_str().map(str::to_owned))
+        .collect();
+    if ids.is_empty() {
+        return Ok(false);
+    }
+    let owners = txn
+        .document_owners_as(
+            runtime_did,
+            gents_protocol::schemas::NETWORK_ENROLLMENT_DECISION_NAME,
+            &ids,
+        )
+        .await
+        .map_err(EnrollmentGrantError::Read)?;
+    Ok(ids.iter().any(|id| owned_by(&owners, runtime_did, id)))
+}
+
+/// Observe what `member` currently holds among `want` (DAC relations + direct
+/// NAC permissions). Inside an embedded transaction, DAC relations are read in
+/// the exact transaction snapshot via `managed_relations`.
+async fn observe_held_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    owner: &ConfigAccess,
+    runtime: &ConfigAccess,
+    node_doc_id: &str,
+    member: &identity::Did,
+    want: &[EnrollmentGrantTuple],
+) -> Result<Vec<EnrollmentGrantTuple>, EnrollmentGrantError> {
+    let mut held = Vec::new();
+    #[cfg(feature = "embedded-node")]
+    let embedded = runtime.local_node().is_some();
+    #[cfg(not(feature = "embedded-node"))]
+    let embedded = false;
+    if embedded {
+        #[cfg(feature = "embedded-node")]
+        {
+            let manager = principal(owner)?;
+            for tuple in want {
+                let Some(relation) = tuple.relation(node_doc_id) else {
+                    continue;
+                };
+                let (_, relations) = txn
+                    .managed_relations(&manager, relation.collection, relation.doc_id)
+                    .await
+                    .map_err(EnrollmentGrantError::Observe)?;
+                if relations
+                    .iter()
+                    .any(|rel| rel.relation == relation.relation && rel.subject == member.as_str())
+                {
+                    held.push(tuple.clone());
+                }
+            }
+        }
+    } else {
+        let _ = txn;
+        for tuple in want {
+            let Some(relation) = tuple.relation(node_doc_id) else {
+                continue;
+            };
+            if owner
+                .observe_actor_relationship(
+                    relation.collection,
+                    relation.doc_id,
+                    relation.relation,
+                    member,
+                )
+                .await
+                .map_err(EnrollmentGrantError::Observe)?
+            {
+                held.push(tuple.clone());
+            }
+        }
+    }
+    for provenance in runtime
+        .explain_node_subject(member)
+        .await
+        .map_err(EnrollmentGrantError::Observe)?
+    {
+        if matches!(provenance.via, acp::nac::PermissionVia::Direct) {
+            held.push(EnrollmentGrantTuple::Permission(provenance.permission));
+        }
+    }
+    Ok(held)
+}
+
+/// Record a new enrollment grant receipt (or load an existing live receipt on
+/// retry) inside `transact_signed_conflict_rebuild`, refreshing `held` and
+/// validating level/shareability/denial on every attempt.
+pub(super) async fn record_or_load_receipt(
+    owner: &ConfigAccess,
+    runtime: &ConfigAccess,
+    node_doc_id: &str,
+    request_id: &str,
+    member: &identity::Did,
+    want: &[EnrollmentGrantTuple],
+) -> Result<(EnrollmentGrantReceipt, Vec<EnrollmentGrantReceipt>, bool), EnrollmentGrantError> {
+    let query = receipt_query(member.as_str());
+    let runtime_did = principal(runtime)?;
+    runtime
+        .transact_signed_conflict_rebuild("enrollment_grant.record", |txn| {
+            let (query, runtime_did) = (&query, &runtime_did);
+            Box::pin(async move {
+                if request_is_denied_in_txn(txn, runtime_did, request_id).await? {
+                    return Err(EnrollmentGrantError::RequestDenied {
+                        request_id: request_id.to_owned(),
+                    });
+                }
+                let mut receipts =
+                    keep_runtime_owned_in_txn(txn, runtime_did, &txn.run(query).await?).await?;
+                level_step(&receipts, request_id, member.as_str(), want).admitted(request_id)?;
+                check_shareable(txn, owner, runtime_did, node_doc_id, want).await?;
+                let held =
+                    observe_held_in_txn(txn, owner, runtime, node_doc_id, member, want).await?;
+                if let Some(existing) = receipts
+                    .iter()
+                    .find(|receipt| receipt.request_id == request_id)
+                    .cloned()
+                {
+                    if existing.withdrawn {
+                        return Err(EnrollmentGrantError::Withdrawn {
+                            request_id: request_id.to_owned(),
+                        });
+                    }
+                    if !retry_admitted(&existing.requested, &existing.tuples, &held) {
+                        return Err(EnrollmentGrantError::IndependentAccessLost {
+                            request_id: request_id.to_owned(),
+                        });
+                    }
+                    return Ok::<_, EnrollmentGrantError>((existing, receipts, true));
+                }
+                let recorded = plan_grant(member.as_str(), want, &held, &receipts);
+                let requested_names: Vec<_> =
+                    want.iter().map(EnrollmentGrantTuple::name).collect();
+                let names: Vec<_> = recorded.iter().map(EnrollmentGrantTuple::name).collect();
+                let input = json!({
+                    "request_id": request_id,
+                    "member_did": member.as_str(),
+                    "requested": if requested_names.is_empty() { Value::Null } else { json!(requested_names) },
+                    "tuples": if names.is_empty() { Value::Null } else { json!(names) },
+                    "granted_at": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                    "node_doc_id": node_doc_id,
+                    "parent_linked": true,
+                });
+                let taken_over: Vec<&str> = receipts
+                    .iter()
+                    .filter(|receipt| {
+                        receipt.owed
+                            && receipt
+                                .tuples
+                                .iter()
+                                .all(|tuple| !tuple.is_relation() || recorded.contains(tuple))
+                    })
+                    .map(|receipt| receipt.doc_id.as_str())
+                    .collect();
+                take_over_in_txn(txn, &taken_over).await?;
+                let result = txn
+                    .execute_client_signed_create(
+                        "mutation($input: NetworkEnrollmentGrantMutationInputArg!) { create_NetworkEnrollmentGrant(input: $input) { _docID } }",
+                        &json!({ "input": input }),
+                        gents_protocol::schemas::NETWORK_ENROLLMENT_GRANT,
+                    )
+                    .await?;
+                let doc_id =
+                    gents_protocol::graphql::extract_mutation_doc_id(&result, RECEIPT_COLLECTION)
+                        .map_err(EnrollmentGrantError::RecordUnconfirmed)?;
+                txn.add_resource_relationship(
+                    RECEIPT_COLLECTION,
+                    &doc_id,
+                    "parent",
+                    "nodes",
+                    node_doc_id,
+                )
+                .await?;
+                let receipt = EnrollmentGrantReceipt {
+                    doc_id,
+                    request_id: request_id.to_owned(),
+                    member_did: member.as_str().to_owned(),
+                    requested: want.to_vec(),
+                    tuples: recorded,
+                    withdrawn: false,
+                    owed: false,
+                    restore: false,
+                };
+                receipts.push(receipt.clone());
+                Ok::<_, EnrollmentGrantError>((receipt, receipts, false))
+            })
+        })
+        .await
+}
+
 /// [`grant_enrollment_authority`] issuing through `tuples`.
 pub(crate) async fn grant_with<T>(
     tuples: &T,
@@ -783,123 +1044,39 @@ pub(crate) async fn grant_with<T>(
 where
     T: TupleChanges,
 {
-    let receipts = load_enrollment_grant_receipts(runtime, member.as_str()).await?;
-    level_step(&receipts, request_id, member.as_str(), want).admitted(request_id)?;
-    let query = receipt_query(member.as_str());
-    let runtime_did = principal(runtime)?;
-    let mut held = Vec::new();
-    for tuple in want {
-        let Some(relation) = tuple.relation(node_doc_id) else {
-            continue;
-        };
-        if owner
-            .observe_actor_relationship(
-                relation.collection,
-                relation.doc_id,
-                relation.relation,
-                member,
-            )
-            .await
-            .map_err(EnrollmentGrantError::Observe)?
-        {
-            held.push(tuple.clone());
-        }
-    }
-    for provenance in runtime
-        .explain_node_subject(member)
-        .await
-        .map_err(EnrollmentGrantError::Observe)?
-    {
-        if matches!(provenance.via, acp::nac::PermissionVia::Direct) {
-            held.push(EnrollmentGrantTuple::Permission(provenance.permission));
-        }
-    }
-    if let Some(existing) = receipts
+    let (receipt, receipts, reissued) =
+        record_or_load_receipt(owner, runtime, node_doc_id, request_id, member, want).await?;
+    // Verify the receipt is still live right before issuing native tuples.
+    let current = load_enrollment_grant_receipts(runtime, member.as_str()).await?;
+    if !current
         .iter()
-        .find(|receipt| receipt.request_id == request_id)
+        .any(|row| row.doc_id == receipt.doc_id && !row.withdrawn)
     {
-        if existing.withdrawn {
-            return Err(EnrollmentGrantError::Withdrawn {
-                request_id: request_id.to_owned(),
-            });
-        }
-        runtime
-            .transact_readonly("enrollment_grant.retry", |txn| {
-                let runtime_did = &runtime_did;
-                Box::pin(check_shareable(txn, owner, runtime_did, node_doc_id, want))
-            })
-            .await?;
-        if !retry_admitted(&existing.requested, &existing.tuples, &held) {
-            return Err(EnrollmentGrantError::IndependentAccessLost {
-                request_id: request_id.to_owned(),
-            });
-        }
-        issue_or_abandon(tuples, existing, &receipts).await?;
-        return Ok(EnrollmentGrantOutcome {
-            recorded: existing.tuples.clone(),
-            reissued: true,
+        return Err(EnrollmentGrantError::Withdrawn {
+            request_id: request_id.to_owned(),
         });
     }
-    let accounted = plan_grant(member.as_str(), want, &held, &receipts);
-    held.retain(|tuple| !accounted.contains(tuple));
-    let (doc_id, recorded, mut receipts) = runtime
-        .transact_signed_conflict_rebuild("enrollment_grant.record", |txn| {
-            let (query, held, runtime_did) = (&query, &held, &runtime_did);
-            Box::pin(async move {
-                let receipts =
-                    keep_runtime_owned_in_txn(txn, runtime_did, &txn.run(query).await?)
-                        .await?;
-                level_step(&receipts, request_id, member.as_str(), want).admitted(request_id)?;
-                check_shareable(txn, owner, runtime_did, node_doc_id, want).await?;
-                let recorded = plan_grant(member.as_str(), want, held, &receipts);
-                let names: Vec<_> = recorded.iter().map(|tuple| tuple.name()).collect();
-                let input = json!({
-                    "request_id": request_id,
-                    "member_did": member.as_str(),
-                    "requested": want.iter().map(EnrollmentGrantTuple::name).collect::<Vec<_>>(),
-                    "tuples": if names.is_empty() { Value::Null } else { json!(names) },
-                    "granted_at": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-                    "node_doc_id": node_doc_id,
-                    "parent_linked": true,
-                });
-                let taken_over: Vec<&str> = receipts
-                    .iter()
-                    .filter(|receipt| receipt.owed)
-                    .map(|receipt| receipt.doc_id.as_str())
-                    .collect();
-                take_over_in_txn(txn, &taken_over).await?;
-                let result = txn
-                    .execute_client_signed_create(
-                        "mutation($input: NetworkEnrollmentGrantMutationInputArg!) { create_NetworkEnrollmentGrant(input: $input) { _docID } }",
-                        &json!({ "input": input }),
-                        gents_protocol::schemas::NETWORK_ENROLLMENT_GRANT,
-                    )
-                    .await?;
-                let doc =
-                    gents_protocol::graphql::extract_mutation_doc_id(&result, RECEIPT_COLLECTION)
-                        .map_err(EnrollmentGrantError::RecordUnconfirmed)?;
-                txn.add_resource_relationship(RECEIPT_COLLECTION, &doc, "parent", "nodes", node_doc_id)
-                    .await?;
-                Ok::<_, EnrollmentGrantError>((doc, recorded, receipts))
-            })
-        })
-        .await?;
-    let receipt = EnrollmentGrantReceipt {
-        doc_id,
-        request_id: request_id.to_owned(),
-        member_did: member.as_str().to_owned(),
-        requested: want.to_vec(),
-        tuples: recorded.clone(),
-        withdrawn: false,
-        owed: false,
-        restore: false,
-    };
-    receipts.push(receipt.clone());
+    let recorded = receipt.tuples.clone();
     issue_or_abandon(tuples, &receipt, &receipts).await?;
-    Ok(EnrollmentGrantOutcome {
-        recorded,
-        reissued: false,
-    })
+    Ok(EnrollmentGrantOutcome { recorded, reissued })
+}
+
+/// Remove every tuple `receipt` alone accounts for while leaving the receipt
+/// live (Lean `Identity.EnrollmentGrant.abandon`).
+pub(super) async fn abandon_grant<T>(
+    tuples: &T,
+    receipt: &EnrollmentGrantReceipt,
+    receipts: &[EnrollmentGrantReceipt],
+) -> Result<(), (EnrollmentGrantTuple, ConfigClientError)>
+where
+    T: TupleChanges,
+{
+    for removed in plan_withdrawal(receipt, receipts) {
+        if let Err(error) = tuples.remove(&removed).await {
+            return Err((removed, error));
+        }
+    }
+    Ok(())
 }
 
 /// Issue the tuples of `receipt` this build derives (Lean `reissued`), one at
@@ -919,20 +1096,18 @@ where
 {
     for tuple in &plan_reissue(receipt) {
         if let Err(source) = tuples.issue(tuple).await {
-            for removed in plan_withdrawal(receipt, receipts) {
-                if let Err(removal) = tuples.remove(&removed).await {
-                    tracing::warn!(
-                        tuple = %tuple.name(),
-                        removing = %removed.name(),
-                        error = %removal,
-                        "an abandoned enrollment grant kept authority it had issued"
-                    );
-                    return Err(EnrollmentGrantError::IssueNotAbandoned {
-                        tuple: tuple.name().into(),
-                        removing: removed.name().into(),
-                        source,
-                    });
-                }
+            if let Err((removed, removal)) = abandon_grant(tuples, receipt, receipts).await {
+                tracing::warn!(
+                    tuple = %tuple.name(),
+                    removing = %removed.name(),
+                    error = %removal,
+                    "an abandoned enrollment grant kept authority it had issued"
+                );
+                return Err(EnrollmentGrantError::IssueNotAbandoned {
+                    tuple: tuple.name().into(),
+                    removing: removed.name().into(),
+                    source,
+                });
             }
             return Err(EnrollmentGrantError::Issue {
                 tuple: tuple.name().into(),
@@ -955,6 +1130,12 @@ pub struct EnrollmentGrantWithdrawal {
     pub restoring_doc_ids: Vec<String>,
     pub member: identity::Did,
     pub tuples: Vec<EnrollmentGrantTuple>,
+    /// Additional node permissions accounted for by surviving live receipts of
+    /// `member` that must be suspended when `owing_doc_ids` is non-empty so
+    /// the withdrawn excess DAC relation cannot be exercised before settlement
+    /// removes it (Lean `Identity.EnrollmentGrant.oweRevoke`,
+    /// `no_effective_excess_authority_while_owed`).
+    pub suspended_permissions: Vec<NodePermission>,
 }
 
 impl EnrollmentGrantWithdrawal {
@@ -970,13 +1151,30 @@ impl EnrollmentGrantWithdrawal {
             return Ok(None);
         };
         let tuples = plan_withdrawal(revoked, receipts);
+        let owing_doc_ids = plan_owing(&revoked.member_did, &[revoked], &tuples);
+        let suspended_permissions = if owing_doc_ids.is_empty() {
+            Vec::new()
+        } else {
+            plan_membership_withdrawal(&revoked.member_did, receipts)
+                .into_iter()
+                .filter_map(|tuple| match tuple {
+                    EnrollmentGrantTuple::Permission(permission)
+                        if !tuples.contains(&EnrollmentGrantTuple::Permission(permission)) =>
+                    {
+                        Some(permission)
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
         Ok(Some(Self {
             receipt_doc_ids: vec![revoked.doc_id.clone()],
-            owing_doc_ids: plan_owing(&revoked.member_did, &[revoked], &tuples),
+            owing_doc_ids,
             restoring_doc_ids: plan_closed_restorations(&revoked.member_did, receipts, &tuples),
             member: identity::Did::new(&revoked.member_did)
                 .map_err(EnrollmentGrantError::MemberIdentity)?,
             tuples,
+            suspended_permissions,
         }))
     }
 
@@ -1001,13 +1199,17 @@ impl EnrollmentGrantWithdrawal {
             restoring_doc_ids: plan_closed_restorations(member, receipts, &tuples),
             member: identity::Did::new(member).map_err(EnrollmentGrantError::MemberIdentity)?,
             tuples,
+            suspended_permissions: Vec::new(),
         }))
     }
 
     /// Native node permissions are not transactional, so they are revoked
     /// before the revision commits: a failure leaves the member with less
     /// authority, never more, and the receipt stays live for a retry. They are
-    /// revoked as the NAC owner, as they were issued.
+    /// revoked as the NAC owner, as they were issued. When a DAC relation
+    /// removal is owed (`owing_doc_ids` non-empty), `suspended_permissions`
+    /// from surviving narrower receipts are also revoked until settlement
+    /// removes the excess DAC relation and restores them.
     pub async fn revoke_node_permissions(
         &self,
         nac_owner: &ConfigAccess,
@@ -1022,6 +1224,15 @@ impl EnrollmentGrantWithdrawal {
                         source,
                     })?;
             }
+        }
+        for permission in &self.suspended_permissions {
+            nac_owner
+                .revoke_node_permission(&self.member, *permission)
+                .await
+                .map_err(|source| EnrollmentGrantError::Revoke {
+                    tuple: permission.as_str().into(),
+                    source,
+                })?;
         }
         Ok(())
     }

@@ -25,8 +25,8 @@ use crate::{
         client_authentication::ClientAuthorization, ConfigAccess, ConfigClientError, NodePermission,
     },
     identity::{
-        load_enrollment_grant_receipts, EnrollmentGrantError, EnrollmentGrantTuple,
-        EnrollmentGrantWithdrawal, IdentityError, NodeIdentity,
+        load_enrollment_grant_receipts, EnrollmentGrantError, EnrollmentGrantWithdrawal,
+        IdentityError, NodeIdentity,
     },
 };
 
@@ -180,10 +180,8 @@ impl ClientAccessOwner {
         Self { node, identity }
     }
 
-    async fn decisions(&self) -> nuclei::sync::OwnedMutexGuard<()> {
-        crate::identity::client_access_gate(&self.node)
-            .lock_owned()
-            .await
+    async fn decisions(&self) -> super::enrollment_gate::ClientAccessGuard {
+        crate::identity::lock_client_access_gate(&self.node).await
     }
 
     fn runtime(&self) -> Result<ConfigAccess, ClientAccessError> {
@@ -423,9 +421,19 @@ impl ClientAccessOwner {
         caller: ClientAuthorization,
         decision: DecideClientAccess,
     ) -> Result<ClientAccessReceipt, ClientAccessError> {
+        self.decide_at_level(caller, decision, EnrollmentLevel::Operator)
+            .await
+    }
+
+    pub async fn decide_at_level(
+        &self,
+        caller: ClientAuthorization,
+        decision: DecideClientAccess,
+        level: EnrollmentLevel,
+    ) -> Result<ClientAccessReceipt, ClientAccessError> {
         let owner = self.clone();
         super::enrollment_gate::to_completion(
-            async move { owner.decide_serialized(caller, decision).await },
+            async move { owner.decide_serialized(caller, decision, &level).await },
             ClientAccessError::Interrupted,
         )
         .await
@@ -435,6 +443,7 @@ impl ClientAccessOwner {
         &self,
         caller: ClientAuthorization,
         decision: DecideClientAccess,
+        level: &EnrollmentLevel,
     ) -> Result<ClientAccessReceipt, ClientAccessError> {
         let _decision = self.decisions().await;
         if decision.node_did != self.identity.did() {
@@ -491,6 +500,14 @@ impl ClientAccessOwner {
         let member = receipt.client_did.parse()?;
         match decision.decision {
             ClientAccessDecision::Approve => {
+                let want = crate::identity::resolve_level(
+                    &approver,
+                    self.identity.did(),
+                    &existing.node_doc_id,
+                    level,
+                )
+                .await
+                .map_err(EnrollmentGrantError::LevelCheck)?;
                 super::enrollment_grant::grant_serialized(
                     &_decision,
                     super::enrollment_grant::NativeTuples {
@@ -501,7 +518,7 @@ impl ClientAccessOwner {
                         member: &member,
                     },
                     &receipt.request_id,
-                    &EnrollmentGrantTuple::of_level(&EnrollmentLevel::Operator),
+                    &want,
                 )
                 .await?;
             }

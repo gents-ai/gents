@@ -14,11 +14,23 @@ pub fn enrollment_decision_gate(node: &Arc<Node>) -> Arc<Mutex<()>> {
 #[derive(Default)]
 struct ClientAccessGate(Arc<Mutex<()>>);
 
-/// Runs client access decisions, owed-settlement passes and deliberate Node
-/// `administrator` grants on one node one after the other, each whole
-/// (`tla/SettlementRevocation.tla`). Taken before every other gate.
+/// Proof that the caller holds the node's [`client_access_gate`], preventing
+/// callers from passing an unrelated mutex guard to serialized enrollment
+/// functions.
+pub struct ClientAccessGuard(#[allow(dead_code)] nuclei::sync::OwnedMutexGuard<()>);
+
+/// Runs client access decisions, enrollment grants/denials/revocations,
+/// owed-settlement passes, reach-changing Agent/Node mutations and deliberate
+/// Node `administrator` grants on one node one after the other, each whole
+/// (`tla/SettlementRevocation.tla`, `tla/EnrollmentLevelSafety.tla`). Taken
+/// before `enrollment_decision_gate` and before every DefraDB transaction.
 pub(crate) fn client_access_gate(node: &Arc<Node>) -> Arc<Mutex<()>> {
     Arc::clone(&crate::node_extension::attached_or_default::<ClientAccessGate>(node).0)
+}
+
+/// Acquire the node's [`client_access_gate`] as a typed [`ClientAccessGuard`].
+pub async fn lock_client_access_gate(node: &Arc<Node>) -> ClientAccessGuard {
+    ClientAccessGuard(client_access_gate(node).lock_owned().await)
 }
 
 /// Run `operation` to its end even when its caller stops waiting: a request

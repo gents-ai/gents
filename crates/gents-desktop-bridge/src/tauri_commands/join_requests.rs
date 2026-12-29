@@ -221,6 +221,7 @@ mod tests {
             "decision": {
                 "kind": "approve",
                 "leaseSeconds": MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS,
+                "level": "operator",
             },
         }))
         .expect("approve request");
@@ -230,6 +231,53 @@ mod tests {
                 lease_seconds: MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS,
                 level: gents_protocol::operations::p2p::EnrollmentLevel::Operator,
             }
+        );
+        // Omitting `level`, naming an unsupported narrower level, or passing
+        // unknown fields must be refused rather than silently promoted.
+        assert!(
+            serde_json::from_value::<JoinRequestDecideRequest>(serde_json::json!({
+                "nodeDid": "did:key:z6MkNode",
+                "requestId": "request",
+                "decision": {
+                    "kind": "approve",
+                    "leaseSeconds": MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS,
+                },
+            }))
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<JoinRequestDecideRequest>(serde_json::json!({
+                "nodeDid": "did:key:z6MkNode",
+                "requestId": "request",
+                "decision": {
+                    "kind": "approve",
+                    "leaseSeconds": MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS,
+                    "level": "participant",
+                },
+            }))
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<JoinRequestDecideRequest>(serde_json::json!({
+                "nodeDid": "did:key:z6MkNode",
+                "requestId": "request",
+                "decision": {
+                    "kind": "approve",
+                    "leaseSeconds": MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS,
+                    "level": "operator",
+                    "agents": ["agent-a"],
+                },
+            }))
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<JoinRequestDecideRequest>(serde_json::json!({
+                "nodeDid": "did:key:z6MkNode",
+                "requestId": "request",
+                "decision": { "kind": "deny" },
+                "unexpected": true,
+            }))
+            .is_err()
         );
         let deny: JoinRequestDecision =
             serde_json::from_value(serde_json::json!({ "kind": "deny" })).expect("deny");

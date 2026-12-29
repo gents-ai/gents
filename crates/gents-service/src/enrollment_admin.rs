@@ -260,6 +260,7 @@ impl PendingApproval {
     fn approval<'a>(
         &'a self,
         level: &'a EnrollmentLevel,
+        lease_seconds: Option<u64>,
         expected: Option<(&'a str, &'a str)>,
     ) -> gents_store::identity::EnrollmentApproval<'a> {
         gents_store::identity::EnrollmentApproval {
@@ -269,6 +270,7 @@ impl PendingApproval {
             node: self.runtime.as_ref(),
             request: &self.request,
             level,
+            lease_seconds,
             expected,
         }
     }
@@ -297,11 +299,15 @@ pub async fn grant_verified_client(
 ) -> Result<Option<serde_json::Value>> {
     let request_id = request_id.trim();
     anyhow::ensure!(!request_id.is_empty(), "request_id must not be empty");
+    anyhow::ensure!(
+        !matches!(level, EnrollmentLevel::Participant { .. }),
+        "participant enrollment requires an embedded runtime to verify Agent shareability in one snapshot; use the runtime's `p2p` tool (HTTP CLI supports `--level operator`)"
+    );
     let Some(pending) = PendingApproval::load(home, endpoint, request_id).await? else {
         return Ok(None);
     };
     let outcome =
-        gents_store::identity::grant_as_approver(&pending.approval(level, expected)).await?;
+        gents_store::identity::grant_as_approver(&pending.approval(level, None, expected)).await?;
     Ok(Some(granted_json(
         request_id,
         &pending.request.candidate_did,
@@ -325,12 +331,18 @@ pub async fn approve_verified_client(
 ) -> Result<Option<serde_json::Value>> {
     let request_id = request_id.trim();
     anyhow::ensure!(!request_id.is_empty(), "request_id must not be empty");
+    gents_protocol::enrollment::validate_approval_lease_seconds(lease_seconds)?;
+    anyhow::ensure!(
+        !matches!(level, EnrollmentLevel::Participant { .. }),
+        "participant enrollment requires an embedded runtime to verify Agent shareability in one snapshot; use the runtime's `p2p` tool (HTTP CLI supports `--level operator`)"
+    );
     let graphql = endpoint.url().to_owned();
     let Some(pending) = PendingApproval::load(home, endpoint, request_id).await? else {
         return Ok(None);
     };
-    let (outcome, mut decided) =
-        gents_store::identity::approve_enrollment(pending.approval(level, expected), || async {
+    let (outcome, mut decided) = gents_store::identity::approve_enrollment(
+        pending.approval(level, Some(lease_seconds), expected),
+        || async {
             submit_enrollment_decision(
                 home,
                 &graphql,
@@ -340,8 +352,9 @@ pub async fn approve_verified_client(
             )
             .await
             .map_err(anyhow::Error::reallocate_into_boxed_dyn_error_without_backtrace)
-        })
-        .await?;
+        },
+    )
+    .await?;
     decided["granted"] = granted_json(
         request_id,
         &pending.request.candidate_did,

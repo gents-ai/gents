@@ -14,7 +14,7 @@ use crate::identity::NodeIdentity as _;
 use crate::test_support::doubles::AssignmentTestRuntime;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Provider {
+pub(super) enum Provider {
     Local,
     #[cfg(feature = "vera")]
     Vera,
@@ -467,26 +467,26 @@ async fn an_agent_its_owner_places_is_a_certified_assignment_of_its_node() -> an
     Ok(())
 }
 
-struct Home {
+pub(super) struct Home {
     _directory: tempfile::TempDir,
-    runtime: Arc<crate::identity::KeyIdentity>,
+    pub(super) runtime: Arc<crate::identity::KeyIdentity>,
     owner_key: RawIdentity,
-    owner: ClientSigningCapability,
-    owner_endpoint: GraphqlEndpoint,
-    node: Arc<defra_node::Node>,
-    node_doc: String,
+    pub(super) owner: ClientSigningCapability,
+    pub(super) owner_endpoint: GraphqlEndpoint,
+    pub(super) node: Arc<defra_node::Node>,
+    pub(super) node_doc: String,
     _endpoints: RuntimeEndpoints,
     #[cfg(feature = "vera")]
     vera_config: Option<EmbeddedVeraConfig>,
 }
 
-fn held_client() -> anyhow::Result<(RawIdentity, ClientSigningCapability)> {
+pub(super) fn held_client() -> anyhow::Result<(RawIdentity, ClientSigningCapability)> {
     let key = RawIdentity::from_private_key(crypto::generate_ed25519()?)?;
     let capability = ClientSigningCapability::from_ed25519_key(&key.private_key_bytes())?;
     Ok((key, capability))
 }
 
-async fn home(provider: Provider) -> anyhow::Result<Home> {
+pub(super) async fn home(provider: Provider) -> anyhow::Result<Home> {
     home_with_storage(provider, false).await
 }
 
@@ -655,14 +655,14 @@ async fn home_with_storage(provider: Provider, persistent: bool) -> anyhow::Resu
 }
 
 impl Home {
-    fn runtime(&self) -> anyhow::Result<ConfigAccess> {
+    pub(super) fn runtime(&self) -> anyhow::Result<ConfigAccess> {
         Ok(ConfigAccess::local_as(
             self.node.clone(),
             self.runtime.did().parse()?,
         ))
     }
 
-    async fn authorization(&self) -> anyhow::Result<ClientAuthorization> {
+    pub(super) async fn authorization(&self) -> anyhow::Result<ClientAuthorization> {
         Ok(ClientAuthorization::from_authenticated_bearer(
             self.owner.did().parse()?,
             &self
@@ -673,11 +673,62 @@ impl Home {
         )?)
     }
 
-    async fn owner(&self) -> anyhow::Result<ConfigAccess> {
+    pub(super) async fn owner(&self) -> anyhow::Result<ConfigAccess> {
         Ok(
             ConfigAccess::local_as(self.node.clone(), self.owner.did().parse()?)
                 .with_client_authorization(self.authorization().await?)?,
         )
+    }
+
+    pub(super) async fn register_agent_collection(&self) -> anyhow::Result<()> {
+        if self.node.get_collection("Agent")?.is_some() {
+            return Ok(());
+        }
+        self.runtime()?
+            .add_collection(
+                &crate::local::document_acp::node_policy_ids(&self.node)
+                    .render(gents_protocol::schemas::AGENT),
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub(super) async fn create_agent(
+        &self,
+        display_name: &str,
+        link_parent: bool,
+    ) -> anyhow::Result<(String, identity::Did)> {
+        self.register_agent_collection().await?;
+        let (_, agent_key) = held_client()?;
+        let agent_did: identity::Did = agent_key.did().parse()?;
+        let owner_access = ConfigAccess::Graphql(self.owner_endpoint.clone());
+        let input = json!({
+            "node_did": self.runtime.did(),
+            "agent_did": agent_did.as_str(),
+            "creation_nonce": format!("{display_name}-{}", agent_did.as_str()),
+            "display_name": display_name,
+            "enabled": true,
+        });
+        let response = owner_access
+            .transact_write("test.enrollment_grant.agent", |txn| {
+                let input = &input;
+                Box::pin(async move {
+                    txn.execute_client_signed_create(
+                        "mutation($input: AgentMutationInputArg!) { create_Agent(input: $input) { _docID } }",
+                        &json!({"input": input}),
+                        gents_protocol::schemas::AGENT,
+                    )
+                    .await
+                })
+            })
+            .await?;
+        let doc_id = crate::graphql::created_doc_id(&response, "Agent")?;
+        if link_parent {
+            owner_access
+                .add_resource_relationship("Agent", &doc_id, "parent", "nodes", &self.node_doc)
+                .await?;
+        }
+        Ok((doc_id, agent_did))
     }
 
     fn access_owner(&self) -> crate::identity::client_access::ClientAccessOwner {
@@ -761,7 +812,7 @@ impl Home {
         Ok(self.access_owner().settle_withdrawals(caller).await?)
     }
 
-    async fn shutdown(self) -> anyhow::Result<()> {
+    pub(super) async fn shutdown(self) -> anyhow::Result<()> {
         drop(self.owner_key);
         self.node.shutdown().await?;
         Ok(())

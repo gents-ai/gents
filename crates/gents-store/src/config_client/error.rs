@@ -625,6 +625,7 @@ impl ConfigClientError {
             Self::NodePermissionStatus { status, .. }
             | Self::HttpOperationStatus { status, .. }
             | Self::RelationshipStatus { status, .. }
+            | Self::DocumentRelationshipStatus { status, .. }
             | Self::SchemaStatus { status, .. }
             | Self::SchemaOperationStatus { status, .. }
             | Self::TxBeginStatus { status, .. }
@@ -1171,8 +1172,22 @@ fn native_source_projection_denied(error: &defra_node::Error) -> bool {
 }
 
 #[cfg(feature = "embedded-node")]
+fn native_nac_denied(error: &defra_node::Error) -> bool {
+    matches!(
+        (error, document_acp_cause(error)),
+        (defra_node::Error::Db(db::Error::NotAuthorized { .. }), _)
+            | (
+                _,
+                Some(db::DocAcpError::Db(db::Error::NotAuthorized { .. }))
+            )
+    )
+}
+
+#[cfg(feature = "embedded-node")]
 fn native_permission_denied(error: &defra_node::Error) -> bool {
-    native_source_projection_denied(error) || native_relationship_denied(error)
+    native_source_projection_denied(error)
+        || native_relationship_denied(error)
+        || native_nac_denied(error)
 }
 
 #[cfg(all(test, feature = "embedded-node"))]

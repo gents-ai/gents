@@ -54,6 +54,11 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "UniqueIndex(configuration documents(node_did, tenant_id, id)): every document the plan creates is created under its collection's unique key and every existing one is updated by document id",
     ),
     (
+        "crates/gents-documents/src/desired_state/apply.rs::grant_node_administration",
+        1,
+        "SingleWriter(the node's client_access_gate and embedded mutation write gate serialize Node administration grants against participant enrollment receipt writes, so checking live NetworkEnrollmentGrant receipts and Agent reach before adding Node#administrator never races an enrollment approval)",
+    ),
+    (
         "crates/gents-documents/src/desired_state/apply.rs::grant_selected_self_configuration",
         1,
         "PointRead(Agent(node_did, agent_did)): reads the unique Agent document and adds idempotent ACP config_writer and selected configuration relationships",

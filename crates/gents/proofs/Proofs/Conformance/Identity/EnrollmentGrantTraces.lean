@@ -246,9 +246,17 @@ def participantTraceCases : List (String × List StepInput) :=
        grantOtherStep "member" "read-document", settleByNodeStep "member", settleStep "member"]),
    ("a-participants-expiry-withdraws-like-a-revocation",
       [participantStep "a" "member" ["agent-a"], expireStep "member", settleStep "member"]),
-   ("a-participants-settlement-keeps-an-agent-another-enrollment-shares",
-      [participantStep "a" "member" ["agent-a", "agent-b"], participantStep "b" "member" ["agent-b"],
+    ("a-participants-settlement-keeps-an-agent-another-enrollment-shares",
+      [participantStep "b" "member" ["agent-b"], participantStep "a" "member" ["agent-a", "agent-b"],
        oweRevokeStep "a", settleStep "member", oweRevokeMemberStep "member", settleStep "member"]),
+    ("denying-an-operator-upgrade-suspends-permissions-until-settlement",
+      [participantStep "p" "member" ["agent-a"], grantStep "op" "member",
+       oweRevokeStep "op", settleByNodeStep "member", settleStep "member"]),
+    ("denying-a-wider-participant-suspends-permissions-until-settlement",
+      [participantStep "narrow" "member" ["agent-a"], participantStep "wide" "member" ["agent-a", "agent-b"],
+       oweRevokeStep "wide", settleStep "member"]),
+    ("narrowing-while-live-is-refused-by-grant",
+      [grantStep "op" "member", participantStep "p" "member" ["agent-a"]]),
    ("a-participant-reapproved-takes-the-owed-relations-over",
       [participantStep "a" "member" ["agent-a"], expireStep "member",
        participantStep "b" "member" ["agent-a", "agent-b"], settleStep "member",
@@ -258,13 +266,13 @@ def participantTraceCases : List (String × List StepInput) :=
        participantStep "b" "member" ["agent-a"], overtakingRemovalStep "member" "agent-invoker:agent-a",
        restoreStep "member"]),
    ("an-overtaking-removal-leaves-shared-and-independent-relations",
-      [independentStep "member" "node-administrator", participantStep "a" "member" ["agent-a", "agent-b"],
-       participantStep "b" "member" ["agent-b"], oweRevokeStep "a",
+      [independentStep "member" "node-administrator", participantStep "b" "member" ["agent-b"],
+       participantStep "a" "member" ["agent-a", "agent-b"], oweRevokeStep "a",
        participantStep "c" "member" ["agent-a", "agent-b"],
        overtakingRemovalStep "member" "agent-invoker:agent-a", restoreStep "member"]),
    ("a-withdrawal-closes-only-the-last-restoration",
-      [participantStep "a" "member" ["agent-a", "agent-b"], oweRevokeStep "a",
-       participantStep "b" "member" ["agent-a", "agent-b"], participantStep "c" "member" ["agent-b"],
+      [participantStep "a" "member" ["agent-b"], oweRevokeStep "a",
+       participantStep "c" "member" ["agent-b"], participantStep "b" "member" ["agent-a", "agent-b"],
        overtakingRemovalStep "member" "agent-invoker:agent-b", revokeStep "b",
        restoreStep "member", revokeStep "c"]),
    ("a-revoked-operator-is-not-restored-on-participant-approval",
@@ -366,6 +374,42 @@ def shareCases : Family ShareInput (List String) where
      ("an-agent-of-another-node", [⟨"a", false, ["elsewhere"]⟩])].map
       fun (name, agents) => { name, agents }
   model := fun i => shareable i.agents
+
+structure ReachChangeInput where
+  name : String
+  receipts : List ReceiptObservation
+  agents : List AgentReach
+  deriving ToJson
+
+/-- Whether a post-approval reach-changing write (elevating an Agent to Node
+administration or adding a controlling edge) keeps every live participant
+receipt's Agents unprivileged. -/
+@[conformance_family]
+def reachChangeCases : Family ReachChangeInput Bool where
+  inputs :=
+    let live (agent : String) : ReceiptObservation :=
+      { request := "p", member := "member",
+        tuples := (Level.participant [agent]).tuples.map Tuple.name,
+        requested := (Level.participant [agent]).tuples.map Tuple.name,
+        withdrawn := false, owed := false, restore := false }
+    let ended (agent : String) : ReceiptObservation :=
+      { live agent with withdrawn := true }
+    [("no-receipts-elevating-agent", [], [⟨"a", true, []⟩]),
+     ("live-participant-elevated-directly", [live "a"], [⟨"a", true, []⟩]),
+     ("live-participant-reaches-admin-transitively",
+       [live "a"], [⟨"a", false, ["b"]⟩, ⟨"b", true, []⟩]),
+     ("live-participant-unaffected-by-other-admin",
+       [live "a"], [⟨"a", false, []⟩, ⟨"b", true, []⟩]),
+     ("live-participant-controlled-by-admin-stays-safe",
+       [live "a"], [⟨"a", false, []⟩, ⟨"b", true, ["a"]⟩]),
+     ("withdrawn-participant-allows-elevation", [ended "a"], [⟨"a", true, []⟩]),
+     ("operator-receipt-allows-elevation",
+       [{ request := "o", member := "member",
+          tuples := Level.operator.tuples.map Tuple.name,
+          requested := Level.operator.tuples.map Tuple.name,
+          withdrawn := false, owed := false, restore := false }],
+       [⟨"a", true, []⟩])].map fun (name, receipts, agents) => { name, receipts, agents }
+  model := fun i => reachChangeAdmitted { held := [], receipts := i.receipts.map receiptOf } i.agents
 
 structure LapseInput where
   name : String

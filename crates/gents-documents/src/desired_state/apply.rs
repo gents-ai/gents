@@ -260,6 +260,14 @@ pub async fn grant_node_administration(
 ) -> Result<()> {
     let target = identity::Did::new(agent_did)?;
     let node_doc = node_doc_id(txn, node_did).await?;
+    gents_store::identity::ensure_participant_agents_stay_unprivileged(
+        txn,
+        node_did,
+        &node_doc,
+        &[agent_did],
+        &[],
+    )
+    .await?;
     txn.add_actor_relationship("Node", &node_doc, "administrator", &target)
         .await?;
     Ok(())

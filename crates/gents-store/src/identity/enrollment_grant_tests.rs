@@ -22,363 +22,459 @@ fn level_tuples(participant: Option<&Vec<String>>) -> Vec<EnrollmentGrantTuple> 
 
 use gents_lean_vocab::families::enrollment_grant_traces_cases as family;
 
-fn observe(
-    subjects: &[String],
-    universe: &[String],
-    held: &[(String, EnrollmentGrantTuple)],
-    receipts: &[EnrollmentGrantReceipt],
-) -> family::StepObservation {
-    family::StepObservation {
-        holdings: subjects
-            .iter()
-            .map(|subject| family::Holding {
-                subject: subject.clone(),
-                tuples: universe
-                    .iter()
-                    .filter(|name| {
-                        let tuple = EnrollmentGrantTuple::parse(name).unwrap();
-                        held.contains(&(subject.clone(), tuple))
-                    })
-                    .cloned()
-                    .collect(),
-            })
-            .collect(),
-        receipts: receipts
-            .iter()
-            .map(|receipt| family::ReceiptObservation {
-                request: receipt.request_id.clone(),
-                member: receipt.member_did.clone(),
-                requested: names(&receipt.requested),
-                tuples: names(&receipt.tuples),
-                withdrawn: receipt.withdrawn,
-                owed: receipt.owed,
-                restore: receipt.restore,
-            })
-            .collect(),
-    }
-}
+/// Replays every Lean trace against a real embedded DefraDB home, calling the
+/// production owners (`grant_with`, `record_or_load_receipt`, `abandon_grant`,
+/// `EnrollmentGrantWithdrawal`, `settlement::settle_owed_only`,
+/// `settlement::restore_member`, `grant_node_permission`, and
+/// `add_actor_relationship`) and observing real DAC relations, NAC
+/// permissions, and stored `NetworkEnrollmentGrant` receipts.
+#[cfg(feature = "embedded-node")]
+#[nuclei::test]
+async fn grant_and_revocation_planners_replay_lean_traces() -> anyhow::Result<()> {
+    use rapidhash::RapidHashMap;
+    use withdrawal_tests::{held_client, home, Provider};
 
-/// The trace's members as the DIDs a withdrawal plan addresses.
-fn as_did(member: &str) -> String {
-    format!("did:key:{member}")
-}
+    let home = home(Provider::Local).await?;
+    let owner = home.owner().await?;
+    let runtime = home.runtime()?;
+    let (agent_a_doc, _agent_a_did) = home.create_agent("agent-a", true).await?;
+    let (agent_b_doc, _agent_b_did) = home.create_agent("agent-b", true).await?;
 
-fn addressed(receipts: &[EnrollmentGrantReceipt]) -> Vec<EnrollmentGrantReceipt> {
-    receipts
-        .iter()
-        .cloned()
-        .map(|receipt| EnrollmentGrantReceipt {
-            member_did: as_did(&receipt.member_did),
-            ..receipt
-        })
-        .collect()
-}
-
-/// Apply the restorations the production plan of a revocation closes.
-fn close_restorations(
-    planned: Result<Option<EnrollmentGrantWithdrawal>, EnrollmentGrantError>,
-    receipts: &mut [EnrollmentGrantReceipt],
-) {
-    let closed = planned
-        .unwrap()
-        .map_or_else(Vec::new, |withdrawal| withdrawal.restoring_doc_ids);
-    for receipt in receipts {
-        receipt.restore &= !closed.contains(&receipt.doc_id);
-    }
-}
-
-fn owe(
-    member: &str,
-    retired: &[String],
-    removed: &[EnrollmentGrantTuple],
-    held: &mut Vec<(String, EnrollmentGrantTuple)>,
-    receipts: &mut [EnrollmentGrantReceipt],
-) {
-    let retiring: Vec<_> = receipts
-        .iter()
-        .filter(|receipt| retired.contains(&receipt.doc_id))
-        .cloned()
-        .collect();
-    let owing = plan_owing(member, &retiring.iter().collect::<Vec<_>>(), removed);
-    held.retain(|(subject, tuple)| {
-        !(subject == member && !tuple.is_relation() && removed.contains(tuple))
-    });
-    for receipt in receipts {
-        if retired.contains(&receipt.doc_id) {
-            receipt.withdrawn = true;
-            receipt.owed |= owing.contains(&receipt.doc_id);
+    let to_real_tuple = |tuple: &EnrollmentGrantTuple| -> EnrollmentGrantTuple {
+        match tuple {
+            EnrollmentGrantTuple::AgentInvoker(name) if name == "agent-a" => {
+                EnrollmentGrantTuple::AgentInvoker(agent_a_doc.clone())
+            }
+            EnrollmentGrantTuple::AgentInvoker(name) if name == "agent-b" => {
+                EnrollmentGrantTuple::AgentInvoker(agent_b_doc.clone())
+            }
+            other => other.clone(),
         }
-    }
-}
-
-fn take_over(member: &str, receipts: &mut [EnrollmentGrantReceipt]) {
-    for receipt in receipts {
-        if receipt.member_did == member && receipt.owed {
-            receipt.owed = false;
-            receipt.restore = true;
+    };
+    let to_logical_tuple = |tuple: &EnrollmentGrantTuple| -> EnrollmentGrantTuple {
+        match tuple {
+            EnrollmentGrantTuple::AgentInvoker(doc) if doc == &agent_a_doc => {
+                EnrollmentGrantTuple::AgentInvoker("agent-a".to_owned())
+            }
+            EnrollmentGrantTuple::AgentInvoker(doc) if doc == &agent_b_doc => {
+                EnrollmentGrantTuple::AgentInvoker("agent-b".to_owned())
+            }
+            other => other.clone(),
         }
-    }
-}
+    };
 
-fn relations(
-    member: &str,
-    receipts: &[EnrollmentGrantReceipt],
-    flagged: fn(&EnrollmentGrantReceipt) -> bool,
-) -> Vec<EnrollmentGrantTuple> {
-    receipts
-        .iter()
-        .filter(|receipt| receipt.member_did == member && flagged(receipt))
-        .flat_map(|receipt| receipt.tuples.iter().filter(|tuple| tuple.is_relation()))
-        .cloned()
-        .collect()
-}
-
-fn restore(
-    member: &str,
-    held: &mut Vec<(String, EnrollmentGrantTuple)>,
-    receipts: &mut [EnrollmentGrantReceipt],
-) {
-    if !receipts
-        .iter()
-        .any(|receipt| receipt.restore && receipt.member_did == member)
-    {
-        return;
-    }
-    for tuple in relations(member, receipts, |receipt| receipt.restore) {
-        let entry = (member.to_owned(), tuple);
-        let owed = owes_tuple(member, &entry.1, receipts);
-        let accounted = receipts
-            .iter()
-            .any(|receipt| receipt.accounts(member, &entry.1));
-        if restoration_step(owed, held.contains(&entry), accounted) == RestorationStep::Restore {
-            held.push(entry);
-        }
-    }
-    for receipt in receipts {
-        if receipt.member_did == member {
-            receipt.restore = false;
-        }
-    }
-}
-
-fn settle(
-    member: &str,
-    held: &mut Vec<(String, EnrollmentGrantTuple)>,
-    receipts: &mut [EnrollmentGrantReceipt],
-) {
-    for tuple in relations(member, receipts, |receipt| receipt.owed) {
-        let accounted = receipts
-            .iter()
-            .any(|receipt| receipt.accounts(member, &tuple));
-        if settlement_step(true, accounted) == SettlementStep::Issue {
-            held.retain(|(subject, held)| !(subject == member && *held == tuple));
-            assert_eq!(after_removal(accounted), AfterRemoval::Close);
-        }
-    }
-    for receipt in receipts {
-        if receipt.member_did == member {
-            receipt.owed = false;
-        }
-    }
-}
-
-/// Replays each Lean trace through the production planners. The fixture
-/// only applies their decisions to a native-shaped tuple set: grants insert,
-/// a revocation removes exactly what `plan_withdrawal` returns.
-#[test]
-fn grant_and_revocation_planners_replay_lean_traces() {
-    family::replay(|input| {
-        let derived = operator();
+    let derived = operator();
+    for (case_idx, case) in family::cases().into_iter().enumerate() {
+        let input = &case.input;
+        let req_prefix = format!("c{case_idx}-");
+        let real_req = |logical: &str| format!("{req_prefix}{logical}");
+        let logical_req = |real: &str| real.strip_prefix(&req_prefix).unwrap_or(real).to_owned();
         for name in &input.observed {
             assert_eq!(EnrollmentGrantTuple::parse(name).unwrap().name(), *name);
         }
-        let mut held: Vec<(String, EnrollmentGrantTuple)> = Vec::new();
-        let mut receipts: Vec<EnrollmentGrantReceipt> = Vec::new();
+        let mut subject_dids: RapidHashMap<String, identity::Did> = RapidHashMap::default();
+        let mut did_to_subject: RapidHashMap<String, String> = RapidHashMap::default();
+        for subject in &input.subjects {
+            let (_, cap) = held_client()?;
+            let did: identity::Did = cap.did().parse()?;
+            did_to_subject.insert(did.as_str().to_owned(), subject.clone());
+            subject_dids.insert(subject.clone(), did);
+        }
+        let mut request_member: RapidHashMap<String, identity::Did> = RapidHashMap::default();
+        let mut created_order: Vec<String> = Vec::new();
         let mut steps = Vec::new();
-        for step in &input.steps {
-            let revocation = match step.action.as_str() {
-                "revoke" | "owe_revoke" => {
-                    EnrollmentGrantWithdrawal::plan(&step.request, &addressed(&receipts))
-                }
-                "revoke_member" | "owe_revoke_member" | "expire" => {
-                    EnrollmentGrantWithdrawal::plan_membership(
-                        &as_did(&step.member),
-                        &addressed(&receipts),
-                    )
-                }
-                _ => Ok(None),
-            };
+
+        for (step_idx, step) in input.steps.iter().enumerate() {
             match step.action.as_str() {
-                "grant" | "grant_interrupted" => {
-                    let request = step.request.as_str();
-                    let member = step.member.as_str();
-                    let issued = if step.action == "grant" {
-                        usize::MAX
-                    } else {
-                        usize::try_from(step.issued).unwrap()
-                    };
-                    let existing = receipts
+                "grant" => {
+                    let member = &subject_dids[&step.member];
+                    let want: Vec<_> = level_tuples(step.participant.as_ref())
                         .iter()
-                        .find(|receipt| receipt.request_id == request)
-                        .cloned();
-                    let to_issue = match &existing {
-                        Some(receipt) if receipt.withdrawn => Vec::new(),
-                        Some(receipt) => plan_reissue(receipt),
-                        None => {
-                            let member_held: Vec<_> = held
-                                .iter()
-                                .filter(|(subject, _)| subject == member)
-                                .map(|(_, tuple)| tuple.clone())
-                                .collect();
-                            let want = level_tuples(step.participant.as_ref());
-                            let recorded = plan_grant(member, &want, &member_held, &receipts);
-                            take_over(member, &mut receipts);
-                            receipts.push(EnrollmentGrantReceipt {
-                                doc_id: format!("receipt-{request}"),
-                                request_id: request.to_owned(),
-                                member_did: member.to_owned(),
-                                requested: want,
-                                tuples: recorded.clone(),
-                                withdrawn: false,
-                                owed: false,
-                                restore: false,
-                            });
-                            recorded
-                        }
-                    };
-                    let new: Vec<_> = to_issue
-                        .into_iter()
-                        .filter(|tuple| !held.contains(&(member.to_owned(), tuple.clone())))
-                        .take(issued)
+                        .map(&to_real_tuple)
                         .collect();
-                    for tuple in new {
-                        held.push((member.to_owned(), tuple));
+                    let tuples = NativeTuples {
+                        owner: &owner,
+                        runtime: &runtime,
+                        nac_owner: &runtime,
+                        node_doc_id: &home.node_doc,
+                        member,
+                    };
+                    match grant_with(
+                        &tuples,
+                        &owner,
+                        &runtime,
+                        &home.node_doc,
+                        &real_req(&step.request),
+                        member,
+                        &want,
+                    )
+                    .await
+                    {
+                        Ok(_) => {
+                            request_member.insert(step.request.clone(), member.clone());
+                            if !created_order.contains(&step.request) {
+                                created_order.push(step.request.clone());
+                            }
+                        }
+                        Err(
+                            EnrollmentGrantError::Withdrawn { .. }
+                            | EnrollmentGrantError::LevelDiffers { .. }
+                            | EnrollmentGrantError::LevelExceeded
+                            | EnrollmentGrantError::LevelUnsettled,
+                        ) => {}
+                        Err(error) => {
+                            panic!(
+                                "{}: step {step_idx} (grant {}): {error:?}",
+                                input.name, step.request
+                            );
+                        }
+                    }
+                }
+                "grant_interrupted" => {
+                    let member = &subject_dids[&step.member];
+                    let want: Vec<_> = level_tuples(step.participant.as_ref())
+                        .iter()
+                        .map(&to_real_tuple)
+                        .collect();
+                    let issued_limit = usize::try_from(step.issued)?;
+                    match record_or_load_receipt(
+                        &owner,
+                        &runtime,
+                        &home.node_doc,
+                        &real_req(&step.request),
+                        member,
+                        &want,
+                    )
+                    .await
+                    {
+                        Ok((receipt, _, _)) => {
+                            request_member.insert(step.request.clone(), member.clone());
+                            if !created_order.contains(&step.request) {
+                                created_order.push(step.request.clone());
+                            }
+                            let tuples = NativeTuples {
+                                owner: &owner,
+                                runtime: &runtime,
+                                nac_owner: &runtime,
+                                node_doc_id: &home.node_doc,
+                                member,
+                            };
+                            let currently_held = observe_subject_tuples(
+                                &owner,
+                                &runtime,
+                                &home.node_doc,
+                                member,
+                                &agent_a_doc,
+                                &agent_b_doc,
+                            )
+                            .await?;
+                            let to_issue: Vec<_> = plan_reissue(&receipt)
+                                .into_iter()
+                                .filter(|tuple| !currently_held.contains(tuple))
+                                .take(issued_limit)
+                                .collect();
+                            for tuple in to_issue {
+                                tuples.issue(&tuple).await?;
+                            }
+                        }
+                        Err(
+                            EnrollmentGrantError::Withdrawn { .. }
+                            | EnrollmentGrantError::LevelDiffers { .. }
+                            | EnrollmentGrantError::LevelExceeded
+                            | EnrollmentGrantError::LevelUnsettled,
+                        ) => {}
+                        Err(error) => {
+                            return Err(anyhow::anyhow!(
+                                "{}: step {step_idx} (grant_interrupted {}): {error:?}",
+                                input.name,
+                                step.request
+                            ));
+                        }
                     }
                 }
                 "abandon" => {
-                    let request = step.request.as_str();
-                    let live = receipts
-                        .iter()
-                        .find(|receipt| receipt.request_id == request && !receipt.withdrawn)
-                        .cloned();
-                    if let Some(abandoned) = live {
-                        let removed = plan_withdrawal(&abandoned, &receipts);
-                        held.retain(|(subject, tuple)| {
-                            !(*subject == abandoned.member_did && removed.contains(tuple))
-                        });
+                    if let Some(member) = request_member.get(&step.request) {
+                        let receipts =
+                            load_enrollment_grant_receipts(&runtime, member.as_str()).await?;
+                        let req = real_req(&step.request);
+                        if let Some(live) = receipts
+                            .iter()
+                            .find(|receipt| receipt.request_id == req && !receipt.withdrawn)
+                            .cloned()
+                        {
+                            let tuples = NativeTuples {
+                                owner: &owner,
+                                runtime: &runtime,
+                                nac_owner: &runtime,
+                                node_doc_id: &home.node_doc,
+                                member,
+                            };
+                            abandon_grant(&tuples, &live, &receipts).await.map_err(
+                                |(tuple, error)| {
+                                    anyhow::anyhow!(
+                                        "{}: abandon {} failed removing {}: {error:?}",
+                                        input.name,
+                                        step.request,
+                                        tuple.name()
+                                    )
+                                },
+                            )?;
+                        }
                     }
                 }
                 "independent" => {
-                    let member = step.member.clone();
-                    let tuple = EnrollmentGrantTuple::parse(&step.tuple).unwrap();
-                    if !held.contains(&(member.clone(), tuple.clone())) {
-                        held.push((member, tuple));
+                    let member = &subject_dids[&step.member];
+                    let tuple = to_real_tuple(&EnrollmentGrantTuple::parse(&step.tuple).unwrap());
+                    if let Some(relation) = tuple.relation(&home.node_doc) {
+                        owner
+                            .add_actor_relationship(
+                                relation.collection,
+                                relation.doc_id,
+                                relation.relation,
+                                member,
+                            )
+                            .await
+                            .unwrap_or_else(|e| {
+                                panic!(
+                                    "{}: step {step_idx} independent add_actor_relationship: {e:?}",
+                                    input.name
+                                )
+                            });
+                    } else if let EnrollmentGrantTuple::Permission(permission) = tuple {
+                        runtime
+                            .grant_node_permission(member, permission)
+                            .await
+                            .unwrap_or_else(|e| {
+                                panic!(
+                                    "{}: step {step_idx} independent grant_node_permission: {e:?}",
+                                    input.name
+                                )
+                            });
                     }
                 }
                 "revoke" => {
-                    let request = step.request.as_str();
-                    let live = receipts
-                        .iter()
-                        .find(|receipt| receipt.request_id == request && !receipt.withdrawn)
-                        .cloned();
-                    if let Some(revoked) = live {
-                        let withdrawn = plan_withdrawal(&revoked, &receipts);
-                        held.retain(|(subject, tuple)| {
-                            !(*subject == revoked.member_did && withdrawn.contains(tuple))
-                        });
-                        for receipt in &mut receipts {
-                            if receipt.request_id == request {
-                                receipt.withdrawn = true;
-                            }
+                    if let Some(member) = request_member.get(&step.request) {
+                        let receipts =
+                            load_enrollment_grant_receipts(&runtime, member.as_str()).await?;
+                        if let Some(withdrawal) =
+                            EnrollmentGrantWithdrawal::plan(&real_req(&step.request), &receipts)
+                                .unwrap()
+                        {
+                            withdrawal
+                                .withdraw_as(&owner, &runtime, &runtime, &home.node_doc)
+                                .await
+                                .unwrap_or_else(|e| {
+                                    panic!(
+                                        "{}: step {step_idx} revoke withdraw_as: {e:?}",
+                                        input.name
+                                    )
+                                });
                         }
                     }
                 }
                 "revoke_member" => {
-                    let member = step.member.as_str();
-                    let withdrawn = plan_membership_withdrawal(member, &receipts);
-                    held.retain(|(subject, tuple)| {
-                        !(subject == member && withdrawn.contains(tuple))
-                    });
-                    for receipt in &mut receipts {
-                        if receipt.member_did == member {
-                            receipt.withdrawn = true;
-                        }
+                    let member = &subject_dids[&step.member];
+                    let receipts =
+                        load_enrollment_grant_receipts(&runtime, member.as_str()).await?;
+                    if let Some(withdrawal) =
+                        EnrollmentGrantWithdrawal::plan_membership(member.as_str(), &receipts)?
+                    {
+                        withdrawal
+                            .withdraw_as(&owner, &runtime, &runtime, &home.node_doc)
+                            .await?;
                     }
                 }
                 "owe_revoke" => {
-                    let live = receipts
-                        .iter()
-                        .find(|receipt| receipt.request_id == step.request && !receipt.withdrawn)
-                        .cloned();
-                    if let Some(revoked) = live {
-                        let removed = plan_withdrawal(&revoked, &receipts);
-                        let member = revoked.member_did.clone();
-                        owe(
-                            &member,
-                            &[revoked.doc_id],
-                            &removed,
-                            &mut held,
-                            &mut receipts,
-                        );
-                    }
-                }
-                "owe_revoke_member" => {
-                    let member = step.member.as_str();
-                    let removed = plan_membership_withdrawal(member, &receipts);
-                    let retired: Vec<_> = receipts
-                        .iter()
-                        .filter(|receipt| receipt.member_did == member)
-                        .map(|receipt| receipt.doc_id.clone())
-                        .collect();
-                    owe(member, &retired, &removed, &mut held, &mut receipts);
-                }
-                "settle" => settle(&step.member, &mut held, &mut receipts),
-                "grant_other" => {
-                    let member = step.member.clone();
-                    let tuple = EnrollmentGrantTuple::parse(&step.tuple).unwrap();
-                    let owed = withdrawal_owed(&member, &receipts);
-                    let admitted = match tuple {
-                        EnrollmentGrantTuple::Permission(_) => permission_grant_admitted(owed),
-                        EnrollmentGrantTuple::NodeAdministrator => {
-                            for receipt in &mut receipts {
-                                if receipt.member_did == member && receipt.tuples.contains(&tuple) {
-                                    receipt.owed = false;
-                                }
-                            }
-                            true
+                    if let Some(member) = request_member.get(&step.request) {
+                        let receipts =
+                            load_enrollment_grant_receipts(&runtime, member.as_str()).await?;
+                        if let Some(withdrawal) =
+                            EnrollmentGrantWithdrawal::plan(&real_req(&step.request), &receipts)?
+                        {
+                            withdrawal.revoke_node_permissions(&runtime).await?;
+                            runtime
+                                .transact_write("test.trace.owe_revoke", |txn| {
+                                    let withdrawal = &withdrawal;
+                                    Box::pin(
+                                        async move { withdrawal.retire_owing_in_txn(txn).await },
+                                    )
+                                })
+                                .await?;
                         }
-                        EnrollmentGrantTuple::AgentInvoker(_) => true,
-                    };
-                    if admitted && !held.contains(&(member.clone(), tuple.clone())) {
-                        held.push((member, tuple));
                     }
                 }
-                "expire" => {
-                    let member = step.member.as_str();
-                    let removed = plan_membership_withdrawal(member, &receipts);
-                    let retired: Vec<_> = receipts
-                        .iter()
-                        .filter(|receipt| receipt.member_did == member)
-                        .map(|receipt| receipt.doc_id.clone())
-                        .collect();
-                    owe(member, &retired, &removed, &mut held, &mut receipts);
+                "owe_revoke_member" | "expire" => {
+                    let member = &subject_dids[&step.member];
+                    let receipts =
+                        load_enrollment_grant_receipts(&runtime, member.as_str()).await?;
+                    if let Some(withdrawal) =
+                        EnrollmentGrantWithdrawal::plan_membership(member.as_str(), &receipts)?
+                    {
+                        withdrawal.revoke_node_permissions(&runtime).await?;
+                        runtime
+                            .transact_write("test.trace.owe_revoke_member", |txn| {
+                                let withdrawal = &withdrawal;
+                                Box::pin(async move { withdrawal.retire_owing_in_txn(txn).await })
+                            })
+                            .await?;
+                    }
                 }
-                "settle_by_node" => {}
+                "settle" => {
+                    let member = &subject_dids[&step.member];
+                    settlement::settle_owed_only(&owner, &runtime, &home.node_doc, member.as_str())
+                        .await?;
+                }
+                "settle_by_node" => {
+                    let member = &subject_dids[&step.member];
+                    settlement::settle_owed_only(
+                        &runtime,
+                        &runtime,
+                        &home.node_doc,
+                        member.as_str(),
+                    )
+                    .await?;
+                }
+                "grant_other" => {
+                    let member = &subject_dids[&step.member];
+                    let tuple = to_real_tuple(&EnrollmentGrantTuple::parse(&step.tuple).unwrap());
+                    if let Some(relation) = tuple.relation(&home.node_doc) {
+                        owner
+                            .add_actor_relationship(
+                                relation.collection,
+                                relation.doc_id,
+                                relation.relation,
+                                member,
+                            )
+                            .await?;
+                    } else if let EnrollmentGrantTuple::Permission(permission) = tuple {
+                        match runtime.grant_node_permission(member, permission).await {
+                            Ok(())
+                            | Err(ConfigClientError::AdministrationRemovalPending { .. }) => {}
+                            Err(error) => return Err(error.into()),
+                        }
+                    }
+                }
                 "overtaking_removal" => {
-                    let removal = EnrollmentGrantTuple::parse(&step.tuple).unwrap();
-                    held.retain(|(subject, tuple)| !(*subject == step.member && *tuple == removal));
+                    let member = &subject_dids[&step.member];
+                    let tuple = to_real_tuple(&EnrollmentGrantTuple::parse(&step.tuple).unwrap());
+                    if let Some(relation) = tuple.relation(&home.node_doc) {
+                        owner
+                            .delete_actor_relationship(
+                                relation.collection,
+                                relation.doc_id,
+                                relation.relation,
+                                member,
+                            )
+                            .await?;
+                    }
                 }
-                "restore" => restore(&step.member, &mut held, &mut receipts),
+                "restore" => {
+                    let member = &subject_dids[&step.member];
+                    settlement::restore_member(&owner, &runtime, &home.node_doc, member.as_str())
+                        .await?;
+                }
                 other => panic!("{}: unknown action {other}", input.name),
             }
-            close_restorations(revocation, &mut receipts);
-            steps.push(observe(&input.subjects, &input.observed, &held, &receipts));
+
+            let mut holdings = Vec::new();
+            let mut all_receipts = Vec::new();
+            for subject in &input.subjects {
+                let member = &subject_dids[subject];
+                let held_real = observe_subject_tuples(
+                    &owner,
+                    &runtime,
+                    &home.node_doc,
+                    member,
+                    &agent_a_doc,
+                    &agent_b_doc,
+                )
+                .await?;
+                let held_logical: Vec<_> = held_real.iter().map(&to_logical_tuple).collect();
+                holdings.push(family::Holding {
+                    subject: subject.clone(),
+                    tuples: input
+                        .observed
+                        .iter()
+                        .filter(|name| {
+                            let tuple = EnrollmentGrantTuple::parse(name).unwrap();
+                            held_logical.contains(&tuple)
+                        })
+                        .cloned()
+                        .collect(),
+                });
+                let member_receipts =
+                    load_enrollment_grant_receipts(&runtime, member.as_str()).await?;
+                all_receipts.extend(member_receipts);
+            }
+            all_receipts.sort_by_key(|receipt| {
+                let logical = logical_req(&receipt.request_id);
+                created_order
+                    .iter()
+                    .position(|id| id == &logical)
+                    .unwrap_or(usize::MAX)
+            });
+            let receipts = all_receipts
+                .into_iter()
+                .map(|receipt| {
+                    let logical_requested: Vec<_> =
+                        receipt.requested.iter().map(&to_logical_tuple).collect();
+                    let logical_tuples: Vec<_> =
+                        receipt.tuples.iter().map(&to_logical_tuple).collect();
+                    family::ReceiptObservation {
+                        request: logical_req(&receipt.request_id),
+                        member: did_to_subject[&receipt.member_did].clone(),
+                        requested: names(&logical_requested),
+                        tuples: names(&logical_tuples),
+                        withdrawn: receipt.withdrawn,
+                        owed: receipt.owed,
+                        restore: receipt.restore,
+                    }
+                })
+                .collect();
+            steps.push(family::StepObservation { holdings, receipts });
         }
-        family::TraceOutput {
+
+        let actual = family::TraceOutput {
             derived: names(&derived),
             steps,
+        };
+        case.check(actual);
+    }
+
+    home.shutdown().await?;
+    Ok(())
+}
+
+#[cfg(feature = "embedded-node")]
+async fn observe_subject_tuples(
+    owner: &ConfigAccess,
+    runtime: &ConfigAccess,
+    node_doc_id: &str,
+    member: &identity::Did,
+    agent_a_doc: &str,
+    agent_b_doc: &str,
+) -> anyhow::Result<Vec<EnrollmentGrantTuple>> {
+    let mut held = Vec::new();
+    if owner
+        .observe_actor_relationship("Node", node_doc_id, NODE_ADMINISTRATOR_RELATION, member)
+        .await?
+    {
+        held.push(EnrollmentGrantTuple::NodeAdministrator);
+    }
+    for agent_doc in [agent_a_doc, agent_b_doc] {
+        if owner
+            .observe_actor_relationship("Agent", agent_doc, AGENT_INVOKER_RELATION, member)
+            .await?
+        {
+            held.push(EnrollmentGrantTuple::AgentInvoker(agent_doc.to_owned()));
         }
-    });
+    }
+    for provenance in runtime.explain_node_subject(member).await? {
+        if matches!(provenance.via, acp::nac::PermissionVia::Direct) {
+            held.push(EnrollmentGrantTuple::Permission(provenance.permission));
+        }
+    }
+    Ok(held)
 }
 
 #[test]
@@ -539,6 +635,45 @@ fn shareable_agents_match_lean() {
 }
 
 #[test]
+fn reach_change_admitted_matches_lean() {
+    use gents_lean_vocab::families::enrollment_grant_traces_reach_change_cases as reach;
+    reach::replay(|input| {
+        let receipts: Vec<_> = input
+            .receipts
+            .iter()
+            .map(|receipt| EnrollmentGrantReceipt {
+                doc_id: receipt.request.clone(),
+                request_id: receipt.request.clone(),
+                member_did: receipt.member.clone(),
+                requested: receipt
+                    .requested
+                    .iter()
+                    .map(|name| EnrollmentGrantTuple::parse(name).unwrap())
+                    .collect(),
+                tuples: receipt
+                    .tuples
+                    .iter()
+                    .map(|name| EnrollmentGrantTuple::parse(name).unwrap())
+                    .collect(),
+                withdrawn: receipt.withdrawn,
+                owed: receipt.owed,
+                restore: receipt.restore,
+            })
+            .collect();
+        let agents: Vec<_> = input
+            .agents
+            .iter()
+            .map(|agent| AgentReach {
+                agent: agent.agent.clone(),
+                administers: agent.administers,
+                controls: agent.controls.clone(),
+            })
+            .collect();
+        reach_change_admitted(&receipts, &agents)
+    });
+}
+
+#[test]
 fn settlement_steps_match_lean() {
     gents_lean_vocab::families::identity_enrollment_grant_settlement_step::replay(|i| {
         settlement_step(i.owed, i.taken_over)
@@ -569,6 +704,182 @@ fn approval_step_matches_lean() {
     gents_lean_vocab::families::identity_enrollment_grant_after_standing::replay(|i| {
         crate::identity::DecisionStep::after_standing(i.standing_admitted)
     });
+}
+
+/// An ACP-hidden Agent document (created by the owner without linking `parent`
+/// so the runtime cannot query it through GraphQL) is still registered in DAC:
+/// `document_deleted` must fail closed (`false`) so settlement never closes
+/// removal debt for an inaccessible Agent.
+#[cfg(feature = "embedded-node")]
+#[nuclei::test]
+async fn document_deleted_fails_closed_for_acp_hidden_agent() -> anyhow::Result<()> {
+    let home = withdrawal_tests::home(withdrawal_tests::Provider::Local).await?;
+    let runtime = home.runtime()?;
+    let (hidden_agent_doc, _) = home.create_agent("hidden", false).await?;
+    assert!(
+        !document_deleted(
+            &runtime,
+            &EnrollmentGrantTuple::AgentInvoker(hidden_agent_doc)
+        )
+        .await?,
+        "an ACP-hidden Agent is still DAC-registered and must not be treated as deleted"
+    );
+    home.shutdown().await?;
+    Ok(())
+}
+
+/// An Agent holding NAC PolicyDelegate permissions (`NacRelationAdd`)
+/// administers the Node and is excluded from participant shareability.
+#[cfg(feature = "embedded-node")]
+#[nuclei::test]
+async fn policy_delegate_agent_is_not_shareable() -> anyhow::Result<()> {
+    use crate::identity::NodeIdentity as _;
+
+    let home = withdrawal_tests::home(withdrawal_tests::Provider::Local).await?;
+    let owner = home.owner().await?;
+    let runtime = home.runtime()?;
+    let (_worker_doc, _worker_did) = home.create_agent("worker", true).await?;
+    let (delegate_doc, delegate_did) = home.create_agent("delegate", true).await?;
+    runtime
+        .grant_node_permission(&delegate_did, NodePermission::NacRelationAdd)
+        .await?;
+
+    let resolved = resolve_level(
+        &owner,
+        home.runtime.did(),
+        &home.node_doc,
+        &EnrollmentLevel::Participant { agents: Vec::new() },
+    )
+    .await?;
+    assert!(
+        !resolved.contains(&EnrollmentGrantTuple::AgentInvoker(delegate_doc.clone())),
+        "PolicyDelegate Agent must be excluded from default shareable set: {resolved:?}"
+    );
+    let named = resolve_level(
+        &owner,
+        home.runtime.did(),
+        &home.node_doc,
+        &EnrollmentLevel::Participant {
+            agents: vec![delegate_doc],
+        },
+    )
+    .await;
+    assert!(
+        matches!(named, Err(EnrollmentLevelError::AgentAdministers(_))),
+        "naming a PolicyDelegate Agent explicitly must fail with AgentAdministers: {named:?}"
+    );
+    home.shutdown().await?;
+    Ok(())
+}
+
+/// Retrying a participant approval with no named Agents (`agents: []`) resolves
+/// from the existing live receipt's `requested` Agents rather than a newly
+/// shifted shareable set.
+#[cfg(feature = "embedded-node")]
+#[nuclei::test]
+async fn retry_with_empty_named_agents_preserves_existing_requested() -> anyhow::Result<()> {
+    use crate::identity::NodeIdentity as _;
+    use gents_protocol::enrollment::{
+        derive_enrollment_id, encode_offer, EnrollmentOfferRecord, EnrollmentRequestRecord,
+        ENROLLMENT_PROTOCOL_VERSION,
+    };
+
+    let home = withdrawal_tests::home(withdrawal_tests::Provider::Local).await?;
+    let owner = home.owner().await?;
+    let runtime = home.runtime()?;
+    let (agent_a_doc, _) = home.create_agent("agent-a", true).await?;
+    let (member_key, member_cap) = withdrawal_tests::held_client()?;
+    let member_identity = crate::identity::KeyIdentity::from_raw_identity(member_key, None)?;
+    let now = chrono::Utc::now();
+    let issued_at =
+        (now - chrono::Duration::seconds(10)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let expires_at =
+        (now + chrono::Duration::seconds(3600)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let mut offer = EnrollmentOfferRecord {
+        version: ENROLLMENT_PROTOCOL_VERSION,
+        offer_id: "offer-retry-empty".into(),
+        challenge: "challenge-retry-empty".into(),
+        network_id: "net-retry-empty".into(),
+        admin_did: home.runtime.did().to_owned(),
+        server_peer: "peer-server".into(),
+        server_ticket: "ticket-server".into(),
+        owner_node_did: home.runtime.did().to_owned(),
+        profile: "client".into(),
+        schema_fingerprint: "schema-fp".into(),
+        live_schema_digest: format!("sha256:{}", "0".repeat(64)),
+        issued_at: issued_at.clone(),
+        expires_at: expires_at.clone(),
+        admin_sig: Vec::new(),
+    };
+    offer.admin_sig = home.runtime.sign(&offer.signing_payload()).await?;
+    let offer_token = encode_offer(&offer)?;
+    let client_nonce = "nonce-retry-empty";
+    let request_id = format!(
+        "enroll-{}",
+        derive_enrollment_id(
+            "gents-enrollment-request-id-v1",
+            &[
+                &offer.offer_id,
+                member_cap.did(),
+                "peer-candidate",
+                client_nonce,
+            ],
+        )
+    );
+    let mut request = EnrollmentRequestRecord {
+        protocol_version: ENROLLMENT_PROTOCOL_VERSION,
+        request_id,
+        request_digest: String::new(),
+        offer_id: offer.offer_id.clone(),
+        offer_token,
+        challenge: offer.challenge.clone(),
+        network_id: offer.network_id.clone(),
+        admin_did: offer.admin_did.clone(),
+        server_peer: offer.server_peer.clone(),
+        owner_node_did: home.runtime.did().to_owned(),
+        candidate_did: member_cap.did().to_owned(),
+        candidate_peer: "peer-candidate".into(),
+        candidate_ticket: "ticket-candidate".into(),
+        candidate_name: None,
+        candidate_listen: None,
+        profile: "client".into(),
+        client_nonce: client_nonce.into(),
+        candidate_sealing_key: None,
+        candidate_sealing_kem_key: None,
+        issued_at,
+        expires_at,
+        candidate_sig: Vec::new(),
+    };
+    request.request_digest = request.computed_digest();
+    request.candidate_sig = member_identity.sign(&request.signing_payload()).await?;
+
+    let approval = crate::identity::EnrollmentApproval {
+        approver: &owner,
+        runtime: &runtime,
+        nac_owner: &runtime,
+        node: home.runtime.as_ref(),
+        request: &request,
+        level: &EnrollmentLevel::Participant { agents: Vec::new() },
+        lease_seconds: Some(3600),
+        expected: None,
+    };
+    let first = crate::identity::grant_as_approver(&approval).await?;
+    assert!(first
+        .recorded
+        .contains(&EnrollmentGrantTuple::AgentInvoker(agent_a_doc.clone())));
+
+    // A second shareable Agent appears before the retry.
+    let (agent_b_doc, _) = home.create_agent("agent-b", true).await?;
+    let retry = crate::identity::grant_as_approver(&approval).await?;
+    assert!(retry.reissued);
+    assert!(retry
+        .recorded
+        .contains(&EnrollmentGrantTuple::AgentInvoker(agent_a_doc)));
+    assert!(!retry
+        .recorded
+        .contains(&EnrollmentGrantTuple::AgentInvoker(agent_b_doc)));
+    home.shutdown().await?;
+    Ok(())
 }
 
 /// A grant failing at each of its tuples removes everything it alone

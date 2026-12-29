@@ -968,6 +968,7 @@ impl P2pTool {
                                 node: actor.as_ref(),
                                 request: &request,
                                 level: &level,
+                                lease_seconds: Some(lease),
                                 expected: None,
                             },
                             || async {
@@ -1128,12 +1129,7 @@ fn approval_level(
 }
 
 fn validate_approval_lease(seconds: u64) -> Result<()> {
-    ensure!(
-        (1..=gents_protocol::enrollment::MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS)
-            .contains(&seconds),
-        "lease_seconds must be between 1 and {}",
-        gents_protocol::enrollment::MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS
-    );
+    gents_protocol::enrollment::validate_approval_lease_seconds(seconds)?;
     Ok(())
 }
 
