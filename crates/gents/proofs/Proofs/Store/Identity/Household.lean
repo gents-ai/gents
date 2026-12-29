@@ -62,7 +62,9 @@ permission grants request creation; a configuration reader cannot invoke. A
 delivered request is sender-owned and may link to its target Agent after its
 creation; that grant is not atomic with document creation. Once its session
 exists, the session relationship also permits explicitly granted session readers
-to observe it. Inherited document permissions do not grant relation management:
+to observe it. A session `replier` may submit
+requests into that session without Agent-wide invoke; session owners and Agent
+administrators manage `reader` and `replier`. Inherited document permissions do not grant relation management:
 the document owner or a directly granted manager must perform those grants. Native
 collection bindings contain the policy ID. Adding resources changes that ID; existing
 bindings cannot be silently rewritten and require an explicit supported upgrade.
@@ -379,10 +381,23 @@ def policy : List ResourceDefinition :=
         permission "memory_read" ["memory_reader", "reader", "administrator"] [("parent", "delete"), ("tenant_parent", "delete")],
         permission "memory_fact_read" ["memory_fact_reader", "administrator"] [("parent", "delete"), ("tenant_parent", "delete")],
         permission "memory_write" ["executor", "administrator"] [("parent", "delete"), ("tenant_parent", "delete")]] }
+  , { name := "session_access_grants"
+      relations := [⟨"session", ["sessions"], []⟩, ⟨"reader", ["actor"], []⟩,
+        ⟨"writer", ["actor"], []⟩]
+      permissions := [permission "read" ["reader", "writer"] [("session", "manage_access")],
+        permission "update" ["writer"] [("session", "manage_access")],
+        permission "delete" ["writer"] []]
+      create := some ("session", "manage_access") }
   , { name := "sessions"
       relations := [⟨"parent", ["agents"], []⟩, ⟨"reader", ["actor"], []⟩,
-        ⟨"working_agent", ["actor"], []⟩, ⟨"archive", ["agents->archive_worker"], []⟩]
-      permissions := [permission "read" ["reader", "working_agent", "archive"] [("parent", "session_read")],
+        ⟨"replier", ["actor"], []⟩, ⟨"working_agent", ["actor"], []⟩,
+        ⟨"archive", ["agents->archive_worker"], []⟩,
+        ⟨"reader_manager", ["nodes->owner", "nodes->administrator", "agents->administrator"],
+          ["reader", "replier"]⟩]
+      permissions := [permission "read" ["reader", "replier", "working_agent", "archive"] [("parent", "session_read")],
+        permission "reply" ["replier"] [],
+        permission "manage_access" ["reader_manager"] [],
+        permission "deliver" ["replier", "working_agent", "archive"] [("parent", "session_admin")],
         permission "update" ["working_agent", "archive"] [("parent", "session_admin")],
         permission "interrupt" ["working_agent"] [("parent", "session_admin")],
         permission "delete" [] [("parent", "session_admin")]]
@@ -394,7 +409,7 @@ def policy : List ResourceDefinition :=
       permissions := [permission "read" ["working_agent", "reader"] [("parent", "session_read"), ("session", "read")],
         permission "update" ["working_agent"] [("parent", "session_admin"), ("session", "delete")],
         permission "delete" [] [("parent", "session_admin"), ("session", "delete")]]
-      create := some ("session", "update") }
+      create := some ("session", "deliver") }
   , { name := "request_retry_budgets"
       relations := [⟨"parent", ["delivered_requests"], []⟩]
       permissions := [permission "read" [] [("parent", "read")],
@@ -638,7 +653,9 @@ def commitUserSession (state : State) (sessionId user agent agentId : String) (c
     { state with
       objects := ⟨"sessions", sessionId, user⟩ :: state.objects
       relations := ⟨"sessions", sessionId, "parent", .object "agents" agentId⟩ ::
-        ⟨"sessions", sessionId, "working_agent", .actor agent⟩ :: state.relations }
+        ⟨"sessions", sessionId, "working_agent", .actor agent⟩ ::
+        ⟨"sessions", sessionId, "reader_manager", .entitySet "agents" agentId "administrator"⟩ ::
+        state.relations }
   else state
 
 theorem aborted_user_session_is_unchanged (state : State) (sessionId user agent agentId : String) :
@@ -647,7 +664,9 @@ theorem aborted_user_session_is_unchanged (state : State) (sessionId user agent 
 theorem committed_user_session_has_working_agent (state : State) (sessionId user agent agentId : String) :
     (commitUserSession state sessionId user agent agentId true).relations =
       ⟨"sessions", sessionId, "parent", .object "agents" agentId⟩ ::
-      ⟨"sessions", sessionId, "working_agent", .actor agent⟩ :: state.relations := by rfl
+      ⟨"sessions", sessionId, "working_agent", .actor agent⟩ ::
+      ⟨"sessions", sessionId, "reader_manager", .entitySet "agents" agentId "administrator"⟩ ::
+      state.relations := by rfl
 
 /-- A fresh client reservation publishes its session and both relationships
 in one native transaction. An existing session is never regranted by repeating
@@ -672,7 +691,10 @@ def commitAgentSession (state : State) (sessionId agent agentId : String) (commi
   if commit then
     { state with
       objects := ⟨"sessions", sessionId, agent⟩ :: state.objects
-      relations := ⟨"sessions", sessionId, "parent", .object "agents" agentId⟩ :: state.relations }
+      relations := ⟨"sessions", sessionId, "parent", .object "agents" agentId⟩ ::
+        ⟨"sessions", sessionId, "working_agent", .actor agent⟩ ::
+        ⟨"sessions", sessionId, "reader_manager", .entitySet "agents" agentId "administrator"⟩ ::
+        state.relations }
   else state
 
 theorem aborted_agent_session_is_unchanged (state : State) (sessionId agent agentId : String) :
@@ -680,7 +702,10 @@ theorem aborted_agent_session_is_unchanged (state : State) (sessionId agent agen
 
 theorem committed_agent_session_has_parent (state : State) (sessionId agent agentId : String) :
     (commitAgentSession state sessionId agent agentId true).relations =
-      ⟨"sessions", sessionId, "parent", .object "agents" agentId⟩ :: state.relations := by rfl
+      ⟨"sessions", sessionId, "parent", .object "agents" agentId⟩ ::
+      ⟨"sessions", sessionId, "working_agent", .actor agent⟩ ::
+      ⟨"sessions", sessionId, "reader_manager", .entitySet "agents" agentId "administrator"⟩ ::
+      state.relations := by rfl
 
 /-- A User can reindex a session. Its selected Agent needs the child grant
     to supersede the resulting chunks when the Node changes its cut. -/
@@ -934,18 +959,27 @@ def sessionTierFixture : State :=
   { objects := [⟨"nodes", "node", "user"⟩, ⟨"agents", "worker", "user"⟩,
       ⟨"agents", "other", "user"⟩, ⟨"sessions", "session", "user"⟩,
       ⟨"sessions", "guest-session", "guest"⟩, ⟨"sessions", "other-session", "other"⟩,
+      ⟨"sessions", "replier-session", "replier"⟩,
+      ⟨"session_access_grants", "grant", "user"⟩,
       ⟨"delivered_requests", "request", "user"⟩, ⟨"goal_controls", "goal", "worker"⟩],
-    relations := [⟨"agents", "worker", "parent", .object "nodes" "node"⟩,
+    relations := [⟨"nodes", "node", "runtime_reader", .actor "runtime"⟩,
+      ⟨"agents", "worker", "parent", .object "nodes" "node"⟩,
       ⟨"agents", "worker", "executor", .actor "worker"⟩,
+      ⟨"agents", "worker", "administrator", .actor "agent-admin"⟩,
       ⟨"agents", "worker", "session_writer", .actor "guest"⟩,
       ⟨"agents", "other", "parent", .object "nodes" "node"⟩,
       ⟨"agents", "other", "executor", .actor "other"⟩,
       ⟨"sessions", "session", "parent", .object "agents" "worker"⟩,
       ⟨"sessions", "session", "working_agent", .actor "worker"⟩,
+      ⟨"sessions", "session", "reader_manager", .entitySet "agents" "worker" "administrator"⟩,
       ⟨"sessions", "session", "reader", .actor "reader"⟩,
+      ⟨"sessions", "session", "replier", .actor "replier"⟩,
       ⟨"sessions", "guest-session", "parent", .object "agents" "worker"⟩,
       ⟨"sessions", "guest-session", "working_agent", .actor "worker"⟩,
       ⟨"sessions", "other-session", "parent", .object "agents" "other"⟩,
+      ⟨"sessions", "replier-session", "parent", .object "agents" "worker"⟩,
+      ⟨"session_access_grants", "grant", "session", .object "sessions" "session"⟩,
+      ⟨"session_access_grants", "grant", "reader", .actor "reader"⟩,
       ⟨"delivered_requests", "request", "parent", .object "agents" "worker"⟩,
       ⟨"delivered_requests", "request", "session", .object "sessions" "session"⟩,
       ⟨"delivered_requests", "request", "working_agent", .actor "worker"⟩,
@@ -974,6 +1008,38 @@ theorem only_the_owner_and_working_agent_write_into_a_session :
       ["other", "guest", "reader", "stranger"].all (fun actor =>
         !gatedCreateAllowed policy sessionTierFixture actor resource parentResource parent)) =
       true := by native_decide
+
+/-- A session `replier` may deliver requests into the granted session without
+holding Agent-wide `invoke` or session `update`, and cannot file `children`,
+`goal_controls`, `session_interrupts` or `session_access_grants` there. -/
+theorem session_replier_delivers_requests_without_updating_session :
+    [gatedCreateAllowed policy sessionTierFixture "replier" "delivered_requests" "sessions" "session",
+     gatedCreateAllowed policy sessionTierFixture "replier" "children" "sessions" "session",
+     gatedCreateAllowed policy sessionTierFixture "replier" "goal_controls" "sessions" "session",
+     gatedCreateAllowed policy sessionTierFixture "replier" "session_interrupts" "sessions" "session",
+     gatedCreateAllowed policy sessionTierFixture "replier" "session_access_grants" "sessions" "session",
+     allowed 5 sessionTierFixture "replier" "sessions" "session" "read",
+     allowed 5 sessionTierFixture "replier" "sessions" "session" "reply",
+     allowed 5 sessionTierFixture "replier" "sessions" "session" "update"] =
+      [true, false, false, false, false, true, true, false] := by native_decide
+
+/-- Only the session owner and managers (`session->manage_access`) may create or
+update `session_access_grants` for a session; `runtime_reader`, `worker`,
+`reader`, `replier` and strangers cannot create or spoof grants, and
+`runtime_reader` cannot read them. -/
+theorem session_access_grants_require_session_manage_access :
+    ["user", "agent-admin", "worker", "other", "guest", "reader", "replier", "runtime", "stranger"].map
+      (fun actor =>
+        gatedCreateAllowed policy sessionTierFixture actor "session_access_grants" "sessions" "session") =
+      [true, true, false, false, false, false, false, false, false] ∧
+    ["user", "agent-admin", "reader", "replier", "runtime", "stranger"].map
+      (fun actor =>
+        allowed 5 sessionTierFixture actor "session_access_grants" "grant" "read") =
+      [true, true, true, false, false, false] ∧
+    ["user", "agent-admin", "reader", "replier", "runtime", "stranger"].map
+      (fun actor =>
+        allowed 5 sessionTierFixture actor "session_access_grants" "grant" "update") =
+      [true, true, false, false, false, false] := by native_decide
 
 /-- A session is opened on an Agent by whoever may invoke it. -/
 theorem only_an_invoker_opens_a_session :

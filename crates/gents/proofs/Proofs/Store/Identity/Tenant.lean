@@ -339,6 +339,13 @@ def tenantPolicy : List ResourceDefinition :=
   , transportResource "discovery"
   , transportResource "scoped_discovery"
   , transportResource "enrollment_records"
+  , { name := "session_access_grants"
+      relations := [⟨"session", ["sessions"], []⟩, ⟨"reader", ["actor"], []⟩,
+        ⟨"writer", ["actor"], []⟩]
+      permissions := [permission "read" ["reader", "writer"] [("session", "manage_access")],
+        permission "update" ["writer"] [("session", "manage_access")],
+        permission "delete" ["writer"] []]
+      create := some ("session", "manage_access") }
   , { name := "command_task_runs"
       relations := [⟨"parent", ["nodes"], []⟩, ⟨"runtime_writer", ["actor"], []⟩]
       permissions :=
@@ -349,12 +356,16 @@ def tenantPolicy : List ResourceDefinition :=
   , { name := "sessions"
       relations :=
         [ ⟨"parent", ["tenant_agents"], []⟩
-        , ⟨"creator", ["actor"], ["reader", "working_agent"]⟩
+        , ⟨"creator", ["actor"], ["reader", "replier", "working_agent"]⟩
         , ⟨"creator_revoker", ["tenants->tenant_owner"], ["creator"]⟩
         , ⟨"reader", ["actor"], []⟩
+        , ⟨"replier", ["actor"], []⟩
         , ⟨"working_agent", ["actor"], []⟩ ]
       permissions :=
-        [ permission "read" ["creator", "reader", "working_agent"] []
+        [ permission "read" ["creator", "reader", "replier", "working_agent"] []
+        , permission "reply" ["replier"] []
+        , permission "manage_access" ["creator"] []
+        , permission "deliver" ["creator", "replier", "working_agent"] []
         , permission "update" ["creator", "working_agent"] []
         , permission "interrupt" ["creator", "working_agent"] []
         , permission "delete" ["creator"] [("parent", "session_delete")] ]
@@ -371,7 +382,7 @@ def tenantPolicy : List ResourceDefinition :=
         [ permission "read" ["creator", "working_agent", "reader"] [("session", "read")]
         , permission "update" ["creator", "working_agent"] [("session", "update")]
         , permission "delete" ["creator"] [("session", "delete"), ("parent", "session_delete")] ]
-      create := some ("session", "update") }
+      create := some ("session", "deliver") }
   , { name := "request_retry_budgets"
       relations :=
         [ ⟨"parent", ["delivered_requests"], []⟩
@@ -550,8 +561,8 @@ def tenantOwnedResources : List String :=
    "tenant_agents"]
 
 def tenantLineageResources : List String :=
-  ["source_files", "sessions", "delivered_requests", "request_retry_budgets", "goal_controls",
-   "goal_policies", "goal_receipts", "agent_children", "agent_memory",
+  ["source_files", "sessions", "session_access_grants", "delivered_requests", "request_retry_budgets",
+   "goal_controls", "goal_policies", "goal_receipts", "agent_children", "agent_memory",
    "agent_memory_facts", "workspaces", "workspace_children", "children",
    "session_interrupts"]
 
@@ -627,6 +638,11 @@ def resolveOwningTenant : Nat → State → String → String → Option TenantI
         match s.relations.find? (fun f =>
             f.resource == "source_receipts" && f.id == id && f.relation == "workspace") with
         | some ⟨_, _, _, .object wRes wId⟩ => resolveOwningTenant fuel s wRes wId
+        | _ => none
+      else if res == "session_access_grants" then
+        match s.relations.find? (fun f =>
+            f.resource == "session_access_grants" && f.id == id && f.relation == "session") with
+        | some ⟨_, _, _, .object sRes sId⟩ => resolveOwningTenant fuel s sRes sId
         | _ => none
       else if res == "delivered_requests" then
         match s.relations.find? (fun f =>
@@ -1391,7 +1407,7 @@ theorem tenant_engineer_and_agent_never_read_secrets
 theorem session_and_memory_read_have_no_tenant_admin_edges :
     ((tenantPolicy.find? (·.name == "sessions")).bind
       (fun r => r.permissions.find? (·.name == "read")) ==
-      some (permission "read" ["creator", "reader", "working_agent"] [])) = true ∧
+      some (permission "read" ["creator", "reader", "replier", "working_agent"] [])) = true ∧
     ((tenantPolicy.find? (·.name == "sessions")).bind
       (fun r => r.permissions.find? (·.name == "update")) ==
       some (permission "update" ["creator", "working_agent"] [])) = true ∧
@@ -1551,10 +1567,11 @@ theorem tenant_owner_no_private_lineage_read_or_update
           simp only [privateLineageResources, List.mem_cons, List.not_mem_nil, or_false] at hRes
           rcases hRes with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
             rcases hP with rfl | rfl | rfl
-          · have hD : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader", "working_agent"] []) := rfl
+          · have hD : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader", "replier", "working_agent"] []) := rfl
             rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
             exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide),
               hCheckRel "reader" (by decide) (by decide) (by decide),
+              hCheckRel "replier" (by decide) (by decide) (by decide),
               hCheckRel "working_agent" (by decide) (by decide) (by decide)⟩
           · have hD : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator", "working_agent"] []) := rfl
             rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
@@ -1801,9 +1818,9 @@ theorem agent_owner_has_no_session_or_memory_access
         have hRead := hCheckRel "reader" (by decide) (by decide)
         have hWork := hCheckRel "working_agent" (by decide) (by decide)
         rcases hPrivRes with rfl | rfl | rfl <;> rcases hP with rfl | rfl | rfl
-        · have hDef : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader", "working_agent"] []) := rfl
+        · have hDef : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader", "replier", "working_agent"] []) := rfl
           rw [hDef]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
-          exact ⟨hCreat, hRead, hWork⟩
+          exact ⟨hCreat, hRead, hCheckRel "replier" (by decide) (by decide), hWork⟩
         · have hDef : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator", "working_agent"] []) := rfl
           rw [hDef]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
           exact ⟨hCreat, hWork⟩
@@ -1872,10 +1889,13 @@ theorem agent_owner_has_no_session_or_memory_access
     rcases hPrivRes with rfl | rfl | rfl
     · have hDef : tenantPolicy.find? (·.name == "sessions") =
           some { name := "sessions"
-                 relations := [⟨"parent", ["tenant_agents"], []⟩, ⟨"creator", ["actor"], ["reader", "working_agent"]⟩,
+                 relations := [⟨"parent", ["tenant_agents"], []⟩, ⟨"creator", ["actor"], ["reader", "replier", "working_agent"]⟩,
                    ⟨"creator_revoker", ["tenants->tenant_owner"], ["creator"]⟩,
-                   ⟨"reader", ["actor"], []⟩, ⟨"working_agent", ["actor"], []⟩]
-                 permissions := [permission "read" ["creator", "reader", "working_agent"] [],
+                   ⟨"reader", ["actor"], []⟩, ⟨"replier", ["actor"], []⟩, ⟨"working_agent", ["actor"], []⟩]
+                 permissions := [permission "read" ["creator", "reader", "replier", "working_agent"] [],
+                   permission "reply" ["replier"] [],
+                   permission "manage_access" ["creator"] [],
+                   permission "deliver" ["creator", "replier", "working_agent"] [],
                    permission "update" ["creator", "working_agent"] [],
                    permission "interrupt" ["creator", "working_agent"] [],
                    permission "delete" ["creator"] [("parent", "session_delete")]]
@@ -1944,7 +1964,9 @@ theorem tenant_creator_grants_no_node_admin :
 theorem every_tenant_child_resource_has_create_gate :
     (tenantOwnedResources ++ tenantLineageResources).all (fun r =>
       match (tenantPolicy.find? (·.name == r)).bind (·.create) with
-      | some (rel, _) => rel == "parent" || (r == "delivered_requests" && rel == "session")
+      | some (rel, _) =>
+          rel == "parent" ||
+          ((r == "delivered_requests" || r == "session_access_grants") && rel == "session")
       | _ => false) = true := by decide
 
 /-- **Complete Policy Create-Gate Audit (`every_parented_resource_has_create_gate`):**
@@ -1964,7 +1986,8 @@ theorem every_parented_resource_has_create_gate :
         | some (rel, _) => rel == "parent" || (defn.name == "delivered_requests" && rel == "session")
         | _ => false
       else
-        defn.name == "nodes" || defn.name == "device_groups") = true := by decide
+        defn.name == "nodes" || defn.name == "device_groups" ||
+        (defn.name == "session_access_grants" && defn.create == some ("session", "manage_access"))) = true := by decide
 
 theorem post_bootstrap_node_creation_refused (hostingNodeId : String) (s : State) (actor : DID)
     (nodeId parentRes parentId : String) :
@@ -5496,6 +5519,7 @@ def singleHouseholdState : State :=
       , ⟨"discovery", "disc", "runtime"⟩
       , ⟨"scoped_discovery", "sdisc", "runtime"⟩
       , ⟨"enrollment_records", "enr", "runtime"⟩
+      , ⟨"session_access_grants", "share", "user"⟩
       , ⟨"command_task_runs", "cmd-run", "user"⟩
       , ⟨"default_agent_selections", "sel", "user"⟩
       , ⟨"configuration", "cfg", "user"⟩
@@ -5529,6 +5553,7 @@ def singleHouseholdState : State :=
       , ⟨"discovery", "disc", "parent", .object "nodes" "node"⟩
       , ⟨"scoped_discovery", "sdisc", "parent", .object "nodes" "node"⟩
       , ⟨"enrollment_records", "enr", "parent", .object "nodes" "node"⟩
+      , ⟨"session_access_grants", "share", "session", .object "sessions" "sess"⟩
       , ⟨"command_task_runs", "cmd-run", "parent", .object "nodes" "node"⟩
       , ⟨"default_agent_selections", "sel", "parent", .object "nodes" "node"⟩
       , ⟨"configuration", "cfg", "parent", .object "nodes" "node"⟩
@@ -5573,6 +5598,7 @@ def singleTenantState : State :=
       , ⟨"discovery", "disc", "runtime"⟩
       , ⟨"scoped_discovery", "sdisc", "runtime"⟩
       , ⟨"enrollment_records", "enr", "runtime"⟩
+      , ⟨"session_access_grants", "share", "user"⟩
       , ⟨"command_task_runs", "cmd-run", "user"⟩
       , ⟨"tenant_default_agent_selections", "sel", "custodian:default-tenant"⟩
       , ⟨"tenant_configuration", "cfg", "custodian:default-tenant"⟩
@@ -5610,6 +5636,7 @@ def singleTenantState : State :=
       , ⟨"discovery", "disc", "parent", .object "nodes" "node"⟩
       , ⟨"scoped_discovery", "sdisc", "parent", .object "nodes" "node"⟩
       , ⟨"enrollment_records", "enr", "parent", .object "nodes" "node"⟩
+      , ⟨"session_access_grants", "share", "session", .object "sessions" "sess"⟩
       , ⟨"command_task_runs", "cmd-run", "parent", .object "nodes" "node"⟩
       , ⟨"tenant_default_agent_selections", "sel", "parent", .object "tenants" "default-tenant"⟩
       , ⟨"tenant_configuration", "cfg", "parent", .object "tenants" "default-tenant"⟩
@@ -5674,6 +5701,7 @@ def householdRefinementMatrix : List (String × String × List String) :=
   , ("discovery", "disc", ["read", "update", "delete"])
   , ("scoped_discovery", "sdisc", ["read", "update", "delete"])
   , ("enrollment_records", "enr", ["read", "update", "delete"])
+  , ("session_access_grants", "share", ["read", "update", "delete"])
   , ("command_task_runs", "cmd-run", ["read", "update", "delete"])
   , ("default_agent_selections", "sel", ["read", "update", "delete"])
   , ("configuration", "cfg", ["read", "update", "delete"])

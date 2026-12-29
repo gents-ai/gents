@@ -131,12 +131,7 @@ pub(super) fn resource(ids: &HomePolicyIds, collection: &str) -> Option<&'static
     {
         return None;
     }
-    identity_policy_resource(collection).filter(|resource| {
-        matches!(
-            *resource,
-            "discovery" | "scoped_discovery" | "enrollment_records"
-        )
-    })
+    identity_policy_resource(collection)
 }
 
 /// Recheck every installed collection against its certified registration before
