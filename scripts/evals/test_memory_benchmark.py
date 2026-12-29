@@ -76,6 +76,11 @@ class MemoryBenchmarkTests(unittest.TestCase):
         self.assertEqual(result["empty_searches"], 0)
         self.assertEqual(result["first_turn_with_both"], 2)
 
+    def test_tool_payload_cannot_supply_the_final_answer(self):
+        record = export([[]], benchmark.EXPECTED)
+        record["stages"][0]["transcript"]["final_output"]["wire"][0]["role"] = "tool"
+        self.assertFalse(any(benchmark.score(record)["answers"].values()))
+
     def test_refuse_redacted_or_partial_history(self):
         record = export([[], []], {})
         record["redaction"] = "public"
