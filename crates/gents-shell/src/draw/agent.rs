@@ -80,6 +80,7 @@ pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) -> Option<St
     }
     if let Some(selected) = app.slash {
         slash_list(app, selected, area, buf);
+        drawn_prompt = None;
     }
     drawn_prompt
 }

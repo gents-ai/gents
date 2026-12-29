@@ -7,8 +7,8 @@ updates and queued terminal events are drained in one pass before the next frame
 is drawn. `draw::paint_frame` returns the exact set of approval prompt identities
 whose choice rows were rendered on screen, and `run_loop` tracks `last_drawn`
 (the immediately preceding frame) so any non-inert terminal input arriving during
-a render is evaluated against `last_drawn` rather than the in-flight frame or an
-older stale frame (`tla/ApprovalKeyGuard.tla`).
+a render is evaluated against `last_drawn ∩ drawn` rather than the in-flight frame
+or an older stale frame (`tla/ApprovalKeyGuard.tla`).
 -/
 
 namespace ClientShell.ApprovalKeyGuard

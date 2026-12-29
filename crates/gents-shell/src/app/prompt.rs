@@ -880,4 +880,29 @@ mod tests {
         press(&mut app, "1");
         assert_eq!(sent(&intended), [approve("a1", ApprovalChoice::Allow)]);
     }
+
+    #[test]
+    fn slash_list_covering_approval_panel_marks_prompt_unrendered() {
+        let (mut app, intended) = connected(Regular, 132, 36);
+        app.tabs[0].session = Some("s1".to_string());
+        app.tabs[0].input.set("/");
+        app.slash = Some(0);
+        app.focus = Pane::Agent;
+        app.apply(Update::Prompts {
+            session: "s1".to_string(),
+            prompts: vec![approval("a1", Some(COVERS), false)],
+        });
+        assert!(
+            crate::draw::rendered_prompts(&app).is_empty(),
+            "slash list painted over the approval panel must not mark the prompt rendered"
+        );
+        app.note_rendered_prompt();
+        app.slash = None;
+        app.focus = Pane::Panel;
+        press(&mut app, "1");
+        assert!(sent(&intended).is_empty());
+        app.note_rendered_prompt();
+        press(&mut app, "1");
+        assert_eq!(sent(&intended), [approve("a1", ApprovalChoice::Allow)]);
+    }
 }
