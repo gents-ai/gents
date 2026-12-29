@@ -1,7 +1,7 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { TerminalEvent } from "../src/lib/nativeShell";
+import type { TerminalEvent } from "@/lib/nativeShell";
 
 const native = vi.hoisted(() => ({
   terminalAllow: vi.fn(),
@@ -15,11 +15,11 @@ const native = vi.hoisted(() => ({
   terminalReset: vi.fn(),
 }));
 const shell = vi.hoisted(() => ({ mac: false }));
-vi.mock("../src/lib/shellPlatform", async (original) => ({
+vi.mock("@/lib/shellPlatform", async (original) => ({
   ...(await original<object>()),
   isMacTauriShell: () => shell.mac,
 }));
-vi.mock("../src/lib/nativeShell", async (original) => ({
+vi.mock("@/lib/nativeShell", async (original) => ({
   ...(await original<object>()),
   ...native,
   windowLabel: () => "main",
@@ -74,10 +74,10 @@ vi.mock("@xterm/addon-fit", () => ({
 }));
 vi.mock("@xterm/addon-web-links", () => ({ WebLinksAddon: class {} }));
 
-import { flag, resetPreferences } from "../src/ui/preferences";
-import { ExperimentalPanel } from "../src/ui/screens/settings/ExperimentalPanel";
-import { TerminalSurface } from "../src/ui/screens/TerminalSurface";
-import { closeShellsWithoutTab, inOrder } from "../src/ui/screens/shells";
+import { flag, resetPreferences } from "@/ui/preferences";
+import { ExperimentalPanel } from "@/ui/screens/settings/ExperimentalPanel";
+import { TerminalSurface } from "@/ui/screens/TerminalSurface";
+import { closeShellsWithoutTab, inOrder } from "@/ui/screens/shells";
 import { node, renderIn, testApp } from "./app-fixture";
 
 const bytes = (text: string) =>

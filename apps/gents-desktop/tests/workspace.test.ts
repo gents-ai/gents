@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { dockScope, restoreWorkspace, workspace } from "@/app/workspace";
-import { registerSurface } from "@/app/surfaces";
+import { dockScope, restoreWorkspace, workspace } from "@/ui/app/workspace";
+import { registerSurface } from "@/ui/app/surfaces";
 const A = "session:a";
 
 describe("the workspace store", () => {

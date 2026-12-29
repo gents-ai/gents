@@ -6,11 +6,11 @@ import {
   SquareTerminal,
   Terminal,
 } from "lucide-react";
-import { registerSurface } from "@/app/surfaces";
-import { dockScopeOf, workspace } from "@/app/workspace";
-import { flag } from "@/preferences";
-import { isMacTauriShell } from "../../lib/shellPlatform";
-import { startedUnderId } from "@/hooks/useFleet";
+import { registerSurface } from "@/ui/app/surfaces";
+import { dockScopeOf, workspace } from "@/ui/app/workspace";
+import { flag } from "@/ui/preferences";
+import { isMacTauriShell } from "@/lib/shellPlatform";
+import { startedUnderId } from "@/ui/hooks/useFleet";
 import { BackgroundSurface } from "./BackgroundCalls";
 import { BrowserSurface, resetBrowser } from "./browser/BrowserSurface";
 import { ChangesSurface } from "./ChangesSurface";

@@ -5,9 +5,9 @@ import type { FitAddon } from "@xterm/addon-fit";
 import type { Terminal } from "@xterm/xterm";
 import { createStore } from "zustand/vanilla";
 import { useStore } from "zustand";
-import { errorText } from "../../lib/errorText";
-import { isExternalUrl } from "../../lib/externalLinks";
-import { isMacTauriShell } from "../../lib/shellPlatform";
+import { errorText } from "@/lib/errorText";
+import { isExternalUrl } from "@/lib/externalLinks";
+import { isMacTauriShell } from "@/lib/shellPlatform";
 import {
   terminalAllow,
   terminalClose,
@@ -20,7 +20,7 @@ import {
   terminalResize,
   type TerminalNow,
   windowLabel,
-} from "../../lib/nativeShell";
+} from "@/lib/nativeShell";
 import { fontFamily, onThemeChange, terminalTheme } from "./terminal";
 
 export type ShellState =

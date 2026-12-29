@@ -3,19 +3,19 @@
 import { useEffect, useRef, useState } from "react";
 import { SquareTerminal, Terminal } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
-import { nodeOf } from "../../hooks/fleetStore";
-import { useApp } from "../app/AppContext";
-import type { SurfaceContext } from "../app/surfaces";
+import { nodeOf } from "@/hooks/fleetStore";
+import { useApp } from "@/ui/app/AppContext";
+import type { SurfaceContext } from "@/ui/app/surfaces";
 import {
   useChatFolder,
   useHomeDid,
   useSelectedNodeDid,
   useToolAuthority,
-} from "../hooks/useClient";
-import { useFleet } from "../hooks/useFleet";
-import { useHomeFolder } from "../hooks/useHomeFolder";
-import { isWorkingNode } from "../lib/nodes";
-import { shortPath } from "../lib/paths";
+} from "@/ui/hooks/useClient";
+import { useFleet } from "@/ui/hooks/useFleet";
+import { useHomeFolder } from "@/ui/hooks/useHomeFolder";
+import { isWorkingNode } from "@/ui/lib/nodes";
+import { shortPath } from "@/ui/lib/paths";
 import { PanelEmpty } from "./PanelEmpty";
 import { closeShell, showShell, useShellState } from "./shells";
 
