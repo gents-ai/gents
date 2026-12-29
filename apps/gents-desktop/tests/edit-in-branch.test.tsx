@@ -32,14 +32,6 @@ vi.mock("@/ui/lib/router", async (importOriginal) => ({
 vi.mock("@/ui/screens/BehaviorPicker", () => ({
   AgentPicker: () => null,
 }));
-vi.stubGlobal(
-  "IntersectionObserver",
-  class {
-    observe() {}
-    disconnect() {}
-  },
-);
-
 const NODE = deployment.nodeDid;
 const CLIENT = "did:key:desktop-client";
 const REFUSAL =

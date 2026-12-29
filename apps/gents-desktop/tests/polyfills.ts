@@ -20,6 +20,13 @@ if (typeof globalThis.ResizeObserver !== "function") {
     disconnect() {}
   } as unknown as typeof ResizeObserver;
 }
+if (typeof globalThis.IntersectionObserver !== "function") {
+  globalThis.IntersectionObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof IntersectionObserver;
+}
 if (typeof window.PointerEvent !== "function") {
   window.PointerEvent = class extends MouseEvent {
     readonly pointerId: number;

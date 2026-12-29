@@ -74,15 +74,7 @@ vi.mock("@/ui/lib/router", async (importOriginal) => ({
   navigate,
 }));
 
-beforeEach(() => {
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
-});
+beforeEach(() => {});
 
 vi.mock("@/ui/screens/BehaviorPicker", () => ({
   AgentPicker: () => null,

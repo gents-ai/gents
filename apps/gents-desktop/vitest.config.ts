@@ -20,5 +20,11 @@ export default defineConfig({
       "src/**/*.test.tsx",
     ],
     setupFiles: ["./tests/polyfills.ts", "./tests/setup.ts"],
+    // Put back whatever a test spied on or stubbed before the next one runs,
+    // even when it failed before its own cleanup.
+    restoreMocks: true,
+    unstubGlobals: true,
+    unstubEnvs: true,
+    expect: { requireAssertions: true },
   },
 });

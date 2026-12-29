@@ -67,6 +67,7 @@ describe("how many devices a node is shared with", () => {
     const link = await screen.findByRole("link", { name: "Shared with 1 device" });
     change(async () => [access("this-app"), access("phone", "revoked")]);
     await waitForElementToBeRemoved(link);
+    expect(screen.queryByRole("link", { name: /Shared with/ })).toBeNull();
   });
 
   it("keeps the last count when a later read fails, and stops with the page", async () => {
