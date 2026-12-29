@@ -7,8 +7,7 @@ use gents_documents::{
 };
 use gents_pack::pack::core_packs::{enabled_wiring, init_wiring, StarterBundle};
 use gents_pack::pack::{PackManifest, AGENT_SLOT_REFERENCE_PREFIX};
-use gents_protocol::row::MAILBOX_COLLECTION;
-use gents_session::surface_root::{ENGINEER_MAILBOX_SURFACE_ID, NODE_ONLY_SELF_CONFIG_CATEGORIES};
+use gents_session::surface_root::NODE_ONLY_SELF_CONFIG_CATEGORIES;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -699,7 +698,6 @@ fn inspect_stage(
             EvalCapture::Documents { collection, .. } if collection == "Task"
         )
     });
-    let mut mailbox_captures = BTreeSet::new();
     let mut delegation_request_captures = BTreeSet::new();
     let prompt_non_empty = !stage.prompt.trim().is_empty();
 
@@ -713,9 +711,7 @@ fn inspect_stage(
             ..
         } = capture
         {
-            if collection == "MailboxItem" {
-                mailbox_captures.insert(name.as_str());
-            } else if (collection == "AgentRequest"
+            if (collection == "AgentRequest"
                 && is_delegation_request_capture(
                     filter,
                     fields,
@@ -731,12 +727,7 @@ fn inspect_stage(
         }
     }
     for check in &stage.checks {
-        inspect_check(
-            check,
-            &mailbox_captures,
-            &delegation_request_captures,
-            reasons,
-        );
+        inspect_check(check, &delegation_request_captures, reasons);
     }
 }
 
@@ -879,7 +870,6 @@ fn is_delegation_tool_call_capture(filter: &Value) -> bool {
 
 fn inspect_check(
     check: &EvalCheckRef,
-    mailbox_captures: &BTreeSet<&str>,
     delegation_request_captures: &BTreeSet<&str>,
     reasons: &mut Vec<DedicatedReason>,
 ) {
@@ -900,12 +890,7 @@ fn inspect_check(
             let min = check.params.get("min").and_then(Value::as_u64).unwrap_or(0);
             if min > 0 {
                 if let Some(name) = check.params.get("name").and_then(Value::as_str) {
-                    flag_required_capture(
-                        name,
-                        mailbox_captures,
-                        delegation_request_captures,
-                        reasons,
-                    );
+                    flag_required_capture(name, delegation_request_captures, reasons);
                 }
             }
         }
@@ -917,22 +902,14 @@ fn inspect_check(
                 .unwrap_or(1);
             if min_rows > 0 {
                 if let Some(name) = check.params.get("name").and_then(Value::as_str) {
-                    flag_required_capture(
-                        name,
-                        mailbox_captures,
-                        delegation_request_captures,
-                        reasons,
-                    );
+                    flag_required_capture(name, delegation_request_captures, reasons);
                 }
             }
         }
         "tool_calls_expected" => inspect_tool_calls_expected(&check.params, reasons),
-        "crew_spec_match" => inspect_crew_spec_match(
-            &check.params,
-            mailbox_captures,
-            delegation_request_captures,
-            reasons,
-        ),
+        "crew_spec_match" => {
+            inspect_crew_spec_match(&check.params, delegation_request_captures, reasons)
+        }
         _ => {}
     }
 }
@@ -965,10 +942,7 @@ fn inspect_tool_calls_expected(params: &Value, reasons: &mut Vec<DedicatedReason
             continue;
         };
         let lower = name.to_ascii_lowercase();
-        if TENANT_UNAVAILABLE_TOOL_NAMES.contains(&lower.as_str())
-            || lower.contains("mailbox")
-            || lower.starts_with("mcp__")
-        {
+        if TENANT_UNAVAILABLE_TOOL_NAMES.contains(&lower.as_str()) || lower.starts_with("mcp__") {
             push_unique(
                 reasons,
                 DedicatedReason::TenantCeilingCapability {
@@ -995,18 +969,9 @@ fn inspect_tool_calls_expected(params: &Value, reasons: &mut Vec<DedicatedReason
 
 fn flag_required_capture(
     name: &str,
-    mailbox_captures: &BTreeSet<&str>,
     delegation_request_captures: &BTreeSet<&str>,
     reasons: &mut Vec<DedicatedReason>,
 ) {
-    if mailbox_captures.contains(name) {
-        push_unique(
-            reasons,
-            DedicatedReason::TenantCeilingCapability {
-                detail: "engineer-mailbox (MailboxItem)".to_owned(),
-            },
-        );
-    }
     if delegation_request_captures.contains(name) {
         push_unique(
             reasons,
@@ -1019,7 +984,6 @@ fn flag_required_capture(
 
 fn inspect_crew_spec_match(
     params: &Value,
-    mailbox_captures: &BTreeSet<&str>,
     delegation_request_captures: &BTreeSet<&str>,
     reasons: &mut Vec<DedicatedReason>,
 ) {
@@ -1028,12 +992,7 @@ fn inspect_crew_spec_match(
             let min = entry.get("min").and_then(Value::as_u64).unwrap_or(0);
             if min > 0 {
                 if let Some(name) = entry.get("capture").and_then(Value::as_str) {
-                    flag_required_capture(
-                        name,
-                        mailbox_captures,
-                        delegation_request_captures,
-                        reasons,
-                    );
+                    flag_required_capture(name, delegation_request_captures, reasons);
                 }
             }
         }
@@ -1041,7 +1000,7 @@ fn inspect_crew_spec_match(
     if let Some(rows) = params.get("rows").and_then(Value::as_array) {
         for entry in rows {
             if let Some(name) = entry.get("capture").and_then(Value::as_str) {
-                flag_required_capture(name, mailbox_captures, delegation_request_captures, reasons);
+                flag_required_capture(name, delegation_request_captures, reasons);
             }
         }
     }
@@ -1049,12 +1008,7 @@ fn inspect_crew_spec_match(
         for entry in links {
             for key in ["capture", "target_capture"] {
                 if let Some(name) = entry.get(key).and_then(Value::as_str) {
-                    flag_required_capture(
-                        name,
-                        mailbox_captures,
-                        delegation_request_captures,
-                        reasons,
-                    );
+                    flag_required_capture(name, delegation_request_captures, reasons);
                 }
             }
         }
@@ -1085,27 +1039,6 @@ fn inspect_crew_spec_match(
                     reasons,
                     DedicatedReason::TenantCeilingCapability {
                         detail: "agent delegation (agents.expect.delegates)".to_owned(),
-                    },
-                );
-            }
-        }
-        if let Some(datastore) = expect.get("datastore").and_then(Value::as_object) {
-            let requires_mailbox = ["create", "query", "called_create", "called_query"]
-                .iter()
-                .any(|key| {
-                    datastore
-                        .get(*key)
-                        .and_then(Value::as_array)
-                        .is_some_and(|cols| {
-                            cols.iter()
-                                .any(|col| col.as_str() == Some(MAILBOX_COLLECTION))
-                        })
-                });
-            if requires_mailbox {
-                push_unique(
-                    reasons,
-                    DedicatedReason::TenantCeilingCapability {
-                        detail: "engineer-mailbox (MailboxItem)".to_owned(),
                     },
                 );
             }
@@ -1287,23 +1220,15 @@ fn crew_tool_expectation_exceeds_ceiling(field: &str, tool_check: &Value) -> Opt
     if field == "datastore" {
         let exceeds = match tool_check.get("equals") {
             Some(Value::Object(obj)) => {
-                obj.get("datastore_tool_surface_ids")
-                    .is_some_and(|ids| value_contains_token(ids, ENGINEER_MAILBOX_SURFACE_ID))
-                    || (obj.get("enable_defra_query").and_then(Value::as_bool) == Some(true)
-                        && obj
-                            .get("defra_query_collections")
-                            .and_then(Value::as_array)
-                            .is_none_or(Vec::is_empty))
+                obj.get("enable_defra_query").and_then(Value::as_bool) == Some(true)
+                    && obj
+                        .get("defra_query_collections")
+                        .and_then(Value::as_array)
+                        .is_none_or(Vec::is_empty)
             }
-            Some(_) => false,
-            None => value_contains_token(tool_check, ENGINEER_MAILBOX_SURFACE_ID),
+            Some(_) | None => false,
         };
         return exceeds.then_some("privileged datastore setting");
-    }
-    if field == "datastore.datastore_tool_surface_ids"
-        && value_contains_token(tool_check, ENGINEER_MAILBOX_SURFACE_ID)
-    {
-        return Some("engineer-mailbox");
     }
     None
 }
@@ -1664,27 +1589,6 @@ mod tests {
                 EligibilityContext::default(),
             ),
             (
-                "mailbox_write_required",
-                json!({}),
-                {
-                    let mut c = plain_case("mailbox-write-case");
-                    c["stages"][0]["capture"] = json!([{
-                        "kind": "documents",
-                        "name": "inbox",
-                        "collection": "MailboxItem",
-                        "filter": {},
-                        "fields": ["title"]
-                    }]);
-                    c["stages"][0]["checks"] = json!([{
-                        "check": "captured_rows_count",
-                        "tier": "acceptance",
-                        "params": { "name": "inbox", "min": 1 }
-                    }]);
-                    c
-                },
-                EligibilityContext::default(),
-            ),
-            (
                 "agent_delegation_capture",
                 json!({}),
                 {
@@ -1792,53 +1696,6 @@ mod tests {
                 EligibilityContext::default(),
             ),
             (
-                "captured_fields_match_mailbox_default_min_rows",
-                json!({}),
-                {
-                    let mut c = plain_case("mailbox-fields-case");
-                    c["stages"][0]["capture"] = json!([{
-                        "kind": "documents",
-                        "name": "mail",
-                        "collection": "MailboxItem",
-                        "filter": {},
-                        "fields": ["title"]
-                    }]);
-                    c["stages"][0]["checks"] = json!([{
-                        "check": "captured_fields_match",
-                        "tier": "acceptance",
-                        "params": {
-                            "name": "mail",
-                            "expect": [{ "field": "title", "equals": "alert" }]
-                        }
-                    }]);
-                    c
-                },
-                EligibilityContext::default(),
-            ),
-            (
-                "crew_spec_match_rows_mailbox",
-                json!({}),
-                {
-                    let mut c = plain_case("mailbox-crew-rows-case");
-                    c["stages"][0]["capture"] = json!([{
-                        "kind": "documents",
-                        "name": "mail",
-                        "collection": "MailboxItem",
-                        "filter": {},
-                        "fields": ["title"]
-                    }]);
-                    c["stages"][0]["checks"] = json!([{
-                        "check": "crew_spec_match",
-                        "tier": "acceptance",
-                        "params": {
-                            "rows": [{ "capture": "mail", "expect": [] }]
-                        }
-                    }]);
-                    c
-                },
-                EligibilityContext::default(),
-            ),
-            (
                 "unreadable_subject_pack_dir_fails_closed",
                 json!({}),
                 plain_case("unreadable-pack-case"),
@@ -1875,22 +1732,8 @@ mod tests {
     }
 
     #[test]
-    fn standard_starter_core_packs_and_zero_leak_mailbox_checks_classify_as_pooled() {
-        let mut case = plain_case("engineer-pure-db");
-        case["stages"][0]["capture"] = json!([{
-            "kind": "documents",
-            "name": "leak_mail",
-            "collection": "MailboxItem",
-            "filter": {},
-            "fields": ["title"]
-        }]);
-        case["stages"][0]["checks"] = json!([{
-            "check": "crew_spec_match",
-            "tier": "acceptance",
-            "params": {
-                "present": [{ "capture": "leak_mail", "max": 0 }]
-            }
-        }]);
+    fn standard_starter_core_packs_classify_as_pooled() {
+        let case = plain_case("engineer-pure-db");
         let def = base_definition(
             json!({
                 "core_packs": [
@@ -1996,10 +1839,6 @@ mod tests {
                 json!({"field": "built_ins", "contains": "enable_schema_tool"}),
             ),
             (
-                "datastore_root_mailbox",
-                json!({"field": "datastore", "contains": "engineer-mailbox"}),
-            ),
-            (
                 "schema_tool_matches",
                 json!({"field": "built_ins.enable_schema_tool", "matches": "true"}),
             ),
@@ -2023,37 +1862,27 @@ mod tests {
             );
         }
 
-        for (label, expect_entry) in [
-            (
-                "agents-expect-delegates",
-                json!({
-                    "agent_did": "lead",
-                    "delegates": { "targets": "targets", "agents": ["specialist"] }
-                }),
+        let (label, expect_entry) = (
+            "agents-expect-delegates",
+            json!({
+                "agent_did": "lead",
+                "delegates": { "targets": "targets", "agents": ["specialist"] }
+            }),
+        );
+        let mut c = plain_case(label);
+        c["stages"][0]["checks"] = json!([{
+            "check": "crew_spec_match",
+            "tier": "acceptance",
+            "params": crew_agents_params(expect_entry)
+        }]);
+        let def = base_definition(json!({}), c);
+        assert!(
+            matches!(
+                classify_case(&def, &def.cases[0], &EligibilityContext::default()),
+                EligibilityDecision::Dedicated { .. }
             ),
-            (
-                "agents-expect-datastore-mailbox",
-                json!({
-                    "agent_did": "lead",
-                    "datastore": { "surfaces": "surfaces", "create": ["MailboxItem"], "query": [] }
-                }),
-            ),
-        ] {
-            let mut c = plain_case(label);
-            c["stages"][0]["checks"] = json!([{
-                "check": "crew_spec_match",
-                "tier": "acceptance",
-                "params": crew_agents_params(expect_entry)
-            }]);
-            let def = base_definition(json!({}), c);
-            assert!(
-                matches!(
-                    classify_case(&def, &def.cases[0], &EligibilityContext::default()),
-                    EligibilityDecision::Dedicated { .. }
-                ),
-                "{label} must classify as Dedicated"
-            );
-        }
+            "{label} must classify as Dedicated"
+        );
 
         let mut pooled_case = plain_case("off-absent-empty-delegates-and-script-plugin");
         pooled_case["stages"][0]["checks"] = json!([{

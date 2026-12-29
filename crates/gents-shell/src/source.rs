@@ -50,6 +50,10 @@ pub enum Intent {
         session: String,
         agent: String,
     },
+    /// The shell no longer displays `session` in any tab or subagent view.
+    Close {
+        session: String,
+    },
     /// Read the end of these requests the shell sent, which this source did not send.
     Watch {
         requests: Vec<String>,
@@ -115,17 +119,6 @@ pub enum Intent {
     },
     /// The Workflows or Background view is shown.
     Refresh,
-    /// Closes the mailbox item a prompt shows.
-    Dismiss {
-        item: String,
-    },
-    /// Answers the mailbox item a prompt shows with what the user typed.
-    Reply {
-        item: String,
-        text: String,
-        /// The ticked options' 0-based positions; empty when the text alone answers.
-        picks: Vec<usize>,
-    },
     /// Answers the approval a prompt shows.
     Approve {
         item: String,
@@ -267,9 +260,6 @@ impl Intent {
                 ..
             } => (tab, format!("/{skill} {text}"), images),
             Self::SetGoal { tab, objective, .. } => (tab, format!("/goal {objective}"), Vec::new()),
-            Self::Reply { text, .. } => {
-                return Some(Update::Notice(format!("Reply was not sent: {text}")));
-            }
             Self::Open { session, .. } => {
                 let message = "The session could not be opened.".to_string();
                 return Some(Update::OpenFailed { session, message });
@@ -470,18 +460,18 @@ pub enum Update {
         request: String,
         images: Result<Vec<Image>, String>,
     },
-    /// The session's open questions and approvals, oldest first, replaced whole.
+    /// The session's open approvals, oldest first, replaced whole.
     Prompts {
         session: String,
         prompts: Vec<Prompt>,
     },
+    /// Open approvals not claimed by any open session or its tracked subagents, oldest first.
+    GlobalPrompts(Vec<Prompt>),
     /// The unified diff the approval `item` would make, or why it could not be read.
     ApprovalDiff {
         item: String,
         diff: Result<String, String>,
     },
-    /// The open mailbox items asked of this node, oldest first, replaced whole.
-    Mailbox(Vec<MailboxEntry>),
     /// The Workflows view's jobs, replaced whole. `as_of` says how current they are, in the
     /// view's header: `live`, `as of 14:05`, or nothing.
     Jobs {
@@ -974,68 +964,19 @@ pub struct BackgroundCall {
     pub done: bool,
 }
 
-/// A mailbox item as it is answered: on the panel of the conversation that asked it, or of the
-/// Mailbox list's opened item.
+/// A waiting tool approval as it is answered on the panel of the conversation that asked it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prompt {
     pub item: String,
-    /// The item's kind as the mailbox names it: `ask`, `gate`, `finished`, …
     pub kind: String,
     pub title: String,
     pub summary: Option<String>,
     pub answer: Answer,
-    pub dismissable: bool,
 }
 
-/// A mailbox item as the list shows it. `prompt.item` is its doc id and `agent` the id of the
-/// agent it was asked for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MailboxEntry {
-    pub prompt: Prompt,
-    pub agent: String,
-    pub day: Day,
-    /// When it was asked, local time: `10:42` today, `yest` yesterday, else `Dec 3`.
-    pub when: String,
-    pub opens: Option<ItemSession>,
-}
-
-impl MailboxEntry {
-    /// A gate, a tool approval, or an item answered by choosing or typing.
-    pub fn needs_you(&self) -> bool {
-        let asks = matches!(
-            self.prompt.answer,
-            Answer::Reply | Answer::Choose { .. } | Answer::Approve { .. }
-        );
-        self.prompt.kind == "gate" || asks
-    }
-}
-
-/// Where an item's session opens: the root session's tab, on that session's agent, and for a
-/// subagent's item its own session shown beside it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ItemSession {
-    pub root: String,
-    pub agent: String,
-    pub child: Option<String>,
-}
-
-/// How the item is answered.
+/// How the prompt is answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
-    Ack,
-    Reply,
-    Choose {
-        options: Vec<String>,
-        /// Several options may be ticked.
-        multi_select: bool,
-        free_text: bool,
-        skip: bool,
-    },
-    /// By writing a document of `collection`, which names the item by `key`.
-    Document {
-        collection: String,
-        key: String,
-    },
     /// By allowing or denying a tool call that waits for it.
     Approve {
         /// The transcript item of the waiting call, where its approval names one.

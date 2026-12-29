@@ -38,15 +38,7 @@ mod tests {
     use super::*;
     use crate::app::transcript::Tab;
     use crate::keys::KeySet::Vim;
-    use crate::source::MailboxEntry;
-    use crate::testing::{asking, entry};
-
-    fn mailed(id: &str) -> MailboxEntry {
-        MailboxEntry {
-            prompt: asking(id),
-            ..entry(id, "gate")
-        }
-    }
+    use crate::testing::asking;
 
     #[test]
     fn a_question_alerts_once_with_a_bell_and_its_title() {
@@ -69,7 +61,7 @@ mod tests {
         app.tabs[0].prompts.push(asking("q1"));
         let mut alerts = Alerts::default();
         alerts.changes(&app, false);
-        app.mailbox.push(mailed("q2"));
+        app.tabs[0].prompts.push(asking("q2"));
         assert_eq!(
             alerts.changes(&app, false),
             "\x07\x1b]777;notify;gents;q2 title\x07"
@@ -80,20 +72,13 @@ mod tests {
     fn several_new_questions_alert_once_for_the_first() {
         let mut app = App::new(Vim, 80, 24);
         app.tabs[0].prompts.push(asking("q0"));
-        app.mailbox.push(mailed("q1"));
+        app.tabs[0].prompts.push(asking("q1"));
         let mut alerts = Alerts::default();
         assert_eq!(
             alerts.changes(&app, false),
             "\x07\x1b]777;notify;gents;q0 title\x07"
         );
         assert_eq!(alerts.changes(&app, false), "");
-    }
-
-    #[test]
-    fn notices_never_alert() {
-        let mut app = App::new(Vim, 80, 24);
-        app.mailbox = vec![entry("n1", "finished")];
-        assert_eq!(Alerts::default().changes(&app, false), "");
     }
 
     #[test]

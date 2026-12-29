@@ -228,7 +228,7 @@ pub struct Tab {
     pub starting: bool,
     /// Whether the right pane is wanted while this tab shows. Not saved across runs.
     pub sidebar: bool,
-    /// The session's open mailbox questions and approvals, oldest first.
+    /// The session's open tool approvals, oldest first.
     pub prompts: Vec<Prompt>,
     /// The tab sent a turn it has not seen end. The endpoint streams that turn here, and no
     /// other client's.
@@ -239,9 +239,6 @@ pub struct Tab {
     pub opening: Option<Instant>,
     /// The items whose lines are open, showing the lines under them. Not saved across runs.
     pub open: RapidHashSet<String>,
-    /// The mailbox item the box's text answers, by doc id and title, from when an answer started
-    /// in its view.
-    pub answering: Option<(String, String)>,
     /// Up on the box's first line walking your sent messages.
     pub(crate) walk: Option<Walk>,
     pub context: Option<Context>,
@@ -332,7 +329,6 @@ impl Tab {
             since: None,
             opening: None,
             open: RapidHashSet::new(),
-            answering: None,
             walk: None,
             context: None,
             shell: None,
@@ -350,7 +346,6 @@ impl Tab {
             .iter()
             .filter_map(|prompt| match &prompt.answer {
                 Answer::Approve { tool, .. } => tool.as_deref(),
-                _ => None,
             });
         let asked: Vec<&str> = asked.collect();
         let waits = |item: &str| {

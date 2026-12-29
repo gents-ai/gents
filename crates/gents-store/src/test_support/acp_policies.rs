@@ -1,10 +1,10 @@
 use crate::node_scope::ContextCalls as _;
 use anyhow::{anyhow, Result};
 use gents_protocol::schemas::{
-    BuiltInPolicy, HomePolicyIds, AGENT_OWNERSHIP_POLICY, CLIENT_JOURNAL_POLICY, MAILBOX_POLICY,
+    BuiltInPolicy, HomePolicyIds, AGENT_OWNERSHIP_POLICY, CLIENT_JOURNAL_POLICY,
 };
 
-/// Installs the AGENT_OWNERSHIP, MAILBOX and CLIENT_JOURNAL ACP policies on a
+/// Installs the AGENT_OWNERSHIP and CLIENT_JOURNAL ACP policies on a
 /// fixture node, signed by the node identity, as production does at startup.
 ///
 /// Call it on a node built with its node identity DID and ACP enabled, before
@@ -20,10 +20,6 @@ pub async fn install_identity_acp_policies(node: &defra_node::Node) -> Result<()
         (
             AGENT_OWNERSHIP_POLICY,
             HomePolicyIds::node_store().id(BuiltInPolicy::Household),
-        ),
-        (
-            MAILBOX_POLICY,
-            HomePolicyIds::node_store().id(BuiltInPolicy::Mailbox),
         ),
         (
             CLIENT_JOURNAL_POLICY,

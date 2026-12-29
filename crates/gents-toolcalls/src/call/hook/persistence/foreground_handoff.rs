@@ -564,37 +564,16 @@ fn spawn_mcp_promotion_worker(hook: DefraSessionHook, work: McpPromotionWork) {
                 None
             }
         };
-        let attention = match (
-            lifecycle.access(),
-            lifecycle.request_doc_id().map(str::to_owned),
-            lifecycle.calling_request_id().await,
-        ) {
-            (Ok(access), Some(request_doc_id), Ok(request_id)) => {
-                Some(gents_tools::mcp::meta::McpTaskAttentionContext {
-                    access,
-                    tool_call_doc_id: doc.clone(),
-                    request_doc_id,
-                    request_id,
-                    session_id: lifecycle.session_id().to_owned(),
-                    open_mailbox_doc_id: Arc::new(std::sync::Mutex::new(None)),
-                })
-            }
-            _ => None,
-        };
         let promotion = Arc::new(promotion);
         let execution = AssertUnwindSafe(gents_tools::mcp::meta::run_mcp_task_poll_loop(
             Arc::clone(&promotion),
             effective_deadline_at,
             task_token,
             live_output_writer,
-            attention.clone(),
         ))
         .catch_unwind()
         .await;
         if execution.is_err() {
-            if let Some(ctx) = attention.as_ref() {
-                gents_tools::mcp::meta::dismiss_open_mcp_attention(ctx).await;
-            }
             gents_tools::mcp::meta::cancel_remote_task_best_effort(&promotion).await;
         }
         super::background_tools::finish::finish_background_execution(

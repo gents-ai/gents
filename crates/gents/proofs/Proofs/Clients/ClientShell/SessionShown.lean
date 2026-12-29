@@ -4,7 +4,7 @@ keeps its seen mark (`hooks/sessionShown.ts`, `keepSeen` in
 `ui/lib/notify/watch.ts`).
 
 A window shows one page at a time, at any width: going from a session to the
-sessions list, the mailbox or settings leaves the session selected but out of
+sessions list or settings leaves the session selected but out of
 sight. The seen mark follows the selected session only while it is on screen
 and the window is visible, so a reply that lands while another page is open
 reads as new, and is told. -/

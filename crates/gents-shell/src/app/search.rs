@@ -153,7 +153,6 @@ impl App {
             (Pane::Sessions, _) => {
                 let rows = self.session_rows();
                 select_at_or_after(&rows, found.row, &mut self.sessions_sel);
-                self.mailbox_sel = None;
             }
             (Pane::Sidebar, Some(_)) => {
                 self.diff_scroll = found.row.min(max);
@@ -199,10 +198,7 @@ impl App {
         let panes = self.panes()?;
         match (pane, panes.right) {
             (Pane::Agent | Pane::Panel, _) => Some(self.conversation_rect(panes.agent)),
-            (Pane::Sessions, _) => {
-                let (sessions, _) = self.left_boxes(panes.sessions?);
-                Some(sessions)
-            }
+            (Pane::Sessions, _) => Some(crate::layout::inside(panes.sessions?)),
             (Pane::Sidebar, Right::Sidebar(rect)) => Some(sidebar_rows_area(rect, self.view)),
             (Pane::Sidebar, _) => None,
         }
@@ -628,7 +624,7 @@ mod tests {
         press(&mut app, "enter n N");
         assert_eq!(
             find(&screen(&app), "search: zzz (no match)"),
-            Some((18, 30))
+            Some((16, 30))
         );
 
         let mut app = App::new(Vim, 60, 16);

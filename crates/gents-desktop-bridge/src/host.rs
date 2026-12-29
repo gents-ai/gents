@@ -60,9 +60,6 @@ impl ClientHost {
         host
     }
 
-    /// Private client attachments present the current identity's mailbox,
-    /// including decision questions. Embedding webview grants remain
-    /// independent; no runtime document authorization is conferred here.
     /// Closes the installation's core and answers an accepted retirement once
     /// its store is released: the attachment that asked starts the successor
     /// as soon as it reads this answer (Lean
@@ -112,7 +109,6 @@ impl ClientHost {
                 },
                 snapshot_grants: SnapshotGrants {
                     session_read: true,
-                    mailbox_read: true,
                     fleet_read: true,
                     ..SnapshotGrants::default()
                 },

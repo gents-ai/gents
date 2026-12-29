@@ -19,12 +19,15 @@ import { useReplies, type LoadRows } from "./useReplies";
 /* fewer are found by scrolling */
 const LEAST = 3;
 /* more dashes than this read as a ruler, so past it neighbors share one; the
-   pointer and the arrows still reach every message */
+   pointer still tells apart those a pixel or more from each other, and the
+   arrows reach them all */
 const MOST_DASHES = 30;
 /* how soon after a scroll the message being read is marked */
 const MARK_MS = 120;
 /* a pointer only crossing the strip opens nothing */
 const REST_MS = 70;
+/* how many messages Page Up and Page Down pass */
+const PAGE = 10;
 /* how long a dash is, of its full length, by its distance from the one
    pointed at */
 const WAVE = [1, 0.87, 0.6, 0.4];
@@ -95,10 +98,11 @@ export const SessionTimeline = memo(function SessionTimeline({
   const currentDash = dashOf(current);
   const reply = replies.get(message.sequence);
 
-  const show = (to: number) => {
-    const { sequence } = messages[Math.max(0, Math.min(count - 1, to))]!;
+  const sequenceAt = (to: number) =>
+    messages[Math.max(0, Math.min(count - 1, to))]!.sequence;
+  const show = (sequence: number) => {
     void askReply(sequence);
-    return sequence;
+    setShown(sequence);
   };
   const go = (sequence: number) => openAt({ sessionId, nodeDid, sequence });
   const close = () => {
@@ -110,9 +114,13 @@ export const SessionTimeline = memo(function SessionTimeline({
     /* text being selected passes by */
     if (event.buttons !== 0 && !pointer.current.pressed) return;
     const { top, height } = event.currentTarget.getBoundingClientRect();
-    const sequence = show(Math.floor(((event.clientY - top) / (height || 1)) * count));
+    const down = (event.clientY - top) / (height || 1);
+    const sequence = sequenceAt(Math.floor(down * count));
+    if (sequence === pointer.current.sequence) return;
     pointer.current.sequence = sequence;
-    if (shown !== null) return setShown(sequence);
+    if (shown !== null) return show(sequence);
+    /* read ahead of the card, which mostly opens with the reply in it */
+    void askReply(sequence);
     pointer.current.opening ||= window.setTimeout(() => {
       pointer.current.opening = 0;
       setShown(pointer.current.sequence);
@@ -129,10 +137,12 @@ export const SessionTimeline = memo(function SessionTimeline({
     const to = {
       ArrowUp: index - 1,
       ArrowDown: index + 1,
+      PageUp: index - PAGE,
+      PageDown: index + PAGE,
       Home: 0,
       End: count - 1,
     }[event.key];
-    if (to !== undefined) setShown(show(to));
+    if (to !== undefined) show(sequenceAt(to));
     else if (event.key === "Enter" || event.key === " ") go(message.sequence);
     else if (event.key === "Escape" && shown !== null) close();
     else return;
@@ -163,20 +173,23 @@ export const SessionTimeline = memo(function SessionTimeline({
             point(event);
           }}
           onPointerMove={point}
-          onPointerUp={() => {
+          onPointerUp={(event) => {
+            /* a press can leave and come back before it ends */
+            point(event);
             pointer.current.pressed = false;
           }}
           onPointerLeave={(event) => {
             pointer.current.pressed = false;
-            /* a finger leaves before its click comes */
-            if (event.pointerType !== "touch") pointer.current.sequence = null;
+            /* a finger or a pen leaves before its click comes */
+            if (event.pointerType === "mouse") pointer.current.sequence = null;
             close();
           }}
           /* a press leaves the focus where it was */
           onMouseDown={(event) => event.preventDefault()}
           onClick={press}
           onFocus={(event) => {
-            if (event.currentTarget.matches(":focus-visible")) setShown(show(current));
+            if (event.currentTarget.matches(":focus-visible"))
+              show(messages[current]!.sequence);
           }}
           onBlur={close}
           onKeyDown={step}

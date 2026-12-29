@@ -1,13 +1,8 @@
-import type {
-  DeploymentView,
-  MailboxItemView,
-  SessionSummary,
-} from "@source-inc/gents-desktop-client";
+import type { DeploymentView, SessionSummary } from "@source-inc/gents-desktop-client";
 import { describe, expect, it } from "vitest";
 import {
   defaultScope,
   knownNodeIds,
-  mailboxInScope,
   nodesInScope,
   recentInScope,
   sessionsInScope,
@@ -17,33 +12,16 @@ import { fleetFor } from "./shell-fixture";
 
 const session = (id: string, nodeDid: string, agentDid: string, updatedAt: string) =>
   ({ sessionId: id, nodeDid, agentDid, updatedAt }) as unknown as SessionSummary;
-const item = (id: string, nodeDid: string, targetAgentDid: string, status = "open") =>
-  ({ itemId: id, nodeDid, targetAgentDid, status }) as unknown as MailboxItemView;
-const node = (
-  nodeDid: string,
-  source: string,
-  sessions: SessionSummary[],
-  mailboxItems: MailboxItemView[] = [],
-) => ({ nodeDid, source, sessions, mailboxItems }) as unknown as DeploymentView;
+const node = (nodeDid: string, source: string, sessions: SessionSummary[]) =>
+  ({ nodeDid, source, sessions }) as unknown as DeploymentView;
 
-const local = node(
-  "did:local",
-  "local",
-  [
-    session("s1", "did:local", "did:local:eng", "2026-09-26T10:00:00Z"),
-    session("s2", "did:local", "did:local:review", "2026-09-26T12:00:00Z"),
-  ],
-  [
-    item("m1", "did:local", "did:local:eng"),
-    item("m2", "did:local", "did:local:eng", "dismissed"),
-  ],
-);
-const peer = node(
-  "did:peer",
-  "peer",
-  [session("p1", "did:peer", "did:peer:eng", "2026-09-26T11:00:00Z")],
-  [item("m3", "did:peer", "did:peer:eng")],
-);
+const local = node("did:local", "local", [
+  session("s1", "did:local", "did:local:eng", "2026-09-26T10:00:00Z"),
+  session("s2", "did:local", "did:local:review", "2026-09-26T12:00:00Z"),
+]);
+const peer = node("did:peer", "peer", [
+  session("p1", "did:peer", "did:peer:eng", "2026-09-26T11:00:00Z"),
+]);
 const ctx = {
   nodes: [local, peer],
   selectedNodeDid: "did:local",
@@ -53,7 +31,7 @@ const ctx = {
 
 describe("nodes in scope", () => {
   it("every list follows the active node, including a remote selection", () => {
-    for (const view of ["sessions", "mailbox", "recents"] as const) {
+    for (const view of ["sessions", "recents"] as const) {
       expect(nodesInScope(defaultScope(view), ctx)).toEqual([local]);
       expect(
         nodesInScope(defaultScope(view), { ...ctx, selectedNodeDid: "did:peer" }),
@@ -104,14 +82,6 @@ describe("lists in scope", () => {
         (s) => s.sessionId,
       ),
     ).toEqual(["s1"]);
-  });
-  it("lists open mail from every node in scope", () => {
-    expect(
-      mailboxInScope({ nodes: "all", agents: [] }, ctx).map((m) => m.itemId),
-    ).toEqual(["m1", "m3"]);
-    expect(mailboxInScope(defaultScope("mailbox"), ctx).map((m) => m.itemId)).toEqual([
-      "m1",
-    ]);
   });
   it("does not reorder the active node's session list when taking recents", () => {
     const scope = defaultScope("recents");

@@ -939,20 +939,6 @@ impl RequestLifecycle {
         &self.request
     }
 
-    pub(crate) fn claimed_client_provenance(
-        &self,
-    ) -> Option<crate::request::admission::ClaimedClientProvenance> {
-        if !matches!(
-            self.state,
-            LocalLifecycleState::Claimed | LocalLifecycleState::Streaming
-        ) {
-            return None;
-        }
-        self.client_claim_admission
-            .as_ref()?
-            .claimed_provenance(&self.request)
-    }
-
     pub fn claimed_tool_context(&self) -> anyhow::Result<gents_loop::tool::ToolRequestContext> {
         anyhow::ensure!(
             matches!(
@@ -961,14 +947,6 @@ impl RequestLifecycle {
             ),
             "tool context requires a committed request claim"
         );
-        let admitted_client = self.claimed_client_provenance().map(|provenance| {
-            gents_loop::tool::AdmittedClientContext {
-                signer_did: provenance.signer_did,
-                request_doc_id: provenance.request_doc_id,
-                session_doc_id: provenance.session_doc_id,
-                agent_doc_id: provenance.agent_doc_id,
-            }
-        });
         Ok(gents_loop::tool::ToolRequestContext {
             request_id: self.request.request_id.clone(),
             request_doc_id: self.request.doc_id.clone(),
@@ -976,7 +954,6 @@ impl RequestLifecycle {
             agent_did: self.request.agent_did.clone(),
             session_id: self.request.session_id.clone(),
             caused_by_source_doc_id: self.request.caused_by_source_doc_id.clone(),
-            admitted_client,
         })
     }
 

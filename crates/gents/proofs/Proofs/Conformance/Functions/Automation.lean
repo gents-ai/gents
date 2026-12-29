@@ -1,5 +1,3 @@
-import Proofs.Automation.Mailbox.Operations
-import Proofs.Automation.Mailbox.State
 import Proofs.Automation.RuntimeReconcile.State
 import Proofs.Automation.Triggers.ManualRun
 import Proofs.Automation.Triggers.CommandRun
@@ -15,15 +13,6 @@ namespace ProcessState
 deriving instance Lean.ToJson for ActionTag
 end ProcessState
 deriving instance Lean.ToJson for ProcessState
-
-namespace Mailbox
-deriving instance Lean.ToJson for Status, Handling
-end Mailbox
-
-namespace Mailbox.Operations
-deriving instance Lean.ToJson for ListScope, DismissDecision, ReplyKind, ReplyDecision,
-  UpdateDecision, DeleteDecision
-end Mailbox.Operations
 
 namespace Triggers.ManualRun
 deriving instance Lean.ToJson for Presence, RunDecision, Matches, ScheduleDecision, TitleKind
@@ -66,12 +55,6 @@ end MaterializedLineage
 
 attribute [conformance_function]
   ProcessState.next
-  Mailbox.Status.terminal
-  Mailbox.Operations.serves
-  Mailbox.Operations.dismissDecision
-  Mailbox.Operations.replyDecision
-  Mailbox.Operations.updateDecision
-  Mailbox.Operations.deleteDecision
   RuntimeState.configurationAdmission
   RuntimeState.workspaceRootUnavailableAdmission
   RuntimeState.unassignedAgentAdmission

@@ -2,8 +2,9 @@
 1. Prior-run exit classification from the persisted readiness process state
    captured before startup overwrites it.
 2. Every startup persists a structured recovery report.
-3. Operator and XO notification is emitted if and only if the prior run ended
-   uncleanly, startup recovery repaired stuck work, or a recovery pass failed. -/
+3. Operator warning and status-report attention flag (`emitNotice`) are raised
+   if and only if the prior run ended uncleanly, startup recovery repaired stuck
+   work, or a recovery pass failed. -/
 
 namespace Recovery.CrashAwareness
 
@@ -54,7 +55,7 @@ structure StartupRecoveryDecision where
   emitNotice : Bool
   deriving DecidableEq, Repr
 
-/-- Decision rule for startup recovery reporting and operator/XO notification. -/
+/-- Decision rule for startup recovery reporting and operator warning / status attention. -/
 def decideStartupRecovery (o : StartupRecoveryOutcome) : StartupRecoveryDecision :=
   { persistReport := true
     emitNotice := previousRunUnclean o.previousExit || o.recoveredAny || o.recoveryFailed }

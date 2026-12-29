@@ -43,6 +43,14 @@ mod tool_context;
 mod transition;
 mod usage;
 mod write;
+pub(crate) use backed_request::fingerprint::GoalBackedRequestFingerprint;
+pub(crate) use backed_request::submit_goal_backed_request;
+#[cfg(feature = "embedded-node")]
+pub use backed_request::submit_goal_backed_request_with_identity;
+pub use backed_request::GoalBackedRequestDisposition;
+pub(crate) use backed_request::{
+    stage_goal_backed_request_in_txn, stage_goal_backed_request_with_identity_in_txn,
+};
 #[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub use claimed_publication::publish_claimed_continuation;
 #[cfg(feature = "embedded-node")]
@@ -58,11 +66,29 @@ pub use client_submission::{
     load_applied_opening_goal_provenance, prepare_session_goal_control,
     recover_session_goal_control, submit_prepared_session_goal_control, OpeningGoalProvenance,
 };
+pub use controller::{
+    claim_continuation_from_access, claim_retry_continuation_from_access,
+    update_goal_fields_if_status_from_access,
+};
+#[cfg(feature = "embedded-node")]
+pub use creation::create_goal_for_request_from_access;
+pub(crate) use creation::load_goal_creation_claim_for_key_in_txn;
+pub use creation::{
+    create_goal_for_session_from_access, replacement_goal_identity, CreateGoalForSessionError,
+    CreateGoalForSessionOutcome, GoalCreationIdentity,
+};
+use creation::{stage_goal_and_claim, GoalStaging};
 pub use first_request_binding::bind_goal_first_request_in_txn;
 pub use first_request_binding::task_assignment_goal_id;
 pub(crate) use first_request_binding::validate_task_goal_identity_in_txn;
 use first_request_binding::{continuation_assignment, continuation_reference_matches};
+use gents_protocol::goal::{deterministic_goal_creation_key, deterministic_goal_id, GOAL_FIELDS};
+pub use gents_session::goal_history::{snapshot, GoalDocument, MAX_INFRASTRUCTURE_RETRIES};
 pub(crate) use history::{load_assignment_versions_for_session, GoalAssignmentVersion};
+pub use load::load_canonical_goal_in_txn;
+pub(crate) use load::sort_goals_canonical;
+#[cfg(any(test, feature = "test-fixtures"))]
+pub use load::{load_canonical_goal, load_goals_for_session};
 #[cfg(feature = "embedded-node")]
 pub use observation::project_session_goal;
 #[cfg(feature = "embedded-node")]
@@ -108,34 +134,6 @@ pub use request_head::{
 pub use reset_resume::ResetResume;
 #[cfg(feature = "embedded-node")]
 pub use reset_resume::{next_reset_resume_at, resume_at_reset, resume_at_reset_with_deadline};
-mod question_wait;
-pub(crate) use backed_request::fingerprint::GoalBackedRequestFingerprint;
-pub(crate) use backed_request::submit_goal_backed_request;
-#[cfg(feature = "embedded-node")]
-pub use backed_request::submit_goal_backed_request_with_identity;
-pub use backed_request::GoalBackedRequestDisposition;
-pub(crate) use backed_request::{
-    stage_goal_backed_request_in_txn, stage_goal_backed_request_with_identity_in_txn,
-};
-pub use controller::{
-    claim_continuation_from_access, claim_retry_continuation_from_access,
-    update_goal_fields_if_status_from_access,
-};
-#[cfg(feature = "embedded-node")]
-pub use creation::create_goal_for_request_from_access;
-pub(crate) use creation::load_goal_creation_claim_for_key_in_txn;
-pub use creation::{
-    create_goal_for_session_from_access, replacement_goal_identity, CreateGoalForSessionError,
-    CreateGoalForSessionOutcome, GoalCreationIdentity,
-};
-use creation::{stage_goal_and_claim, GoalStaging};
-use gents_protocol::goal::{deterministic_goal_creation_key, deterministic_goal_id, GOAL_FIELDS};
-pub use gents_session::goal_history::{snapshot, GoalDocument, MAX_INFRASTRUCTURE_RETRIES};
-pub use load::load_canonical_goal_in_txn;
-pub(crate) use load::sort_goals_canonical;
-#[cfg(any(test, feature = "test-fixtures"))]
-pub use load::{load_canonical_goal, load_goals_for_session};
-pub use question_wait::awaiting_goal_question_ids;
 pub use state::{
     apply_operator_status_transition, decide_goal_continuation, goal_budget_reached, GoalAction,
     GoalDecision, GoalRequestTerminal, GoalState,

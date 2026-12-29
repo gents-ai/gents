@@ -994,6 +994,101 @@ async fn a_window_brings_results_delivered_after_its_cut_but_not_as_rows() {
     assert!(whole.result_messages.is_empty());
 }
 
+/// Eleven tool deliveries follow every input, so one step of headers holds
+/// fewer inputs than a page and the walk has to go on without them.
+#[nuclei::test]
+async fn sent_messages_walk_back_to_the_first_one_without_replies_or_deliveries() {
+    let node = Arc::new(
+        gents_store::test_support::node_builder()
+            .build()
+            .await
+            .expect("node"),
+    );
+    ensure_runtime_schemas(node.as_ref())
+        .await
+        .expect("schemas");
+    let delivery = r#"[{type: "tool_result", tool_call_doc_id: "tool", id: "result", call_id: "call", parts: []}]"#;
+    let message = |session: &str, requester: &str, sequence: u32, role: &str, blocks: &str| {
+        format!(
+            r#"{session}{requester}{sequence}: create_AgentMessage(input: {{
+                message_key: "{session}:{requester}:{sequence}", session_id: "{session}",
+                node_did: "did:test:node", requester_did: "{requester}",
+                publication: {{kind: "request_execution", execution_generation: "test-generation"}},
+                outcome: "complete", sequence: {sequence}, role: "{role}", blocks: {blocks},
+                created_at: "2026-08-25T00:00:00Z"
+            }}) {{ _docID }}"#
+        )
+    };
+    /* `long`: an input at 1, 14, 27 and so on, its deliveries, its reply */
+    let turns = 60;
+    let mut headers = Vec::new();
+    for turn in 0..turns {
+        let first = turn * 13 + 1;
+        headers.push(message("long", "reader", first, "user", "[]"));
+        for step in 1..=11 {
+            headers.push(message("long", "reader", first + step, "user", delivery));
+        }
+        headers.push(message("long", "reader", first + 12, "assistant", "[]"));
+    }
+    /* `short`: more inputs in a row than one page holds */
+    headers.extend((1..=100).map(|n| message("short", "reader", n, "user", "[]")));
+    headers.push(message("other", "reader", 1, "user", "[]"));
+    headers.push(message("short", "someone", 101, "user", "[]"));
+    for batch in headers.chunks(200) {
+        let response = node
+            .execute(&format!("mutation {{ {} }}", batch.join("\n")))
+            .await;
+        assert!(!response.has_errors(), "{:?}", response.errors);
+    }
+    let access = fixture_view_access(&node);
+    let read = |session: &'static str, before: Option<i64>| {
+        let access = access.clone();
+        async move {
+            load_session_sent_messages_on(&access, session, "did:test:node", Some("reader"), before)
+                .await
+                .expect("sent messages")
+        }
+    };
+    let sent = |page: &SessionTranscriptQueryPage| {
+        let mut sequences = page
+            .store
+            .transcript_messages
+            .iter()
+            .map(|row| i64::from(row.message.sequence))
+            .collect::<Vec<_>>();
+        sequences.sort_unstable_by(|a, b| b.cmp(a));
+        sequences
+    };
+
+    let mut walked = Vec::new();
+    let mut before = None;
+    let mut steps = 0;
+    loop {
+        let page = read("long", before).await;
+        walked.extend(sent(&page));
+        steps += 1;
+        assert_eq!(page.covered.through, before.map(|before| before - 1));
+        if page.source_exhausted {
+            assert_eq!(page.covered.from, Some(0));
+            break;
+        }
+        assert!(page.covered.from < before.or(Some(i64::MAX)));
+        before = page.covered.from;
+    }
+    let inputs = (0..i64::from(turns)).rev().map(|turn| turn * 13 + 1);
+    assert_eq!(walked, inputs.collect::<Vec<_>>());
+    /* 720 user headers, 400 to a step */
+    assert_eq!(steps, 2);
+
+    let newest = read("short", None).await;
+    assert_eq!(sent(&newest), (21..=100).rev().collect::<Vec<_>>());
+    assert!(!newest.source_exhausted);
+    assert_eq!(newest.covered.from, Some(21));
+    let rest = read("short", newest.covered.from).await;
+    assert_eq!(sent(&rest), (1..=20).rev().collect::<Vec<_>>());
+    assert!(rest.source_exhausted);
+}
+
 #[nuclei::test]
 async fn running_tool_pages_read_only_their_open_output_source() {
     use crate::client_projection::canonical_output::{

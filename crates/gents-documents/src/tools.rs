@@ -734,7 +734,7 @@ pub struct SelfConfigTools {
 /// Canonical pure-DB `TenantEngineer` tool surface
 /// (`SelfConfig.TenantToolsCeiling.tenantEngineerTools`):
 /// zero host files/bash/cli/lsp, zero subagent self-spawning, zero P2P, zero
-/// external import, zero engineer-mailbox, zero workflow/pack_install/authority,
+/// external import, zero workflow/pack_install/authority,
 /// `memory` ON, `schema` OFF (until tenant catalog enforced), and
 /// `self_config_categories` strictly `["agent", "tools", "automation", "policy"]`.
 pub fn tenant_engineer_tools(node_did: &str, tools_id: &str) -> Tools {

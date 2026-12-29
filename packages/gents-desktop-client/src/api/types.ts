@@ -1,8 +1,6 @@
 import type { AgentIdentityBinding } from "../generated/AgentIdentityBinding.js";
 import type { SkillFileReadRequest } from "../generated/SkillFileReadRequest.js";
 import type { SkillFileView } from "../generated/SkillFileView.js";
-import type { MailboxItemObservation } from "../generated/MailboxItemObservation.js";
-import type { MailboxItemObservationRequest } from "../generated/MailboxItemObservationRequest.js";
 import type { RequestAttachment } from "../generated/RequestAttachment.js";
 import type { ToolFileChanges } from "../generated/ToolFileChanges.js";
 import type { ReviewUndoRequest } from "../generated/ReviewUndoRequest.js";
@@ -96,7 +94,6 @@ import type {
   InferenceProfileSaveRequest,
   InitSummary,
   InterruptRequestResult,
-  MailboxItemView,
   MCPServiceHealthView,
   McpServiceProbeResult,
   RequestTimelineView,
@@ -350,18 +347,6 @@ export type DesktopApiAdapter = {
   editPendingQueue: (
     request: PendingQueueEditRequest,
   ) => Promise<PendingQueueEditResult>;
-  observeMailboxItem: (
-    request: MailboxItemObservationRequest,
-  ) => Promise<MailboxItemObservation | null>;
-  /** `nodeDid` is the node whose store lists the item. */
-  startMailboxRequest: (
-    itemId: string,
-    nodeDid?: string | null,
-  ) => Promise<MailboxItemView>;
-  dismissMailboxItem: (
-    itemId: string,
-    nodeDid?: string | null,
-  ) => Promise<void>;
   forkSessionBeforeMessage: (
     request: SessionForkBeforeRequest,
   ) => Promise<SessionForkResult>;

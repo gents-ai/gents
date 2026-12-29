@@ -1,7 +1,6 @@
 use gents_documents::{
     AgentContext, AgentTargetDocument, AgentTools, BashMode, BashTools, BuiltInTools,
-    DatastoreToolSurfaceDocument, DatastoreTools, FileToolMode, FileTools, HostTools,
-    SurfaceToolDecl, Tools,
+    DatastoreTools, FileToolMode, FileTools, HostTools, Tools,
 };
 use gents_session::command_policy::CommandExecutionMode;
 
@@ -18,7 +17,6 @@ pub struct DefaultEngineerDocuments {
     pub display_name: String,
     pub description: String,
     pub tags: Vec<String>,
-    pub surface: DatastoreToolSurfaceDocument,
     pub own_target: AgentTargetDocument,
 }
 
@@ -27,8 +25,7 @@ pub fn engineer_tools(
     node_did: &str,
     agent_did: &str,
     enable_defra_query: bool,
-) -> (DatastoreToolSurfaceDocument, AgentTargetDocument) {
-    let surface_id = "engineer-mailbox".to_string();
+) -> AgentTargetDocument {
     let own_target = AgentTargetDocument {
         target_id: ENGINEER_TARGET_ID.to_string(),
         node_did: node_did.to_string(),
@@ -52,19 +49,7 @@ pub fn engineer_tools(
     built_ins.enable_p2p_mutations = Some(true);
     let datastore = tools.datastore.get_or_insert_with(Default::default);
     datastore.enable_defra_query = Some(enable_defra_query);
-    datastore.datastore_tool_surface_ids = Some(vec![surface_id.clone()]);
-    let surface = DatastoreToolSurfaceDocument {
-        surface_id,
-        node_did: node_did.to_string(),
-        display_name: Some("Engineer escalations".to_string()),
-        enabled: true,
-        entries: Some(vec![SurfaceToolDecl::Create(
-            gents_documents::mailbox_write_decl::canonical_mailbox_write_decl(),
-        )]),
-        created_at: None,
-        tags: Vec::new(),
-    };
-    (surface, own_target)
+    own_target
 }
 
 pub fn wide_open_tools_id_for_node(node_did: &str) -> String {
@@ -160,7 +145,7 @@ pub fn default_engineer_documents_with_options(
         tags: Vec::new(),
         hidden_tool_names: Vec::new(),
     };
-    let (surface, own_target) = engineer_tools(&mut tools, node_did, agent_did, enable_defra_query);
+    let own_target = engineer_tools(&mut tools, node_did, agent_did, enable_defra_query);
     let context = AgentContext {
         context_id: context_id.to_owned(),
         node_did: node_did.to_owned(),
@@ -179,7 +164,6 @@ pub fn default_engineer_documents_with_options(
         display_name: ENGINEER_DISPLAY_NAME.to_owned(),
         description: ENGINEER_DESCRIPTION.to_owned(),
         tags: vec![ENGINEER_AGENT_TAG.to_string()],
-        surface,
         own_target,
     }
 }

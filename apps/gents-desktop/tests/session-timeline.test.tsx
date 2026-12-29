@@ -1,4 +1,11 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const app = vi.hoisted(() => ({ api: {} as Record<string, unknown> }));
@@ -13,6 +20,7 @@ vi.mock("@/ui/app/messagePlaces", () => ({ openAt }));
 
 import type { OutlineMessage } from "@/ui/lib/sessionOutline";
 import { SessionTimeline } from "@/ui/screens/session/SessionTimeline";
+import { useReplies, type LoadRows } from "@/ui/screens/session/useReplies";
 import { useSessionOutline } from "@/ui/screens/session/useSessionOutline";
 
 afterEach(() => {
@@ -80,6 +88,7 @@ const key = (name: string) => fireEvent.keyDown(strip(), { key: name });
 /* `down` is how far along the strip, from 0 to 1 */
 const point = (down: number, init = {}) =>
   fireEvent.pointerMove(strip(), { clientY: down * HEIGHT, ...init });
+const leave = () => fireEvent.pointerLeave(strip(), { pointerType: "mouse" });
 const rest = () => act(async () => void (await vi.advanceTimersByTimeAsync(100)));
 
 describe("the session timeline", () => {
@@ -135,14 +144,14 @@ describe("the session timeline", () => {
     expect(card()).toBeNull();
     await rest();
     expect(card()).toHaveTextContent("Message 2Reply 2at time 2");
-    fireEvent.pointerLeave(strip());
+    leave();
     expect(card()).toBeNull();
   });
 
   it("opens nothing for a pointer crossing it, or selecting text past it", async () => {
     draw(5);
     point(0.5);
-    fireEvent.pointerLeave(strip());
+    leave();
     await rest();
     expect(card()).toBeNull();
     point(0.5, { buttons: 1 });
@@ -167,6 +176,16 @@ describe("the session timeline", () => {
       nodeDid: "did:node",
       sequence: 1510,
     });
+  });
+
+  it("goes to where a press ends that left the strip and came back", () => {
+    draw(5);
+    fireEvent.pointerDown(strip(), { clientY: 0, buttons: 1 });
+    leave();
+    point(0.7, { buttons: 1 });
+    fireEvent.pointerUp(strip(), { clientY: 0.7 * HEIGHT });
+    fireEvent.click(strip());
+    expect(openAt).toHaveBeenCalledWith(expect.objectContaining({ sequence: 30 }));
   });
 
   it("goes to the message tapped, and to the one reached with the arrows when no pointer is there", () => {
@@ -198,6 +217,8 @@ describe("the session timeline", () => {
     key("ArrowDown");
     expect(strip()).toHaveAttribute("aria-valuetext", "Message 299");
     expect(strip()).toHaveAttribute("aria-valuenow", "1");
+    key("PageUp");
+    expect(strip()).toHaveAttribute("aria-valuetext", "Message 289");
     key("Home");
     key("ArrowUp");
     expect(strip()).toHaveAttribute("aria-valuetext", "Message 0");
@@ -242,11 +263,50 @@ describe("the session timeline", () => {
     await rest();
     expect(load).toHaveBeenCalledWith({ kind: "tip" }, 40);
     expect(card()).toHaveTextContent("Working on it");
+    /* but not again for every move over it */
+    for (const down of [0.98, 0.97, 0.99]) point(down);
+    await rest();
+    expect(load).toHaveBeenCalledTimes(1);
     rows.push(said(47, "Done"));
-    fireEvent.pointerLeave(strip());
+    leave();
     point(0.99);
     await rest();
     expect(card()).toHaveTextContent("Message 4Done");
+  });
+
+  it("reads a turn again once a message is found inside it", async () => {
+    const all = messages(5);
+    const load = reads(replies(5)) as unknown as LoadRows;
+    const hook = renderHook(({ list }) => useReplies(list, load), {
+      initialProps: { list: all.filter(({ sequence }) => sequence !== 20) },
+    });
+    /* with message 2 unknown, its reply passes for the one before's */
+    await act(() => hook.result.current[1](10));
+    expect(hook.result.current[0].get(10)).toBe("**Reply** 2");
+    hook.rerender({ list: all });
+    await act(() => hook.result.current[1](10));
+    expect(hook.result.current[0].get(10)).toBe("**Reply** 1");
+    await act(() => hook.result.current[1](10));
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives a reply to the turn it is in, though its message came mid-read", async () => {
+    let arrive: (view: unknown) => void = () => {};
+    const load = vi.fn(() => new Promise((done) => (arrive = done)));
+    const hook = renderHook(({ list }) => useReplies(list, load as never), {
+      initialProps: { list: messages(3) },
+    });
+    let asked: Promise<void>;
+    act(() => void (asked = hook.result.current[1](20)));
+    hook.rerender({ list: messages(4) });
+    await act(async () => {
+      arrive({ rows: [said(25, "Two"), said(35, "Three")] });
+      await asked;
+    });
+    expect([...hook.result.current[0]]).toEqual([
+      [20, "Two"],
+      [30, "Three"],
+    ]);
   });
 
   it("goes without a reply it can't read, and asks again next time", async () => {
@@ -256,7 +316,7 @@ describe("the session timeline", () => {
     point(0.1);
     await rest();
     expect(card()).toHaveTextContent("Message 0at time 0");
-    fireEvent.pointerLeave(strip());
+    leave();
     point(0.1);
     await rest();
     expect(card()).toHaveTextContent("Message 0Reply 0");

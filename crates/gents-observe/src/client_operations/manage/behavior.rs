@@ -2,6 +2,7 @@ use anyhow::Result;
 use gents_documents::Agent as AgentDocument;
 #[cfg(any(test, feature = "test-fixtures"))]
 use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
+#[cfg(any(test, feature = "test-fixtures"))]
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
 

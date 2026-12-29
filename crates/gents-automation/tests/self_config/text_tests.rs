@@ -285,11 +285,11 @@ async fn type_errors_name_the_field_path_and_shape() {
     let (_fixture, tools) = authenticated_setup("shapes", &["tools"]).await;
     let error = refused(
         &tools,
-        json!({"argv":["tools","preview"],"set":{"integrations":{"lsp":"gents-mailbox"}}}),
+        json!({"argv":["tools","preview"],"set":{"integrations":{"lsp":"gents-lsp"}}}),
     )
     .await;
     assert!(
-        error.contains(r#"Tools field integrations.lsp: invalid type: string \"gents-mailbox\"; expected {\"config\":\"JSON encoded as a string|null\""#),
+        error.contains(r#"Tools field integrations.lsp: invalid type: string \"gents-lsp\"; expected {\"config\":\"JSON encoded as a string|null\""#),
         "{error}"
     );
     assert!(!error.contains("LspTools"), "{error}");
@@ -320,7 +320,7 @@ async fn own_tools_refuse_a_group_set_that_silently_drops_existing_settings() {
     let setup_tools = fixture.tools_with_config(&unguarded);
     let tools = fixture.tools_with_config(&grants);
     let tools_id = format!("{}:tools", fixture.agent_did());
-    for surface in ["engineer-mailbox", "worker-surface"] {
+    for surface in ["engineer-notes", "worker-surface"] {
         ok(
             &setup_tools,
             json!({"argv":["datastore","create"],"target_id":surface,"set":{"display_name":surface}}),
@@ -339,7 +339,7 @@ async fn own_tools_refuse_a_group_set_that_silently_drops_existing_settings() {
                 ("agents".into(), Some(json!({"enabled":true}))),
                 (
                     "datastore".into(),
-                    Some(json!({"enable_defra_query":true,"datastore_tool_surface_ids":["engineer-mailbox"]})),
+                    Some(json!({"enable_defra_query":true,"datastore_tool_surface_ids":["engineer-notes"]})),
                 ),
             ],
         ))
@@ -354,7 +354,7 @@ async fn own_tools_refuse_a_group_set_that_silently_drops_existing_settings() {
     .await;
     assert!(
         error.contains("datastore.enable_defra_query")
-            && error.contains("datastore.datastore_tool_surface_ids item \\\"engineer-mailbox\\\"")
+            && error.contains("datastore.datastore_tool_surface_ids item \\\"engineer-notes\\\"")
             && error.contains("allow-drop"),
         "{error}"
     );
@@ -370,7 +370,7 @@ async fn own_tools_refuse_a_group_set_that_silently_drops_existing_settings() {
     assert!(error.contains("no-lockout guard"), "{error}");
     ok(
         &tools,
-        json!({"argv":["tools","preview"],"set":{"datastore":{"enable_defra_query":true,"datastore_tool_surface_ids":["engineer-mailbox","worker-surface"]}}}),
+        json!({"argv":["tools","preview"],"set":{"datastore":{"enable_defra_query":true,"datastore_tool_surface_ids":["engineer-notes","worker-surface"]}}}),
     )
     .await;
     ok(
@@ -767,25 +767,6 @@ async fn target_id_fills_a_positional_id() {
     assert_eq!(
         recovered["document"]["tools_id"],
         format!("{agent_did}:tools")
-    );
-}
-
-#[nuclei::test]
-async fn mailbox_help_states_the_identity_choice() {
-    let (_fixture, tools) = authenticated_setup("mailbox-help", &["tools"]).await;
-    let choice = "condition identity: one open item per stable finding, updated across requests; event identity: one item per distinct notice in a request (exact retries reuse the same item)";
-    for argv in [
-        json!(["help", "datastore"]),
-        json!(["datastore", "create", "--help"]),
-    ] {
-        let help = ok(&tools, json!({"argv":argv})).await;
-        let help = help.as_str().unwrap();
-        assert!(help.contains(choice), "{argv}: {help}");
-    }
-    let page = ok(&tools, json!({"argv":["help","datastore"]})).await;
-    assert!(
-        page.as_str().unwrap().contains(r#"A monitor uses condition identity: {"argv":["datastore","create"],"target_id":"monitor-mailbox","options":{"mailbox":{"identity":{"mode":"condition","key":"host-health"}"#),
-        "{page}"
     );
 }
 

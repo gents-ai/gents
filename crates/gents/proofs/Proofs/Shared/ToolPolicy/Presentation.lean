@@ -75,7 +75,7 @@ every granted tool is shown directly (`nothing_hidden_without_script`). -/
 def defaultHidden (name : String) : Bool :=
   [ "config", "grep", "glob",
     "db",
-    "sessions", "goal", "mailbox", "memory", "external_import",
+    "sessions", "goal", "memory", "external_import",
     "web_search", "web_fetch", "web_crawl", "browser_exec",
     "charts", "data_tables" ].contains name
 
@@ -106,7 +106,7 @@ def listedAfterWiring
 theorem defaults_are_not_gateways :
     ([ "config", "grep", "glob",
        "db",
-       "sessions", "goal", "mailbox", "memory",
+       "sessions", "goal", "memory",
        "web_search", "web_fetch", "web_crawl", "browser_exec",
        "charts", "data_tables" ].all fun name =>
         defaultHidden name && !isGateway name)

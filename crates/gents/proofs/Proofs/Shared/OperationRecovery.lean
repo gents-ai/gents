@@ -71,7 +71,6 @@ def validResource : String → Bool
   | "collection"
   | "context"
   | "goal"
-  | "mailbox"
   | "mcp-service"
   | "node"
   | "p2p"
@@ -104,7 +103,6 @@ def validVerbHelpPair : String → String → Bool
   | "goal", "set"
   | "goal", "resume-request"
   | "goal", "policy"
-  | "mailbox", "reply"
   | "mcp-service", "register"
   | "mcp-service", "delete"
   | "pack", "install"
@@ -438,36 +436,6 @@ def installRepairBlockerNextCall (blocker : InstallRepairBlocker) : Option NextC
   | .keepsExiting | .noAnswer | .homeUnreadable | .homeBusy | .oldNodeStillRunning =>
       some (NextCall.runVerb "node" "status")
 
-/-! ## Mailbox operations (`operations/mailbox.rs`) -/
-
-inductive MailboxError where
-  | itemMissing
-  | itemAmbiguous
-  | unknownStatus
-  | unknownAction
-  | notOpen
-  | notReplyable
-  | notAQuestion
-  | routeDiffers
-  | questionChanged
-  | needsAnswer
-  | questionPayloadMissing
-  | actorRequired
-  | dismissalLost
-  | question
-  | questionReply
-  | passthrough
-  deriving DecidableEq, Repr
-
-def mailboxRecovery (error : MailboxError) : NextCall :=
-  match error with
-  | .itemMissing | .itemAmbiguous | .notOpen | .unknownStatus
-  | .unknownAction | .dismissalLost => NextCall.list "mailbox"
-  | .notReplyable | .routeDiffers | .questionPayloadMissing
-  | .questionChanged | .question | .questionReply => NextCall.inspect "mailbox"
-  | .notAQuestion | .needsAnswer => NextCall.verbHelp "mailbox" "reply"
-  | .actorRequired | .passthrough => NextCall.resourceHelp "mailbox"
-
 /-! ## MCP service operations (`operations/mcp_service.rs`) -/
 
 inductive McpServiceError where
@@ -573,7 +541,6 @@ inductive RequestError where
   | noDefaultAgent
   | agentUnavailable
   | sessionAgentMismatch
-  | mailboxCause
   | notFound
   | ambiguous
   | reissueParentState
@@ -605,7 +572,6 @@ def requestErrorCode (error : RequestError) : String :=
   | .noDefaultAgent => "no_default_agent"
   | .agentUnavailable => "agent_unavailable"
   | .sessionAgentMismatch => "session_agent_mismatch"
-  | .mailboxCause => "mailbox_cause"
   | .notFound => "request_not_found"
   | .ambiguous => "request_ambiguous"
   | .reissueParentState => "reissue_parent_state"
@@ -631,7 +597,6 @@ def requestNextCall (error : RequestError) : NextCall :=
   | .passthrough => NextCall.verbHelp "request" "submit"
   | .identityRequired | .nodeUnavailable => NextCall.inspect "node"
   | .noDefaultAgent | .agentUnavailable | .sessionAgentMismatch => NextCall.list "agent"
-  | .mailboxCause => NextCall.list "mailbox"
   | .conflictingActiveRequests | .reissueNotLatest | .notFound | .ambiguous =>
       NextCall.list "session"
   | .reissueParentState | .reissueNotInteractive | .waitTimedOut
@@ -946,11 +911,6 @@ theorem install_repair_blocker_recovery_contract (b : InstallRepairBlocker) :
   · intro call h
     cases b <;> simp [installRepairBlockerNextCall] at h <;> subst h <;> decide
 
-/-- Every `mailboxRecovery` output is a well-formed `NextCall`. -/
-theorem mailbox_recovery_well_formed (e : MailboxError) :
-    (mailboxRecovery e).wellFormed = true := by
-  cases e <;> decide
-
 /-- Every `mcpServiceRecovery` output is a well-formed `NextCall`. -/
 theorem mcp_service_recovery_well_formed (e : McpServiceError) :
     (mcpServiceRecovery e).wellFormed = true := by
@@ -1079,7 +1039,6 @@ theorem missing_target_errors_discover_instead_of_help
     isDiscovery (goalRecovery .sessionMissing) ∧
     isDiscovery (inferenceRecovery .missingBackend d v) ∧
     isDiscovery (inferenceRecovery .missingProfile d v) ∧
-    isDiscovery (mailboxRecovery .itemMissing) ∧
     isDiscovery (agentPermissionRecovery .agentUnavailable) ∧
     isDiscovery (agentPermissionRecovery .nodeUnavailable) ∧
     isDiscovery (requestNextCall .notFound) ∧

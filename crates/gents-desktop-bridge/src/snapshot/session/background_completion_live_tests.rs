@@ -371,7 +371,7 @@ async fn replay(trace: &Trace) {
     )
     .await
     .expect("tip transcript window");
-    let tip = render_transcript_rows(&ClientStore::default(), &page, SESSION_ID);
+    let tip = render_transcript_rows(&page, SESSION_ID);
     assert!(
         !tip.is_empty(),
         "the tip window projected no rows: headers={} segments={} tools={} requests={}",
@@ -533,7 +533,7 @@ async fn replay(trace: &Trace) {
     )
     .await
     .expect("historical transcript window");
-    let historical = render_transcript_rows(&ClientStore::default(), &before, SESSION_ID);
+    let historical = render_transcript_rows(&before, SESSION_ID);
     let historical_notifications = historical
         .iter()
         .filter_map(automated_background)

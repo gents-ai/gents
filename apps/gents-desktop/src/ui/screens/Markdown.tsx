@@ -249,9 +249,9 @@ export const Markdown = memo(function Markdown({
   partial?: boolean;
   breaks?: boolean;
   /** render `::name{…}` paragraphs through the plugins that claim them.
-      Only for the model's own replies in this session: a mailbox body or a
-      reasoning trace is not the model addressing this UI, and a plugin
-      must not be reachable from text a third party put there. */
+      Only for the model's own replies in this session: a reasoning trace is
+      not the model addressing this UI, and a plugin must not be reachable
+      from text a third party put there. */
   directives?: boolean;
 }) {
   const stream = useMemo(

@@ -4,7 +4,7 @@ import type {
   SessionRowsWindow,
 } from "@source-inc/gents-desktop-client";
 
-import { repliesAmong, type OutlineMessage } from "@/ui/lib/sessionOutline";
+import { messageAt, repliesAmong, type OutlineMessage } from "@/ui/lib/sessionOutline";
 
 export type LoadRows = (
   window: SessionRowsWindow,
@@ -17,13 +17,18 @@ const ROWS = 40;
 
 const NONE: ReadonlyMap<number, string> = new Map();
 
+/* the message whose sending ended the turn that `sequence` began */
+const endOf = (messages: readonly OutlineMessage[], sequence: number) =>
+  messages[messageAt(messages, sequence) + 1]?.sequence;
+
 /** What the agent last said in the turn each message began, by the message's
     number: read for the message asked about, and kept with any others the
     same rows end. One read at a time; the last one asked for goes next. */
 export function useReplies(messages: readonly OutlineMessage[], load: LoadRows) {
   const [replies, setReplies] = useState(NONE);
-  /* turns that have ended, so what was read of them stays true */
-  const settled = useRef(new Set<number>());
+  /* the turns read that have ended, by what ended them: one listed since
+     between the two makes it another turn, to be read again */
+  const settled = useRef(new Map<number, number>());
   const wanted = useRef<number | null>(null);
   const busy = useRef(false);
   const latest = useRef({ messages, load });
@@ -39,19 +44,27 @@ export function useReplies(messages: readonly OutlineMessage[], load: LoadRows) 
       const { messages, load } = latest.current;
       const from: number = wanted.current;
       wanted.current = null;
-      if (settled.current.has(from)) continue;
-      const next = messages.find((message) => message.sequence > from);
+      const end = endOf(messages, from);
+      if (end !== undefined && settled.current.get(from) === end) continue;
       try {
         const view = await load(
-          next ? { kind: "before", sequence: next.sequence } : { kind: "tip" },
+          end === undefined ? { kind: "tip" } : { kind: "before", sequence: end },
           ROWS,
         );
         if (!view || view.unreadable) continue;
-        const read = repliesAmong(view.rows, messages);
-        const last = messages[messages.length - 1]?.sequence;
-        for (const ended of [from, ...read.keys()])
-          if (ended !== last) settled.current.add(ended);
-        if (read.size) setReplies((held) => new Map([...held, ...read]));
+        /* more may have been sent or listed meanwhile */
+        const known = latest.current.messages;
+        const read = repliesAmong(view.rows, known);
+        for (const began of [from, ...read.keys()]) {
+          const ended = endOf(known, began);
+          if (ended !== undefined && (began < from || ended === end))
+            settled.current.set(began, ended);
+        }
+        setReplies((held) => {
+          const now = new Map([...held, ...read]);
+          if (!read.has(from)) now.delete(from);
+          return now;
+        });
       } catch {
         /* the card goes without it, and asks again when next shown */
       }

@@ -20,7 +20,6 @@ mod installation;
 mod installation_validation;
 mod lsp_catalog;
 mod lsp_config;
-pub mod mailbox_write_decl;
 pub mod memory_chunking;
 pub mod operations;
 mod projection_acp;

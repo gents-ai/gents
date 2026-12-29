@@ -66,7 +66,7 @@ const ROOT_HELP_TEMPLATE: &str = "\
 \x1b[1;4mCommands:\x1b[0m
   accounts    Sign in to providers and gents cloud, and manage accounts
   acp         Run the Agent Client Protocol (ACP) adapter over stdio for IDEs
-  automation  Goals, tasks, plugin jobs and the mailbox
+  automation  Goals, tasks and plugin jobs
   config      Agents, backends, tools, MCP services and packs
   export      Export scrubbed session datasets for SFT and LoRA training
   import      Import local Claude, Codex and Antigravity history and config
@@ -508,7 +508,6 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
             AutomationCommand::Goal { command } => commands::goal::dispatch(command).await,
             AutomationCommand::Task { command } => commands::task::dispatch(command).await,
             AutomationCommand::Job { command } => commands::job::dispatch(command).await,
-            AutomationCommand::Mailbox { command } => commands::mailbox::dispatch(command).await,
         },
         Command::Accounts { command } => match command {
             AuthCommand::Login { command } => match command {

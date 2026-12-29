@@ -48,7 +48,7 @@ describe("on a narrow window", () => {
     renderIn(
       app,
       <TooltipProvider>
-        <NavPanel route={{ name: "mailbox" }} settings={null} syncRow={false} />
+        <NavPanel route={{ name: "sessions" }} settings={null} syncRow={false} />
       </TooltipProvider>,
     );
     const user = userEvent.setup({ pointerEventsCheck: 0 });
@@ -132,7 +132,7 @@ describe("on a narrow window", () => {
       app,
       <TooltipProvider>
         <AppShell
-          route={{ name: "mailbox" }}
+          route={{ name: "sessions" }}
           history={{ canBack: true, canForward: false, back, forward: () => {} }}
         >
           <p>Content</p>
@@ -175,7 +175,7 @@ describe("on a narrow window", () => {
     renderIn(
       app,
       <TooltipProvider>
-        <AppShell route={{ name: "mailbox" }}>
+        <AppShell route={{ name: "sessions" }}>
           <p>Content</p>
         </AppShell>
       </TooltipProvider>,
@@ -229,7 +229,7 @@ describe("on a narrow window", () => {
     renderIn(
       app,
       <TooltipProvider>
-        <AppShell route={{ name: "mailbox" }}>
+        <AppShell route={{ name: "sessions" }}>
           <p>Content</p>
         </AppShell>
       </TooltipProvider>,
@@ -257,7 +257,7 @@ describe("on a narrow window", () => {
       app,
       <TooltipProvider>
         <AppShell
-          route={{ name: "mailbox" }}
+          route={{ name: "sessions" }}
           history={{
             canBack: true,
             canForward: true,
