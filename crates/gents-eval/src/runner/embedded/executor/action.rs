@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, SecondsFormat, Utc};
-use gents_documents::TriggerSource;
+use gents_documents::{parse_once_at, ScheduleCadence, TriggerSource};
 use gents_protocol::document_query::{fields, rows, Filter, Query, Selection};
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
@@ -89,6 +89,7 @@ fn unconfigured(detail: String) -> StageSubmission {
 /// runtime's own schedule tick fires it.
 pub(super) struct DueSchedule {
     pub(super) trigger_id: String,
+    schedule_id: String,
     prior: BTreeSet<String>,
 }
 
@@ -112,21 +113,27 @@ impl DueSchedule {
         .render();
         let response = access.read(&query).await?;
         let owned = resolve_trial_triggers(access, scope).await?;
-        let matching: Vec<&str> = rows(&response, "Trigger")
+        let matching: Vec<(&str, String)> = rows(&response, "Trigger")
             .iter()
-            .filter(|row| selected(row, selector))
-            .filter_map(|row| row["trigger_id"].as_str())
-            .filter(|trigger_id| owned.contains(*trigger_id))
+            .filter_map(|row| {
+                let schedule_id = selected_schedule_id(row, selector)?;
+                let trigger_id = row["trigger_id"].as_str()?;
+                owned
+                    .contains(trigger_id)
+                    .then_some((trigger_id, schedule_id))
+            })
             .collect();
-        let [trigger_id] = matching.as_slice() else {
+        let [(trigger_id, schedule_id)] = matching.as_slice() else {
+            let names: Vec<&str> = matching.iter().map(|(id, _)| *id).collect();
             return Ok(Err(format!(
                 "{selector:?} names {} enabled schedule triggers ({}); a schedule fire needs exactly one",
-                matching.len(),
-                matching.join(", ")
+                names.len(),
+                names.join(", ")
             )));
         };
         Ok(Ok(Self {
             trigger_id: (*trigger_id).to_owned(),
+            schedule_id: schedule_id.clone(),
             prior: prior_runs(access).await?,
         }))
     }
@@ -136,18 +143,24 @@ impl DueSchedule {
     /// no request seen was not advanced by this stage's fire.
     ///
     /// Runs strictly over the trial User's authenticated `ConfigAccess::Graphql`
-    /// (`update_Trigger`), which obeys `Tenant.lean` `tenant_configuration#update`
-    /// so a tenant User can only make its own Triggers due.
+    /// (`update_Trigger`, `update_Schedule`), which obeys `Tenant.lean`
+    /// `tenant_configuration#update` so a tenant User can only make its own
+    /// schedules and Triggers due.
     pub(super) async fn observe(&self, wait: &FireWait<'_>) -> Result<SeedRead> {
         let node_did = wait.node.did();
         let filter = Filter::eq(fields::trigger::NODE_DID, node_did).and(Filter::eq(
             fields::trigger::TRIGGER_ID,
             self.trigger_id.as_str(),
         ));
-        let cursor_query = Query::select(Selection::doc_id().field(fields::trigger::NEXT_RUN_AT))
-            .filter(filter)
-            .limit(2)
-            .render();
+        let cursor_query = Query::select(
+            Selection::doc_id()
+                .field(fields::trigger::NEXT_RUN_AT)
+                .field(fields::trigger::ENABLED)
+                .field(fields::trigger::TENANT_ID),
+        )
+        .filter(filter)
+        .limit(2)
+        .render();
         let response = wait
             .access
             .read(&cursor_query)
@@ -155,14 +168,20 @@ impl DueSchedule {
             .context("reading the schedule trigger cursor")?;
         let cursor_rows = rows(&response, gents_protocol::schemas::TRIGGER_NAME);
         anyhow::ensure!(cursor_rows.len() <= 1, "ambiguous scoped schedule trigger");
-        let doc_id = cursor_rows
-            .first()
+        let trigger_row = cursor_rows.first();
+        let doc_id = trigger_row
             .and_then(|row| row.get("_docID"))
             .and_then(Value::as_str)
             .map(str::to_owned);
-        let cursor = cursor_rows
-            .first()
+        let cursor = trigger_row
             .and_then(|row| row.get("next_run_at"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let enabled = trigger_row
+            .and_then(|row| row.get("enabled"))
+            .and_then(Value::as_bool);
+        let tenant_id = trigger_row
+            .and_then(|row| row.get("tenant_id"))
             .and_then(Value::as_str)
             .map(str::to_owned);
         let current = wait.scope.snapshot();
@@ -170,33 +189,45 @@ impl DueSchedule {
             failed_fires_of_trigger(wait.access, &current, wait.since, &self.trigger_id).await?;
         let fired = fired_since(wait.access, &self.trigger_id, &self.prior).await?;
         let now = Utc::now();
-        if fired.is_none() && fires.failures.is_empty() && !due(cursor.as_deref(), now) {
-            if let Some(doc_id) = doc_id {
-                let mutation = format!(
-                    r#"mutation($input: TriggerMutationInputArg!) {{ update_Trigger(docID: "{}", input: $input) {{ _docID }} }}"#,
-                    escape_graphql_string(&doc_id)
-                );
-                let variables = json!({
-                    "input": {
-                        "next_run_at": now.to_rfc3339_opts(SecondsFormat::Secs, true)
-                    }
-                });
-                wait.access
-                    .transact_signed_conflict_rebuild("eval.schedule.make_due", |txn| {
-                        let mutation = &mutation;
-                        let variables = &variables;
-                        Box::pin(async move {
-                            txn.execute_client_signed_update(
-                                mutation,
-                                variables,
-                                gents_protocol::schemas::TRIGGER,
-                            )
-                            .await
-                            .map(|_| ())
+        if fired.is_none() && fires.failures.is_empty() && enabled != Some(false) {
+            let due_at = now.to_rfc3339_opts(SecondsFormat::Secs, true);
+            make_once_schedule_due(
+                wait.access,
+                node_did,
+                tenant_id.as_deref(),
+                &self.schedule_id,
+                now,
+                &due_at,
+            )
+            .await?;
+            if !due(cursor.as_deref(), now) {
+                if let Some(doc_id) = doc_id {
+                    let mutation = format!(
+                        r#"mutation($input: TriggerMutationInputArg!) {{ update_Trigger(docID: "{}", input: $input) {{ _docID }} }}"#,
+                        escape_graphql_string(&doc_id)
+                    );
+                    let variables = json!({
+                        "input": {
+                            "next_run_at": due_at
+                        }
+                    });
+                    wait.access
+                        .transact_signed_conflict_rebuild("eval.schedule.make_due", |txn| {
+                            let mutation = &mutation;
+                            let variables = &variables;
+                            Box::pin(async move {
+                                txn.execute_client_signed_update(
+                                    mutation,
+                                    variables,
+                                    gents_protocol::schemas::TRIGGER,
+                                )
+                                .await
+                                .map(|_| ())
+                            })
                         })
-                    })
-                    .await
-                    .context("making the schedule trigger due")?;
+                        .await
+                        .context("making the schedule trigger due")?;
+                }
             }
         }
         Ok(SeedRead {
@@ -207,19 +238,93 @@ impl DueSchedule {
     }
 }
 
-fn selected(row: &Value, selector: &ScheduleSelector) -> bool {
+async fn make_once_schedule_due(
+    access: &ConfigAccess,
+    node_did: &str,
+    tenant_id: Option<&str>,
+    schedule_id: &str,
+    now: DateTime<Utc>,
+    due_at: &str,
+) -> Result<()> {
+    let base_filter = Filter::eq(fields::schedule::NODE_DID, node_did)
+        .and(Filter::eq(fields::schedule::SCHEDULE_ID, schedule_id));
+    let schedule_filter = match tenant_id.filter(|id| !id.is_empty()) {
+        Some(tenant) => base_filter.and(Filter::eq(fields::schedule::TENANT_ID, tenant)),
+        None => base_filter.and(Filter::any([
+            Filter::eq(fields::schedule::TENANT_ID, ""),
+            Filter::is_null(fields::schedule::TENANT_ID),
+        ])),
+    };
+    let schedule_query = Query::select(Selection::doc_id().field(fields::schedule::CADENCE))
+        .filter(schedule_filter)
+        .limit(2)
+        .render();
+    let response = access
+        .read(&schedule_query)
+        .await
+        .context("reading the schedule cadence")?;
+    let schedule_rows = rows(&response, gents_protocol::schemas::SCHEDULE_NAME);
+    anyhow::ensure!(schedule_rows.len() <= 1, "ambiguous scoped schedule");
+    let Some(schedule_row) = schedule_rows.first() else {
+        return Ok(());
+    };
+    let Some(schedule_doc_id) = schedule_row.get("_docID").and_then(Value::as_str) else {
+        return Ok(());
+    };
+    let Ok(ScheduleCadence::Once { at }) =
+        serde_json::from_value::<ScheduleCadence>(schedule_row["cadence"].clone())
+    else {
+        return Ok(());
+    };
+    if !parse_once_at(&at).is_ok_and(|scheduled| scheduled > now) {
+        return Ok(());
+    }
+    let mutation = format!(
+        r#"mutation($input: ScheduleMutationInputArg!) {{ update_Schedule(docID: "{}", input: $input) {{ _docID }} }}"#,
+        escape_graphql_string(schedule_doc_id)
+    );
+    let variables = json!({
+        "input": {
+            "cadence": { "kind": "once", "at": due_at }
+        }
+    });
+    access
+        .transact_signed_conflict_rebuild("eval.schedule.make_once_due", |txn| {
+            let mutation = &mutation;
+            let variables = &variables;
+            Box::pin(async move {
+                txn.execute_client_signed_update(
+                    mutation,
+                    variables,
+                    gents_protocol::schemas::SCHEDULE,
+                )
+                .await
+                .map(|_| ())
+            })
+        })
+        .await
+        .context("making the one-shot schedule due")
+}
+
+fn selected_schedule_id(row: &Value, selector: &ScheduleSelector) -> Option<String> {
     let Ok(TriggerSource::Schedule { schedule_id }) =
         serde_json::from_value::<TriggerSource>(row["source"].clone())
     else {
-        return false;
+        return None;
     };
     let named = |wanted: &Option<String>, held: Option<&str>| {
         wanted.as_deref().is_none_or(|wanted| held == Some(wanted))
     };
-    row["enabled"].as_bool() != Some(false)
+    (row["enabled"].as_bool() != Some(false)
         && named(&selector.schedule_id, Some(&schedule_id))
         && named(&selector.trigger_id, row["trigger_id"].as_str())
-        && named(&selector.task_id, row["task_id"].as_str())
+        && named(&selector.task_id, row["task_id"].as_str()))
+    .then_some(schedule_id)
+}
+
+#[cfg(test)]
+fn selected(row: &Value, selector: &ScheduleSelector) -> bool {
+    selected_schedule_id(row, selector).is_some()
 }
 
 fn due(next_run_at: Option<&str>, now: DateTime<Utc>) -> bool {

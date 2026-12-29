@@ -253,6 +253,175 @@ async fn a_schedule_fire_stage_fires_its_schedule_once_through_the_runtime_tick(
 }
 
 #[nuclei::test]
+async fn a_schedule_fire_stage_fires_a_future_once_schedule_and_disarms_without_self_denial() {
+    let backend = ScriptedBackend::start_with_plans(
+        "frozen-model",
+        vec![StreamPlan::new(
+            "recheck bay",
+            (0..4).map(|_| StreamResponse::text("rechecked")).collect(),
+        )],
+    )
+    .unwrap();
+    let mut inference = frozen_binding(json!("frozen-profile"));
+    inference.backend["endpoint"] = json!(backend.endpoint());
+    let dir = tempfile::tempdir().unwrap();
+    let pack_dir = dir.path().join("pack");
+    write_slot_pack(&pack_dir, "gents:inference-slot:primary");
+    let path = pack_dir.join("pack_config.json");
+    let mut config: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let future_at =
+        (Utc::now() + chrono::TimeDelta::hours(24)).to_rfc3339_opts(SecondsFormat::Secs, true);
+    config["tasks"] = json!([{
+        "task_id": "recheck-task",
+        "agent_did": "gents:agent-slot:subject",
+        "prompt_template": "Recheck bay status."
+    }]);
+    config["schedules"] = json!([{
+        "schedule_id": "recheck-once",
+        "cadence": {"kind": "once", "at": future_at}
+    }]);
+    config["triggers"] = json!([{
+        "trigger_id": "recheck-trigger",
+        "task_id": "recheck-task",
+        "source": {"kind": "schedule", "schedule_id": "recheck-once"}
+    }]);
+    std::fs::write(path, serde_json::to_vec(&config).unwrap()).unwrap();
+    let mut spec = TrialSpec {
+        pack_digest: materialized_digest(&pack_dir),
+        pack_dir,
+        agent_slot: "subject".into(),
+        inference,
+        ..TrialSpec::empty_for_tests("once-schedule-fire")
+    };
+    let mut home = EmbeddedHome::create_temp("once-schedule-fire")
+        .await
+        .unwrap();
+    bind_test_evaluator(&mut spec, &mut home);
+    let workspace = dir.path().join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let installed = install(&spec, &home, &workspace, &[], Isolation::Embedded)
+        .await
+        .unwrap();
+    let agent_did = installed.agent_did.clone();
+    let (event_sources_ready, ready) = watch::channel(None);
+    let options = DocumentRuntimeOptions {
+        runtime_snapshot_observer: Some(Arc::new(EventSourcesReadyObserver(event_sources_ready))),
+        ..Default::default()
+    };
+    let (runtime, _agent) = boot_runtime(&home, home.node_identity.clone(), options)
+        .await
+        .unwrap();
+    let locator = TrialLocator {
+        trial_node_did: home.did().to_owned(),
+        peer_node_dids: Vec::new(),
+        session_id: "once-schedule-session".into(),
+        home_hint: None,
+    };
+    let scope = crate::runner::embedded::executor::scope::TrialScopeHandle::new(
+        TrialScope::from_installed(home.did(), &locator.session_id, &installed),
+    );
+    let evaluator = home.evaluator_identity(&spec.evaluator_did).unwrap();
+    let capability =
+        gents_store::identity::KeyIdentity::load_or_create(home.path().join("evaluator.key"), None)
+            .unwrap()
+            .client_signing_capability()
+            .unwrap();
+    let home_node = home.node.clone();
+    let control = InProcessNodeControl::from_booted(home, runtime, ready, None);
+    let endpoint = GraphqlEndpoint::anonymous(control.graphql_url());
+    let cluster = EvalCluster::new(
+        vec![NodeHandle::new(endpoint, Box::new(control))],
+        Scope::Dedicated,
+    )
+    .unwrap();
+    let tenant =
+        TenantHandle::from_cluster(&cluster, evaluator, capability, workspace.clone()).unwrap();
+    let cancel = CancellationToken::new();
+    let env = StageEnv {
+        agent_did: &agent_did,
+        peer_agent_dids: &[],
+        cancel: &cancel,
+        cluster: &cluster,
+        tenant: &tenant,
+        pooled_wave_concurrency: None,
+        locator: &locator,
+        scope: &scope,
+        fixture: None,
+        bindings: None,
+    };
+
+    let stage = |stage_id: &str| StageSpec {
+        stage_id: stage_id.into(),
+        prompt: String::new(),
+        seed: Some(FixtureDocument {
+            collection: FIRE_SCHEDULE.into(),
+            document: json!({"schedule_id": "recheck-once"}),
+            session_readers: Vec::new(),
+            session_agent_owned: false,
+            expired_client_request: false,
+        }),
+        expect_fire: true,
+        deadline_secs: Some(UNREACHED_DEADLINE.as_secs()),
+        settle: false,
+        continuation: None,
+        review_previous: false,
+        node: None,
+        captures: vec![Capture::Runs {
+            name: "runs".into(),
+            trigger_id: Some("recheck-trigger".into()),
+            source_collection: None,
+            of_seed: false,
+            node: None,
+        }],
+    };
+
+    let first = run_stage(&spec, &env, &stage("recheck"), true).await;
+    let trigger_state = gents_store::test_support::rows_when(
+        home_node.as_ref(),
+        "Trigger",
+        r#"{ Trigger(filter: { trigger_id: { _eq: "recheck-trigger" } }) { enabled next_run_at last_status fire_count } }"#,
+        |data| {
+            data["Trigger"]
+                .as_array()
+                .and_then(|rows| rows.first())
+                .is_some_and(|row| {
+                    row["enabled"].as_bool() == Some(false)
+                        && row["last_status"].as_str() == Some("fired")
+                })
+        },
+    )
+    .await;
+    let second = run_stage(&spec, &env, &stage("recheck_again"), true).await;
+    cluster.shutdown().await;
+
+    let fired_request = first
+        .request_id
+        .as_deref()
+        .unwrap_or_else(|| panic!("once stage fired no request: {:?}", first.failure_detail));
+    assert_eq!(first.failure_kind, None, "{:?}", first.failure_detail);
+    assert_eq!(
+        first.terminal_state,
+        Some(gents_protocol::client_protocol::RequestLifecycleState::Completed)
+    );
+    let runs = rows(&first, "runs");
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert_eq!(runs[0]["request_id"], fired_request);
+    assert_eq!(runs[0]["trigger_id"], "recheck-trigger");
+
+    let trigger_rows = trigger_state["Trigger"].as_array().unwrap();
+    assert_eq!(trigger_rows.len(), 1, "{trigger_rows:?}");
+    assert_eq!(trigger_rows[0]["enabled"].as_bool(), Some(false));
+    assert!(trigger_rows[0]["next_run_at"].is_null());
+    assert_eq!(trigger_rows[0]["last_status"].as_str(), Some("fired"));
+    assert_eq!(trigger_rows[0]["fire_count"].as_i64(), Some(1));
+
+    assert_eq!(
+        (second.request_id, second.failure_kind),
+        (None, Some(OutcomeKind::ModelAcceptance))
+    );
+}
+
+#[nuclei::test]
 async fn a_harness_seed_with_nothing_configured_names_what_is_missing() {
     let dir = tempfile::tempdir().unwrap();
     let (home, spec, _agent) = configured_trial(dir.path(), "harness-unconfigured").await;

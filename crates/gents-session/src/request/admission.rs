@@ -1467,6 +1467,121 @@ pub async fn load_request_context_in_txn(
 }
 
 #[cfg(feature = "embedded-node")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum TriggerSourceObservation {
+    Event,
+    ScheduleRecurring,
+    ScheduleOnce,
+    ScheduleMissing,
+}
+
+#[cfg(feature = "embedded-node")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum TriggerLastStatus {
+    None,
+    Fired,
+    Duplicate,
+    Skipped,
+    Error,
+    Unacknowledged,
+    BudgetExhausted,
+}
+
+#[cfg(feature = "embedded-node")]
+impl TriggerLastStatus {
+    fn from_wire(value: Option<&str>) -> Self {
+        match value {
+            None | Some("") => Self::None,
+            Some("fired") => Self::Fired,
+            Some("duplicate") => Self::Duplicate,
+            Some("skipped") => Self::Skipped,
+            Some("error") => Self::Error,
+            Some("unacknowledged") => Self::Unacknowledged,
+            Some(value) if value == gents_documents::BUDGET_EXHAUSTED_STATUS => {
+                Self::BudgetExhausted
+            }
+            Some(_) => Self::Error,
+        }
+    }
+}
+
+#[cfg(feature = "embedded-node")]
+fn automated_trigger_available(
+    enabled: bool,
+    source: TriggerSourceObservation,
+    next_run_at_cleared: bool,
+    last_status: TriggerLastStatus,
+) -> bool {
+    enabled
+        || (source == TriggerSourceObservation::ScheduleOnce
+            && next_run_at_cleared
+            && matches!(
+                last_status,
+                TriggerLastStatus::Fired | TriggerLastStatus::Duplicate
+            ))
+}
+
+#[cfg(feature = "embedded-node")]
+async fn observe_automated_trigger_source(
+    access: &gents_store::config_client::ConfigAccess,
+    node_did: &str,
+    tenant_id: &str,
+    source: &gents_documents::TriggerSource,
+    enabled: bool,
+) -> AdmissionResult<TriggerSourceObservation> {
+    #[derive(Deserialize)]
+    struct ScheduleRow {
+        cadence: gents_documents::ScheduleCadence,
+    }
+    use gents_protocol::document_query::{
+        fields::schedule as schedule_fields, Filter, Query, Selection,
+    };
+    match source {
+        gents_documents::TriggerSource::Event { .. } => Ok(TriggerSourceObservation::Event),
+        gents_documents::TriggerSource::Schedule { schedule_id } if !enabled => {
+            let schedule_tenant_filter = if tenant_id.is_empty() {
+                Filter::any([
+                    Filter::eq(schedule_fields::TENANT_ID, ""),
+                    Filter::is_null(schedule_fields::TENANT_ID),
+                ])
+            } else {
+                Filter::eq(schedule_fields::TENANT_ID, tenant_id)
+            };
+            let schedule_query = Query::select(Selection::doc_id().field(schedule_fields::CADENCE))
+                .filter(Filter::eq(schedule_fields::SCHEDULE_ID, schedule_id))
+                .filter(Filter::eq(schedule_fields::NODE_DID, node_did))
+                .filter(schedule_tenant_filter)
+                .render();
+            let schedules: Vec<ScheduleRow> = access
+                .run_configuration(node_did, &schedule_query, &["Schedule"])
+                .await
+                .map_err(AgentRequestAdmissionError::unavailable)
+                .and_then(|response| {
+                    serde_json::from_value(response["data"]["Schedule"].clone())
+                        .map_err(AgentRequestAdmissionError::denied)
+                })?;
+            Ok(match schedules.as_slice() {
+                [schedule] => match schedule.cadence {
+                    gents_documents::ScheduleCadence::Once { .. } => {
+                        TriggerSourceObservation::ScheduleOnce
+                    }
+                    gents_documents::ScheduleCadence::Interval { .. }
+                    | gents_documents::ScheduleCadence::Cron { .. } => {
+                        TriggerSourceObservation::ScheduleRecurring
+                    }
+                },
+                _ => TriggerSourceObservation::ScheduleMissing,
+            })
+        }
+        gents_documents::TriggerSource::Schedule { .. } => {
+            Ok(TriggerSourceObservation::ScheduleRecurring)
+        }
+    }
+}
+
+#[cfg(feature = "embedded-node")]
 async fn verify_automated_trigger_source(
     node: &Arc<EmbeddedNode>,
     kind: &str,
@@ -1484,6 +1599,10 @@ async fn verify_automated_trigger_source(
         task_id: String,
         source: gents_documents::TriggerSource,
         enabled: bool,
+        #[serde(default)]
+        next_run_at: Option<String>,
+        #[serde(default)]
+        last_status: Option<String>,
     }
     #[derive(Deserialize)]
     struct TaskRow {
@@ -1504,7 +1623,9 @@ async fn verify_automated_trigger_source(
             .field(trigger_fields::NODE_DID)
             .field(trigger_fields::TASK_ID)
             .field(trigger_fields::SOURCE)
-            .field(trigger_fields::ENABLED),
+            .field(trigger_fields::ENABLED)
+            .field(trigger_fields::NEXT_RUN_AT)
+            .field(trigger_fields::LAST_STATUS),
     )
     .filter(Filter::eq(trigger_fields::DOC_ID, doc))
     .limit(1)
@@ -1522,18 +1643,35 @@ async fn verify_automated_trigger_source(
         "runtime trigger no longer exists; it was removed before this fire ran",
     )?;
     let trigger = &triggers[0];
+    let tenant_id = trigger.tenant_id.as_deref().unwrap_or("");
+    let identity_matches = trigger.trigger_id == trigger_id
+        && trigger.node_did == node_did
+        && matches!(
+            (&trigger.source, kind),
+            (gents_documents::TriggerSource::Event { .. }, "event")
+                | (gents_documents::TriggerSource::Schedule { .. }, "schedule")
+        );
+    let source_observation = observe_automated_trigger_source(
+        &access,
+        node_did,
+        tenant_id,
+        &trigger.source,
+        trigger.enabled,
+    )
+    .await?;
+    let available = automated_trigger_available(
+        trigger.enabled,
+        source_observation,
+        trigger
+            .next_run_at
+            .as_deref()
+            .is_none_or(|value| value.trim().is_empty()),
+        TriggerLastStatus::from_wire(trigger.last_status.as_deref()),
+    );
     deny_if(
-        trigger.enabled
-            && trigger.trigger_id == trigger_id
-            && trigger.node_did == node_did
-            && matches!(
-                (&trigger.source, kind),
-                (gents_documents::TriggerSource::Event { .. }, "event")
-                    | (gents_documents::TriggerSource::Schedule { .. }, "schedule")
-            ),
+        identity_matches && available,
         "runtime trigger physical source, node, kind, or availability changed",
     )?;
-    let tenant_id = trigger.tenant_id.as_deref().unwrap_or("");
     let task_tenant_filter = if tenant_id.is_empty() {
         Filter::any([
             Filter::eq(task_fields::TENANT_ID, ""),
@@ -2432,6 +2570,137 @@ mod tests {
         )
         .await
         .is_err());
+    }
+
+    #[nuclei::test]
+    async fn automated_trigger_availability_conformance_matches_verify_automated_trigger_source() {
+        use super::{TriggerLastStatus, TriggerSourceObservation};
+        use gents_lean_vocab::families::enrollment_automated_trigger_available as family;
+        use gents_protocol::document_query::{fields::trigger as fields, Filter, Input, Update};
+
+        fn wire_status(status: TriggerLastStatus) -> Option<&'static str> {
+            match status {
+                TriggerLastStatus::None => None,
+                TriggerLastStatus::Fired => Some("fired"),
+                TriggerLastStatus::Duplicate => Some("duplicate"),
+                TriggerLastStatus::Skipped => Some("skipped"),
+                TriggerLastStatus::Error => Some("error"),
+                TriggerLastStatus::Unacknowledged => Some("unacknowledged"),
+                TriggerLastStatus::BudgetExhausted => {
+                    Some(gents_documents::BUDGET_EXHAUSTED_STATUS)
+                }
+            }
+        }
+
+        let node_db = gents_store::test_support::TestStore::start(
+            "automated-trigger-availability-conformance",
+            crate::test_support::no_lifecycle_plugins(),
+        )
+        .await;
+        let node = node_db.node.clone();
+        let node_did = node_db.node_identity.did().to_owned();
+        let seed = format!(
+            r#"mutation {{
+                task: create_Task(input: {{
+                    task_id: "task-1", node_did: "{node_did}", agent_did: "agent-1",
+                    prompt_template: "run", enabled: true
+                }}) {{ _docID }}
+                sched_recurring: create_Schedule(input: {{
+                    schedule_id: "sched-recurring", node_did: "{node_did}",
+                    cadence: {{ kind: "interval", interval_secs: 60 }}
+                }}) {{ _docID }}
+                sched_once: create_Schedule(input: {{
+                    schedule_id: "sched-once", node_did: "{node_did}",
+                    cadence: {{ kind: "once", at: "2030-01-01T00:00:00Z" }}
+                }}) {{ _docID }}
+                trig_event: create_Trigger(input: {{
+                    trigger_id: "trig-event", node_did: "{node_did}", task_id: "task-1",
+                    source: {{ kind: "event", event_source_id: "events" }}, enabled: true, concurrency: "serial"
+                }}) {{ _docID }}
+                trig_recurring: create_Trigger(input: {{
+                    trigger_id: "trig-recurring", node_did: "{node_did}", task_id: "task-1",
+                    source: {{ kind: "schedule", schedule_id: "sched-recurring" }}, enabled: true, concurrency: "serial"
+                }}) {{ _docID }}
+                trig_once: create_Trigger(input: {{
+                    trigger_id: "trig-once", node_did: "{node_did}", task_id: "task-1",
+                    source: {{ kind: "schedule", schedule_id: "sched-once" }}, enabled: true, concurrency: "serial"
+                }}) {{ _docID }}
+                trig_missing: create_Trigger(input: {{
+                    trigger_id: "trig-missing", node_did: "{node_did}", task_id: "task-1",
+                    source: {{ kind: "schedule", schedule_id: "sched-missing" }}, enabled: true, concurrency: "serial"
+                }}) {{ _docID }}
+            }}"#,
+        );
+        let response = node.execute(&seed).await;
+        assert!(
+            !response.has_errors(),
+            "seed automated trigger conformance fixtures: {:?}",
+            response.errors
+        );
+        let doc_id_of = |alias: &str| -> String {
+            response
+                .data
+                .as_ref()
+                .and_then(|data| data.get(alias))
+                .and_then(|rows| rows.as_array())
+                .and_then(|rows| rows.first())
+                .and_then(|row| row.get("_docID"))
+                .and_then(|value| value.as_str())
+                .unwrap_or_else(|| panic!("missing _docID for {alias}"))
+                .to_owned()
+        };
+        let event_doc = doc_id_of("trig_event");
+        let recurring_doc = doc_id_of("trig_recurring");
+        let once_doc = doc_id_of("trig_once");
+        let missing_doc = doc_id_of("trig_missing");
+
+        let cases = family::cases::<TriggerLastStatus, TriggerSourceObservation>();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let (kind, trigger_id, trigger_doc_id) = match case.input.source {
+                TriggerSourceObservation::Event => ("event", "trig-event", event_doc.as_str()),
+                TriggerSourceObservation::ScheduleRecurring => {
+                    ("schedule", "trig-recurring", recurring_doc.as_str())
+                }
+                TriggerSourceObservation::ScheduleOnce => {
+                    ("schedule", "trig-once", once_doc.as_str())
+                }
+                TriggerSourceObservation::ScheduleMissing => {
+                    ("schedule", "trig-missing", missing_doc.as_str())
+                }
+            };
+            let mut input = Input::new().set(fields::ENABLED, case.input.enabled);
+            input = if case.input.next_run_at_cleared {
+                input.set_null(fields::NEXT_RUN_AT)
+            } else {
+                input.set(fields::NEXT_RUN_AT, "2030-01-01T00:00:00Z")
+            };
+            input = match wire_status(case.input.last_status) {
+                Some(status) => input.set(fields::LAST_STATUS, status),
+                None => input.set_null(fields::LAST_STATUS),
+            };
+            let update =
+                Update::matching(Filter::eq(fields::DOC_ID, trigger_doc_id), input).render();
+            gents_store::config_client::ConfigAccess::write_local_rendered(
+                &node,
+                "test.automated_trigger_availability_case",
+                &update,
+            )
+            .await
+            .expect("update Trigger conformance case");
+            let observed = super::verify_automated_trigger_source(
+                &node,
+                kind,
+                trigger_id,
+                Some(trigger_doc_id),
+                "agent-1",
+                &node_did,
+            )
+            .await
+            .is_ok();
+            case.check(observed);
+        }
+        node.shutdown().await.expect("shut down test node");
     }
 
     #[nuclei::test]

@@ -807,4 +807,85 @@ theorem admitted_request_within_configured_hop_bound
     request.hop ≤ bound := by
   simpa [CausalHop.admitHop, hbound] using hadmit.2.2.2.2.2.2
 
+/-- Physical trigger source and schedule cadence observed at automated-trigger
+request admission (`verify_automated_trigger_source`). -/
+inductive TriggerSourceObservation where
+  | event
+  | scheduleRecurring
+  | scheduleOnce
+  | scheduleMissing
+  deriving DecidableEq, Repr
+
+/-- Coarse runtime status recorded on the `Trigger` document when automated
+trigger availability is checked at request admission. -/
+inductive TriggerLastStatus where
+  | none
+  | fired
+  | duplicate
+  | skipped
+  | error
+  | unacknowledged
+  | budgetExhausted
+  deriving DecidableEq, Repr
+
+/-- Whether an automated trigger's availability admits a pending request whose
+physical trigger document, node, and source kind still match.
+
+Decision: an enabled trigger is always available. A disabled trigger is denied
+except when it is a one-shot (`once`) schedule trigger that disarmed itself
+immediately after materializing its fire (`enabled = false`,
+`next_run_at = null`, `last_status ∈ {"fired", "duplicate"}`, and its
+referenced `Schedule` still exists with `cadence = once`). Because
+`ScheduleSource` disarms a one-shot trigger asynchronously right after
+materializing the `AgentRequest` and before request admission runs, denying
+that self-disarmed state would self-deny every one-shot schedule fire.
+
+An operator disabling an event trigger, a recurring (`interval`/`cron`)
+schedule trigger, a one-shot trigger before it fires or after a skip/error/
+budget-stop, a one-shot trigger whose `Schedule` was removed or changed away
+from `once`, or a re-armed one-shot trigger whose `next_run_at` cursor is still
+present is denied. -/
+def automatedTriggerAvailable
+    (enabled : Bool)
+    (source : TriggerSourceObservation)
+    (nextRunAtCleared : Bool)
+    (lastStatus : TriggerLastStatus) : Bool :=
+  enabled ||
+    (source == .scheduleOnce &&
+      nextRunAtCleared &&
+      (lastStatus == .fired || lastStatus == .duplicate))
+
+theorem enabled_automated_trigger_is_available
+    (source : TriggerSourceObservation) (nextRunAtCleared : Bool)
+    (lastStatus : TriggerLastStatus) :
+    automatedTriggerAvailable true source nextRunAtCleared lastStatus = true := rfl
+
+theorem disabled_event_trigger_is_denied
+    (nextRunAtCleared : Bool) (lastStatus : TriggerLastStatus) :
+    automatedTriggerAvailable false .event nextRunAtCleared lastStatus = false := rfl
+
+theorem disabled_recurring_schedule_trigger_is_denied
+    (nextRunAtCleared : Bool) (lastStatus : TriggerLastStatus) :
+    automatedTriggerAvailable false .scheduleRecurring nextRunAtCleared lastStatus = false := rfl
+
+theorem disabled_missing_schedule_trigger_is_denied
+    (nextRunAtCleared : Bool) (lastStatus : TriggerLastStatus) :
+    automatedTriggerAvailable false .scheduleMissing nextRunAtCleared lastStatus = false := rfl
+
+theorem disabled_once_trigger_with_cursor_is_denied
+    (lastStatus : TriggerLastStatus) :
+    automatedTriggerAvailable false .scheduleOnce false lastStatus = false := by
+  cases lastStatus <;> rfl
+
+theorem disabled_once_trigger_without_fire_status_is_denied
+    (nextRunAtCleared : Bool) (lastStatus : TriggerLastStatus)
+    (hnotFired : lastStatus ≠ .fired) (hnotDup : lastStatus ≠ .duplicate) :
+    automatedTriggerAvailable false .scheduleOnce nextRunAtCleared lastStatus = false := by
+  cases lastStatus <;> simp_all [automatedTriggerAvailable]
+
+theorem self_disarmed_once_trigger_is_available :
+    automatedTriggerAvailable false .scheduleOnce true .fired = true ∧
+      automatedTriggerAvailable false .scheduleOnce true .duplicate = true :=
+  ⟨rfl, rfl⟩
+
 end Enrollment
