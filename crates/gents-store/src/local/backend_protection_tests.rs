@@ -902,6 +902,207 @@ async fn a_store_with_another_versions_schema_is_refused_byte_identical() -> any
     Ok(())
 }
 
+/// A shared home from the previous lineage (`v5` / old Household policy ID)
+/// with a recorded `.gents-embedded-vera-deployment` and manifest is refused
+/// cleanly before any persistent reachability write can touch the deployment
+/// record, leaving the manifest, `.gents-embedded-vera-deployment`, and store
+/// byte-identical.
+#[nuclei::test]
+async fn previous_lineage_shared_home_is_refused_without_touching_deployment_or_store(
+) -> anyhow::Result<()> {
+    use super::backend_protection::{
+        refuse_other_lineage, BackendProtectionError, PROVENANCE_MARKER,
+    };
+    use super::document_acp::{Deployment, HeldKeys, SharedDevice, DEPLOYMENT_RECORD};
+    use super::store_migration::{manifest_path, read_manifest, write_manifest, LINEAGE_VERSION};
+    use gents_protocol::operations::install_repair::IncompatibleStoreKind;
+
+    let directory = tempfile::tempdir()?;
+    let home = directory.path().to_owned();
+    let store = locked_fresh_store(&home, DocumentAcp::Local, &VeraConnection::default()).await?;
+    let data = store.data.clone();
+    let deployment_path = data.join(DEPLOYMENT_RECORD);
+    let deployment = Deployment {
+        consensus_key: "00".repeat(32),
+        keys: Some(HeldKeys::Sealed),
+        connection: VeraConnection::Shared {
+            account: identity::Did::new(store.node.did())?,
+            device: SharedDevice::Active,
+        },
+        transport: None,
+        listen: Some("127.0.0.1:41234".parse()?),
+        interface: None,
+        dialable: None,
+        devices: Vec::new(),
+        membership: None,
+        joined: false,
+        pending: None,
+        pending_handover: None,
+        pending_device_add: None,
+        pending_pairing_grants: Vec::new(),
+    };
+    std::fs::write(&deployment_path, serde_json::to_vec(&deployment)?)?;
+
+    let original_manifest = read_manifest(&data)?.context("fresh manifest")?;
+    let mut old_manifest = original_manifest.clone();
+    old_manifest.lineage = LINEAGE_VERSION - 1;
+    old_manifest.policy_ids.household =
+        "00000000000000000000000000000000000000000000000000000000000000v5".to_owned();
+    write_manifest(&data, &old_manifest)?;
+    let v5_marker = data.join(format!(
+        "{}{}",
+        super::store_migration::MARKER_PREFIX,
+        LINEAGE_VERSION - 1
+    ));
+    std::fs::rename(data.join(PROVENANCE_MARKER), &v5_marker)?;
+    let before = store_bytes(&home)?;
+    let manifest_before = std::fs::read(manifest_path(&data))?;
+    let deployment_before = std::fs::read(&deployment_path)?;
+
+    let refused_before_lock = refuse_other_lineage(&data)
+        .expect_err("v5 shared home must be refused before acquiring the store lock");
+    assert_eq!(
+        super::storage_backend::incompatible_store(&refused_before_lock, &data)
+            .context("typed incompatible store refusal")?
+            .kind,
+        IncompatibleStoreKind::OtherVersionSchema
+    );
+    let refused_open = ProtectedBackendStore::open(&data, &store.key, &store.lock)
+        .await
+        .err()
+        .context("v5 shared home must be refused by ProtectedBackendStore::open")?;
+    assert_eq!(
+        super::storage_backend::incompatible_store(&refused_open, &data)
+            .context("typed open refusal")?
+            .kind,
+        IncompatibleStoreKind::OtherVersionSchema
+    );
+    assert_eq!(std::fs::read(manifest_path(&data))?, manifest_before);
+    assert_eq!(std::fs::read(&deployment_path)?, deployment_before);
+    assert_eq!(store_bytes(&home)?, before);
+
+    std::fs::rename(&v5_marker, data.join(PROVENANCE_MARKER))?;
+    write_manifest(&data, &original_manifest)?;
+    let builder = super::backend_protection::configure_temporary_node(
+        super::store_key::persistent_builder(
+            &data,
+            &store.key,
+            super::storage_backend::StoreMemory::SERVER,
+        )?,
+        "defra-temp-v5-shared-test",
+    );
+    super::backend_protection::with_default_pool_held(
+        Box::pin(async {
+            let node = builder.build().await?;
+            let patch = serde_json::json!([{
+                "op": "add",
+                "path": "/AgentRequest/Fields/-",
+                "value": {"Name": "incompatible_policy_release_field", "Kind": "String"}
+            }])
+            .to_string();
+            use crate::node_scope::ContextCalls as _;
+            let node_context = defra_core::RequestContext::default()
+                .with_identity(Some(store.node.did().to_owned()));
+            node.patch_collection_as(&node_context, &patch).await?;
+            node.shutdown().await?;
+            Ok::<_, anyhow::Error>(())
+        }),
+        anyhow::Error::from,
+        |error| anyhow::anyhow!("{error}"),
+    )
+    .await?;
+    home::wait_for_engine_release(&data).await?;
+    std::fs::write(
+        data.join(super::store_compat::COMPATIBILITY_STAMP),
+        "old-policy-stamp",
+    )?;
+    let before_compat = store_bytes(&home)?;
+    let deployment_before_compat = std::fs::read(&deployment_path)?;
+    let refused_compat = ProtectedBackendStore::open(&data, &store.key, &store.lock)
+        .await?
+        .check_compatibility(&store.key, None)
+        .await
+        .err()
+        .context("incompatible store must be refused by check_compatibility")?;
+    assert!(
+        matches!(refused_compat, BackendProtectionError::Incompatible(_)),
+        "{refused_compat:?}"
+    );
+    assert_eq!(std::fs::read(&deployment_path)?, deployment_before_compat);
+    assert_eq!(store_bytes(&home)?, before_compat);
+    Ok(())
+}
+
+#[cfg(feature = "vera")]
+#[nuclei::test]
+async fn incompatible_vera_home_is_refused_without_touching_recorded_deployment(
+) -> anyhow::Result<()> {
+    use super::backend_protection::BackendProtectionError;
+    use super::document_acp::DEPLOYMENT_RECORD;
+
+    let directory = tempfile::tempdir()?;
+    let home = directory.path().to_owned();
+    let store = locked_fresh_store(
+        &home,
+        DocumentAcp::Vera,
+        &VeraConnection::Solo {
+            sealed_bulletin: false,
+        },
+    )
+    .await?;
+    let data = store.data.clone();
+    let deployment_path = data.join(DEPLOYMENT_RECORD);
+    let deployment_before = std::fs::read(&deployment_path)?;
+    assert!(!deployment_before.is_empty());
+    let builder = super::backend_protection::configure_temporary_node(
+        super::store_key::persistent_builder(
+            &data,
+            &store.key,
+            super::storage_backend::StoreMemory::SERVER,
+        )?,
+        "defra-temp-vera-compat-test",
+    );
+    super::backend_protection::with_default_pool_held(
+        Box::pin(async {
+            let node = builder.build().await?;
+            let patch = serde_json::json!([{
+                "op": "add",
+                "path": "/AgentRequest/Fields/-",
+                "value": {"Name": "incompatible_vera_field", "Kind": "String"}
+            }])
+            .to_string();
+            use crate::node_scope::ContextCalls as _;
+            let node_context = defra_core::RequestContext::default()
+                .with_identity(Some(store.node.did().to_owned()));
+            node.patch_collection_as(&node_context, &patch).await?;
+            node.shutdown().await?;
+            Ok::<_, anyhow::Error>(())
+        }),
+        anyhow::Error::from,
+        |error| anyhow::anyhow!("{error}"),
+    )
+    .await?;
+    home::wait_for_engine_release(&data).await?;
+    std::fs::write(
+        data.join(super::store_compat::COMPATIBILITY_STAMP),
+        "old-vera-policy-stamp",
+    )?;
+    let before = store_bytes(&home)?;
+    let refused = ProtectedBackendStore::open(&data, &store.key, &store.lock)
+        .await?
+        .check_compatibility(&store.key, None)
+        .await
+        .err()
+        .context("incompatible Vera store must be refused by check_compatibility")?;
+    assert!(
+        matches!(refused, BackendProtectionError::Incompatible(_)),
+        "{refused:?}"
+    );
+    assert_eq!(std::fs::read(&deployment_path)?, deployment_before);
+    assert_eq!(store_bytes(&home)?, before);
+    Ok(())
+}
+
 #[nuclei::test]
 async fn preflight_finishes_promoted_staged_migration_and_reclaims_retired_source(
 ) -> anyhow::Result<()> {

@@ -80,7 +80,11 @@ async fn folded_session_message_waits_for_exact_head_and_replays_once() {
         .await
         .unwrap();
     let created = owner
-        .write("test.folded_head", &head.graphql_mutation().unwrap())
+        .write(
+            "test.folded_head",
+            &gents_store::test_support::filed_rows_as(&owner, &head.graphql_mutation().unwrap())
+                .await,
+        )
         .await
         .unwrap();
     let head_doc = gents_store::graphql::created_doc_id(&created, "AgentRequest").unwrap();
@@ -125,7 +129,10 @@ async fn folded_session_message_waits_for_exact_head_and_replays_once() {
                 );
             }
             let foreign = owner
-                .write("test.foreign_head", &foreign_create)
+                .write(
+                    "test.foreign_head",
+                    &gents_store::test_support::filed_rows_as(&owner, &foreign_create).await,
+                )
                 .await
                 .unwrap();
             (
@@ -413,8 +420,7 @@ async fn nested_delegation_answers_from_the_retried_wake() {
     };
     let nested = owner
         .write(
-            "test.nested_call",
-            &format!(
+            "test.nested_call", &gents_store::test_support::filed_rows_as(&owner, &format!(
                 r#"mutation {{ create_AgentToolCall(input: {{ tool_call_key: "nested-helper-call", request_id: "{}", request_doc_id: "{}", session_id: "{}", agent_did: "{}", node_did: "{}", requester_did: "{}", tool_name: "{}", tool_call_id: "nested-helper", status: "pending", lifecycle_state: "pending", await_mode: "background" }}) {{ _docID }} }}"#,
                 escape_graphql_string(&caused_id),
                 escape_graphql_string(&caused_request_doc_id),
@@ -423,7 +429,7 @@ async fn nested_delegation_answers_from_the_retried_wake() {
                 escape_graphql_string(did),
                 escape_graphql_string(&requester),
                 gents_protocol::tool_names::AGENT_TOOL_NAME,
-            ),
+            )).await,
         )
         .await
         .unwrap();
@@ -492,8 +498,7 @@ async fn nested_delegation_answers_from_the_retried_wake() {
     );
     owner
         .write(
-            "test.nested_notice",
-            &format!(
+            "test.nested_notice", &gents_store::test_support::filed_rows_as(&owner, &format!(
                 r#"mutation {{ create_AgentMessage(input: {{ message_key: "{}", session_id: "{}", node_did: "{}", requester_did: "{}", request_doc_id: "{}", sequence: 1000000, role: "user", created_at: "{}" }}) {{ _docID }} }}"#,
                 escape_graphql_string(&background_completion_notification_message_key(
                     &nested_doc,
@@ -504,7 +509,7 @@ async fn nested_delegation_answers_from_the_retried_wake() {
                 escape_graphql_string(&requester),
                 escape_graphql_string(&wake_doc),
                 chrono::Utc::now().to_rfc3339(),
-            ),
+            )).await,
         )
         .await
         .unwrap();

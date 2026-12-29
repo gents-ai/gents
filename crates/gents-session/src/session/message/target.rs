@@ -46,6 +46,8 @@ pub async fn load_caller_session_tools(
         .map(Option::unwrap_or_default)
 }
 
+/// The one session `session_id` names, on this Node or a target's, that the
+/// caller may message.
 pub async fn resolve_send_target(
     node: &Arc<EmbeddedNode>,
     caller_node_did: &str,
@@ -53,24 +55,24 @@ pub async fn resolve_send_target(
     tools: &AgentToolConfig,
     session_id: &str,
 ) -> Result<Option<SessionMessageTarget>> {
-    let Some(session) = crate::session::origin::load_session(
+    let mut allowed = crate::session::origin::load_sessions_named(
         &ConfigAccess::local_as(node.clone(), identity::Did::new(caller_agent_did)?),
         session_id,
-        Some(caller_agent_did),
+        caller_agent_did,
     )
     .await?
-    else {
-        return Ok(None);
-    };
-    Ok(
-        session_target_allowed(&session, caller_node_did, caller_agent_did, tools).then_some(
-            SessionMessageTarget {
-                node_did: session.node_did,
-                agent_did: session.agent_did,
-                session_id: session.session_id,
-            },
-        ),
-    )
+    .into_iter()
+    .filter(|session| session_target_allowed(session, caller_node_did, caller_agent_did, tools));
+    let target = allowed.next();
+    anyhow::ensure!(
+        allowed.next().is_none(),
+        "session {session_id} is ambiguous"
+    );
+    Ok(target.map(|session| SessionMessageTarget {
+        node_did: session.node_did,
+        agent_did: session.agent_did,
+        session_id: session.session_id,
+    }))
 }
 
 pub fn session_target_allowed(

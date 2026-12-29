@@ -725,6 +725,9 @@ async fn serve_foreground(
     let server_identity =
         resolve_server_identity(&args, init_config.as_ref(), &home_dir, &node_name)?;
     let identity = server_identity.identity;
+    let protected_backend = protected_backend
+        .check_compatibility(&backend_store_key, args.transport_account.as_ref())
+        .await?;
     {
         let reach_data_dir = data_dir.clone();
         let own_node = identity.did().to_owned();

@@ -343,7 +343,9 @@ def invokeOnlySessionActions : List Action :=
 def requestSessionChanges : List Action :=
   [ .check strangerDid "delivered_requests" "remote-request" "read"
   , .grant (actorRelation "sessions" "wife-session" "reader" strangerDid)
+  , .grant (actorRelation "sessions" "wife-session" "working_agent" agentDid)
   , .grant ⟨"delivered_requests", "remote-request", "session", .object "sessions" "wife-session"⟩
+  , .revoke (actorRelation "sessions" "wife-session" "working_agent" agentDid)
   , .check strangerDid "delivered_requests" "remote-request" "read"
   , .revoke (actorRelation "sessions" "wife-session" "reader" strangerDid)
   , .check strangerDid "delivered_requests" "remote-request" "read" ]

@@ -95,10 +95,13 @@ fn scoped_request_fact_query(
     session_id: &str,
     requester_scope: Option<Option<&str>>,
 ) -> gents_protocol::document_query::Rendered {
-    use gents_protocol::document_query::{fields::agent_request as fields, Filter, Query};
+    use gents_protocol::document_query::{
+        fields::agent_request as fields, filed_under_session, Filter, Query,
+    };
     let mut query = Query::select(request_fact_selection())
         .filter(Filter::eq(fields::NODE_DID, node_did))
         .filter(Filter::eq(fields::SESSION_ID, session_id))
+        .filter(filed_under_session(node_did, session_id))
         .filter(Filter::eq(fields::PURPOSE, "normal"));
     match requester_scope {
         None => {}
@@ -122,7 +125,7 @@ fn scoped_request_sessions_filter(
         gents_store::graphql::graphql_string_list_literal(session_ids.iter().map(String::as_str));
     let requester_filter = requester_filter(requester_scope);
     format!(
-        r#"filter: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _in: {session_ids} }}, purpose: {{ _eq: "normal" }}{requester_filter} }}"#
+        r#"filter: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _in: {session_ids} }}, filed_under: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _in: {session_ids} }} }}, purpose: {{ _eq: "normal" }}{requester_filter} }}"#
     )
 }
 
@@ -173,7 +176,7 @@ fn request_fact_query(filter: &str) -> String {
     format!(
         r#"{{
             AgentRequest({filter}) {{
-                _docID request_id node_did session_id requester_did agent_did created_at lifecycle_state
+                _docID request_id node_did session_id filed_under {{ node_did session_id }} requester_did agent_did created_at lifecycle_state
                 terminalized_at request_hop
             }}
         }}"#

@@ -1,4 +1,5 @@
-type AgentRequestRetryBudget @policy(id: "$household", resource: "request_retry_budgets") {
+type AgentRequestRetryBudget @governed(root: "gents") @policy(id: "$household", resource: "request_retry_budgets") {
+    request: AgentRequest @immutable @policy(relation: "parent")
     # The successor budget a request's first claim pins
     # (Lean Request.PinnedRetryBudget, Identity.RequestRetryBudget): created
     # once by the request's Node, which signs node_did, request_doc_id and

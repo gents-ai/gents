@@ -8,11 +8,14 @@ pub mod discovery;
 mod discovery;
 mod inference;
 mod investigation;
-pub use investigation::load_session_investigation;
+#[cfg(any(test, feature = "test-fixtures"))]
+mod investigation_fixture;
 use investigation::{
     AgentDetailRow, CompactionConfigDetailRow, ContextDetailRow, ProfileDetailRow,
     ToolCallDetailRow,
 };
+#[cfg(any(test, feature = "test-fixtures"))]
+pub use investigation_fixture::load_session_investigation;
 mod retrieval;
 mod snapshot;
 pub use snapshot::load_session_history_snapshot_with_access;

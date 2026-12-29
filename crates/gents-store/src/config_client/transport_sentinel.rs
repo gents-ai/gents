@@ -164,11 +164,12 @@ pub async fn revoke_device_grants(
     };
     let subject = vera_delegation::SubjectRef::Actor(device.to_string());
     let mut revocations = Vec::new();
-    for (resource, object_id, relation) in [
-        ("device_groups", scope.group.as_str(), "member"),
-        ("nodes", node_document, "transport_publisher"),
-        ("nodes", node_document, "runtime_reader"),
-    ] {
+    let on_node = super::device_group::DEVICE_NODE_RELATIONS
+        .into_iter()
+        .map(|relation| ("nodes", node_document, relation));
+    for (resource, object_id, relation) in
+        std::iter::once(("device_groups", scope.group.as_str(), "member")).chain(on_node)
+    {
         let token = delegation::mint_request_bound(
             signer,
             &bound,

@@ -32,8 +32,9 @@
 \* `ReserveRedrive` select that rebuild, FALSE being the code before each
 \* fix.
 \*
-\* The create is idempotent on the request identity (`send_client_request`:
-\* the unique key derived from the identity, the held lookup by
+\* The create is idempotent on the request identity within its target session
+\* (`send_client_request`: the session-scoped unique key
+\* `(retry_key, _filed_underID)` derived from the identity, the held lookup by
 \* `request_id`, and `stage_client_request_in_txn`'s held check), so `rows`
 \* is a set of identities. Two sends of one identity may be on the wire at
 \* once (a retry after a deadline while the first is still committing). The

@@ -284,7 +284,7 @@ async fn oauth_kinds_probe_the_credential_document_fresh_is_healthy_and_promotes
     let did = db.node_identity.did();
     let runtime_access = crate::auth::credential::runtime_credential_access(&node, did).unwrap();
     seed_credential(
-        &runtime_access,
+        &user_access,
         did,
         crate::auth::claude::CLAUDE_OAUTH_PROVIDER,
         Utc::now() + chrono::Duration::hours(8),
@@ -351,11 +351,10 @@ async fn scheduled_oauth_probe_failure_records_a_bounded_reason_and_recovers() {
     let (db, _user, user_access) = signed_home.into_parts();
     let node = db.node.clone();
     let did = db.node_identity.did();
-    let runtime_access = crate::auth::credential::runtime_credential_access(&node, did).unwrap();
     let mut claude = claude_backend();
     claude.node_did = did.to_owned();
     seed_credential(
-        &runtime_access,
+        &user_access,
         &claude.node_did,
         crate::auth::claude::CLAUDE_OAUTH_PROVIDER,
         Utc::now() + chrono::Duration::hours(8),
@@ -471,7 +470,7 @@ async fn oauth_account_reference_is_probed_with_its_own_account() {
         provider_account_key: None,
         label: None,
     };
-    crate::auth::credential::upsert_oauth_credential(&node, &account)
+    crate::auth::credential::upsert_oauth_credential_on(&user_access, &account)
         .await
         .expect("seed acct-b");
     let (options, client, health_map) = (
@@ -527,7 +526,7 @@ async fn oauth_account_reference_without_its_row_is_not_probed() {
     let did = db.node_identity.did();
     let runtime_access = crate::auth::credential::runtime_credential_access(&node, did).unwrap();
     seed_credential(
-        &runtime_access,
+        &user_access,
         did,
         crate::clients::xai_grok::XAI_OAUTH_PROVIDER,
         Utc::now() + chrono::Duration::hours(8),
@@ -591,7 +590,7 @@ async fn oauth_kinds_fresh_grok_credential_stays_healthy_and_promotes() {
     let did = db.node_identity.did();
     let runtime_access = crate::auth::credential::runtime_credential_access(&node, did).unwrap();
     seed_credential(
-        &runtime_access,
+        &user_access,
         did,
         crate::clients::xai_grok::XAI_OAUTH_PROVIDER,
         Utc::now() + chrono::Duration::hours(8),
@@ -646,9 +645,8 @@ async fn oauth_kinds_stale_credential_without_refresh_token_still_demotes_after_
     let (db, _user, user_access) = signed_home.into_parts();
     let node = db.node.clone();
     let did = db.node_identity.did();
-    let runtime_access = crate::auth::credential::runtime_credential_access(&node, did).unwrap();
     seed_credential_with_refresh_token(
-        &runtime_access,
+        &user_access,
         did,
         crate::clients::xai_grok::XAI_OAUTH_PROVIDER,
         Utc::now() - chrono::Duration::minutes(1),
@@ -721,7 +719,7 @@ async fn oauth_kinds_refresh_an_expired_credential_on_probe_and_recover() {
     let runtime_access = crate::auth::credential::runtime_credential_access(&node, did).unwrap();
     let provider = crate::auth::claude::CLAUDE_OAUTH_PROVIDER;
     seed_credential_with_refresh_token(
-        &runtime_access,
+        &user_access,
         did,
         provider,
         Utc::now() - chrono::Duration::minutes(1),
@@ -816,7 +814,7 @@ async fn a_hung_token_endpoint_does_not_stall_the_next_backend_probe() {
     let runtime_access = crate::auth::credential::runtime_credential_access(&node, did).unwrap();
     let provider = crate::auth::claude::CLAUDE_OAUTH_PROVIDER;
     seed_credential_with_refresh_token(
-        &runtime_access,
+        &user_access,
         did,
         provider,
         Utc::now() - chrono::Duration::minutes(1),
@@ -956,10 +954,8 @@ async fn subscription_probe_preserves_typed_refresh_rejections() {
             let (db, _user, user_access) = signed_home.into_parts();
             let node = db.node.clone();
             let did = db.node_identity.did().to_owned();
-            let runtime_access =
-                crate::auth::credential::runtime_credential_access(&node, &did).unwrap();
             seed_credential(
-                &runtime_access,
+                &user_access,
                 &did,
                 provider,
                 Utc::now() - chrono::Duration::minutes(1),
@@ -1024,7 +1020,7 @@ async fn a_gateway_node_oauth_backend_probes_its_stored_gateway_account() {
     let did = db.node_identity.did();
     let runtime_access = crate::auth::credential::runtime_credential_access(&node, did).unwrap();
     seed_credential(
-        &runtime_access,
+        &user_access,
         did,
         crate::claude_gateway_login::CLAUDE_GATEWAY_PROVIDER,
         Utc::now() + chrono::Duration::hours(8),

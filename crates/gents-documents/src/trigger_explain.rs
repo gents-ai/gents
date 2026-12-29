@@ -526,14 +526,20 @@ pub async fn explain_trigger_in_txn(
     match &fire_scope {
         Some(identity) => {
             let key = identity.fire_key();
-            let receipt = first_row(
-                &txn.execute(&format!(
-                    "{{ TriggerFire(filter: {{fire_key: {{_eq: \"{}\"}}}}, limit: 1) {{ request_id session_id created_at }} }}",
+            let receipts = txn.execute(&format!(
+                    "{{ TriggerFire(filter: {{fire_key: {{_eq: \"{}\"}}}}) {{ request_id created_at owner_did session_id filed_under {{ node_did session_id }} }} }}",
                     escape_graphql_string(&key),
                 ))
-                .await?,
-                "TriggerFire",
-            )?;
+                .await?;
+            let receipt = receipts["data"]["TriggerFire"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|receipt| {
+                    receipt["owner_did"] == receipt["filed_under"]["node_did"]
+                        && receipt["session_id"] == receipt["filed_under"]["session_id"]
+                })
+                .cloned();
             fire_key = Some(key);
             match receipt {
                 Some(receipt) => {
@@ -647,9 +653,13 @@ pub async fn explain_trigger_in_txn(
     );
     match &request_id {
         Some(id) => {
+            let filed = gents_protocol::session::filed_under_filter(
+                owner,
+                session_id.as_deref().unwrap_or_default(),
+            );
             let request = first_row(
                 &txn.execute(&format!(
-                    "{{ AgentRequest(filter: {{node_did: {{_eq: \"{}\"}}, request_id: {{_eq: \"{}\"}}}}, limit: 1) {{ session_id lifecycle_state failure_reason }} }}",
+                    "{{ AgentRequest(filter: {{{filed}, node_did: {{_eq: \"{}\"}}, request_id: {{_eq: \"{}\"}}}}, limit: 1) {{ session_id lifecycle_state failure_reason }} }}",
                     escape_graphql_string(owner),
                     escape_graphql_string(id),
                 ))

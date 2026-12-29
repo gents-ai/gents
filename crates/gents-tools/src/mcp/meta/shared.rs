@@ -417,11 +417,12 @@ pub(super) async fn lookup_service(
                 };
                 anyhow::ensure!(remote == ctx.remote_tools, "MCP tool selection changed");
             }
-            let services = txn.read_view(&gents_documents::views::mcp::Services {
+            let services = txn.read_configuration_view(&ctx.node_did, &gents_documents::views::mcp::ServiceInventory {
                 node_did: &ctx.node_did,
                 service_id: Some(service_id),
                 enabled_only: true,
-            }).await?;
+            }).await?
+                .into_iter().map(|row| row.config).collect::<Vec<_>>();
             crate::mcp::registry::validate_services(&services, &ctx.node_did)?;
             Ok::<_, anyhow::Error>(services)
         })

@@ -2501,8 +2501,8 @@ async fn backend_limits_and_accounts_respect_category_and_caller_acp() {
     let agent_home =
         gents_session::test_support::AgentHome::start("self-config-backend-limits-acp").await;
     // Provision an OAuth account owned by the Node that this Agent is NOT a reader of.
-    gents_inference::auth::credential::upsert_oauth_credential(
-        &agent_home.node,
+    gents_inference::auth::credential::upsert_oauth_credential_on(
+        &agent_home.user_access,
         &gents_inference::auth::credential::OAuthCredential {
             doc_id: None,
             credential_id: format!(

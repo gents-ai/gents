@@ -1462,6 +1462,8 @@ async fn stalled_activity_state(
                 "_docID": "doc-req-1",
                 "request_id": "req-1",
                 "node_did": "did:key:zAgent",
+                "session_id": "session",
+                "filed_under": {"node_did": "did:key:zAgent", "session_id": "session"},
                 "lifecycle_state": "processing",
                 "claimed_at": claimed_at.to_rfc3339(),
                 "deadline": (chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339(),

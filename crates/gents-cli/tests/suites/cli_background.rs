@@ -187,6 +187,7 @@ async fn seed_background_tool_calls(node: &UserSeededHome) -> Result<()> {
             background_running: create_AgentToolCall(input: {
                 tool_call_key: "session-background:call-background-running",
                 request_id: "req-background",
+                node_did: "did:test:test",
                 session_id: "session-background",
                 message_sequence: 1,
                 tool_name: "bash",
@@ -199,6 +200,7 @@ async fn seed_background_tool_calls(node: &UserSeededHome) -> Result<()> {
             background_completed: create_AgentToolCall(input: {
                 tool_call_key: "session-background:call-background-completed",
                 request_id: "req-background",
+                node_did: "did:test:test",
                 session_id: "session-background",
                 message_sequence: 2,
                 tool_name: "read",
@@ -212,6 +214,7 @@ async fn seed_background_tool_calls(node: &UserSeededHome) -> Result<()> {
             foreground_running: create_AgentToolCall(input: {
                 tool_call_key: "session-background:call-foreground-running",
                 request_id: "req-background",
+                node_did: "did:test:test",
                 session_id: "session-background",
                 message_sequence: 3,
                 tool_name: "bash",
@@ -224,6 +227,7 @@ async fn seed_background_tool_calls(node: &UserSeededHome) -> Result<()> {
             background_status_only: create_AgentToolCall(input: {
                 tool_call_key: "session-background:call-background-status-only",
                 request_id: "req-background",
+                node_did: "did:test:test",
                 session_id: "session-background",
                 message_sequence: 4,
                 tool_name: "bash",
@@ -235,6 +239,7 @@ async fn seed_background_tool_calls(node: &UserSeededHome) -> Result<()> {
             background_other: create_AgentToolCall(input: {
                 tool_call_key: "session-other:call-background-other",
                 request_id: "req-other",
+                node_did: "did:test:test",
                 session_id: "session-other",
                 message_sequence: 1,
                 tool_name: "bash",
@@ -245,6 +250,29 @@ async fn seed_background_tool_calls(node: &UserSeededHome) -> Result<()> {
                 await_mode: "background"
             }) { _docID }
         }"#,
+    )
+    .await?;
+
+    let other = other_session(node, "did:test:test", "default").await?;
+    exec(
+        node,
+        &format!(
+            r#"mutation {{
+                create_AgentToolCall(input: {{
+                    _filed_underID: "{other}",
+                    tool_call_key: "other-session:call-background-elsewhere",
+                    request_id: "req-background",
+                    node_did: "did:test:test",
+                    session_id: "session-background",
+                    message_sequence: 5,
+                    tool_name: "bash",
+                    tool_call_id: "call-background-elsewhere",
+                    lifecycle_state: "running",
+                    started_at: "2024-01-01T11:00:25Z",
+                    await_mode: "background"
+                }}) {{ _docID }}
+            }}"#
+        ),
     )
     .await
 }

@@ -12,6 +12,7 @@ use super::children::{chain_of, derive_children, derive_children_for_jobs, StepC
 use super::jobs::{JobFields, JobRow, Jobs};
 use gents_protocol::job::job_state;
 use gents_protocol::job::keys::job_spawn_key;
+use gents_protocol::session::{filed_under_named_session, FILED_UNDER_SELECTION};
 use gents_protocol::tool_call::ToolCallState;
 use gents_session::session::tool_output_rows::{
     observe_canonical_tool_output_with_access, CanonicalToolOutputObservation,
@@ -349,8 +350,8 @@ pub async fn list_scoped_jobs(
     }
     if let Some(session) = filter.session_id.as_deref() {
         scope_filter.push_str(&format!(
-            r#", session_id: {{ _eq: "{}" }}"#,
-            escape_graphql_string(session)
+            r#", session_id: {{ _eq: "{session}" }}, filed_under: {{ session_id: {{ _eq: "{session}" }} }}"#,
+            session = escape_graphql_string(session)
         ));
     }
     let query_limit = JOBS_PAGE_SIZE + 1;
@@ -378,7 +379,7 @@ pub async fn list_scoped_jobs(
             (None, true) => String::new(),
         };
         let query = format!(
-            r#"{{ AgentToolCall(filter: {{ has_job_pin: {{ _eq: true }}{scope_filter}{lifecycle_filter}{seek_filter} }}, order: [{{ started_at: DESC }}, {{ _docID: DESC }}], limit: {query_limit}) {{ _docID session_id tool_call_id request_id request_doc_id node_did requester_did lifecycle_state started_at completed_at job_pin job_progress }} }}"#
+            r#"{{ AgentToolCall(filter: {{ has_job_pin: {{ _eq: true }}{scope_filter}{lifecycle_filter}{seek_filter} }}, order: [{{ started_at: DESC }}, {{ _docID: DESC }}], limit: {query_limit}) {{ _docID {FILED_UNDER_SELECTION} tool_call_id request_id request_doc_id requester_did lifecycle_state started_at completed_at job_pin job_progress }} }}"#
         );
         let response = access.execute(&query).await.map_err(unavailable)?;
         let data = response.get("data").unwrap_or(&response);
@@ -387,11 +388,16 @@ pub async fn list_scoped_jobs(
                 "job list response has no data object"
             )));
         }
-        let mut page: Vec<JobRow> = match data.get("AgentToolCall") {
+        let mut page: Vec<(bool, JobRow)> = match data.get("AgentToolCall") {
             None | Some(Value::Null) => Vec::new(),
-            Some(value @ Value::Array(_)) => {
-                serde_json::from_value(value.clone()).map_err(unavailable)?
-            }
+            Some(Value::Array(rows)) => rows
+                .iter()
+                .map(|row| {
+                    serde_json::from_value(row.clone())
+                        .map(|job| (filed_under_named_session(row), job))
+                })
+                .collect::<Result<_, _>>()
+                .map_err(unavailable)?,
             Some(_) => {
                 return Err(unavailable(anyhow::anyhow!(
                     "job list response omitted AgentToolCall array"
@@ -400,10 +406,10 @@ pub async fn list_scoped_jobs(
         };
         let has_more = page.len() > JOBS_PAGE_SIZE;
         page.truncate(JOBS_PAGE_SIZE);
-        let page_last_started = page.last().and_then(|row| row.started_at.clone());
+        let page_last_started = page.last().and_then(|(_, row)| row.started_at.clone());
         let mut advanced = false;
         let mut cursor_matches = Vec::new();
-        for row in page {
+        for (filed, row) in page {
             let doc_id = row.doc_id.clone();
             if !seen_doc_ids.insert(doc_id.clone()) {
                 continue;
@@ -411,6 +417,9 @@ pub async fn list_scoped_jobs(
             advanced = true;
             if has_more && row.started_at == page_last_started {
                 cursor_matches.push(doc_id.clone());
+            }
+            if !filed {
+                continue;
             }
             match row
                 .fields

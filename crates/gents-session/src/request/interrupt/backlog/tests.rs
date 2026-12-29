@@ -64,6 +64,12 @@ async fn a_backlog_stops_a_bounded_run_at_a_time_and_opens_no_session() {
     for case in family::cases::<String>() {
         let fixture = ScopedWatcherFixture::with_agent_count(2).await;
         let docs = seed(&fixture, &case.input.rows).await;
+        let sessions_before = fixture
+            .client_access
+            .execute("{ AgentSession { _docID observation } }")
+            .await
+            .unwrap()["data"]["AgentSession"]
+            .clone();
         let mut runs = Vec::new();
         for limit in &case.input.limits {
             let receipt = stop(
@@ -94,13 +100,14 @@ async fn a_backlog_stops_a_bounded_run_at_a_time_and_opens_no_session() {
                 states,
             });
         }
-        let sessions = fixture
+        let sessions_after = fixture
             .client_access
-            .execute("{ AgentSession { _docID } }")
+            .execute("{ AgentSession { _docID observation } }")
             .await
             .unwrap()["data"]["AgentSession"]
-            .as_array()
-            .map_or(0, Vec::len) as u64;
+            .clone();
+        assert_eq!(sessions_after, sessions_before);
+        let sessions = sessions_after.as_array().map_or(0, Vec::len) as u64;
         case.check(family::Output { runs, sessions });
         fixture.node.shutdown().await.unwrap();
     }

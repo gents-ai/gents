@@ -183,7 +183,14 @@ pub struct StoredCursor {
 
 const CURSOR_FIELDS: &str = "_docID agent_did cursor_key source source_path session_id \
     last_mtime_ms last_byte_offset last_step_index content_hash include_tool_outputs \
-    generation status skip_reason imported_at";
+    generation status skip_reason imported_at node_did agent { node_did agent_did }";
+
+/// Whether a cursor belongs to the Agent it names.
+fn filed_under_its_agent(row: &Value) -> bool {
+    ["node_did", "agent_did"]
+        .iter()
+        .all(|field| row[field].is_string() && row["agent"][field] == row[field])
+}
 
 pub async fn load_cursors(
     access: &ConfigAccess,
@@ -211,7 +218,7 @@ pub async fn load_cursors(
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    for row in rows {
+    for row in rows.into_iter().filter(filed_under_its_agent) {
         if let Some(cursor) = decode_cursor(&row) {
             map.insert(cursor.cursor_key.clone(), cursor);
         }
@@ -240,19 +247,21 @@ pub async fn load_all_node_cursors(
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    Ok(rows.iter().filter_map(decode_cursor).collect())
+    Ok(rows
+        .iter()
+        .filter(|row| filed_under_its_agent(row))
+        .filter_map(decode_cursor)
+        .collect())
 }
 
 pub async fn load_cursor_in_txn(
     txn: &ConfigApplyTxn<'_>,
-    node_did: &str,
-    agent_did: &str,
+    agent_doc_id: &str,
     cursor_key: &str,
 ) -> Result<Option<StoredCursor>> {
     let rendered = Query::select(Selection::owned(CURSOR_FIELDS))
         .filter(Filter::all([
-            Filter::eq(external_import_cursor::NODE_DID, node_did),
-            Filter::eq(external_import_cursor::AGENT_DID, agent_did),
+            Filter::eq(external_import_cursor::AGENT_ID, agent_doc_id),
             Filter::eq(external_import_cursor::CURSOR_KEY, cursor_key),
         ]))
         .limit(1)
@@ -262,6 +271,7 @@ pub async fn load_cursor_in_txn(
         .await?;
     Ok(response
         .pointer("/data/ExternalImportCursor/0")
+        .filter(|row| filed_under_its_agent(row))
         .and_then(decode_cursor))
 }
 
@@ -290,8 +300,7 @@ pub async fn upsert_cursor_in_txn(
     expected_offset: Option<i64>,
     write: CursorWrite<'_>,
 ) -> Result<String> {
-    let existing =
-        load_cursor_in_txn(txn, write.node_did, write.agent_did, write.cursor_key).await?;
+    let existing = load_cursor_in_txn(txn, write.agent_doc_id, write.cursor_key).await?;
     if let Some(current) = &existing {
         if let Some(exp_gen) = expected_generation {
             anyhow::ensure!(
@@ -341,7 +350,7 @@ pub async fn upsert_cursor_in_txn(
         .await?;
         Ok(existing.doc_id)
     } else {
-        let agent_did_parsed = identity::Did::new(write.agent_did)?;
+        input["_agentID"] = serde_json::json!(write.agent_doc_id);
         input["cursor_key"] = serde_json::json!(write.cursor_key);
         input["node_did"] = serde_json::json!(write.node_did);
         input["agent_did"] = serde_json::json!(write.agent_did);
@@ -361,13 +370,6 @@ pub async fn upsert_cursor_in_txn(
             "parent",
             "agents",
             write.agent_doc_id,
-        )
-        .await?;
-        txn.add_actor_relationship(
-            "ExternalImportCursor",
-            &doc_id,
-            "working_agent",
-            &agent_did_parsed,
         )
         .await?;
         Ok(doc_id)
@@ -494,5 +496,74 @@ mod tests {
                 input.force,
             )
         });
+    }
+
+    #[nuclei::test]
+    async fn session_writer_participant_is_refused_external_import_cursor_creation() {
+        use gents_session::test_support::AgentHome;
+        use gents_store::config_client::TransactionFailure as _;
+        use gents_store::identity::{GrantSet, NodeIdentity as _};
+
+        let db = AgentHome::start("import-cursor-participant-isolation").await;
+        let node_did = db.home.node_did().to_owned();
+        let agent_did = db.agent_did().to_owned();
+        let agent_doc_id = load_agent_doc_id(&db.home.user_access, &node_did, &agent_did)
+            .await
+            .unwrap();
+
+        let participant = nuclei::task::spawn_blocking(|| {
+            gents_store::test_support::test_identity("import-cursor-session-writer")
+        })
+        .await;
+        let participant_did: identity::Did = participant.did().parse().unwrap();
+        GrantSet::AgentBaseline
+            .grant(&db.home.node_access(), &participant_did)
+            .await
+            .unwrap();
+        db.home
+            .user_access
+            .add_actor_relationship("Agent", &agent_doc_id, "session_writer", &participant_did)
+            .await
+            .unwrap();
+        let participant_access = db.home.client_access(&participant);
+
+        let refused = participant_access
+            .transact_write("test.participant_create_cursor", |txn| {
+                let (node_did, agent_did, agent_doc_id) = (&node_did, &agent_did, &agent_doc_id);
+                Box::pin(async move {
+                    upsert_cursor_in_txn(
+                        txn,
+                        None,
+                        None,
+                        CursorWrite {
+                            cursor_key: "claude:forged",
+                            node_did,
+                            agent_did,
+                            agent_doc_id,
+                            source: "claude",
+                            source_path: "/tmp/forged.jsonl",
+                            session_id: None,
+                            last_mtime_ms: 1,
+                            last_byte_offset: 10,
+                            last_step_index: 1,
+                            content_hash: "abc",
+                            include_tool_outputs: false,
+                            generation: 1,
+                            status: CursorStatus::Imported,
+                            skip_reason: None,
+                            imported_at: "2026-01-01T00:00:00Z",
+                        },
+                    )
+                    .await
+                })
+            })
+            .await
+            .expect_err("a session_writer participant must not create an ExternalImportCursor");
+        assert!(
+            refused
+                .config_client_error()
+                .is_some_and(|error| error.is_create_refused() || error.is_permission_denied()),
+            "{refused:#}"
+        );
     }
 }

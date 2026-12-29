@@ -1229,8 +1229,23 @@ impl TitleFixture {
         )
         .await
         .unwrap();
+        gents_session::test_support::create_agent_owned_session_at(
+            &agent_access,
+            &create.node_did,
+            &create.session_id,
+            Some(&create.requester_did),
+            &create.created_at,
+        )
+        .await;
         let response = agent_access
-            .write("test.title_parent", &create.graphql_mutation().unwrap())
+            .write(
+                "test.title_parent",
+                &gents_store::test_support::filed_rows_as(
+                    &agent_access,
+                    &create.graphql_mutation().unwrap(),
+                )
+                .await,
+            )
             .await
             .unwrap();
         let parent_doc_id =
@@ -1242,14 +1257,6 @@ impl TitleFixture {
         )
         .await
         .unwrap();
-        gents_session::test_support::create_agent_owned_session_at(
-            &agent_access,
-            &parent.node_did,
-            &parent.session_id,
-            parent.requester_did.as_deref(),
-            &parent.created_at,
-        )
-        .await;
         if purpose == RequestPurpose::AccessReview {
             let mut lifecycle = RequestLifecycle::new_with_execution_binding(
                 node.clone(),

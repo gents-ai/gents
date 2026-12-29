@@ -9,9 +9,6 @@ pub async fn publish_secret_configuration_in_txn(
     doc_id: &str,
     node_did: &str,
 ) -> Result<()> {
-    publish_node_child_in_txn(txn, collection, doc_id, node_did)
-        .await
-        .context("credential publication")?;
     txn.add_actor_relationship(
         collection,
         doc_id,
@@ -22,12 +19,11 @@ pub async fn publish_secret_configuration_in_txn(
     Ok(())
 }
 
-pub async fn publish_node_child_in_txn(
+/// The registered Node a new row of `node_did` binds as its parent.
+pub async fn registered_node_doc_in_txn(
     txn: &ConfigApplyTxn<'_>,
-    collection: &str,
-    doc_id: &str,
     node_did: &str,
-) -> Result<()> {
+) -> Result<String> {
     let (parent, _) =
         super::desired_state::read::read_record(txn, Collection::Node, node_did, node_did)
             .await?
@@ -42,17 +38,37 @@ pub async fn publish_node_child_in_txn(
             && owners[0].registered,
         "document publication requires a registered Node owner"
     );
+    Ok(parent)
+}
+
+pub async fn publish_node_child_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    collection: &str,
+    doc_id: &str,
+    node_did: &str,
+) -> Result<()> {
+    let parent = registered_node_doc_in_txn(txn, node_did).await?;
     txn.add_resource_relationship(collection, doc_id, "parent", "nodes", &parent)
         .await?;
+    publish_configuration_managers_in_txn(txn, collection, doc_id, &parent).await
+}
+
+/// The managers of a row whose bound field already files it under `parent`.
+pub(crate) async fn publish_configuration_managers_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    collection: &str,
+    doc_id: &str,
+    parent: &str,
+) -> Result<()> {
     match gents_protocol::schemas::identity_policy_resource(collection) {
         Some("configuration") => {
-            publish_node_managers_in_txn(txn, collection, doc_id, "selection_manager", &parent)
+            publish_node_managers_in_txn(txn, collection, doc_id, "selection_manager", parent)
                 .await?;
         }
         Some("shared_inference_backends") => {
-            publish_node_managers_in_txn(txn, collection, doc_id, "selection_manager", &parent)
+            publish_node_managers_in_txn(txn, collection, doc_id, "selection_manager", parent)
                 .await?;
-            publish_node_managers_in_txn(txn, collection, doc_id, "uses_manager", &parent).await?;
+            publish_node_managers_in_txn(txn, collection, doc_id, "uses_manager", parent).await?;
         }
         _ => {}
     }

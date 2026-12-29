@@ -6,7 +6,8 @@ async fn insert(node: &Arc<EmbeddedNode>, collection: &str, value: Value) -> Str
         let value = &value;
         Box::pin(async move {
             let query = format!("mutation($input: {collection}MutationInputArg!) {{create_{collection}(input:$input){{_docID}}}}");
-            let response = txn.execute_with_variables(&query, &json!({"input":value})).await?;
+            let input = gents_store::test_support::filed_input_in_txn(txn, collection, value.clone()).await;
+            let response = txn.execute_with_variables(&query, &json!({"input":input})).await?;
             Ok::<_, anyhow::Error>(gents_protocol::graphql::extract_mutation_doc_id(&response, collection)?)
         })
     }).await.unwrap()
@@ -18,12 +19,12 @@ async fn session(node: &Arc<EmbeddedNode>, node_did: &str, session_id: &str) {
         Box::pin(async move {
             let response = txn.execute_with_variables(
                 "mutation($input: AgentSessionMutationInputArg!) {create_AgentSession(input:$input){_docID}}",
-                &json!({"input": {"node_did": node_did, "session_id": session_id, "agent_did": "configured", "created_at": "2026-01-01T00:00:00Z"}}),
+                &json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!({"node_did": node_did, "session_id": session_id, "agent_did": "configured", "created_at": "2026-01-01T00:00:00Z"})).await}),
             ).await?;
             let doc = gents_protocol::graphql::extract_mutation_doc_id(&response, "AgentSession")?;
             txn.execute_with_variables(
                 "mutation($input: AgentSessionInterruptMutationInputArg!) {create_AgentSessionInterrupt(input:$input){_docID}}",
-                &json!({"input": {"session_doc_id": doc, "node_did": node_did, "session_id": session_id, "generation": 0}}),
+                &json!({"input": {"_filed_underID": doc, "session_doc_id": doc, "node_did": node_did, "session_id": session_id, "generation": 0}}),
             ).await?;
             Ok::<_, anyhow::Error>(())
         })
@@ -122,7 +123,7 @@ async fn colliding_logical_interrupt_fetch_binds_owner_physical() {
     assert!(interrupted_at(&node, &foreign).await.is_some());
     assert_eq!(interrupted_at(&node, "missing-doc").await, None);
     assert_eq!(
-        observe_request_interrupted_at_with_access(&access, "shared", "owner", None)
+        observe_request_interrupted_at_with_access(&access, "shared", "owner", "s", None)
             .await
             .unwrap()
             .interrupted_at,
@@ -130,12 +131,50 @@ async fn colliding_logical_interrupt_fetch_binds_owner_physical() {
         "owner-scoped fetch must not observe the foreign principal's interrupt"
     );
     assert!(
-        observe_request_interrupted_at_with_access(&access, "shared", "foreign", None)
+        observe_request_interrupted_at_with_access(&access, "shared", "foreign", "s", None)
             .await
             .unwrap()
             .interrupted_at
             .is_some()
     );
+    node.shutdown().await.expect("shut down test node");
+}
+
+/// A request of another session may carry the same logical ID, Node and
+/// requester; it does not make the caller's own interrupt unreadable.
+#[nuclei::test]
+async fn a_request_of_another_session_does_not_hide_an_interrupt() {
+    let node_db = gents_store::test_support::TestStore::start(
+        "another-session-same-request-id",
+        crate::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let node = node_db.node.clone();
+    let mut docs = Vec::new();
+    for session_id in ["own", "another"] {
+        session(&node, "owner", session_id).await;
+        docs.push(
+            insert(
+                &node,
+                "AgentRequest",
+                json!({"request_id":"shared","purpose":"normal","node_did":"owner","requester_did":null,"session_id":session_id,"agent_did":"configured","lifecycle_state":"processing","interrupt_generation":0}),
+            )
+            .await,
+        );
+    }
+    let access = gents_store::config_client::ConfigAccess::local(node.clone());
+    interrupt_request_by_doc_id_with_access(&access, &docs[0], "owner", None)
+        .await
+        .unwrap();
+    for (session_id, doc, interrupted) in [("own", &docs[0], true), ("another", &docs[1], false)] {
+        let observed = observe_request_interrupted_at_with_access(
+            &access, "shared", "owner", session_id, None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(observed.request_doc_id.as_ref(), Some(doc));
+        assert_eq!(observed.interrupted_at.is_some(), interrupted);
+    }
     node.shutdown().await.expect("shut down test node");
 }
 
@@ -150,10 +189,10 @@ async fn a_second_marker_for_an_existing_session_is_refused() {
     )
     .await;
     let node = node_db.node.clone();
-    session(&node, "owner", "squatted").await;
+    session(&node, "owner", "other-session").await;
     let access = gents_store::config_client::ConfigAccess::local(node.clone());
     let session_doc = access
-        .execute(r#"{AgentSession(filter:{session_id:{_eq:"squatted"}}){_docID}}"#)
+        .execute(r#"{AgentSession(filter:{session_id:{_eq:"other-session"}}){_docID}}"#)
         .await
         .unwrap()["data"]["AgentSession"][0]["_docID"]
         .as_str()
@@ -168,7 +207,7 @@ async fn a_second_marker_for_an_existing_session_is_refused() {
             Box::pin(async move {
                 txn.execute_with_variables(
                     "mutation($input: AgentSessionInterruptMutationInputArg!) {create_AgentSessionInterrupt(input:$input){_docID}}",
-                    &json!({"input": {"session_doc_id": session_doc, "node_did": "intruder", "session_id": "squatted", "generation": 7}}),
+                    &json!({"input": {"_filed_underID": session_doc, "session_doc_id": session_doc, "node_did": "other-node", "session_id": "other-session", "generation": 7}}),
                 )
                 .await?;
                 Ok::<_, anyhow::Error>(())

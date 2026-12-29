@@ -105,7 +105,9 @@ async fn create_session_fire(
         .transact_write("test.session_fire", |txn| {
             let mutation = mutation.clone();
             Box::pin(async move {
-                let created = txn.execute(&mutation).await?;
+                let created = txn
+                    .execute(&gents_store::test_support::filed_rows_in_txn(txn, &mutation).await)
+                    .await?;
                 let doc = gents_store::graphql::created_doc_id(&created, "TriggerFire")?;
                 let session =
                     gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
@@ -240,6 +242,36 @@ async fn task_opening_grants_same_node_interrupt_only_with_verified_fire() {
         .await
         .unwrap();
     assert!(!reopened, "the delivered Task session already exists");
+    // Its receipt names no starter, so no session lists it as started, and it
+    // is reviewed on its own.
+    let session = gents_session::session::origin::load_session(
+        &access,
+        &scope.node_did,
+        &scope.session_id,
+        scope.requester_did.as_deref(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let receipt = session.provenance.unwrap().creation_receipt.unwrap();
+    assert_eq!(
+        receipt.cause,
+        gents_protocol::session::SessionCreationCause::TaskTrigger
+    );
+    assert!(receipt.starter.is_none());
+    assert!(gents_session::session::origin::started_by(&access, &scope)
+        .await
+        .unwrap()
+        .is_none());
+    let review = gents_observe::session_review::load_session_review(
+        &access,
+        &scope.node_did,
+        &scope.session_id,
+    )
+    .await
+    .unwrap();
+    assert_eq!(review.session_id, scope.session_id);
+    assert!(review.working, "its request has not run yet");
     assert!(
         gents_session::session::origin::task_triggered_opening(&access, &scope)
             .await
@@ -451,7 +483,11 @@ async fn task_opening_grants_same_node_interrupt_only_with_verified_fire() {
     access
         .write(
             "test.forged_opening",
-            &format!("mutation {{create_AgentRequest(input: {input}) {{_docID}}}}"),
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                &format!("mutation {{create_AgentRequest(input: {input}) {{_docID}}}}"),
+            )
+            .await,
         )
         .await
         .unwrap();
@@ -470,10 +506,10 @@ async fn task_opening_grants_same_node_interrupt_only_with_verified_fire() {
     );
     let forged_request = gents_protocol::row::AgentRequest::try_from(forged_row).unwrap();
     let forged_scope = gents_protocol::session::SessionScope::of_request(&forged_request);
-    access.write("test.forged_fire", &format!(
+    access.write("test.forged_fire", &gents_store::test_support::filed_rows_as(&access, &format!(
         r#"mutation {{create_TriggerFire(input: {{fire_key: "forged-fire", owner_did: "{}", request_id: "forged-authority-request", session_id: "forged-authority-session", trigger_id: "authority-trigger", task_id: "authority-task"}}) {{_docID}}}}"#,
         escape_graphql_string(&owner)
-    )).await.unwrap();
+    )).await).await.unwrap();
     let missing_doc = document::DocID::new_v0_from_seed("missing-task-opening").to_string();
     for (test_session, opening, requester) in [
         (
@@ -503,22 +539,38 @@ async fn task_opening_grants_same_node_interrupt_only_with_verified_fire() {
                 let opening = opening.clone();
                 let requester = requester.clone();
                 Box::pin(async move {
-                    gents_session::session::ensure_session_in_txn(
+                    let provenance = serde_json::json!({ "opening_request_doc_id": opening });
+                    let recorded = gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
+                        txn, &node_did, &session,
+                    )
+                    .await?;
+                    if let Some(recorded) = recorded {
+                        return txn.execute_with_variables(
+                            &format!(
+                                "mutation($input: AgentSessionMutationInputArg!) {{ update_AgentSession(docID: \"{}\", input: $input) {{ _docID }} }}",
+                                escape_graphql_string(&recorded.doc_id)
+                            ),
+                            &serde_json::json!({ "input": { "provenance": provenance } }),
+                        )
+                        .await
+                        .map_err(anyhow::Error::from);
+                    }
+                    let input = gents_store::test_support::filed_input_in_txn(
                         txn,
-                        gents_session::session::NewAgentSession {
-                            session_id: &session,
-                            node_did: &node_did,
-                            agent_did: &agent_did,
-                            requester_did: requester.as_deref(),
-                            title: None,
-                            provenance: Some(gents_protocol::session::SessionProvenance {
-                                opening_request_doc_id: Some(opening),
-                                ..Default::default()
-                            }),
-                            created_at: "2030-01-01T00:00:00Z",
-                        },
+                        "AgentSession",
+                        serde_json::json!({
+                            "session_id": session, "node_did": node_did, "agent_did": agent_did,
+                            "requester_did": requester, "provenance": provenance,
+                            "created_at": "2030-01-01T00:00:00Z",
+                        }),
+                    )
+                    .await;
+                    txn.execute_with_variables(
+                        "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
+                        &serde_json::json!({ "input": input }),
                     )
                     .await
+                    .map_err(anyhow::Error::from)
                 })
             })
             .await
@@ -978,7 +1030,7 @@ async fn goal_task_replay_traces_match_the_lean_admission_model() {
                 });
                 let created = txn.execute_with_variables(
                     "mutation($input: GoalMutationInputArg!) {create_Goal(input: $input) {_docID}}",
-                    &serde_json::json!({"input": input}),
+                    &gents_store::test_support::filed_under(&input, &existing.doc_id),
                 ).await?;
                 let doc = gents_store::graphql::created_doc_id(&created, "Goal")?;
                 txn.add_resource_relationship("Goal", &doc, "parent", "sessions", &existing.doc_id).await?;
@@ -1272,7 +1324,11 @@ async fn goal_task_fire_recovery_matches_the_lean_recovery_model() {
                 access
                     .write(
                         "test.foreign_goal_task_collision",
-                        &create.graphql_mutation().unwrap(),
+                        &gents_store::test_support::filed_rows_as(
+                            &access,
+                            &create.graphql_mutation().unwrap(),
+                        )
+                        .await,
                     )
                     .await
                     .expect("seed visible foreign-scope collision as selected Agent");
@@ -1343,7 +1399,10 @@ async fn create_request(
         trigger_kind = trigger_kind.as_str(),
     );
     access
-        .write("test.create_marker_request", &mutation)
+        .write(
+            "test.create_marker_request",
+            &gents_store::test_support::filed_rows_as(access, &mutation).await,
+        )
         .await
         .unwrap_or_else(|error| panic!("creating AgentRequest {request_id} failed: {error:#}"));
 }
@@ -2251,13 +2310,14 @@ async fn replayed_dispatch_matches_the_lean_replay_model() {
             let fire = fire.clone();
             let agent_did = agent.agent_did.clone();
             Box::pin(async move {
-                assert!(gents_observe::triggers::engine::durable::stage_fire_receipt(txn, &fire).await?);
-                txn.execute_with_variables("mutation($input: AgentRequestMutationInputArg!) {create_AgentRequest(input: $input) {_docID}}", &serde_json::json!({"input": {
+                let request = gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!({
                     "request_id": fire.request_id, "node_did": fire.identity.owner_did,
                     "session_id": fire.session_id, "agent_did": agent_did, "purpose": "normal",
                     "lifecycle_state": "processing", "caused_by_trigger_id": "replay-trigger",
                     "created_at": fire.created_at
-                }})).await?;
+                })).await;
+                assert!(gents_observe::triggers::engine::durable::stage_fire_receipt(txn, &fire).await?);
+                txn.execute_with_variables("mutation($input: AgentRequestMutationInputArg!) {create_AgentRequest(input: $input) {_docID}}", &serde_json::json!({"input": request})).await?;
                 Ok::<_, anyhow::Error>(())
             })
         }).await.unwrap();
@@ -2340,20 +2400,23 @@ async fn scheduled_target_admission_is_atomic_and_recovers_same_occurrence() {
                         .await
                         .map(|_| ())
                     } else {
-                        gents_session::session::ensure_session_in_txn(
+                        let input = gents_store::test_support::filed_input_in_txn(
                             txn,
-                            gents_session::session::NewAgentSession {
-                                session_id: target,
-                                node_did,
-                                agent_did: agent,
-                                requester_did: Some(owner.as_str()),
-                                title: None,
-                                provenance: None,
-                                created_at: &chrono::Utc::now().to_rfc3339(),
-                            },
+                            "AgentSession",
+                            serde_json::json!({
+                                "session_id": target, "node_did": node_did, "agent_did": agent,
+                                "requester_did": owner,
+                                "created_at": chrono::Utc::now().to_rfc3339(),
+                            }),
+                        )
+                        .await;
+                        txn.execute_with_variables(
+                            "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
+                            &serde_json::json!({ "input": input }),
                         )
                         .await
                         .map(|_| ())
+                        .map_err(anyhow::Error::from)
                     }
                 })
             })

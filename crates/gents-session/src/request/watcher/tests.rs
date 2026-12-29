@@ -539,7 +539,7 @@ async fn revoked_request_is_not_rejected_or_reported_as_terminalized() {
             Box::pin(async move {
                 txn.execute_client_signed_create(
                     "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                    &serde_json::json!({"input": input}),
+                    &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!(input)).await}),
                     gents_protocol::schemas::AGENT_REQUEST,
                 )
                 .await
@@ -708,7 +708,7 @@ async fn later_request_cannot_overtake_delivered_native_session_head() {
                 let created = txn
                     .execute_client_signed_create(
                         "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
-                        &serde_json::json!({"input": session_input}),
+                        &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!(session_input)).await}),
                         gents_protocol::schemas::AGENT_SESSION,
                     )
                     .await?;

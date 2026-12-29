@@ -223,7 +223,7 @@ async fn generated_usage_reads_reach_the_modelled_outcomes() {
                 };
                 row.enabled = account.enabled;
                 row.connected_at = Some(Utc::now());
-                seed(&node, &row).await;
+                seed(&user_access, &row).await;
             }
             let backends: Vec<_> = case
                 .input

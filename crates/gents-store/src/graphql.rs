@@ -671,15 +671,12 @@ pub async fn composite_commits(
 /// Every commit of a document with its signature, decoded by
 /// [`composite_commits_at`] at `_commits`.
 pub fn composite_commits_query(doc_id: &str) -> String {
+    format!("query {{ {} }}", composite_commits_selection(doc_id))
+}
+
+pub fn composite_commits_selection(doc_id: &str) -> String {
     format!(
-        r#"query {{
-            _commits(docID: "{}") {{
-                cid
-                height
-                fieldName
-                signature {{ identity type }}
-            }}
-        }}"#,
+        r#"_commits(docID: "{}") {{ cid height fieldName signature {{ identity type }} }}"#,
         escape_graphql_string(doc_id),
     )
 }

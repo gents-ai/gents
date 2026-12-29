@@ -702,7 +702,7 @@ mod job_control {
 
         /// A live local child the job spawned: a processing request of this node.
         async fn live_child(&self, row: &str) -> String {
-            let doc = crate::background::job::input::tests::insert_as(
+            let doc = crate::background::job::input::tests::insert_filed(
                 &self.access(),
                 "AgentRequest",
                 json!({

@@ -58,7 +58,7 @@ impl HomePolicyIds {
     /// counter 0, so every such home holds the same IDs.
     pub fn node_store() -> &'static Self {
         const NODE_STORE: HomePolicyIds = HomePolicyIds {
-            household: "6964c9d14d0ec97212b192b97b14b527bb38fc5b15e8dad3579da1b0e363eff9",
+            household: "5053ce06baa97adfc76807f0ac029d10b1cce27f21f72f9776731a85becaa628",
             client_journal: "0db680be49781d06d5793ca0eecc8fad2b1a5d05467c535325ddeb148f679b9c",
             tool_file_change: "2e14bb0746cf90a5e955db6b9bb5d9098f6aa0776849c8bcb68db4dd1e67ea82",
             transport_v2: false,
@@ -72,7 +72,7 @@ impl HomePolicyIds {
     /// home holds the same IDs. gents-store checks them against the seeds.
     pub fn embedded_vera() -> &'static Self {
         const EMBEDDED_VERA: HomePolicyIds = HomePolicyIds {
-            household: "522b4b16671d586c1eea69f056d14b8156937ef4dcc292d80aa12f59e9a81ec8",
+            household: "98a0cb19d5d2cda65b1616b4fc5c1b8ca27cdaf4689adc59c39942849dadc08e",
             client_journal: "3069ff3160b8a3ed61b522b0e1dff69612fcb309375601269fc41a52d8a603d5",
             tool_file_change: "6188973832f38c37031c02018f41d408e0a442c059c87fe677fb9dd6a632ff97",
             transport_v2: false,
@@ -82,7 +82,7 @@ impl HomePolicyIds {
 
     pub fn embedded_vera_transport_v2() -> &'static Self {
         static V2: HomePolicyIds = HomePolicyIds {
-            household: "5a5a3d491e61900afb0ef098d15857d111607dc270c18c7555eaa330e553dc60",
+            household: "d7971d6deb2d96ee9ae32f6c116cc80f5f8f67bab4bb183c684495a2524c6bcc",
             client_journal: "3069ff3160b8a3ed61b522b0e1dff69612fcb309375601269fc41a52d8a603d5",
             tool_file_change: "6188973832f38c37031c02018f41d408e0a442c059c87fe677fb9dd6a632ff97",
             transport_v2: true,

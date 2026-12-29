@@ -414,6 +414,10 @@ async fn commit_session_batch(
                             .and(Filter::eq(
                                 session_search_chunk::CHUNK_INDEX,
                                 starting_chunk_index,
+                            ))
+                            .and(gents_protocol::document_query::filed_under_session(
+                                node_did.as_str(),
+                                target.session_id.as_str(),
                             )),
                     )
                     .limit(1)
@@ -491,12 +495,14 @@ async fn load_tail_message_headers_in_txn(
         Filter::all([
             Filter::eq(agent_message::NODE_DID, node_did),
             Filter::eq(agent_message::SESSION_ID, session_id),
+            gents_protocol::document_query::filed_under_session(node_did, session_id),
             Filter::gt(agent_message::SEQUENCE, after_seq),
         ])
     } else {
         Filter::all([
             Filter::eq(agent_message::NODE_DID, node_did),
             Filter::eq(agent_message::SESSION_ID, session_id),
+            gents_protocol::document_query::filed_under_session(node_did, session_id),
         ])
     };
     let rendered = Query::select(Selection::owned("sequence publication"))
@@ -543,6 +549,7 @@ async fn load_request_activity_in_txn(
         .filter(Filter::all([
             Filter::eq(agent_request::NODE_DID, node_did),
             Filter::eq(agent_request::SESSION_ID, session_id),
+            gents_protocol::document_query::filed_under_session(node_did, session_id),
             Filter::any_of(agent_request::LIFECYCLE_STATE, active_states),
         ]))
         .limit(1)

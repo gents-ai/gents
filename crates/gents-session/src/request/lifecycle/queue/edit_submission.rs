@@ -223,7 +223,7 @@ pub async fn publish_edit_command(
         access.actor_did().as_deref() == Some(command.requester_did.as_str()),
         "edit actor differs from author"
     );
-    let input = serde_json::json!({"command_id":command.command_id, "requester_did":command.requester_did,
+    let input = serde_json::json!({"_filed_underID":command.session_doc_id, "command_id":command.command_id, "requester_did":command.requester_did,
         "requester_peer_id":command.requester_peer_id, "node_did":command.node_did,
         "session_id":command.session_id, "intent_json":serde_json::to_string(&command)?});
     let references = command
@@ -337,7 +337,7 @@ impl<'a> AnsweredWake<'a> {
         let escaped_node = escape_graphql_string(self.node_did);
         let escaped_session = escape_graphql_string(self.session_id);
         let query = format!(
-            r#"subscription {{ AgentRequest(filter: {{ node_did: {{ _eq: "{escaped_node}" }}, session_id: {{ _eq: "{escaped_session}" }} }}) {{ _docID }} }}"#
+            r#"subscription {{ AgentRequest(filter: {{ node_did: {{ _eq: "{escaped_node}" }}, filed_under: {{ node_did: {{ _eq: "{escaped_node}" }}, session_id: {{ _eq: "{escaped_session}" }} }}, session_id: {{ _eq: "{escaped_session}" }} }}) {{ _docID }} }}"#
         );
         match self.access.subscribe(&query).await {
             Ok(sub) => {

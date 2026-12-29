@@ -223,29 +223,31 @@ async fn multi_tenant_access_isolation_matches_lean_against_real_defradb() {
             .expect("Node docID")
             .to_owned()
     };
-    let node_secret_created = runtime_access
-        .write(
-            "test.mt.node_secret",
-            &format!(
-                r#"mutation {{ create_BackendCredential(input: {{ node_did: "{}", credential_id: "node-secret-1" }}) {{ _docID }} }}"#,
-                escape_graphql_string(&node_did)
-            ),
-        )
+    // Another administrator stores it: whoever stores a secret owns the row.
+    let secret_admin: KeyIdentity = test_identity("mt-iso-secret-admin");
+    let secret_admin_did = identity::Did::new(secret_admin.did()).unwrap();
+    node_admin_access
+        .add_actor_relationship("Node", &node_doc, "administrator", &secret_admin_did)
         .await
-        .expect("create node-secret-1");
-    let node_secret_doc =
-        created_doc_id(&node_secret_created, "BackendCredential").expect("node-secret-1 docID");
-    runtime_access
-        .add_resource_relationship(
-            "BackendCredential",
-            &node_secret_doc,
-            "parent",
-            "nodes",
-            &node_doc,
-        )
+        .expect("grant secret admin");
+    gents_store::identity::GrantSet::AgentBaseline
+        .grant(&runtime_access, &secret_admin_did)
         .await
-        .expect("link node-secret-1 parent");
-    runtime_access
+        .expect("grant secret admin NAC");
+    let secret_admin_access = home.store.client_access(&secret_admin);
+    let node_secret_doc = create_signed_doc(
+        &secret_admin_access,
+        "test.mt.node_secret",
+        "BackendCredential",
+        gents_protocol::schemas::BACKEND_CREDENTIAL,
+        serde_json::json!({
+            "_nodeID": &node_doc,
+            "node_did": &node_did,
+            "credential_id": "node-secret-1",
+        }),
+    )
+    .await;
+    secret_admin_access
         .add_actor_relationship(
             "BackendCredential",
             &node_secret_doc,
@@ -260,7 +262,8 @@ async fn multi_tenant_access_isolation_matches_lean_against_real_defradb() {
         .write(
             "test.mt.pack_secret_a",
             &format!(
-                r#"mutation {{ create_PackSecret(input: {{ secret_id: "secret-a", node_did: "{}", tenant_id: "tenant-a", pack_coordinate: "demo/pack", updated_at: "2026-12-11T00:00:00Z" }}) {{ _docID }} }}"#,
+                r#"mutation {{ create_PackSecret(input: {{ _owning_tenantID: "{}", secret_id: "secret-a", node_did: "{}", tenant_id: "tenant-a", pack_coordinate: "demo/pack", updated_at: "2026-12-11T00:00:00Z" }}) {{ _docID }} }}"#,
+                escape_graphql_string(&tenant_a.tenant_doc_id),
                 escape_graphql_string(&node_did)
             ),
         )
@@ -268,16 +271,6 @@ async fn multi_tenant_access_isolation_matches_lean_against_real_defradb() {
         .expect("create secret-a");
     let tenant_secret_doc =
         created_doc_id(&tenant_secret_created, "PackSecret").expect("secret-a docID");
-    runtime_access
-        .add_resource_relationship(
-            "PackSecret",
-            &tenant_secret_doc,
-            "parent",
-            "tenants",
-            &tenant_a.tenant_doc_id,
-        )
-        .await
-        .expect("link secret-a parent");
     runtime_access
         .add_actor_relationship(
             "PackSecret",
@@ -295,6 +288,7 @@ async fn multi_tenant_access_isolation_matches_lean_against_real_defradb() {
         "InferenceBackendMetadata",
         gents_protocol::schemas::INFERENCE_BACKEND_METADATA,
         serde_json::json!({
+            "_nodeID": &node_doc,
             "node_did": &node_did,
             "backend_id": "backend-1",
             "name": "shared",
@@ -305,16 +299,6 @@ async fn multi_tenant_access_isolation_matches_lean_against_real_defradb() {
         }),
     )
     .await;
-    node_admin_access
-        .add_resource_relationship(
-            "InferenceBackendMetadata",
-            &backend_doc,
-            "parent",
-            "nodes",
-            &node_doc,
-        )
-        .await
-        .expect("link backend-1 parent");
     grant_shared_backend_to_tenant(node_admin_access, &backend_doc, &tenant_a.tenant_doc_id)
         .await
         .expect("grant shared backend to tenant-a");
@@ -350,6 +334,7 @@ async fn multi_tenant_access_isolation_matches_lean_against_real_defradb() {
         "AgentSession",
         gents_protocol::schemas::AGENT_SESSION,
         serde_json::json!({
+            "_agentID": &spec_agent_doc,
             "node_did": &node_did,
             "session_id": "sess-spec",
             "requester_did": user_a.did(),

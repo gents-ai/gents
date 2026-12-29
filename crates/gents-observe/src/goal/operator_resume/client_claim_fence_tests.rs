@@ -253,7 +253,7 @@ async fn user_goal_continuation_claim_fences_current_physical_binding() {
                     Box::pin(async move {
                         let response = txn.execute_client_signed_create(
                             "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                            &serde_json::json!({"input": input}), gents_protocol::schemas::AGENT_REQUEST,
+                            &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!(input)).await}), gents_protocol::schemas::AGENT_REQUEST,
                         ).await?;
                         let doc = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
                         txn.add_resource_relationship("AgentRequest", &doc, "parent", "agents", agent_doc).await?;

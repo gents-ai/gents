@@ -5,6 +5,7 @@ use crate::goal::test_helpers::grant_node_permissions;
 use gents_protocol::goal_control::{
     GoalControlOutcome, GoalOperation, GoalRevision, SESSION_GOAL_CONTROL_VERSION,
 };
+use gents_store::config_client::TransactionFailure as _;
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -330,19 +331,21 @@ async fn user_without_session_access_receives_the_modeled_refusal() {
             ),
         )
         .await;
-        let (_, receipt) =
-            submit_while_runtime_answers(&fixture, &access, requester.as_ref(), &command).await;
-        let observed = match receipt.outcome {
-            GoalControlOutcome::Applied { .. } => {
-                Some(serde_json::from_value(fixture.control_snapshot(&revision).await).unwrap())
-            }
-            GoalControlOutcome::Rejected { reason } => {
-                assert_eq!(reason, "permission denied or session unavailable");
-                assert_unchanged(&fixture, &before, &objective, &revision).await;
-                None
-            }
-        };
-        case.check(observed);
+        let commands = "{ AgentSessionGoalControl { _docID } AgentSessionGoalReceipt { _docID } }";
+        let published = owner_access.execute(commands).await.unwrap();
+        let refused =
+            submit_prepared_session_goal_control(&access, requester.as_ref(), &command, &[])
+                .await
+                .unwrap_err();
+        assert!(
+            refused
+                .config_client_error()
+                .is_some_and(|error| error.is_create_refused()),
+            "{refused:#}"
+        );
+        assert_eq!(owner_access.execute(commands).await.unwrap(), published);
+        assert_unchanged(&fixture, &before, &objective, &revision).await;
+        case.check(None);
         fixture.node.shutdown().await.expect("node shutdown");
     }
 }
@@ -438,4 +441,81 @@ async fn cross_actor_stale_goal_rejection_is_durable_and_recoverable() {
         case.check(observed);
         fixture.node.shutdown().await.expect("node shutdown");
     }
+}
+
+#[nuclei::test]
+async fn holds_session_goal_control_requires_session_filing_and_actor_ownership() {
+    let fixture =
+        Fixture::new_with_parent_state(&serde_json::json!({ "status": "active" }), true).await;
+    let node_did = fixture.identity.did().to_owned();
+    let user_access = fixture.user_access();
+    let agent_access = fixture.agent_access();
+    let victim_session_doc = session_doc_id(&fixture).await;
+    let command_id = "forged-goal-control-id";
+
+    // The working Agent creates a forged AgentSessionGoalControl filed under
+    // the victim session naming the User as `requester_did`. Even though the
+    // User can read it (via parent session), the User does NOT own it, so
+    // `holds_session_goal_control` must return false.
+    agent_access
+        .transact_write("test.forged_goal_control_owner", |txn| {
+            let (node_did, victim_session_doc) = (&node_did, &victim_session_doc);
+            let user_did = fixture.user.did().to_owned();
+            let agent_did = fixture.parent.agent_did.clone();
+            Box::pin(async move {
+                txn.execute_with_variables(
+                    "mutation($input: AgentSessionGoalControlMutationInputArg!) { create_AgentSessionGoalControl(input: $input) { _docID } }",
+                    &serde_json::json!({
+                        "input": {
+                            "command_id": command_id,
+                            "requester_did": user_did,
+                            "node_did": node_did,
+                            "agent_did": agent_did,
+                            "session_id": SESSION,
+                            "_filed_underID": victim_session_doc,
+                            "session_doc_id": victim_session_doc,
+                            "intent_json": "{}",
+                        }
+                    }),
+                )
+                .await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await
+        .unwrap();
+
+    assert!(
+        !holds_session_goal_control(&user_access, &node_did, SESSION, command_id)
+            .await
+            .unwrap(),
+        "a goal control owned by another actor must not count as held by the acting client"
+    );
+
+    // When the User submits a genuine control in this session, it counts as
+    // held in this session and NOT in another session.
+    let revision = fixture.goal_commit(&fixture.goal.doc_id).await.cid;
+    let real_command = signed_control(
+        &fixture,
+        &user_access,
+        fixture.user.as_ref(),
+        modeled_revision(&fixture, true, true, &revision),
+        GoalOperation::Pause {},
+    )
+    .await;
+    publish(&user_access, &real_command, &[]).await.unwrap();
+    assert!(
+        holds_session_goal_control(&user_access, &node_did, SESSION, &real_command.command_id)
+            .await
+            .unwrap()
+    );
+    assert!(!holds_session_goal_control(
+        &user_access,
+        &node_did,
+        "other-session",
+        &real_command.command_id
+    )
+    .await
+    .unwrap());
+    fixture.node.shutdown().await.expect("node shutdown");
 }

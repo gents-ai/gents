@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use anyhow::{Context, Result};
 use chrono::Utc;
 use gents_protocol::row::NodeReadinessRow;
+use gents_protocol::session::{filed_under_named_session, FILED_UNDER_SELECTION};
 use gents_store::config_client::{post_graphql, ConfigAccess, GraphqlEndpoint};
 use gents_store::graphql::escape_graphql_string;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -10,8 +11,8 @@ use serde_json::Value;
 
 use crate::http::liveness::{
     activity_request_key, compute_request_liveness_summary, owns_liveness_row,
-    with_active_native_executors, LivenessActivity, LivenessActivityRow, LivenessRequestRow,
-    LivenessToolCallRow, RuntimeLivenessSnapshot,
+    with_active_native_executors, ActivityKey, LivenessActivity, LivenessActivityRow,
+    LivenessRequestRow, LivenessToolCallRow, RuntimeLivenessSnapshot,
 };
 
 const LIVENESS_ACTIVITY_CHUNK: usize = 32;
@@ -111,63 +112,67 @@ pub async fn load_metrics_query_data(
         .await)
 }
 
+const SCRAPE_CORE_QUERY: &str = r#"{
+    NodeRuntime {
+        node_did
+        reconcile_phase
+        last_reconcile_result
+        last_reconcile_completed_at
+    }
+    NodeReadiness {
+        node_did
+        snapshot_json
+        updated_at
+    }
+    InferenceBackendMetadata {
+        _docID
+        backend_id
+        node_did
+        enabled
+        max_concurrent
+        max_queue_depth
+    }
+    InferenceBackendObservation { node_did backend_id metadata_doc_id probe_status last_probe }
+    AgentRequest(filter: {
+        lifecycle_state: { _eq: "processing" }
+    }) {
+        _docID
+        request_id
+        {filed_session}
+        claimed_at
+        deadline
+        request_hop
+        caused_by_parent_request_id
+        caused_by_trigger_kind
+    }
+    AgentToolCall(filter: {
+        lifecycle_state: { _eq: "running" }
+    }) {
+        request_id
+        {filed_session}
+        tool_call_id
+        tool_name
+        started_at
+        deadline_at
+        await_mode
+    }
+}"#;
+
 pub(super) async fn load_scrape_metrics_core_data(
     graphql: &GraphqlEndpoint,
     local_node_did: &str,
 ) -> Result<MetricsCoreData> {
-    let response = post_graphql(
-        graphql,
-        r#"{
-            NodeRuntime {
-                node_did
-                reconcile_phase
-                last_reconcile_result
-                last_reconcile_completed_at
-            }
-            NodeReadiness {
-                node_did
-                snapshot_json
-                updated_at
-            }
-            InferenceBackendMetadata {
-                _docID
-                backend_id
-                node_did
-                enabled
-                max_concurrent
-                max_queue_depth
-            }
-            InferenceBackendObservation { node_did backend_id metadata_doc_id probe_status last_probe }
-            AgentRequest(filter: {
-                lifecycle_state: { _eq: "processing" }
-            }) {
-                _docID
-                request_id
-                node_did
-                claimed_at
-                deadline
-                request_hop
-                caused_by_parent_request_id
-                caused_by_trigger_kind
-            }
-            AgentToolCall(filter: {
-                lifecycle_state: { _eq: "running" }
-            }) {
-                request_id
-                node_did
-                tool_call_id
-                tool_name
-                started_at
-                deadline_at
-                await_mode
-            }
-        }"#,
-    )
-    .await?;
+    let query = SCRAPE_CORE_QUERY.replace("{filed_session}", FILED_UNDER_SELECTION);
+    let response = post_graphql(graphql, &query).await?;
     let mut data = response
         .get("data")
         .cloned()
         .unwrap_or_else(|| Value::Object(Default::default()));
+    for collection in ["AgentRequest", "AgentToolCall"] {
+        if let Some(rows) = data.get_mut(collection).and_then(Value::as_array_mut) {
+            rows.retain(filed_under_named_session);
+        }
+    }
     attach_scrape_backend_observations(&mut data);
     let envelope: MetricsQueryEnvelope =
         serde_json::from_value(data).context("decoding runtime HTTP query response")?;
@@ -405,16 +410,17 @@ async fn load_liveness_activity<'a>(
 
 async fn load_liveness_activity_chunk(
     graphql: &GraphqlEndpoint,
-    requests: &[(&str, &str)],
+    requests: &[ActivityKey<'_>],
 ) -> Result<Vec<LivenessActivityRow>> {
     let mut tools = Vec::with_capacity(requests.len() * 2);
     let mut calls = Vec::with_capacity(requests.len() * 2);
-    for (request_doc_id, node_did) in requests {
+    for key in requests {
         for completed in [false, true] {
             let mut view = gents_session::views::transcript::ToolCallRows::new(
-                gents_session::views::transcript::Scope::Node((*node_did).to_owned()),
+                gents_session::views::transcript::Scope::Node(key.node_did.to_owned()),
             );
-            view.request_doc_ids = Some(vec![(*request_doc_id).to_owned()]);
+            view.session_id = Some(key.session_id.to_owned());
+            view.request_doc_ids = Some(vec![key.request_doc_id.to_owned()]);
             view.started_only = !completed;
             view.completed_only = completed;
             view.order = if completed {
@@ -431,8 +437,8 @@ async fn load_liveness_activity_chunk(
             gents_inference::views::activity::ActivityEdge::Ended,
         ] {
             calls.push(
-                gents_inference::views::activity::InferenceCalls::new(*node_did)
-                    .latest_activity(*request_doc_id, edge),
+                gents_inference::views::activity::InferenceCalls::new(key.node_did)
+                    .latest_activity(key.session_id, key.request_doc_id, edge),
             );
         }
     }
@@ -470,7 +476,7 @@ async fn load_liveness_activity_chunk(
 
 async fn load_scrape_liveness_activity_chunk(
     graphql: &GraphqlEndpoint,
-    requests: &[(&str, &str)],
+    requests: &[ActivityKey<'_>],
 ) -> Result<Vec<LivenessActivityRow>> {
     let response = post_graphql(graphql, &scrape_liveness_activity_query(requests)).await?;
     let data = response
@@ -482,11 +488,12 @@ async fn load_scrape_liveness_activity_chunk(
     Ok(pages.into_values().flatten().collect())
 }
 
-fn scrape_liveness_activity_query(requests: &[(&str, &str)]) -> String {
+fn scrape_liveness_activity_query(requests: &[ActivityKey<'_>]) -> String {
     let mut selections = String::new();
-    for (index, (request_doc_id, node_did)) in requests.iter().enumerate() {
-        let request_doc_id = escape_graphql_string(request_doc_id);
-        let node_did = escape_graphql_string(node_did);
+    for (index, key) in requests.iter().enumerate() {
+        let request_doc_id = escape_graphql_string(key.request_doc_id);
+        let node_did = escape_graphql_string(key.node_did);
+        let filed_under = gents_protocol::session::filed_under_filter(key.node_did, key.session_id);
         for (alias, collection, field, fields) in [
             (
                 "ts",
@@ -509,6 +516,7 @@ fn scrape_liveness_activity_query(requests: &[(&str, &str)]) -> String {
                 filter: {{
                     request_doc_id: {{ _eq: "{request_doc_id}" }},
                     node_did: {{ _eq: "{node_did}" }},
+                    {filed_under},
                     {field}: {{ _ne: null }}
                 }},
                 order: {{ {field}: DESC }},

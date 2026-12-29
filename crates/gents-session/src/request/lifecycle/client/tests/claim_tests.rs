@@ -140,11 +140,25 @@ impl ClaimWorld {
         self.access(creator)
             .transact_write("test.claim.raw_request", |txn| {
                 let session = self.session_doc.as_str();
+                let mut input = input.clone();
                 Box::pin(async move {
+                    if !related {
+                        // A session's working Agent reads every request filed there.
+                        let mut elsewhere = input.clone();
+                        elsewhere["session_id"] = "session-of-no-working-agent".into();
+                        elsewhere.as_object_mut().unwrap().remove("_filed_underID");
+                        input["_filed_underID"] = gents_store::test_support::filed_input_in_txn(
+                            txn,
+                            "AgentRequest",
+                            elsewhere,
+                        )
+                        .await["_filed_underID"]
+                            .take();
+                    }
                     let response = txn
                         .execute_client_signed_create(
                             "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                            &serde_json::json!({ "input": input }),
+                            &serde_json::json!({ "input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", input).await}),
                             gents_protocol::schemas::AGENT_REQUEST,
                         )
                         .await?;
@@ -270,14 +284,9 @@ async fn signed_client_claim_uses_transaction_bound_intent_and_native_permission
             world.signer().did().to_owned()
         };
         let signer_did: ::identity::Did = signer.parse().unwrap();
-        let invoke_holder = if input.agent_invoke {
-            "session_writer"
-        } else {
-            "reader"
-        };
         if !agent_signs {
             owner_access
-                .add_actor_relationship("Agent", &world.agent_doc, invoke_holder, &signer_did)
+                .add_actor_relationship("Agent", &world.agent_doc, "session_writer", &signer_did)
                 .await
                 .unwrap();
         }
@@ -333,20 +342,7 @@ async fn signed_client_claim_uses_transaction_bound_intent_and_native_permission
             .await
             .unwrap();
         if world.signer_is_collaborator || input.owner.as_deref() == Some("collaborator") {
-            let relation = if input.session_update {
-                "working_agent"
-            } else {
-                "reader"
-            };
-            user_access
-                .add_actor_relationship(
-                    "AgentSession",
-                    &world.session_doc,
-                    relation,
-                    &world.collaborator.did().parse().unwrap(),
-                )
-                .await
-                .unwrap();
+            world.apply("grant_session_update").await;
         }
         create.session_doc_id = Some(if input.named_session_matches {
             world.session_doc.clone()
@@ -355,6 +351,17 @@ async fn signed_client_claim_uses_transaction_bound_intent_and_native_permission
                 .await
                 .unwrap()
         });
+        // The sessions stand before the signer loses its right to open more.
+        if !agent_signs && !input.agent_invoke {
+            owner_access
+                .add_actor_relationship("Agent", &world.agent_doc, "reader", &signer_did)
+                .await
+                .unwrap();
+            owner_access
+                .delete_actor_relationship("Agent", &world.agent_doc, "session_writer", &signer_did)
+                .await
+                .unwrap();
+        }
         create.agent_doc_id = Some(if input.agent_row == "other" {
             let other = gents_store::identity::provision_agent_identity(runtime.as_ref()).unwrap();
             let other_doc = owner_access
@@ -505,6 +512,21 @@ async fn signed_client_claim_uses_transaction_bound_intent_and_native_permission
         } else {
             (retained, request_doc.clone())
         };
+        // The requests stand before their creator loses its right to file them.
+        if (world.signer_is_collaborator || request_creator.did() != world.signer().did())
+            && !input.session_update
+        {
+            user_access
+                .add_actor_relationship(
+                    "AgentSession",
+                    &world.session_doc,
+                    "reader",
+                    &world.collaborator.did().parse().unwrap(),
+                )
+                .await
+                .unwrap();
+            world.apply("revoke_session_update").await;
+        }
         if input.request_read == "pending" {
             world
                 .client_update(
@@ -811,7 +833,7 @@ async fn active_client_steer_rechecks_its_own_author_at_atomic_consumption() {
     let dir = tempfile::tempdir().unwrap();
     let collaborator =
         KeyIdentity::load_or_create(dir.path().join("collaborator.key"), None).unwrap();
-    let home = gents_documents::test_support::SignedHome::start(
+    let mut home = gents_documents::test_support::SignedHome::start(
         "active-client-steer-rechecks-its-own-aut",
         crate::test_support::no_lifecycle_plugins(),
     )
@@ -820,6 +842,10 @@ async fn active_client_steer_rechecks_its_own_author_at_atomic_consumption() {
     let runtime = home.store.node_identity.clone();
     let node = home.store.node.clone();
     let admin = home.node_access();
+    // The Agent stays its administrator's: only people of the request change.
+    let administrator = home.user_access.clone();
+    let requester = KeyIdentity::load_or_create(dir.path().join("requester.key"), None).unwrap();
+    grant_operator_user(&node, runtime.as_ref(), &requester).await;
     for permission in [
         NodePermission::CollectionGet,
         NodePermission::DocumentRead,
@@ -831,6 +857,24 @@ async fn active_client_steer_rechecks_its_own_author_at_atomic_consumption() {
             .await
             .unwrap();
     }
+    let agent_doc = administrator.execute("{ Agent { _docID } }").await.unwrap()["data"]["Agent"]
+        [0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for author in [&requester, &collaborator] {
+        administrator
+            .add_actor_relationship(
+                "Agent",
+                &agent_doc,
+                "session_writer",
+                &author.did().parse().unwrap(),
+            )
+            .await
+            .unwrap();
+    }
+    home.user_access = home.store.client_access(&requester);
+    home.user = requester;
     let claimed = crate::test_support::ClaimedRequest::client_signed_reserved(&home, &binding)
         .ids("steer-head", "steer-session")
         .content("head")
@@ -841,14 +885,6 @@ async fn active_client_steer_rechecks_its_own_author_at_atomic_consumption() {
         .await;
     let agent = claimed.agent.clone();
     let agent_access = claimed.agent_access.clone();
-    let agent_doc = home
-        .user_access
-        .execute("{ Agent { _docID } }")
-        .await
-        .unwrap()["data"]["Agent"][0]["_docID"]
-        .as_str()
-        .unwrap()
-        .to_owned();
     let session_doc = home
         .user_access
         .execute(r#"{ AgentSession(filter: { session_id: { _eq: "steer-session" } }) { _docID } }"#)
@@ -857,15 +893,6 @@ async fn active_client_steer_rechecks_its_own_author_at_atomic_consumption() {
         .as_str()
         .unwrap()
         .to_owned();
-    home.user_access
-        .add_actor_relationship(
-            "Agent",
-            &agent_doc,
-            "session_writer",
-            &collaborator.did().parse().unwrap(),
-        )
-        .await
-        .unwrap();
     // A steering author holds update on the session it steers, as the modeled
     // committed claim requires of the immediate signer.
     home.user_access

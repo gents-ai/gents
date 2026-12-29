@@ -122,24 +122,18 @@ async fn seed(
         Names::session(before.scope.session),
     );
     let requester = before.scope.requester.map(Names::requester);
-    crate::session::ensure_session_in_txn(
-        txn,
-        crate::session::NewAgentSession {
-            session_id: &session,
-            node_did: &node,
-            agent_did: &Names::agent(before.agent),
-            requester_did: requester.as_deref(),
-            title: None,
-            provenance: None,
-            created_at: &names.at(before.created_at),
-        },
+    txn.execute_with_variables(
+        "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
+        &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!({
+            "session_id": session, "node_did": node, "agent_did": Names::agent(before.agent),
+            "requester_did": requester, "created_at": names.at(before.created_at)})).await}),
     )
     .await?;
     for row in rows {
         let response = txn
             .execute_with_variables(
                 "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                &serde_json::json!({"input": {
+                &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!({
                     "request_id": Names::request_id(row.request_id), "purpose": row.purpose,
                     "node_did": Names::node(row.scope.node),
                     "session_id": Names::session(row.scope.session),
@@ -147,7 +141,7 @@ async fn seed(
                     "agent_did": Names::agent(row.agent), "content": "prompt",
                     "created_at": names.at(row.created_at),
                     "terminalized_at": row.terminalized_at.map(|at| names.at(at)),
-                    "lifecycle_state": row.state}}),
+                    "lifecycle_state": row.state})).await}),
             )
             .await?;
         let doc = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;

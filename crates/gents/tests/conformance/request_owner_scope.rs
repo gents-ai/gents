@@ -3,27 +3,26 @@ use super::*;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_session::request::lifecycle::queue::QueueSource;
 use gents_session::{request::watcher::DefraWatcher, request::watcher::Watcher};
-use gents_store::identity::NodeIdentity;
 
 const CONVERGENCE_CREATED_AT: &str = "2026-03-23T00:00:00Z";
 
-/// A replicated row as the runtime root persists it: the root authors the row
-/// with any node scope and relates the working Agent, which then executes it.
-async fn root_write_request(
-    node: &std::sync::Arc<EmbeddedNode>,
+/// A row of any node scope in the Agent's session, authored by that Agent, the
+/// one actor besides its administrator who may open the session, and related to
+/// it as working Agent.
+async fn agent_write_request(
+    access: &gents_store::config_client::ConfigAccess,
     input: Value,
     working_agent: Option<&str>,
 ) -> String {
-    let root = ::identity::Did::new(node.node_identity_did().expect("runtime DID")).unwrap();
     let working_agent = working_agent.map(|did| ::identity::Did::new(did).expect("Agent DID"));
-    gents_store::config_client::ConfigAccess::local_as(node.clone(), root)
+    access
         .transact_write("test.convergence.request", |txn| {
             let (input, working_agent) = (&input, &working_agent);
             Box::pin(async move {
                 let response = txn
                     .execute_with_variables(
                         "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                        &json!({"input": input}),
+                        &json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!(input)).await}),
                     )
                     .await?;
                 let doc = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
@@ -35,7 +34,7 @@ async fn root_write_request(
             })
         })
         .await
-        .expect("root writes replicated request")
+        .expect("the Agent writes the request")
 }
 
 fn local_self_request(
@@ -58,9 +57,10 @@ fn local_self_request(
     )
 }
 
-/// Persists a signed request create as the runtime root would a replicated row.
-async fn root_write_signed(
-    node: &std::sync::Arc<EmbeddedNode>,
+/// Persists a signed request create of any node scope as
+/// [`agent_write_request`] does.
+async fn agent_write_signed(
+    access: &gents_store::config_client::ConfigAccess,
     mut create: gents_protocol::request_admission::AgentRequestCreate,
     signer: &dyn gents_store::identity::NodeIdentity,
     working_agent: Option<&str>,
@@ -71,13 +71,14 @@ async fn root_write_signed(
     let mutation = create
         .graphql_mutation()
         .expect("render replicated request");
-    let root = ::identity::Did::new(node.node_identity_did().expect("runtime DID")).unwrap();
     let working_agent = working_agent.map(|did| ::identity::Did::new(did).expect("Agent DID"));
-    gents_store::config_client::ConfigAccess::local_as(node.clone(), root)
+    access
         .transact_write("test.convergence.signed_request", |txn| {
             let (mutation, working_agent) = (&mutation, &working_agent);
             Box::pin(async move {
-                let response = txn.execute(mutation).await?;
+                let response = txn
+                    .execute(&gents_store::test_support::filed_rows_in_txn(txn, mutation).await)
+                    .await?;
                 let doc = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
                 if let Some(agent) = working_agent {
                     txn.add_actor_relationship("AgentRequest", &doc, "working_agent", agent)
@@ -87,16 +88,15 @@ async fn root_write_signed(
             })
         })
         .await
-        .expect("root writes signed replicated request")
+        .expect("the Agent writes the signed request")
 }
 
-/// The runtime root authored the fixture rows and reads them as their owner.
-async fn root_read(node: &std::sync::Arc<EmbeddedNode>, query: &str) -> Value {
-    let root = ::identity::Did::new(node.node_identity_did().expect("runtime DID")).unwrap();
-    let mut response = gents_store::config_client::ConfigAccess::local_as(node.clone(), root)
+/// The Agent authored the fixture rows and reads them as their owner.
+async fn agent_read(access: &gents_store::config_client::ConfigAccess, query: &str) -> Value {
+    let mut response = access
         .execute(query)
         .await
-        .expect("root reads fixture rows");
+        .expect("the Agent reads fixture rows");
     response["data"].take()
 }
 
@@ -121,7 +121,7 @@ fn foreign_did(db: &gents_store::test_support::TestStore) -> String {
 }
 
 async fn create_owned_pending_request(
-    node: &std::sync::Arc<EmbeddedNode>,
+    access: &gents_store::config_client::ConfigAccess,
     agent_did: &str,
     request_id: &str,
     session_id: &str,
@@ -142,7 +142,7 @@ async fn create_owned_pending_request(
         "retry_count": 0,
         "request_hop": 0,
     });
-    root_write_request(node, input, Some(agent_did)).await
+    agent_write_request(access, input, Some(agent_did)).await
 }
 
 #[derive(Debug, Deserialize)]
@@ -159,7 +159,7 @@ fn coalesce_wakeup_input(session_id: &str) -> String {
 }
 
 async fn fetch_queue_convergence_row(
-    node: &std::sync::Arc<EmbeddedNode>,
+    access: &gents_store::config_client::ConfigAccess,
     request_id: &str,
 ) -> QueueConvergenceRow {
     let escaped_request_id = escape_graphql_string(request_id);
@@ -172,17 +172,23 @@ async fn fetch_queue_convergence_row(
             }}
         }}"#
     );
-    first_data_row(&root_read(node, &query).await, "AgentRequest")
+    first_data_row(&agent_read(access, &query).await, "AgentRequest")
 }
 
 pub(super) async fn single_claimer_watcher_never_claims_foreign_replica() {
     let db = trial_store("convergence-single-claimer").await;
     let agent = support::managed_agent_fixture(&db).await.agent;
+    let agent_access = gents_store::config_client::ConfigAccess::local_managed_agent(
+        db.node.clone(),
+        ::identity::Did::new(agent.did()).unwrap(),
+        agent.as_ref(),
+    )
+    .unwrap();
     let owner_did = db.node_identity.did();
     let foreign = foreign_did(&db);
 
     let foreign_doc = create_owned_pending_request(
-        &db.node,
+        &agent_access,
         agent.did(),
         "convergence-foreign-req",
         "convergence-foreign-session",
@@ -209,7 +215,7 @@ pub(super) async fn single_claimer_watcher_never_claims_foreign_replica() {
     );
 
     let own_doc = create_owned_pending_request(
-        &db.node,
+        &agent_access,
         agent.did(),
         "convergence-own-req",
         "convergence-own-session",
@@ -237,29 +243,19 @@ pub(super) async fn reconcile_coalesce_never_supersedes_foreign_replica() {
     let foreign = foreign_did(&db);
     let session_id = "convergence-coalesce-foreign-session";
     let key = format!("background_completion:{session_id}");
-    let foreign_identity = gents_store::identity::KeyIdentity::load_or_create(
-        db.path().join("foreign-owner.key"),
-        None,
-    )
-    .unwrap();
     let owner_parent_id = "convergence-coalesce-owner-parent";
-    let owner_parent_doc = root_write_signed(
-        &db.node,
+    let owner_parent_doc = agent_write_signed(
+        &agent_access,
         local_self_request(owner_parent_id, owner_did, session_id, agent.did()),
         agent.as_ref(),
         Some(agent.did()),
     )
     .await;
     let foreign_parent_id = "convergence-coalesce-foreign-parent";
-    let foreign_parent_doc = root_write_signed(
-        &db.node,
-        local_self_request(
-            foreign_parent_id,
-            &foreign,
-            session_id,
-            foreign_identity.did(),
-        ),
-        &foreign_identity,
+    let foreign_parent_doc = agent_write_signed(
+        &agent_access,
+        local_self_request(foreign_parent_id, &foreign, session_id, agent.did()),
+        agent.as_ref(),
         None,
     )
     .await;
@@ -283,7 +279,7 @@ pub(super) async fn reconcile_coalesce_never_supersedes_foreign_replica() {
         ),
         (
             foreign.as_str(),
-            &foreign_identity as &dyn gents_store::identity::NodeIdentity,
+            agent.as_ref(),
             foreign_parent_id,
             foreign_parent_doc.as_str(),
             "convergence-coalesce-foreign",
@@ -306,8 +302,8 @@ pub(super) async fn reconcile_coalesce_never_supersedes_foreign_replica() {
         create.input.queue.as_mut().unwrap().queued_after_request_id = Some(parent_id.into());
         create.caused_by_parent_request_id = Some(parent_id.into());
         create.caused_by_parent_request_doc_id = Some(parent_doc.into());
-        root_write_signed(
-            &db.node,
+        agent_write_signed(
+            &agent_access,
             create,
             identity,
             (node_did == owner_did).then_some(agent.did()),
@@ -333,14 +329,14 @@ pub(super) async fn reconcile_coalesce_never_supersedes_foreign_replica() {
     );
 
     let owner_survivor =
-        fetch_queue_convergence_row(&db.node, "convergence-coalesce-owner-survivor").await;
+        fetch_queue_convergence_row(&agent_access, "convergence-coalesce-owner-survivor").await;
     assert_eq!(
         owner_survivor.lifecycle_state,
         RequestLifecycleState::Pending
     );
 
     let owner_duplicate =
-        fetch_queue_convergence_row(&db.node, "convergence-coalesce-owner-duplicate").await;
+        fetch_queue_convergence_row(&agent_access, "convergence-coalesce-owner-duplicate").await;
     assert_eq!(
         owner_duplicate.lifecycle_state,
         RequestLifecycleState::Superseded
@@ -350,7 +346,8 @@ pub(super) async fn reconcile_coalesce_never_supersedes_foreign_replica() {
         Some("convergence-coalesce-owner-survivor"),
     );
 
-    let foreign_row = fetch_queue_convergence_row(&db.node, "convergence-coalesce-foreign").await;
+    let foreign_row =
+        fetch_queue_convergence_row(&agent_access, "convergence-coalesce-foreign").await;
     assert_eq!(
         foreign_row.node_did, foreign,
         "foreign replica ownership unchanged"

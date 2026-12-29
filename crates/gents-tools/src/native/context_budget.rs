@@ -316,7 +316,12 @@ pub async fn load_context_budget_snapshot(
         None
     } else {
         let resp = access
-            .execute(&inference_call_query(node_did, agent_did, &request_ids))
+            .execute(&inference_call_query(
+                node_did,
+                agent_did,
+                session_id,
+                &request_ids,
+            ))
             .await?;
         let calls: InferenceCallEnvelope =
             decode(resp.get("data"), "context budget inference calls")?;
@@ -341,11 +346,12 @@ pub async fn load_context_budget_snapshot(
 }
 
 fn compaction_query(node_did: &str, session_id: &str) -> String {
+    let filed_under = gents_protocol::session::filed_under_filter(node_did, session_id);
     let node_did = escape_graphql_string(node_did);
     let session_id = escape_graphql_string(session_id);
     format!(
         r#"{{
-            CompactionEntry(filter: {{ _and: [
+            CompactionEntry(filter: {{ {filed_under}, _and: [
                 {{ node_did: {{ _eq: "{node_did}" }} }},
                 {{ session_id: {{ _eq: "{session_id}" }} }}
             ] }}, order: [{{ created_at: DESC }}, {{ compaction_key: DESC }}]) {{
@@ -357,7 +363,7 @@ fn compaction_query(node_did: &str, session_id: &str) -> String {
                 original_tokens
                 compacted_tokens
             }}
-            ProviderContextReduction(filter: {{ _and: [
+            ProviderContextReduction(filter: {{ {filed_under}, _and: [
                 {{ node_did: {{ _eq: "{node_did}" }} }},
                 {{ session_id: {{ _eq: "{session_id}" }} }}
             ] }}, order: [{{ created_at: DESC }}, {{ reduction_key: DESC }}]) {{
@@ -374,6 +380,7 @@ fn compaction_query(node_did: &str, session_id: &str) -> String {
 }
 
 fn context_query(node_did: &str, agent_did: &str, session_id: &str) -> String {
+    let filed_under = gents_protocol::session::filed_under_filter(node_did, session_id);
     let node_did = escape_graphql_string(node_did);
     let agent_did = escape_graphql_string(agent_did);
     let session_id = escape_graphql_string(session_id);
@@ -390,7 +397,7 @@ fn context_query(node_did: &str, agent_did: &str, session_id: &str) -> String {
                 profile_id
                 context_window
             }}
-            AgentRequest(filter: {{ _and: [
+            AgentRequest(filter: {{ {filed_under}, _and: [
                 {{ node_did: {{ _eq: "{node_did}" }} }},
                 {{ session_id: {{ _eq: "{session_id}" }} }}
             ] }}, order: {{ created_at: DESC }}, limit: {RECENT_REQUEST_SCAN}) {{
@@ -401,7 +408,13 @@ fn context_query(node_did: &str, agent_did: &str, session_id: &str) -> String {
     )
 }
 
-fn inference_call_query(node_did: &str, agent_did: &str, request_ids: &[String]) -> String {
+fn inference_call_query(
+    node_did: &str,
+    agent_did: &str,
+    session_id: &str,
+    request_ids: &[String],
+) -> String {
+    let filed_under = gents_protocol::session::filed_under_filter(node_did, session_id);
     let node_did = escape_graphql_string(node_did);
     let agent_did = escape_graphql_string(agent_did);
     let list = request_ids
@@ -412,7 +425,7 @@ fn inference_call_query(node_did: &str, agent_did: &str, request_ids: &[String])
     format!(
         r#"{{
             InferenceCall(
-                filter: {{ _and: [
+                filter: {{ {filed_under}, _and: [
                     {{ node_did: {{ _eq: "{node_did}" }} }},
                     {{ agent_did: {{ _eq: "{agent_did}" }} }},
                     {{ call_kind: {{ _eq: "inference" }} }},
@@ -626,8 +639,12 @@ mod tests {
     }
 
     async fn seed_as(node: &Arc<EmbeddedNode>, agent_did: &str, mutation: &str) {
-        agent_access(node, agent_did)
-            .write("test.context_budget.seed", mutation)
+        let access = agent_access(node, agent_did);
+        access
+            .write(
+                "test.context_budget.seed",
+                &gents_store::test_support::filed_rows_as(&access, mutation).await,
+            )
             .await
             .unwrap_or_else(|error| panic!("seed failed: {error:#}"));
     }
@@ -676,6 +693,7 @@ mod tests {
                     request_id: "request-context",
                     purpose: "normal",
                     node_did: "did:key:z-context",
+                    agent_did: "agent-context",
                     session_id: "session-context",
                     lifecycle_state: "completed",
                     created_at: "2026-06-03T10:00:00Z"
@@ -759,6 +777,7 @@ mod tests {
                 r#"mutation {{
                     create_InferenceCall(input: {{
                         call_id: "context-call",
+                        session_id: "session-context",
                         request_id: "request-context",
                         request_doc_id: "request-context-doc",
                         node_did: "did:key:z-context",
@@ -828,6 +847,7 @@ mod tests {
                             request_id: "{request_id}",
                             purpose: "normal",
                             node_did: "did:key:z-context",
+                            agent_did: "{agent_did}",
                             session_id: "{session_id}",
                             lifecycle_state: "completed",
                             created_at: "{queued_at}"
@@ -888,6 +908,7 @@ mod tests {
                     r#"mutation {{
                         create_InferenceCall(input: {{
                             call_id: "{call_id}",
+                            session_id: "{session_id}",
                             request_id: "{request_id}",
                             request_doc_id: "{request_id}-doc",
                             node_did: "did:key:z-context",

@@ -37,7 +37,7 @@ pub async fn load_session_context_details(
     }
     let response = {
         use gents_protocol::document_query::{
-            fields::agent_request as request, Filter, Query, Selection,
+            fields::agent_request as request, filed_under_session, Filter, Query, Selection,
         };
         let requester_filter = match requester {
             Some(did) => Filter::eq(request::REQUESTER_DID, did),
@@ -47,6 +47,7 @@ pub async fn load_session_context_details(
             .filter(Filter::eq(request::NODE_DID, agent))
             .filter(requester_filter)
             .filter(Filter::eq(request::SESSION_ID, session))
+            .filter(filed_under_session(agent, session))
             .filter(Filter::eq(request::REQUEST_ID, &context.request_id))
             .limit(2)
             .render();
@@ -64,7 +65,7 @@ pub async fn load_session_context_details(
         .context("context detail owner lacks physical identity")?;
     let response = {
         use gents_protocol::document_query::{
-            fields::rendered_request as request, Filter, Query, Selection,
+            fields::rendered_request as request, filed_under_session, Filter, Query, Selection,
         };
         let rendered = Query::select(
             Selection::new()
@@ -76,6 +77,7 @@ pub async fn load_session_context_details(
         .filter(Filter::eq(request::REQUEST_DOC_ID, doc))
         .filter(Filter::eq(request::NODE_DID, agent))
         .filter(Filter::eq(request::SESSION_ID, session))
+        .filter(filed_under_session(agent, session))
         .filter(Filter::like(request::CAPTURE_SCOPE, "inference.%"))
         .filter(Filter::eq(
             request::TURN_INDEX,

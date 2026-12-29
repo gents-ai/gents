@@ -24,7 +24,7 @@ async fn loop_terminal_follows_the_lean_model() {
             crate::runtime::agent::output_obligation::OutputObligationGate::new(
                 node.clone(),
                 actor,
-                "request-doc-unmet",
+                gents_protocol::output::rows::RequestOutputScope { node_did: "node", session_id: "unmet-session", request_doc_id: "request-doc-unmet" },
                 case.input
                     .obligations
                     .iter()
@@ -193,7 +193,7 @@ async fn prose_only_replies_under_unmet_output_obligation_hit_no_progress_stop()
         crate::runtime::agent::output_obligation::OutputObligationGate::new(
             node.clone(),
             actor,
-            "request-doc-unmet-streak",
+            gents_protocol::output::rows::RequestOutputScope { node_did: "node", session_id: "unmet-session", request_doc_id: "request-doc-unmet-streak" },
             vec![
                 crate::runtime::agent::output_obligation::ActiveOutputObligation {
                     tool_name: "write_report".into(),

@@ -24,9 +24,11 @@ structure Authority where
   replacementsValid : Bool
   sessionOwned : Bool
   editor : Editor
-  /-- All physical command documents have been observed without relying on a unique
-  index winner. Distinct documents sharing the command ID fail closed even for identical
-  signed intents, and committed effects are never undone. -/
+  /-- All physical command documents filed under the session have been observed without
+  relying on a unique index winner. Distinct documents of one session sharing the command ID
+  fail closed even for identical signed intents, and committed effects are never undone. A
+  command ID identifies a command within its session: another session's use of it is no
+  collision, so nobody can take a command ID from a session they cannot file under. -/
   commandIdentityUnique : Bool := true
   deriving DecidableEq, Repr
 

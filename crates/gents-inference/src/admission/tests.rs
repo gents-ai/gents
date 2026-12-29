@@ -160,13 +160,13 @@ pub(crate) async fn seeded_request(
             ).await?.expect("selected Agent must be visible to its signer");
             let response = txn.execute_with_variables(
                 "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
-                &serde_json::json!({"input": {"node_did": signer.node_did(), "agent_did": signer.did(),
-                    "requester_did": signer.did(), "session_id": session_id, "created_at": "2026-04-15T00:00:00Z"}}),
+                &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!({"node_did": signer.node_did(), "agent_did": signer.did(),
+                    "requester_did": signer.did(), "session_id": session_id, "created_at": "2026-04-15T00:00:00Z"})).await}),
             ).await?;
             let session_doc = gents_store::graphql::created_doc_id(&response, "AgentSession")?;
             txn.add_resource_relationship("AgentSession", &session_doc, "parent", "agents", &agent_doc).await?;
             txn.add_actor_relationship("AgentSession", &session_doc, "working_agent", actor).await?;
-            let response = txn.execute(mutation).await?;
+            let response = txn.execute(&gents_store::test_support::filed_rows_in_txn(txn, mutation).await).await?;
             let request_doc = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
             txn.add_resource_relationship("AgentRequest", &request_doc, "parent", "agents", &agent_doc).await?;
             txn.add_resource_relationship("AgentRequest", &request_doc, "session", "sessions", &session_doc).await?;

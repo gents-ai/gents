@@ -716,10 +716,9 @@ async fn graceful_shutdown_confirmed_park_abort_fails_honestly_instead_of_expiri
     let node_did_escaped = gents_store::graphql::escape_graphql_string(&env.node_did());
     let now_rfc = gents_store::graphql::escape_graphql_string(&chrono::Utc::now().to_rfc3339());
     let seed = held_daemon_query(
-        &env.agent_access,
-        &format!(
+        &env.agent_access,&gents_store::test_support::filed_rows_as(&env.agent_access, &format!(
             r#"mutation {{ create_AgentRequestBackendWait(input: {{ request_doc_id: "{escaped}", node_did: "{node_did_escaped}", claim_cid: "mismatched-claim-cid", attempts: 1, retry_at: "{now_rfc}", wait_started_at: "{now_rfc}", wait_kind: "backend" }}) {{ _docID }} }}"#
-        ),
+        )).await,
     )
     .await;
     assert!(!seed.has_errors(), "{:?}", seed.errors);
@@ -1252,7 +1251,7 @@ async fn daemon_interrupt_completion_preserves_wake_published_after_latch() {
             Box::pin(async move {
                 txn.execute_with_variables(
                     "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                    &serde_json::json!({"input": wake_input}),
+                    &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!(wake_input)).await}),
                 )
                 .await?;
                 Ok::<_, anyhow::Error>(())

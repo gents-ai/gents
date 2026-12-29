@@ -5,7 +5,7 @@ use gents_protocol::session::{
 };
 use gents_session::request::context::{DELEGATED_ASSIGNMENT, WORKFLOW_RETURN};
 use gents_session::test_support::lineage_fixtures::{
-    create_started_session, fixture_session, started_node, FIXTURE_DID,
+    create_started_session, fixture_session, fixture_signer, started_node, FIXTURE_DID,
 };
 use gents_store::config_client::ConfigAccess;
 
@@ -17,7 +17,7 @@ fn request(session_id: &str, doc_id: &str) -> AgentRequest {
         request_id: format!("request-{session_id}-{doc_id}"),
         node_did: FIXTURE_DID.to_owned(),
         requester_did: Some(FIXTURE_DID.to_owned()),
-        agent_did: "worker".to_owned(),
+        agent_did: FIXTURE_DID.to_owned(),
         session_id: session_id.to_owned(),
         content: "a child's task".to_owned(),
         max_total_tokens: None,
@@ -66,6 +66,7 @@ async fn only_a_verified_workflow_child_is_told_where_its_answer_returns() {
     ] {
         create_started_session(
             &db.node,
+            &fixture_signer(),
             fixture_session(FIXTURE_DID, session_id),
             source.clone(),
             "parent-request",
@@ -84,7 +85,7 @@ async fn only_a_verified_workflow_child_is_told_where_its_answer_returns() {
             session_id: "forged-agent-new".to_owned(),
             session_doc_id: "forged-doc".to_owned(),
             requester_did: Some(FIXTURE_DID.to_owned()),
-            agent_did: "worker".to_owned(),
+            agent_did: FIXTURE_DID.to_owned(),
             opening_request_doc_id: "opening-request".to_owned(),
             cause: SessionCreationCause::AgentNew,
             cause_binding: "forged-call".to_owned(),
@@ -102,7 +103,11 @@ async fn only_a_verified_workflow_child_is_told_where_its_answer_returns() {
     ConfigAccess::write_local(
         &db.node,
         "test_seed_forged_agent_new",
-        &format!("mutation {{ create_AgentSession(input: {forged_input}) {{ _docID }} }}"),
+        &gents_store::test_support::filed_rows(
+            &db.node,
+            &format!("mutation {{ create_AgentSession(input: {forged_input}) {{ _docID }} }}"),
+        )
+        .await,
     )
     .await
     .expect("seed forged session");

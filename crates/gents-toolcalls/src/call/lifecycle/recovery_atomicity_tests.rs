@@ -40,10 +40,9 @@ async fn seed_accounted_call(access: &ConfigAccess, request: &AgentRequest) {
         .set(inference_call::CALL_STATE, "completed")
         .set(inference_call::PROMPT_TOKENS, PROMPT_TOKENS)
         .set(inference_call::COMPLETION_TOKENS, COMPLETION_TOKENS);
-    let create = Create::new(input).render();
     access
         .transact_write("test.seed_running_tool_inference_usage", |txn| {
-            let create = &create;
+            let input = input.clone();
             Box::pin(async move {
                 let (session_doc, _) = session_child_binding_for_request_in_txn(
                     txn,
@@ -54,7 +53,10 @@ async fn seed_accounted_call(access: &ConfigAccess, request: &AgentRequest) {
                     SessionChildSource::Request(request.purpose),
                 )
                 .await?;
-                let response = txn.run(create).await?;
+                let create =
+                    Create::new(input.set(inference_call::FILED_UNDER_ID, session_doc.as_str()))
+                        .render();
+                let response = txn.run(&create).await?;
                 let doc = gents_store::graphql::created_doc_id(&response, "InferenceCall")?;
                 txn.add_resource_relationship(
                     "InferenceCall",

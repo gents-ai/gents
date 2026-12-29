@@ -228,7 +228,11 @@ pub async fn create_corroborated_child_request(
         .unwrap()
         .write(
             "test.hook.corroborated_child",
-            &create.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows_as(
+                &hook.actor_access().unwrap(),
+                &create.graphql_mutation().unwrap(),
+            )
+            .await,
         )
         .await
         .expect("create the child request as the hook's Agent");
@@ -604,7 +608,9 @@ pub async fn ensure_runtime_session(
             .transact_write("test.hook.runtime_session", |txn| {
                 let mutation = &mutation;
                 Box::pin(async move {
-                    let created = txn.execute(mutation).await?;
+                    let created = txn
+                        .execute(&gents_store::test_support::filed_rows_in_txn(txn, mutation).await)
+                        .await?;
                     let doc = gents_store::graphql::created_doc_id(&created, "AgentSession")?;
                     gents_session::session::interrupt_marker::create_in_txn(
                         txn,

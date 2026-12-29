@@ -3,15 +3,19 @@ import Proofs.Session.DurableLineage
 /-! The lineage partition a session reader lists for one session: the sessions
 it started, the sessions it sent requests to, and the sessions it received
 requests from. A verified starter is an input here (the signed creation receipt
-that `AgentSession.observedStarter` checks). A parent pointer alone is never a
-starter: its session is messaging, not creation. -/
+that `AgentSession.observedStarter` checks) with the DID that signed it. A
+parent pointer alone is never a starter: its session is messaging, not
+creation. -/
 
 namespace SessionPartition
 open DurableLineage
 
 structure Session where
   id : String
+  agent : String := ""
   starter : Option String
+  /-- Who signed the receipt that names `starter`. -/
+  signer : Option String := none
 
 def insertSorted (x : String) : List String → List String
   | [] => [x]
@@ -33,8 +37,30 @@ def sessionOf (rows : List RequestRow) (doc : String) : Option String :=
 def starterOf (sessions : List Session) (s : String) : Option String :=
   (sessions.find? (·.id == s)).bind (·.starter)
 
+/-- Decision: a receipt proves that a session started another only when the
+starting session's own Agent signed it, which is when creation names a starter
+at all (`agent_new` and plugin jobs). The receipt of a task trigger names none.
+A session whose receipt names a starter whose Agent did not sign it lists that
+starter in its own view and is no part of the starter's. -/
+def provenStart (signer : Option String) (startingAgent : String) : Bool :=
+  startingAgent != "" && signer == some startingAgent
+
+def agentOf (sessions : List Session) (s : String) : String :=
+  ((sessions.find? (·.id == s)).map (·.agent)).getD ""
+
+/-- Every reader that follows a session to those it started, at any depth,
+follows this list of each session it passes. -/
 def startedList (sessions : List Session) (s : String) : List String :=
-  sortStrings ((sessions.filter (·.starter == some s)).map (·.id))
+  sortStrings ((sessions.filter fun x =>
+    x.starter == some s && provenStart x.signer (agentOf sessions s)).map (·.id))
+
+theorem only_the_starting_agent_proves_a_start (signer startingAgent : String)
+    (other : signer ≠ startingAgent) : provenStart (some signer) startingAgent = false := by
+  simp [provenStart, other]
+
+theorem an_unsigned_start_is_unproven (startingAgent : String) :
+    provenStart none startingAgent = false := by
+  simp [provenStart]
 
 /-- The sessions a session received requests from: the sessions of the requests
 its own requests were caused by, except itself and its verified starter. -/
@@ -65,7 +91,7 @@ private def unverifiedRows : List RequestRow :=
   , row 2 "c1" "started" (some "p1"), row 1 "o1" "other" none, row 2 "a0" "started" (some "o1") ]
 
 private def unverifiedSessions : List Session :=
-  [ ⟨"parent", none⟩, ⟨"existing", none⟩, ⟨"started", none⟩, ⟨"other", none⟩ ]
+  ["parent", "existing", "started", "other"].map fun id => { id, starter := none }
 
 /-- A session whose parent pointer has no verified starter is not started by
 the session it points at; it is only messaging: the parent sends to it and the
@@ -77,7 +103,7 @@ theorem a_parent_pointer_without_a_verified_starter_is_only_messaging :
     receivedList unverifiedRows unverifiedSessions "parent" = [] ∧
     receivedList unverifiedRows unverifiedSessions "started" = ["other", "parent"] ∧
     receivedList unverifiedRows unverifiedSessions "existing" = ["parent"] := by
-  decide
+  native_decide
 
 end Unverified
 

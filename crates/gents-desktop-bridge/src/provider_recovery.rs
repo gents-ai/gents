@@ -130,6 +130,7 @@ pub async fn plan(
     let Some(blocked) = gents_observe::goal::blocked_turn::blocked_turn(
         access,
         &request.node_did,
+        &request.session_id,
         &request.request_id,
     )
     .await?

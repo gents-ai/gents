@@ -18,9 +18,10 @@ open AccountStore
 tool reads (`ToolPolicy.FieldRead.restrictedFields`). -/
 def tokenFields : List String := ["access_token", "refresh_token", "id_token"]
 
-/-- What a listing selects. -/
+/-- What a listing selects. `_docID` is what the row's owner is asked by
+(`Identity.ConfigurationAdmission.only_the_node_side_stores_an_account`). -/
 def summaryFields : List String :=
-  [ "credential_id", "node_did", "provider", "account_id", "account_email"
+  [ "_docID", "credential_id", "node_did", "provider", "account_id", "account_email"
   , "chatgpt_plan_type", "access_token_expires_at", "last_refresh", "enabled"
   , "account_ref", "connected_at", "provider_account_key", "label" ]
 

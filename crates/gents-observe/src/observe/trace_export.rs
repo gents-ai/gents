@@ -31,7 +31,10 @@ pub fn trace_tool_selection_query(
     let mut query = Query::select(
         Selection::doc_id()
             .field(tool_fields::REQUEST_DOC_ID)
-            .field(tool_fields::REQUEST_ID),
+            .field(tool_fields::REQUEST_ID)
+            .field(tool_fields::NODE_DID)
+            .field(tool_fields::SESSION_ID)
+            .filed_session(),
     )
     .order_by(tool_fields::STARTED_AT, Direction::Desc)
     .limit(limit);
