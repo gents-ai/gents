@@ -23,6 +23,7 @@ import {
 } from "./hooks/desktopApp";
 import { useClientRuntime } from "./hooks/useClientRuntime";
 import { useManagedServerTrayControls } from "./hooks/useManagedServerTrayControls";
+import { keepAwakeWhileWorking } from "./ui/hooks/keepAwake";
 import { markMenuBar } from "./hooks/menuBarMark";
 import { useMobileBackSwipe } from "./hooks/useMobileBackSwipe";
 import { useSystemBack } from "./hooks/useSystemBack";
@@ -217,6 +218,7 @@ function AppReactions({ app, bridge }: { app: DesktopApp; bridge: DesktopBridge 
   usePlatformSetup();
   useManagedServerTrayControls(app);
   useEffect(() => markMenuBar(app.stores), [app]);
+  useEffect(() => keepAwakeWhileWorking(app.stores), [app]);
   /* the UX plugin host and its doors: reads the stores, re-renders nothing */
   useUxHost(app, bridge.listenToUpdates);
   useMainNavigation();

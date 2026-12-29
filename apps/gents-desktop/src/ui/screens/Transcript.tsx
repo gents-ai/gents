@@ -1,3 +1,4 @@
+import { dateAndTime, timeOfDay, useTimeFormat } from "@/ui/lib/times";
 import {
   ContextReduction,
   TurnTargetItem,
@@ -34,7 +35,6 @@ import { Badge } from "@gents/ui/components/badge";
 import { Button } from "@gents/ui/components/button";
 import { cn } from "@gents/ui/lib/utils";
 import { AssistantMessage, UserMessage } from "@gents/ui/conversation";
-import { formatMessageTime } from "@source-inc/gents-desktop-ui";
 import { failureText, stopSourceText } from "@/lib/reasonText";
 import { Notice } from "@/ui/components/Notice";
 import { SentText } from "./SkillChips";
@@ -218,18 +218,35 @@ function keptSendItem({ draft }: TranscriptSend): RenderedTimelineItem {
    what led up to it */
 const PLACE_OFFSET = 96;
 
+/* the time a message was sent, with its date when that isn't today */
+function messageTime(at: string) {
+  const time = timeOfDay(at, { hour: "2-digit", minute: "2-digit" });
+  const date = new Date(at);
+  return date.toDateString() === new Date().toDateString()
+    ? time
+    : `${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${time}`;
+}
+
 /* when a message was sent, beside its actions: the time, with the date
    when it isn't today, and the full date and time on hover, with how long
    its turn worked; a long turn says that beside the time too */
-function sentAt(at: string | null | undefined, worked?: number, model?: string) {
-  const label = formatMessageTime(at);
-  if (!label) return undefined;
-  const full = new Date(at!).toLocaleString();
+function SentAt({
+  at,
+  worked,
+  model,
+}: {
+  at: string;
+  worked?: number;
+  model?: string;
+}) {
+  useTimeFormat();
+  const label = messageTime(at);
+  const full = dateAndTime(at);
   const took = worked === undefined ? null : `Worked for ${duration(worked)}`;
   return (
     <>
       <Hint label={[full, took, model].filter(Boolean).join(" · ")}>
-        <time dateTime={at!} aria-label={model ? `${label} · ${model}` : undefined}>
+        <time dateTime={at} aria-label={model ? `${label} · ${model}` : undefined}>
           {label}
         </time>
       </Hint>
@@ -237,6 +254,11 @@ function sentAt(at: string | null | undefined, worked?: number, model?: string) 
     </>
   );
 }
+
+const sentAt = (at: string | null | undefined, worked?: number, model?: string) =>
+  at && !Number.isNaN(Date.parse(at)) ? (
+    <SentAt at={at} worked={worked} model={model} />
+  ) : undefined;
 
 function OwnInput({
   item,
@@ -429,6 +451,7 @@ function StoppedNotice({
   cause: DerivedCancelCauseView | null;
   stoppedBeforeRunning: boolean;
 }) {
+  useTimeFormat();
   const headline =
     cause?.cause === "userCancelled"
       ? "You stopped this response."
@@ -457,7 +480,7 @@ function StoppedNotice({
             {at && !Number.isNaN(at.getTime()) && (
               <>
                 <dt>at</dt>
-                <dd>{at.toLocaleTimeString()}</dd>
+                <dd>{timeOfDay(at, { timeStyle: "medium" })}</dd>
               </>
             )}
             {cause.evidence.map((line) => (
