@@ -71,6 +71,18 @@ class LeaseRenewalEvidence(unittest.TestCase):
         self.assertEqual(renewal["shutdown"][SHUTDOWN]["trial_id"], "t")
         self.assertIn(STOPPED, renewal["shutdown"])
 
+    def test_shutdown_at_same_timestamp_before_start_is_not_its_shutdown(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "trial"
+            stamp = "2026-12-02T10:00:02Z"
+            log.write_text(
+                f"{stamp} DEBUG {EXECUTOR}: {SHUTDOWN} process_id=7 trial_id=a node_did=n\n"
+                + event(stamp, START, "process_id=7 request_id=r node_did=n "
+                        "lease_duration_ms=1000 deadline_at_ms=1200")
+            )
+            renewal, = summarize([log])["logs"][0]["renewals"]
+        self.assertNotIn("shutdown", renewal)
+
     def test_cancel_timeout_cannot_inherit_a_previous_trials_completion(self):
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / "trial"
