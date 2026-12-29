@@ -524,6 +524,13 @@ def placement(role, roles=None, fork=None, fallback=None, host_group=None, event
     return {"runs_on": labels, "build_jobs": str(jobs.get("build", "")), "test_threads": str(jobs.get("test", ""))}
 
 
+def light_build_role():
+    """The role of a Rust build small enough for a `linux` runner: `linux`
+    while it routes to its own self-hosted runners, which share their hosts'
+    toolchain and compiler cache with the portable ones, else `portable`."""
+    return "linux" if isinstance(route("linux", inventory()["roles"]), list) else "portable"
+
+
 def reserve_label():
     """The label every runner but the merge queue's reserved ones carries."""
     return inventory()["reserve"]["label"]
@@ -1055,26 +1062,29 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
     # The live suites (`live-e2e`) run after merge; lint them when they or a
     # crate they use changed, or when clippy.toml changed.
     live_e2e_lint = [package for package in ("gents", "gents-cli") if package in built or lint_config]
-    # The `vera` feature check of the CLI, wherever the Vera tests run.
-    lint_vera = "gents-cli" in built
+    # The `vera` feature check of the CLI. Where the CLI is tested, its Vera
+    # tests compile every gents-cli target the feature changes (the library
+    # and `integration`), so the check runs only where it is built and not
+    # tested, or for a focused rerun.
+    lint_vera = "gents-cli" in built and (bool(only) or "gents-cli" not in tested)
     # The builds beside the product's: each variant runs as its own matrix job
     # so the heavy checks (live-e2e clippy, CLI vera) run in parallel rather
     # than serially on one runner. `desktop-capabilities` runs a lightweight
-    # JSON/shell check and uses the `linux` role instead of occupying a
-    # `portable` Rust build runner.
-    portable_runs_on = placement("portable")["runs_on"]
-    linux_runs_on = placement("linux")["runs_on"]
+    # JSON/shell check and `wasi` builds one small crate, so both use the
+    # `linux` role instead of occupying a `portable` Rust build runner.
     lint_variants = []
     if live_e2e_lint:
-        lint_variants.append({"variant": "live-e2e", "packages": live_e2e_lint, "unit": "lint-variants:live-e2e",
-                              "runs_on": portable_runs_on})
+        lint_variants.append({"variant": "live-e2e", "packages": live_e2e_lint, "role": "portable"})
     if lint_vera:
-        lint_variants.append({"variant": "vera-cli", "unit": "lint-variants:vera-cli", "runs_on": portable_runs_on})
+        lint_variants.append({"variant": "vera-cli", "role": "portable"})
     if "gents-loop" in built:
-        lint_variants.append({"variant": "wasi", "unit": "lint-variants:wasi", "runs_on": portable_runs_on})
+        lint_variants.append({"variant": "wasi", "role": light_build_role()})
     if "gents-desktop-tauri" in built:
-        lint_variants.append({"variant": "desktop-capabilities", "unit": "lint-variants:desktop-capabilities",
-                              "runs_on": linux_runs_on})
+        lint_variants.append({"variant": "desktop-capabilities", "role": "linux"})
+    for entry in lint_variants:
+        where = placement(entry["role"])
+        entry.update(unit=f"lint-variants:{entry['variant']}", runs_on=where["runs_on"],
+                     build_jobs=where["build_jobs"])
     lint_passes = []
     if rust:
         lint_passes.append({"pass": "check", "unit": "lint:check"})
@@ -1214,6 +1224,7 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
             # gents-lean-vocab, which the foundation group runs when selected.
             "ratchets": rust and "gents-lean-vocab" not in tested,
             "ts_lean": ts or proofs,
+            "lean": proofs or "contract" in tags,
             # TLA+ specs whose header names a changed crate or Lean owner, or
             # whose own files or imported generated modules changed.
             "tla": tla,
@@ -1575,6 +1586,54 @@ def lean_contract_artifact_dir():
     return None
 
 
+LEAN_PROOFS_MARK_NAME = "validated.json"
+
+
+def lean_proofs_dir():
+    """Directory holding the snapshot a whole `contract` pass validated
+    (GATE_LEAN_PROOFS_DIR; `.gate/lean-proofs` in CI), or None."""
+    if not os.environ.get("GATE_LEAN_PROOFS_DIR"):
+        return None
+    path = Path(os.environ["GATE_LEAN_PROOFS_DIR"])
+    return path if path.is_absolute() else ROOT / path
+
+
+def file_sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def validated_proofs_snapshot(proofs):
+    """The snapshot a whole `contract` pass recorded for the current Lean
+    sources, or None. The `lean-contract` job's snapshot does not stand for
+    one: that job builds only the contracts target, never the `Proofs` roots
+    or the export check."""
+    directory = lean_proofs_dir()
+    if directory is None or not proofs.is_dir():
+        return None
+    snapshot_path = directory / LEAN_CONTRACT_SNAPSHOT_NAME
+    try:
+        mark = json.loads((directory / LEAN_PROOFS_MARK_NAME).read_text())
+        if (mark == {"sources_hash": lean_sources_hash(proofs), "snapshot_sha256": file_sha256(snapshot_path)}
+                and snapshot_has_sentinels(snapshot_path)):
+            return snapshot_path
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def record_validated_proofs(proofs, snapshot_path):
+    """Record `snapshot_path` as validated by a whole `contract` pass over the current Lean sources."""
+    directory = lean_proofs_dir()
+    if directory is None:
+        return
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / LEAN_PROOFS_MARK_NAME).unlink(missing_ok=True)
+    shutil.copyfile(snapshot_path, directory / LEAN_CONTRACT_SNAPSHOT_NAME)
+    mark = {"sources_hash": lean_sources_hash(proofs),
+            "snapshot_sha256": file_sha256(directory / LEAN_CONTRACT_SNAPSHOT_NAME)}
+    (directory / LEAN_PROOFS_MARK_NAME).write_text(json.dumps(mark) + "\n")
+
+
 def verified_contract_snapshot(snapshot_path, hash_path, expected_hash):
     """True when `snapshot_path` has valid sentinels and `hash_path` matches `expected_hash`."""
     if not (snapshot_path.is_file() and hash_path.is_file()):
@@ -1892,23 +1951,40 @@ def run_lean_contract(selection):
 
 
 def run_contract(selection):
+    """The proofs, the files generated from them and the structure rules.
+
+    A change that reaches nothing `lake build` reads, on a runner holding the
+    snapshot a whole pass of this job validated for the same Lean sources
+    (`validated_proofs_snapshot`), reuses it instead of building the proofs
+    and emitting it again: the build, the snapshot and the export check are
+    functions of files the change left alone. The canonical output map is
+    still checked there, since it also names Rust files. Every other change,
+    and a runner without that snapshot, builds, and records its snapshot once
+    every check passed."""
     proofs = ROOT / PROOFS
     lake = os.environ.get("LAKE", "lake")
+    first = len(results)
     sh(r"! grep -rn -E '(^|[^[:alnum:]_])sorry([^[:alnum:]_]|$)' --include='*.lean' --exclude-dir=.lake .", cwd=proofs)
     sh("python3 .github/scripts/test-lean-import-closure.py")
     sh("python3 .github/scripts/test-lean-import-layers.py")
-    # lakefile.lean marks importClosure, importLayers, canonicalOutputMap and Proofs as default targets.
-    sh([lake, "build"], cwd=proofs)
+    previous_contract = os.environ.get("GENTS_LEAN_CONTRACT_FILE")
+    validated = None if selection["contract"].get("lean", True) else validated_proofs_snapshot(proofs)
     with tempfile.TemporaryDirectory(prefix="gents-contract-snapshot-") as scratch:
-        snapshot_path = Path(scratch) / "contracts.snapshot"
-        if not emit_contract_snapshot(proofs, lake, snapshot_path):
-            return
-        previous_contract = os.environ.get("GENTS_LEAN_CONTRACT_FILE")
-        os.environ["GENTS_LEAN_CONTRACT_FILE"] = str(snapshot_path)
         try:
+            if validated is None:
+                # lakefile.lean marks importClosure, importLayers, canonicalOutputMap and Proofs as default targets.
+                sh([lake, "build"], cwd=proofs)
+                snapshot_path = Path(scratch) / "contracts.snapshot"
+                if not emit_contract_snapshot(proofs, lake, snapshot_path):
+                    return
+            else:
+                print(f"\n$ Using validated Lean contract snapshot -> {validated}; skipping lake build", flush=True)
+                snapshot_path = validated
+            os.environ["GENTS_LEAN_CONTRACT_FILE"] = str(snapshot_path)
             quoted = shlex.quote(str(snapshot_path))
+            export = f" --check-export --contract {quoted}" if validated is None else ""
             sh(f"python3 .github/scripts/test-canonical-output-map.py && "
-               f"python3 .github/scripts/check-canonical-output-map.py --check-export --contract {quoted}")
+               f"python3 .github/scripts/check-canonical-output-map.py{export}")
             sh(f"python3 .github/scripts/test-lean-rust-decoders.py && "
                f"python3 .github/scripts/check-lean-rust-decoders.py --contract {quoted}")
             # Generated decoders, the family schema and the one-consumer-per-family scan.
@@ -1934,6 +2010,8 @@ def run_contract(selection):
                     "-p", "gents-lean-contract", "--bin", "gents-lean-generator"])
                 for command in TS_LEAN:
                     sh(command)
+            if validated is None and all(verdict == "ok" for _, verdict, _, _ in results[first:]):
+                record_validated_proofs(proofs, snapshot_path)
         finally:
             if previous_contract is None:
                 os.environ.pop("GENTS_LEAN_CONTRACT_FILE", None)
@@ -2706,22 +2784,31 @@ def using_kache():
     return bool(wrapper) and Path(wrapper).name == "kache"
 
 
+# The side trees' directories inside a kept tree;
+# .github/scripts/ensure-rust-build-space.py reclaims them first.
+SIDE_TREES = ("live-e2e", "vera", "wasm32-wasip1")
+
+
 def side_tree_env(name):
-    """A lint variant's own target tree inside the kept one.
+    """A lint variant's build environment.
 
     The live-e2e, vera and wasm32-wasip1 builds each compile under a feature
     set or target no other build shares (11 min from scratch on a Studio,
     #3926). Under sccache (which does not serve these well under host
     contention) they drop RUSTC_WRAPPER and build incrementally in their own
-    tree so incremental units do not clobber the main tree. Under kache they
-    keep RUSTC_WRAPPER with CARGO_INCREMENTAL=0 so they hit the warm shared
-    kache cache across runners. Inside the kept tree, the side tree survives
-    `git clean` and counts toward the runner's reclamation.
+    tree inside the kept one, so incremental units do not clobber the main
+    tree; the side tree survives `git clean` and counts toward the runner's
+    reclamation. Under kache they keep RUSTC_WRAPPER with CARGO_INCREMENTAL=0
+    and build in the job's tree: Cargo keys a unit by its features and target
+    and nothing incremental is written, so the variants and the product build
+    reuse the units they share.
     """
+    if name not in SIDE_TREES:
+        fail(f"unknown side tree {name}")
+    if using_kache():
+        return {"CARGO_INCREMENTAL": "0"}
     target = os.environ.get("CARGO_TARGET_DIR")
     env = {"CARGO_TARGET_DIR": str(Path(target) / name)} if target else {}
-    if using_kache():
-        return {**env, "CARGO_INCREMENTAL": "0"}
     return {**env, "CARGO_INCREMENTAL": "1", "RUSTC_WRAPPER": ""}
 
 
@@ -3155,7 +3242,8 @@ def main():
                                                "sanitized artifact name, NUL-separated").add_argument("unit")
     commands.add_parser("runners", help="reserve runners for the merge queue (.github/ci-runners.json `reserve`)") \
         .add_argument("--apply", action="store_true")
-    commands.add_parser("contract-fresh", help="exit 0 when a prebuilt or persistent Lean contract snapshot is fresh")
+    commands.add_parser("contract-fresh", help="exit 0 when a prebuilt or persistent Lean contract snapshot is fresh") \
+        .add_argument("--prebuilt", action="store_true", help="count only a prebuilt snapshot, which needs no Lean")
     lean_hash_cmd = commands.add_parser(
         "lean-sources-hash", help="print the SHA-256 fingerprint of Lean sources and root build config"
     )
@@ -3167,7 +3255,8 @@ def main():
     arguments = parser.parse_args()
     if arguments.command == "contract-fresh":
         proofs_dir = ROOT / PROOFS
-        fresh = try_load_prebuilt_contract_snapshot(proofs_dir) is not None or contract_cache_fresh(proofs_dir)
+        fresh = try_load_prebuilt_contract_snapshot(proofs_dir) is not None or (
+            not arguments.prebuilt and contract_cache_fresh(proofs_dir))
         sys.exit(0 if fresh else 1)
     if arguments.command == "lean-sources-hash":
         print(lean_sources_hash(arguments.proofs_dir))

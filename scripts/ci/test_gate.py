@@ -3,6 +3,7 @@
 
 import contextlib
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -254,12 +255,38 @@ class Selection(unittest.TestCase):
         self.assertEqual((tauri["live_e2e_lint"], tauri["lint_vera"]), ([], False))
         self.assertNotIn("gents-loop", tauri["built"])
         self.assertEqual([entry["variant"] for entry in tauri["lint_variants"]], ["desktop-capabilities"])
-        self.assertEqual([entry["variant"] for entry in select("crates/gents-store/src/graphql.rs")["lint_variants"]],
-                         ["live-e2e", "vera-cli", "desktop-capabilities"])
         self.assertEqual([entry["variant"] for entry in select("crates/gents-desktop-bridge/src/lib.rs")["lint_variants"]],
                          ["desktop-capabilities"])
-        self.assertEqual([entry["variant"] for entry in select("crates/gents-loop/src/lib.rs")["lint_variants"]],
+        self.assertEqual([entry["variant"] for entry in select("crates/gents-loop/src/lib.rs", tier="draft")["lint_variants"]],
                          list(gate.LINT_VARIANTS))
+
+    def test_the_vera_check_runs_where_the_cli_is_built_and_its_vera_tests_are_not(self):
+        def variants(*files, **options):
+            return [entry["variant"] for entry in select(*files, **options)["lint_variants"]]
+        # A draft builds the CLI above a changed crate without testing it.
+        draft = select("crates/gents-store/src/graphql.rs", tier="draft")
+        self.assertTrue(draft["lint_vera"])
+        self.assertNotIn("gents-cli", " ".join(entry["packages"] for entry in draft["matrix"]).split())
+        self.assertEqual(variants("crates/gents-store/src/graphql.rs", tier="draft"),
+                         ["live-e2e", "vera-cli", "desktop-capabilities"])
+        # Wherever the CLI is tested its Vera tests build the feature, in a job per group or in the archive.
+        for selection in (select("crates/gents-store/src/graphql.rs"), select("crates/gents-cli/src/lib.rs", tier="draft"),
+                          select(everything=True), sharded(1, everything=True)):
+            self.assertFalse(selection["lint_vera"])
+            self.assertNotIn("vera-cli", [entry["variant"] for entry in selection["lint_variants"]])
+            vera = [entry["vera"].split() for entry in selection["matrix"] + selection["archives"]]
+            self.assertIn("gents-cli", [package for packages in vera for package in packages])
+        # A CLI target its Vera tests do not build is one file that names neither the feature nor a module.
+        cli = next(entry for entry in gate.workspace_metadata()["packages"] if entry["name"] == "gents-cli")
+        unbuilt = gate.target_arguments("gents-cli") - set(gate.VERA_TESTS["gents-cli"])
+        self.assertEqual({flags[0] for flags in unbuilt}, {"--bin", "--test"})
+        for flags in sorted(unbuilt):
+            with self.subTest(target=flags):
+                root = next(target["src_path"] for target in cli["targets"]
+                            if target["name"] == flags[1] and flags[0][2:] in target["kind"])
+                self.assertNotRegex(Path(root).read_text(), r"(?m)vera|^\s*(?:pub\s+)?mod\s+\w+\s*;|#\[path|include!")
+        # A focused rerun still gets the check it names.
+        self.assertEqual(variants(everything=True, only={"lint-variants:vera-cli"}), ["vera-cli"])
         # A crate none of them reaches is linted without them.
         self.assertEqual({"lint", "lint-variants"} & set(select("crates/gents-media-host/src/lib.rs")["jobs"]),
                          {"lint"})
@@ -277,13 +304,16 @@ class Selection(unittest.TestCase):
         self.assertEqual(gate.workflow_role("lint"), "linux_lint")
         self.assertIn("runs-on: ${{ matrix.runs_on }}", jobs["lint-variants"])
         for entry in selection["lint_variants"]:
-            expected_role = "linux" if entry["variant"] == "desktop-capabilities" else "portable"
+            expected_role = "linux" if entry["variant"] in ("desktop-capabilities", "wasi") else "portable"
+            self.assertEqual(entry["role"], expected_role, entry["variant"])
             self.assertEqual(entry["runs_on"], ROLES[expected_role]["labels"], entry["variant"])
-        for job in ("lint", "lint-variants"):
+            self.assertEqual(entry["build_jobs"], str(ROLES[expected_role]["jobs"]["build"]), entry["variant"])
+        self.assertLess(ROLES["linux"]["jobs"]["build"], ROLES["portable"]["jobs"]["build"])
+        for job, budget, named in (("lint", "fromJSON(needs.plan.outputs.plan).build_jobs.linux_lint", "linux_lint"),
+                                   ("lint-variants", "matrix.build_jobs", "${{ matrix.role }}")):
             with self.subTest(job=job):
-                role = "linux_lint" if job == "lint" else "portable"
-                self.assertIn(f"build_jobs.{role} || vars.CARGO_BUILD_JOBS", jobs[job])
-                self.assertRegex(jobs[job], rf"uses: \./\.github/actions/rust-runner\n\s+with:\n\s+role: {role}\n")
+                self.assertIn(f"CARGO_BUILD_JOBS: ${{{{ {budget} || vars.CARGO_BUILD_JOBS", jobs[job])
+                self.assertIn(f"uses: ./.github/actions/rust-runner\n        with:\n          role: {named}\n", jobs[job])
                 self.assertIn("PROFILE: ci-native", jobs[job])
         self.assertIn("PROFILE: ci-native", jobs["test"])
         self.assertIn("lean-contract: ${{ matrix.group == 'native' && 'deferred' || 'true' }}", jobs["test"])
@@ -362,6 +392,18 @@ class Selection(unittest.TestCase):
             self.assertIn(package, members)
             self.assertTrue(set(helpers) <= members, helpers)
 
+    def test_the_wasi_build_uses_a_linux_runner_only_on_our_own_hosts(self):
+        self.assertEqual(gate.light_build_role(), "linux")
+        self.assertEqual(ROLES["linux"]["cache"], ROLES["portable"]["cache"])
+        self.assertLessEqual(ROLES["linux"]["target"]["max_gib"], ROLES["portable"]["target"]["max_gib"])
+        self.assertEqual(ROLES["linux"]["target"]["floor_gib"], ROLES["portable"]["target"]["floor_gib"])
+        for environment in ({"GATE_FALLBACK": "hosted"}, {"GATE_FORK": "true"}):
+            with self.subTest(environment=environment), mock.patch.dict(os.environ, environment):
+                self.assertEqual(gate.light_build_role(), "portable")
+                wasi = next(entry for entry in select("crates/gents-loop/src/lib.rs")["lint_variants"]
+                            if entry["variant"] == "wasi")
+                self.assertEqual((wasi["role"], wasi["runs_on"]), ("portable", gate.runner("portable")))
+
     def test_side_lint_builds_are_incremental_in_their_own_kept_trees(self):
         with mock.patch.dict(os.environ, {"CARGO_TARGET_DIR": "/cache/runner-a", "RUSTC_WRAPPER": "sccache"}):
             self.assertEqual(gate.side_tree_env("live-e2e"), {"CARGO_TARGET_DIR": "/cache/runner-a/live-e2e",
@@ -370,21 +412,41 @@ class Selection(unittest.TestCase):
             os.environ.pop("CARGO_TARGET_DIR", None)
             os.environ.pop("RUSTC_WRAPPER", None)
             self.assertEqual(gate.side_tree_env("live-e2e"), {"CARGO_INCREMENTAL": "1", "RUSTC_WRAPPER": ""})
-        # Under kache, keep RUSTC_WRAPPER and CARGO_INCREMENTAL=0 so side trees hit the shared cache.
+        # Under kache nothing incremental is written, so the variants build in the job's tree.
         for wrapper in ("kache", "/usr/local/bin/kache"):
-            with self.subTest(wrapper=wrapper):
-                with mock.patch.dict(os.environ, {"CARGO_TARGET_DIR": "/cache/runner-a", "RUSTC_WRAPPER": wrapper}):
-                    self.assertEqual(gate.side_tree_env("live-e2e"), {
-                        "CARGO_TARGET_DIR": "/cache/runner-a/live-e2e",
-                        "CARGO_INCREMENTAL": "0",
-                    })
-                with mock.patch.dict(os.environ, {"RUSTC_WRAPPER": wrapper}):
-                    os.environ.pop("CARGO_TARGET_DIR", None)
-                    self.assertEqual(gate.side_tree_env("live-e2e"), {"CARGO_INCREMENTAL": "0"})
+            for name in gate.SIDE_TREES:
+                with self.subTest(wrapper=wrapper, name=name):
+                    with mock.patch.dict(os.environ, {"CARGO_TARGET_DIR": "/cache/runner-a", "RUSTC_WRAPPER": wrapper}):
+                        self.assertEqual(gate.side_tree_env(name), {"CARGO_INCREMENTAL": "0"})
+                    with mock.patch.dict(os.environ, {"RUSTC_WRAPPER": wrapper}):
+                        os.environ.pop("CARGO_TARGET_DIR", None)
+                        self.assertEqual(gate.side_tree_env(name), {"CARGO_INCREMENTAL": "0"})
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            gate.side_tree_env("unknown")
+        # The runner's reclamation empties exactly the side trees the gate writes.
+        spec = importlib.util.spec_from_file_location(
+            "build_space", gate.ROOT / ".github/scripts/ensure-rust-build-space.py")
+        build_space = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(build_space)
+        self.assertEqual(build_space.SIDE_TREES, gate.SIDE_TREES)
+
+    def test_lint_variants_share_the_jobs_tree_under_kache(self):
+        calls = []
+        with mock.patch.dict(os.environ, {"CARGO_TARGET_DIR": "/cache/runner-a", "PROFILE": "ci-native",
+                                          "RUSTC_WRAPPER": "/usr/local/bin/kache"}), \
+                mock.patch.object(gate, "system_preflight", return_value=True), \
+                mock.patch.object(gate, "rust_target_installed", return_value=True), \
+                mock.patch.object(gate, "sh", lambda cmd, env=None, **_: calls.append((cmd, env)) or True):
+            gate.run_lint_variants(select("crates/gents-loop/src/lib.rs", tier="draft"))
+        builds = [env for cmd, env in calls if cmd[0] == "cargo"]
+        self.assertEqual(len(builds), 3)
+        for env in builds:
+            self.assertEqual((env["CARGO_TARGET_DIR"], env["CARGO_INCREMENTAL"], env["RUSTC_WRAPPER"]),
+                             ("/cache/runner-a", "0", "/usr/local/bin/kache"))
 
     def test_lint_variants_combines_live_e2e_and_isolates_side_trees(self):
         calls = []
-        selection = select(everything=True)
+        selection = select("crates/gents-loop/src/lib.rs", tier="draft")
         with mock.patch.dict(os.environ, {"CARGO_TARGET_DIR": "/cache/runner-a", "PROFILE": "ci-native",
                                           "RUSTC_WRAPPER": "sccache"}), \
                 mock.patch.object(gate, "system_preflight", return_value=True), \
@@ -434,7 +496,7 @@ class Selection(unittest.TestCase):
         self.assertIn(["rustup", "target", "add", "wasm32-wasip1"], [item[0] for item in calls])
 
     def test_lint_variants_dispatches_each_variant_independently(self):
-        selection = select(everything=True)
+        selection = select("crates/gents-loop/src/lib.rs", tier="draft")
         expected = {
             "live-e2e": ["cargo", "clippy"],
             "vera-cli": ["cargo", "check", "-p", "gents-cli"],
@@ -2213,6 +2275,7 @@ class ContractBuilds(unittest.TestCase):
             self.assertIsNone(os.environ.get("GENTS_LEAN_CONTRACT_FILE"))
 
         snapshot_arg = str(emit.call_args.args[2])
+        self.assertIn(["lake", "build"], commands)
         map_cmd = next(c for c in commands if isinstance(c, str) and "check-canonical-output-map.py" in c)
         dec_cmd = next(c for c in commands if isinstance(c, str) and "check-lean-rust-decoders.py" in c)
         self.assertIn(f"--contract {snapshot_arg}", map_cmd)
@@ -2221,6 +2284,192 @@ class ContractBuilds(unittest.TestCase):
                        "gents-lean-generator"], commands)
         # All commands after emit_contract_snapshot receive GENTS_LEAN_CONTRACT_FILE.
         self.assertTrue(any(val == snapshot_arg for val in seen_env))
+
+    def test_the_plan_says_whether_a_change_reaches_what_lake_builds(self):
+        for path in ("crates/gents/proofs/Proofs/Request/CausalHop.lean", "crates/gents/proofs/lakefile.lean",
+                     "crates/gents/proofs/tla/AccessWake.tla", "contracts/canonical-output-map-native.json",
+                     ".github/scripts/check-lean-import-layers.py", ".github/scripts/lean-import-layers.json",
+                     ".github/scripts/check-canonical-output-map.py", "scripts/ci/gate.py"):
+            with self.subTest(path=path):
+                self.assertTrue(select(path)["contract"]["lean"])
+        self.assertTrue(select(everything=True)["contract"]["lean"])
+        for path in ("crates/gents-store/src/graphql.rs", "crates/gents-lean-vocab/src/lib.rs",
+                     "crates/gents-lean-contract/src/lib.rs", "packages/gents-desktop-ui/src/index.ts",
+                     "Cargo.lock", "rust-toolchain.toml", "clippy.toml"):
+            with self.subTest(path=path):
+                self.assertFalse(select(path)["contract"]["lean"])
+        # Every file a default target of `lake build` reads besides the proofs is a contract path.
+        lakefile = (gate.ROOT / gate.PROOFS / "lakefile.lean").read_text()
+        scripts = set(re.findall(r'"\.\./\.\./\.\./(\.github/scripts/[\w-]+\.py)"', lakefile))
+        self.assertEqual(len(scripts), lakefile.count("@[default_target]\ntarget "))
+        for script in scripts:
+            self.assertTrue(gate.under(script, gate.CONTRACT_PATHS), script)
+        mapping = (gate.ROOT / ".github/scripts/check-canonical-output-map.py").read_text()
+        for read in re.findall(r'"(contracts/[^"]+)"', mapping):
+            self.assertTrue(gate.under(read, gate.CONTRACT_PATHS), read)
+
+    SNAPSHOT = gate.CONTRACT_JSON_BEGIN + b"\n{}\n" + gate.CONTRACT_JSON_END + b"\n"
+
+    def run_contract_with(self, selection, directory, failing=None):
+        """The commands `run_contract` runs on a runner whose validated
+        snapshot directory is `directory`, with the command matching `failing` failing."""
+        commands, seen = [], []
+
+        def fake_sh(command, cwd=gate.ROOT, env=None):
+            commands.append(command)
+            seen.append(os.environ.get("GENTS_LEAN_CONTRACT_FILE"))
+            passed = failing is None or failing not in str(command)
+            gate.results.append((str(command), "ok" if passed else "exit 1", "", 0))
+            return passed
+
+        def fake_emit(proofs, lake, snapshot_path):
+            snapshot_path.write_bytes(self.SNAPSHOT)
+            return True
+
+        before = len(gate.results)
+        try:
+            with mock.patch.object(gate, "sh", side_effect=fake_sh), \
+                    mock.patch.object(gate, "cargo_test", return_value=True), \
+                    mock.patch.object(gate, "emit_contract_snapshot", side_effect=fake_emit) as emit, \
+                    mock.patch.dict(os.environ, {"GATE_LEAN_PROOFS_DIR": str(directory), "PROFILE": "ci-native",
+                                                 "GATE_LEAN_CONTRACT_DIR": str(directory.with_name("lean-contract"))}), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                os.environ.pop("GENTS_LEAN_CONTRACT_FILE", None)
+                gate.run_contract(selection)
+                self.assertIsNone(os.environ.get("GENTS_LEAN_CONTRACT_FILE"))
+        finally:
+            del gate.results[before:]
+        return commands, seen, emit
+
+    @staticmethod
+    def checks_after_the_build(commands):
+        return [re.sub(r"--contract \S+", "--contract <snapshot>", str(command)) for command in commands
+                if command != ["lake", "build"] and "canonical-output-map" not in str(command)]
+
+    def assert_built(self, commands, emit):
+        emit.assert_called_once()
+        self.assertIn(["lake", "build"], commands)
+        self.assertTrue(any(isinstance(c, str) and "--check-export --contract" in c for c in commands))
+
+    def test_run_contract_reuses_only_the_snapshot_a_whole_pass_validated(self):
+        proofs = gate.ROOT / gate.PROOFS
+        current = gate.lean_sources_hash(proofs)
+        unchanged = {"contract": {"ratchets": True, "ts_lean": True, "tla": ["*"], "lean": False}}
+        changed = {"contract": {**unchanged["contract"], "lean": True}}
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch) / "lean-proofs"
+            snapshot = directory / gate.LEAN_CONTRACT_SNAPSHOT_NAME
+            mark = directory / gate.LEAN_PROOFS_MARK_NAME
+
+            # The lean-contract job's snapshot, verified against the same sources, validates nothing.
+            contract_job = directory.with_name("lean-contract")
+            contract_job.mkdir()
+            (contract_job / gate.LEAN_CONTRACT_SNAPSHOT_NAME).write_bytes(self.SNAPSHOT)
+            (contract_job / gate.LEAN_CONTRACT_HASH_NAME).write_text(current + "\n")
+            with mock.patch.dict(os.environ, {"GATE_LEAN_CONTRACT_DIR": str(contract_job)}):
+                os.environ.pop("GENTS_LEAN_CONTRACT_FILE", None)
+                self.assertIsNotNone(gate.try_load_prebuilt_contract_snapshot(proofs))
+                os.environ.pop("GENTS_LEAN_CONTRACT_FILE", None)
+            self.assert_built(*self.run_contract_with(unchanged, directory, failing="check-lean-rust-decoders.py")[::2])
+            self.assertFalse(mark.exists())
+
+            built, _, emit = self.run_contract_with(unchanged, directory)
+            self.assert_built(built, emit)
+            self.assertEqual(json.loads(mark.read_text()), {
+                "sources_hash": current, "snapshot_sha256": hashlib.sha256(self.SNAPSHOT).hexdigest()})
+            self.assertEqual(snapshot.read_bytes(), self.SNAPSHOT)
+
+            commands, seen, emit = self.run_contract_with(unchanged, directory)
+            emit.assert_not_called()
+            self.assertNotIn(["lake", "build"], commands)
+            self.assertEqual(set(seen[3:]), {str(snapshot)})
+            [mapped] = [c for c in commands if isinstance(c, str) and "check-canonical-output-map.py" in c]
+            self.assertTrue(mapped.endswith("python3 .github/scripts/check-canonical-output-map.py"), mapped)
+            [decoders] = [c for c in commands if isinstance(c, str) and "check-lean-rust-decoders.py" in c]
+            self.assertIn(f"--contract {snapshot}", decoders)
+            # Whether or not the proofs are built, every later check runs.
+            self.assertEqual(self.checks_after_the_build(built), self.checks_after_the_build(commands))
+
+            self.assert_built(*self.run_contract_with(changed, directory)[::2])
+            self.assert_built(*self.run_contract_with(
+                {"contract": {key: value for key, value in unchanged["contract"].items() if key != "lean"}},
+                directory)[::2])
+            validated = mark.read_text()
+            for damage in (lambda: mark.write_text(validated.replace(current, "0" * 64)),
+                           lambda: snapshot.write_bytes(self.SNAPSHOT + b"\n"),
+                           lambda: mark.write_text("{"),
+                           mark.unlink):
+                damage()
+                with self.subTest(mark=mark.read_text() if mark.exists() else None):
+                    self.assert_built(*self.run_contract_with(unchanged, directory)[::2])
+                    self.assertEqual(json.loads(mark.read_text())["sources_hash"], current)
+
+    def test_the_contract_job_keeps_its_own_validated_snapshot_and_no_npm_cache(self):
+        job = workflow_jobs(CI)["contract"]
+        self.assertIn("GATE_LEAN_PROOFS_DIR: .gate/lean-proofs", job)
+        self.assertNotIn("lean-contract-v1", job)
+        key = "key: lean-proofs-v1-${{ needs.plan.outputs.lean_sources_hash }}"
+        self.assertEqual(CI.count(key), 2)
+        restore = job.split("- name: Restore the Lean snapshot this job validated", 1)[1].split("\n      - ", 1)[0]
+        self.assertIn("path: .gate/lean-proofs", restore)
+        self.assertIn(key, restore)
+        self.assertLess(job.index("Restore the Lean snapshot"), job.index("make gate-run JOB=contract"))
+        save = job.split("- name: Save the Lean snapshot this job validated", 1)[1].split("\n      - ", 1)[0]
+        self.assertLess(job.index("make gate-run JOB=contract"), job.index("Save the Lean snapshot"))
+        self.assertIn("success() &&", save)
+        self.assertIn("steps.lean-proofs-cache.outputs.cache-hit != 'true'", save)
+        self.assertIn(f"hashFiles('.gate/lean-proofs/{gate.LEAN_PROOFS_MARK_NAME}') != ''", save)
+        self.assertIn("path: .gate/lean-proofs", save)
+        self.assertIn(key, save)
+        self.assertIn("package-manager-cache: false", job)
+        self.assertNotIn("cache: npm", job)
+        self.assertIn("run: npm ci", job)
+
+    def test_the_lean_contract_job_loads_a_verified_cached_snapshot_without_the_toolchains(self):
+        job = workflow_jobs(CI)["lean-contract"]
+        verify = job.split("- name: Verify the cached Lean contract snapshot", 1)[1].split("\n      - ", 1)[0]
+        self.assertIn("if: steps.lean-contract-cache.outputs.cache-hit == 'true'", verify)
+        self.assertIn("gate.py contract-fresh --prebuilt", verify)
+        self.assertIn("if: steps.lean-contract-prebuilt.outputs.verified != 'true'",
+                      job.split("- uses: ./.github/actions/rust-runner", 1)[1].split("\n      - ", 1)[0])
+        # The gate always runs: it writes the latency sample the pass record stages.
+        for always in ("- name: Build and verify the Lean contract snapshot", "- name: Upload the Lean contract snapshot"):
+            step = job.split(always, 1)[1].split("\n      - ", 1)[0]
+            self.assertNotIn("if:", step.replace("if-no-files-found", ""), always)
+        self.assertIn('cp "${RUNNER_TEMP}/latency.json"',
+                      (gate.ROOT / ".github/actions/gate-record/action.yml").read_text())
+        current = gate.lean_sources_hash(gate.ROOT / gate.PROOFS)
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch)
+            (directory / gate.LEAN_CONTRACT_SNAPSHOT_NAME).write_bytes(self.SNAPSHOT)
+            for recorded, fresh, status in ((current, False, 0), ("0" * 64, True, 1)):
+                (directory / gate.LEAN_CONTRACT_HASH_NAME).write_text(recorded + "\n")
+                with self.subTest(recorded=recorded), \
+                        mock.patch.dict(os.environ, {"GATE_LEAN_CONTRACT_DIR": str(directory)}), \
+                        mock.patch.object(gate, "contract_cache_fresh", return_value=fresh), \
+                        mock.patch.object(sys, "argv", ["gate.py", "contract-fresh", "--prebuilt"]), \
+                        self.assertRaises(SystemExit) as stop:
+                    os.environ.pop("GENTS_LEAN_CONTRACT_FILE", None)
+                    gate.main()
+                self.assertEqual(stop.exception.code, status)
+            (directory / gate.LEAN_CONTRACT_HASH_NAME).write_text(current + "\n")
+            runner_temp = directory / "runner-temp"
+            plan = json.dumps({"jobs": ["lean-contract"]})
+            before = len(gate.results)
+            try:
+                with mock.patch.dict(os.environ, {"GATE_LEAN_CONTRACT_DIR": str(directory), "GATE_PLAN": plan,
+                                                  "RUNNER_TEMP": str(runner_temp), "PATH": ""}), \
+                        mock.patch.object(gate, "keep_core_packs_fresh"), \
+                        mock.patch.object(sys, "argv", ["gate.py", "run", "lean-contract"]), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    for name in ("GENTS_LEAN_CONTRACT_FILE", "GATE_LATENCY_JSON", "GITHUB_STEP_SUMMARY"):
+                        os.environ.pop(name, None)
+                    gate.main()
+                    os.environ.pop("GENTS_LEAN_CONTRACT_FILE", None)
+                steps = json.loads((runner_temp / "latency.json").read_text())["steps"]
+            finally:
+                del gate.results[before:]
+            self.assertEqual([step["step"] for step in steps], ["lean contract (cached)"])
 
     def test_emit_contract_snapshot_falls_back_to_interpreter_when_exe_fails(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -2786,10 +3035,7 @@ class ReuseKeys(unittest.TestCase):
 
     SELECTION = select("crates/gents-store/src/lib.rs", "apps/gents-desktop/package.json")
     LINT_PASS_UNITS = {"lint:check", "lint:clippy"}
-    LINT_VARIANT_UNITS = {
-        "lint-variants:live-e2e", "lint-variants:vera-cli",
-        "lint-variants:desktop-capabilities",
-    }
+    LINT_VARIANT_UNITS = {"lint-variants:live-e2e", "lint-variants:desktop-capabilities"}
     RUST = {*LINT_PASS_UNITS, *LINT_VARIANT_UNITS, "test:store", "test:session", "test:cli", "test:native"}
     TS = {"ts-packages", "ts-unit", "ts-mobile-perf", "ts-fuzz",
           *(f"ts-browser:{index}/{gate.BROWSER_SHARDS}" for index in range(1, gate.BROWSER_SHARDS + 1))}
@@ -2877,11 +3123,11 @@ class ReuseKeys(unittest.TestCase):
         lint_check = keys_of(selection)["lint:check"]
         lint_clippy = keys_of(selection)["lint:clippy"]
         live = keys_of(selection)["lint-variants:live-e2e"]
-        vera_cli = keys_of(selection)["lint-variants:vera-cli"]
+        desktop = keys_of(selection)["lint-variants:desktop-capabilities"]
         live_entry = next(entry for entry in selection["lint_variants"] if entry["variant"] == "live-e2e")
         live_entry["packages"] = ["gents-cli"]
         self.assertNotEqual(keys_of(selection)["lint-variants:live-e2e"], live)
-        self.assertEqual(keys_of(selection)["lint-variants:vera-cli"], vera_cli)
+        self.assertEqual(keys_of(selection)["lint-variants:desktop-capabilities"], desktop)
         self.assertEqual(keys_of(selection)["lint:check"], lint_check, "a check the lint job does not run")
         self.assertEqual(keys_of(selection)["lint:clippy"], lint_clippy, "a check the lint job does not run")
 
@@ -2904,8 +3150,9 @@ class ReuseKeys(unittest.TestCase):
         keys = gate.unit_keys(select(everything=True), MEMBERS, TREE)
         for lint_pass in gate.LINT_PASSES:
             self.assertEqual(keys[f"lint:{lint_pass}"]["platform"], "Linux/X64")
+        variants = gate.unit_keys(select("crates/gents-loop/src/lib.rs", tier="draft"), MEMBERS, TREE)
         for variant in gate.LINT_VARIANTS:
-            self.assertEqual(keys[f"lint-variants:{variant}"]["platform"], "Linux/X64")
+            self.assertEqual(variants[f"lint-variants:{variant}"]["platform"], "Linux/X64")
         self.assertEqual(keys["lean-contract"]["platform"], "Linux/X64")
         self.assertEqual(keys["contract"]["platform"], "Linux/X64")
         self.assertEqual(keys["notary-control"]["platform"], "macOS/ARM64")
@@ -2963,7 +3210,7 @@ class ReusePlan(unittest.TestCase):
                           *(f"ts-browser:{index}/{gate.BROWSER_SHARDS}" for index in range(1, gate.BROWSER_SHARDS + 1))])
         self.assertEqual(selection["lint_passes"], [])
         self.assertEqual([entry["variant"] for entry in selection["lint_variants"]],
-                         ["live-e2e", "vera-cli", "desktop-capabilities"])
+                         ["live-e2e", "desktop-capabilities"])
         self.assertIn("lint-variants", selection["run"])
         self.assertEqual(set(selection["jobs"]) - set(selection["run"]), {"test:native", "ts-unit", "lint"})
         self.assertEqual(gate.reused_jobs(selection), {"test:native", "ts-unit", "lint"})
@@ -2972,8 +3219,8 @@ class ReusePlan(unittest.TestCase):
         self.assertEqual([entry["unit"] for entry in partial_lint["lint_passes"]], ["lint:clippy"])
         self.assertIn("lint", partial_lint["run"])
         self.assertNotIn("lint", gate.reused_jobs(partial_lint))
-        all_variants_reused = self.reused(
-            sharded(1, everything=True), {f"lint-variants:{variant}" for variant in gate.LINT_VARIANTS})
+        everything = sharded(1, everything=True)
+        all_variants_reused = self.reused(everything, {entry["unit"] for entry in everything["lint_variants"]})
         self.assertEqual(all_variants_reused["lint_variants"], [])
         self.assertNotIn("lint-variants", all_variants_reused["run"])
         self.assertIn("lint-variants", gate.reused_jobs(all_variants_reused))

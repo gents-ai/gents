@@ -529,7 +529,7 @@ jobs:
   # The builds beside the product's: clippy over the live suites, the CLI and
   # desktop-bridge Vera checks, gents-loop for WASI and the desktop app's
   # native-e2e capability check. Each selected variant runs as its own matrix
-  # job in its own incremental side tree so the heavy checks run in parallel.
+  # job, on the runner role the plan gives it, so the heavy checks run in parallel.
   lint-variants:
     name: lint-variants (${{ matrix.variant }})
     needs: plan
@@ -544,7 +544,7 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.lint_variants) }}
     env:
       GATE_PLAN: ${{ needs.plan.outputs.plan }}
-      CARGO_BUILD_JOBS: ${{ fromJSON(needs.plan.outputs.plan).build_jobs.portable || vars.CARGO_BUILD_JOBS || '12' }}
+      CARGO_BUILD_JOBS: ${{ matrix.build_jobs || vars.CARGO_BUILD_JOBS || '12' }}
       PROFILE: ci-native
     steps:
       - *checkout-self-hosted-macos
@@ -557,7 +557,7 @@ jobs:
       - if: matrix.variant != 'desktop-capabilities'
         uses: ./.github/actions/rust-runner
         with:
-          role: portable
+          role: ${{ matrix.role }}
 
       - name: Check ${{ matrix.variant }}
         run: make gate-run JOB="lint-variants:${{ matrix.variant }}"
@@ -608,7 +608,18 @@ jobs:
           path: .gate/lean-contract
           key: lean-contract-v1-${{ needs.plan.outputs.lean_sources_hash }}
 
+      # The gate loads a restored snapshot that matches the Lean sources' hash
+      # without the toolchains.
+      - name: Verify the cached Lean contract snapshot
+        id: lean-contract-prebuilt
+        if: steps.lean-contract-cache.outputs.cache-hit == 'true'
+        run: |
+          if python3 scripts/ci/gate.py contract-fresh --prebuilt; then
+            echo "verified=true" >> "${GITHUB_OUTPUT}"
+          fi
+
       - uses: ./.github/actions/rust-runner
+        if: steps.lean-contract-prebuilt.outputs.verified != 'true'
         with:
           lean: "true"
           lean-contract: deferred
@@ -662,6 +673,7 @@ jobs:
     timeout-minutes: 90
     env:
       GATE_PLAN: ${{ needs.plan.outputs.plan }}
+      GATE_LEAN_PROOFS_DIR: .gate/lean-proofs
       CARGO_BUILD_JOBS: ${{ fromJSON(needs.plan.outputs.plan).build_jobs.portable || vars.CARGO_BUILD_JOBS || '12' }}
       RUST_TEST_THREADS: "8"
       PROFILE: ci-native
@@ -675,6 +687,16 @@ jobs:
         if: runner.os == 'macOS' && runner.environment == 'self-hosted'
         run: .github/scripts/host-runtime-service.sh record
 
+      # Saved only after this job passed whole: the lean-contract job's
+      # snapshot is built without the Proofs roots or the export check.
+      - name: Restore the Lean snapshot this job validated
+        id: lean-proofs-cache
+        if: needs.plan.outputs.lean_sources_hash != ''
+        uses: actions/cache/restore@v5.0.5
+        with:
+          path: .gate/lean-proofs
+          key: lean-proofs-v1-${{ needs.plan.outputs.lean_sources_hash }}
+
       - uses: ./.github/actions/rust-runner
         with:
           lean: "true"
@@ -685,8 +707,7 @@ jobs:
         if: fromJSON(needs.plan.outputs.plan).contract.ts_lean
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
+          package-manager-cache: false
 
       - name: Install workspace frontend dependencies
         if: fromJSON(needs.plan.outputs.plan).contract.ts_lean
@@ -694,6 +715,17 @@ jobs:
 
       - name: Check proofs, generated files and structure
         run: make gate-run JOB=contract
+
+      - name: Save the Lean snapshot this job validated
+        if: >-
+          success() && needs.plan.outputs.lean_sources_hash != '' &&
+          steps.lean-proofs-cache.outputs.cache-hit != 'true' &&
+          hashFiles('.gate/lean-proofs/validated.json') != ''
+        continue-on-error: true
+        uses: actions/cache/save@v5.0.5
+        with:
+          path: .gate/lean-proofs
+          key: lean-proofs-v1-${{ needs.plan.outputs.lean_sources_hash }}
 
       - name: Show Rust build cache stats
         if: always()
