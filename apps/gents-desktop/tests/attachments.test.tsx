@@ -9,6 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Profiler } from "react";
 import { webcrypto, randomUUID } from "node:crypto";
 import { MemoryNavProvider } from "@gents/shell";
 import { SessionScreen } from "../src/ui/screens/SessionScreen";
@@ -204,6 +205,21 @@ describe("desktop attachments", () => {
       },
     });
     expect(screen.queryByTestId("attachment-tray")).not.toBeInTheDocument();
+  });
+
+  it("draws a message without attachments once", () => {
+    const app = testApp({
+      deployments: [node({})],
+      selection: { nodeDid: deployment.nodeDid, sessionId: "session" },
+    });
+    const drawn = vi.fn();
+    render(
+      <Profiler id="sent" onRender={drawn}>
+        <SentAttachments items={null} requestId="request" />
+      </Profiler>,
+      { wrapper: withApp(app) },
+    );
+    expect(drawn).toHaveBeenCalledTimes(1);
   });
 
   it("loads forked-message previews without a request ID and can retry a failed read", async () => {

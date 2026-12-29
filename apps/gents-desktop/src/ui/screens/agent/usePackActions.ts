@@ -60,7 +60,7 @@ export function usePackActions(refresh: () => Promise<void>) {
     try {
       await refreshRuntimePackUxPlugins(pack);
     } catch (error) {
-      toast.error(`Couldn't refresh pack pages: ${errorText(error)}`);
+      toastFailure("refresh pack pages", error);
     }
   }
 

@@ -156,7 +156,7 @@ export function Axis<V extends string>({
               onCheckedChange={() => toggle(v)}
               closeOnClick={false}
             >
-              <Icon className={cn("size-4 shrink-0", tint)} />
+              <Icon className={tint} />
               <span className="min-w-0 flex-1 truncate">{text}</span>
               {(counts[v] ?? 0) > 0 && (
                 <span className="text-xs tabular-nums text-muted-foreground">
@@ -253,7 +253,7 @@ function AgentAxis({
             if (id === ANY)
               return (
                 <ComboboxItem key={id} value={id}>
-                  <Play className="size-4 shrink-0" />
+                  <Play />
                   <span className="min-w-0 flex-1 truncate">Any agent</span>
                   <span className="text-xs tabular-nums text-muted-foreground">
                     {agents.reduce((n, b) => n + b.count, 0)}
