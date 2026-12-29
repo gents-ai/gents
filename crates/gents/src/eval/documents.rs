@@ -959,7 +959,7 @@ mod tests {
                 "run_id": "r4",
                 "trial_id": "t",
                 "stage_id": "check",
-                "check": "mailbox_findings",
+                "check": "tool_called",
                 "check_version": "1",
                 "tier": "acceptance",
                 "outcome_kind": "provider",

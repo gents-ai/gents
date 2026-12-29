@@ -43,7 +43,6 @@ function makeDeployment(overrides: Partial<DeploymentView> = {}): DeploymentView
     agentTargets: [],
     datastoreToolSurfaces: [],
     sessions: [],
-    mailboxItems: [],
     runtime: null,
     ...overrides,
   } as DeploymentView;

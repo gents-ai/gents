@@ -124,16 +124,6 @@ export function createDesktopApiAdapter(
       invokeDesktop("desktop_pending_queue_edit", {
         request,
       }),
-    observeMailboxItem: (request) =>
-      invokeDesktop("desktop_mailbox_observe", { request }),
-    startMailboxRequest: (itemId, nodeDid) =>
-      invokeDesktop("desktop_mailbox_start_request", {
-        request: { itemId, nodeDid: nodeDid ?? null },
-      }),
-    dismissMailboxItem: (itemId, nodeDid) =>
-      invokeDesktop("desktop_mailbox_dismiss", {
-        request: { itemId, nodeDid: nodeDid ?? null },
-      }),
     forkSessionBeforeMessage: (request) =>
       invokeDesktop("desktop_session_fork_before_message", { request }),
     setSessionArchived: (request) =>

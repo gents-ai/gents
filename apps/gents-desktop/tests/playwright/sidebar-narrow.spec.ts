@@ -68,9 +68,9 @@ test.describe("the sidebar at its narrowest", () => {
     );
   });
   test("keeps the node's name and every row on one line", async ({ page }) => {
-    await expandedAt(page, "mailbox-many", { navWidth: 304 });
+    await expandedAt(page, "default", { navWidth: 304 });
     const wide = await header(page);
-    await expandedAt(page, "mailbox-many", { navWidth: 220 });
+    await expandedAt(page, "default", { navWidth: 220 });
     expect(await header(page)).toBe(wide);
     expect(await wrapped(page)).toEqual([]);
     /* longer names and counts than these take the room a narrower column
@@ -83,8 +83,7 @@ test.describe("the sidebar at its narrowest", () => {
     ).toBeInViewport();
   });
 
-  /* one fixture has the mailbox's items, the other more than one node */
-  for (const scenario of ["mailbox-many", "active-nodes"] as const)
+  for (const scenario of ["default", "active-nodes"] as const)
     test(`keeps the customized sections on one line too (${scenario})`, async ({
       page,
     }) => {
@@ -94,9 +93,6 @@ test.describe("the sidebar at its narrowest", () => {
         navLayout: {
           order: [],
           shown: {
-            "mailbox-all": true,
-            "mailbox-decide": true,
-            "mailbox-look": true,
             "node-list": true,
             pinned: true,
           },

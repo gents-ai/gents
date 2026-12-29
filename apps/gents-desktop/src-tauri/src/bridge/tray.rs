@@ -279,7 +279,7 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
         .on_menu_event(|app, event| match event.id.as_ref() {
             NODE_ACTION => act_on_node(app),
             NODE_SETTINGS => open_place(app, "/local-node/settings"),
-            WAITING => open_place(app, "/mailbox"),
+            WAITING => open_place(app, "/sessions"),
             NEW_SESSION => open_place(app, "/sessions/new"),
             OPEN => show_last_view(app),
             SETTINGS => open_place(app, "/settings"),

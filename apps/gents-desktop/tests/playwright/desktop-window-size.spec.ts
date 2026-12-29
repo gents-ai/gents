@@ -209,11 +209,17 @@ test.describe("nav modes", { tag: OWN_VIEWPORT }, () => {
     await page.evaluate(() =>
       localStorage.setItem(
         "gents-preferences",
-        JSON.stringify({ state: { nav: "expanded" }, version: 1 }),
+        JSON.stringify({
+          state: {
+            nav: "expanded",
+            keys: { "page.sessions": [{ key: "2", mod: true, shift: true }] },
+          },
+          version: 1,
+        }),
       ),
     );
     await page.reload();
-    const row = page.locator("[data-ground=window] a", { hasText: "Mailbox" }).first();
+    const row = page.locator("[data-ground=window] a", { hasText: "Sessions" }).first();
     const hint = row.locator("span[aria-hidden].font-mono");
     const opacity = () => hint.evaluate((el) => getComputedStyle(el).opacity);
     expect(await opacity()).toBe("0");
@@ -229,8 +235,7 @@ test.describe("nav modes", { tag: OWN_VIEWPORT }, () => {
   }) => {
     await page.setViewportSize({ width: 1440, height: 520 });
     await gotoHarness(page);
-    /* every configuration page and both mailbox sections added, on a
-       window too short for them */
+    /* every configuration page added, on a window too short for them */
     const shown = Object.fromEntries(
       [
         "agents",
@@ -254,7 +259,7 @@ test.describe("nav modes", { tag: OWN_VIEWPORT }, () => {
                 nav: mode,
                 navLayout: {
                   order: [],
-                  shown: { ...rows, "mailbox-decide": true, "mailbox-look": true },
+                  shown: { ...rows },
                 },
               },
               version: 1,

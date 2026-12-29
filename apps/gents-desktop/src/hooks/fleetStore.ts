@@ -1,10 +1,8 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 import {
-  parseMailboxQuestion,
   type DeploymentView,
   type DesktopClientSnapshot,
-  type MailboxItemView,
   type SessionSummary,
   type UnkeptChangeView,
 } from "@source-inc/gents-desktop-client";
@@ -19,7 +17,7 @@ export const sessionKeyOf = (session: {
 }): SessionKey =>
   `${session.nodeDid}\u0000${session.sessionId}\u0000${session.requesterDid ?? ""}`;
 
-export type NodeView = Omit<DeploymentView, "sessions" | "mailboxItems">;
+export type NodeView = Omit<DeploymentView, "sessions">;
 
 export type FleetState = {
   nodeKeys: readonly NodeKey[];
@@ -27,7 +25,6 @@ export type FleetState = {
   sessions: Readonly<Record<SessionKey, SessionSummary>>;
   sessionsOf: Readonly<Record<NodeKey, readonly SessionSummary[]>>;
   byNodeSessionId: Readonly<Record<NodeKey, ReadonlyMap<string, SessionSummary>>>;
-  mailboxOf: Readonly<Record<NodeKey, readonly MailboxItemView[]>>;
   parentOf: Readonly<Record<SessionKey, SessionSummary>>;
   workersOf: Readonly<Record<SessionKey, readonly SessionSummary[]>>;
   bySessionId: Readonly<Record<string, SessionSummary>>;
@@ -63,41 +60,12 @@ export function listedSession(
   return fleet.byNodeSessionId[nodeKeyOf({ nodeDid })]?.get(sessionId) ?? null;
 }
 
-type SessionScope = { nodeDid: string; sessionId: string };
-
-/** The open mailbox items the agent in a session filed for this client. */
-export const sessionItems = (
-  fleet: Pick<FleetState, "mailboxOf">,
-  scope: SessionScope,
-): MailboxItemView[] =>
-  Object.values(fleet.mailboxOf)
-    .flat()
-    .filter(
-      (m) =>
-        m.status === "open" &&
-        m.sessionId === scope.sessionId &&
-        m.targetNodeDid === scope.nodeDid,
-    );
-
-/** Whether an item is a question its session asked. The one place
-    questions are told apart, so a change in who files them changes only
-    this. */
-export const isSessionQuestion = (m: MailboxItemView) =>
-  m.kind === "ask" && parseMailboxQuestion(m) !== null;
-
-/** The open questions the agent in a session asked this client. */
-export const sessionQuestions = (
-  fleet: Pick<FleetState, "mailboxOf">,
-  scope: SessionScope,
-): MailboxItemView[] => sessionItems(fleet, scope).filter(isSessionQuestion);
-
 const EMPTY: FleetState = {
   nodeKeys: [],
   nodes: {},
   sessions: {},
   sessionsOf: {},
   byNodeSessionId: {},
-  mailboxOf: {},
   parentOf: {},
   workersOf: {},
   bySessionId: {},
@@ -118,10 +86,9 @@ function reconcile(prev: FleetState, snapshot: DesktopClientSnapshot): FleetStat
   const sessions: Record<SessionKey, SessionSummary> = {};
   const sessionsOf: Record<NodeKey, readonly SessionSummary[]> = {};
   const byNodeSessionId: Record<NodeKey, ReadonlyMap<string, SessionSummary>> = {};
-  const mailboxOf: Record<NodeKey, readonly MailboxItemView[]> = {};
   for (const deployment of deployments) {
     const key = nodeKeyOf(deployment);
-    const { sessions: listed, mailboxItems, ...node } = deployment;
+    const { sessions: listed, ...node } = deployment;
     nodes[key] = keep(prev.nodes[key], node);
     const own = listed.map((session) => {
       const sessionKey = sessionKeyOf(session);
@@ -138,9 +105,6 @@ function reconcile(prev: FleetState, snapshot: DesktopClientSnapshot): FleetStat
         if (!byId.has(session.sessionId)) byId.set(session.sessionId, session);
       byNodeSessionId[key] = byId;
     }
-    const before = new Map((prev.mailboxOf[key] ?? []).map((m) => [m.itemId, m]));
-    const items = mailboxItems.map((item) => keep(before.get(item.itemId), item));
-    mailboxOf[key] = keepList(prev.mailboxOf[key], items);
   }
   const nodeKeys = deployments.map(nodeKeyOf);
   const unkept = (snapshot.client?.unkeptChanges ?? []).map((entry, i) =>
@@ -162,7 +126,6 @@ function reconcile(prev: FleetState, snapshot: DesktopClientSnapshot): FleetStat
     byNodeSessionId: sameRecord(prev.byNodeSessionId, byNodeSessionId)
       ? prev.byNodeSessionId
       : byNodeSessionId,
-    mailboxOf: sameRecord(prev.mailboxOf, mailboxOf) ? prev.mailboxOf : mailboxOf,
     unkeptChanges: keepList(prev.unkeptChanges, unkept),
     ...lineage,
   };

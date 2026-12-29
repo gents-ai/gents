@@ -1,11 +1,45 @@
 import Proofs.ToolCalls.Background.Diagnostics
 import Proofs.Conformance.Family
+import Proofs.Conformance.Functions.Session
+
+namespace BackgroundCompletion.Diagnostics
+
+deriving instance Lean.ToJson for EpochDisposition
+
+attribute [conformance_function] classifyEpoch isStranded isSettled countsAsPending
+
+end BackgroundCompletion.Diagnostics
 
 namespace Conformance.BackgroundDiagnostics
 
 open Lean BackgroundCompletion.Diagnostics
 
-deriving instance Lean.ToJson for FailedEpochState, FailedEpoch
+deriving instance Lean.ToJson for FailedEpochState, FailedEpoch, RetainedEpochs
+
+structure RetentionEntry where
+  id : Nat
+  settled : Bool
+  deriving Lean.ToJson
+
+structure RetentionInput where
+  entries : List RetentionEntry
+  deriving Lean.ToJson
+
+@[conformance_family]
+def epochRetention : Family RetentionInput RetainedEpochs where
+  inputs :=
+    [ { entries := [] }
+    , { entries := (List.range 16).map fun i => { id := i, settled := true } }
+    , { entries := (List.range 20).map fun i => { id := i, settled := true } }
+    , { entries :=
+          ((List.range 18).map fun i => { id := i, settled := true }) ++
+          [ { id := 100, settled := false }, { id := 101, settled := false } ] }
+    , { entries :=
+          [ { id := 1, settled := false } ] ++
+          ((List.range 17).map fun i => { id := i + 10, settled := true }) ++
+          [ { id := 2, settled := false } ] }
+    ]
+  model := fun i => retainEpochs (i.entries.map fun e => (e.id, e.settled))
 
 structure EpochOutput where
   state : FailedEpochState

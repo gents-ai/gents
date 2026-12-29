@@ -204,7 +204,6 @@ it("refreshes captured inputs and attribution even when the message text stays t
         { name: "a.png", mediaType: "image/png", digest: "abc", size: 5 },
       ],
     },
-    { questionReply: { sourceDocId: "question" } },
     { startedGoalId: "goal" },
     { selectedSkillIds: ["review"] },
   ] satisfies Partial<

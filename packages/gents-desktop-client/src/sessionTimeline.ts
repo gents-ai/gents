@@ -48,8 +48,6 @@ function sameInputMetadata(previous: InputRow, next: InputRow) {
       previous.selectedSkillIds ?? undefined,
       next.selectedSkillIds ?? undefined,
     ) &&
-    JSON.stringify(previous.questionReply) ===
-      JSON.stringify(next.questionReply) &&
     JSON.stringify(previous.attachments) === JSON.stringify(next.attachments) &&
     (left === right ||
       (!!left &&

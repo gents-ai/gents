@@ -20,20 +20,32 @@ pub(super) fn form(current: Option<&Value>, id: &str) -> Form {
     });
     let schedule = current.unwrap_or(&stub);
     let cadence = &schedule["cadence"];
-    let (kind, interval, expression, timezone) = match cadence["kind"] == "interval" {
-        true => ("interval", shown(&cadence["interval_secs"]), "", "UTC"),
-        false => (
+    let (kind, interval, expression, timezone, at) = match cadence["kind"].as_str() {
+        Some("interval") => ("interval", shown(&cadence["interval_secs"]), "", "UTC", ""),
+        Some("once") => (
+            "once",
+            String::new(),
+            "",
+            "UTC",
+            cadence["at"].as_str().unwrap_or_default(),
+        ),
+        _ => (
             "cron",
             String::new(),
             cadence["expression"].as_str().unwrap_or_default(),
             cadence["timezone"].as_str().unwrap_or_default(),
+            "",
         ),
     };
     let on = |field, cadence| shown_when(field, "cadence", cadence);
-    let cadences = [("interval", "Interval"), ("cron", "Cron")];
+    let cadences = [("interval", "Interval"), ("cron", "Cron"), ("once", "Once")];
     let seconds = FormField {
         help: Some("Positive whole number.".to_string()),
         ..field("interval_secs", INTERVAL, FieldKind::Text, &interval)
+    };
+    let once_at = FormField {
+        help: Some("RFC 3339 timestamp, e.g. 2026-06-15T12:30:00Z.".to_string()),
+        ..field("at", "Run at", FieldKind::Text, at)
     };
     let display_name = shown(&schedule["display_name"]);
     let title = sections::title(Doc::Schedule, schedule);
@@ -55,6 +67,7 @@ pub(super) fn form(current: Option<&Value>, id: &str) -> Form {
             field("timezone", "Timezone", FieldKind::Text, timezone),
             "cron",
         ),
+        on(once_at, "once"),
         tags_field(schedule),
     ];
     let mut actions = Vec::new();
@@ -91,6 +104,13 @@ pub(super) fn document(
             let secs = whole(values, "interval_secs", INTERVAL)?;
             let required = || problem("interval_secs", &format!("{INTERVAL} is required"));
             json!({ "kind": "interval", "interval_secs": secs.ok_or_else(required)? })
+        }
+        "once" => {
+            let at = value(values, "at").trim();
+            if at.is_empty() {
+                return Err(problem("at", "Run at is required"));
+            }
+            json!({ "kind": "once", "at": at })
         }
         _ => json!({
             "kind": "cron",
@@ -151,6 +171,7 @@ mod tests {
                 ("interval_secs", ""),
                 ("expression", "0 2 * * *"),
                 ("timezone", "Europe/Paris"),
+                ("at", ""),
                 ("tags", "nightly"),
                 ("manual_run", ""),
             ]
@@ -163,6 +184,7 @@ mod tests {
                 ("interval_secs", "cadence", "interval"),
                 ("expression", "cadence", "cron"),
                 ("timezone", "cadence", "cron"),
+                ("at", "cadence", "once"),
             ]
         );
         let delete = FormAct::Delete {
@@ -181,7 +203,7 @@ mod tests {
 
         assert_eq!(interval.title, "often");
         assert_eq!(
-            shown_values(&interval)[..6],
+            shown_values(&interval)[..7],
             [
                 ("schedule_id", "often"),
                 ("display_name", ""),
@@ -189,6 +211,7 @@ mod tests {
                 ("interval_secs", "900"),
                 ("expression", ""),
                 ("timezone", "UTC"),
+                ("at", ""),
             ]
         );
 
@@ -203,10 +226,54 @@ mod tests {
                 ("interval_secs", ""),
                 ("expression", "0 * * * *"),
                 ("timezone", "UTC"),
+                ("at", ""),
                 ("tags", ""),
             ]
         );
         assert_eq!(new.actions, []);
+    }
+
+    #[test]
+    fn a_once_schedule_preserves_and_saves_its_timestamp() {
+        let reminder = json!({
+            "node_did": "owner",
+            "schedule_id": "remind",
+            "display_name": "Remind me",
+            "cadence": { "kind": "once", "at": "2026-06-15T12:30:00Z" },
+        });
+        let edit = form(Some(&reminder), "remind");
+        assert_eq!(
+            shown_values(&edit)[..7],
+            [
+                ("schedule_id", "remind"),
+                ("display_name", "Remind me"),
+                ("cadence", "once"),
+                ("interval_secs", ""),
+                ("expression", ""),
+                ("timezone", "UTC"),
+                ("at", "2026-06-15T12:30:00Z"),
+            ]
+        );
+        let values = sent(&[
+            ("display_name", "Remind me"),
+            ("cadence", "once"),
+            ("at", " 2026-07-01T09:00:00Z "),
+        ]);
+        let saved = document(Some(&reminder), &values, "owner", "remind").unwrap();
+        assert_eq!(
+            saved.cadence,
+            ScheduleCadence::Once {
+                at: "2026-07-01T09:00:00Z".to_string(),
+            }
+        );
+        let empty = sent(&[("cadence", "once"), ("at", "   ")]);
+        assert_eq!(
+            document(None, &empty, "owner", "remind"),
+            Err(FormError {
+                field: Some("at".to_string()),
+                message: "Run at is required".to_string(),
+            })
+        );
     }
 
     #[test]

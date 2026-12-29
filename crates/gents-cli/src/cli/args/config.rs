@@ -170,7 +170,7 @@ pub(crate) enum WorkspaceRootCommand {
     #[command(name = "show", about = "Show a WorkspaceRoot document")]
     Show(ConfigShowArgs),
     #[command(name = "rm", about = "Delete a WorkspaceRoot document")]
-    Rm(ConfigShowArgs),
+    Rm(WorkspaceRootRmArgs),
 }
 
 #[derive(Subcommand)]
@@ -259,9 +259,11 @@ pub(crate) struct ToolExplainArgs {
 #[derive(clap::Args)]
 pub(crate) struct SkillAddArgs {
     #[arg(long)]
-    pub(crate) graphql: String,
+    pub(crate) home: Option<PathBuf>,
     #[arg(long)]
-    pub(crate) node_did: String,
+    pub(crate) graphql: Option<String>,
+    #[arg(long, help = "Owning node DID; defaults to the selected home's node")]
+    pub(crate) node_did: Option<String>,
     #[arg(long)]
     pub(crate) skill_id: String,
     #[arg(long)]
@@ -293,9 +295,11 @@ pub(crate) struct SkillAddArgs {
 #[derive(clap::Args)]
 pub(crate) struct SkillImportArgs {
     #[arg(long)]
-    pub(crate) graphql: String,
+    pub(crate) home: Option<PathBuf>,
     #[arg(long)]
-    pub(crate) node_did: String,
+    pub(crate) graphql: Option<String>,
+    #[arg(long, help = "Owning node DID; defaults to the selected home's node")]
+    pub(crate) node_did: Option<String>,
     /// A SKILL.md file, skill directory, or directory tree to scan. Each
     /// skill may include optional agents/openai.yaml metadata.
     #[arg(value_name = "PATH")]
@@ -314,9 +318,11 @@ pub(crate) struct SkillImportArgs {
 #[derive(clap::Args)]
 pub(crate) struct SkillExportArgs {
     #[arg(long)]
-    pub(crate) graphql: String,
+    pub(crate) home: Option<PathBuf>,
     #[arg(long)]
-    pub(crate) node_did: String,
+    pub(crate) graphql: Option<String>,
+    #[arg(long, help = "Owning node DID; defaults to the selected home's node")]
+    pub(crate) node_did: Option<String>,
     /// Output directory. Each skill is written to `<dir>/<skill_id>/SKILL.md`
     /// (plus `agents/openai.yaml` when it has tool_refs or a display name).
     #[arg(value_name = "DIR")]
@@ -326,15 +332,19 @@ pub(crate) struct SkillExportArgs {
 #[derive(clap::Args)]
 pub(crate) struct SkillListArgs {
     #[arg(long)]
-    pub(crate) graphql: String,
+    pub(crate) home: Option<PathBuf>,
     #[arg(long)]
-    pub(crate) node_did: String,
+    pub(crate) graphql: Option<String>,
+    #[arg(long, help = "Owning node DID; defaults to the selected home's node")]
+    pub(crate) node_did: Option<String>,
 }
 
 #[derive(clap::Args)]
 pub(crate) struct SkillShowArgs {
     #[arg(long)]
-    pub(crate) graphql: String,
+    pub(crate) home: Option<PathBuf>,
+    #[arg(long)]
+    pub(crate) graphql: Option<String>,
     #[arg(long)]
     pub(crate) skill_id: String,
     /// The owning Node. Needed only when more than one owner holds this ID.
@@ -345,7 +355,9 @@ pub(crate) struct SkillShowArgs {
 #[derive(clap::Args)]
 pub(crate) struct SkillRefArgs {
     #[arg(long)]
-    pub(crate) graphql: String,
+    pub(crate) home: Option<PathBuf>,
+    #[arg(long)]
+    pub(crate) graphql: Option<String>,
     #[arg(long)]
     pub(crate) skill_id: String,
     /// The owning Node. Needed only when more than one owner holds this ID.
@@ -425,6 +437,19 @@ pub(crate) struct WorkspaceRootReaderArgs {
     pub(crate) path: PathBuf,
     #[arg(long)]
     pub(crate) agent_did: String,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct WorkspaceRootRmArgs {
+    #[arg(
+        long = "path",
+        value_name = "PATH",
+        conflicts_with_all = ["id_flag", "id"],
+        help = "Registered workspace root path to remove"
+    )]
+    pub(crate) path: Option<PathBuf>,
+    #[command(flatten)]
+    pub(crate) show: ConfigShowArgs,
 }
 
 #[derive(clap::Args)]

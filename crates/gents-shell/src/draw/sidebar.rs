@@ -45,7 +45,7 @@ fn draw_scopes(buf: &mut Buffer, area: Rect, shown: Scope) {
 }
 
 /// While focused, the focus bar is on its selected row, or down the panel when it shows none.
-pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
+pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) -> Option<String> {
     let title = match app.view {
         View::Diff => "Diff".to_string(),
         View::Workflows => "Workflows".to_string(),
@@ -81,10 +81,14 @@ pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     if let Some(shown) = list {
         let pick = if focused { Pick::Focused } else { Pick::Tinted };
         draw_rows(buf, rows, &shown, picked, pick);
+        None
     } else if let (View::Subagent, Some(shown)) = (app.view, &app.subagent) {
-        draw_subagent(app, shown, app.visible_rows(Pane::Sidebar, rows), buf);
+        draw_subagent(app, shown, app.visible_rows(Pane::Sidebar, rows), buf)
     } else if let Some(file) = app.diff {
         draw_diff(app, app.visible_rows(Pane::Sidebar, rows), file, buf);
+        None
+    } else {
+        None
     }
 }
 
@@ -224,16 +228,20 @@ pub fn diff_view(text: &str, tone: Tone, x: usize, width: u16) -> DiffView {
 }
 
 /// Its first prompt's panel at the top, then its conversation, drawn as the tab draws one.
-fn draw_subagent(app: &App, shown: &Tab, area: Rect, buf: &mut Buffer) {
+fn draw_subagent(app: &App, shown: &Tab, area: Rect, buf: &mut Buffer) -> Option<String> {
+    let mut drawn_prompt = None;
     let (asked, below) = app.subagent_panel(area);
     if let Some(asked) = asked {
         let height = (below.top() - area.top()).saturating_sub(1);
-        panel::draw(buf, Rect { height, ..area }, &asked, false);
+        if panel::draw(buf, Rect { height, ..area }, &asked, false) {
+            drawn_prompt = shown.prompts.first().map(|p| p.item.clone());
+        }
     }
     let (rows, marks, tools) = shown.marked_rows(below.width);
     agent::chat(&rows, &marks, shown.scroll, below, buf);
     let first = agent::first_line(rows.len(), below.height, shown.scroll);
     agent::running_tools(app, &tools, None, first, below, buf);
+    drawn_prompt
 }
 
 /// Its rows start at its first column: they lead with a space, and seven columns hold a count

@@ -73,7 +73,6 @@ import { closeWindow } from "./lib/nativeShell";
 import { AgentScreen } from "./ui/screens/agent/AgentScreen";
 import { SettingsScreen } from "./ui/screens/settings/SettingsScreen";
 import { AgentsScreen, LocalNodeSettings } from "./ui/screens/AgentsScreen";
-import { MailboxScreen } from "./ui/screens/MailboxScreen";
 import { AutomationsScreen } from "./ui/screens/AutomationsScreen";
 import { PacksScreen } from "./ui/screens/PacksScreen";
 import { PluginPageScreen } from "./ui/screens/PluginPageScreen";
@@ -84,7 +83,6 @@ import { SessionsScreen } from "./ui/screens/SessionsScreen";
 import { SetupScreen } from "./ui/screens/setup/SetupScreen";
 import { Shortcuts } from "./ui/screens/Shortcuts";
 import { SearchPalette } from "./ui/screens/SearchPalette";
-import { MailboxStack } from "./ui/screens/MailboxStack";
 import "./ui/screens/surfaces";
 
 import "./App.css";
@@ -338,7 +336,6 @@ export function AppBody() {
       {hasLocalNode && <StarterPacksCard />}
       <Shortcuts />
       <SearchPalette />
-      <MailboxStack route={route} />
     </TooltipProvider>
   );
 }
@@ -353,8 +350,6 @@ function RouteScreen({ route }: { route: Route }) {
       return <SessionsScreen archived entry={route} />;
     case "session":
       return <SessionScreen nodeDid={route.nodeDid} sessionId={route.sessionId} />;
-    case "mailbox":
-      return <MailboxScreen />;
     case "automations":
       return <AutomationsScreen item={route.item} />;
     case "packs":

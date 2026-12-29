@@ -14,7 +14,7 @@ export type SpecWeight = {
 /* matched against the whole path: anchored to the file name, so a checkout
    folder named transcript-... does not match every spec */
 export const WEBKIT_DESKTOP_SPEC_PATTERN =
-  /(?:^|[\\/])(?:transcript-[^\\/]*|turn-changes|editor-sheet-wheel|sessions-window|plugin-window-packs|ux-sandbox|attachments|composer-chips|composer-history|mobile-interactions|onboarding-layout|mailbox-stack)\.spec\.ts$/;
+  /(?:^|[\\/])(?:transcript-[^\\/]*|turn-changes|editor-sheet-wheel|sessions-window|plugin-window-packs|ux-sandbox|attachments|composer-chips|composer-history|mobile-interactions|onboarding-layout)\.spec\.ts$/;
 
 /* Optional per-spec median CPU-seconds sampled on hosted ubuntu-latest CI
    runners (runs 52166276838, 52165433688, 52167513388). Membership always
@@ -34,8 +34,6 @@ export const MEASURED_SPEC_WEIGHTS: Readonly<Record<string, SpecWeight>> = {
   "editor-sheet-wheel.spec.ts": { webkit: 17, chromium: 20 },
   "goal-delivery.spec.ts": { webkit: 0, chromium: 22 },
   "long-transcript.spec.ts": { webkit: 0, chromium: 15 },
-  "mailbox-delivery.spec.ts": { webkit: 0, chromium: 46 },
-  "mailbox-stack.spec.ts": { webkit: 36, chromium: 89 },
   "mobile-interactions.spec.ts": { webkit: 29, chromium: 40 },
   "onboarding-layout.spec.ts": { webkit: 9, chromium: 14 },
   "own-viewport-guard.spec.ts": { webkit: 0, chromium: 8 },

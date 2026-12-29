@@ -127,9 +127,11 @@ pub async fn session_snapshot(
                 .cloned()
                 .collect::<Vec<_>>()
         };
-        gents_observe::client_projection::query::load_request_prompt_ownership_on(
+        gents_observe::client_projection::query::load_request_prompt_ownership_with_known_on(
             &operator_access,
             &requests,
+            &transcript_page.store.transcript_messages,
+            transcript_page.source_exhausted,
         )
         .await
     };
@@ -573,7 +575,6 @@ pub async fn session_rows(
             .map_err(error)?;
             view.rows = crate::snapshot::render_transcript_rows_with_provenance(
                 provenance_access,
-                &store,
                 &page,
                 &node_did,
                 &session_id,
@@ -606,7 +607,6 @@ pub async fn session_rows(
                 .map_err(error)?;
             let mut rows = crate::snapshot::render_transcript_rows_with_provenance(
                 provenance_access,
-                &store,
                 &older,
                 &node_did,
                 &session_id,
@@ -616,7 +616,6 @@ pub async fn session_rows(
             rows.extend(
                 crate::snapshot::render_transcript_rows_with_provenance(
                     provenance_access,
-                    &store,
                     &newer,
                     &node_did,
                     &session_id,

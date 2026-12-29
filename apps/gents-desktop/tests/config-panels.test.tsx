@@ -2868,7 +2868,7 @@ describe("configuration panels", () => {
     expect(api.saveEventSourceConfig).not.toHaveBeenCalled();
 
     await user.click(within(dialog).getByLabelText("When something new is added to"));
-    await user.click(await screen.findByRole("option", { name: /Mailbox items/ }));
+    await user.click(await screen.findByRole("option", { name: /Agent requests/ }));
     const turnOn = within(dialog).getByRole("checkbox", { name: "Turn on now" });
     expect(turnOn).toHaveAttribute("aria-checked", "false");
     await user.click(within(dialog).getByText("Turn on now"));
@@ -2878,7 +2878,7 @@ describe("configuration panels", () => {
     const document = api.applyConfigComponents.mock.calls[0][0].document;
     expect(document.event_sources).toEqual([
       expect.objectContaining({
-        source_collection: "MailboxItem",
+        source_collection: "AgentRequest",
         event_kind: "created",
       }),
     ]);

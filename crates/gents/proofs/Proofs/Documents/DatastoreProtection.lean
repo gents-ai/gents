@@ -25,21 +25,17 @@ def discoveryRefused (collection : String) : Bool := refused collection
 collection Gents manages, as a page create, a plugin's data calls and the
 schema tool already refuse one: a managed collection's documents are written
 by the owners Gents gives them, and a write tool an Agent signs would make
-the Agent their author. The mailbox is the one managed collection with a
-declaration of its own, the canonical `mailbox`, which its own
-validation fixes and the bounded write tool refuses separately. `managed` is
-the collection being in the product's baseline schema catalog or replicated by
-the protocol. -/
-def writeDeclarationRefused («protected» managed mailbox : Bool) : Bool :=
-  «protected» || (managed && !mailbox)
+the Agent their author. `managed` is the collection being in the product's
+baseline schema catalog or replicated by the protocol. -/
+def writeDeclarationRefused («protected» managed : Bool) : Bool :=
+  «protected» || managed
 
-theorem a_managed_collection_other_than_the_mailbox_is_refused (protectedName : Bool) :
-    writeDeclarationRefused protectedName true false = true := by
+theorem a_managed_collection_is_refused (protectedName : Bool) :
+    writeDeclarationRefused protectedName true = true := by
   cases protectedName <;> rfl
 
-theorem an_application_collection_is_declared (mailbox : Bool) :
-    writeDeclarationRefused false false mailbox = false := by
-  cases mailbox <;> rfl
+theorem an_application_collection_is_declared :
+    writeDeclarationRefused false false = false := rfl
 
 theorem refuses_a_protected_collection_even_when_unrestricted :
     ∀ collection ∈ protectedCollections, readRefused collection = true := by decide

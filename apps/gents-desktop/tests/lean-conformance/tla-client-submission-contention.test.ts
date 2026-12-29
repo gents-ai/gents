@@ -49,7 +49,6 @@ it.each([
                 attachments: [],
                 delivery: null,
                 cwd: null,
-                causedBySourceDocId: null,
               },
               "session",
               false,
@@ -84,7 +83,7 @@ it.each([
     expect(JSON.parse(draft.requestJson)).toEqual(send.mock.calls[0][0]);
     if (trace.expect === "violates FailedOffersRetry") {
       expect(status).toBe("failed");
-      expect(deliveryAffordances(status, false, false).retry).toBe(true);
+      expect(deliveryAffordances(status, false).retry).toBe(true);
     } else {
       expect(trace.expect).toBe("violates CreatedOnce");
       expect(committed).toBe(trace.constants.MaxSends);

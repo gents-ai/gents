@@ -58,11 +58,8 @@ async fn request_counts(
     if sessions.is_empty() {
         return Ok(counts);
     }
-    let view = crate::views::SessionRequestScopes {
-        scopes: sessions.iter().map(SessionScope::from).collect(),
-    };
-    for row in access
-        .read_view(&view)
+    let scopes: Vec<SessionScope> = sessions.iter().map(SessionScope::from).collect();
+    for row in crate::views::load_request_scopes(access, &scopes)
         .await
         .map_err(SessionOperationError::passthrough_error)?
     {

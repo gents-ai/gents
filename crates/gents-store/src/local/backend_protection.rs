@@ -23,12 +23,12 @@ use crate::identity::NodeIdentity;
 /// This build's lineage marker (Lean `BackendPreflight.markerPrefix`):
 /// [`MARKER_PREFIX`] followed by [`VERSION`]. A new lineage bumps this name,
 /// [`VERSION`] and [`DOMAIN`] together.
-const MARKER: &str = ".gents-private-backend-v5";
+const MARKER: &str = ".gents-private-backend-v6";
 pub(crate) use super::store_migration::MARKER_PREFIX;
 const VERSION: u64 = super::store_migration::LINEAGE_VERSION;
 pub const LINEAGE_VERSION: u64 = VERSION;
 pub const PROVENANCE_MARKER: &str = MARKER;
-const DOMAIN: &[u8] = b"gents private backend fresh store v5\0";
+const DOMAIN: &[u8] = b"gents private backend fresh store v6\0";
 type MarkerMac = Hmac<Sha256>;
 
 #[derive(Debug, thiserror::Error)]
@@ -1107,6 +1107,51 @@ impl<'a> ProtectedBackendStore<'a> {
             }
             if !stamped {
                 super::store_compat::record_compatible(&self.data, ids)?;
+            }
+            let finish_data = self.data.clone();
+            let finished = nuclei::task::spawn_blocking(
+                move || -> std::result::Result<bool, super::store_migration::StoreMigrationError> {
+                    let Some(journal) = super::store_migration::load_journal(&finish_data)? else {
+                        return Ok(false);
+                    };
+                    let manifest_matches = super::store_migration::read_manifest(&finish_data)?
+                        .is_some_and(|manifest| {
+                            manifest.lineage == journal.to_lineage
+                                && manifest.migrated_from == Some(journal.from_lineage)
+                        });
+                    if !super::store_migration::may_finish(journal.phase, manifest_matches) {
+                        if !manifest_matches {
+                            tracing::warn!(
+                                data_dir = %finish_data.display(),
+                                from_lineage = journal.from_lineage,
+                                to_lineage = journal.to_lineage,
+                                "skipping staged-migration finish because store manifest lineage does not match promoted journal"
+                            );
+                        }
+                        return Ok(false);
+                    }
+                    super::store_migration::finish_staged_migration(&finish_data, true)?;
+                    Ok(true)
+                },
+            )
+            .join()
+            .await
+            .map_err(|error| BackendProtectionError::Join(error.to_string()))?;
+            match finished {
+                Ok(true) => {
+                    tracing::info!(
+                        data_dir = %self.data.display(),
+                        "reclaimed retired staged-migration source store after verified preflight"
+                    );
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::warn!(
+                        data_dir = %self.data.display(),
+                        %error,
+                        "could not reclaim retired staged-migration source store; will retry on next boot"
+                    );
+                }
             }
             let postponed = match (&transport, account) {
                 (Some(gate), Some(account)) if gate.admitted().is_none() => {

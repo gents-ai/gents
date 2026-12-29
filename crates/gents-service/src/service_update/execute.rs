@@ -88,12 +88,15 @@ pub(super) async fn apply(
             .context("startup reservation is busy")??,
         );
     }
+    let same_build = plan.is_same_build();
     if matches!(receipt.phase, Phase::Accepted | Phase::Retired) {
-        let copy = plan.clone();
-        nuclei::task::spawn_blocking(move || {
-            files::check_backup_capacity(&copy.home, &operation_dir(&copy.home, copy.id))
-        })
-        .await?;
+        if !same_build {
+            let copy = plan.clone();
+            nuclei::task::spawn_blocking(move || {
+                files::check_backup_capacity(&copy.home, &operation_dir(&copy.home, copy.id))
+            })
+            .await?;
+        }
         let url = endpoint(&plan.endpoint, &plan.prior_network)?;
         let identity = verified_operator.clone();
         let authorization = GraphqlEndpoint::as_principal(url.to_string(), identity.did())
@@ -200,13 +203,13 @@ pub(super) async fn apply(
                 files::digest(&service_config(&copy)?.executable)? == copy.intent.digest,
                 "staged artifact changed"
             );
-            if phase == Phase::Released {
+            if !same_build && phase == Phase::Released {
                 files::cold_backup(&copy, &dir)?;
             }
             Ok(())
         })
         .await?;
-        if receipt.phase == Phase::Released {
+        if !same_build && receipt.phase == Phase::Released {
             receipt
                 .transition(
                     Action::Backup(true),
@@ -226,12 +229,14 @@ pub(super) async fn apply(
             let config = service_config(&copy)?;
             let path =
                 config.definition_path(crate::native_service::NativeServicePlatform::current()?);
-            anyhow::ensure!(
-                dir.join("backup").is_dir()
-                    && std::fs::read(dir.join("backup/service-definition"))?
-                        == copy.prior_definition,
-                "cold backup missing or changed; refusing installation"
-            );
+            if !same_build {
+                anyhow::ensure!(
+                    dir.join("backup").is_dir()
+                        && std::fs::read(dir.join("backup/service-definition"))?
+                            == copy.prior_definition,
+                    "cold backup missing or changed; refusing installation"
+                );
+            }
             let manager = NativeServiceManager::new(config)?;
             let installed = std::fs::read(path)?;
             if copy.intent.executable_update {
@@ -251,7 +256,11 @@ pub(super) async fn apply(
         .await?;
         receipt
             .transition(
-                Action::Install(true),
+                gents_protocol::serve_lifecycle::update::install_action(
+                    plan.intent.executable_update,
+                    plan.intent.digest == plan.prior_build,
+                    true,
+                ),
                 "Verified executable and preserved service settings installed",
             )
             .await?;
@@ -343,6 +352,8 @@ pub(super) async fn apply(
         if chrono::Utc::now() >= deadline {
             anyhow::bail!(if ready_seen {
                 "Updated build was ready, but latest readiness could not be confirmed. Inspect the running service before external recovery; no automatic binary rollback."
+            } else if same_build {
+                "Updated service readiness could not be confirmed before its deadline; it may still be starting. Inspect the running service before external recovery."
             } else {
                 "Updated service readiness could not be confirmed before its deadline; it may still be starting. Inspect the running service before external recovery; cold backup retained."
             });
@@ -374,6 +385,9 @@ pub(super) async fn apply(
     )?;
     let message = if peers_pending {
         "Updated build ready; previously connected peers are still pending or unobservable. No store rollback is needed.".to_owned()
+    } else if same_build {
+        "Updated settings ready with the original node identity and expected peers reconnected"
+            .into()
     } else {
         "Updated build ready with the original node identity and expected peers reconnected; cold backup retained".into()
     };

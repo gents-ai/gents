@@ -48,7 +48,7 @@ fn clicks_reach_the_app() {
     let s = Shell::start(&["--keys", "vim"], 36, 132);
     s.wait_for_all(&["sample data", LIST]);
     click(&s, 4, 5);
-    s.wait_for_all(&["Reviewer    auth", "✓ 1 finished", "1 allow   esc back"]);
+    s.wait_for_all(&["Reviewer    auth", "✓ 1 finished", "1-3 choose   esc back"]);
     click(&s, 26, 40);
     s.wait_for_all(&[
         "Subagent: Reviewer",
@@ -189,7 +189,7 @@ fn vim_flow() {
     wait_sessions_focused(&s);
     s.send("\r");
     s.wait_gone("New session  with Engineer");
-    s.wait_for_all(&["Group the sign-in commands", "1 allow   esc back"]);
+    s.wait_for_all(&["Group the sign-in commands", "1-3 choose   esc back"]);
     s.send("\x1b");
     s.wait_for_all(&["NORMAL"]);
 

@@ -148,6 +148,7 @@ pub fn redrive_candidate_decision(
     explicitly_resumed: bool,
     pending_sibling: bool,
     backoff_due: bool,
+    usage_limit_standing: bool,
 ) -> RedriveDecision {
     if !budget_open
         || !session_exists
@@ -159,7 +160,7 @@ pub fn redrive_candidate_decision(
         RedriveDecision::Ineligible
     } else if pending_sibling {
         RedriveDecision::Coalesced
-    } else if !backoff_due {
+    } else if usage_limit_standing || !backoff_due {
         RedriveDecision::Deferred
     } else {
         RedriveDecision::Redriven
@@ -842,6 +843,7 @@ mod conformance_tests {
                     input.explicitly_resumed,
                     input.pending_sibling,
                     input.backoff_due,
+                    input.usage_limit_standing,
                 )
                 .as_str()
                 .to_owned()
@@ -878,6 +880,7 @@ mod conformance_tests {
                         row.explicitly_resumed,
                         row.pending_sibling,
                         row.elapsed_seconds >= backoff_secs,
+                        row.usage_limit_standing,
                     )
                 },
             );

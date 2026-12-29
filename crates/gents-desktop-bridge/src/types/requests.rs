@@ -116,35 +116,7 @@ pub struct ChatSendRequest {
     #[serde(default)]
     #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub caused_by_source_doc_id: Option<String>,
-    #[serde(default)]
-    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub answer: Option<gents_protocol::mailbox_question::MailboxQuestionAnswer>,
-    #[serde(default)]
-    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub struct MailboxItemRequest {
-    pub item_id: String,
-    /// The node whose store lists the item; a window's own node when absent.
-    #[cfg_attr(feature = "typegen", ts(optional))]
-    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
-    pub node_did: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct MailboxItemObservationRequest {
-    pub client_did: String,
-    pub node_did: String,
-    pub item_id: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]

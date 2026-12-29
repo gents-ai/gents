@@ -226,11 +226,6 @@ fn manages_client_journal(catalog: &Catalog<'_>) -> bool {
 }
 
 #[cfg(feature = "embedded-node")]
-fn manages_mailbox(catalog: &Catalog<'_>) -> bool {
-    catalog.manages(gents_protocol::schemas::MAILBOX_ITEM_NAME)
-}
-
-#[cfg(feature = "embedded-node")]
 fn manages_file_images(catalog: &Catalog<'_>) -> bool {
     catalog.managed_names().any(|name| {
         FILE_COLLECTION_POLICIES

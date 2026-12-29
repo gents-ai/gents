@@ -54,7 +54,7 @@ fn standing(device: &Device<'_>) -> Standing {
     }
 }
 
-fn state_name(state: ClientAccessState) -> &'static str {
+pub(crate) fn state_name(state: ClientAccessState) -> &'static str {
     match state {
         ClientAccessState::Pending => "pending",
         ClientAccessState::Approved => "approved",
@@ -106,6 +106,44 @@ fn revocation(device: &Device<'_>) -> Plan {
     revoke.chain(denial(device)).collect()
 }
 
+/// The `DeviceAccess` decision plan for a device across its listed requests.
+pub(crate) fn plan_for_device(
+    requests: &[ClientAccessReceipt],
+    device_did: &str,
+    decision: ClientAccessDecision,
+) -> Plan {
+    let mine = requests
+        .iter()
+        .filter(|request| request.client_did == device_did);
+    let device = Device {
+        did: device_did,
+        requests: mine.collect(),
+    };
+    match decision {
+        ClientAccessDecision::Approve => approval(&device),
+        ClientAccessDecision::Reject => denial(&device),
+        ClientAccessDecision::Revoke => revocation(&device),
+    }
+}
+
+pub(crate) async fn execute_plan(
+    endpoint: &gents_store::config_client::GraphqlEndpoint,
+    node_did: &str,
+    plan: Plan,
+) -> Result<Vec<ClientAccessReceipt>, gents_store::config_client::runtime_access::RuntimeAccessError>
+{
+    let mut receipts = Vec::with_capacity(plan.len());
+    for (request_id, decision) in plan {
+        let decided = DecideClientAccess {
+            node_did: node_did.to_owned(),
+            request_id,
+            decision,
+        };
+        receipts.push(endpoint.decide_runtime_access(&decided).await?);
+    }
+    Ok(receipts)
+}
+
 /// The desktop's `decide` (`SharingPanel.tsx:95-110`): the model's plan for `act`'s device, each
 /// decision sent in order; an unconfirmed revoke answers its question instead.
 pub(super) async fn decide(
@@ -118,33 +156,29 @@ pub(super) async fn decide(
     | SharingAct::Revoke { device, .. }) = act;
     let listed = list_requests(&work.access(), node_did).await;
     let requests = listed.map_err(|error| error.to_string())?;
-    let mine = requests
-        .iter()
-        .filter(|request| request.client_did == *device);
-    let device = Device {
-        did: device,
-        requests: mine.collect(),
-    };
-    let plan = match act {
-        SharingAct::Approve { .. } => approval(&device),
-        SharingAct::Deny { .. } => denial(&device),
+    let decision = match act {
+        SharingAct::Approve { .. } => ClientAccessDecision::Approve,
+        SharingAct::Deny { .. } => ClientAccessDecision::Reject,
         SharingAct::Revoke {
             confirmed: false, ..
-        } => return Ok(Some(confirm_revoke(&device))),
+        } => {
+            let mine = requests
+                .iter()
+                .filter(|request| request.client_did == *device);
+            let device = Device {
+                did: device,
+                requests: mine.collect(),
+            };
+            return Ok(Some(confirm_revoke(&device)));
+        }
         SharingAct::Revoke {
             confirmed: true, ..
-        } => revocation(&device),
+        } => ClientAccessDecision::Revoke,
     };
-    for (request_id, decision) in plan {
-        let node_did = node_did.to_string();
-        let decided = DecideClientAccess {
-            node_did,
-            request_id,
-            decision,
-        };
-        let sent = work.endpoint.decide_runtime_access(&decided).await;
-        sent.map_err(|error| format!("{error:#}"))?;
-    }
+    let plan = plan_for_device(&requests, device, decision);
+    execute_plan(&work.endpoint, node_did, plan)
+        .await
+        .map_err(|error| format!("{error:#}"))?;
     Ok(None)
 }
 
