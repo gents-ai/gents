@@ -114,6 +114,7 @@ fn grouped_commands_parse() {
     const PATHS: &[&[&str]] = &[
         &["acp"],
         &["status"],
+        &["migrate"],
         &["sessions", "list"],
         &["sessions", "show"],
         &["sessions", "fork"],
@@ -317,7 +318,7 @@ fn root_help_lists_every_visible_command_exactly_once() {
             (name, about.trim_start())
         })
         .collect();
-    assert_eq!(rows.len(), 10, "{rows:?}");
+    assert_eq!(rows.len(), 11, "{rows:?}");
     assert!(
         rows.windows(2).all(|pair| pair[0].0 < pair[1].0),
         "root help lists commands alphabetically: {rows:?}"

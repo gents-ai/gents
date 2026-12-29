@@ -98,6 +98,52 @@ impl ConfigAccess {
     }
 
     #[cfg(feature = "embedded-node")]
+    pub(crate) async fn read_local_as_nac_owner(
+        node: &EmbeddedNode,
+        nac_owner: &identity::Did,
+        document: &str,
+        operation: &str,
+    ) -> Result<Value> {
+        graphql::ensure_query_document(document)?;
+        let actual_owner = node.nac_manager().owner().await;
+        if actual_owner.as_ref() != Some(nac_owner) {
+            return Err(ConfigClientError::TransactionActorMismatch);
+        }
+        let context = defra_core::RequestContext::default()
+            .with_identity(Some(nac_owner.to_string()))
+            .with_dac_bypass(true);
+        let request = query::QueryRequest::new(document)
+            .with_identity(Some(nac_owner.clone()))
+            .with_context(context);
+        let response = node.execute_request(request).await;
+        crate::graphql::ensure_no_errors(&response, operation)?;
+        Ok(serde_json::json!({ "data": response.data }))
+    }
+
+    #[cfg(feature = "embedded-node")]
+    pub(crate) async fn execute_staged_migration_write_as_nac_owner(
+        node: &EmbeddedNode,
+        nac_owner: &identity::Did,
+        document: &str,
+        variables: &Value,
+        operation: &str,
+    ) -> Result<Value> {
+        let actual_owner = node.nac_manager().owner().await;
+        if actual_owner.as_ref() != Some(nac_owner) {
+            return Err(ConfigClientError::TransactionActorMismatch);
+        }
+        let context =
+            defra_core::RequestContext::default().with_identity(Some(nac_owner.to_string()));
+        let request = query::QueryRequest::new(document)
+            .with_identity(Some(nac_owner.clone()))
+            .with_context(context)
+            .with_variables(variables.clone());
+        let response = node.execute_request(request).await;
+        crate::graphql::ensure_no_errors(&response, operation)?;
+        Ok(serde_json::json!({ "data": response.data }))
+    }
+
+    #[cfg(feature = "embedded-node")]
     pub(crate) async fn read_local_response_owned(
         local: &LocalConfigAccess,
         document: &str,

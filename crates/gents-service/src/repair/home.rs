@@ -57,6 +57,9 @@ pub async fn store_check(
     home: &Path,
 ) -> Option<gents_protocol::operations::install_repair::IncompatibleStore> {
     use gents_store::local::store_compat::{check_home_store, StoreCompatibility};
+    if gents_store::local::store_migration::home_admits_automatic_migration(home) {
+        return None;
+    }
     match check_home_store(home).await {
         Ok(StoreCompatibility::Refused(store)) => Some(store),
         Ok(StoreCompatibility::Absent | StoreCompatibility::Compatible) => None,
