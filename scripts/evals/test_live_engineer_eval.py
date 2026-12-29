@@ -20,6 +20,7 @@ CONTAINED = {
                       ("core_data_tables_totals", "core-data-tables-totals", "train")],
     "workflows": [("nightly", "nightly", "validation")],
 }
+LADDER_CASES = [(case, case, "train") for case in ("case-a", "case-b")]
 SUITES = {
     "inference-config": [("val_minimal_limits", "val-minimal-limits", "validation")],
     "agent-config": [("cursor_grants_list_only", "cursor-no-host-tools", "validation")],
@@ -74,6 +75,8 @@ for suite, cases in runs:
             trials[trial_id] = {"live": {"observed_at": "2026-12-02T00:00:00Z", "elapsed_secs": 100 + index, "model_turns": 12, "tool_calls": 14, "failed_tool_calls": 1,
                                          "documents": {"Agent": 2}, "tools": {"config": {"calls": 14, "failed": 1}},
                                          "stages": {"configure": {"checks": [{"raw": {"unmet": [] if cls == "pass" else ["scout tools host.files.mode"]}}]}}}}
+    if env.get("DUPLICATE_LADDER_CASE") == suite:
+        slots = slots[:3] * 2
     definition_id = suites[suite]["definition_id"]
     view = {"report": {"run": {"run_id": run.name, "split": "train", "seed_base": int(env["GENTS_EVAL_SEED_BASE"]), "definition": {"definition_id": definition_id}},
                        "cells": [{"cell_id": "engineer", "slots": slots, "usage": {"input_tokens": 1000, "output_tokens": 50}}]}, "trials": trials}
@@ -111,8 +114,16 @@ def summarize(states):
             report = export / "home/eval/runs/run-1/report.json"
             report.parent.mkdir(parents=True, exist_ok=True)
             latest = {"trial_id": "t", "usage": {"database_ms": 82}, "subject_usage": {"wall_ms": 8000, "model_ms": 5500, "tool_ms": None}}
-            report.write_text(json.dumps({"report": {"run": {"seed_base": int((run_dir / "seed-base").read_text()) + index}, "cells": [{"slots": [{"case_id": case_id, "latest": latest}]}]},
-                                          "trials": {"t": {"live": {"observed_at": "2026-12-02T00:00:00Z", "tool_calls": 7, "model_turns": 4, "elapsed_secs": 11, "input_tokens": 900, "output_tokens": 40}}}}))
+            run = {"seed_base": int((run_dir / "seed-base").read_text()) + index}
+            trial = {"case_id": case_id, "latest": latest, "class": cls, "score_bp": entry["score_bp"]}
+            live = {"observed_at": "2026-12-02T00:00:00Z", "tool_calls": 7, "model_turns": 4,
+                    "elapsed_secs": 11, "input_tokens": 900, "output_tokens": 40,
+                    "tools": {"manage_agents": {"calls": 2, "failed": 1}}, "failed_tool_calls": 1}
+            if index == 0 and env.get("MISMATCH_GRADE"):
+                trial["class"] = "fail"
+            if index != 0 or not env.get("MISSING_REPORT"):
+                report.write_text(json.dumps({"report": {"run": run, "cells": [{"slots": [trial]}]},
+                                              "trials": {"t": {"live": live}}}))
             (run_dir / "slots" / slot / "state.json").write_text(json.dumps({"state": "done", "run_id": "run-1", "export": str(export)}))
         if env.get("WRONG_SPLIT"):
             entry["split"] = "held_out"
@@ -223,6 +234,9 @@ class LiveEngineerEvalTests(unittest.TestCase):
             shutil.copy(SOURCE / "scripts/evals" / name, scripts)
         self.suites = self.root.resolve() / "suites"
         self.write_suites(self.suites, SUITES)
+        self.ladder = self.root.resolve() / "ladder"
+        self.write_suites(self.ladder, {suite: LADDER_CASES for suite in LADDER})
+        (self.ladder / "matrix.json").write_text(json.dumps({"default": LADDER}))
         (self.suites / "matrix.json").write_text(json.dumps({"default": LADDER}))
         (scripts / "fake_ladder.py").write_text(FAKE_LADDER)
         (scripts / "run-ladder.sh").write_text('exec "$PYTHON" "$(dirname "$0")/fake_ladder.py" "$@"\n')
@@ -278,6 +292,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         other = self.root.resolve() / "other-suites"
         self.write_suites(other, {
             **SUITES,
+            "agent-config": LADDER_CASES,
             "datastore-and-acp": [("data", "data", "train")],
             "agent-delegation": [("delegate", "delegate", "train")],
             "only-here": [("extra", "extra", "train")],
@@ -303,7 +318,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.record.unlink()
         shutil.rmtree(self.out.parent)
         self.assertEqual(self.run_full().returncode, 0)
-        self.assertEqual({record["GENTS_EVAL_SUITES_DIR"] for record in self.records()}, {str(self.suites)})
+        self.assertEqual({record["GENTS_EVAL_SUITES_DIR"] for record in self.records()}, {str(self.ladder)})
 
     def test_a_run_without_a_suites_directory_is_a_harness_error_and_starts_nothing(self):
         for scope in (self.run_full, lambda **environment: self.contained("suites", **environment)):
@@ -323,6 +338,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual(report["smoke_evidence"], "graded_pass")
         self.assertEqual(report["sampling"], "target defaults (no override)")
         self.assertEqual(len(report["trials_detail"]), 9)
+        self.assertEqual(report["trials_detail"][0]["tools"]["manage_agents"]["failed"], 1)
         expected = {
             "inference-config/val-minimal-limits",
             "agent-config/cursor-no-host-tools",
@@ -339,6 +355,15 @@ class LiveEngineerEvalTests(unittest.TestCase):
             ["./cases/core_data_tables_totals.json"],
         ])
         self.assertTrue(all(case["verdict"] == "pass" for case in report["cases"].values()))
+
+    def test_smoke_requires_retained_grades_for_the_requested_revision(self):
+        for override, evidence in [("MISSING_REPORT", "incomplete"), ("MISMATCH_GRADE", "incomplete"),
+                                   ("GITHUB_SHA", "unknown_revision")]:
+            with self.subTest(override=override):
+                shutil.rmtree(self.out, ignore_errors=True)
+                run = self.contained("smoke", CLASSES="pass,pass,pass", **{override: "1"})
+                self.assertEqual(run.returncode, 1, run.stderr)
+                self.assertEqual(self.result()["smoke_evidence"], evidence)
 
     def test_smoke_requires_the_registered_split_and_confirmed_sampling(self):
         for overrides in ({"WRONG_SPLIT": "1"}, {"IGNORE_SAMPLING": "1"}):
@@ -451,8 +476,8 @@ class LiveEngineerEvalTests(unittest.TestCase):
             with self.subTest(dirty=dirty):
                 shutil.rmtree(self.out.parent)
                 if dirty:
-                    (self.suites / "hygiene_smoke/vectors").mkdir()
-                    (self.suites / "hygiene_smoke/vectors/kiln_flag_and_question.json").write_text("{}")
+                    (self.ladder / "agent_config/vectors").mkdir()
+                    (self.ladder / "agent_config/vectors/case-a.json").write_text("{}")
                 result = self.run_full("--shards", "1")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(self.result()["suites_revision"], head + ("-dirty" if dirty else ""))
@@ -723,6 +748,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertIn("| hygiene-smoke / kiln-flag-and-question | 0 | - | - | - |", (self.out / "summary.md").read_text())
 
     def run_full(self, *arguments, **environment):
+        environment.setdefault("GENTS_EVAL_SUITES_DIR", str(self.ladder))
         return self.drive("run", "--scope", "ladder", "--out", str(self.out), "--gents", str(self.gents),
                           "--stagger", "0", *arguments, **environment)
 
@@ -750,6 +776,14 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertIn("Live Engineer ladder: PASS", summary)
         self.assertIn("| agent-config/case-a | 0 | 100 | 1000 | 700 | 0 | 42 |", summary)
 
+    def test_ladder_rejects_duplicate_grades_masking_a_missing_case(self):
+        run = self.run_full(DUPLICATE_LADDER_CASE="agent-config")
+        self.assertEqual(run.returncode, 1, run.stderr)
+        report = self.result()
+        self.assertEqual(report["missing_trials"], [["agent-config", "case-b", "train", i] for i in range(3)])
+        self.assertEqual(report["unexpected_trials"], [["agent-config", "case-a", "train", i] for i in range(3)])
+        self.assertIn("3 missing and 3 unexpected grades", report["reason"])
+
     def test_ladder_reports_an_unavailable_total_when_one_rung_lacks_usage(self):
         result = self.run_full(PARTIAL_USAGE="1")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -773,7 +807,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertIn("agent-config passed 1 of 6 finished trials (floor 50%)", self.result()["reason"])
 
     def test_an_empty_ladder_is_refused_before_any_launcher_starts(self):
-        (self.suites / "matrix.json").write_text(json.dumps({"default": []}))
+        (self.ladder / "matrix.json").write_text(json.dumps({"default": []}))
         result = self.run_full()
         self.assertEqual(result.returncode, 1, result.stderr)
         verdict = self.result()

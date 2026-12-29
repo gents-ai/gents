@@ -33,8 +33,8 @@ Scope `ladder` runs it with command execution off (no bash, no background
 processes; embedded trials) through scripts/evals/run-ladder.sh: the ladder's
 rungs, train and validation cases, over SHARDS launchers until the deadline.
 Case verdicts are a trend; the job fails when a rung passes fewer than
-RUNG_FLOOR of its graded trials or grades fewer than MIN_FINISHED before the
-deadline.
+RUNG_FLOOR of its graded trials, grades fewer than MIN_FINISHED or
+misses any planned trial.
 
 Every scope runs TRIALS trials per case, CONCURRENCY at once: the ceiling is
 the isolated environments the host holds, not the model server. A case passes
@@ -392,13 +392,19 @@ def wait_for_orchestrator(args, name, run_dir, deadline, log):
     return True
 
 
-def contained_row(entry, view):
+def contained_row(entry, view, seed_base=None):
     slot, trials = report_trial(view, entry.get("case_id"))
     latest = (slot or {}).get("latest") or {}
     live = (trials.get(latest.get("trial_id")) or {}).get("live") or {}
+    seed = ((view or {}).get("report", {}).get("run") or {}).get("seed_base")
+    index = suites.count(entry.get("trial_index"))
+    if seed_base is not None and entry["state"] == "done" and (
+            not slot or slot.get("class") != entry.get("class") or slot.get("score_bp") != entry.get("score_bp")
+            or index is None or suites.count(seed) != seed_base + index):
+        entry = {**entry, "state": "unreadable", "class": None, "score_bp": None}
     return {
         "suite": entry.get("suite"), "case_id": entry.get("case_id"), "split": entry.get("split"),
-        "seed": ((view or {}).get("report", {}).get("run") or {}).get("seed_base"),
+        "seed": seed,
         "trial_index": entry.get("trial_index"), "state": entry.get("state"), "attempts": entry.get("attempts"),
         "class": entry.get("class"), "score_bp": entry.get("score_bp"),
         "tokens": trial_tokens({"usage": entry}, live),
@@ -408,6 +414,7 @@ def contained_row(entry, view):
         "failed_verdicts": [f"{v.get('stage_id')}/{v.get('check')}: {v.get('detail') or v.get('reason_code')}"
                             for v in entry.get("verdicts", []) if v.get("kind") != "passed"],
         "failed_tool_calls": live.get("failed_tool_calls"),
+        "tools": live.get("tools"),
     }
 
 
@@ -471,7 +478,8 @@ def run_contained(args, out, work, result, selected, *, case=None, deadline=None
     if summary is None:
         result.update(outcome="error", reason="the contained run left no summary; see container/orchestrator.log")
         return None
-    summary["rows"] = [contained_row(entry, views.get(entry.get("slot"))) for entry in summary["slots"]]
+    summary["rows"] = [contained_row(entry, views.get(entry["slot"]), args.seed_base)
+                       for entry in summary["slots"]]
     result.update(results=summary.get("results"), image=args.image, gents_revision=summary.get("image_commit"),
                   suites_revision=summary.get("suites_commit"),
                   divergences=summary.get("divergences"),
@@ -527,12 +535,14 @@ def run_case(args, out, home, work, result):
     rows = summary["rows"]
     stats = case_stats(rows, args.trials, args.min_pass_rate)
     unfinished = args.trials - stats["finished"]
-    complete = complete_case(args, rows, SUITE, CASE, stats["finished"])
+    expected = planned_slots(args, [SUITE], CASE)
+    observed = recorded_slots(rows)
+    complete = stats["finished"] == args.trials and observed == expected
     reason = (f"{stats['passes']} of {stats['finished']} graded trials passed; "
               f"{args.min_pass_rate:.0%} of {args.trials} required")
     if unfinished > 0:
         reason += f"; {unfinished} of {args.trials} planned trials have no grade"
-    elif not complete:
+    if observed - expected:
         reason += "; unexpected trial identities"
     result.update(cases=contained_cases(rows, args), trials_detail=rows, passes=stats["passes"],
                   outcome="pass" if stats["verdict"] == "pass" and complete else "fail",
@@ -544,6 +554,7 @@ def run_smoke(args, out, home, work, result):
     rows = []
     runs = []
     revisions = {field: set() for field in REVISIONS}
+    expected = {"gents_revision": os.environ.get("GITHUB_SHA"), "suites_revision": result["suites_revision"]}
     cases = {}
     for suite_id, case_id in SMOKE_CASES:
         if time.monotonic() >= deadline:
@@ -575,6 +586,8 @@ def run_smoke(args, out, home, work, result):
         evidence, reason = "incomplete", "a smoke case was incomplete"
     elif not all(len(found) == 1 and None not in found for found in revisions.values()):
         evidence, reason = "unknown_revision", "different or unknown Gents or suites revision"
+    elif any(expected[field] and expected[field] not in found for field, found in revisions.items()):
+        evidence, reason = "unknown_revision", "the smoke revisions differ from the requested checkout"
     elif "fail" in verdicts:
         evidence, reason = "graded_failure", "a smoke case fell below a passing majority"
     else:
@@ -626,6 +639,7 @@ def run_full_ladder(args, out, home, work, result):
     if not rungs:
         result.update(outcome="error", reason="the ladder's matrix.json default list names no suite, so nothing would run")
         return
+    expected = planned_slots(args, rungs)
     homes = [home / f"s{index}" for index in range(1, args.shards + 1)]
     ports = free_ports(len(homes))
     started = time.monotonic()
@@ -656,6 +670,15 @@ def run_full_ladder(args, out, home, work, result):
                                                                          "split": run["split"], "trials": []})
                     entry["trials"].append(trial_row(slot, view.get("trials", {}), run.get("seed_base")))
                     entry.setdefault("_slots", []).append((shard_home, run["run_id"], slot))
+    graded_slots = collections.Counter(
+        (entry["rung"], entry["case_id"], entry["split"], trial["trial_index"])
+        for entry in cases.values() for trial in entry["trials"]
+        if trial["class"] in ("pass", "fail")
+    )
+    missing = expected - graded_slots
+    unexpected = graded_slots - expected
+    result.update(missing_trials=list(missing.elements()), unexpected_trials=list(unexpected.elements()))
+    incomplete_rungs = {key[0] for key in missing | unexpected}
     rung_rows = []
     for rung in rungs:
         members = {case_id: entry for case_id, entry in cases.items() if entry["rung"] == rung}
@@ -666,7 +689,7 @@ def run_full_ladder(args, out, home, work, result):
             finished += entry["finished"]
             if entry["verdict"] == "fail":
                 failing_slots += [(rung, *item) for item in entry["_slots"] if item[2]["class"] == "fail"]
-        if finished < MIN_FINISHED:
+        if finished < MIN_FINISHED or rung in incomplete_rungs:
             verdict = "incomplete"
         else:
             verdict = "pass" if passes >= args.rung_floor * finished else "fail"
@@ -685,9 +708,11 @@ def run_full_ladder(args, out, home, work, result):
     short = [r for r in rung_rows if r["verdict"] == "incomplete"]
     crashed = [status for status in statuses if status not in (0, None)]
     graded = [r for r in rung_rows if r["verdict"] in ("pass", "fail")]
-    if failed or short or crashed or not graded:
+    if failed or short or crashed or not graded or unexpected:
         reason = "; ".join([f"{r['rung']} passed {r['passes']} of {r['finished']} finished trials (floor {args.rung_floor:.0%})" for r in failed]
-                           + [f"{r['rung']} finished only {r['finished']} trials before the deadline" for r in short]
+                           + [f"{r['rung']} finished only {r['finished']} trials before the deadline" for r in short if r["finished"] < MIN_FINISHED]
+                           + ([f"{len(result['missing_trials'])} missing and {len(result['unexpected_trials'])} unexpected grades"]
+                              if missing or unexpected else [])
                            + [f"a ladder launcher exited {status}" for status in crashed]
                            + ([] if graded else ["no rung was graded"]))
         outcome = "fail"
@@ -781,7 +806,7 @@ def render_summary(result):
         lines += ["- Scope: the ladder's rungs, train and validation cases",
                   f"- Case threshold (recorded, a trend): at least {result['min_pass_rate']:.0%} of {result['trials']} trials pass the grader",
                   f"- Job rule: fails when a rung passes fewer than {result['rung_floor']:.0%} of its finished trials "
-                  f"or finishes fewer than {result['min_finished']}"]
+                  f"or finishes fewer than {result['min_finished']}, or any planned grade is missing or duplicated"]
     lines += [f"- Model: `{result.get('model') or 'unset'}`, Gents `{result.get('gents_revision')}`, "
               f"suites `{result.get('suites_revision')}`, "
               f"sampling: {result.get('sampling')}",
