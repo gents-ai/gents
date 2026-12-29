@@ -256,6 +256,10 @@ pub struct App {
     pub voice_heard: String,
     /// The node the shell is on, as the source last told it.
     pub node: Option<NodeRef>,
+    /// The GraphQL endpoint of the node the shell is on, when it has one.
+    pub graphql: Option<String>,
+    /// The agent the shell opened with, until the node's agents are known.
+    pub(crate) initial_agent_did: Option<String>,
     /// The node before the last switch, for Switch to last node.
     pub last_node: Option<NodeRef>,
     /// Each node left this process, by DID: its tabs, the active one and their sends.
@@ -412,6 +416,8 @@ impl App {
             voice: None,
             voice_heard: String::new(),
             node: None,
+            graphql: None,
+            initial_agent_did: None,
             last_node: None,
             stashed: RapidHashMap::new(),
             selection: None,
@@ -443,6 +449,7 @@ impl App {
             connection: Connection::Connecting,
             ..App::new(set, width, height)
         };
+        app.tabs[0].agent_known = false;
         app.start_view_rows();
         app
     }
@@ -770,7 +777,13 @@ impl App {
         }
     }
 
-    pub(crate) fn switch_source(&mut self, node: NodeRef, intents: Sender<Intent>) {
+    pub(crate) fn switch_source(
+        &mut self,
+        node: NodeRef,
+        graphql: String,
+        intents: Sender<Intent>,
+    ) {
+        self.graphql = Some(graphql);
         self.intents = Some(intents);
         self.switch_to(node);
     }
@@ -791,6 +804,7 @@ impl App {
         next.theme = self.theme;
         next.motion = self.motion;
         next.side = self.side;
+        next.graphql = self.graphql.clone();
         next.stashed = std::mem::take(&mut self.stashed);
         let left = (
             std::mem::take(&mut self.tabs),
@@ -858,6 +872,7 @@ impl App {
         first.welcome = false;
         first.agent = name;
         first.agent_id = agent.clone();
+        first.agent_known = true;
         first.opening = Some(Instant::now());
         self.emit(Intent::Open { session, agent });
     }
@@ -1070,6 +1085,7 @@ impl App {
             session: Some(session.clone()),
             agent: name,
             agent_id: tab.agent_id.clone(),
+            agent_known: tab.agent_known,
             ..Tab::new_session()
         };
         let agent = shown.agent_id.clone();
@@ -1690,6 +1706,7 @@ impl App {
                         id: tab.id,
                         agent: tab.agent.clone(),
                         agent_id: tab.agent_id.clone(),
+                        agent_known: tab.agent_known,
                         agent_picked: tab.agent_picked,
                         sidebar: tab.sidebar,
                         ..Tab::new_session()
@@ -2228,6 +2245,7 @@ impl App {
         }
         tab.agent = agent_name;
         tab.agent_id = agent.clone();
+        tab.agent_known = true;
         tab.opening = Some(Instant::now());
         self.activate_tab(self.active);
         self.emit(Intent::Open { session, agent });

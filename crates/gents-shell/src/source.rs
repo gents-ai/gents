@@ -903,7 +903,7 @@ pub enum Input {
     /// Reading the terminal failed: the shell ends with this error.
     TerminalError(io::Error),
     Runtime(Update),
-    SwitchNode(NodeRef, std::sync::mpsc::Sender<Intent>),
+    SwitchNode(NodeRef, String, std::sync::mpsc::Sender<Intent>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

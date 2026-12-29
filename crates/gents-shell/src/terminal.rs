@@ -16,6 +16,7 @@ use crate::herdr;
 use crate::host;
 use crate::keys::KeySet;
 use crate::resume::{Reporter, Resume};
+use crate::session_file::{self, SessionFile, SessionFileInfo};
 use crate::source::{Input, Intent, Prefs};
 
 /// The kitty keyboard protocol's least, as Codex asks for it: shift-enter, and cmd with the
@@ -29,6 +30,10 @@ pub struct TerminalGuard {
 }
 
 pub fn enter() -> io::Result<TerminalGuard> {
+    enter_cleanup(None)
+}
+
+fn enter_cleanup(session_file: Option<std::path::PathBuf>) -> io::Result<TerminalGuard> {
     let terminal = ratatui::try_init().inspect_err(|_| ratatui::restore())?;
     execute!(
         stdout(),
@@ -44,6 +49,9 @@ pub fn enter() -> io::Result<TerminalGuard> {
     // Runs before the hook `try_init` installed, which leaves the alternate screen.
     let restore_and_report = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        if let Some(path) = &session_file {
+            let _ = std::fs::remove_file(path);
+        }
         let _ = write_title(&mut stdout(), "");
         let _ = stdout().write_all(caret::RESTORE.as_bytes());
         let _ = execute!(
@@ -96,7 +104,7 @@ pub fn run(set: KeySet) -> io::Result<()> {
     let (sender, receiver) = mpsc::channel();
     let mut app = App::new(set, width, height);
     app.folder = folder();
-    run_app(app, sender, receiver, None).map(|_| ())
+    run_app(app, sender, receiver, None, None).map(|_| ())
 }
 
 /// `sender` and `receiver` are one channel; the source keeps its own clone of `sender`.
@@ -107,6 +115,7 @@ pub fn run_connected(
     sender: Sender<Input>,
     receiver: Receiver<Input>,
     resume: Option<Resume>,
+    session_file: Option<SessionFileInfo>,
 ) -> io::Result<Option<String>> {
     let (width, height) = terminal::size()?;
     let mut app = App::connected(prefs.keys, width, height, intents);
@@ -114,7 +123,7 @@ pub fn run_connected(
     app.motion = prefs.motion;
     app.side = prefs.side;
     app.folder = folder();
-    run_app(app, sender, receiver, resume)
+    run_app(app, sender, receiver, resume, session_file)
 }
 
 fn folder() -> Option<String> {
@@ -130,12 +139,20 @@ fn folder() -> Option<String> {
 }
 
 fn run_app(
-    app: App,
+    mut app: App,
     sender: Sender<Input>,
     receiver: Receiver<Input>,
     resume: Option<Resume>,
+    session_file: Option<SessionFileInfo>,
 ) -> io::Result<Option<String>> {
-    let mut guard = enter()?;
+    if let Some(info) = &session_file {
+        app.graphql = Some(info.graphql.clone());
+        app.initial_agent_did = info.agent_did.clone();
+    }
+    let mut session_file =
+        session_file.map(|info| SessionFile::new(&info.home, std::process::id()));
+    let cleanup = session_file.as_ref().map(|file| file.path().to_path_buf());
+    let mut guard = enter_cleanup(cleanup)?;
     // A plain thread, not the runtime's blocking pool: it stays parked in `read` after quit,
     // and the process must not wait for it.
     thread::Builder::new()
@@ -151,6 +168,9 @@ fn run_app(
         .map(|(resume, token)| Reporter::new(resume, token, std::process::id()));
     let shown = run_loop(app, &receiver, |app| {
         sync_title(app, &mut shown_title, &mut stdout())?;
+        if let Some(file) = &mut session_file {
+            let _ = file.sync(session_file::shown(app), session_file::timestamp);
+        }
         let mut drawn = Vec::new();
         guard
             .terminal()
@@ -174,6 +194,7 @@ fn run_app(
         out.write_all(reporter.clear(now()).as_bytes())?;
         out.flush()?;
     }
+    drop(session_file);
     Ok(shown)
 }
 
@@ -307,7 +328,9 @@ where
                     }
                 }
                 Input::Runtime(update) => app.apply(update),
-                Input::SwitchNode(node, intents) => app.switch_source(node, intents),
+                Input::SwitchNode(node, graphql, intents) => {
+                    app.switch_source(node, graphql, intents)
+                }
                 Input::TerminalError(error) => return Err(error),
             }
             if app.should_quit() {
