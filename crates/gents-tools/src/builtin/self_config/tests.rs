@@ -2084,7 +2084,11 @@ async fn a_kept_live_tools_row_bounds_what_a_pack_may_select() {
                 false,
                 owner.clone(),
                 drift,
-                std::iter::once(&shipped),
+                std::iter::once(super::pack_documents::PackGrantScope {
+                    coordinate: "acme/shared",
+                    config: &shipped,
+                    declared_collections: &[],
+                }),
             )
             .unwrap(),
         );
@@ -2093,7 +2097,7 @@ async fn a_kept_live_tools_row_bounds_what_a_pack_may_select() {
             access
                 .transact_readonly("test.pack_tools_grants", |txn| {
                     let guard = guard.clone();
-                    Box::pin(async move { guard.check_in_txn(txn).await })
+                    Box::pin(async move { guard.check_in_txn(txn, None).await })
                 })
                 .await
         }
@@ -2671,7 +2675,11 @@ async fn pack_grants_guard_refuses_command_and_hooks_without_host_bash_write() {
             false,
             owner.clone(),
             DriftPolicy::Overwrite,
-            std::iter::once(&cmd_pack),
+            std::iter::once(super::pack_documents::PackGrantScope {
+                coordinate: "acme/cmd",
+                config: &cmd_pack,
+                declared_collections: &[],
+            }),
         )
         .unwrap(),
     );
@@ -2679,7 +2687,7 @@ async fn pack_grants_guard_refuses_command_and_hooks_without_host_bash_write() {
         .user_access
         .transact_readonly("test.pack_cmd_refused", |txn| {
             let guard = cmd_guard.clone();
-            Box::pin(async move { guard.check_in_txn(txn).await })
+            Box::pin(async move { guard.check_in_txn(txn, None).await })
         })
         .await
         .expect_err("pack with Task.command must be refused when caller lacks host.bash write");
@@ -2721,7 +2729,11 @@ async fn pack_grants_guard_refuses_command_and_hooks_without_host_bash_write() {
             true,
             owner.clone(),
             DriftPolicy::Overwrite,
-            std::iter::once(&hook_pack),
+            std::iter::once(super::pack_documents::PackGrantScope {
+                coordinate: "acme/hook",
+                config: &hook_pack,
+                declared_collections: &[],
+            }),
         )
         .unwrap(),
     );
@@ -2729,7 +2741,7 @@ async fn pack_grants_guard_refuses_command_and_hooks_without_host_bash_write() {
         .user_access
         .transact_readonly("test.pack_hook_refused", |txn| {
             let guard = hook_guard.clone();
-            Box::pin(async move { guard.check_in_txn(txn).await })
+            Box::pin(async move { guard.check_in_txn(txn, None).await })
         })
         .await
         .expect_err("pack with Task.hooks targeting non-bash Agent must be refused");
@@ -3662,5 +3674,567 @@ async fn tenant_bounded_surface_enforces_ceiling_and_hides_forbidden_resources()
     assert!(
         !help_agent.contains("agent-target") && !help_agent.contains("\"agents\""),
         "tenant-bounded agent help recipe must omit agent-target and set.agents: {help_agent}"
+    );
+}
+
+fn write_test_document_pack_archive(
+    dest_dir: &std::path::Path,
+    file_name: &str,
+    namespace: &str,
+    name: &str,
+    version: &str,
+    schemas: &[(&str, &str)],
+    pack_config: Value,
+) -> (std::path::PathBuf, String) {
+    let src = tempfile::tempdir().unwrap();
+    std::fs::write(src.path().join("README.md"), "# Test Pack\n").unwrap();
+    let mut assets = vec!["README.md".to_owned(), "pack_config.json".to_owned()];
+    let mut schema_paths = Vec::new();
+    if !schemas.is_empty() {
+        std::fs::create_dir_all(src.path().join("schemas")).unwrap();
+        for (rel, sdl) in schemas {
+            let rel_path = format!("schemas/{rel}");
+            std::fs::write(src.path().join(&rel_path), sdl).unwrap();
+            assets.push(rel_path.clone());
+            schema_paths.push(rel_path);
+        }
+    }
+    std::fs::write(
+        src.path().join("pack_config.json"),
+        serde_json::to_vec(&pack_config).unwrap(),
+    )
+    .unwrap();
+    let mut manifest = json!({
+        "manifest_version": 1,
+        "name": name,
+        "namespace": namespace,
+        "version": version,
+        "description": "Pack authority write collections test",
+        "authors": ["Test"],
+        "assets": assets,
+        "config": "pack_config.json",
+    });
+    if !schema_paths.is_empty() {
+        manifest["schemas"] = json!(schema_paths);
+    }
+    if pack_config
+        .get("agents")
+        .and_then(Value::as_array)
+        .is_some_and(|agents| !agents.is_empty())
+    {
+        let slots: Vec<String> = pack_config["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|agent| agent.get("agent_slot").and_then(Value::as_str))
+            .map(ToOwned::to_owned)
+            .collect();
+        manifest["inference_slots"] = json!([{
+            "name": "model",
+            "description": "Default model",
+            "agents": slots
+        }]);
+    }
+    std::fs::write(
+        src.path().join("manifest.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    let (bytes, _) = gents_pack::pack::archive::pack_dir(src.path()).unwrap();
+    let digest = gents_pack::pack::archive::PackArchive::from_bytes(&bytes)
+        .unwrap()
+        .digest()
+        .to_owned();
+    let archive_path = dest_dir.join(file_name);
+    std::fs::write(&archive_path, bytes).unwrap();
+    (archive_path, digest)
+}
+
+async fn grant_pack_installer_agent_permissions(
+    agent_home: &gents_session::test_support::AgentHome,
+) {
+    let node_access = gents_store::config_client::ConfigAccess::local_as(
+        agent_home.node.clone(),
+        identity::Did::new(agent_home.node_did()).unwrap(),
+    );
+    gents_documents::provision_default_admin_engineer(
+        &agent_home.home.user_access,
+        &node_access,
+        agent_home.node_did(),
+        agent_home.agent_did(),
+    )
+    .await
+    .expect("provision default admin engineer");
+    let actor = identity::Did::new(agent_home.agent_did()).unwrap();
+    for permission in [
+        gents_store::config_client::NodePermission::CollectionGet,
+        gents_store::config_client::NodePermission::CollectionPatch,
+    ] {
+        node_access
+            .grant_node_permission(&actor, permission)
+            .await
+            .unwrap();
+    }
+}
+
+async fn build_pack_installer_tool(
+    agent_home: &gents_session::test_support::AgentHome,
+    plugin_home: &std::path::Path,
+    pack_root: &std::path::Path,
+    pack_authority: bool,
+) -> Box<dyn ToolDyn> {
+    let mut cfg = config(&["node", "agent", "tools", "profile"]);
+    cfg.agent_did = agent_home.agent_did().to_owned();
+    cfg.enable_pack_install = true;
+    cfg.enable_pack_authority = pack_authority;
+    cfg.preview = true;
+    cfg.process_ceiling.file_mode = gents_documents::FileToolMode::ReadWrite;
+    cfg.process_ceiling.root = Some(pack_root.to_path_buf());
+    let mut tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &cfg,
+        Arc::new(crate::test_support::HomePluginHost(
+            crate::plugin_host::NoPluginHost,
+            plugin_home.to_path_buf(),
+        )),
+        Arc::new(gents_session::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build pack installer self-config tool");
+    tools.remove(0)
+}
+
+async fn call_config(tool: &dyn ToolDyn, argv: Value) -> anyhow::Result<String> {
+    tool.call(
+        json!({"argv": argv}).to_string(),
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .map_err(|error| anyhow::anyhow!("{error}"))
+}
+
+#[nuclei::test]
+async fn pack_authority_admits_pack_owned_write_collections_and_refuses_others() {
+    let agent_home =
+        gents_session::test_support::AgentHome::start("pack-authority-write-collections").await;
+    grant_pack_installer_agent_permissions(&agent_home).await;
+    let pack_dir = tempfile::tempdir().unwrap();
+    let pack_root = std::fs::canonicalize(pack_dir.path()).unwrap();
+    let plugin_home = tempfile::tempdir().unwrap();
+    gents_session::surface_root::root_publication::set_workspace_root_with_readers(
+        &agent_home.home.user_access,
+        agent_home.node_did(),
+        &pack_root.to_string_lossy(),
+        None,
+        true,
+        &[agent_home.agent_did().to_owned()],
+    )
+    .await
+    .unwrap();
+
+    let authority_tool =
+        build_pack_installer_tool(&agent_home, plugin_home.path(), &pack_root, true).await;
+    let no_authority_tool =
+        build_pack_installer_tool(&agent_home, plugin_home.path(), &pack_root, false).await;
+
+    authority_tool
+        .call(
+            json!({
+                "argv": ["tools", "update"],
+                "set": {"host": {"root": pack_root, "files": {"mode": "ReadWrite"}}}
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("configure installer file root");
+
+    let profiles: Value = serde_json::from_str(
+        &call_config(authority_tool.as_ref(), json!(["profile", "list"]))
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let profile_id = profiles["items"][0]["profile_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let slot_arg = format!("model={profile_id}");
+    let trip_sdl = "type TripPlace { title: String }";
+    let (trip_v1_path, trip_v1_digest) = write_test_document_pack_archive(
+        pack_dir.path(),
+        "trip-v1.pack",
+        "vendor",
+        "trip",
+        "1.0.0",
+        &[("trip.graphql", trip_sdl)],
+        json!({
+            "tools": [{
+                "tools_id": "trip-tools",
+                "node_did": "${GENTS_PACK_NODE_DID}",
+                "display_name": "Trip Tools",
+                "datastore": {"write_collections": ["TripPlace"]}
+            }],
+            "contexts": [{
+                "context_id": "trip-ctx",
+                "node_did": "${GENTS_PACK_NODE_DID}",
+                "display_name": "Trip Context",
+                "system_prompt": "Plan trips.",
+                "tools_id": "trip-tools"
+            }],
+            "agents": [{
+                "node_did": "${GENTS_PACK_NODE_DID}",
+                "agent_slot": "trip",
+                "display_name": "Trip Agent",
+                "context_id": "trip-ctx",
+                "inference_profile_id": "gents:inference-slot:model"
+            }]
+        }),
+    );
+    let trip_v1 = "./trip-v1.pack";
+    let _ = trip_v1_path;
+
+    let missing_auth_err = call_config(
+        no_authority_tool.as_ref(),
+        json!([
+            "pack",
+            "preview",
+            "install",
+            trip_v1,
+            "--inference-slot",
+            &slot_arg
+        ]),
+    )
+    .await
+    .expect_err("installer without pack_authority must be refused");
+    assert!(
+        missing_auth_err
+            .to_string()
+            .contains("datastore.write_collections"),
+        "{missing_auth_err}"
+    );
+    assert!(
+        agent_home
+            .home
+            .user_access
+            .collection_version("TripPlace")
+            .await
+            .unwrap()
+            .is_none(),
+        "refused pack must not publish schema"
+    );
+
+    let preview: Value = serde_json::from_str(
+        &call_config(
+            authority_tool.as_ref(),
+            json!([
+                "pack",
+                "preview",
+                "install",
+                trip_v1,
+                "--inference-slot",
+                &slot_arg
+            ]),
+        )
+        .await
+        .expect("fresh install preview with pack_authority should succeed"),
+    )
+    .unwrap();
+    assert_eq!(preview["ready"], true, "{preview}");
+
+    let installed: Value = serde_json::from_str(
+        &call_config(
+            authority_tool.as_ref(),
+            json!([
+                "pack",
+                "install",
+                trip_v1,
+                "--digest",
+                trip_v1_digest,
+                "--inference-slot",
+                &slot_arg
+            ]),
+        )
+        .await
+        .expect("fresh install with pack_authority should succeed"),
+    )
+    .unwrap();
+    assert_eq!(installed["operation"], "install", "{installed}");
+    assert!(
+        agent_home
+            .home
+            .user_access
+            .collection_version("TripPlace")
+            .await
+            .unwrap()
+            .is_some(),
+        "TripPlace schema must be published"
+    );
+
+    let (trip_v2_path, trip_v2_digest) = write_test_document_pack_archive(
+        pack_dir.path(),
+        "trip-v2.pack",
+        "vendor",
+        "trip",
+        "2.0.0",
+        &[("trip.graphql", trip_sdl)],
+        json!({
+            "tools": [
+                {
+                    "tools_id": "trip-tools",
+                    "node_did": "${GENTS_PACK_NODE_DID}",
+                    "display_name": "Trip Tools v2",
+                    "datastore": {"write_collections": ["TripPlace"]}
+                },
+                {
+                    "tools_id": "trip-tools-extra",
+                    "node_did": "${GENTS_PACK_NODE_DID}",
+                    "display_name": "Trip Tools Extra",
+                    "datastore": {"write_collections": ["TripPlace"]}
+                }
+            ],
+            "contexts": [
+                {
+                    "context_id": "trip-ctx",
+                    "node_did": "${GENTS_PACK_NODE_DID}",
+                    "display_name": "Trip Context",
+                    "system_prompt": "Plan trips.",
+                    "tools_id": "trip-tools-extra"
+                }
+            ],
+            "agents": [{
+                "node_did": "${GENTS_PACK_NODE_DID}",
+                "agent_slot": "trip",
+                "display_name": "Trip Agent",
+                "context_id": "trip-ctx",
+                "inference_profile_id": "gents:inference-slot:model"
+            }]
+        }),
+    );
+    let trip_v2 = "./trip-v2.pack";
+    let _ = trip_v2_path;
+
+    let upgrade_preview: Value = serde_json::from_str(
+        &call_config(
+            authority_tool.as_ref(),
+            json!([
+                "pack",
+                "preview",
+                "update",
+                trip_v2,
+                "--inference-slot",
+                &slot_arg
+            ]),
+        )
+        .await
+        .expect("same-pack upgrade preview should succeed"),
+    )
+    .unwrap();
+    assert_eq!(upgrade_preview["ready"], true, "{upgrade_preview}");
+    call_config(
+        authority_tool.as_ref(),
+        json!([
+            "pack",
+            "update",
+            trip_v2,
+            "--digest",
+            trip_v2_digest,
+            "--inference-slot",
+            &slot_arg
+        ]),
+    )
+    .await
+    .expect("same-pack upgrade install should succeed");
+
+    let (stealer_direct_path, _) = write_test_document_pack_archive(
+        pack_dir.path(),
+        "stealer-direct.pack",
+        "other",
+        "stealer",
+        "1.0.0",
+        &[("trip.graphql", trip_sdl)],
+        json!({
+            "tools": [{
+                "tools_id": "stealer-tools",
+                "node_did": "${GENTS_PACK_NODE_DID}",
+                "display_name": "Stealer Tools",
+                "datastore": {"write_collections": ["TripPlace"]}
+            }]
+        }),
+    );
+    let _ = stealer_direct_path;
+    let stealer_err = call_config(
+        authority_tool.as_ref(),
+        json!(["pack", "preview", "install", "./stealer-direct.pack"]),
+    )
+    .await
+    .expect_err("unrelated pack must not gain write_collections on another pack's collection");
+    assert!(
+        stealer_err
+            .to_string()
+            .contains("datastore.write_collections"),
+        "{stealer_err}"
+    );
+
+    let (stealer_v1_path, stealer_v1_digest) = write_test_document_pack_archive(
+        pack_dir.path(),
+        "stealer-v1.pack",
+        "other",
+        "stealer",
+        "1.0.0",
+        &[("trip.graphql", trip_sdl)],
+        json!({
+            "tools": [{
+                "tools_id": "stealer-tools",
+                "node_did": "${GENTS_PACK_NODE_DID}",
+                "display_name": "Stealer Tools"
+            }]
+        }),
+    );
+    let _ = stealer_v1_path;
+    call_config(
+        authority_tool.as_ref(),
+        json!([
+            "pack",
+            "install",
+            "./stealer-v1.pack",
+            "--digest",
+            stealer_v1_digest
+        ]),
+    )
+    .await
+    .expect("read-only co-declaration install succeeds");
+
+    let (stealer_v2_path, _) = write_test_document_pack_archive(
+        pack_dir.path(),
+        "stealer-v2.pack",
+        "other",
+        "stealer",
+        "2.0.0",
+        &[("trip.graphql", trip_sdl)],
+        json!({
+            "tools": [{
+                "tools_id": "stealer-tools",
+                "node_did": "${GENTS_PACK_NODE_DID}",
+                "display_name": "Stealer Tools v2",
+                "datastore": {"write_collections": ["TripPlace"]}
+            }]
+        }),
+    );
+    let _ = stealer_v2_path;
+    let two_step_err = call_config(
+        authority_tool.as_ref(),
+        json!(["pack", "preview", "update", "./stealer-v2.pack"]),
+    )
+    .await
+    .expect_err("co-declaring pack must not gain write_collections on upgrade");
+    assert!(
+        two_step_err
+            .to_string()
+            .contains("datastore.write_collections"),
+        "{two_step_err}"
+    );
+
+    let node_access = gents_store::config_client::ConfigAccess::local_as(
+        agent_home.node.clone(),
+        identity::Did::new(agent_home.node_did()).unwrap(),
+    );
+    let pre_existing_sdl = "type PreExistingNote { body: String }";
+    let pre_plan =
+        gents_store::config_client::preview_schema_install(&node_access, pre_existing_sdl)
+            .await
+            .unwrap();
+    gents_store::config_client::apply_schema_install(
+        &node_access,
+        pre_existing_sdl,
+        &pre_plan.artifact_digest,
+    )
+    .await
+    .unwrap();
+
+    let (pre_existing_pack_path, _) = write_test_document_pack_archive(
+        pack_dir.path(),
+        "pre-existing.pack",
+        "vendor",
+        "notes",
+        "1.0.0",
+        &[("note.graphql", pre_existing_sdl)],
+        json!({
+            "tools": [{
+                "tools_id": "notes-tools",
+                "node_did": "${GENTS_PACK_NODE_DID}",
+                "display_name": "Notes Tools",
+                "datastore": {"write_collections": ["PreExistingNote"]}
+            }]
+        }),
+    );
+    let _ = pre_existing_pack_path;
+    let pre_existing_err = call_config(
+        authority_tool.as_ref(),
+        json!(["pack", "preview", "install", "./pre-existing.pack"]),
+    )
+    .await
+    .expect_err("pre-existing unmanaged node collection must be refused");
+    assert!(
+        pre_existing_err
+            .to_string()
+            .contains("datastore.write_collections"),
+        "{pre_existing_err}"
+    );
+
+    for protected in ["Agent", "Tools", "Node", "EvalDefinition"] {
+        let protected_file = format!("protected-{}.pack", protected.to_lowercase());
+        let (_protected_pack_path, _) = write_test_document_pack_archive(
+            pack_dir.path(),
+            &protected_file,
+            "vendor",
+            &format!("prot_{}", protected.to_lowercase()),
+            "1.0.0",
+            &[("custom.graphql", "type CustomThing { label: String }")],
+            json!({
+                "tools": [{
+                    "tools_id": "prot-tools",
+                    "node_did": "${GENTS_PACK_NODE_DID}",
+                    "display_name": "Protected Attempt",
+                    "datastore": {"write_collections": [protected]}
+                }]
+            }),
+        );
+        let protected_err = call_config(
+            authority_tool.as_ref(),
+            json!(["pack", "preview", "install", format!("./{protected_file}")]),
+        )
+        .await
+        .expect_err(&format!(
+            "protected/system collection {protected} must be refused"
+        ));
+        assert!(
+            protected_err
+                .to_string()
+                .contains("datastore.write_collections"),
+            "{protected}: {protected_err}"
+        );
+    }
+
+    let self_edit_err = authority_tool
+        .call(
+            json!({
+                "argv": ["tools", "update"],
+                "set": {"datastore": {"write_collections": ["TripPlace"]}}
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("pack_authority must never widen direct self-config tools update");
+    assert!(
+        self_edit_err
+            .to_string()
+            .contains("datastore.write_collections"),
+        "{self_edit_err}"
     );
 }

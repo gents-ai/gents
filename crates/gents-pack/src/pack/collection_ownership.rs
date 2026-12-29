@@ -97,6 +97,14 @@ pub struct RecordedCollection {
     pub pack_owned: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackDeclaredCollectionStatus {
+    pub name: String,
+    pub pre_existing: bool,
+    pub owned_by_this_pack: bool,
+    pub owned_by_other_pack: bool,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum CollectionOwnershipError {
     #[error(
@@ -201,6 +209,7 @@ pub struct PackGraphSchemaPlan {
     pub schema_files: Vec<PlannedSchemaFile>,
     pub patches: Vec<PlannedSchemaPatch>,
     pub pack_collections: BTreeMap<String, Vec<RecordedCollection>>,
+    pub declared_collections: BTreeMap<String, Vec<PackDeclaredCollectionStatus>>,
     pub created_collections: Vec<String>,
     pub shared_collections: Vec<String>,
 }
@@ -342,6 +351,8 @@ pub async fn plan_pack_graph_schemas(
     let mut schema_files = Vec::new();
     let mut patches = Vec::new();
     let mut pack_collections: BTreeMap<String, Vec<RecordedCollection>> = BTreeMap::new();
+    let mut declared_collections: BTreeMap<String, Vec<PackDeclaredCollectionStatus>> =
+        BTreeMap::new();
     let mut created_collections = BTreeSet::new();
     let mut shared_collections = BTreeSet::new();
 
@@ -355,6 +366,7 @@ pub async fn plan_pack_graph_schemas(
         )
         .await?;
         let mut recorded_for_pack: BTreeMap<String, RecordedCollection> = BTreeMap::new();
+        let mut declared_for_pack: BTreeMap<String, PackDeclaredCollectionStatus> = BTreeMap::new();
         for (path, raw_sdl) in &pack.sdl_files {
             let validated = declared_policies
                 .validate_and_render_parsed(&pack.coordinate, raw_sdl)
@@ -406,68 +418,45 @@ pub async fn plan_pack_graph_schemas(
 
                 let digest = collection_schema_contract_digest(&serde_json::to_value(collection)?)?;
 
-                let (live_state, existing_owner, conflict_detail) = if let Some(prev) =
-                    planned.get(&collection.name)
-                {
-                    file_existing.push(collection.name.clone());
-                    if prev.schema_digest == digest {
-                        let state = if prev.pack_owned {
-                            LiveCollectionState::MatchingOwned
+                let (live_state, pre_existing, existing_owner, conflict_detail) =
+                    if let Some(prev) = planned.get(&collection.name) {
+                        file_existing.push(collection.name.clone());
+                        if prev.schema_digest == digest {
+                            let state = if prev.pack_owned {
+                                LiveCollectionState::MatchingOwned
+                            } else {
+                                LiveCollectionState::MatchingExternal
+                            };
+                            (
+                                state,
+                                prev.already_live_before_install,
+                                String::new(),
+                                String::new(),
+                            )
                         } else {
-                            LiveCollectionState::MatchingExternal
-                        };
-                        (state, String::new(), String::new())
-                    } else {
-                        let existing_owner = if prev.already_live_before_install {
-                            existing_owner_label(&owners_by_collection, &collection.name)
-                        } else {
-                            format!("pack {} in this install graph", prev.owner_pack)
-                        };
-                        (
-                            LiveCollectionState::Incompatible,
-                            existing_owner,
-                            "declared schema contract differs".to_owned(),
-                        )
-                    }
-                } else if let Some(live) = access.collection_version(&collection.name).await? {
-                    file_existing.push(collection.name.clone());
-                    let existing_owner =
-                        existing_owner_label(&owners_by_collection, &collection.name);
-                    let compatible = if has_patches {
-                        match gents_store::config_client::preview_client_schema_install(
-                            access, sdl, true,
-                        )
-                        .await
-                        {
-                            Ok(_) => Ok(()),
-                            Err(SchemaInstallError::MixedCollections { existing, missing }) => {
-                                return Err(SchemaInstallError::MixedCollections {
-                                    existing,
-                                    missing,
-                                }
-                                .into());
-                            }
-                            Err(SchemaInstallError::Mismatch(mismatch))
-                                if mismatch.collection != collection.name =>
-                            {
-                                Ok(())
-                            }
-                            Err(SchemaInstallError::FieldsPending {
-                                collection: ref pending_col,
-                                ..
-                            }) if pending_col != &collection.name => Ok(()),
-                            Err(error) => Err(error.to_string()),
+                            let existing_owner = if prev.already_live_before_install {
+                                existing_owner_label(&owners_by_collection, &collection.name)
+                            } else {
+                                format!("pack {} in this install graph", prev.owner_pack)
+                            };
+                            (
+                                LiveCollectionState::Incompatible,
+                                prev.already_live_before_install,
+                                existing_owner,
+                                "declared schema contract differs".to_owned(),
+                            )
                         }
-                    } else {
-                        let live_digest = collection_schema_contract_digest(&live)?;
-                        if live_digest == digest {
-                            Ok(())
-                        } else {
-                            let detail = match gents_store::config_client::preview_schema_install(
-                                access, sdl,
+                    } else if let Some(live) = access.collection_version(&collection.name).await? {
+                        file_existing.push(collection.name.clone());
+                        let existing_owner =
+                            existing_owner_label(&owners_by_collection, &collection.name);
+                        let compatible = if has_patches {
+                            match gents_store::config_client::preview_client_schema_install(
+                                access, sdl, true,
                             )
                             .await
                             {
+                                Ok(_) => Ok(()),
                                 Err(SchemaInstallError::MixedCollections { existing, missing }) => {
                                     return Err(SchemaInstallError::MixedCollections {
                                         existing,
@@ -475,29 +464,84 @@ pub async fn plan_pack_graph_schemas(
                                     }
                                     .into());
                                 }
-                                Err(error) => error.to_string(),
-                                Ok(_) => {
-                                    "existing collection does not match requested schema".to_owned()
+                                Err(SchemaInstallError::Mismatch(mismatch))
+                                    if mismatch.collection != collection.name =>
+                                {
+                                    Ok(())
                                 }
-                            };
-                            Err(detail)
-                        }
-                    };
-                    match compatible {
-                        Ok(()) => {
-                            let state = if pack_owned_collections.contains(&collection.name) {
-                                LiveCollectionState::MatchingOwned
+                                Err(SchemaInstallError::FieldsPending {
+                                    collection: ref pending_col,
+                                    ..
+                                }) if pending_col != &collection.name => Ok(()),
+                                Err(error) => Err(error.to_string()),
+                            }
+                        } else {
+                            let live_digest = collection_schema_contract_digest(&live)?;
+                            if live_digest == digest {
+                                Ok(())
                             } else {
-                                LiveCollectionState::MatchingExternal
-                            };
-                            (state, existing_owner, String::new())
+                                let detail =
+                                    match gents_store::config_client::preview_schema_install(
+                                        access, sdl,
+                                    )
+                                    .await
+                                    {
+                                        Err(SchemaInstallError::MixedCollections {
+                                            existing,
+                                            missing,
+                                        }) => {
+                                            return Err(SchemaInstallError::MixedCollections {
+                                                existing,
+                                                missing,
+                                            }
+                                            .into());
+                                        }
+                                        Err(error) => error.to_string(),
+                                        Ok(_) => {
+                                            "existing collection does not match requested schema"
+                                                .to_owned()
+                                        }
+                                    };
+                                Err(detail)
+                            }
+                        };
+                        match compatible {
+                            Ok(()) => {
+                                let state = if pack_owned_collections.contains(&collection.name) {
+                                    LiveCollectionState::MatchingOwned
+                                } else {
+                                    LiveCollectionState::MatchingExternal
+                                };
+                                (state, true, existing_owner, String::new())
+                            }
+                            Err(detail) => (
+                                LiveCollectionState::Incompatible,
+                                true,
+                                existing_owner,
+                                detail,
+                            ),
                         }
-                        Err(detail) => (LiveCollectionState::Incompatible, existing_owner, detail),
-                    }
-                } else {
-                    file_missing.push(collection.name.clone());
-                    (LiveCollectionState::Missing, String::new(), String::new())
-                };
+                    } else {
+                        file_missing.push(collection.name.clone());
+                        (
+                            LiveCollectionState::Missing,
+                            false,
+                            String::new(),
+                            String::new(),
+                        )
+                    };
+
+                let owned_by_this_pack =
+                    existing_records
+                        .get(&pack.coordinate)
+                        .is_some_and(|entries| {
+                            entries
+                                .iter()
+                                .any(|entry| entry.name == collection.name && entry.pack_owned)
+                        });
+                let owned_by_other_pack = owners_by_collection
+                    .get(&collection.name)
+                    .is_some_and(|owners| owners.iter().any(|coord| coord != &pack.coordinate));
 
                 match admit_collection(is_runtime, live_state) {
                     CollectionInstallOutcome::RefuseRuntime => {
@@ -575,6 +619,14 @@ pub async fn plan_pack_graph_schemas(
                         );
                     }
                 }
+                declared_for_pack.entry(collection.name.clone()).or_insert(
+                    PackDeclaredCollectionStatus {
+                        name: collection.name.clone(),
+                        pre_existing,
+                        owned_by_this_pack,
+                        owned_by_other_pack,
+                    },
+                );
             }
 
             if !gents_store::config_client::schema_request_admitted(
@@ -644,6 +696,10 @@ pub async fn plan_pack_graph_schemas(
             pack.coordinate.clone(),
             recorded_for_pack.into_values().collect(),
         );
+        declared_collections.insert(
+            pack.coordinate.clone(),
+            declared_for_pack.into_values().collect(),
+        );
     }
 
     Ok(PackGraphSchemaPlan {
@@ -652,6 +708,7 @@ pub async fn plan_pack_graph_schemas(
         schema_files,
         patches,
         pack_collections,
+        declared_collections,
         created_collections: created_collections.into_iter().collect(),
         shared_collections: shared_collections.into_iter().collect(),
     })

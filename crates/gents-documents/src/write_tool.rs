@@ -642,13 +642,17 @@ pub fn write_declaration_refused(protected: bool, managed: bool) -> bool {
     protected || managed
 }
 
-pub(crate) fn reject_managed_collection_name(collection: &str) -> Result<()> {
+pub fn is_protected_or_managed_collection(collection: &str) -> bool {
     let managed = gents_store::schema::catalog::is_runtime_collection(collection)
         || gents_protocol::schemas::is_replicated_protocol_collection(collection);
-    if write_declaration_refused(
+    write_declaration_refused(
         PROTECTED_DATASTORE_COLLECTIONS.contains(&collection),
         managed,
-    ) {
+    )
+}
+
+pub(crate) fn reject_managed_collection_name(collection: &str) -> Result<()> {
+    if is_protected_or_managed_collection(collection) {
         anyhow::bail!(
             "collection {collection:?} is managed by Gents; a write tool declares application collections only"
         );

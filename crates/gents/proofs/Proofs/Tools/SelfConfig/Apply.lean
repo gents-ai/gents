@@ -128,6 +128,46 @@ def Grants.boundedBy (c s held : Grants) : Bool :=
     c.writeCollections.all (fun col =>
       s.writeCollections.contains col || held.writeCollections.contains col)
 
+/-- Ownership facts for one collection declared by a pack's own schemas during
+pack preview or install. -/
+structure PackCollectionFact where
+  name : String
+  preExisting : Bool
+  ownedByThisPack : Bool
+  ownedByOtherPack : Bool
+  protectedOrManaged : Bool
+  deriving DecidableEq, Repr
+
+/-- Whether a pack install may grant `datastore.write_collections` on a
+collection under `self_config.enable_pack_authority`:
+- the installer holds `packAuthority`,
+- the collection is neither protected nor runtime/managed,
+- the collection is declared by this pack's own schemas, and
+- the collection is either newly introduced (`preExisting = false`) or already
+  exclusively owned by this same pack (`ownedByThisPack = true` and
+  `ownedByOtherPack = false`). -/
+def packAuthorityWriteCollectionAdmitted
+    (packAuthority declared preExisting ownedByThisPack ownedByOtherPack
+      protectedOrManaged : Bool) : Bool :=
+  packAuthority && !protectedOrManaged && declared &&
+    (!preExisting || (ownedByThisPack && !ownedByOtherPack))
+
+/-- Effective held grants for a single pack inside a pack preview/install:
+`held`, extended with collections from `declared` admitted by
+`packAuthorityWriteCollectionAdmitted`. Self-config writes outside pack
+installation pass no declared pack collections and use `held` directly. -/
+def Grants.forPackInstall (held : Grants) (declared : List PackCollectionFact) : Grants :=
+  if held.packAuthority then
+    let admitted := declared.filterMap fun f =>
+      if packAuthorityWriteCollectionAdmitted held.packAuthority true f.preExisting
+          f.ownedByThisPack f.ownedByOtherPack f.protectedOrManaged then
+        some f.name
+      else
+        none
+    { held with writeCollections := held.writeCollections ++ admitted }
+  else
+    held
+
 /-- A self-config write is accepted when every operator-managed grant of the
 candidate stays within its own bound against the Tools document it replaces;
 pack installation is held-bounded, so a holder may grant it to a sibling and

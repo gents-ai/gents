@@ -89,6 +89,56 @@ def policyGrantBound : Family PolicyGrantBoundInput Bool where
     ({ Grants.bot with policy := i.candidatePolicy } : Grants).boundedBy
       { Grants.bot with policy := i.storedPolicy } { Grants.bot with policy := i.heldPolicy }
 
+structure PackAuthorityWriteGrantBoundInput where
+  candidateWrite : Bool
+  storedWrite : Bool
+  heldWrite : Bool
+  heldPackAuthority : Bool
+  declared : Bool
+  preExisting : Bool
+  ownedByThisPack : Bool
+  ownedByOtherPack : Bool
+  protectedOrManaged : Bool
+  deriving Lean.ToJson
+
+/-- Exhaustive combination of pack-authority `datastore.write_collections`
+admission against `Grants.boundedBy` and `Grants.forPackInstall`. -/
+@[conformance_family]
+def packAuthorityWriteGrantBound : Family PackAuthorityWriteGrantBoundInput Bool where
+  inputs :=
+    [false, true].flatMap fun candidateWrite =>
+      [false, true].flatMap fun storedWrite =>
+        [false, true].flatMap fun heldWrite =>
+          [false, true].flatMap fun heldPackAuthority =>
+            [false, true].flatMap fun declared =>
+              [false, true].flatMap fun preExisting =>
+                [false, true].flatMap fun ownedByThisPack =>
+                  [false, true].flatMap fun ownedByOtherPack =>
+                    [false, true].map fun protectedOrManaged =>
+                      { candidateWrite, storedWrite, heldWrite, heldPackAuthority,
+                        declared, preExisting, ownedByThisPack, ownedByOtherPack,
+                        protectedOrManaged }
+  model := fun i =>
+    let col := "TripPlace"
+    let candidate : Grants :=
+      { Grants.bot with writeCollections := if i.candidateWrite then [col] else [] }
+    let stored : Grants :=
+      { Grants.bot with writeCollections := if i.storedWrite then [col] else [] }
+    let held : Grants :=
+      { Grants.bot with
+        packAuthority := i.heldPackAuthority
+        writeCollections := if i.heldWrite then [col] else [] }
+    let facts : List PackCollectionFact :=
+      if i.declared then
+        [{ name := col
+           preExisting := i.preExisting
+           ownedByThisPack := i.ownedByThisPack
+           ownedByOtherPack := i.ownedByOtherPack
+           protectedOrManaged := i.protectedOrManaged }]
+      else
+        []
+    candidate.boundedBy stored (held.forPackInstall facts)
+
 structure PolicyWordInput where
   word : String
   deriving Lean.ToJson

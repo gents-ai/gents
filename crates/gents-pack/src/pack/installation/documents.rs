@@ -213,6 +213,7 @@ pub struct PreparedDependency {
     pub config: PackConfig,
     pub inference: PackInferenceBindingPreview,
     pub(crate) collections: Vec<super::super::collection_ownership::RecordedCollection>,
+    pub declared_collections: Vec<super::super::collection_ownership::PackDeclaredCollectionStatus>,
     pub(crate) manifest: super::super::PackManifest,
     pub(crate) digest: String,
     pub(crate) assets: BTreeMap<String, Vec<u8>>,
@@ -231,6 +232,7 @@ pub struct PreparedDocumentPackInstall {
     pub dependency_inference: BTreeMap<String, PackInferenceBindingPreview>,
     pub dependencies: Vec<PreparedDependency>,
     pub(crate) collections: Vec<super::super::collection_ownership::RecordedCollection>,
+    pub declared_collections: Vec<super::super::collection_ownership::PackDeclaredCollectionStatus>,
     pub sources: BTreeMap<String, super::PackSource>,
     pub(super) root_snapshot: Option<super::InstalledDependencySnapshot>,
     pub(super) pin_migration: Option<super::PinPlan>,
@@ -443,6 +445,9 @@ impl PreparedDocumentPackInstall {
 }
 
 impl PreparedDependency {
+    pub fn coordinate(&self) -> &str {
+        &self.coordinate
+    }
     pub(crate) fn resolved_variables(&self) -> &BTreeMap<String, Option<String>> {
         &self.variables
     }
@@ -1350,6 +1355,7 @@ async fn prepare_document_pack_install_inner(
                 config,
                 inference: preview.clone(),
                 collections: Vec::new(),
+                declared_collections: Vec::new(),
                 manifest: archive.manifest().clone(),
                 digest: archive.digest().to_owned(),
                 assets,
@@ -1466,9 +1472,19 @@ async fn prepare_document_pack_install_inner(
             .get(&dependency.coordinate)
             .cloned()
             .unwrap_or_default();
+        dependency.declared_collections = schema_plan
+            .declared_collections
+            .get(&dependency.coordinate)
+            .cloned()
+            .unwrap_or_default();
     }
     let root_collections = schema_plan
         .pack_collections
+        .get(&coordinate)
+        .cloned()
+        .unwrap_or_default();
+    let root_declared_collections = schema_plan
+        .declared_collections
         .get(&coordinate)
         .cloned()
         .unwrap_or_default();
@@ -1481,6 +1497,7 @@ async fn prepare_document_pack_install_inner(
         dependency_inference,
         dependencies: prepared_dependencies,
         collections: root_collections,
+        declared_collections: root_declared_collections,
         sources: BTreeMap::new(),
         root_snapshot: root.snapshot,
         pin_migration: None,
@@ -1635,6 +1652,12 @@ pub trait DocumentGraphGuard: Send + Sync {
     fn check_in_txn<'a>(
         &'a self,
         txn: &'a gents_store::config_client::ConfigApplyTxn<'a>,
+        declared_collections: Option<
+            &'a BTreeMap<
+                String,
+                Vec<super::super::collection_ownership::PackDeclaredCollectionStatus>,
+            >,
+        >,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>>;
 }
 
@@ -1787,6 +1810,7 @@ pub async fn install_prepared_document_pack_with_options(
         grant_authority,
         prepared.node_binding.clone(),
         guard,
+        Some(applied_schemas.plan.declared_collections.clone()),
     )
     .await
     {
@@ -1999,6 +2023,7 @@ pub async fn install_prepared_document_graph_with_finality(
         policy,
         consent,
         prepared.node_binding.clone(),
+        None,
         None,
     )
     .await?;
@@ -2443,6 +2468,7 @@ pub(super) async fn install_document_graph(
         consent,
         node_binding,
         None,
+        None,
     )
     .await
     .map_err(|(error, _)| *error)
@@ -2455,6 +2481,9 @@ pub(super) async fn install_document_graph_with_finality(
     consent: bool,
     node_binding: Option<gents_documents::ConfigurationNodeBinding>,
     guard: Option<std::sync::Arc<dyn DocumentGraphGuard>>,
+    declared_collections: Option<
+        BTreeMap<String, Vec<super::super::collection_ownership::PackDeclaredCollectionStatus>>,
+    >,
 ) -> std::result::Result<
     (
         Vec<InstallReport>,
@@ -2580,9 +2609,12 @@ pub(super) async fn install_document_graph_with_finality(
                 let reused_plugins = reused_plugins.clone();
                 let node_owner = owner.to_owned();
                 let guard = guard.clone();
+                let declared_collections = declared_collections.clone();
                 Box::pin(async move {
                     if let Some(guard) = &guard {
-                        guard.check_in_txn(txn).await?;
+                        guard
+                            .check_in_txn(txn, declared_collections.as_ref())
+                            .await?;
                     }
                     txn.stage_plugin_delete_roots(
                         &previous_plugins
