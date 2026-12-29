@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -6,7 +6,7 @@ use futures::FutureExt as _;
 use gents_protocol::schemas::HomePolicyIds;
 use rapidhash::RapidHashMap;
 
-use super::ownership::{grant_target_nac, load_target_schemas};
+use super::ownership::{grant_target_nac, load_target_schemas, revoke_temp_migration_nac};
 use super::phase1::{execute_phase1_replay, Phase1Context};
 use super::phase2::execute_phase2_backfill;
 use super::verify_probes::{run_pre_seal_verification, VerificationInput};
@@ -18,21 +18,26 @@ use crate::local::document_acp::{self, VeraConnection};
 use crate::local::storage_backend::StoreMemory;
 use crate::local::store_key::persistent_builder;
 use crate::local::store_migration::attachments::ExtractedAttachment;
-use crate::local::store_migration::export::ToolFileVersion;
+use crate::local::store_migration::deployment::ActorClass;
+use crate::local::store_migration::export::{SpillStore, ToolFileVersion};
+use crate::local::store_migration::fs_ops::sync_tree;
 use crate::local::store_migration::manifest::LegacyStoreManifest;
 use crate::local::store_migration::verify::VerifyChecks;
-use crate::local::store_migration::{Result, StoreMigrationError};
+use crate::local::store_migration::{AcpProvider, Result, StoreMigrationError};
 
 pub(super) struct StageBuildInput<'a> {
     pub(super) stage: &'a Path,
     pub(super) manifest: &'a LegacyStoreManifest,
+    pub(super) provider: AcpProvider,
     pub(super) nac_owner: &'a identity::Did,
     pub(super) extra_nac_grants: &'a RapidHashMap<String, Vec<String>>,
     pub(super) ordered_docs: &'a [ResolvedDoc],
     pub(super) custom_collections: &'a [ResolvedCustomCollection],
+    pub(super) custom_policies: &'a BTreeMap<String, acp::Policy>,
     pub(super) extracted_attachments: &'a [ExtractedAttachment],
     pub(super) tool_file_versions: &'a RapidHashMap<String, Vec<ToolFileVersion>>,
     pub(super) derived_agents: &'a RapidHashMap<String, DerivedAgentEntry>,
+    pub(super) spill: &'a SpillStore,
     pub(super) ctx: &'a MigrationExecutionContext,
     pub(super) connection: &'a VeraConnection,
     pub(super) target_ids: &'static HomePolicyIds,
@@ -58,33 +63,58 @@ fn compute_independent_expected_counts(
     expected
 }
 
+fn collect_external_owners(
+    ordered_docs: &[ResolvedDoc],
+    custom_collections: &[ResolvedCustomCollection],
+) -> BTreeSet<String> {
+    let mut owners = BTreeSet::new();
+    for entry in ordered_docs {
+        if entry.actor_class == ActorClass::ExternalActor {
+            owners.insert(entry.owner_did.as_str().to_owned());
+        }
+    }
+    for col in custom_collections {
+        for doc in &col.docs {
+            if doc.actor_class == ActorClass::ExternalActor {
+                owners.insert(doc.owner_did.as_str().to_owned());
+            }
+        }
+    }
+    owners
+}
+
 pub(super) async fn build_and_probe_stage(
     input: StageBuildInput<'_>,
 ) -> Result<(VerifyChecks, usize, usize, Option<document_acp::Deployment>)> {
     let stage_path = input.stage.to_path_buf();
+    let sync_path = stage_path.clone();
     let key = Arc::clone(&input.ctx.store_key);
     let node_identity = Arc::clone(&input.ctx.node_identity);
     let node_did = node_identity.did().to_owned();
     let nac_owner_clone = input.nac_owner.clone();
     let document_acp = input.manifest.document_acp;
+    let provider = input.provider;
     let source_policy_ids = input.manifest.policy_ids.clone();
     let connection = input.connection.clone();
     let target_ids = input.target_ids;
     let extra_nac_grants = input.extra_nac_grants;
     let ordered_docs = input.ordered_docs;
     let custom_collections = input.custom_collections;
+    let custom_policies = input.custom_policies;
     let extracted_attachments = input.extracted_attachments;
     let tool_file_versions = input.tool_file_versions;
     let derived_agents = input.derived_agents;
+    let spill = input.spill;
+    let external_owners = collect_external_owners(ordered_docs, custom_collections);
 
-    with_default_pool_held(
+    let outcome = with_default_pool_held(
         async move {
             let builder = configure_temporary_node(
                 persistent_builder(&stage_path, &key, StoreMemory::SERVER)
                     .map_err(|error| StoreMigrationError::Replay(error.to_string()))?,
                 "defra-mig-stage",
             )
-            .with_storage_durability(storage::backends::DurabilityMode::Immediate)
+            .with_storage_durability(storage::backends::DurabilityMode::Eventual)
             .with_node_identity_did(node_did.clone())
             .with_node_acp_owner(nac_owner_clone.as_str());
 
@@ -128,12 +158,13 @@ pub(super) async fn build_and_probe_stage(
                 .await
                 .map_err(|error| StoreMigrationError::Replay(error.to_string()))?;
 
-                grant_target_nac(
+                let temp_grants = grant_target_nac(
                     &staged,
                     &nac_owner_clone,
                     &node_did,
                     derived_agents,
                     extra_nac_grants,
+                    &external_owners,
                 )
                 .await?;
 
@@ -145,13 +176,16 @@ pub(super) async fn build_and_probe_stage(
 
                 let mut p1_ctx = Phase1Context {
                     staged: &staged,
+                    provider,
                     nac_owner: &nac_owner_clone,
                     node_identity: node_identity.as_ref(),
                     source_policy_ids: &source_policy_ids,
+                    custom_policies,
                     derived_agents,
                     target_schemas: &mut target_schemas,
                     target_ids,
                     tool_file_versions,
+                    spill,
                 };
                 let p1 = execute_phase1_replay(
                     &mut p1_ctx,
@@ -163,6 +197,7 @@ pub(super) async fn build_and_probe_stage(
 
                 let phase2_count = execute_phase2_backfill(
                     &staged,
+                    provider,
                     &nac_owner_clone,
                     p1.phase2_items,
                     p1.pending_acp,
@@ -171,6 +206,8 @@ pub(super) async fn build_and_probe_stage(
                     derived_agents,
                 )
                 .await?;
+
+                revoke_temp_migration_nac(&staged, &nac_owner_clone, &temp_grants).await?;
 
                 let expected_counts = compute_independent_expected_counts(
                     ordered_docs,
@@ -209,5 +246,12 @@ pub(super) async fn build_and_probe_stage(
         |error| StoreMigrationError::Backend(BackendProtectionError::Node(error)),
         |error| StoreMigrationError::Join(error.to_string()),
     )
-    .await
+    .await?;
+
+    nuclei::task::spawn_blocking(move || sync_tree(&sync_path))
+        .join()
+        .await
+        .map_err(|error| StoreMigrationError::Join(error.to_string()))??;
+
+    Ok(outcome)
 }

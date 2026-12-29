@@ -25,9 +25,10 @@ attribute [conformance_function]
   mayFinish
   policyTransition
 
--- Canonical 1.0 Native Staged Store Migration conformance functions (12 functions + 2 families = 14)
+-- Canonical 1.0 Native Staged Store Migration conformance functions (13 functions + 2 families = 15)
 attribute [conformance_function]
   classifyManifest
+  classifyPromotedJournal
   Deployment.admitDeploymentMigration
   Deployment.planPolicyBundleRotation
   Ownership.resolveOwnerCustody

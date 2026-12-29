@@ -146,6 +146,7 @@ pub(crate) async fn migrate(args: MigrateArgs) -> Result<()> {
             "to_contract": r.to_contract,
             "strategy": r.strategy,
             "durable_docs_migrated": r.durable_docs_migrated,
+            "custom_docs_migrated": r.custom_docs_migrated,
             "extracted_attachments": r.extracted_attachments,
             "phase2_patches_applied": r.phase2_patches_applied,
             "quarantined_external_docs": r.quarantined_external_docs,

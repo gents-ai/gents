@@ -50,6 +50,14 @@ fn store_migration_contract_matches_lean_model() {
             input.marker_agreement,
         )
     });
+    families::store_migration_classify_promoted_journal::replay(|input| {
+        classify_promoted_journal(
+            input.matches_target,
+            input.matches_older_source,
+            input.valid_hop,
+            input.stage_exists,
+        )
+    });
     families::store_migration_deployment_admit_deployment_migration::replay(|input| {
         admit_deployment_migration(
             input.mode,
@@ -86,6 +94,7 @@ fn store_migration_contract_matches_lean_model() {
     });
     families::store_migration_ownership_resolve_owner_custody::replay(|input| {
         resolve_owner_custody(
+            input.provider,
             input.actor_class,
             input.user_custody_held,
             input.node_key_available,

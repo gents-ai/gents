@@ -105,6 +105,19 @@ impl ConfigAccess {
         document: &str,
         operation: &str,
     ) -> Result<Value> {
+        Self::read_local_as_nac_owner_with_variables(node, nac_owner, document, None, operation)
+            .await
+    }
+
+    /// Restricted to isolated offline migration nodes (unclaimed by any live runtime gate).
+    #[cfg(feature = "embedded-node")]
+    pub(crate) async fn read_local_as_nac_owner_with_variables(
+        node: &EmbeddedNode,
+        nac_owner: &identity::Did,
+        document: &str,
+        variables: Option<&Value>,
+        operation: &str,
+    ) -> Result<Value> {
         if Self::claimed_for_node(node).is_some() {
             return Err(ConfigClientError::TransactionActorMismatch);
         }
@@ -116,9 +129,12 @@ impl ConfigAccess {
         let context = defra_core::RequestContext::default()
             .with_identity(Some(nac_owner.to_string()))
             .with_dac_bypass(true);
-        let request = query::QueryRequest::new(document)
+        let mut request = query::QueryRequest::new(document)
             .with_identity(Some(nac_owner.clone()))
             .with_context(context);
+        if let Some(vars) = variables {
+            request = request.with_variables(vars.clone());
+        }
         let response = node.execute_request(request).await;
         crate::graphql::ensure_no_errors(&response, operation)?;
         Ok(serde_json::json!({ "data": response.data }))
@@ -126,9 +142,10 @@ impl ConfigAccess {
 
     /// Restricted to isolated offline migration nodes (unclaimed by any live runtime gate).
     #[cfg(feature = "embedded-node")]
-    pub(crate) async fn execute_staged_migration_write_as_nac_owner(
+    pub(crate) async fn execute_staged_migration_write_as_actor(
         node: &EmbeddedNode,
         nac_owner: &identity::Did,
+        actor: &identity::Did,
         document: &str,
         variables: &Value,
         operation: &str,
@@ -140,10 +157,9 @@ impl ConfigAccess {
         if actual_owner.as_ref() != Some(nac_owner) {
             return Err(ConfigClientError::TransactionActorMismatch);
         }
-        let context =
-            defra_core::RequestContext::default().with_identity(Some(nac_owner.to_string()));
+        let context = defra_core::RequestContext::default().with_identity(Some(actor.to_string()));
         let request = query::QueryRequest::new(document)
-            .with_identity(Some(nac_owner.clone()))
+            .with_identity(Some(actor.clone()))
             .with_context(context)
             .with_variables(variables.clone());
         let response = node.execute_request(request).await;

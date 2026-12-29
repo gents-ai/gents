@@ -363,8 +363,31 @@ inductive JournalState where
   | staging
   | verified
   | promoted
+  | stalePromotedPriorHop
   | corrupt
   deriving BEq, DecidableEq, Repr, Lean.ToJson
+
+/-- Classify a `promoted` migration journal relative to the live store's
+manifest lineage and the binary's target lineage:
+- `matchesTarget`: `journal.to_lineage == target_lineage`
+- `matchesOlderSource`: `journal.to_lineage == source_manifest.lineage ∧ source_manifest.lineage < target_lineage`
+- `validHop`: `journal.from_lineage < journal.to_lineage`
+- `stageExists`: `data.migration-stage/` unexpectedly exists alongside a promoted journal
+
+A completed prior-hop promoted journal matching an older live source lineage is
+safely reclaimable under the store lock before starting the next hop; any
+mismatched lineage, non-ascending hop, or stray staging directory fails closed
+as `.corrupt`. -/
+def classifyPromotedJournal
+    (matchesTarget matchesOlderSource validHop stageExists : Bool) : JournalState :=
+  if !validHop || stageExists then
+    .corrupt
+  else if matchesTarget then
+    .promoted
+  else if matchesOlderSource then
+    .stalePromotedPriorHop
+  else
+    .corrupt
 
 /-- What `gents` (automatic startup) or `gents migrate` (explicit CLI) does
 after read-only pre-lock inspection of the store, migration journal, and
@@ -436,6 +459,19 @@ def startupAdmission
           | .sharedVera, _ => .refuseSharedVeraUnsupported
           | .soloVera, _ => .refuseSoloVeraUnsupported
           | .local, .open => .openAndFinishMigration
+          | _, _ => .refuseCorrupt
+      | .stalePromotedPriorHop =>
+          match deployment, status with
+          | .unknownOrCorrupt, _ => .refuseCorrupt
+          | .sharedVera, _ => .refuseSharedVeraUnsupported
+          | .soloVera, _ => .refuseSoloVeraUnsupported
+          | _, .refuseOlder => .refuseOlderUnsupported
+          | _, .refuseOlderContract => .refuseOlderUnsupported
+          | .local, .migrate =>
+              if !signerReady then .refuseMissingUserSigner
+              else match invocation with
+                | .automaticOnStart => .runAutomaticStagedMigration
+                | .explicitMigrate => .runExplicitStagedMigration
           | _, _ => .refuseCorrupt
       | .verified =>
           match deployment with
@@ -722,6 +758,32 @@ theorem promoted_local_home_opens_and_finishes_on_next_start
     startupAdmission .open .promoted .local invocation signerReady =
       .openAndFinishMigration := by
   cases invocation <;> cases signerReady <;> rfl
+
+theorem prior_hop_promoted_journal_reclaimable_iff
+    (matchesTarget matchesOlderSource validHop stageExists : Bool) :
+    classifyPromotedJournal matchesTarget matchesOlderSource validHop stageExists =
+      .stalePromotedPriorHop ↔
+      matchesTarget = false ∧ matchesOlderSource = true ∧ validHop = true ∧ stageExists = false := by
+  cases matchesTarget <;> cases matchesOlderSource <;> cases validHop <;> cases stageExists <;>
+    decide
+
+theorem mismatched_promoted_journal_is_corrupt
+    (validHop stageExists : Bool) :
+    classifyPromotedJournal false false validHop stageExists = .corrupt := by
+  cases validHop <;> cases stageExists <;> rfl
+
+theorem stage_present_poisons_promoted_journal
+    (matchesTarget matchesOlderSource validHop : Bool) :
+    classifyPromotedJournal matchesTarget matchesOlderSource validHop true = .corrupt := by
+  cases matchesTarget <;> cases matchesOlderSource <;> cases validHop <;> rfl
+
+theorem stale_prior_hop_promoted_journal_admits_local_migration
+    (invocation : InvocationMode) :
+    startupAdmission .migrate .stalePromotedPriorHop .local invocation true =
+      match invocation with
+      | .automaticOnStart => .runAutomaticStagedMigration
+      | .explicitMigrate => .runExplicitStagedMigration := by
+  cases invocation <;> rfl
 
 theorem active_journal_never_opens_directly
     (status : StoreStatus) (journal : JournalState)

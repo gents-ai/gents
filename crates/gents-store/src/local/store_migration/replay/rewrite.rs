@@ -14,7 +14,6 @@ use super::payload_rewrite::{
     rewrite_output_segment_source_key,
 };
 use super::remap::RemapTable;
-use super::ResolvedDoc;
 use crate::local::store_migration::catalog::{edges_for_collection, Collection, ReplayPhase};
 use crate::local::store_migration::Result;
 
@@ -48,30 +47,9 @@ pub(super) struct Phase1Prepared {
     pub(super) deferred_json_strings: BTreeMap<String, String>,
 }
 
-pub(super) fn collect_json_str_keys(value: &Value, keys: &[&str], out: &mut Vec<String>) {
-    match value {
-        Value::Object(map) => {
-            for (k, v) in map {
-                if keys.contains(&k.as_str()) {
-                    if let Some(s) = v.as_str().filter(|s| !s.is_empty()) {
-                        out.push(s.to_owned());
-                    }
-                } else {
-                    collect_json_str_keys(v, keys, out);
-                }
-            }
-        }
-        Value::Array(items) => {
-            for item in items {
-                collect_json_str_keys(item, keys, out);
-            }
-        }
-        _ => {}
-    }
-}
-
 pub(super) fn prepare_phase1_input(
-    entry: &ResolvedDoc,
+    col: Collection,
+    fields: &Map<String, Value>,
     cv: &CollectionVersion,
     remap: &RemapTable,
 ) -> Result<Phase1Prepared> {
@@ -91,7 +69,7 @@ pub(super) fn prepare_phase1_input(
 
     let mut phase1_fks: RapidHashMap<&str, Collection> = RapidHashMap::new();
     let mut phase2_fks: RapidHashMap<&str, Collection> = RapidHashMap::new();
-    for edge in edges_for_collection(entry.doc.collection) {
+    for edge in edges_for_collection(col) {
         match edge.phase {
             ReplayPhase::Phase1Immutable => {
                 phase1_fks.insert(edge.field, edge.target);
@@ -106,15 +84,10 @@ pub(super) fn prepare_phase1_input(
     let mut deferred_fields = Map::new();
     let mut deferred_json = Map::new();
     let mut deferred_json_strings = BTreeMap::new();
-    let col = entry.doc.collection;
     let col_name = col.sdl_name();
-    let old_request_doc_id = entry
-        .doc
-        .fields
-        .get("request_doc_id")
-        .and_then(Value::as_str);
+    let old_request_doc_id = fields.get("request_doc_id").and_then(Value::as_str);
 
-    for (name, raw_val) in &entry.doc.fields {
+    for (name, raw_val) in fields {
         let Some(kind) = field_kinds.get(name.as_str()) else {
             continue;
         };
@@ -148,7 +121,7 @@ pub(super) fn prepare_phase1_input(
                 val = Value::String(new_id.to_owned());
             }
         }
-        rewrite_phase1_field(col, name, &mut val, &entry.doc.fields, remap)?;
+        rewrite_phase1_field(col, name, &mut val, fields, remap)?;
         create_input.insert(name.clone(), val);
     }
 

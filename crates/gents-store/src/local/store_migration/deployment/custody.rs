@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::local::store_migration::AcpProvider;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ActorClass {
@@ -15,6 +17,7 @@ pub enum CustodyVerdict {
     SignAsUser,
     SignAsNode,
     SignAsDerivedAgent,
+    PreserveLocalOwner,
     RefuseUserCustodyUnavailable,
     RefuseNodeKeyUnavailable,
     RefuseInvalidAgentNonce,
@@ -26,7 +29,10 @@ impl CustodyVerdict {
     pub fn admitted(self) -> bool {
         matches!(
             self,
-            Self::SignAsUser | Self::SignAsNode | Self::SignAsDerivedAgent
+            Self::SignAsUser
+                | Self::SignAsNode
+                | Self::SignAsDerivedAgent
+                | Self::PreserveLocalOwner
         )
     }
 
@@ -35,6 +41,7 @@ impl CustodyVerdict {
             Self::SignAsUser => Some(ActorClass::User),
             Self::SignAsNode => Some(ActorClass::Node),
             Self::SignAsDerivedAgent => Some(ActorClass::ManagedAgent),
+            Self::PreserveLocalOwner => Some(ActorClass::ExternalActor),
             _ => None,
         }
     }
@@ -49,6 +56,7 @@ pub enum UnreachableOwnerPolicy {
 }
 
 pub fn resolve_owner_custody(
+    provider: AcpProvider,
     actor_class: ActorClass,
     user_custody_held: bool,
     node_key_available: bool,
@@ -81,6 +89,15 @@ pub fn resolve_owner_custody(
                 CustodyVerdict::SignAsDerivedAgent
             }
         }
-        ActorClass::ExternalActor => CustodyVerdict::RefuseExternalOwnerUnreachable,
+        ActorClass::ExternalActor => match provider {
+            AcpProvider::Local => {
+                if user_custody_held {
+                    CustodyVerdict::PreserveLocalOwner
+                } else {
+                    CustodyVerdict::RefuseUserCustodyUnavailable
+                }
+            }
+            AcpProvider::Vera => CustodyVerdict::RefuseExternalOwnerUnreachable,
+        },
     }
 }

@@ -1,17 +1,17 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
 use defra_core::RequestContext;
 use defra_node::Node as EmbeddedNode;
-use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
-use schema::{CollectionVersion, FieldKind, ScalarKind};
-use serde_json::{Map, Value};
+use rapidhash::{HashMapExt, RapidHashMap};
+use schema::CollectionVersion;
 
 use super::catalog::{collection_disposition, Collection, CollectionDisposition};
-use super::journal::{copy_store_tree_scratch, exists_no_symlink, export_scratch_path};
+use super::journal::{
+    copy_store_tree_scratch, exists_no_symlink, export_scratch_path, spill_file_path,
+};
 use super::{Result, StoreMigrationError};
-use crate::config_client::ConfigAccess;
 use crate::local::backend_protection::{
     configure_temporary_node, with_default_pool_held, BackendProtectionError,
 };
@@ -19,18 +19,30 @@ use crate::local::storage_backend::StoreMemory;
 use crate::local::store_key::{persistent_builder, StoreKey};
 use crate::node_scope::ContextCalls as _;
 
+mod custom_policy;
 mod custom_schema;
+mod meta;
 mod nac_grants;
+mod reader;
+mod spill;
+pub(crate) use custom_policy::{find_matching_policy_counter, policy_to_yaml};
 pub(crate) use custom_schema::collection_version_to_sdl;
 pub use custom_schema::ToolFileVersion;
+pub use meta::DocIndexMeta;
 use nac_grants::{collect_extra_nac_grants, harvest_actor_dids};
+use reader::{fetch_row_chunk, list_collection_doc_ids, read_doc_acp, selectable_field_names};
+use spill::SpillWriter;
+pub use spill::{SpillHandle, SpillStore};
+
+const EXPORT_BATCH_SIZE: usize = 64;
 
 #[derive(Debug, Clone)]
 pub struct ExportedDocument {
     pub collection: Collection,
     pub collection_name: String,
     pub old_doc_id: String,
-    pub fields: Map<String, Value>,
+    pub fields_spill: SpillHandle,
+    pub meta: DocIndexMeta,
     pub owner_did: Option<identity::Did>,
     pub source_resource: Option<String>,
     pub relationships: Vec<acp::DocumentRelationship>,
@@ -41,7 +53,7 @@ pub struct ExportedDocument {
 pub struct ExportedCustomDocument {
     pub collection_name: String,
     pub old_doc_id: String,
-    pub fields: Map<String, Value>,
+    pub fields_spill: SpillHandle,
     pub owner_did: Option<identity::Did>,
     pub source_resource: Option<String>,
     pub relationships: Vec<acp::DocumentRelationship>,
@@ -53,36 +65,15 @@ pub struct ExportedCustomCollection {
     pub docs: Vec<ExportedCustomDocument>,
 }
 
-#[derive(Debug, Clone)]
 pub struct SourceSnapshot {
     pub nac_owner: identity::Did,
     pub durable_docs: Vec<ExportedDocument>,
     pub custom_collections: Vec<ExportedCustomCollection>,
+    pub custom_policies: BTreeMap<String, acp::Policy>,
     pub tool_file_versions: RapidHashMap<String, Vec<ToolFileVersion>>,
     pub dropped_collection_counts: RapidHashMap<String, usize>,
     pub extra_nac_grants: RapidHashMap<String, Vec<String>>,
-}
-
-pub(crate) fn selectable_field_names(cv: &CollectionVersion) -> Vec<String> {
-    let mut names = Vec::new();
-    let mut seen = RapidHashSet::new();
-    names.push("_docID".to_owned());
-    seen.insert("_docID".to_owned());
-    for field in &cv.fields {
-        if field.name == "_version" || field.name == "_docID" {
-            continue;
-        }
-        match field.kind {
-            FieldKind::Scalar(ScalarKind::None) => continue,
-            FieldKind::Scalar(_) | FieldKind::ScalarArray(_) => {
-                if seen.insert(field.name.clone()) {
-                    names.push(field.name.clone());
-                }
-            }
-            _ => continue,
-        }
-    }
-    names
+    pub spill: SpillStore,
 }
 
 /// Copies `source_data` into a same-filesystem scratch sibling before opening
@@ -95,6 +86,7 @@ pub async fn export_source_snapshot(
     use futures::FutureExt as _;
     let source = source_data.to_path_buf();
     let scratch_path = export_scratch_path(&source);
+    let spill_path = spill_file_path(&source);
     let src_copy = source.clone();
     let dst_copy = scratch_path.clone();
     nuclei::task::spawn_blocking(move || -> Result<()> {
@@ -114,7 +106,7 @@ pub async fn export_source_snapshot(
     let exported = with_default_pool_held(
         async move {
             let builder = configure_temporary_node(
-                persistent_builder(&open_path, &key, StoreMemory::SERVER)
+                persistent_builder(&open_path, &key, StoreMemory::DESKTOP)
                     .map_err(|error| StoreMigrationError::Export(error.to_string()))?,
                 "defra-mig-export",
             )
@@ -126,7 +118,7 @@ pub async fn export_source_snapshot(
                     .await
                     .map_err(|error| StoreMigrationError::Export(error.to_string()))?,
             );
-            let exported = export_from_node(&node, &source_ref, &node_did).await;
+            let exported = export_from_node(&node, &source_ref, &node_did, spill_path).await;
             let shutdown = node.shutdown().await;
             drop(node);
             let _ = crate::local::home::wait_for_engine_release(&open_path).await;
@@ -156,6 +148,7 @@ async fn export_from_node(
     node: &Arc<EmbeddedNode>,
     source_data: &Path,
     node_did: &str,
+    spill_path: std::path::PathBuf,
 ) -> Result<SourceSnapshot> {
     let nac_owner = node
         .nac_manager()
@@ -184,19 +177,43 @@ async fn export_from_node(
         tool_file_versions: RapidHashMap::new(),
         observed_actors: BTreeSet::new(),
         export_index: 0,
+        spill: SpillWriter::create(spill_path)?,
     };
     let mut custom_collections = Vec::new();
+    let mut custom_policies: BTreeMap<String, acp::Policy> = BTreeMap::new();
     let mut dropped_collection_counts: RapidHashMap<String, usize> = RapidHashMap::new();
 
     let mut sorted_names: Vec<String> = active_by_name.keys().cloned().collect();
     sorted_names.sort();
+    tracing::info!(
+        collections = sorted_names.len(),
+        "exporting source store collections"
+    );
 
     for name in sorted_names {
         let Some(cv) = active_by_name.get(&name) else {
             continue;
         };
         let Some(collection) = Collection::from_sdl_name(&name) else {
-            let docs = export_custom_rows(node, &nac_owner, cv, &mut state.observed_actors).await?;
+            if let Some(policy) = cv.policy.as_ref() {
+                if !custom_policies.contains_key(&policy.id) {
+                    if let Some(def) = node
+                        .get_dac_policy_as(&owner_ctx, &policy.id)
+                        .await
+                        .map_err(|error| StoreMigrationError::Export(error.to_string()))?
+                    {
+                        custom_policies.insert(policy.id.clone(), def);
+                    }
+                }
+            }
+            let docs = export_custom_rows(
+                node,
+                &nac_owner,
+                cv,
+                &mut state.observed_actors,
+                &mut state.spill,
+            )
+            .await?;
             custom_collections.push(ExportedCustomCollection {
                 schema: cv.clone(),
                 docs,
@@ -219,18 +236,8 @@ async fn export_from_node(
                 dropped_collection_counts.insert(name, count);
             }
             CollectionDisposition::ReindexableDrop | CollectionDisposition::RetiredDrop => {
-                let query = format!("{{ {} {{ _docID }} }}", cv.name);
-                let resp = ConfigAccess::read_local_as_nac_owner(
-                    node,
-                    &nac_owner,
-                    &query,
-                    "store_migration.count_dropped",
-                )
-                .await
-                .map_err(|error| StoreMigrationError::Export(error.to_string()))?;
-                let count =
-                    gents_protocol::graphql::graphql_rows_from_response(&resp, &cv.name).len();
-                dropped_collection_counts.insert(name, count);
+                let ids = list_collection_doc_ids(node, &nac_owner, &cv.name).await?;
+                dropped_collection_counts.insert(name, ids.len());
             }
         }
     }
@@ -244,13 +251,24 @@ async fn export_from_node(
     )
     .await?;
 
+    let spill = state.spill.finish()?;
+    let custom_doc_count: usize = custom_collections.iter().map(|c| c.docs.len()).sum();
+    tracing::info!(
+        durable_docs = state.durable_docs.len(),
+        custom_collections = custom_collections.len(),
+        custom_docs = custom_doc_count,
+        "completed source store export"
+    );
+
     Ok(SourceSnapshot {
         nac_owner,
         durable_docs: state.durable_docs,
         custom_collections,
+        custom_policies,
         tool_file_versions: state.tool_file_versions,
         dropped_collection_counts,
         extra_nac_grants,
+        spill,
     })
 }
 
@@ -259,6 +277,7 @@ struct ExportState {
     tool_file_versions: RapidHashMap<String, Vec<ToolFileVersion>>,
     observed_actors: BTreeSet<String>,
     export_index: usize,
+    spill: SpillWriter,
 }
 
 async fn export_collection_rows(
@@ -268,33 +287,57 @@ async fn export_collection_rows(
     cv: &CollectionVersion,
     state: &mut ExportState,
 ) -> Result<()> {
-    let rows = read_all_rows(node, nac_owner, cv).await?;
-    for (old_doc_id, fields, owner_did, source_resource, relationships) in rows {
-        harvest_actor_dids(
-            &fields,
-            &owner_did,
-            &relationships,
-            &mut state.observed_actors,
-        );
-        if collection == Collection::ToolFileContent {
-            let versions =
-                custom_schema::export_tool_file_versions(node, nac_owner, &cv.name, &old_doc_id)
-                    .await?;
-            state
-                .tool_file_versions
-                .insert(old_doc_id.clone(), versions);
+    let doc_ids = list_collection_doc_ids(node, nac_owner, &cv.name).await?;
+    if doc_ids.is_empty() {
+        return Ok(());
+    }
+    let selection = selectable_field_names(cv).join(" ");
+    let query = format!(
+        "query($ids: [ID!]) {{ {}(docID: $ids) {{ {selection} }} }}",
+        cv.name
+    );
+    let acp = node.document_acp();
+
+    for chunk in doc_ids.chunks(EXPORT_BATCH_SIZE) {
+        let rows = fetch_row_chunk(node, nac_owner, &cv.name, &query, chunk).await?;
+        for (old_doc_id, fields) in rows {
+            let (owner_did, source_resource, relationships) =
+                read_doc_acp(acp.as_ref(), nac_owner, cv, &old_doc_id).await?;
+            harvest_actor_dids(
+                &fields,
+                &owner_did,
+                &relationships,
+                &mut state.observed_actors,
+            );
+            let meta = DocIndexMeta::from_fields(collection, &fields);
+            let fields_spill = state.spill.append_fields(&fields)?;
+            drop(fields);
+            if collection == Collection::ToolFileContent {
+                let versions = custom_schema::export_tool_file_versions(
+                    node,
+                    nac_owner,
+                    &cv.name,
+                    &old_doc_id,
+                    &mut state.spill,
+                )
+                .await?;
+                state
+                    .tool_file_versions
+                    .insert(old_doc_id.clone(), versions);
+            }
+            state.durable_docs.push(ExportedDocument {
+                collection,
+                collection_name: cv.name.clone(),
+                old_doc_id,
+                fields_spill,
+                meta,
+                owner_did,
+                source_resource,
+                relationships,
+                export_index: state.export_index,
+            });
+            state.export_index += 1;
         }
-        state.durable_docs.push(ExportedDocument {
-            collection,
-            collection_name: cv.name.clone(),
-            old_doc_id,
-            fields,
-            owner_did,
-            source_resource,
-            relationships,
-            export_index: state.export_index,
-        });
-        state.export_index += 1;
     }
     Ok(())
 }
@@ -304,81 +347,36 @@ async fn export_custom_rows(
     nac_owner: &identity::Did,
     cv: &CollectionVersion,
     observed_actors: &mut BTreeSet<String>,
+    spill: &mut SpillWriter,
 ) -> Result<Vec<ExportedCustomDocument>> {
-    let rows = read_all_rows(node, nac_owner, cv).await?;
-    let mut docs = Vec::with_capacity(rows.len());
-    for (old_doc_id, fields, owner_did, source_resource, relationships) in rows {
-        harvest_actor_dids(&fields, &owner_did, &relationships, observed_actors);
-        docs.push(ExportedCustomDocument {
-            collection_name: cv.name.clone(),
-            old_doc_id,
-            fields,
-            owner_did,
-            source_resource,
-            relationships,
-        });
+    let doc_ids = list_collection_doc_ids(node, nac_owner, &cv.name).await?;
+    if doc_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let selection = selectable_field_names(cv).join(" ");
+    let query = format!(
+        "query($ids: [ID!]) {{ {}(docID: $ids) {{ {selection} }} }}",
+        cv.name
+    );
+    let acp = node.document_acp();
+    let mut docs = Vec::with_capacity(doc_ids.len());
+
+    for chunk in doc_ids.chunks(EXPORT_BATCH_SIZE) {
+        let rows = fetch_row_chunk(node, nac_owner, &cv.name, &query, chunk).await?;
+        for (old_doc_id, fields) in rows {
+            let (owner_did, source_resource, relationships) =
+                read_doc_acp(acp.as_ref(), nac_owner, cv, &old_doc_id).await?;
+            harvest_actor_dids(&fields, &owner_did, &relationships, observed_actors);
+            let fields_spill = spill.append_fields(&fields)?;
+            docs.push(ExportedCustomDocument {
+                collection_name: cv.name.clone(),
+                old_doc_id,
+                fields_spill,
+                owner_did,
+                source_resource,
+                relationships,
+            });
+        }
     }
     Ok(docs)
-}
-
-type ExportedRowTuple = (
-    String,
-    Map<String, Value>,
-    Option<identity::Did>,
-    Option<String>,
-    Vec<acp::DocumentRelationship>,
-);
-
-async fn read_all_rows(
-    node: &Arc<EmbeddedNode>,
-    nac_owner: &identity::Did,
-    cv: &CollectionVersion,
-) -> Result<Vec<ExportedRowTuple>> {
-    let selection = selectable_field_names(cv).join(" ");
-    let query = format!("{{ {} {{ {} }} }}", cv.name, selection);
-    let response =
-        ConfigAccess::read_local_as_nac_owner(node, nac_owner, &query, "store_migration.export")
-            .await
-            .map_err(|error| StoreMigrationError::Export(error.to_string()))?;
-    let rows = gents_protocol::graphql::graphql_rows_from_response(&response, &cv.name);
-    let acp = node.document_acp();
-    let mut out = Vec::with_capacity(rows.len());
-
-    for row in rows {
-        let Some(obj) = row.as_object() else {
-            continue;
-        };
-        let Some(old_doc_id) = obj.get("_docID").and_then(Value::as_str) else {
-            continue;
-        };
-        let mut fields = obj.clone();
-        fields.remove("_docID");
-
-        let (owner_did, source_resource, relationships) = if let Some(policy) = cv.policy.as_ref() {
-            let owner = acp
-                .get_doc_owner(&policy.id, &policy.resource_name, old_doc_id)
-                .await
-                .map_err(|error| StoreMigrationError::Export(error.to_string()))?;
-            let list_actor = owner.as_ref().unwrap_or(nac_owner);
-            let rels = match acp
-                .list_relationships(list_actor, &policy.id, &policy.resource_name, old_doc_id)
-                .await
-            {
-                Ok(rels) => rels,
-                Err(acp::Error::NotManager { .. }) => Vec::new(),
-                Err(error) => return Err(StoreMigrationError::Export(error.to_string())),
-            };
-            (owner, Some(policy.resource_name.clone()), rels)
-        } else {
-            (None, None, Vec::new())
-        };
-        out.push((
-            old_doc_id.to_owned(),
-            fields,
-            owner_did,
-            source_resource,
-            relationships,
-        ));
-    }
-    Ok(out)
 }

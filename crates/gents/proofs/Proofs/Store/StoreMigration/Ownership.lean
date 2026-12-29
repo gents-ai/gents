@@ -16,10 +16,14 @@ exact original `Agent` DID and signing key, enabling the migrator to recreate
 every Agent-owned document as that exact Agent without forging ownership.
 
 Every migrated document preserves both its native DefraDB owner DID and creator
-DID. If any document's owner key or delegation is unavailable (for example, an
-external actor whose private key this home does not hold, a missing User key /
-delegation, or an Agent whose `creation_nonce` is absent or mismatches its
-recorded `agent_did`), migration fails closed under the default `failClosed`
+DID. On a Local DAC home (`AcpProvider.local`), offline replay preserves any
+authentic non-empty source owner DID (including approved Desktop/iOS/CLI client
+principals or historical deleted Agents) verbatim in the local Zanzibar store
+without re-homing to `nac_owner` or `node_did`, while still requiring the User's
+migration authority and strict `deriveAgentKey` verification for every live
+local `Agent` document. On a Vera home (`AcpProvider.vera`), consensus requires
+each owner's cryptographic signature, so an `externalActor` whose private key
+this home does not hold always fails closed under the default `failClosed`
 policy rather than forging ownership or silently re-homing documents.
 -/
 
@@ -39,6 +43,7 @@ inductive CustodyVerdict where
   | signAsUser
   | signAsNode
   | signAsDerivedAgent
+  | preserveLocalOwner
   | refuseUserCustodyUnavailable
   | refuseNodeKeyUnavailable
   | refuseInvalidAgentNonce
@@ -47,24 +52,31 @@ inductive CustodyVerdict where
   deriving BEq, DecidableEq, Repr, Lean.ToJson
 
 def CustodyVerdict.admitted : CustodyVerdict → Bool
-  | .signAsUser | .signAsNode | .signAsDerivedAgent => true
+  | .signAsUser | .signAsNode | .signAsDerivedAgent | .preserveLocalOwner => true
   | _ => false
 
 def CustodyVerdict.signingClass : CustodyVerdict → Option ActorClass
   | .signAsUser => some .user
   | .signAsNode => some .node
   | .signAsDerivedAgent => some .managedAgent
+  | .preserveLocalOwner => some .externalActor
   | _ => none
 
-/-- Decide whether the migrator may sign target-store writes on behalf of a
-document owned by `actorClass`.
+/-- Decide whether the migrator may replay target-store writes for a document
+owned by `actorClass` under `provider`.
 - `user`: requires a held User key or valid short-lived native delegation.
 - `node`: requires an available signing Node key.
 - `managedAgent`: requires the Node key, a valid canonical `creation_nonce`
   recovered from the source `Agent` document (never fabricated), and exact
   equality between the re-derived DID and the recorded Agent DID.
-- `externalActor`: never forged; always refused by custody resolution. -/
+- `externalActor`:
+  - on `AcpProvider.local`: preserves the authentic source `ownerDid` verbatim
+    in the local Zanzibar store when User migration custody is held (never
+    re-homed to `user` or `node`).
+  - on `AcpProvider.vera`: never forged; always refused because Vera consensus
+    requires the external actor's signature. -/
 def resolveOwnerCustody
+    (provider : AcpProvider)
     (actorClass : ActorClass)
     (userCustodyHeld nodeKeyAvailable validCreationNonce derivedDidMatches : Bool) :
     CustodyVerdict :=
@@ -79,7 +91,11 @@ def resolveOwnerCustody
     else if !derivedDidMatches then .refuseAgentDerivationMismatch
     else .signAsDerivedAgent
   | .externalActor =>
-    .refuseExternalOwnerUnreachable
+    match provider with
+    | .local =>
+      if userCustodyHeld then .preserveLocalOwner else .refuseUserCustodyUnavailable
+    | .vera =>
+      .refuseExternalOwnerUnreachable
 
 /-- Canonical key-derivation identity for a locally managed Agent, abstracting
 collision-free HKDF/Ed25519 derivation from `(nodeKey, creationNonce)`. -/
@@ -103,6 +119,7 @@ def deriveAgentKey (nodeKey creationNonce : String) (nonceValid : Bool) :
 store. Preserves `ownerDid` and `creatorDid` distinctly. -/
 structure SourceDocumentOwner where
   docId : String
+  provider : AcpProvider
   actorClass : ActorClass
   ownerDid : String
   creatorDid : String
@@ -137,7 +154,7 @@ def isForged (src : SourceDocumentOwner) (dst : MigratedDocumentOwner) : Bool :=
 unavailable. -/
 def migrateDocumentOwner (src : SourceDocumentOwner) (targetDocId : String) :
     Except CustodyVerdict MigratedDocumentOwner :=
-  let verdict := resolveOwnerCustody src.actorClass src.userCustodyHeld
+  let verdict := resolveOwnerCustody src.provider src.actorClass src.userCustodyHeld
     src.nodeKeyAvailable src.validCreationNonce src.derivedDidMatches
   match verdict.signingClass with
   | some signingClass =>
@@ -190,44 +207,61 @@ def planBatchOwnership (policy : UnreachableOwnerPolicy)
   docs.foldlM (planBatchStep policy) { migrated := [], quarantined := [] }
 
 theorem admitted_custody_matches_exact_actor_class
-    (c : ActorClass) (u n v m : Bool)
-    (h : (resolveOwnerCustody c u n v m).admitted = true) :
-    (resolveOwnerCustody c u n v m).signingClass = some c := by
-  cases c <;> cases u <;> cases n <;> cases v <;> cases m <;>
+    (p : AcpProvider) (c : ActorClass) (u n v m : Bool)
+    (h : (resolveOwnerCustody p c u n v m).admitted = true) :
+    (resolveOwnerCustody p c u n v m).signingClass = some c := by
+  cases p <;> cases c <;> cases u <;> cases n <;> cases v <;> cases m <;>
     simp_all [resolveOwnerCustody, CustodyVerdict.admitted, CustodyVerdict.signingClass]
 
 theorem managed_agent_custody_iff
-    (u n v m : Bool) :
-    resolveOwnerCustody .managedAgent u n v m = .signAsDerivedAgent ↔
+    (p : AcpProvider) (u n v m : Bool) :
+    resolveOwnerCustody p .managedAgent u n v m = .signAsDerivedAgent ↔
       n = true ∧ v = true ∧ m = true := by
-  cases u <;> cases n <;> cases v <;> cases m <;> decide
+  cases p <;> cases u <;> cases n <;> cases v <;> cases m <;> decide
 
-theorem external_actor_never_admitted
+theorem vera_external_actor_never_admitted
     (u n v m : Bool) :
-    (resolveOwnerCustody .externalActor u n v m).admitted = false := by
+    (resolveOwnerCustody .vera .externalActor u n v m).admitted = false := by
   cases u <;> cases n <;> cases v <;> cases m <;> rfl
 
-theorem user_doc_never_signed_without_user_custody
+theorem local_external_actor_preserves_owner_verbatim
     (n v m : Bool) :
-    (resolveOwnerCustody .user false n v m).admitted = false := by
+    resolveOwnerCustody .local .externalActor true n v m = .preserveLocalOwner ∧
+      (resolveOwnerCustody .local .externalActor true n v m).signingClass = some .externalActor := by
+  cases n <;> cases v <;> cases m <;> decide
+
+theorem local_external_actor_never_rehomed_to_user_or_node
+    (u n v m : Bool) :
+    (resolveOwnerCustody .local .externalActor u n v m).signingClass ≠ some .user ∧
+      (resolveOwnerCustody .local .externalActor u n v m).signingClass ≠ some .node := by
+  cases u <;> cases n <;> cases v <;> cases m <;> decide
+
+theorem local_external_actor_requires_user_custody
+    (n v m : Bool) :
+    (resolveOwnerCustody .local .externalActor false n v m).admitted = false := by
   cases n <;> cases v <;> cases m <;> rfl
 
+theorem user_doc_never_signed_without_user_custody
+    (p : AcpProvider) (n v m : Bool) :
+    (resolveOwnerCustody p .user false n v m).admitted = false := by
+  cases p <;> cases n <;> cases v <;> cases m <;> rfl
+
 theorem node_doc_never_signed_without_node_key
-    (u v m : Bool) :
-    (resolveOwnerCustody .node u false v m).admitted = false := by
-  cases u <;> cases v <;> cases m <;> rfl
+    (p : AcpProvider) (u v m : Bool) :
+    (resolveOwnerCustody p .node u false v m).admitted = false := by
+  cases p <;> cases u <;> cases v <;> cases m <;> rfl
 
 theorem node_never_rehomed_to_agent_or_user
-    (u n v m : Bool) :
-    (resolveOwnerCustody .node u n v m).signingClass ≠ some .managedAgent ∧
-      (resolveOwnerCustody .node u n v m).signingClass ≠ some .user := by
-  cases u <;> cases n <;> cases v <;> cases m <;> decide
+    (p : AcpProvider) (u n v m : Bool) :
+    (resolveOwnerCustody p .node u n v m).signingClass ≠ some .managedAgent ∧
+      (resolveOwnerCustody p .node u n v m).signingClass ≠ some .user := by
+  cases p <;> cases u <;> cases n <;> cases v <;> cases m <;> decide
 
 theorem agent_never_rehomed_to_node_or_user
-    (u n v m : Bool) :
-    (resolveOwnerCustody .managedAgent u n v m).signingClass ≠ some .node ∧
-      (resolveOwnerCustody .managedAgent u n v m).signingClass ≠ some .user := by
-  cases u <;> cases n <;> cases v <;> cases m <;> decide
+    (p : AcpProvider) (u n v m : Bool) :
+    (resolveOwnerCustody p .managedAgent u n v m).signingClass ≠ some .node ∧
+      (resolveOwnerCustody p .managedAgent u n v m).signingClass ≠ some .user := by
+  cases p <;> cases u <;> cases n <;> cases v <;> cases m <;> decide
 
 theorem deriveAgentKey_injective
     (k1 n1 k2 n2 : String) (v1 v2 : Bool) (d : DerivedAgentKey)
@@ -272,7 +306,7 @@ theorem migrateDocumentOwner_preserves_owner_and_never_forges
       dst.signerDid = src.ownerDid ∧
       dst.signingClass = src.actorClass := by
   unfold migrateDocumentOwner at h
-  generalize hv : resolveOwnerCustody src.actorClass src.userCustodyHeld
+  generalize hv : resolveOwnerCustody src.provider src.actorClass src.userCustodyHeld
     src.nodeKeyAvailable src.validCreationNonce src.derivedDidMatches = v at h
   cases hs : v.signingClass with
   | none =>
@@ -284,7 +318,7 @@ theorem migrateDocumentOwner_preserves_owner_and_never_forges
       cases v <;> simp_all [CustodyVerdict.signingClass, CustodyVerdict.admitted]
     have hClass : v.signingClass = some src.actorClass := by
       rw [← hv]
-      exact admitted_custody_matches_exact_actor_class src.actorClass src.userCustodyHeld
+      exact admitted_custody_matches_exact_actor_class src.provider src.actorClass src.userCustodyHeld
         src.nodeKeyAvailable src.validCreationNonce src.derivedDidMatches (hv ▸ hAdmit)
     have hEq : sc = src.actorClass := Option.some.inj (hs.symm.trans hClass)
     subst hEq
@@ -318,12 +352,12 @@ theorem batch_fail_closed_on_any_unreachable_owner
     (docs : List (SourceDocumentOwner × String))
     (bad : SourceDocumentOwner × String)
     (hMem : bad ∈ docs)
-    (hUnreachable : (resolveOwnerCustody bad.1.actorClass bad.1.userCustodyHeld
+    (hUnreachable : (resolveOwnerCustody bad.1.provider bad.1.actorClass bad.1.userCustodyHeld
       bad.1.nodeKeyAvailable bad.1.validCreationNonce bad.1.derivedDidMatches).admitted = false) :
     ∃ e, planBatchOwnership .failClosed docs = .error e := by
   have hErr : ∃ v, migrateDocumentOwner bad.1 bad.2 = .error v := by
     unfold migrateDocumentOwner
-    generalize hv : resolveOwnerCustody bad.1.actorClass bad.1.userCustodyHeld
+    generalize hv : resolveOwnerCustody bad.1.provider bad.1.actorClass bad.1.userCustodyHeld
       bad.1.nodeKeyAvailable bad.1.validCreationNonce bad.1.derivedDidMatches = v
     rw [hv] at hUnreachable
     cases v <;> simp_all [CustodyVerdict.admitted, CustodyVerdict.signingClass]
@@ -357,7 +391,7 @@ private theorem foldlM_preserves_unforged
         have hOk := migrateDocumentOwner_preserves_owner_and_never_forges hd.1 hd.2 dst hHd
         have hSrcId : dst.sourceDocId = hd.1.docId := by
           unfold migrateDocumentOwner at hHd
-          cases hsc : (resolveOwnerCustody hd.1.actorClass hd.1.userCustodyHeld
+          cases hsc : (resolveOwnerCustody hd.1.provider hd.1.actorClass hd.1.userCustodyHeld
             hd.1.nodeKeyAvailable hd.1.validCreationNonce hd.1.derivedDidMatches).signingClass <;>
             simp [hsc] at hHd
           cases hHd

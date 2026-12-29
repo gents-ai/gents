@@ -7,6 +7,7 @@ use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
 use schema::{CType, CollectionVersion, FieldKind, ScalarArrayKind, ScalarKind};
 use serde_json::Value;
 
+use super::spill::{SpillHandle, SpillWriter};
 use crate::config_client::ConfigAccess;
 use crate::graphql::{composite_commits_at, escape_graphql_string};
 use crate::local::store_migration::catalog::Collection;
@@ -15,14 +16,14 @@ use crate::local::store_migration::{Result, StoreMigrationError};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolFileVersion {
     pub old_cid: String,
-    pub text: Option<String>,
-    pub blob: Option<String>,
+    pub spill: SpillHandle,
 }
 
 pub(crate) fn collection_version_to_sdl(
     cv: &CollectionVersion,
     source_policy_ids: &BTreeMap<String, String>,
     target_ids: &HomePolicyIds,
+    custom_policy_ids: &BTreeMap<String, String>,
 ) -> Result<String> {
     if cv.query.is_some() {
         return Err(StoreMigrationError::CustomCollection {
@@ -32,7 +33,13 @@ pub(crate) fn collection_version_to_sdl(
     }
     let mut header = format!("type {}", cv.name);
     if let Some(policy) = cv.policy.as_ref() {
-        let mapped_id = remap_policy_id(&cv.name, &policy.id, source_policy_ids, target_ids)?;
+        let mapped_id = remap_policy_id(
+            &cv.name,
+            &policy.id,
+            source_policy_ids,
+            target_ids,
+            custom_policy_ids,
+        )?;
         header.push_str(&format!(
             " @policy(id: \"{}\", resource: \"{}\")",
             escape_graphql_string(&mapped_id),
@@ -74,6 +81,8 @@ pub(crate) fn collection_version_to_sdl(
             CType::None | CType::LwwRegister | CType::Object | CType::Composite => {}
             CType::PnCounter => header.push_str(" @crdt(type: pncounter)"),
             CType::PCounter => header.push_str(" @crdt(type: pcounter)"),
+            CType::Text => header.push_str(" @crdt(type: text)"),
+            CType::Json => header.push_str(" @crdt(type: json)"),
             CType::Custom(name) => {
                 header.push_str(&format!(" @crdt(type: {})", name.as_str()));
             }
@@ -95,6 +104,7 @@ fn remap_policy_id(
     source_id: &str,
     source_policy_ids: &BTreeMap<String, String>,
     target_ids: &HomePolicyIds,
+    custom_policy_ids: &BTreeMap<String, String>,
 ) -> Result<String> {
     for (key, builtin) in [
         ("household", BuiltInPolicy::Household),
@@ -110,9 +120,12 @@ fn remap_policy_id(
             return Ok(target_id.to_owned());
         }
     }
+    if let Some(mapped) = custom_policy_ids.get(source_id) {
+        return Ok(mapped.clone());
+    }
     Err(StoreMigrationError::CustomCollection {
         collection: collection.to_owned(),
-        reason: format!("policy id {source_id} does not map to a target built-in policy"),
+        reason: format!("policy id {source_id} does not map to a target built-in or custom policy"),
     })
 }
 
@@ -229,6 +242,7 @@ pub(crate) async fn export_tool_file_versions(
     nac_owner: &identity::Did,
     collection_name: &str,
     doc_id: &str,
+    spill: &mut SpillWriter,
 ) -> Result<Vec<ToolFileVersion>> {
     let query = format!(
         r#"query {{ _commits(docID: "{}") {{ cid height fieldName }} }}"#,
@@ -265,10 +279,12 @@ pub(crate) async fn export_tool_file_versions(
         .map_err(|error| StoreMigrationError::Export(error.to_string()))?;
         let rows = gents_protocol::graphql::graphql_rows_from_response(&ver_resp, collection_name);
         if let Some(row) = rows.first() {
+            let text = row.get("text").and_then(Value::as_str).map(str::to_owned);
+            let blob = row.get("blob").and_then(Value::as_str).map(str::to_owned);
+            let handle = spill.append_tool_file_version(text, blob)?;
             versions.push(ToolFileVersion {
                 old_cid: commit.cid,
-                text: row.get("text").and_then(Value::as_str).map(str::to_owned),
-                blob: row.get("blob").and_then(Value::as_str).map(str::to_owned),
+                spill: handle,
             });
         }
     }

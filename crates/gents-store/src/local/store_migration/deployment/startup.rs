@@ -70,7 +70,25 @@ pub enum JournalState {
     Staging,
     Verified,
     Promoted,
+    StalePromotedPriorHop,
     Corrupt,
+}
+
+pub fn classify_promoted_journal(
+    matches_target: bool,
+    matches_older_source: bool,
+    valid_hop: bool,
+    stage_exists: bool,
+) -> JournalState {
+    if !valid_hop || stage_exists {
+        JournalState::Corrupt
+    } else if matches_target {
+        JournalState::Promoted
+    } else if matches_older_source {
+        JournalState::StalePromotedPriorHop
+    } else {
+        JournalState::Corrupt
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,6 +147,29 @@ pub fn startup_admission(
             (HomeDeployment::SharedVera, _) => StartupDecision::RefuseSharedVeraUnsupported,
             (HomeDeployment::SoloVera, _) => StartupDecision::RefuseSoloVeraUnsupported,
             (HomeDeployment::Local, StoreStatus::Open) => StartupDecision::OpenAndFinishMigration,
+            _ => StartupDecision::RefuseCorrupt,
+        },
+        JournalState::StalePromotedPriorHop => match (deployment, status) {
+            (HomeDeployment::UnknownOrCorrupt, _) => StartupDecision::RefuseCorrupt,
+            (HomeDeployment::SharedVera, _) => StartupDecision::RefuseSharedVeraUnsupported,
+            (HomeDeployment::SoloVera, _) => StartupDecision::RefuseSoloVeraUnsupported,
+            (_, StoreStatus::RefuseOlder | StoreStatus::RefuseOlderContract) => {
+                StartupDecision::RefuseOlderUnsupported
+            }
+            (HomeDeployment::Local, StoreStatus::Migrate) => {
+                if !signer_ready {
+                    StartupDecision::RefuseMissingUserSigner
+                } else {
+                    match invocation {
+                        InvocationMode::AutomaticOnStart => {
+                            StartupDecision::RunAutomaticStagedMigration
+                        }
+                        InvocationMode::ExplicitMigrate => {
+                            StartupDecision::RunExplicitStagedMigration
+                        }
+                    }
+                }
+            }
             _ => StartupDecision::RefuseCorrupt,
         },
         JournalState::Verified => match deployment {

@@ -42,18 +42,29 @@ pub(super) async fn run_pre_seal_verification(
     let counts_ok = verify_doc_counts(input.staged, input.nac_owner, input.expected_counts).await;
     let rels_ok = verify_acp_relationship_parity(input).await;
     let read_ok = verify_acp_read_probe(input.staged, input.nac_owner, input.expected_counts).await;
+    let identity_ok = verify_identity_parity(
+        input.staged,
+        input.nac_owner,
+        input.node_did,
+        input.ordered_docs,
+    )
+    .await;
+    let write_ok = verify_nac_write_posture(input.staged, input.nac_owner, input.node_did).await;
+    tracing::info!(
+        policy_ok,
+        schema_ok,
+        counts_ok,
+        rels_ok,
+        read_ok,
+        identity_ok,
+        write_ok,
+        "completed pre-seal verification gates"
+    );
     Ok(VerifyChecks {
         doc_count_parity: counts_ok,
-        identity_did_parity: verify_identity_parity(
-            input.staged,
-            input.nac_owner,
-            input.node_did,
-            input.ordered_docs,
-        )
-        .await,
+        identity_did_parity: identity_ok,
         acp_read_probe: read_ok && rels_ok,
-        acp_write_probe: verify_nac_write_posture(input.staged, input.nac_owner, input.node_did)
-            .await,
+        acp_write_probe: write_ok,
         schema_compatible: policy_ok && schema_ok,
         ..VerifyChecks::default()
     })
@@ -94,14 +105,7 @@ async fn verify_identity_parity(
     let expected_agents: RapidHashSet<String> = ordered_docs
         .iter()
         .filter(|entry| entry.doc.collection == Collection::Agent)
-        .filter_map(|entry| {
-            entry
-                .doc
-                .fields
-                .get("agent_did")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        })
+        .filter_map(|entry| entry.doc.meta.get("agent_did").map(str::to_owned))
         .collect();
     let observed_agents = ConfigAccess::read_local_as_nac_owner(
         staged,

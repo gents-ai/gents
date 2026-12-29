@@ -45,6 +45,10 @@ pub fn export_scratch_path(data: &Path) -> PathBuf {
     sibling(data, ".migration-export")
 }
 
+pub fn spill_file_path(data: &Path) -> PathBuf {
+    sibling(data, ".migration-spill")
+}
+
 fn parent_dir(path: &Path) -> &Path {
     path.parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -107,6 +111,10 @@ pub fn abort_staging_clean(data: &Path) -> Result<()> {
     if exists_no_symlink(&export_scratch)? {
         let _ = fs::remove_dir_all(&export_scratch);
     }
+    let spill = spill_file_path(data);
+    if exists_no_symlink(&spill)? {
+        let _ = fs::remove_file(&spill);
+    }
     fs::remove_file(journal_path(data))?;
     sync_directory(parent_dir(data))
 }
@@ -143,6 +151,10 @@ pub fn begin_staged_migration(
     let export_scratch = export_scratch_path(data);
     if exists_no_symlink(&export_scratch)? {
         fs::remove_dir_all(&export_scratch)?;
+    }
+    let spill = spill_file_path(data);
+    if exists_no_symlink(&spill)? {
+        fs::remove_file(&spill)?;
     }
     if exists_no_symlink(&staging_path(data))? || exists_no_symlink(&retired_path(data))? {
         return Err(StoreMigrationError::UnrecordedArtifacts {
@@ -309,6 +321,10 @@ pub fn finish_staged_migration(data: &Path, target_accepted: bool) -> Result<()>
     let export_scratch = export_scratch_path(data);
     if exists_no_symlink(&export_scratch)? {
         let _ = fs::remove_dir_all(&export_scratch);
+    }
+    let spill = spill_file_path(data);
+    if exists_no_symlink(&spill)? {
+        let _ = fs::remove_file(&spill);
     }
     fs::remove_file(journal_path(data))?;
     sync_directory(parent_dir(data))

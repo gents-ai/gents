@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use defra_core::RequestContext;
@@ -5,7 +6,6 @@ use defra_node::Node as EmbeddedNode;
 use gents_protocol::agent_identity::AgentIdentityBinding;
 use rapidhash::{HashMapExt, RapidHashMap};
 use schema::CollectionVersion;
-use serde_json::Value;
 
 use super::{DerivedAgentEntry, ResolvedCustomCollection, ResolvedCustomDoc, ResolvedDoc};
 use crate::identity::{is_valid_agent_creation_nonce, resolve_agent_identity, NodeIdentity};
@@ -17,8 +17,14 @@ use crate::local::store_migration::deployment::{
 use crate::local::store_migration::export::{
     ExportedCustomCollection, ExportedDocument, SourceSnapshot,
 };
-use crate::local::store_migration::{Result, StoreMigrationError};
+use crate::local::store_migration::{AcpProvider, Result, StoreMigrationError};
 use crate::node_scope::ContextCalls as _;
+
+const TEMP_EXTERNAL_PERMS: &[acp::nac::NodePermission] = &[
+    acp::nac::NodePermission::CollectionGet,
+    acp::nac::NodePermission::DocumentRead,
+    acp::nac::NodePermission::DocumentUpdate,
+];
 
 pub(super) fn derive_managed_agents(
     snapshot: &SourceSnapshot,
@@ -29,26 +35,27 @@ pub(super) fn derive_managed_agents(
         if doc.collection != Collection::Agent {
             continue;
         }
-        let Some(agent_did) = doc.fields.get("agent_did").and_then(Value::as_str) else {
+        let Some(agent_did) = doc.meta.get("agent_did") else {
             continue;
         };
-        let doc_node_did = doc
-            .fields
-            .get("node_did")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
+        let doc_node_did = doc.meta.get("node_did").unwrap_or_default();
         if !doc_node_did.is_empty() && doc_node_did != node_identity.did() {
             continue;
         }
-        let nonce = doc
-            .fields
-            .get("creation_nonce")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
+        let nonce = doc.meta.get("creation_nonce").unwrap_or_default();
         if !is_valid_agent_creation_nonce(nonce) {
             return Err(StoreMigrationError::OwnerCustodyRefused {
+                collection: doc.collection_name.clone(),
                 doc_id: doc.old_doc_id.clone(),
-                verdict: resolve_owner_custody(ActorClass::ManagedAgent, true, true, false, false),
+                owner_did: agent_did.to_owned(),
+                verdict: resolve_owner_custody(
+                    AcpProvider::Local,
+                    ActorClass::ManagedAgent,
+                    true,
+                    true,
+                    false,
+                    false,
+                ),
             });
         }
         let binding = AgentIdentityBinding {
@@ -59,7 +66,9 @@ pub(super) fn derive_managed_agents(
             Ok(identity) => {
                 let Some(signer) = identity.managed_agent_signer() else {
                     return Err(StoreMigrationError::OwnerCustodyRefused {
+                        collection: doc.collection_name.clone(),
                         doc_id: doc.old_doc_id.clone(),
+                        owner_did: agent_did.to_owned(),
                         verdict: CustodyVerdict::RefuseNodeKeyUnavailable,
                     });
                 };
@@ -67,8 +76,11 @@ pub(super) fn derive_managed_agents(
             }
             Err(_) => {
                 return Err(StoreMigrationError::OwnerCustodyRefused {
+                    collection: doc.collection_name.clone(),
                     doc_id: doc.old_doc_id.clone(),
+                    owner_did: agent_did.to_owned(),
                     verdict: resolve_owner_custody(
+                        AcpProvider::Local,
                         ActorClass::ManagedAgent,
                         true,
                         true,
@@ -100,6 +112,7 @@ pub(super) fn classify_actor_class(
 }
 
 pub(super) fn resolve_batch_ownership(
+    provider: AcpProvider,
     docs: Vec<ExportedDocument>,
     nac_owner: &identity::Did,
     node_did: &str,
@@ -109,6 +122,7 @@ pub(super) fn resolve_batch_ownership(
 ) -> Result<(Vec<ResolvedDoc>, usize)> {
     let mut resolved = Vec::with_capacity(docs.len());
     let mut quarantined = 0usize;
+    let mut external_preserved = 0usize;
     for doc in docs {
         let owner_did = match doc.owner_did.clone() {
             Some(owner) => owner,
@@ -122,8 +136,12 @@ pub(super) fn resolve_batch_ownership(
         };
         let actor_class = classify_actor_class(&owner_did, nac_owner, node_did, derived_agents);
         let valid = actor_class != ActorClass::ExternalActor;
-        let verdict = resolve_owner_custody(actor_class, user_custody_held, true, valid, valid);
+        let verdict =
+            resolve_owner_custody(provider, actor_class, user_custody_held, true, valid, valid);
         if verdict.admitted() {
+            if verdict == CustodyVerdict::PreserveLocalOwner {
+                external_preserved += 1;
+            }
             resolved.push(ResolvedDoc {
                 doc,
                 owner_did,
@@ -135,15 +153,24 @@ pub(super) fn resolve_batch_ownership(
             quarantined += 1;
         } else {
             return Err(StoreMigrationError::OwnerCustodyRefused {
+                collection: doc.collection_name,
                 doc_id: doc.old_doc_id,
+                owner_did: owner_did.as_str().to_owned(),
                 verdict,
             });
         }
     }
+    tracing::info!(
+        resolved = resolved.len(),
+        external_preserved,
+        quarantined,
+        "resolved durable document ownership custody"
+    );
     Ok((resolved, quarantined))
 }
 
 pub(super) fn resolve_custom_ownership(
+    provider: AcpProvider,
     collections: Vec<ExportedCustomCollection>,
     nac_owner: &identity::Did,
     node_did: &str,
@@ -168,7 +195,8 @@ pub(super) fn resolve_custom_ownership(
             };
             let actor_class = classify_actor_class(&owner_did, nac_owner, node_did, derived_agents);
             let valid = actor_class != ActorClass::ExternalActor;
-            let verdict = resolve_owner_custody(actor_class, user_custody_held, true, valid, valid);
+            let verdict =
+                resolve_owner_custody(provider, actor_class, user_custody_held, true, valid, valid);
             if verdict.admitted() {
                 docs.push(ResolvedCustomDoc {
                     doc,
@@ -181,7 +209,9 @@ pub(super) fn resolve_custom_ownership(
                 quarantined += 1;
             } else {
                 return Err(StoreMigrationError::OwnerCustodyRefused {
+                    collection: doc.collection_name,
                     doc_id: doc.old_doc_id,
+                    owner_did: owner_did.as_str().to_owned(),
                     verdict,
                 });
             }
@@ -200,7 +230,8 @@ pub(super) async fn grant_target_nac(
     node_did: &str,
     derived_agents: &RapidHashMap<String, DerivedAgentEntry>,
     extra_nac_grants: &RapidHashMap<String, Vec<String>>,
-) -> Result<()> {
+    external_owners: &BTreeSet<String>,
+) -> Result<Vec<(String, acp::nac::NodePermission)>> {
     grant_node_runtime(staged, nac_owner, node_did).await?;
     let owner_ctx = RequestContext::default().with_identity(Some(nac_owner.to_string()));
     for agent_did in derived_agents.keys() {
@@ -229,6 +260,50 @@ pub(super) async fn grant_target_nac(
                     ))
                 })?;
         }
+    }
+    let nac = staged.nac_manager();
+    let mut temp_grants = Vec::new();
+    for actor in external_owners {
+        let Ok(actor_did) = identity::Did::new(actor) else {
+            continue;
+        };
+        for &perm in TEMP_EXTERNAL_PERMS {
+            if nac
+                .check_permission(&actor_did, perm)
+                .await
+                .unwrap_or(false)
+            {
+                continue;
+            }
+            staged
+                .add_nac_actor_relationship_as(&owner_ctx, perm.as_str(), actor)
+                .await
+                .map_err(|error| {
+                    StoreMigrationError::Replay(format!(
+                        "granting temporary migration NAC {perm:?} to {actor}: {error}"
+                    ))
+                })?;
+            temp_grants.push((actor.clone(), perm));
+        }
+    }
+    Ok(temp_grants)
+}
+
+pub(super) async fn revoke_temp_migration_nac(
+    staged: &Arc<EmbeddedNode>,
+    nac_owner: &identity::Did,
+    temp_grants: &[(String, acp::nac::NodePermission)],
+) -> Result<()> {
+    let owner_ctx = RequestContext::default().with_identity(Some(nac_owner.to_string()));
+    for (actor, perm) in temp_grants {
+        staged
+            .delete_nac_actor_relationship_as(&owner_ctx, perm.as_str(), actor)
+            .await
+            .map_err(|error| {
+                StoreMigrationError::Replay(format!(
+                    "revoking temporary migration NAC {perm:?} from {actor}: {error}"
+                ))
+            })?;
     }
     Ok(())
 }

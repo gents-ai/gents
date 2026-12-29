@@ -8,8 +8,8 @@ mod startup;
 
 pub use custody::{resolve_owner_custody, ActorClass, CustodyVerdict, UnreachableOwnerPolicy};
 pub use startup::{
-    deployment_mode_of, inspect_home_deployment, startup_admission, HomeDeployment, InvocationMode,
-    JournalState, ObservedDeployment, StartupDecision, StoreStatus,
+    classify_promoted_journal, deployment_mode_of, inspect_home_deployment, startup_admission,
+    HomeDeployment, InvocationMode, JournalState, ObservedDeployment, StartupDecision, StoreStatus,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

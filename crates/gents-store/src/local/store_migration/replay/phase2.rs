@@ -5,10 +5,10 @@ use rapidhash::RapidHashMap;
 use serde_json::{json, Map, Value};
 
 use super::acp_replay::{resolve_subject_if_ready, SubjectResolution};
+use super::mutate::execute_mutation_as;
 use super::payload_rewrite::{
     remap_json_any_keys, remap_json_typed_keys, rewrite_json_string_doc_ids,
 };
-use super::phase1::execute_mutation_as;
 use super::remap::RemapTable;
 use super::rewrite::CONTROL_JSON_DOC_ID_KEYS;
 use super::{DerivedAgentEntry, PendingAcpRelationship, Phase2Backfill};
@@ -16,10 +16,12 @@ use crate::config_client::ConfigAccess;
 use crate::graphql::{escape_graphql_string, mutation_documents};
 use crate::local::store_migration::catalog::{edges_for_collection, Collection, ReplayPhase};
 use crate::local::store_migration::deployment::ActorClass;
-use crate::local::store_migration::{Result, StoreMigrationError};
+use crate::local::store_migration::{AcpProvider, Result, StoreMigrationError};
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn execute_phase2_backfill(
     staged: &Arc<EmbeddedNode>,
+    provider: AcpProvider,
     nac_owner: &identity::Did,
     items: Vec<Phase2Backfill>,
     pending_acp: Vec<PendingAcpRelationship>,
@@ -27,6 +29,12 @@ pub(super) async fn execute_phase2_backfill(
     remap: &RemapTable,
     derived_agents: &RapidHashMap<String, DerivedAgentEntry>,
 ) -> Result<usize> {
+    tracing::info!(
+        pending_acp = pending_acp.len(),
+        backfill_items = items.len(),
+        event_source_cursors = event_source_cursors.len(),
+        "starting phase 2 backfill"
+    );
     let mut applied = 0usize;
 
     for rel in pending_acp {
@@ -91,6 +99,8 @@ pub(super) async fn execute_phase2_backfill(
         }
         apply_verified_update(
             staged,
+            provider,
+            nac_owner,
             &item.owner_did,
             item.actor_class,
             derived_agents,
@@ -108,6 +118,8 @@ pub(super) async fn execute_phase2_backfill(
         patch.insert("after".to_owned(), Value::String(head));
         apply_verified_update(
             staged,
+            provider,
+            nac_owner,
             &owner_did,
             actor_class,
             derived_agents,
@@ -119,6 +131,7 @@ pub(super) async fn execute_phase2_backfill(
         applied += 1;
     }
 
+    tracing::info!(applied, "completed phase 2 backfill");
     Ok(applied)
 }
 
@@ -179,8 +192,11 @@ fn remap_deferred_json(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn apply_verified_update(
     staged: &Arc<EmbeddedNode>,
+    provider: AcpProvider,
+    nac_owner: &identity::Did,
     owner_did: &identity::Did,
     actor_class: ActorClass,
     derived_agents: &RapidHashMap<String, DerivedAgentEntry>,
@@ -197,6 +213,8 @@ async fn apply_verified_update(
     });
     let response = execute_mutation_as(
         staged,
+        provider,
+        nac_owner,
         owner_did,
         actor_class,
         derived_agents,

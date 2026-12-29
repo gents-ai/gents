@@ -29,17 +29,19 @@ pub use catalog::{
     GatedResourceSpec, MigrationStage, ParentField, ReplayPhase, FK_EDGES,
 };
 pub use deployment::{
-    admit_deployment_migration, deployment_mode_of, inspect_home_deployment,
-    plan_policy_bundle_rotation, resolve_owner_custody, shared_re_pair_admitted, startup_admission,
-    ActorClass, CustodyVerdict, DeploymentMigrationVerdict, DeploymentMode, HomeDeployment,
-    InvocationMode, JournalState, ObservedDeployment, PendingRoleSwitch, PolicyRotationPlan,
-    StartupDecision, StoreStatus, UnreachableOwnerPolicy,
+    admit_deployment_migration, classify_promoted_journal, deployment_mode_of,
+    inspect_home_deployment, plan_policy_bundle_rotation, resolve_owner_custody,
+    shared_re_pair_admitted, startup_admission, ActorClass, CustodyVerdict,
+    DeploymentMigrationVerdict, DeploymentMode, HomeDeployment, InvocationMode, JournalState,
+    ObservedDeployment, PendingRoleSwitch, PolicyRotationPlan, StartupDecision, StoreStatus,
+    UnreachableOwnerPolicy,
 };
 pub use error::StoreMigrationError;
 pub use journal::{
     abort_staging_clean, begin_staged_migration, compute_source_digest, copy_store_tree,
     copy_store_tree_scratch, export_scratch_path, finish_staged_migration, journal_path,
-    load_journal, retired_path, run_staged_migration, staging_path, StagedMigrationJournal,
+    load_journal, retired_path, run_staged_migration, spill_file_path, staging_path,
+    StagedMigrationJournal,
 };
 pub use manifest::{
     classify_contract_version, classify_lineage_rel, classify_manifest, inspect_manifest,

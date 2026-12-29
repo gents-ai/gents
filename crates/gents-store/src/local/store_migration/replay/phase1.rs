@@ -5,9 +5,10 @@ use defra_node::Node as EmbeddedNode;
 use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
 use rapidhash::{HashMapExt, RapidHashMap, RapidHashSet};
 use schema::CollectionVersion;
-use serde_json::{json, Map, Value};
+use serde_json::Value;
 
 use super::acp_replay::re_register_relationships_phase1;
+use super::mutate::{create_document_as, query_field_commit_cid};
 use super::phase1_aux::{
     insert_extracted_attachments, replay_custom_collections, replay_tool_file_content,
     verify_create_gate_preflight,
@@ -19,24 +20,25 @@ use super::{
     DerivedAgentEntry, PendingAcpRelationship, Phase2Backfill, ResolvedCustomCollection,
     ResolvedDoc,
 };
-use crate::config_client::ConfigAccess;
-use crate::graphql::{document_composite_version, escape_graphql_string, mutation_documents};
 use crate::identity::NodeIdentity;
 use crate::local::store_migration::attachments::ExtractedAttachment;
 use crate::local::store_migration::catalog::{collection_tier, Collection};
-use crate::local::store_migration::deployment::{ActorClass, CustodyVerdict};
-use crate::local::store_migration::export::ToolFileVersion;
-use crate::local::store_migration::{Result, StoreMigrationError};
+use crate::local::store_migration::deployment::ActorClass;
+use crate::local::store_migration::export::{SpillStore, ToolFileVersion};
+use crate::local::store_migration::{AcpProvider, Result, StoreMigrationError};
 
 pub(super) struct Phase1Context<'a> {
     pub(super) staged: &'a Arc<EmbeddedNode>,
+    pub(super) provider: AcpProvider,
     pub(super) nac_owner: &'a identity::Did,
     pub(super) node_identity: &'a dyn NodeIdentity,
     pub(super) source_policy_ids: &'a BTreeMap<String, String>,
+    pub(super) custom_policies: &'a BTreeMap<String, acp::Policy>,
     pub(super) derived_agents: &'a RapidHashMap<String, DerivedAgentEntry>,
     pub(super) target_schemas: &'a mut RapidHashMap<String, CollectionVersion>,
     pub(super) target_ids: &'a HomePolicyIds,
     pub(super) tool_file_versions: &'a RapidHashMap<String, Vec<ToolFileVersion>>,
+    pub(super) spill: &'a SpillStore,
 }
 
 pub(super) struct Phase1Output {
@@ -67,11 +69,10 @@ pub(super) async fn execute_phase1_replay(
         .filter_map(|e| {
             let sid = e
                 .doc
-                .fields
+                .meta
                 .get("_filed_underID")
-                .or_else(|| e.doc.fields.get("session_doc_id"))
-                .and_then(Value::as_str)?;
-            let digest = e.doc.fields.get("digest").and_then(Value::as_str)?;
+                .or_else(|| e.doc.meta.get("session_doc_id"))?;
+            let digest = e.doc.meta.attachment_digest.as_deref()?;
             Some((sid.to_owned(), digest.to_owned()))
         })
         .collect();
@@ -79,8 +80,14 @@ pub(super) async fn execute_phase1_replay(
     let mut attachments_inserted = false;
     let mut inserted_attachments = 0usize;
     let household_id = ctx.target_ids.id(BuiltInPolicy::Household);
+    let total = ordered_docs.len();
+    tracing::info!(
+        durable_docs = total,
+        custom_collections = custom_collections.len(),
+        "starting phase 1 staged replay"
+    );
 
-    for entry in ordered_docs {
+    for (idx, entry) in ordered_docs.iter().enumerate() {
         let tier = collection_tier(entry.doc.collection);
         if !attachments_inserted && tier >= 3 {
             inserted_attachments = insert_extracted_attachments(
@@ -100,29 +107,28 @@ pub(super) async fn execute_phase1_replay(
             )));
         };
 
+        let mut fields = ctx.spill.read_fields(entry.doc.fields_spill)?;
+        entry.doc.meta.apply_to_fields(&mut fields);
+
         if let Some(policy) = cv.policy.as_ref().filter(|p| p.id == household_id) {
             verify_create_gate_preflight(
                 ctx.staged,
                 household_id,
                 &resource_doc_map,
                 entry,
+                &fields,
                 &policy.resource_name,
             )
             .await?;
         }
 
-        let mut prepared = prepare_phase1_input(entry, &cv, &remap)?;
+        let mut prepared = prepare_phase1_input(entry.doc.collection, &fields, &cv, &remap)?;
         if entry.doc.collection == Collection::AgentRequestRetryBudget {
-            resign_retry_budget(
-                &mut prepared.create_input,
-                &entry.doc.fields,
-                ctx.node_identity,
-            )
-            .await?;
+            resign_retry_budget(&mut prepared.create_input, &fields, ctx.node_identity).await?;
         } else if entry.doc.collection == Collection::AgentRequest {
             handle_request_admission_signature(
                 &mut prepared.create_input,
-                &entry.doc.fields,
+                &fields,
                 ctx.node_identity,
                 ctx.derived_agents,
             )
@@ -141,6 +147,8 @@ pub(super) async fn execute_phase1_replay(
                 );
                 let (doc_id, composite, _) = create_document_as(
                     ctx.staged,
+                    ctx.provider,
+                    ctx.nac_owner,
                     &entry.owner_did,
                     entry.actor_class,
                     ctx.derived_agents,
@@ -158,9 +166,7 @@ pub(super) async fn execute_phase1_replay(
             };
 
         if entry.doc.collection == Collection::EventSourceCursor {
-            if let Some(src_col) = entry
-                .doc
-                .fields
+            if let Some(src_col) = fields
                 .get("source_collection")
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty())
@@ -173,6 +179,7 @@ pub(super) async fn execute_phase1_replay(
                 ));
             }
         }
+        drop(fields);
 
         remap.docs.insert(
             entry.doc.old_doc_id.clone(),
@@ -216,6 +223,10 @@ pub(super) async fn execute_phase1_replay(
                 deferred_json_strings: prepared.deferred_json_strings,
             });
         }
+
+        if (idx + 1) % 2000 == 0 || idx + 1 == total {
+            tracing::info!(completed = idx + 1, total, "phase 1 staged replay progress");
+        }
     }
 
     if !attachments_inserted {
@@ -231,147 +242,4 @@ pub(super) async fn execute_phase1_replay(
         event_source_cursors,
         inserted_attachments,
     })
-}
-
-pub(super) async fn execute_mutation_as(
-    staged: &Arc<EmbeddedNode>,
-    owner_did: &identity::Did,
-    actor_class: ActorClass,
-    derived_agents: &RapidHashMap<String, DerivedAgentEntry>,
-    collection_name: &str,
-    mutation: &str,
-    variables: &Value,
-) -> Result<Value> {
-    match actor_class {
-        ActorClass::ManagedAgent => {
-            let entry = derived_agents.get(owner_did.as_str()).ok_or_else(|| {
-                StoreMigrationError::OwnerCustodyRefused {
-                    doc_id: collection_name.to_owned(),
-                    verdict: CustodyVerdict::RefuseAgentDerivationMismatch,
-                }
-            })?;
-            let access = ConfigAccess::local_with_agent_signer(
-                Arc::clone(staged),
-                owner_did.clone(),
-                entry.signer.clone(),
-            )
-            .map_err(|error| StoreMigrationError::Replay(error.to_string()))?;
-            access
-                .transact_write::<_, crate::config_client::ConfigClientError, _>(
-                    "store_migration.agent",
-                    |txn| {
-                        let mutation = mutation.to_owned();
-                        let variables = variables.clone();
-                        Box::pin(
-                            async move { txn.execute_with_variables(&mutation, &variables).await },
-                        )
-                    },
-                )
-                .await
-                .map_err(|error| StoreMigrationError::Replay(error.to_string()))
-        }
-        ActorClass::User => ConfigAccess::execute_staged_migration_write_as_nac_owner(
-            staged,
-            owner_did,
-            mutation,
-            variables,
-            "store_migration.user",
-        )
-        .await
-        .map_err(|error| StoreMigrationError::Replay(error.to_string())),
-        ActorClass::Node => {
-            ConfigAccess::transact_local_write::<_, crate::config_client::ConfigClientError, _>(
-                staged,
-                Some(owner_did.clone()),
-                "store_migration.node",
-                |txn| {
-                    let mutation = mutation.to_owned();
-                    let variables = variables.clone();
-                    Box::pin(async move { txn.execute_with_variables(&mutation, &variables).await })
-                },
-            )
-            .await
-            .map_err(|error| StoreMigrationError::Replay(error.to_string()))
-        }
-        ActorClass::ExternalActor => Err(StoreMigrationError::OwnerCustodyRefused {
-            doc_id: collection_name.to_owned(),
-            verdict: CustodyVerdict::RefuseExternalOwnerUnreachable,
-        }),
-    }
-}
-
-pub(super) async fn create_document_as(
-    staged: &Arc<EmbeddedNode>,
-    owner_did: &identity::Did,
-    actor_class: ActorClass,
-    derived_agents: &RapidHashMap<String, DerivedAgentEntry>,
-    collection_name: &str,
-    input: Map<String, Value>,
-    select_version: bool,
-) -> Result<(String, Option<String>, Option<String>)> {
-    let ver_sel = if select_version {
-        " _version { cid height fieldName }"
-    } else {
-        ""
-    };
-    let mutation = format!(
-        "mutation($input: {collection_name}MutationInputArg!) {{ create_{collection_name}(input: $input) {{ _docID{ver_sel} }} }}"
-    );
-    let variables = json!({ "input": Value::Object(input) });
-    let response = execute_mutation_as(
-        staged,
-        owner_did,
-        actor_class,
-        derived_agents,
-        collection_name,
-        &mutation,
-        &variables,
-    )
-    .await?;
-    let doc_id = crate::graphql::created_doc_id(&response, collection_name)
-        .map_err(|error| StoreMigrationError::Replay(error.to_string()))?;
-    if !select_version {
-        return Ok((doc_id, None, None));
-    }
-    let rows = mutation_documents(&response, &format!("create_{collection_name}"))
-        .map_err(|error| StoreMigrationError::Replay(error.to_string()))?
-        .unwrap_or_default();
-    let composite = rows
-        .first()
-        .and_then(|row| {
-            document_composite_version(row, collection_name)
-                .ok()
-                .flatten()
-        })
-        .map(|c| c.cid);
-    Ok((doc_id, composite, None))
-}
-
-async fn query_field_commit_cid(
-    staged: &Arc<EmbeddedNode>,
-    nac_owner: &identity::Did,
-    doc_id: &str,
-    field_name: &str,
-) -> Result<Option<String>> {
-    let query = format!(
-        r#"query {{ _commits(docID: "{}") {{ cid height fieldName }} }}"#,
-        escape_graphql_string(doc_id)
-    );
-    let response = ConfigAccess::read_local_as_nac_owner(
-        staged,
-        nac_owner,
-        &query,
-        "store_migration.field_commit",
-    )
-    .await
-    .map_err(|error| StoreMigrationError::Replay(error.to_string()))?;
-    Ok(response
-        .pointer("/data/_commits")
-        .and_then(Value::as_array)
-        .and_then(|rows| {
-            rows.iter()
-                .find(|v| v.get("fieldName").and_then(Value::as_str) == Some(field_name))
-                .and_then(|v| v.get("cid").and_then(Value::as_str))
-                .map(str::to_owned)
-        }))
 }

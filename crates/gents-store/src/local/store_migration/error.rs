@@ -82,9 +82,13 @@ pub enum StoreMigrationError {
     DeploymentRefused(DeploymentMigrationVerdict),
     #[error("unsupported or corrupt deployment metadata: {reason}")]
     UnsupportedDeployment { reason: String },
-    #[error("owner custody refused for document {doc_id}: {verdict:?}")]
+    #[error(
+        "owner custody refused for {collection} document {doc_id} (owner {owner_did}): {verdict:?}"
+    )]
     OwnerCustodyRefused {
+        collection: String,
         doc_id: String,
+        owner_did: String,
         verdict: CustodyVerdict,
     },
     #[error("source store has no configured NAC owner")]
