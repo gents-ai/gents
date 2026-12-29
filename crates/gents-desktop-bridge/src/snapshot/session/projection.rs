@@ -2050,25 +2050,30 @@ pub(super) fn project_transcript_rows(
                 _ => None,
             };
 
+            let request = row
+                .message
+                .request_doc_id
+                .as_deref()
+                .and_then(|id| requests_by_doc_id.get(id).copied());
+            let owns_turn = row.message.role == gents_protocol::output::MessageRole::User
+                && row.message.request_doc_id.as_deref().is_some_and(|doc_id| {
+                    row.message.message_key == authored_prompt_message_key(doc_id)
+                });
+            // A turn can span several pages. Only one physical message owns its model label.
+            let anchors_turn_target =
+                match request.and_then(|request| request.terminal_output.as_ref()) {
+                    Some(gents_protocol::output::TerminalOutput::Message { message_doc_id }) => {
+                        message_doc_id == &row.doc_id
+                    }
+                    _ => owns_turn,
+                };
             MessageView {
+                anchors_turn_target,
                 started_goal_id: None,
-                request_turn: row
-                    .message
-                    .request_doc_id
-                    .as_deref()
-                    .and_then(|id| requests_by_doc_id.get(id))
-                    .and_then(|request| request_turn(request)),
+                request_turn: request.and_then(request_turn),
                 message_key: row.message.message_key.clone(),
-                request_id: row
-                    .message
-                    .request_doc_id
-                    .as_deref()
-                    .and_then(|doc_id| requests_by_doc_id.get(doc_id))
-                    .map(|request| request.request_id.clone()),
-                owns_turn: row.message.role == gents_protocol::output::MessageRole::User
-                    && row.message.request_doc_id.as_deref().is_some_and(|doc_id| {
-                        row.message.message_key == authored_prompt_message_key(doc_id)
-                    }),
+                request_id: request.map(|request| request.request_id.clone()),
+                owns_turn,
                 sequence: Some(i64::from(row.message.sequence)),
                 role: Some(
                     match row.message.role {

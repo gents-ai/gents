@@ -29,6 +29,8 @@ pub struct ExecutedInferenceView {
 #[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct MessageView {
+    #[serde(skip)]
+    pub(crate) anchors_turn_target: bool,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub started_goal_id: Option<String>,
