@@ -161,6 +161,7 @@ fn scratch_files(cwd: Option<&Path>, tool_call_id: &str) -> BTreeMap<String, Str
 /// The caller session's rows of this plugin that carry a decodable `job_pin`.
 async fn session_jobs(
     access: &ConfigAccess,
+    node_did: &str,
     session_id: &str,
     tool_name: &str,
 ) -> Result<Vec<JobRowView>> {
@@ -176,8 +177,9 @@ async fn session_jobs(
         #[serde(default)]
         lifecycle_state: Option<String>,
     }
+    let filed_under = gents_protocol::session::filed_under_filter(node_did, session_id);
     let document = format!(
-        r#"{{ AgentToolCall(filter: {{ session_id: {{ _eq: "{}" }}, tool_name: {{ _eq: "{}" }} }}) {{ _docID tool_call_id job_pin job_progress lifecycle_state }} }}"#,
+        r#"{{ AgentToolCall(filter: {{ session_id: {{ _eq: "{}" }}, {filed_under}, tool_name: {{ _eq: "{}" }} }}) {{ _docID tool_call_id job_pin job_progress lifecycle_state }} }}"#,
         escape_graphql_string(session_id),
         escape_graphql_string(tool_name)
     );
@@ -325,7 +327,13 @@ pub async fn build_step_input(
                 .unwrap_or_default(),
         },
         caller: JobCaller {
-            started_by_job: started_by_job(access, &row.session_id, caller.request_hop).await?,
+            started_by_job: started_by_job(
+                access,
+                &caller.node_did,
+                &row.session_id,
+                caller.request_hop,
+            )
+            .await?,
             session_id: row.session_id.clone(),
             request_id: caller.request_id.clone(),
             request_doc_id: row.request_doc_id.clone(),
@@ -347,7 +355,7 @@ pub async fn build_step_input(
         children,
         control,
         scratch: scratch_files(cwd_path.as_deref(), &row.tool_call_id),
-        jobs: session_jobs(access, &row.session_id, &row.tool_name).await?,
+        jobs: session_jobs(access, &row.node_did, &row.session_id, &row.tool_name).await?,
         state,
     };
     Ok((
@@ -400,6 +408,16 @@ pub(crate) mod tests {
 
     pub(crate) use gents_plugin_exec::test_support::insert_as;
 
+    /// [`insert_as`] of a session row, filed under the session it names.
+    pub(crate) async fn insert_filed(
+        access: &ConfigAccess,
+        collection: &str,
+        value: Value,
+    ) -> String {
+        let value = gents_store::test_support::filed_input_as(access, collection, value).await;
+        insert_as(access, collection, value).await
+    }
+
     pub(crate) async fn doc_id_of(
         access: &ConfigAccess,
         collection: &str,
@@ -417,27 +435,6 @@ pub(crate) mod tests {
             .as_str()
             .expect("fixture document exists")
             .to_owned()
-    }
-
-    pub(crate) async fn insert(
-        node: &std::sync::Arc<EmbeddedNode>,
-        collection: &str,
-        value: Value,
-    ) -> String {
-        ConfigAccess::transact_local_write(node, None, "test.plugin_job_children", |txn| {
-            let value = &value;
-            Box::pin(async move {
-                let query = format!(
-                    "mutation($input: {collection}MutationInputArg!) {{create_{collection}(input:$input){{_docID}}}}"
-                );
-                let response = txn
-                    .execute_with_variables(&query, &json!({ "input": value }))
-                    .await?;
-                Ok::<_, anyhow::Error>(gents_protocol::graphql::extract_mutation_doc_id(&response, collection)?)
-            })
-        })
-        .await
-        .unwrap()
     }
 
     /// Overwrites the stored `lifecycle_state` of the job row `row_doc_id`.
@@ -476,14 +473,19 @@ pub(crate) mod tests {
     }
 
     pub(crate) async fn request(node: &std::sync::Arc<EmbeddedNode>, child: &ChildRequest<'_>) {
-        insert(node, "AgentRequest", child_request(child)).await;
+        insert_filed(
+            &ConfigAccess::local(node.clone()),
+            "AgentRequest",
+            child_request(child),
+        )
+        .await;
     }
 
     /// Seeds a job child request through `access`. A job's children are
     /// created by the job's own Agent, so a fixture whose reads run as that
     /// Agent must seed them through its access.
     pub(crate) async fn request_as(access: &ConfigAccess, child: &ChildRequest<'_>) {
-        insert_as(access, "AgentRequest", child_request(child)).await;
+        insert_filed(access, "AgentRequest", child_request(child)).await;
     }
 
     fn child_request(child: &ChildRequest<'_>) -> Value {
@@ -529,10 +531,21 @@ pub(crate) mod tests {
         prompt: i64,
         completion: i64,
     ) {
-        insert(
-            node,
+        let access = ConfigAccess::local(node.clone());
+        let query = {
+            use gents_protocol::document_query::{
+                fields::agent_request as fields, Filter, Query, Selection,
+            };
+            Query::select(Selection::new().field(fields::SESSION_ID))
+                .filter(Filter::eq(fields::REQUEST_ID, request_id))
+                .render()
+        };
+        let request = access.read(&query).await.unwrap();
+        insert_filed(
+            &access,
             "InferenceCall",
             json!({
+                "session_id": request["data"]["AgentRequest"][0]["session_id"],
                 "call_id": call_id,
                 "request_id": request_id,
                 "node_did": "did-owner",
@@ -682,6 +695,58 @@ pub(crate) mod tests {
     }
 
     #[nuclei::test]
+    async fn a_request_filed_under_another_session_is_no_child_of_the_slot_it_names() {
+        let node = open().await;
+        let chain = "chain-row";
+        let session = job_session_id("root", "slot-a", 0);
+        let child = |request_id, retry_key, title, state| ChildRequest {
+            chain,
+            request_id,
+            session_id: &session,
+            retry_key,
+            agent_did: "agent-a",
+            state,
+            title,
+            created_at: "2026-01-01T00:00:00Z",
+            terminalized_at: None,
+        };
+        let spawn_key = job_spawn_key("root", "slot-a", 0);
+        request(
+            &node,
+            &child("spawn", &spawn_key, Some("Alpha"), "processing"),
+        )
+        .await;
+        let access = ConfigAccess::local(node.clone());
+        let before = derive_children(&access, &[chain.into()], 64).await.unwrap();
+
+        let elsewhere = insert_as(
+            &access,
+            "AgentSession",
+            json!({"session_id": "elsewhere", "node_did": "did-owner", "agent_did": "agent-a"}),
+        )
+        .await;
+        let message_key = job_message_key("root", "slot-a", 0, 1);
+        let mut misfiled = child_request(&child("message", &message_key, None, "failed"));
+        misfiled["_filed_underID"] = elsewhere.clone().into();
+        insert_as(&access, "AgentRequest", misfiled).await;
+        insert_as(
+            &access,
+            "InferenceCall",
+            json!({
+                "_filed_underID": elsewhere, "session_id": session, "call_id": "misfiled",
+                "request_id": "spawn", "node_did": "did-owner", "call_state": "completed",
+                "prompt_tokens": 100, "completion_tokens": 100,
+            }),
+        )
+        .await;
+        assert_eq!(
+            derive_children(&access, &[chain.into()], 64).await.unwrap(),
+            before
+        );
+        node.shutdown().await.expect("shut down test node");
+    }
+
+    #[nuclei::test]
     async fn failed_slot_reports_state_failed() {
         let node = open().await;
         let chain = "chain-row";
@@ -796,7 +861,9 @@ pub(crate) mod tests {
     ) {
         let agent = agent_access(node);
         let node_did = node_did();
-        insert_as(
+        gents_session::test_support::create_agent_owned_session(&agent, node_did, session_id, None)
+            .await;
+        insert_filed(
             &agent,
             "AgentRequest",
             json!({
@@ -881,10 +948,29 @@ pub(crate) mod tests {
             .unwrap();
     }
 
+    /// A job row the fixture Agent created, whose children it then causes.
+    async fn agent_job_row(node: &Arc<EmbeddedNode>, name: &str) -> String {
+        let agent = agent_access(node);
+        gents_session::test_support::create_agent_owned_session(&agent, node_did(), name, None)
+            .await;
+        insert_filed(
+            &agent,
+            "AgentToolCall",
+            json!({
+                "tool_call_key": name, "tool_call_id": name, "tool_name": "job",
+                "session_id": name, "node_did": node_did(), "agent_did": agent_did(),
+                "await_mode": "background", "lifecycle_state": "running", "status": "running",
+            }),
+        )
+        .await
+    }
+
     #[nuclei::test]
     async fn batched_jobs_keep_their_own_result_caps_for_repeated_slots() {
         let node = open_with_agent().await;
-        for (chain, request_id) in [("first-row", "first-child"), ("second-row", "second-child")] {
+        let first = agent_job_row(&node, "first-row").await;
+        let second = agent_job_row(&node, "second-row").await;
+        for (chain, request_id) in [(&first, "first-child"), (&second, "second-child")] {
             completed_request(
                 &node,
                 chain,
@@ -896,8 +982,8 @@ pub(crate) mod tests {
             .await;
         }
         let access = agent_access(&node);
-        let first = vec!["first-row".into(), "first-row".into()];
-        let second = vec!["second-row".into()];
+        let first = vec![first.clone(), first];
+        let second = vec![second];
         let children = gents_observe::job_view::derive_children_for_jobs(
             &access,
             &[(&first, 5), (&second, 64), (&[], 0)],
@@ -956,7 +1042,7 @@ pub(crate) mod tests {
     #[nuclei::test]
     async fn completed_child_reports_its_rendered_terminal_and_truncates_at_the_cap() {
         let node = open_with_agent().await;
-        let chain = "chain-row";
+        let chain = &agent_job_row(&node, "chain-row").await;
         completed_request(
             &node,
             chain,
@@ -967,12 +1053,16 @@ pub(crate) mod tests {
         )
         .await;
         let access = agent_access(&node);
-        let whole = derive_children(&access, &[chain.into()], 64).await.unwrap();
+        let whole = derive_children(&access, std::slice::from_ref(chain), 64)
+            .await
+            .unwrap();
         assert_eq!(whole[0].0.state, JobChildState::Completed);
         assert_eq!(whole[0].1.state, JobChildState::Completed);
         assert_eq!(whole[0].1.output_bytes, 12);
         assert!(!whole[0].1.truncated);
-        let capped = derive_children(&access, &[chain.into()], 5).await.unwrap();
+        let capped = derive_children(&access, std::slice::from_ref(chain), 5)
+            .await
+            .unwrap();
         assert_eq!(capped[0].1.output_bytes, 5);
         assert!(capped[0].1.truncated);
         node.shutdown().await.expect("shut down test node");
@@ -1313,7 +1403,11 @@ pub(crate) mod tests {
         agent
             .write(
                 "test.job.caller_request",
-                &create.graphql_mutation().unwrap(),
+                &gents_store::test_support::filed_rows_as(
+                    &agent,
+                    &create.graphql_mutation().unwrap(),
+                )
+                .await,
             )
             .await
             .unwrap();

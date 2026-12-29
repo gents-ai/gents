@@ -281,6 +281,9 @@ fn parse_signing_sdl_uncached(
     sdl: &str,
     ids: &gents_protocol::schemas::HomePolicyIds,
 ) -> query::error::Result<Vec<::schema::CollectionVersion>> {
+    if let Some(version) = crate::schema::catalog::baseline_collection_for_rendered_sdl(ids, sdl) {
+        return Ok(vec![version]);
+    }
     match query::parse_sdl(sdl) {
         Ok(schemas) => Ok(schemas),
         Err(_) => {

@@ -44,8 +44,17 @@ pub enum BeneathError {
     Loop { path: PathBuf },
     #[error("{} changed while it was being opened; repeat the call to resolve it again", path.display())]
     Changed { path: PathBuf },
-    #[error("resolving path {}: {source}", path.display())]
+    #[error("resolving path {}", path.display())]
     Io {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error(
+        "resolving path {}: resource deadlock (on macOS this often indicates an undownloaded cloud-synced file such as iCloud Drive; download it locally or copy it outside cloud storage before accessing)",
+        path.display()
+    )]
+    CloudFileUnavailable {
         path: PathBuf,
         #[source]
         source: std::io::Error,
@@ -53,10 +62,21 @@ pub enum BeneathError {
 }
 
 impl BeneathError {
+    /// External premise: on macOS APFS/FileProvider volumes, opening a dataless
+    /// cloud-synced placeholder (such as an iCloud Drive file) with
+    /// `O_NONBLOCK` returns `EDEADLK` (`os error 11`).
     fn io(path: &Path, source: impl Into<std::io::Error>) -> Self {
+        let source = source.into();
+        #[cfg(target_os = "macos")]
+        if source.raw_os_error().map(Errno::from_raw_os_error) == Some(Errno::DEADLK) {
+            return Self::CloudFileUnavailable {
+                path: path.to_owned(),
+                source,
+            };
+        }
         Self::Io {
             path: path.to_owned(),
-            source: source.into(),
+            source,
         }
     }
 
@@ -127,10 +147,8 @@ impl RootDir {
     /// Opens the root by its canonical path. The root's own path is the
     /// operator's choice; only what lies beneath it is resolved by handle.
     pub fn open(path: &Path) -> Result<Self, BeneathError> {
-        let canonical = std::fs::canonicalize(path).map_err(|source| BeneathError::Io {
-            path: path.to_owned(),
-            source,
-        })?;
+        let canonical =
+            std::fs::canonicalize(path).map_err(|source| BeneathError::io(path, source))?;
         let fd = rustix::fs::openat(rustix::fs::CWD, &canonical, dir_flags(), Mode::empty())
             .map_err(|errno| BeneathError::io(&canonical, errno))?;
         Ok(Self {
@@ -581,10 +599,7 @@ impl Located {
             _ if error.kind() == std::io::ErrorKind::InvalidInput => {
                 BeneathError::NotAFile { path }
             }
-            _ => BeneathError::Io {
-                path,
-                source: error,
-            },
+            _ => BeneathError::io(&path, error),
         }
     }
 }
@@ -625,5 +640,38 @@ fn components(path: &Path) -> Vec<Comp> {
 fn prepend(queue: &mut VecDeque<(Comp, bool)>, text: Vec<Comp>) {
     for comp in text.into_iter().rev() {
         queue.push_front((comp, true));
+    }
+}
+
+#[cfg(test)]
+mod error_format_tests {
+    use super::*;
+
+    #[test]
+    fn io_error_does_not_duplicate_os_error_under_alternate_chain_format() {
+        let err: anyhow::Error = BeneathError::io(Path::new("/tmp/missing"), Errno::ACCESS).into();
+        let formatted = format!("{err:#}");
+        assert_eq!(
+            formatted.matches("os error").count(),
+            1,
+            "os error should appear once in error chain: {formatted}"
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_deadlk_classifies_as_cloud_file_unavailable_without_duplicate_os_error() {
+        let err = BeneathError::io(Path::new("/tmp/icloud-stub.txt"), Errno::DEADLK);
+        assert!(matches!(err, BeneathError::CloudFileUnavailable { .. }));
+        let formatted = format!("{:#}", anyhow::Error::from(err));
+        assert!(
+            formatted.contains("resource deadlock") && formatted.contains("iCloud Drive"),
+            "{formatted}"
+        );
+        assert_eq!(
+            formatted.matches("os error").count(),
+            1,
+            "os error should appear once in error chain: {formatted}"
+        );
     }
 }

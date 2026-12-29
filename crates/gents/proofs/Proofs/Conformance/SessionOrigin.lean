@@ -43,7 +43,9 @@ def projection : Conformance.Family ProjectionInput ProjectionOutput where
 
 structure SessionInput where
   id : String
+  agent : String := "lead"
   starter : Option String
+  signer : Option String := none
   deriving Lean.ToJson
 
 structure RequestInput where
@@ -89,11 +91,22 @@ def lineage : Conformance.Family LineageInput LineageOutput where
       , scopes := ["parent", "started", "existing", "other"] }
     , { sessions := [ { id := "solo", starter := none } ]
       , requests := [ { doc := "x1", session := "solo", cause := none, createdAt := 1 } ]
-      , scopes := ["solo"] } ]
+      , scopes := ["solo"] }
+    , { sessions := [ { id := "parent", starter := none }
+                    , { id := "delegated", agent := "worker", starter := some "parent"
+                      , signer := some "lead" }
+                    , { id := "nested", agent := "helper", starter := some "delegated"
+                      , signer := some "worker" }
+                    , { id := "named", agent := "other", starter := some "parent"
+                      , signer := some "other" }
+                    , { id := "named-nested", agent := "other", starter := some "delegated"
+                      , signer := some "lead" } ]
+      , requests := []
+      , scopes := ["parent", "delegated", "nested", "named", "named-nested"] } ]
   model := fun i =>
     let rows := i.requests.map requestRow
     let sessions : List SessionPartition.Session :=
-      i.sessions.map fun s => { id := s.id, starter := s.starter }
+      i.sessions.map fun s => { id := s.id, agent := s.agent, starter := s.starter, signer := s.signer }
     { views := i.scopes.map fun s =>
         { session := s, startedBy := starterOf sessions s, started := startedList sessions s
         , sent := sentList rows sessions s, received := receivedList rows sessions s } }

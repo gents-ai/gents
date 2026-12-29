@@ -20,8 +20,22 @@ theorem timedOut_requires_deadline_exceeded
     (h_step : Transition pre post)
     (h_pre  : pre.state ≠ .timedOut)
     (h_post : post.state = .timedOut) :
-    pre.deadlineExceeded := by
+    pre.deadlineExceeded ∨ (pre.operation = .nativeCommand ∧ pre.commandDeadlineExceeded) := by
   cases h_step <;> simp_all [isTerminal]
+
+theorem command_deadline_exceeded_admits_timeout
+    {pre : ToolCallContext} {cmd : Time}
+    (h_state : pre.state = .running)
+    (h_op : pre.operation = .nativeCommand)
+    (h_cmd : pre.commandDeadline = some cmd)
+    (h_past : pre.currentTime > cmd) :
+    Transition pre { pre with state := .timedOut } := by
+  have h_exceeded : pre.commandDeadlineExceeded := by
+    unfold commandDeadlineExceeded
+    rw [h_cmd]
+    exact h_past
+  exact Transition.commandTimeout (h_state := h_state) (h_op := h_op)
+    (h_cmd := h_exceeded) (h_post := rfl)
 
 theorem completed_implies_committed
     {pre post : ToolCallContext}

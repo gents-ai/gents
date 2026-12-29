@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { resetViewedFiles, viewedFiles } from "../src/ui/app/viewedFiles";
-import type { ChangedFile } from "../src/ui/lib/turnChanges";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { resetViewedFiles, viewedFiles } from "@/ui/app/viewedFiles";
+import type { ChangedFile } from "@/ui/lib/turnChanges";
 
 const scope = { nodeDid: "did:key:z6MkNode", sessionId: "s1" };
 const edit = (toolCallDocId: string) => ({
@@ -37,6 +37,15 @@ describe("viewed files", () => {
     viewedFiles.set(scope, file("e1"), false);
     expect(viewedFiles.isViewed(scope, file("e1"))).toBe(false);
     expect(viewedFiles.isViewed(scope, file("e2"))).toBe(true);
+  });
+
+  it("still knows a viewed file after a restart", async () => {
+    viewedFiles.set(scope, file("e1"), true);
+    vi.resetModules();
+    const restarted = await import("@/ui/app/viewedFiles");
+    expect(restarted.viewedFiles).not.toBe(viewedFiles);
+    expect(restarted.viewedFiles.isViewed(scope, file("e1"))).toBe(true);
+    expect(restarted.viewedFiles.isViewed(scope, file("e2"))).toBe(false);
   });
 
   it("forgets a file marked not viewed", () => {

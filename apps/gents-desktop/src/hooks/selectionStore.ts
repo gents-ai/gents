@@ -10,15 +10,7 @@ export type Selection = {
   agentDid: string | null;
 };
 
-export type MailboxRoute = {
-  itemId: string;
-  nodeDid: string;
-  agentDid: string;
-  sessionId: string | null;
-};
-
 export type SelectionState = Selection & {
-  mailboxRoute: MailboxRoute | null;
   composingFor: string | null;
   intent: number;
 };
@@ -29,7 +21,6 @@ const EMPTY: SelectionState = {
   nodeDid: null,
   sessionId: null,
   agentDid: null,
-  mailboxRoute: null,
   composingFor: null,
   intent: 0,
 };
@@ -39,16 +30,7 @@ export function createSelectionStore(initial: Partial<SelectionState> = {}) {
 }
 
 function commit(store: SelectionStore, next: Partial<SelectionState>) {
-  store.setState((state) => {
-    const merged = { ...state, ...next };
-    const route = merged.mailboxRoute;
-    const left =
-      route !== null &&
-      (route.nodeDid !== merged.nodeDid ||
-        route.agentDid !== merged.agentDid ||
-        route.sessionId !== merged.sessionId);
-    return left ? { ...merged, mailboxRoute: null, composingFor: null } : merged;
-  });
+  store.setState((state) => ({ ...state, ...next }));
 }
 
 const advanced = (store: SelectionStore) => store.getState().intent + 1;
@@ -61,7 +43,6 @@ export const selection = {
         nodeDid,
         sessionId: null,
         agentDid: null,
-        mailboxRoute: null,
         composingFor: null,
         intent: advanced(store),
       });
@@ -72,7 +53,6 @@ export const selection = {
     commit(store, {
       sessionId,
       ...(agentDid ? { agentDid } : {}),
-      mailboxRoute: null,
       composingFor: null,
       intent: advanced(store),
     });
@@ -88,7 +68,6 @@ export const selection = {
       nodeDid,
       sessionId,
       agentDid: agentDid ?? null,
-      mailboxRoute: null,
       composingFor: null,
       intent: advanced(store),
     });
@@ -98,7 +77,6 @@ export const selection = {
     if (agentDid === store.getState().agentDid) return;
     commit(store, {
       agentDid,
-      mailboxRoute: null,
       composingFor: null,
       intent: advanced(store),
     });
@@ -109,30 +87,13 @@ export const selection = {
       nodeDid,
       sessionId: null,
       agentDid,
-      mailboxRoute: null,
       composingFor: nodeDid,
       intent: advanced(store),
     });
   },
 
-  openMailboxRoute(store: SelectionStore, route: MailboxRoute) {
-    commit(store, {
-      nodeDid: route.nodeDid,
-      agentDid: route.agentDid,
-      sessionId: route.sessionId,
-      mailboxRoute: route,
-      composingFor: route.nodeDid,
-    });
-  },
-
-  releaseMailboxRoute(store: SelectionStore, itemId?: string) {
-    const route = store.getState().mailboxRoute;
-    if (itemId !== undefined && route?.itemId !== itemId) return;
-    commit(store, { mailboxRoute: null, composingFor: null });
-  },
-
   adoptSession(store: SelectionStore, sessionId: string) {
-    commit(store, { sessionId, mailboxRoute: null, composingFor: null });
+    commit(store, { sessionId, composingFor: null });
   },
 
   settleSession(store: SelectionStore, sessionId: string) {

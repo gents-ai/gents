@@ -1,11 +1,11 @@
 import { SlidersHorizontal } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@gents/ui/components/tooltip";
 import { cn } from "@gents/ui/lib/utils";
-import { useMorph } from "@/lib/morph";
-import { href, type Route } from "@/lib/router";
+import { useMorph } from "@/ui/lib/morph";
+import { href, type Route } from "@/ui/lib/router";
 import { Kbd } from "@gents/ui/components/kbd";
-import { TOOLTIP_KBD } from "@/screens/Hint";
-import { useKeysHint } from "@/commands/commands";
+import { TOOLTIP_KBD } from "@/ui/screens/Hint";
+import { useKeysHint } from "@/ui/commands/commands";
 import { KeyHint } from "./RailFlyout";
 import { ICON_PART } from "./sidebarChange";
 

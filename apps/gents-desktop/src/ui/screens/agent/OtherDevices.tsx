@@ -1,3 +1,4 @@
+import { dateAndTime, useTimeFormat } from "@/ui/lib/times";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { UserPlus } from "lucide-react";
@@ -12,13 +13,10 @@ import {
 } from "@gents/ui/components/select";
 import { Spinner } from "@gents/ui/components/spinner";
 import { Switch } from "@gents/ui/components/switch";
-import { useApp } from "@/app/AppContext";
-import { errorText } from "../../../lib/errorText";
-import {
-  parseRuntimeInvite,
-  type RuntimeInvitePreview,
-} from "../../../lib/runtimeInvite";
-import { CopyButton } from "../sharing/parts";
+import { useApp } from "@/ui/app/AppContext";
+import { errorText } from "@/lib/errorText";
+import { parseRuntimeInvite, type RuntimeInvitePreview } from "@/lib/runtimeInvite";
+import { CopyButton } from "@/ui/screens/sharing/parts";
 import { NodeQrCode } from "./NodeQrCode";
 import { Fact, Group, Row, StackedRow } from "./rows";
 
@@ -29,6 +27,7 @@ function nodeAddress(address: string, port: number) {
 /** Lets phones and other computers on this computer's network reach the
     local node by its address. */
 export function OtherDevices({ nodeDid }: { nodeDid: string }) {
+  useTimeFormat();
   const { stores, actions } = useApp();
   const status = stores.localServer.use.status();
   const operating = stores.localServer.use.operation() !== null;
@@ -206,7 +205,7 @@ export function OtherDevices({ nodeDid }: { nodeDid: string }) {
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs text-muted-foreground">
-                    Expires {new Date(invite.expiresAt).toLocaleString()}
+                    Expires {dateAndTime(invite.expiresAt)}
                   </span>
                   <Button
                     type="button"

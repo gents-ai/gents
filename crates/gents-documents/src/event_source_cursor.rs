@@ -386,7 +386,7 @@ pub async fn load_for_source(
     collection: &str,
 ) -> Result<Option<CursorRecord>> {
     let key = consumer.cursor_key(owner, collection);
-    let response = txn.execute(&format!("{{ EventSourceCursor(filter: {{cursor_key: {{_eq: \"{}\"}}}}, limit: 2) {{ _docID cursor_key owner_did consumer source_collection after }} }}", escape_graphql_string(&key))).await?;
+    let response = txn.execute_configuration(owner, &format!("{{ EventSourceCursor(filter: {{cursor_key: {{_eq: \"{}\"}}}}, limit: 2) {{ _docID cursor_key owner_did consumer source_collection after }} }}", escape_graphql_string(&key)), &["EventSourceCursor"]).await?;
     let rows = response["data"]["EventSourceCursor"]
         .as_array()
         .context("cursor query omitted rows")?;
@@ -750,11 +750,26 @@ async fn admitted_arrival(
     let fire_key = identity.fire_key();
     let request_id = identity.request_id();
     let receipt = txn.execute(&format!(
-        "{{ TriggerFire(filter: {{fire_key: {{_eq: \"{}\"}}}}, limit: 2) {{ owner_did trigger_id source_collection source_doc_id request_id }} }}",
+        "{{ TriggerFire(filter: {{fire_key: {{_eq: \"{}\"}}}}) {{ _docID owner_did trigger_id source_collection source_doc_id request_id session_id }} }}",
         escape_graphql_string(&fire_key))).await?;
     let receipts = receipt["data"]["TriggerFire"]
         .as_array()
         .context("receipt query omitted rows")?;
+    let receipt_ids: Vec<String> = receipts
+        .iter()
+        .filter_map(|receipt| receipt["_docID"].as_str().map(str::to_owned))
+        .collect();
+    let owned = txn
+        .documents_owned_by_actor("TriggerFire", &receipt_ids)
+        .await?;
+    let receipts: Vec<_> = receipts
+        .iter()
+        .filter(|receipt| {
+            receipt["_docID"]
+                .as_str()
+                .is_some_and(|doc_id| owned.contains(doc_id))
+        })
+        .collect();
     if receipts.is_empty() {
         return Ok(false);
     }
@@ -768,8 +783,12 @@ async fn admitted_arrival(
         "arrival receipt disagrees with canonical identity"
     );
     let request = txn.execute(&format!(
-        "{{ AgentRequest(filter: {{node_did: {{_eq: \"{}\"}}, request_id: {{_eq: \"{}\"}}}}, limit: 2) {{ _docID }} }}",
-        escape_graphql_string(owner), escape_graphql_string(&request_id))).await?;
+        "{{ AgentRequest(filter: {{node_did: {{_eq: \"{}\"}}, request_id: {{_eq: \"{}\"}}, {}}}, limit: 2) {{ _docID }} }}",
+        escape_graphql_string(owner), escape_graphql_string(&request_id),
+        gents_protocol::session::filed_under_filter(
+            owner,
+            receipts[0]["session_id"].as_str().context("arrival receipt names no session")?,
+        ))).await?;
     Ok(request["data"]["AgentRequest"]
         .as_array()
         .context("request query omitted rows")?
@@ -777,6 +796,8 @@ async fn admitted_arrival(
         == 1)
 }
 
+/// Whether the Agent's own invocation records the arrival. Another author's
+/// invocation may carry the same key and says nothing about it.
 async fn admitted_callback_arrival(
     txn: &ConfigApplyTxn<'_>,
     owner: &str,
@@ -789,12 +810,14 @@ async fn admitted_callback_arrival(
         source_collection,
         source_doc_id,
     );
-    let response = txn
+    let mut response = txn
         .execute(&format!(
-            "{{ CallbackInvocation(filter: {{owner_node_did: {{_eq: \"{}\"}}, idempotency_key: {{_eq: \"{}\"}}}}, limit: 2) {{ origin claimed_at claimed_callback }} }}",
+            "{{ CallbackInvocation(filter: {{owner_node_did: {{_eq: \"{}\"}}, idempotency_key: {{_eq: \"{}\"}}}}) {{ _docID origin claimed_at claimed_callback }} }}",
             escape_graphql_string(owner),
             escape_graphql_string(&key),
         ))
+        .await?;
+    txn.retain_rows_owned_by_actor(&mut response, "CallbackInvocation")
         .await?;
     let rows = response["data"]["CallbackInvocation"]
         .as_array()

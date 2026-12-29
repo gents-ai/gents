@@ -1,7 +1,7 @@
 import { useState } from "react";
 
-import type { IncompatibleHome } from "../hooks/useIncompatibleHome";
-import { Mark } from "../ui/app/Mark";
+import type { IncompatibleHome } from "@/hooks/useIncompatibleHome";
+import { Mark } from "@/ui/app/Mark";
 
 type IncompatibleHomeScreenProps = {
   home: IncompatibleHome;

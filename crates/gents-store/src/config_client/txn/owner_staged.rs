@@ -663,9 +663,11 @@ impl ConfigApplyTxn<'_> {
                 None,
             )
             .await?;
+        let mut existing = serde_json::json!({ "data": existing.data });
+        self.retain_served_configuration(runtime.as_str(), &mut existing, &["EventSourceCursor"])
+            .await?;
         let existing_rows = existing
-            .data
-            .as_ref()
+            .get("data")
             .and_then(|data| data.get("EventSourceCursor"))
             .and_then(Value::as_array)
             .map(Vec::as_slice)
@@ -734,8 +736,7 @@ impl ConfigApplyTxn<'_> {
             .await?
             .map_err(native_relationship_error)?;
         }
-        self.changed_relationships
-            .store(true, std::sync::atomic::Ordering::Release);
+        self.record_access_change(["EventSourceCursor"]);
         Ok(EventCursorSeedOutcome::Staged {
             doc_id,
             after: seed.after.clone(),
@@ -782,7 +783,10 @@ impl ConfigApplyTxn<'_> {
     /// `node_did` unique against every live row whatever its writer may read,
     /// but a replicated merge can keep a second, unindexed row, so more than
     /// one row resolves to none rather than to either.
-    async fn runtime_node_doc_id(&self, runtime: &identity::Did) -> Result<Option<String>> {
+    pub(super) async fn runtime_node_doc_id(
+        &self,
+        runtime: &identity::Did,
+    ) -> Result<Option<String>> {
         let response = self
             .execute_local_response_with_actor(
                 &format!(

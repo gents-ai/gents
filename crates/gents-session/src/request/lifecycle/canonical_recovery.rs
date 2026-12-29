@@ -52,7 +52,13 @@ pub(in crate::request::lifecycle) async fn request_segments(
 ) -> Result<Vec<OutputSegmentRow>> {
     let value = txn
         .execute_local_response(
-            &gents_protocol::output::rows::request_output_segments_query(request_doc_id),
+            &gents_protocol::output::rows::filed_request_output_segments_query(
+                gents_protocol::output::rows::RequestOutputScope {
+                    node_did: agent,
+                    session_id,
+                    request_doc_id,
+                },
+            ),
         )
         .await?;
     let rows = value
@@ -127,13 +133,20 @@ async fn validate_selection(
 
 async fn ensure_auxiliary_has_no_tools(
     txn: &ConfigApplyTxn<'_>,
+    request: &AgentRequestRow,
     request_doc_id: &str,
 ) -> Result<()> {
     use gents_protocol::document_query::{
-        fields::agent_tool_call as fields, Filter, Query, Selection,
+        fields::agent_tool_call as fields, filed_under_session, Filter, Query, Selection,
     };
+    let node_did = request.node_did.as_deref();
+    let session_id = request.session_id.as_deref();
     let rendered = Query::select(Selection::doc_id())
         .filter(Filter::eq(fields::REQUEST_DOC_ID, request_doc_id))
+        .filter(filed_under_session(
+            node_did.context("missing request agent")?,
+            session_id.context("missing request session")?,
+        ))
         .limit(1)
         .render();
     let response = txn.run_local_response(&rendered).await?;
@@ -330,7 +343,7 @@ async fn recover_expired_generation_with_access_and_facts(
                         )
                         .await?;
                         if is_auxiliary {
-                            ensure_auxiliary_has_no_tools(txn, &request_doc_id).await?;
+                            ensure_auxiliary_has_no_tools(txn, &row, &request_doc_id).await?;
                             let writer = OutputWriter::RequestExecution {
                                 execution_generation: expected_generation.to_owned(),
                             };
@@ -442,7 +455,7 @@ async fn recover_expired_generation_with_access_and_facts(
                             existing_headers.is_empty(),
                             "auxiliary recovery found a transcript header"
                         );
-                        ensure_auxiliary_has_no_tools(txn, &request_doc_id).await?;
+                        ensure_auxiliary_has_no_tools(txn, &row, &request_doc_id).await?;
                     }
                     let referenced = existing_headers
                         .iter()
@@ -717,12 +730,9 @@ async fn recover_expired_generation_with_access_and_facts(
                     };
                     let reply_preview =
                         validate_selection(&mut reader, &headers, &row, &selection).await?;
-                    let target_state =
-                        if crate::request::interrupt::row_interrupted_in_txn(txn, &row).await? {
-                            RequestLifecycleState::Interrupted
-                        } else {
-                            RequestLifecycleState::Failed
-                        };
+                    let target_state = recovered_request_state(
+                        crate::request::interrupt::row_interrupted_in_txn(txn, &row).await?,
+                    );
                     if expected_outcome.is_some_and(|expected| target_state != expected) {
                         return Err(RecoverySelectionRejected.into());
                     }
@@ -774,7 +784,7 @@ async fn recover_expired_generation_with_access_and_facts(
                     .await?;
                     crate::request::hooks::points::request_terminal(
                         txn,
-                        agent,
+                        agent, &request_doc_id,
                         &row.request_id,
                         target_state,
                         "execution lease expired",
@@ -815,4 +825,27 @@ async fn recover_expired_generation_with_access_and_facts(
     )
     .await?;
     Ok(result)
+}
+
+/// Lean `Recovery.recoveredRequestState`.
+fn recovered_request_state(interrupt_requested: bool) -> RequestLifecycleState {
+    if interrupt_requested {
+        RequestLifecycleState::Interrupted
+    } else {
+        RequestLifecycleState::Failed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::recovered_request_state;
+
+    #[test]
+    fn recovered_request_state_replays_the_lean_owner() {
+        gents_lean_vocab::families::recovery_recovered_request_state::replay::<String>(|input| {
+            recovered_request_state(input.interrupt_requested)
+                .as_str()
+                .to_owned()
+        });
+    }
 }

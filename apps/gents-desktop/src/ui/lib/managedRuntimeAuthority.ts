@@ -33,7 +33,9 @@ export type AuthorityRestartObservation = {
 };
 export type AuthorityRestartRefusal = "nodeUnobserved" | "noAgent";
 export type AuthorityRestartAction =
-  "keepCurrentFolder" | "retryWhenLoaded" | "addAgent";
+  | "keepCurrentFolder"
+  | "retryWhenLoaded"
+  | "addAgent";
 export type AuthorityRestartPlan =
   | { kind: "restart" }
   | { kind: "publishThenRestart" }

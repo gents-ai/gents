@@ -3,19 +3,19 @@ import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check, Copy } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
-import { useCopied } from "@/lib/clipboard";
-import { ContribBoundary } from "@/contrib/react/boundary";
-import { useContributions } from "@/contrib/react/use-contributions";
-import { isAppLink } from "@/lib/links";
+import { useCopied } from "@/ui/lib/clipboard";
+import { ContribBoundary } from "@/ui/contrib/react/boundary";
+import { useContributions } from "@/ui/contrib/react/use-contributions";
+import { isAppLink } from "@/ui/lib/links";
 import {
   parseTranscriptDirective,
   resolveDirective,
   type ParsedTranscriptDirective,
-} from "@/contrib/directives";
+} from "@/ui/contrib/directives";
 import {
   TRANSCRIPT_DIRECTIVE_AREA,
   type TranscriptDirectiveContribution,
-} from "@/contrib/types";
+} from "@/ui/contrib/types";
 
 function language(children: ReactNode) {
   if (!isValidElement<{ className?: string }>(children)) return null;
@@ -190,6 +190,53 @@ function streamInput() {
   };
 }
 
+const MAX_MARKDOWN_CACHE = 256;
+const MAX_MARKDOWN_CACHE_CHARS = 256_000;
+const MAX_MARKDOWN_CACHE_ENTRY_CHARS = 16_384;
+const markdownCache = new Map<string, { node: ReactNode; chars: number }>();
+let markdownCacheChars = 0;
+
+function cachedMarkdown(
+  children: string,
+  breaks: boolean,
+  directives: boolean,
+): ReactNode {
+  if (children.length > MAX_MARKDOWN_CACHE_ENTRY_CHARS) {
+    return ReactMarkdown({
+      remarkPlugins: breaks ? PLUGINS_WITH_BREAKS : PLUGINS,
+      components: directives ? COMPONENTS_WITH_DIRECTIVES : COMPONENTS,
+      urlTransform,
+      children,
+    });
+  }
+  const key = `${breaks ? 1 : 0}:${directives ? 1 : 0}:${children}`;
+  const hit = markdownCache.get(key);
+  if (hit !== undefined) {
+    markdownCache.delete(key);
+    markdownCache.set(key, hit);
+    return hit.node;
+  }
+  const rendered = ReactMarkdown({
+    remarkPlugins: breaks ? PLUGINS_WITH_BREAKS : PLUGINS,
+    components: directives ? COMPONENTS_WITH_DIRECTIVES : COMPONENTS,
+    urlTransform,
+    children,
+  });
+  const chars = children.length;
+  while (
+    markdownCache.size >= MAX_MARKDOWN_CACHE ||
+    (markdownCache.size > 0 && markdownCacheChars + chars > MAX_MARKDOWN_CACHE_CHARS)
+  ) {
+    const oldest = markdownCache.entries().next().value;
+    if (!oldest) break;
+    markdownCache.delete(oldest[0]);
+    markdownCacheChars -= oldest[1].chars;
+  }
+  markdownCache.set(key, { node: rendered, chars });
+  markdownCacheChars += chars;
+  return rendered;
+}
+
 export const Markdown = memo(function Markdown({
   children,
   breaks = false,
@@ -202,9 +249,9 @@ export const Markdown = memo(function Markdown({
   partial?: boolean;
   breaks?: boolean;
   /** render `::name{…}` paragraphs through the plugins that claim them.
-      Only for the model's own replies in this session: a mailbox body or a
-      reasoning trace is not the model addressing this UI, and a plugin
-      must not be reachable from text a third party put there. */
+      Only for the model's own replies in this session: a reasoning trace is
+      not the model addressing this UI, and a plugin must not be reachable
+      from text a third party put there. */
   directives?: boolean;
 }) {
   const stream = useMemo(
@@ -212,6 +259,8 @@ export const Markdown = memo(function Markdown({
     [streamKey, breaks],
   );
   const input = partial && stream ? stream(children) : null;
+  if (!partial && streamKey === undefined)
+    return cachedMarkdown(children, breaks, directives);
   return (
     <ReactMarkdown
       remarkPlugins={input?.remarkPlugins ?? (breaks ? PLUGINS_WITH_BREAKS : PLUGINS)}
@@ -219,6 +268,25 @@ export const Markdown = memo(function Markdown({
       urlTransform={urlTransform}
     >
       {input?.children ?? children}
+    </ReactMarkdown>
+  );
+});
+
+const NO_ELEMENTS: string[] = [];
+
+/** Markdown's words alone, without its marks, links or pictures. */
+export const MarkdownWords = memo(function MarkdownWords({
+  children,
+}: {
+  children: string;
+}) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={PLUGINS}
+      allowedElements={NO_ELEMENTS}
+      unwrapDisallowed
+    >
+      {children}
     </ReactMarkdown>
   );
 });

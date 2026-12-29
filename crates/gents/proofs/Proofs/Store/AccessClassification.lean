@@ -282,6 +282,7 @@ inductive StoreWrapper where
   | agentProvisionErrorAccess
   | agentAdmissionObservationErrorAccess
   | remoteAgentProvisionErrorAuthorization
+  | runtimeRouteErrorAuthorization
   | runtimeSchemaErrorConfig
   | authoredDocumentCreateErrorPublication
   | authoredDocumentCreateErrorUnconfirmed
@@ -771,7 +772,6 @@ inductive PassthroughWrapper where
   | documentDeleteErrorPassthrough
   | goalOperationErrorPassthrough
   | inferenceOperationErrorPassthrough
-  | mailboxOperationErrorPassthrough
   | registryErrorPassthrough
   | applicationPairingErrorPassthrough
   | packOperationErrorPassthrough

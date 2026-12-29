@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { registry } from "../registry";
-import { PLUGIN_PAGE_AREA } from "../types";
+import { registry } from "@/ui/contrib/registry";
+import { PLUGIN_PAGE_AREA } from "@/ui/contrib/types";
 import { ContribBoundary, ContribRender } from "./boundary";
 import { useContributions } from "./use-contributions";
 

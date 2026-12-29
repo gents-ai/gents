@@ -1,9 +1,10 @@
+import { Profiler } from "react";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DesktopApp } from "../src/hooks/desktopApp";
+import type { DesktopApp } from "@/hooks/desktopApp";
 import { renderIn, renderRouted, testApp } from "./app-fixture";
-import { navigate, parseRoute, pathFor } from "../src/ui/lib/router";
+import { navigate, parseRoute, pathFor } from "@/ui/lib/router";
 
 const toast = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast }));
@@ -14,8 +15,8 @@ import type {
   ManagedServerStatus,
 } from "@source-inc/gents-desktop-client";
 import { DEFAULT_NODE_NAME } from "@source-inc/gents-desktop-fleet";
-import { AgentsScreen, LocalNodeSettings } from "../src/ui/screens/AgentsScreen";
-import { SetupScreen } from "../src/ui/screens/setup/SetupScreen";
+import { AgentsScreen, LocalNodeSettings } from "@/ui/screens/AgentsScreen";
+import { SetupScreen } from "@/ui/screens/setup/SetupScreen";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 
 const FORGE_DID = "did:key:z6MkForgeIdentity0123456789";
@@ -157,10 +158,12 @@ describe("Add node enrollment", () => {
     });
   };
   /* the sessions page, then whatever place the menu bar menu opened */
-  const fromSessions = (app: DesktopApp, place: string) => {
+  const fromSessions = (app: DesktopApp, place: string, drawn = () => {}) => {
     const view = renderRouted(app, { name: "sessions" }, (route) =>
       route.name === "localNodeSetup" ? (
-        <AgentsScreen setUpLocal />
+        <Profiler id="setup" onRender={drawn}>
+          <AgentsScreen setUpLocal />
+        </Profiler>
       ) : route.name === "localNodeSettings" ? (
         <LocalNodeSettings />
       ) : route.name === "nodes" ? (
@@ -207,7 +210,12 @@ describe("Add node enrollment", () => {
 
   it("gives way to the local node's own page once it is configured", () => {
     const { app } = fleet([forge]);
-    const { nav } = fromSessions(app, "/local-node/setup");
+    const frames: boolean[] = [];
+    const { nav } = fromSessions(app, "/local-node/setup", () =>
+      frames.push(screen.queryByTestId("agents-screen") !== null),
+    );
+    /* the nodes page never shows on the way */
+    expect([...new Set(frames)]).toEqual([false]);
     expect(nav().route).toEqual({
       name: "agent",
       nodeDid: FORGE_DID,

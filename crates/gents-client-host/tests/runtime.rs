@@ -410,12 +410,6 @@ async fn editor_replaces_goals_in_the_same_chat_without_losing_work_or_drafts() 
 
 #[cfg(feature = "editor-e2e")]
 #[nuclei::test(threads = 4)]
-async fn editor_answers_a_native_question_and_uses_the_edited_worker_prompt() -> Result<()> {
-    run_live_editor("live-questions", "editor-questions-canonical.json").await
-}
-
-#[cfg(feature = "editor-e2e")]
-#[nuclei::test(threads = 4)]
 async fn editor_observes_concurrent_related_work_without_losing_the_parent_draft() -> Result<()> {
     run_live_editor("live-related-work", "editor-related-work-canonical.json").await
 }

@@ -19,7 +19,6 @@ use gents_pack::plugin::install::install_pack_plugins;
 use gents_pack::plugin::Manifold;
 use gents_session::surface_root::tenant_ceiling::{
     clamp_tools_to_tenant_ceiling, validate_tools_against_tenant_ceiling,
-    ENGINEER_MAILBOX_SURFACE_ID,
 };
 use gents_store::collection::Collection;
 use gents_store::config_client::{ClientSigningCapability, ConfigAccess, NodePermission};
@@ -66,7 +65,6 @@ fn tenant_runtime_query_collections() -> BTreeSet<String> {
             collections.insert((*name).to_owned());
         }
     }
-    collections.insert(gents_protocol::schemas::MAILBOX_ITEM_NAME.to_owned());
     collections
 }
 
@@ -761,20 +759,12 @@ fn clamp_pack_tools_to_tenant_ceiling(config: &mut PackConfig) {
         .collect();
     for tools in &mut config.tools {
         *tools = clamp_tools_to_tenant_ceiling(tools);
-        if let Some(ds) = tools.datastore.as_mut() {
-            if let Some(ids) = ds.datastore_tool_surface_ids.as_mut() {
-                ids.retain(|id| id != ENGINEER_MAILBOX_SURFACE_ID);
-            }
-        }
         if let Some(agents) = tools.agents.as_mut() {
             agents
                 .target_ids
                 .retain(|id| !stripped_target_ids.contains(id));
         }
     }
-    config
-        .datastore_tool_surfaces
-        .retain(|surface| surface.surface_id != ENGINEER_MAILBOX_SURFACE_ID);
     config
         .agent_targets
         .retain(|target| !stripped_target_ids.contains(&target.target_id));
@@ -1448,7 +1438,6 @@ mod tests {
         assert!(collections.contains("AgentSessionGoalReceipt"));
         assert!(collections.contains("AgentMemory"));
         assert!(collections.contains("AgentMemoryProblem"));
-        assert!(collections.contains("MailboxItem"));
         for forbidden in [
             "Node",
             "BackendCredential",
@@ -1508,10 +1497,7 @@ mod tests {
                 }),
                 datastore: Some(DatastoreTools {
                     enable_defra_query: Some(true),
-                    datastore_tool_surface_ids: Some(vec![
-                        "engineer-mailbox".to_owned(),
-                        "tenant-orders".to_owned(),
-                    ]),
+                    datastore_tool_surface_ids: Some(vec!["tenant-orders".to_owned()]),
                     ..Default::default()
                 }),
                 self_config: Some(SelfConfigTools {
@@ -1526,20 +1512,12 @@ mod tests {
                 }),
                 ..Default::default()
             }],
-            datastore_tool_surfaces: vec![
-                serde_json::from_value(json!({
-                    "surface_id": "engineer-mailbox",
-                    "node_did": "did:key:node",
-                    "enabled": true
-                }))
-                .unwrap(),
-                serde_json::from_value(json!({
-                    "surface_id": "tenant-orders",
-                    "node_did": "did:key:node",
-                    "enabled": true
-                }))
-                .unwrap(),
-            ],
+            datastore_tool_surfaces: vec![serde_json::from_value(json!({
+                "surface_id": "tenant-orders",
+                "node_did": "did:key:node",
+                "enabled": true
+            }))
+            .unwrap()],
             agent_targets: vec![
                 serde_json::from_value(json!({
                     "target_id": "lead-engineer-target",
@@ -1614,7 +1592,7 @@ mod tests {
         assert_eq!(
             ds.datastore_tool_surface_ids.as_deref(),
             Some(&["tenant-orders".to_owned()][..]),
-            "engineer-mailbox surface ID must be stripped from Tools.datastore"
+            "tenant surface ID must survive Tools.datastore clamp"
         );
         assert_eq!(
             config
@@ -1623,7 +1601,7 @@ mod tests {
                 .map(|surface| surface.surface_id.as_str())
                 .collect::<Vec<_>>(),
             vec!["tenant-orders"],
-            "engineer-mailbox surface must be stripped while tenant surfaces remain"
+            "tenant surfaces must remain after clamp"
         );
         assert_eq!(
             config

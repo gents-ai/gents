@@ -2,12 +2,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, SecondsFormat, Utc};
+use gents_protocol::session::{filed_under_named_session, FILED_UNDER_SELECTION};
 use gents_store::graphql::{escape_graphql_string, graphql_string_list_literal};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::cli::args::{BackgroundCommand, BackgroundListArgs};
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::TableJsonOutputFormat;
 use crate::config_writes::ConfigAccess;
 use crate::request_helpers::parse_duration_suffix;
 use crate::{
@@ -58,16 +59,12 @@ async fn background_list(args: BackgroundListArgs) -> Result<()> {
         items: rows,
     };
 
-    match args.output.ensure_supported(
-        "utils debug background list",
-        &[OutputFormat::Table, OutputFormat::Json],
-    )? {
-        OutputFormat::Json => print_json(&serde_json::to_value(output)?),
-        OutputFormat::Table => {
+    match args.output {
+        TableJsonOutputFormat::Json => print_json(&serde_json::to_value(output)?),
+        TableJsonOutputFormat::Table => {
             print_background_table(&output.items, output.active_native_executors_available);
             Ok(())
         }
-        _ => unreachable!("ensure_supported restricts background list output formats"),
     }
 }
 
@@ -112,12 +109,12 @@ pub(crate) async fn load_background_tool_calls(
                 lifecycle_state
                 await_mode
                 started_at
-                session_id
+                {FILED_UNDER_SELECTION}
             }}
         }}"#,
         filters.join(", ")
     );
-    load_rows::<BackgroundToolCallRow>(access, "AgentToolCall", &query).await
+    load_filed_rows::<BackgroundToolCallRow>(access, "AgentToolCall", &query).await
 }
 
 fn build_output_rows(
@@ -278,13 +275,19 @@ fn print_table_row<const N: usize>(cells: &[String; N], widths: &[usize; N]) {
     println!("{line}");
 }
 
-async fn load_rows<T>(access: &ConfigAccess, collection: &str, query: &str) -> Result<Vec<T>>
+/// Rows of `query`, which selects [`FILED_UNDER_SELECTION`]: one filed under a
+/// session its text does not name is left out before decoding.
+pub(super) async fn load_filed_rows<T>(
+    access: &ConfigAccess,
+    collection: &str,
+    query: &str,
+) -> Result<Vec<T>>
 where
     T: DeserializeOwned,
 {
-    graphql_rows_or_empty_if_collection_missing(access, collection, query)
-        .await?
-        .into_iter()
+    let mut rows = graphql_rows_or_empty_if_collection_missing(access, collection, query).await?;
+    rows.retain(filed_under_named_session);
+    rows.into_iter()
         .map(serde_json::from_value)
         .collect::<std::result::Result<Vec<_>, _>>()
         .with_context(|| format!("decoding {collection} rows"))

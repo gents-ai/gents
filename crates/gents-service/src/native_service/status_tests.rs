@@ -226,39 +226,109 @@ fn launchd_definition(arguments: &[&str]) -> String {
 }
 
 #[test]
-fn launchd_arguments_accepts_every_ordered_combination_of_the_optional_flags() {
+fn launchd_arguments_accepts_stock_and_custom_server_invocations() {
     let executable = "/opt/gents/bin/gents";
     let home = "/Users/operator/.gents";
     let registry = "https://registry.example";
 
     let accepted: Vec<Vec<&str>> = vec![
-        vec![home],
-        vec![home, SYSTEM_LOG_FLAG],
-        vec![home, NO_KEYCHAIN_PROMPTS_FLAG],
-        vec![home, NO_KEYCHAIN_PROMPTS_FLAG, SYSTEM_LOG_FLAG],
-        vec![home, REGISTRY_FLAG, registry],
-        vec![home, REGISTRY_FLAG, registry, SYSTEM_LOG_FLAG],
-        vec![home, REGISTRY_FLAG, registry, NO_KEYCHAIN_PROMPTS_FLAG],
+        vec![executable, "server", "--home", home],
+        vec![executable, "server", "--home", home, SYSTEM_LOG_FLAG],
         vec![
+            executable,
+            "server",
+            "--home",
+            home,
+            NO_KEYCHAIN_PROMPTS_FLAG,
+        ],
+        vec![
+            executable,
+            "server",
+            "--home",
+            home,
+            NO_KEYCHAIN_PROMPTS_FLAG,
+            SYSTEM_LOG_FLAG,
+        ],
+        vec![
+            executable,
+            "server",
+            "--home",
+            home,
+            REGISTRY_FLAG,
+            registry,
+        ],
+        vec![
+            executable,
+            "server",
+            "--home",
+            home,
+            REGISTRY_FLAG,
+            registry,
+            SYSTEM_LOG_FLAG,
+        ],
+        vec![
+            executable,
+            "server",
+            "--home",
+            home,
+            REGISTRY_FLAG,
+            registry,
+            NO_KEYCHAIN_PROMPTS_FLAG,
+        ],
+        vec![
+            executable,
+            "server",
+            "--home",
             home,
             REGISTRY_FLAG,
             registry,
             NO_KEYCHAIN_PROMPTS_FLAG,
             SYSTEM_LOG_FLAG,
         ],
+        vec![
+            executable,
+            "runtime",
+            "server",
+            "--home",
+            home,
+            "--http-addr",
+            "0.0.0.0",
+            "--http-port",
+            "9191",
+            "--p2p-transport",
+            "pinc",
+            "--p2p-bind-addr",
+            "0.0.0.0",
+            "--p2p-port",
+            "9171",
+            "--tool-ceiling",
+            "readwrite",
+            "--bash-mode",
+            "unrestricted",
+            "--enable-mcp",
+            SYSTEM_LOG_FLAG,
+        ],
+        vec![
+            executable,
+            "runtime",
+            "server",
+            "--http-addr=127.0.0.1",
+            "--home=/Users/operator/.gents",
+            "--tool-ceiling=readwrite",
+            "--bash-mode=workspace-write",
+        ],
     ];
-    for tail in &accepted {
-        let mut arguments = vec![executable, "server", "--home"];
-        arguments.extend(tail.iter().copied());
-        let plist = launchd_definition(&arguments);
+    for arguments in &accepted {
+        let plist = launchd_definition(arguments);
         assert_eq!(
             launchd_arguments(&plist).expect("the definition is a foreground server invocation"),
-            arguments,
-            "tail: {tail:?}"
+            *arguments,
+            "arguments: {arguments:?}"
         );
         assert_eq!(
-            launchd_home(&plist).expect("the home is the fourth argument"),
-            home
+            launchd_home(&plist).expect("the home flag is parsed"),
+            home,
+            "arguments: {arguments:?}"
         );
         assert_eq!(
             launchd_executable(&plist).expect("the executable is the first argument"),
@@ -267,34 +337,69 @@ fn launchd_arguments_accepts_every_ordered_combination_of_the_optional_flags() {
     }
 
     let rejected: Vec<Vec<&str>> = vec![
+        vec![executable, "status", "--home", home],
+        vec![executable, "runtime", "status", "--home", home],
+        vec![executable, "runtime", "--home", home],
+        vec![
+            "/bin/sh",
+            "-c",
+            "gents server --home /Users/operator/.gents",
+        ],
+        vec![executable, "server", "--home"],
+        vec![executable, "server", "--home", SYSTEM_LOG_FLAG],
+        vec![executable, "server", "--home="],
+        vec![executable, "server", "--home=-bad"],
+        vec![executable, "server", "---home", home],
+        vec![executable, "server", "--home", home, "--foo-"],
         vec![
             executable,
             "server",
             "--home",
             home,
-            NO_KEYCHAIN_PROMPTS_FLAG,
-            REGISTRY_FLAG,
-            registry,
+            "--tool-ceiling",
+            "unrestricted",
         ],
         vec![
             executable,
             "server",
             "--home",
             home,
-            NO_KEYCHAIN_PROMPTS_FLAG,
-            NO_KEYCHAIN_PROMPTS_FLAG,
+            "--bash-mode",
+            "invalid",
         ],
+        vec![
+            executable,
+            "server",
+            "--home",
+            home,
+            "--p2p-transport",
+            "bogus",
+        ],
+        vec![executable, "server", "--home", home, "--enable-mcp=true"],
+        vec![executable, "server", home],
+        vec![executable, "runtime", "server"],
+        vec![executable, "runtime", "server", "--http-port", "9191"],
+        vec![executable, "server", "--home", home, "--home", home],
+        vec![executable, "server", "--home", home, "extra-positional"],
         vec![
             executable,
             "server",
             "--home",
             home,
             SYSTEM_LOG_FLAG,
-            NO_KEYCHAIN_PROMPTS_FLAG,
+            "extra-positional",
         ],
-        vec![executable, "server", "--home", home, "--verbose"],
-        vec![executable, "server", "--home"],
-        vec![executable, "server", home],
+        vec![
+            executable,
+            "runtime",
+            "server",
+            "--home",
+            home,
+            "--http-port",
+            "9191",
+            "extra-positional",
+        ],
+        vec!["", "server", "--home", home],
     ];
     for arguments in &rejected {
         assert!(
@@ -302,6 +407,81 @@ fn launchd_arguments_accepts_every_ordered_combination_of_the_optional_flags() {
             "this definition must not parse: {arguments:?}"
         );
     }
+}
+
+#[test]
+fn launchd_refresh_and_update_preserve_custom_server_flags_without_duplicating_system_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = config(dir.path());
+    fs::create_dir_all(&cfg.home).unwrap();
+    let home = cfg.home.to_str().unwrap().to_owned();
+    let executable = cfg.executable.to_str().unwrap().to_owned();
+    let custom_args = [
+        executable.as_str(),
+        "runtime",
+        "server",
+        "--home",
+        home.as_str(),
+        SYSTEM_LOG_FLAG,
+        "--http-addr",
+        "0.0.0.0",
+        "--http-port",
+        "9191",
+        "--tool-ceiling",
+        "readwrite",
+        "--bash-mode",
+        "unrestricted",
+    ];
+    let custom_plist = launchd_definition(&custom_args);
+    let path = cfg.definition_path(NativeServicePlatform::Macos);
+    fs::write(&path, &custom_plist).unwrap();
+
+    let manager = NativeServiceManager::with_runner(
+        cfg.clone(),
+        NativeServicePlatform::Macos,
+        Fake {
+            print: None,
+            active: "",
+        },
+    );
+    let (_, refreshed) = manager
+        .refreshed_definition()
+        .unwrap()
+        .expect("refreshed definition");
+    let refreshed_args = launchd_arguments(&refreshed).unwrap();
+    assert_eq!(refreshed_args, custom_args);
+    assert_eq!(
+        refreshed_args
+            .iter()
+            .filter(|arg| arg.as_str() == SYSTEM_LOG_FLAG)
+            .count(),
+        1
+    );
+
+    let mut next_cfg = cfg;
+    next_cfg.executable = dir.path().join("gents-next");
+    let next_manager = NativeServiceManager::with_runner(
+        next_cfg.clone(),
+        NativeServicePlatform::Macos,
+        Fake {
+            print: None,
+            active: "",
+        },
+    );
+    let updated = next_manager
+        .update_definition(custom_plist.as_bytes(), None)
+        .unwrap();
+    let updated_text = String::from_utf8(updated).unwrap();
+    let updated_args = launchd_arguments(&updated_text).unwrap();
+    assert_eq!(updated_args[0], next_cfg.executable.to_str().unwrap());
+    assert_eq!(&updated_args[1..], &custom_args[1..]);
+    assert_eq!(
+        updated_args
+            .iter()
+            .filter(|arg| arg.as_str() == SYSTEM_LOG_FLAG)
+            .count(),
+        1
+    );
 }
 
 #[test]

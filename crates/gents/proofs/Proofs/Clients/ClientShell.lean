@@ -20,11 +20,12 @@ import Proofs.Clients.ClientShell.InterruptControl
 import Proofs.Clients.ClientShell.PackWatch
 import Proofs.Clients.ClientShell.AuthorityRestart
 import Proofs.Clients.ClientShell.ViewRest
+import Proofs.Clients.ClientShell.ScrollAttribution
 import Proofs.Clients.ClientShell.ViewForward
 import Proofs.Clients.ClientShell.LineageReread
 import Proofs.Clients.ClientShell.SessionShown
 import Proofs.Clients.ClientShell.Attention
-import Proofs.Clients.ClientShell.SeenMerge
+import Proofs.Clients.ClientShell.ApprovalKeyGuard
 import Proofs.Clients.ClientShell.SentTurnRecall
 import Proofs.Clients.ClientShell.DeviceAccess
 import Proofs.Clients.ClientShell.NotifyPermission

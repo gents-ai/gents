@@ -12,6 +12,17 @@ import sys
 def validate(profile, bundle_id, team, now):
     if not isinstance(profile, dict) or not isinstance(profile.get("Entitlements"), dict):
         raise ValueError("The iOS provisioning profile has no entitlements.")
+    platforms = profile.get("Platform")
+    if not isinstance(platforms, list) or "iOS" not in platforms:
+        raise ValueError("The provisioning profile must include the iOS platform.")
+    certificates = profile.get("DeveloperCertificates")
+    if (
+        not isinstance(certificates, list)
+        or len(certificates) != 1
+        or not isinstance(certificates[0], bytes)
+        or not certificates[0]
+    ):
+        raise ValueError("The App Store Connect profile must contain one distribution certificate.")
     entitlements = profile["Entitlements"]
     if entitlements.get("com.apple.developer.team-identifier") != team:
         raise ValueError("The iOS provisioning profile is for a different Apple Developer team.")
@@ -73,6 +84,8 @@ def main(path, app_directory, *export):
         app_id = profile["Entitlements"]["application-identifier"]
         if embedded["Entitlements"]["application-identifier"] != app_id:
             raise ValueError("The embedded profile has a different application identifier.")
+        if embedded["DeveloperCertificates"] != profile["DeveloperCertificates"]:
+            raise ValueError("The embedded profile has a different distribution certificate.")
         check_export(
             read_plist(info_path),
             read_plist(entitlements_path),

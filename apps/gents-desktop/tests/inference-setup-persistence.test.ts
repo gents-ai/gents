@@ -10,7 +10,7 @@ import {
   setupFormReducer,
   setupProfileName,
 } from "@source-inc/gents-desktop-client";
-import { buildInferenceSetupPlan } from "../src/ui/lib/inferenceSetupPersistence";
+import { buildInferenceSetupPlan } from "@/ui/lib/inferenceSetupPersistence";
 import { deployment as fixtureDeployment } from "./config-panel-wiring/fixtures";
 import type { BackendProviderKind } from "@source-inc/gents-desktop-client/generated/BackendProviderKind";
 

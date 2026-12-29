@@ -1,4 +1,4 @@
-import { href } from "@/lib/router";
+import { href } from "@/ui/lib/router";
 import { useCallback, useMemo, useRef, useState, type ComponentProps } from "react";
 import { toast } from "sonner";
 import type { DesktopSessionSnapshot } from "@source-inc/gents-desktop-client";
@@ -9,64 +9,77 @@ import {
   DropdownMenuSeparator,
   DropdownMenuShortcut,
 } from "@gents/ui/components/dropdown-menu";
-import { ScrollArea } from "@gents/ui/components/scroll-area";
-import { useApp, useView } from "@/app/AppContext";
-import { PanelMenu } from "@/app/PanelMenu";
-import { PaneBar } from "@/app/PaneBar";
-import { Slot } from "@/contrib/react/slot";
-import { SESSION_HEADER_ACTIONS_AREA } from "@/contrib/types";
+import { TranscriptScrollViewport } from "@/ui/screens/TranscriptScrollViewport";
+import { useApp, useView } from "@/ui/app/AppContext";
+import { PanelMenu } from "@/ui/app/PanelMenu";
+import { PaneBar } from "@/ui/app/PaneBar";
+import { Slot } from "@/ui/contrib/react/slot";
+import { SESSION_HEADER_ACTIONS_AREA } from "@/ui/contrib/types";
 import {
   useHomeDid,
   useTurnInFlight,
   useSelectedNode,
   useSelectedNodeDid,
   useSessionLoad,
-} from "@/hooks/useClient";
-import { toastFailure } from "@/lib/failure";
-import { isWorkingNode } from "@/lib/nodes";
-import { useScroller } from "@/lib/scroll";
-import { useSentTurnPlacement } from "@/preferences";
-import { listedSession, nodeOf } from "../../../hooks/fleetStore";
-import { useFleet } from "../../hooks/useFleet";
+} from "@/ui/hooks/useClient";
+import { toastFailure } from "@/ui/lib/failure";
+import { isWorkingNode } from "@/ui/lib/nodes";
+import { useScroller } from "@/ui/lib/scroll";
+import { useSentTurnPlacement } from "@/ui/preferences";
+import { listedSession, nodeOf } from "@/hooks/fleetStore";
+import { useFleet } from "@/ui/hooks/useFleet";
 import {
   useSelectedPreview,
   useSelectedSession,
   useSelectedSessionFields,
-} from "../../hooks/useSelectedSession";
-import { interruptRoute } from "../../../hooks/turnControl";
-import { agentName } from "../behavior";
-import { NodeAgentStack } from "../NodeBehaviorStack";
-import { useParentWork } from "../parentWork";
-import { SessionContext } from "../SessionContextMeter";
-import { StartedSessionsButton } from "../StartedSessionsButton";
-import { BackgroundButton } from "../BackgroundButton";
-import { ReviewButton } from "../ReviewButton";
-import { useFlag } from "@/preferences";
-import { ParentLine, StartedByAutomation, Title } from "../SessionHeader";
-import { DROPDOWN_MENU, SessionItems, useRenameFromMenu } from "../SessionMenu";
-import { MOD } from "../shortcutKeys";
+} from "@/ui/hooks/useSelectedSession";
+import { interruptRoute } from "@/hooks/turnControl";
+import { agentName } from "@/ui/screens/behavior";
+import { NodeAgentStack } from "@/ui/screens/NodeBehaviorStack";
+import { useParentWork } from "@/ui/screens/parentWork";
+import { SessionContext } from "@/ui/screens/SessionContextMeter";
+import { StartedSessionsButton } from "@/ui/screens/StartedSessionsButton";
+import { BackgroundButton } from "@/ui/screens/BackgroundButton";
+import { ReviewButton } from "@/ui/screens/ReviewButton";
+import { useFlag } from "@/ui/preferences";
+import { ParentLine, StartedByAutomation, Title } from "@/ui/screens/SessionHeader";
+import {
+  DROPDOWN_MENU,
+  SessionItems,
+  useRenameFromMenu,
+} from "@/ui/screens/SessionMenu";
+import { MOD } from "@/ui/screens/shortcutKeys";
 import { openFind } from "./find";
-import { LoadingStatus } from "../LoadingStatus";
-import { SessionLoading } from "../SessionLoading";
+import { LoadingStatus } from "@/ui/screens/LoadingStatus";
+import { SessionLoading } from "@/ui/screens/SessionLoading";
 import { SessionUnavailable, useSessionAbsence } from "./SessionUnavailable";
-import { useComposerRoom, useHeaderScrolledOut } from "../sessionLayout";
-import { sentTurnKey } from "../stream-reveal";
+import { useComposerRoom, useHeaderScrolledOut } from "@/ui/screens/sessionLayout";
+import { sentTurnKey } from "@/ui/screens/stream-reveal";
 import {
   TranscriptPanel,
   type TranscriptOwner,
   type TranscriptSource,
-} from "../Transcript";
-import { type WorkerActions } from "../WorkerActions";
-import { useSessionProvenance, useWorkers } from "../workers";
+} from "@/ui/screens/Transcript";
+import { type WorkerActions } from "@/ui/screens/WorkerActions";
+import { useSessionProvenance, useWorkers } from "@/ui/screens/workers";
 import { ProviderRecovery } from "./ProviderRecovery";
 import { OpenSessionComposer } from "./OpenSessionComposer";
-import { openAt } from "@/app/messagePlaces";
+import { SessionTimeline } from "./SessionTimeline";
+import { useSessionOutline } from "./useSessionOutline";
+import { openAt } from "@/ui/app/messagePlaces";
+import { useMediaQuery } from "@/ui/lib/media";
 
 export function OpenSession() {
   const phase = useView((view) => view.shellProjection.workflow.kind);
   const {
     stores,
-    actions: { interruptRequest, stopTurn, renameSession, loadSessionContextDetails },
+    actions: {
+      interruptRequest,
+      stopTurn,
+      renameSession,
+      loadSessionContextDetails,
+      loadSessionRows,
+    },
   } = useApp();
   const inFlight = useTurnInFlight();
   const selectedNodeDid = useSelectedNodeDid();
@@ -135,6 +148,13 @@ export function OpenSession() {
   /* the transcript owns the scroll position; the composer needs its foot */
   const [owner, setOwner] = useState<TranscriptOwner>(NO_OWNER);
   const { atBottom, toBottom, settle } = owner;
+  /* the gutter the ticks stand in is this wide from here up */
+  const roomForTicks = useMediaQuery("(min-width: 640px)");
+  const [sent, addSent] = useSessionOutline(
+    session?.nodeDid,
+    session?.sessionId,
+    roomForTicks,
+  );
   const anchorSentTurn = useSentTurnPlacement() === "anchor";
   const sentTurn = useSentTurnKey(selectedSessionId, session?.latestRequestId ?? null);
   /* once the full header scrolls out, a condensed one sticks to the top */
@@ -160,7 +180,15 @@ export function OpenSession() {
   const nodeDid = session?.nodeDid ?? drawn?.nodeDid;
   const agentDid = session ? session.agentDid : (summary?.agentDid ?? null);
   const sessionNode = useFleet((s) => nodeOf(s, nodeDid));
-  const [renaming, setRenaming] = useState(false);
+  /* the session being renamed, and what is typed so far: the title is drawn
+     in two places, and the field moves between them as the header scrolls */
+  const [renamed, setRenamed] = useState<string | null>(null);
+  const typedTitle = useRef<string | null>(null);
+  const renaming = renamed !== null && renamed === session?.sessionId;
+  const setRenaming = (on: boolean) => {
+    typedTitle.current = null;
+    setRenamed(on ? (session?.sessionId ?? null) : null);
+  };
   const rename = useRenameFromMenu(session ? () => setRenaming(true) : null);
   /* the find bar's field keeps the focus the menu would hand back, as a
      rename's does */
@@ -211,9 +239,21 @@ export function OpenSession() {
           )}
         />
         <div ref={columnRef} className="min-h-0 flex-1">
-          <ScrollArea className="h-full">
+          <TranscriptScrollViewport>
+            {session && roomForTicks && (
+              <SessionTimeline
+                key={session.sessionId}
+                sessionId={session.sessionId}
+                nodeDid={session.nodeDid}
+                messages={sent}
+                scroller={scroller}
+                reading={owner.reading}
+                loadRows={loadSessionRows}
+              />
+            )}
             <div
               data-transcript-content
+              data-chat-column
               className={cn(
                 "mx-auto flex min-h-full w-full max-w-page flex-col px-page-gutter pt-4",
                 parentWork.hasSenders && "sm:pr-14",
@@ -241,7 +281,7 @@ export function OpenSession() {
                   <div className="min-w-0 flex-1 [&_form]:min-w-0 [&_h1]:truncate [&_h1]:text-sm [&_input]:h-7 [&_input]:text-sm">
                     {session ? (
                       <Title
-                        key={session.sessionId + (session.title ?? "")}
+                        key={session.sessionId}
                         title={session.title ?? "Untitled session"}
                         onRename={async (title) => {
                           await renameSession(session.sessionId, title);
@@ -249,6 +289,7 @@ export function OpenSession() {
                         }}
                         editing={renaming && condensed}
                         onEditingChange={setRenaming}
+                        typed={typedTitle}
                       />
                     ) : (
                       <h1 className="font-heading text-sm font-medium text-heading">
@@ -326,7 +367,7 @@ export function OpenSession() {
                 <div>
                   {session ? (
                     <Title
-                      key={session.sessionId + (session.title ?? "")}
+                      key={session.sessionId}
                       title={session.title ?? "Untitled session"}
                       onRename={async (title) => {
                         await renameSession(session.sessionId, title);
@@ -334,6 +375,7 @@ export function OpenSession() {
                       }}
                       editing={renaming && !condensed}
                       onEditingChange={setRenaming}
+                      typed={typedTitle}
                     />
                   ) : (
                     <h1 className="font-heading text-lg font-medium text-heading">
@@ -388,6 +430,7 @@ export function OpenSession() {
                 sentTurn={sentTurn}
                 anchorSentTurn={anchorSentTurn}
                 onOwner={setOwner}
+                onSent={addSent}
                 workers={workers}
                 parentWork={parentWork}
                 workerActions={workerActions}
@@ -412,7 +455,7 @@ export function OpenSession() {
                 />
               )}
             </div>
-          </ScrollArea>
+          </TranscriptScrollViewport>
         </div>
       </div>
     </div>
@@ -423,6 +466,7 @@ const NO_OWNER: TranscriptOwner = {
   atBottom: true,
   toBottom: () => {},
   settle: () => {},
+  reading: () => Infinity,
 };
 
 function SelectedTranscript(

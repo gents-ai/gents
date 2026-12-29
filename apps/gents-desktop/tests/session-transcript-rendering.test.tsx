@@ -2,11 +2,11 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { DesktopSessionSnapshot } from "@source-inc/gents-desktop-client";
-import { SETTLE_MS } from "../src/ui/screens/stream-reveal";
+import { SETTLE_MS } from "@/ui/screens/stream-reveal";
 
 const markdownRender = vi.hoisted(() => vi.fn());
 
-vi.mock("../src/ui/screens/Markdown", () => ({
+vi.mock("@/ui/screens/Markdown", () => ({
   CopyButton: () => null,
   Markdown: ({ children }: { children: string }) => {
     markdownRender(children);
@@ -14,12 +14,12 @@ vi.mock("../src/ui/screens/Markdown", () => ({
   },
 }));
 
-import { TranscriptPanel } from "../src/ui/screens/Transcript";
-import { ToolBody } from "../src/ui/screens/tool-views";
+import { TranscriptPanel } from "@/ui/screens/Transcript";
+import { ToolBody } from "@/ui/screens/tool-views";
 import { renderIn, testApp } from "./app-fixture";
 import { assistantMessage, liveAssistant, sessionSnapshot } from "./timeline-fixture";
-import { NO_PARENT } from "../src/ui/screens/parentWork";
-import { NO_WORKERS } from "../src/ui/screens/workers";
+import { NO_PARENT } from "@/ui/screens/parentWork";
+import { NO_WORKERS } from "@/ui/screens/workers";
 
 const UNRELATED = {
   workers: NO_WORKERS,
@@ -431,6 +431,43 @@ describe("SessionScreen transcript render boundary", () => {
     );
     expect(screen.getByText(/earlier attempt/)).toBeVisible();
     expect(screen.queryByText("This turn couldn't finish")).toBeNull();
+  });
+
+  it("opens shortened-context details on demand beside a failure", () => {
+    const base = session("partial response");
+    renderIn(
+      testApp(),
+      <TranscriptPanel
+        {...UNRELATED}
+        inFlight={false}
+        scroller={null}
+        session={{
+          ...base,
+          turnState: "failed",
+          latestRequestOutcome: { failureReason: "Overloaded", cancelCause: null },
+          timelineItems: [
+            ...base.timelineItems,
+            {
+              kind: "requestContextReductionSummary",
+              itemKey: "reduction",
+              sequence: 2,
+              requestDocId: "doc-1",
+              requestId: "request-1",
+              latestTimestamp: null,
+              reductionCount: 3,
+              compactedCount: 0,
+              repairedCount: 1,
+              latestEstimatedInputTokens: 84_210,
+            },
+          ],
+        }}
+      />,
+    );
+    const numbers = screen.getByText(/3 requests were shortened/);
+    expect(numbers).not.toBeVisible();
+    fireEvent.click(screen.getByText("Earlier messages were shortened for the model"));
+    expect(numbers).toBeVisible();
+    expect(screen.getByText("This turn couldn't finish")).toBeVisible();
   });
 
   it("shows the target that served a turn and its switch notice", () => {

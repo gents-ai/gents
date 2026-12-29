@@ -53,11 +53,12 @@ pub async fn queue_user_message_input(
     }
     let response = {
         use gents_protocol::document_query::{
-            fields::agent_request as fields, Filter, Query, Selection,
+            fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
         };
         let query = Query::select(Selection::doc_id().field(fields::REQUEST_ID))
             .filter(Filter::eq(fields::NODE_DID, node_did))
             .filter(Filter::eq(fields::SESSION_ID, session_id))
+            .filter(filed_under_session(node_did, session_id))
             .filter(Filter::eq(fields::PURPOSE, "normal"))
             .filter(Filter::any_of(
                 fields::LIFECYCLE_STATE,

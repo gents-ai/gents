@@ -1,12 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import {
-  sessionKeyOf,
-  type FleetState,
-  type NodeView,
-} from "../../src/hooks/fleetStore";
-import type { NotifyKind } from "../../src/ui/lib/notify/events";
-import { createTurnClock, heldBack, known } from "../../src/ui/lib/notify/length";
+import { sessionKeyOf, type FleetState, type NodeView } from "@/hooks/fleetStore";
+import type { NotifyKind } from "@/ui/lib/notify/events";
+import { createTurnClock, heldBack, known } from "@/ui/lib/notify/length";
 import { loadLeanFamilyCases } from "./leanGenerator";
 
 const NODE = "did:key:node";
@@ -47,7 +43,7 @@ describe("generated notification minimum", () => {
       input: { kind: NotifyKind; minimum: number; ran: number | null };
       expected: boolean;
     }>("families::client_shell_notify_length_turns::cases()");
-    expect(cases).toHaveLength(176);
+    expect(cases).toHaveLength(88);
     for (const { input, expected } of cases)
       expect(
         heldBack(input.kind, input.minimum, input.ran),

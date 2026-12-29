@@ -149,15 +149,11 @@ impl ConfigCommandTool {
                 use gents_documents::SurfaceToolDecl;
                 let (tool_name, collection, result) = match entry {
                     SurfaceToolDecl::Create(decl) => {
-                        let result = if decl.collection == gents_protocol::row::MAILBOX_COLLECTION {
-                            gents_documents::mailbox_write_decl::validate_mailbox_write_decl(&decl)
-                        } else {
-                            crate::builtin::defra_write::BoundedWriteTool::new(
-                                gents_store::config_client::ConfigAccess::local(self.node.clone()),
-                                decl.clone(),
-                            )
-                            .ensure_well_formed()
-                        };
+                        let result = crate::builtin::defra_write::BoundedWriteTool::new(
+                            gents_store::config_client::ConfigAccess::local(self.node.clone()),
+                            decl.clone(),
+                        )
+                        .ensure_well_formed();
                         (decl.tool_name, decl.collection, result)
                     }
                     SurfaceToolDecl::Update(decl) => {

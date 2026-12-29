@@ -188,7 +188,7 @@ pub fn draft(
         run_id: run_id.into(),
         trial_id: trial_id.into(),
         stage_id: "check".into(),
-        check: "mailbox_findings".into(),
+        check: "tool_called".into(),
         check_version: "1".into(),
         tier: EvalTier::Acceptance,
         kind: OutcomeKind::Passed,

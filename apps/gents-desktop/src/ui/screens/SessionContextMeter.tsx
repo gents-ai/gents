@@ -14,10 +14,11 @@ import {
 import { cn } from "@gents/ui/lib/utils";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@gents/ui/components/popover";
-import { useExclusivePopover } from "@/hooks/useExclusivePopover";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
 import { InfoTip } from "./InfoTip";
-import { compactTokens } from "@/lib/tokens";
+import { compactTokens } from "@/ui/lib/tokens";
 import { fullTime, shortTime } from "./TranscriptMarker";
+import { useTimeFormat } from "@/ui/lib/times";
 
 type LastRequest = NonNullable<DesktopSessionSnapshot["context"]["lastRequest"]>;
 
@@ -338,6 +339,7 @@ export function SessionContext({
     compaction: DesktopSessionSnapshot["context"]["compactions"][number],
   ) => void;
 }) {
+  useTimeFormat();
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearHoverTimer = useCallback(() => {
     if (hoverTimer.current !== null) clearTimeout(hoverTimer.current);

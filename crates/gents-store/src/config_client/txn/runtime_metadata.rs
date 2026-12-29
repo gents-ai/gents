@@ -6,7 +6,8 @@ use crate::config_client::Result;
 
 impl ConfigApplyTxn<'_> {
     /// Read only account-selection metadata as this transaction's bound
-    /// runtime. Native document ACP still filters and authorizes the read.
+    /// runtime. Native document ACP still filters and authorizes the read, and
+    /// only accounts the Node's side stored are returned.
     /// The credential owner supplies `query`; store holds no OAuthCredential
     /// selection of its own.
     pub async fn execute_runtime_account_metadata_query(
@@ -14,24 +15,45 @@ impl ConfigApplyTxn<'_> {
         node_did: &str,
         query: &str,
     ) -> Result<defra_node::QueryResponse> {
-        self.execute_runtime_metadata_query(
-            node_did,
-            gents_protocol::schemas::OAUTH_CREDENTIAL_NAME,
-            query,
-        )
-        .await
+        let collection = gents_protocol::schemas::OAUTH_CREDENTIAL_NAME;
+        let mut response = self
+            .execute_runtime_metadata_query(node_did, collection, query)
+            .await?;
+        let runtime =
+            identity::Did::new(node_did).map_err(ConfigClientError::RelationshipTargetIdentity)?;
+        if let Some(rows) = response
+            .data
+            .as_mut()
+            .and_then(|data| data.get_mut(collection))
+            .and_then(Value::as_array_mut)
+            .filter(|rows| !rows.is_empty())
+        {
+            let node_doc = self.runtime_node_doc_id(&runtime).await?;
+            let (node_doc, node_state) = self.classify_node_state(node_doc, Some(&runtime)).await?;
+            self.retain_rows_of_node(
+                node_did,
+                node_doc.as_deref(),
+                node_state,
+                Some(&runtime),
+                collection,
+                rows,
+            )
+            .await?;
+        }
+        Ok(response)
     }
 
-    /// Read only the runtime Node's hop cap as this transaction's bound
+    /// Read only one field of the runtime Node as this transaction's bound
     /// runtime. Native document ACP still filters the Node row.
-    pub(super) async fn execute_runtime_hop_cap_query(
+    pub(super) async fn execute_runtime_node_query(
         &self,
         node_did: &str,
+        field: &str,
     ) -> Result<defra_node::QueryResponse> {
         self.execute_runtime_metadata_query(
             node_did,
             crate::collection::Collection::Node.graphql_type(),
-            &super::runtime_hop_cap::runtime_hop_cap_query(node_did),
+            &super::runtime_hop_cap::runtime_node_query(node_did, field),
         )
         .await
     }

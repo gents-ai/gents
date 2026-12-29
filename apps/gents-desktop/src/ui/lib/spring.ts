@@ -1,4 +1,4 @@
-import { reducedMotion } from "@/motion";
+import { reducedMotion } from "@/ui/motion";
 
 export type Spring = {
   to: (target: number, velocity?: number, onRest?: () => void) => void;

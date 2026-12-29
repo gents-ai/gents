@@ -92,9 +92,9 @@ async fn watcher_routes_native_private_requests_as_their_selected_agents() {
         .unwrap()["_docID"]
         .as_str()
         .unwrap();
-    let created_message = agent_access.write("test.resume.message", &format!(
+    let created_message = agent_access.write("test.resume.message", &gents_store::test_support::filed_rows_as(&agent_access, &format!(
         r#"mutation {{ create_AgentMessage(input: {{node_did: "{}", requester_did: "{}", session_id: "first-session", sequence: 9}}) {{ _docID }} }}"#,
-        runtime.did(), user.did())).await.unwrap();
+        runtime.did(), user.did())).await).await.unwrap();
     let message_doc =
         gents_store::graphql::created_doc_id(&created_message, "AgentMessage").unwrap();
     gents_store::test_support::relationships::resource_in_txn(
@@ -552,6 +552,19 @@ async fn client_tool_control_claim_rechecks_native_authority_and_retains_committ
         ("agent", Some("client"), "call", "doc", true, true, true, 1),
         document_claim.await.unwrap().is_some(),
     ));
+    // Only an actor who may update the session files an intent under it, so
+    // the update is lost between the intent and its claim.
+    let denied_update = prepare(
+        &collaborator_access,
+        &collaborator,
+        runtime.did(),
+        tool_doc,
+        Some(("tool-control-session", "control-call")),
+        "process_stop",
+    )
+    .await
+    .unwrap();
+    let denied_update = submit(&collaborator_access, &denied_update).await.unwrap();
     let session_doc = create.session_doc_id.as_ref().unwrap();
     user_access
         .delete_actor_relationship(
@@ -580,17 +593,6 @@ async fn client_tool_control_claim_rechecks_native_authority_and_retains_committ
         )
         .await
         .unwrap();
-    let denied_update = prepare(
-        &collaborator_access,
-        &collaborator,
-        runtime.did(),
-        tool_doc,
-        Some(("tool-control-session", "control-call")),
-        "process_stop",
-    )
-    .await
-    .unwrap();
-    let denied_update = submit(&collaborator_access, &denied_update).await.unwrap();
     claims.push((
         held(true, false, true),
         claim(&node, &agent_access, &agent, &denied_update)
@@ -735,7 +737,7 @@ async fn client_tool_control_claim_rechecks_native_authority_and_retains_committ
             "intent_id": intent.intent_id, "intent_json": serde_json::to_string(intent)?,
             "client_did": intent.client_did, "agent_did": intent.agent_did,
             "node_did": intent.node_did, "session_id": intent.session_id,
-            "session_doc_id": intent.session_doc_id, "request_doc_id": intent.request_doc_id,
+            "session_doc_id": intent.session_doc_id, "_filed_underID": intent.session_doc_id, "request_doc_id": intent.request_doc_id,
             "requester_did": intent.requester_did, "tool_call_id": intent.tool_call_id,
             "tool_call_doc_id": intent.tool_call_doc_id, "action": intent.action, "state": "pending"
         }}))
@@ -795,12 +797,23 @@ async fn client_tool_control_claim_rechecks_native_authority_and_retains_committ
     let fourth = publish(&user_access, &user, runtime.did(), tool_doc).await;
     let fifth = publish(&user_access, &user, runtime.did(), tool_doc).await;
     let foreign_access = db.client_access(&foreign);
+    // Whoever works in the session may file a claim under it; the Agent alone
+    // settles the User's intent.
+    user_access
+        .add_actor_relationship(
+            "AgentSession",
+            session_doc,
+            "working_agent",
+            &foreign.did().parse().unwrap(),
+        )
+        .await
+        .unwrap();
     let fake = foreign_access.transact_write("test.control.foreign_claim", |txn| {
         let first = &first; let binding = &binding;
         Box::pin(async move {
             let response = txn.execute_client_signed_create(
                 "mutation($input: AgentToolControlClaimMutationInputArg!) { create_AgentToolControlClaim(input: $input) { _docID } }",
-                &serde_json::json!({"input": {"intent_doc_id": first, "intent_json": "{}", "agent_did": binding.agent_did, "receipt_json": "{}", "settled": true}}),
+                &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentToolControlClaim", serde_json::json!({"_filed_underID": session_doc, "intent_doc_id": first, "intent_json": "{}", "agent_did": binding.agent_did, "receipt_json": "{}", "settled": true})).await}),
                 gents_protocol::schemas::AGENT_TOOL_CONTROL_CLAIM,
             ).await?;
             Ok::<_, anyhow::Error>(gents_store::graphql::created_doc_id(&response, "AgentToolControlClaim")?)
@@ -899,53 +912,25 @@ async fn client_tool_control_claim_rechecks_native_authority_and_retains_committ
             .unwrap()
             .is_some(),
     ));
-    let unowned_intent = held_intent().await.unwrap();
+    let unowned_intent = intent_row(&held_intent().await.unwrap()).unwrap();
     let unowned = ConfigAccess::local(node.clone())
         .transact_write("test.control.unowned_intent", |txn| {
-            let unowned_intent = &unowned_intent;
-            Box::pin(async move {
-                let response = txn
-                    .execute_with_variables(
-                        "mutation($input: AgentToolControlMutationInputArg!) { create_AgentToolControl(input: $input) { _docID } }",
-                        &intent_row(unowned_intent)?,
-                    )
-                    .await?;
-                Ok::<_, anyhow::Error>(gents_store::graphql::created_doc_id(
-                    &response,
-                    "AgentToolControl",
-                )?)
-            })
+            Box::pin(txn.execute_with_variables(
+                "mutation($input: AgentToolControlMutationInputArg!) { create_AgentToolControl(input: $input) { _docID } }",
+                &unowned_intent,
+            ))
         })
-        .await
-        .expect("an intent row with no native owner");
-    let intent_rows = |doc: &str| {
-        format!(r#"{{ AgentToolControl(filter: {{ _docID: {{ _eq: "{doc}" }} }}) {{ _docID }} }}"#)
-    };
-    let unowned_rows = ConfigAccess::local(node.clone())
-        .execute(&intent_rows(&unowned))
-        .await
-        .unwrap();
-    assert_eq!(
-        unowned_rows["data"]["AgentToolControl"]
-            .as_array()
-            .map(Vec::len),
-        Some(1)
-    );
-    let unowned_rows = agent_access.execute(&intent_rows(&unowned)).await.unwrap();
-    assert_eq!(
-        unowned_rows["data"]["AgentToolControl"]
-            .as_array()
-            .map(Vec::len),
-        Some(0),
-        "the selected Agent reads no intent row that has no native owner, so the claim \
-         refuses it before the owner check"
+        .await;
+    assert!(
+        unowned
+            .as_ref()
+            .is_err_and(|error| error.is_create_refused()),
+        "no actor without standing in the session stores an intent for the Agent to claim: \
+         {unowned:?}"
     );
     claims.push((
         ("agent", None, "call", "doc", true, true, true, 0),
-        claim(&node, &agent_access, &agent, &unowned)
-            .await
-            .unwrap()
-            .is_some(),
+        unowned.is_ok(),
     ));
     let foreign_owned =
         persist_intent(&foreign_access, &held_intent().await.unwrap(), &agent).await;

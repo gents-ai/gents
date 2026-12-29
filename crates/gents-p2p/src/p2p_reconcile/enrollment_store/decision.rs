@@ -29,6 +29,7 @@ pub struct EnrollmentDecisionOutcome {
     pub state: &'static str,
     pub decision_doc_id: String,
     pub revision_doc_id: Option<String>,
+    pub authorization_sequence: Option<u64>,
     pub delivery_pending: bool,
     /// The member's Node administration removal waits for a client of the
     /// Node owner or a Node administrator (Lean
@@ -123,6 +124,7 @@ impl GraphqlEnrollmentStore {
             let request = active.request.clone();
             let decision_doc_id = active.decision_doc_id.clone();
             let revision_doc_id = active.revision_doc_id.clone();
+            let authorization_sequence = Some(active.revision.sequence);
             let route_receipt_doc_id = active.route_receipt_doc_id.clone();
             drop(_guard);
             let delivery_pending = self
@@ -138,6 +140,7 @@ impl GraphqlEnrollmentStore {
                 state: "approved",
                 decision_doc_id,
                 revision_doc_id: Some(revision_doc_id),
+                authorization_sequence,
                 delivery_pending,
                 administration_removal_pending: false,
             });
@@ -169,6 +172,7 @@ impl GraphqlEnrollmentStore {
                 state: "denied",
                 decision_doc_id,
                 revision_doc_id: None,
+                authorization_sequence: None,
                 delivery_pending,
                 administration_removal_pending,
             });
@@ -378,6 +382,7 @@ impl GraphqlEnrollmentStore {
             },
             decision_doc_id,
             revision_doc_id,
+            authorization_sequence: (kind == WireDecisionKind::Approved).then_some(sequence),
             delivery_pending,
             administration_removal_pending,
         })
@@ -418,6 +423,7 @@ impl GraphqlEnrollmentStore {
                 state: "revoked",
                 decision_doc_id: revoked.decision_doc_id,
                 revision_doc_id: Some(revoked.revision_doc_id),
+                authorization_sequence: Some(revoked.revision.sequence),
                 delivery_pending,
                 administration_removal_pending,
             });
@@ -521,6 +527,7 @@ impl GraphqlEnrollmentStore {
             state: "revoked",
             decision_doc_id: active.decision_doc_id,
             revision_doc_id: Some(revision_doc_id),
+            authorization_sequence: Some(sequence),
             delivery_pending,
             administration_removal_pending,
         })

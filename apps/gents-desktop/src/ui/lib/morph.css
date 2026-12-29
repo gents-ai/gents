@@ -1,22 +1,3 @@
-/* A card changing through useMorphCard (morph.ts): its box animates from one size
-   to the next while its old and new contents cross-fade at their own size,
-   top aligned, so text never stretches. Edges stacked behind a card follow
-   it. */
-::view-transition-group(.morph-card),
-::view-transition-group(.morph-edge) {
-  animation-duration: 240ms;
-  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
-}
-::view-transition-image-pair(.morph-card) {
-  overflow: clip;
-  border-radius: 1rem;
-}
-::view-transition-old(.morph-card),
-::view-transition-new(.morph-card) {
-  height: auto;
-  inset: 0 0 auto 0;
-  animation-duration: 240ms;
-}
 /* The shell's columns as the sidebar changes how it shows (sidebarChange.ts):
    each box moves and resizes while its old and new pictures cross-fade at
    their own size from its top left, so text never stretches; icons move on

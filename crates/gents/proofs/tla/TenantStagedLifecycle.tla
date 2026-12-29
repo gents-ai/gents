@@ -1,10 +1,10 @@
 ---- MODULE TenantStagedLifecycle ----
 \* lean: none
 \* crates: gents-store
-\* models: Identity.TenantEnrollment.suspendTenantStaged, Identity.TenantEnrollment.reactivateTenant, Identity.TenantEnrollment.deleteStagedObject, Identity.TenantEnrollment.stageWithdrawal, Identity.TenantEnrollment.staged_step_preserves_live_secret_custody, Identity.TenantMailbox.admitMailboxFiling, Identity.TenantMailbox.mailbox_routing_write_once_never_replaceable_across_staged_reachable
+\* models: Identity.TenantEnrollment.suspendTenantStaged, Identity.TenantEnrollment.reactivateTenant, Identity.TenantEnrollment.deleteStagedObject, Identity.TenantEnrollment.stageWithdrawal, Identity.TenantEnrollment.staged_step_preserves_live_secret_custody
 (***************************************************************************)
 (* Focused finite-state interleaving spec for the staged multi-tenant      *)
-(* lifecycle safeguards proved in TenantEnrollment.lean & TenantMailbox:   *)
+(* lifecycle safeguards proved in TenantEnrollment.lean:                   *)
 (*                                                                         *)
 (*  1. EnforceCustodyRestoreFilter: reactivateTenant drops any quarantined *)
 (*     tenant member who acquired runtime_reader / secret custody during   *)
@@ -16,9 +16,6 @@
 (*     inherits historical quarantined access on reactivation.             *)
 (*  4. EnforceWithdrawnActorExclusion: an actor with a pending withdrawal  *)
 (*     cannot stage a new approval or withdrawal.                          *)
-(*  5. PinSoleOwnerFallbackDirect: sole-owner automated mailbox fallback   *)
-(*     pins a direct recipient (not tenants#tenant_owner) so enrolling a   *)
-(*     second owner never widens read access to historical mailbox items.  *)
 (***************************************************************************)
 EXTENDS Integers
 
@@ -26,8 +23,7 @@ CONSTANTS
   EnforceCustodyRestoreFilter,
   EnforceQuarantineTenantDelete,
   EnforceBackendDeleteQuarantineCleanup,
-  EnforceWithdrawnActorExclusion,
-  PinSoleOwnerFallbackDirect
+  EnforceWithdrawnActorExclusion
 
 Users == {"u1", "u2"}
 
@@ -44,17 +40,13 @@ VARIABLES
   liveBackendGrantGen,
   quarantinedBackendGrantGen,
   pendingWithdrawal,
-  stagedByWithdrawn,
-  mailboxFiled,
-  mailboxPinnedReaders,
-  mailboxUsesLiveOwners
+  stagedByWithdrawn
 
 vars == <<
   tenantExists, tenantRegistered, liveMembers, liveOwners,
   quarantinedMembers, quarantinedOwners, secretCustodians,
   backendExists, backendGen, liveBackendGrantGen, quarantinedBackendGrantGen,
-  pendingWithdrawal, stagedByWithdrawn,
-  mailboxFiled, mailboxPinnedReaders, mailboxUsesLiveOwners
+  pendingWithdrawal, stagedByWithdrawn
 >>
 
 TypeOK ==
@@ -71,9 +63,6 @@ TypeOK ==
   /\ quarantinedBackendGrantGen \in {0, 1, 2}
   /\ pendingWithdrawal \subseteq Users
   /\ stagedByWithdrawn \in BOOLEAN
-  /\ mailboxFiled \in BOOLEAN
-  /\ mailboxPinnedReaders \subseteq Users
-  /\ mailboxUsesLiveOwners \in BOOLEAN
 
 Init ==
   /\ tenantExists = TRUE
@@ -89,9 +78,6 @@ Init ==
   /\ quarantinedBackendGrantGen = 0
   /\ pendingWithdrawal = {}
   /\ stagedByWithdrawn = FALSE
-  /\ mailboxFiled = FALSE
-  /\ mailboxPinnedReaders = {}
-  /\ mailboxUsesLiveOwners = FALSE
 
 \* ---- 1. Suspend & Reactivate with Quarantine & Role-Disjoint Restore ----
 
@@ -107,8 +93,7 @@ SuspendTenant ==
        IF liveBackendGrantGen # 0 THEN liveBackendGrantGen ELSE quarantinedBackendGrantGen
   /\ liveBackendGrantGen' = 0
   /\ UNCHANGED <<tenantExists, secretCustodians, backendExists, backendGen,
-                 pendingWithdrawal, stagedByWithdrawn,
-                 mailboxFiled, mailboxPinnedReaders, mailboxUsesLiveOwners>>
+                 pendingWithdrawal, stagedByWithdrawn>>
 
 \* Live DefraDB allows granting runtime_reader + secret custody to a DID with
 \* zero live tenant memberships (such as a quarantined member during suspension).
@@ -120,8 +105,7 @@ GrantRuntimeCustody(u) ==
   /\ UNCHANGED <<tenantExists, tenantRegistered, liveMembers, liveOwners,
                  quarantinedMembers, quarantinedOwners,
                  backendExists, backendGen, liveBackendGrantGen, quarantinedBackendGrantGen,
-                 pendingWithdrawal, stagedByWithdrawn,
-                 mailboxFiled, mailboxPinnedReaders, mailboxUsesLiveOwners>>
+                 pendingWithdrawal, stagedByWithdrawn>>
 
 ReactivateTenant ==
   /\ tenantExists
@@ -144,8 +128,7 @@ ReactivateTenant ==
   /\ liveBackendGrantGen' = quarantinedBackendGrantGen
   /\ quarantinedBackendGrantGen' = 0
   /\ UNCHANGED <<tenantExists, secretCustodians, backendExists, backendGen,
-                 pendingWithdrawal, stagedByWithdrawn,
-                 mailboxFiled, mailboxPinnedReaders, mailboxUsesLiveOwners>>
+                 pendingWithdrawal, stagedByWithdrawn>>
 
 \* ---- 2. Quarantine-Aware Tenant Delete & Recreate ----
 
@@ -159,8 +142,7 @@ DeleteTenant ==
   /\ UNCHANGED <<tenantRegistered, liveMembers, liveOwners,
                  quarantinedMembers, quarantinedOwners, secretCustodians,
                  backendExists, backendGen, liveBackendGrantGen, quarantinedBackendGrantGen,
-                 pendingWithdrawal, stagedByWithdrawn,
-                 mailboxFiled, mailboxPinnedReaders, mailboxUsesLiveOwners>>
+                 pendingWithdrawal, stagedByWithdrawn>>
 
 RecreateTenant ==
   /\ ~tenantExists
@@ -169,8 +151,7 @@ RecreateTenant ==
   /\ UNCHANGED <<liveMembers, liveOwners, quarantinedMembers, quarantinedOwners,
                  secretCustodians, backendExists, backendGen,
                  liveBackendGrantGen, quarantinedBackendGrantGen,
-                 pendingWithdrawal, stagedByWithdrawn,
-                 mailboxFiled, mailboxPinnedReaders, mailboxUsesLiveOwners>>
+                 pendingWithdrawal, stagedByWithdrawn>>
 
 \* ---- 3. Shared Backend Delete & Recreate While Tenant Suspended ----
 
@@ -182,8 +163,7 @@ DeleteBackend ==
        IF EnforceBackendDeleteQuarantineCleanup THEN 0 ELSE quarantinedBackendGrantGen
   /\ UNCHANGED <<tenantExists, tenantRegistered, liveMembers, liveOwners,
                  quarantinedMembers, quarantinedOwners, secretCustodians,
-                 backendGen, pendingWithdrawal, stagedByWithdrawn,
-                 mailboxFiled, mailboxPinnedReaders, mailboxUsesLiveOwners>>
+                 backendGen, pendingWithdrawal, stagedByWithdrawn>>
 
 RecreateBackend ==
   /\ ~backendExists
@@ -193,8 +173,7 @@ RecreateBackend ==
   /\ UNCHANGED <<tenantExists, tenantRegistered, liveMembers, liveOwners,
                  quarantinedMembers, quarantinedOwners, secretCustodians,
                  liveBackendGrantGen, quarantinedBackendGrantGen,
-                 pendingWithdrawal, stagedByWithdrawn,
-                 mailboxFiled, mailboxPinnedReaders, mailboxUsesLiveOwners>>
+                 pendingWithdrawal, stagedByWithdrawn>>
 
 \* ---- 4. Pending Withdrawal & Withdrawn-Actor Exclusion ----
 
@@ -207,8 +186,7 @@ StageMemberWithdrawal(actor, target) ==
   /\ stagedByWithdrawn' = (stagedByWithdrawn \/ (actor \in pendingWithdrawal))
   /\ UNCHANGED <<tenantExists, tenantRegistered, liveMembers, liveOwners,
                  quarantinedMembers, quarantinedOwners, secretCustodians,
-                 backendExists, backendGen, liveBackendGrantGen, quarantinedBackendGrantGen,
-                 mailboxFiled, mailboxPinnedReaders, mailboxUsesLiveOwners>>
+                 backendExists, backendGen, liveBackendGrantGen, quarantinedBackendGrantGen>>
 
 CompleteWithdrawalCleanup(target) ==
   /\ target \in pendingWithdrawal
@@ -219,22 +197,7 @@ CompleteWithdrawalCleanup(target) ==
   /\ quarantinedOwners' = quarantinedOwners \ {target}
   /\ UNCHANGED <<tenantExists, tenantRegistered, secretCustodians,
                  backendExists, backendGen, liveBackendGrantGen, quarantinedBackendGrantGen,
-                 stagedByWithdrawn, mailboxFiled, mailboxPinnedReaders, mailboxUsesLiveOwners>>
-
-\* ---- 5. Historical Sole-Owner Mailbox Filing & Second-Owner Join ----
-
-FileSoleOwnerMailbox ==
-  /\ tenantExists
-  /\ tenantRegistered
-  /\ ~mailboxFiled
-  /\ liveOwners = {"u1"}
-  /\ mailboxFiled' = TRUE
-  /\ mailboxPinnedReaders' = {"u1"}
-  /\ mailboxUsesLiveOwners' = ~PinSoleOwnerFallbackDirect
-  /\ UNCHANGED <<tenantExists, tenantRegistered, liveMembers, liveOwners,
-                 quarantinedMembers, quarantinedOwners, secretCustodians,
-                 backendExists, backendGen, liveBackendGrantGen, quarantinedBackendGrantGen,
-                 pendingWithdrawal, stagedByWithdrawn>>
+                 stagedByWithdrawn>>
 
 EnrollSecondOwner ==
   /\ tenantExists
@@ -249,8 +212,7 @@ EnrollSecondOwner ==
   /\ UNCHANGED <<tenantExists, tenantRegistered, quarantinedMembers, quarantinedOwners,
                  secretCustodians, backendExists, backendGen,
                  liveBackendGrantGen, quarantinedBackendGrantGen,
-                 pendingWithdrawal, stagedByWithdrawn,
-                 mailboxFiled, mailboxPinnedReaders, mailboxUsesLiveOwners>>
+                 pendingWithdrawal, stagedByWithdrawn>>
 
 Next ==
   \/ SuspendTenant
@@ -262,7 +224,6 @@ Next ==
   \/ RecreateBackend
   \/ \E a, t \in Users : StageMemberWithdrawal(a, t)
   \/ \E t \in Users : CompleteWithdrawalCleanup(t)
-  \/ FileSoleOwnerMailbox
   \/ EnrollSecondOwner
 
 Spec == Init /\ [][Next]_vars
@@ -280,11 +241,5 @@ NoStaleBackendGrantReuse ==
 
 NoWithdrawnActorStaging ==
   ~stagedByWithdrawn
-
-EffectiveMailboxReaders ==
-  IF mailboxUsesLiveOwners THEN liveOwners ELSE mailboxPinnedReaders
-
-NoHistoricalMailboxWidening ==
-  mailboxFiled => ("u2" \notin EffectiveMailboxReaders)
 
 ====

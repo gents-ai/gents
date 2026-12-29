@@ -1,5 +1,6 @@
 use super::embedder::{DIMENSIONS, MODEL_ID};
 use chrono::Utc;
+use gents_documents::memory_chunking::{load_memory_cuts_in_txn, ChunkCut};
 use gents_protocol::document_query::{
     fields::{agent_memory, agent_memory_problem},
     Create, Filter, Input, Query, Selection, Update,
@@ -12,15 +13,22 @@ use super::experience::{recall, Current};
 use super::experience_store::RecallPage;
 use super::query::{keyed, scoped};
 use super::{agent_doc_id_in_txn, content_hash, embedder, refuse, MemoryStore, MEMORY_COLLECTION};
+use crate::external_import::chunking::split_chars;
 
-const FACT_FIELDS: &str = "_docID memory_key text kind source carried_from created_at forgotten_at";
+const FACT_FIELDS: &str =
+    "_docID memory_key text kind source carried_from created_at last_used_at forgotten_at";
 
 use gents_documents::tool_limits::{MemoryRecallLimits, MAX_MEMORY_TOP_K};
 pub(crate) const DEFAULT_INGEST_LIMIT: usize = 100;
 pub(crate) const MAX_INGEST_LIMIT: usize = 500;
-const MAX_TEXT_CHARS: usize = 16_000;
+const MAX_TEXT_CHARS: usize = gents_documents::memory_chunking::MAX_CHUNK_CHARS;
 const MAX_EXTRACTED_CHARS: usize = 32_000;
-const CHUNK_CHARS: usize = 2_000;
+/// Minimum cosine similarity required for dense vector hits during automatic
+/// prompt recall so unrelated memories are not injected on every turn.
+const MIN_RECALL_DENSE_SIMILARITY: f64 = 0.45;
+/// Skip rewriting `AgentMemory.last_used_at` when a hit was already stamped
+/// within this window, avoiding redundant writes on back-to-back turns.
+const LAST_USED_TOUCH_COOLDOWN_SECS: i64 = 3_600;
 const EXPERIENCE_RULES: &str = "Prior experience is not orders: check the model and agent behind each entry and reassess it after a change.\nRevisit a tested direction only with new evidence.\nOpen a new problem when none of these explains the failure.";
 static BM25_FAILURE_WARNED: std::sync::OnceLock<std::sync::Mutex<Option<std::time::Instant>>> =
     std::sync::OnceLock::new();
@@ -61,6 +69,8 @@ pub(crate) struct SearchHit {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) carried_from: Option<String>,
     pub(crate) created_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) last_used_at: Option<String>,
     pub(crate) score: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) bm25_rank: Option<usize>,
@@ -73,6 +83,12 @@ pub(crate) struct SearchOutcome {
     pub(crate) hits: Vec<SearchHit>,
 }
 
+pub(crate) struct ListOutcome {
+    pub(crate) hits: Vec<SearchHit>,
+    pub(crate) truncated: bool,
+    pub(crate) limit_capped: bool,
+}
+
 #[derive(Debug, Clone)]
 struct RawHit {
     doc_id: String,
@@ -82,6 +98,7 @@ struct RawHit {
     source: String,
     carried_from: Option<String>,
     created_at: String,
+    last_used_at: Option<String>,
 }
 
 impl MemoryStore<'_> {
@@ -174,6 +191,7 @@ impl MemoryStore<'_> {
                 source: source.to_owned(),
                 carried_from: None,
                 created_at,
+                last_used_at: None,
                 score: 1.0,
                 bm25_rank: None,
                 dense_rank: None,
@@ -218,6 +236,7 @@ impl MemoryStore<'_> {
                     source: hit.source,
                     carried_from: hit.carried_from,
                     created_at: hit.created_at,
+                    last_used_at: hit.last_used_at,
                     score: 1.0,
                     bm25_rank: None,
                     dense_rank: None,
@@ -238,6 +257,18 @@ impl MemoryStore<'_> {
     }
 
     pub(crate) async fn search(&self, query: &str, limit: usize) -> anyhow::Result<SearchOutcome> {
+        let outcome = self.search_with_threshold(query, limit, None).await?;
+        let stale_ids = hits_needing_touch(&outcome.hits);
+        self.touch_last_used(&stale_ids).await;
+        Ok(outcome)
+    }
+
+    pub(crate) async fn search_with_threshold(
+        &self,
+        query: &str,
+        limit: usize,
+        min_dense_similarity: Option<f64>,
+    ) -> anyhow::Result<SearchOutcome> {
         let query = query.trim();
         if query.is_empty() {
             return Err(refuse("memory search query must not be empty"));
@@ -250,7 +281,7 @@ impl MemoryStore<'_> {
             doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
         );
         let bm25_query = format!(
-            "{{AgentMemory(filter: {filter}, limit: {pool}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID memory_key text kind source carried_from created_at _score: BM25(query: \"{}\", fields: [\"text\"]) }}}}",
+            "{{AgentMemory(filter: {filter}, limit: {pool}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID memory_key text kind source carried_from created_at last_used_at _score: BM25(query: \"{}\", fields: [\"text\"]) }}}}",
             gents_store::graphql::escape_graphql_string(query),
         );
         let vector = match self.embedder.embed_one(query.to_owned()).await {
@@ -264,7 +295,7 @@ impl MemoryStore<'_> {
             Some(vector) => {
                 let literal = super::vector_literal(&vector);
                 let dense_query = format!(
-                    "{{AgentMemory(filter: {filter}, limit: {pool}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID memory_key text kind source carried_from created_at _score: SIMILARITY(embedding: {{vector: [{literal}]}}) }}}}",
+                    "{{AgentMemory(filter: {filter}, limit: {pool}, order: [{{_alias: {{_score: DESC}}}}]) {{ _docID memory_key text kind source carried_from created_at last_used_at _score: SIMILARITY(embedding: {{vector: [{literal}]}}) }}}}",
                 );
                 let (bm25, dense) = nuclei::join!(
                     self.read_document(&bm25_query),
@@ -278,14 +309,14 @@ impl MemoryStore<'_> {
             ),
         };
         let bm25_rows = match bm25 {
-            Ok(value) => parse_rows(&value),
+            Ok(value) => parse_scored_rows(&value, Some(0.0), false),
             Err(error) => {
                 warn_once_a_minute(&BM25_FAILURE_WARNED, "memory BM25 search failed", &error);
                 Vec::new()
             }
         };
         let dense_rows = match dense {
-            Ok(value) => parse_rows(&value),
+            Ok(value) => parse_scored_rows(&value, min_dense_similarity, true),
             Err(error) => {
                 warn_once_a_minute(&DENSE_FAILURE_WARNED, "memory dense search failed", &error);
                 Vec::new()
@@ -309,16 +340,81 @@ impl MemoryStore<'_> {
         })
     }
 
-    pub(crate) async fn list(&self, limit: usize) -> anyhow::Result<Vec<SearchHit>> {
-        let limit = limit.clamp(1, MAX_MEMORY_TOP_K);
+    /// Best-effort single-transaction timestamp touch on recalled/searched
+    /// memory rows so `last_used_at` tracks actual usage without serial
+    /// per-row transactions, redundant concurrent writes, or failing a read.
+    pub(crate) async fn touch_last_used(&self, doc_ids: &[String]) {
+        if doc_ids.is_empty() {
+            return;
+        }
+        let now = Utc::now();
+        let used_at = now.to_rfc3339();
+        if let Err(error) = self
+            .access
+            .transact_write("tool.memory.touch_last_used", |txn| {
+                let used_at = &used_at;
+                Box::pin(async move {
+                    for doc_id in doc_ids {
+                        let current = txn
+                            .run(
+                                &Query::select(
+                                    Selection::new()
+                                        .field(agent_memory::LAST_USED_AT)
+                                        .field(agent_memory::FORGOTTEN_AT),
+                                )
+                                .doc_id(doc_id)
+                                .render(),
+                            )
+                            .await?;
+                        let Some(row) = current.pointer("/data/AgentMemory/0") else {
+                            continue;
+                        };
+                        if row
+                            .get("forgotten_at")
+                            .is_some_and(|value| !value.is_null())
+                        {
+                            continue;
+                        }
+                        let existing = row
+                            .get("last_used_at")
+                            .and_then(Value::as_str)
+                            .filter(|value| !value.is_empty());
+                        if !needs_last_used_touch(existing, now) {
+                            continue;
+                        }
+                        let mutation = Update::doc(
+                            doc_id,
+                            Input::new().set(agent_memory::LAST_USED_AT, used_at),
+                        )
+                        .returning(Selection::owned("_docID"))
+                        .render();
+                        txn.run(&mutation).await?;
+                    }
+                    Ok::<(), anyhow::Error>(())
+                })
+            })
+            .await
+        {
+            tracing::debug!(
+                count = doc_ids.len(),
+                %error,
+                "failed to batch-update AgentMemory.last_used_at"
+            );
+        }
+    }
+
+    pub(crate) async fn list(&self, requested_limit: usize) -> anyhow::Result<ListOutcome> {
+        let limit_capped = requested_limit > MAX_MEMORY_TOP_K;
+        let limit = requested_limit.clamp(1, MAX_MEMORY_TOP_K);
+        let fetch_limit = limit + 1;
         let value = self
             .read_document(&format!(
-                "{{AgentMemory(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{_agentID: {{_eq: \"{doc}\"}}}}, {{forgotten_at: {{_eq: null}}}}]}}, order: [{{created_at: DESC}}], limit: {limit}) {{ _docID memory_key text kind source carried_from created_at }}}}",
+                "{{AgentMemory(filter: {{_and: [{{agent_did: {{_eq: \"{agent}\"}}}}, {{_agentID: {{_eq: \"{doc}\"}}}}, {{forgotten_at: {{_eq: null}}}}]}}, order: [{{created_at: DESC}}], limit: {fetch_limit}) {{ _docID memory_key text kind source carried_from created_at last_used_at }}}}",
                 agent = gents_store::graphql::escape_graphql_string(self.agent_did),
                 doc = gents_store::graphql::escape_graphql_string(&self.agent_doc_id),
             ))
             .await?;
-        Ok(parse_rows(&value)
+        let mut hits: Vec<SearchHit> = parse_rows(&value)
             .into_iter()
             .map(|row| SearchHit {
                 doc_id: row.doc_id,
@@ -328,11 +424,19 @@ impl MemoryStore<'_> {
                 source: row.source,
                 carried_from: row.carried_from,
                 created_at: row.created_at,
+                last_used_at: row.last_used_at,
                 score: 0.0,
                 bm25_rank: None,
                 dense_rank: None,
             })
-            .collect())
+            .collect();
+        let truncated = hits.len() > limit;
+        hits.truncate(limit);
+        Ok(ListOutcome {
+            hits,
+            truncated,
+            limit_capped,
+        })
     }
 
     pub(crate) async fn forget(&self, memory_key: &str) -> anyhow::Result<usize> {
@@ -361,6 +465,20 @@ impl MemoryStore<'_> {
             .unwrap_or(0))
     }
 
+    async fn ingest_cut(&self) -> anyhow::Result<ChunkCut> {
+        let node_did = self.node_did.to_owned();
+        self.access
+            .transact_readonly("tool.memory.ingest_cut", |txn| {
+                let node_did = &node_did;
+                Box::pin(async move { load_memory_cuts_in_txn(txn, node_did).await })
+            })
+            .await
+            .map(|cuts| cuts.ingest)
+    }
+
+    /// Stores a session's messages as facts. They are the Agent's own memories,
+    /// which it may since have forgotten or shared, so a changed cut applies to
+    /// later calls and never rewrites them.
     pub(crate) async fn ingest(
         &self,
         session_id: &str,
@@ -369,9 +487,10 @@ impl MemoryStore<'_> {
         offset: usize,
     ) -> anyhow::Result<(usize, Option<usize>)> {
         let limit = limit.clamp(1, MAX_INGEST_LIMIT);
+        let filed_under = gents_protocol::session::filed_under_filter(self.node_did, session_id);
         let value = self
             .read_document(&format!(
-                "{{AgentMessage(filter: {{session_id: {{_eq: \"{}\"}}, node_did: {{_eq: \"{}\"}}}}, order: [{{sequence: ASC}}], limit: {limit}, offset: {offset}) {{ message_key sequence blocks }}}}",
+                "{{AgentMessage(filter: {{session_id: {{_eq: \"{}\"}}, node_did: {{_eq: \"{}\"}}, {filed_under}}}, order: [{{sequence: ASC}}], limit: {limit}, offset: {offset}) {{ message_key sequence blocks }}}}",
                 gents_store::graphql::escape_graphql_string(session_id),
                 gents_store::graphql::escape_graphql_string(self.node_did),
                 limit = limit + 1,
@@ -385,6 +504,7 @@ impl MemoryStore<'_> {
             .unwrap_or_default();
         let truncated = rows.len() > limit;
         rows.truncate(limit);
+        let cut = self.ingest_cut().await?;
         let mut stored = 0;
         for row in &rows {
             let mut text = String::new();
@@ -395,7 +515,7 @@ impl MemoryStore<'_> {
             if text.is_empty() {
                 continue;
             }
-            for chunk in chunks(text, CHUNK_CHARS) {
+            for chunk in chunks(text, cut) {
                 let (_, created) = self
                     .remember(
                         &chunk,
@@ -424,6 +544,55 @@ fn parse_rows(value: &Value) -> Vec<RawHit> {
         .and_then(Value::as_array)
         .map(|rows| rows.iter().filter_map(parse_row).collect())
         .unwrap_or_default()
+}
+
+fn parse_scored_rows(value: &Value, min_score: Option<f64>, inclusive: bool) -> Vec<RawHit> {
+    value
+        .pointer("/data/AgentMemory")
+        .and_then(Value::as_array)
+        .map(|rows| {
+            rows.iter()
+                .filter(|row| {
+                    let Some(score) = row
+                        .get("_score")
+                        .and_then(Value::as_f64)
+                        .filter(|score| score.is_finite())
+                    else {
+                        return false;
+                    };
+                    let Some(threshold) = min_score else {
+                        return true;
+                    };
+                    if inclusive {
+                        score >= threshold
+                    } else {
+                        score > threshold
+                    }
+                })
+                .filter_map(parse_row)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn needs_last_used_touch(last_used_at: Option<&str>, now: chrono::DateTime<Utc>) -> bool {
+    let Some(stamp) = last_used_at else {
+        return true;
+    };
+    let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(stamp) else {
+        return true;
+    };
+    now.signed_duration_since(parsed.with_timezone(&Utc))
+        .num_seconds()
+        >= LAST_USED_TOUCH_COOLDOWN_SECS
+}
+
+fn hits_needing_touch(hits: &[SearchHit]) -> Vec<String> {
+    let now = Utc::now();
+    hits.iter()
+        .filter(|hit| needs_last_used_touch(hit.last_used_at.as_deref(), now))
+        .map(|hit| hit.doc_id.clone())
+        .collect()
 }
 
 fn parse_row(row: &Value) -> Option<RawHit> {
@@ -459,6 +628,11 @@ fn parse_row(row: &Value) -> Option<RawHit> {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned(),
+        last_used_at: row
+            .get("last_used_at")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned),
     })
 }
 
@@ -474,6 +648,7 @@ fn fuse(bm25: Vec<RawHit>, dense: Vec<RawHit>, limit: usize) -> Vec<SearchHit> {
             source: hit.row.source,
             carried_from: hit.row.carried_from,
             created_at: hit.row.created_at,
+            last_used_at: hit.row.last_used_at,
             score: hit.score,
             bm25_rank: hit.bm25_rank,
             dense_rank: hit.dense_rank,
@@ -531,55 +706,47 @@ fn collect_text_bounded(value: &Value, out: &mut String, used_chars: &mut usize)
     }
 }
 
-fn chunks(text: &str, max: usize) -> Vec<String> {
-    let max = max.max(1);
+/// Packs whole words into chunks of at most `cut` characters, each opening
+/// with the words of the last that fit in its overlap. A word longer than a
+/// chunk is cut inside.
+fn chunks(text: &str, cut: ChunkCut) -> Vec<String> {
     let mut chunks = Vec::new();
-    let mut current = String::new();
-    let mut current_chars = 0;
+    let mut words = std::collections::VecDeque::new();
+    let mut used = 0;
+    let mut carried = 0;
     for word in text.split_whitespace() {
-        let word_chars = word.chars().count();
-        if word_chars > max {
-            if !current.is_empty() {
-                chunks.push(std::mem::take(&mut current));
-                current_chars = 0;
-            }
-            let mut slice = String::new();
-            let mut slice_chars = 0;
-            for ch in word.chars() {
-                slice.push(ch);
-                slice_chars += 1;
-                if slice_chars == max {
-                    chunks.push(std::mem::take(&mut slice));
-                    slice_chars = 0;
+        for piece in split_chars(word, cut.chars(), cut.overlap()) {
+            let piece_chars = piece.chars().count();
+            if used + piece_chars + usize::from(!words.is_empty()) > cut.chars() {
+                if words.len() > carried {
+                    chunks.push(words.make_contiguous().join(" "));
                 }
+                let room = cut.overlap().min(cut.chars() - piece_chars);
+                while !words.is_empty() && used + 1 > room {
+                    let first: String = words.pop_front().expect("nonempty overlap");
+                    used -= first.chars().count() + usize::from(!words.is_empty());
+                }
+                carried = words.len();
             }
-            if !slice.is_empty() {
-                current = slice;
-                current_chars = slice_chars;
-            }
-            continue;
+            used += piece_chars + usize::from(!words.is_empty());
+            words.push_back(piece);
         }
-        if current_chars > 0 && current_chars + word_chars + 1 > max {
-            chunks.push(std::mem::take(&mut current));
-            current_chars = 0;
-        }
-        if current_chars > 0 {
-            current.push(' ');
-            current_chars += 1;
-        }
-        current.push_str(word);
-        current_chars += word_chars;
     }
-    if !current.is_empty() {
-        chunks.push(current);
+    if words.len() > carried {
+        chunks.push(words.make_contiguous().join(" "));
     }
     chunks
 }
 
-fn format_section(outcome: &SearchOutcome, max_chars: usize) -> Option<String> {
+fn format_section_with_ids(
+    outcome: &SearchOutcome,
+    max_chars: usize,
+) -> Option<(String, Vec<String>)> {
     let mut section = String::from("<memory>\nStored memory relevant to this turn:\n");
     let mut used = section.chars().count() + "</memory>".len();
-    let mut added_any = false;
+    let mut added_ids = Vec::new();
+    let mut stale_ids = Vec::new();
+    let now = Utc::now();
     for hit in &outcome.hits {
         let origin = if hit.carried_from.is_some() {
             " (carried from another agent)"
@@ -593,13 +760,21 @@ fn format_section(outcome: &SearchOutcome, max_chars: usize) -> Option<String> {
         }
         used += line_chars;
         section.push_str(&line);
-        added_any = true;
+        added_ids.push(hit.doc_id.clone());
+        if needs_last_used_touch(hit.last_used_at.as_deref(), now) {
+            stale_ids.push(hit.doc_id.clone());
+        }
     }
-    if !added_any {
+    if added_ids.is_empty() {
         return None;
     }
     section.push_str("</memory>");
-    Some(section)
+    Some((section, stale_ids))
+}
+
+#[cfg(test)]
+fn format_section(outcome: &SearchOutcome, max_chars: usize) -> Option<String> {
+    format_section_with_ids(outcome, max_chars).map(|(section, _)| section)
 }
 
 const EXPERIENCE_HEADER: &str = "Problems by root cause (highest first):";
@@ -803,8 +978,20 @@ pub async fn inject(
         access,
         embedder: &embedder,
     };
-    let facts = match store.search(prompt, limits.top_k).await {
-        Ok(outcome) if !outcome.hits.is_empty() => format_section(&outcome, limits.max_fact_chars),
+    let facts = match store
+        .search_with_threshold(prompt, limits.top_k, Some(MIN_RECALL_DENSE_SIMILARITY))
+        .await
+    {
+        Ok(outcome) if !outcome.hits.is_empty() => {
+            if let Some((section, used_ids)) =
+                format_section_with_ids(&outcome, limits.max_fact_chars)
+            {
+                store.touch_last_used(&used_ids).await;
+                Some(section)
+            } else {
+                None
+            }
+        }
         Ok(_) => None,
         Err(error) => {
             tracing::warn!(%error, "memory fact retrieval failed; continuing without facts");
@@ -881,6 +1068,7 @@ mod tests {
             source: "test".to_owned(),
             carried_from: None,
             created_at: "2026-01-01T00:00:00Z".to_owned(),
+            last_used_at: None,
         }
     }
 
@@ -921,11 +1109,50 @@ mod tests {
     }
 
     #[test]
-    fn chunks_split_on_word_boundaries_under_the_limit() {
-        let chunks = chunks("alpha beta gamma delta epsilon", 11);
-        assert!(chunks.len() > 1);
-        assert!(chunks.iter().all(|chunk| chunk.len() <= 11));
-        assert_eq!(chunks.join(" "), "alpha beta gamma delta epsilon");
+    fn parse_scored_rows_filters_zero_bm25_and_low_dense_scores() {
+        let payload = serde_json::json!({
+            "data": {
+                "AgentMemory": [
+                    { "_docID": "d1", "memory_key": "k1", "text": "exact", "kind": "fact", "source": "agent", "created_at": "2026-01-01T00:00:00Z", "_score": 0.72 },
+                    { "_docID": "d2", "memory_key": "k2", "text": "weak", "kind": "fact", "source": "agent", "created_at": "2026-01-01T00:00:00Z", "_score": 0.20 },
+                    { "_docID": "d3", "memory_key": "k3", "text": "zero", "kind": "fact", "source": "agent", "created_at": "2026-01-01T00:00:00Z", "_score": 0.0 }
+                ]
+            }
+        });
+        let bm25 = parse_scored_rows(&payload, Some(0.0), false);
+        let bm25_ids: Vec<&str> = bm25.iter().map(|row| row.doc_id.as_str()).collect();
+        assert_eq!(bm25_ids, vec!["d1", "d2"]);
+
+        let dense = parse_scored_rows(&payload, Some(MIN_RECALL_DENSE_SIMILARITY), true);
+        let dense_ids: Vec<&str> = dense.iter().map(|row| row.doc_id.as_str()).collect();
+        assert_eq!(dense_ids, vec!["d1"]);
+    }
+
+    #[test]
+    fn chunks_pack_whole_words_and_share_the_configured_overlap() {
+        let words: Vec<String> = (0..200).map(|n| format!("word{n:03}")).collect();
+        let text = words.join(" ");
+        let cut = |chars, overlap| {
+            gents_documents::memory_chunking::MemoryCuts::resolve(Some(
+                &gents_documents::memory_chunking::MemoryChunking {
+                    ingest_chars: Some(chars),
+                    ingest_overlap_chars: Some(overlap),
+                    ..Default::default()
+                },
+            ))
+            .unwrap()
+            .ingest
+        };
+
+        assert_eq!(chunks(&text, cut(200, 0)).join(" "), text);
+        let shared = chunks(&text, cut(200, 40));
+        assert!(shared.iter().all(|chunk| chunk.chars().count() <= 200));
+        for pair in shared.windows(2) {
+            let opening: Vec<&str> = pair[1].split(' ').take(5).collect();
+            assert!(pair[0].ends_with(&opening.join(" ")), "{pair:?}");
+        }
+        let unbroken = "x".repeat(450);
+        assert_eq!(chunks(&unbroken, cut(200, 0)).concat(), unbroken);
     }
 
     #[test]
@@ -990,6 +1217,7 @@ mod tests {
                     source: "test".to_owned(),
                     carried_from: None,
                     created_at: "2026-01-01T00:00:00Z".to_owned(),
+                    last_used_at: None,
                     score: 1.0,
                     bm25_rank: Some(1),
                     dense_rank: Some(1),
@@ -1002,6 +1230,7 @@ mod tests {
                     source: "test".to_owned(),
                     carried_from: Some("did:agent:other".to_owned()),
                     created_at: "2026-01-01T00:00:00Z".to_owned(),
+                    last_used_at: None,
                     score: 0.9,
                     bm25_rank: Some(2),
                     dense_rank: Some(2),
@@ -1017,6 +1246,33 @@ mod tests {
             format_section(&outcome, 16).is_none(),
             "budget smaller than any hit must return None rather than an empty <memory> frame"
         );
+    }
+
+    #[test]
+    fn parse_scored_rows_drops_null_scores_and_cooldown_skips_recent_touches() {
+        let payload = serde_json::json!({
+            "data": {
+                "AgentMemory": [
+                    { "_docID": "doc-null", "memory_key": "k1", "text": "missing embedding", "kind": "fact", "source": "s", "created_at": "2026-01-01T00:00:00Z", "_score": null },
+                    { "_docID": "doc-low", "memory_key": "k2", "text": "low sim", "kind": "fact", "source": "s", "created_at": "2026-01-01T00:00:00Z", "_score": 0.2 },
+                    { "_docID": "doc-high", "memory_key": "k3", "text": "high sim", "kind": "fact", "source": "s", "created_at": "2026-01-01T00:00:00Z", "_score": 0.8 }
+                ]
+            }
+        });
+        let unfiltered = parse_scored_rows(&payload, None, true);
+        let ids: Vec<&str> = unfiltered.iter().map(|row| row.doc_id.as_str()).collect();
+        assert_eq!(ids, vec!["doc-low", "doc-high"]);
+
+        let thresholded = parse_scored_rows(&payload, Some(0.45), true);
+        let ids: Vec<&str> = thresholded.iter().map(|row| row.doc_id.as_str()).collect();
+        assert_eq!(ids, vec!["doc-high"]);
+
+        let now = Utc::now();
+        let recent = (now - chrono::Duration::minutes(10)).to_rfc3339();
+        let stale = (now - chrono::Duration::hours(2)).to_rfc3339();
+        assert!(needs_last_used_touch(None, now));
+        assert!(!needs_last_used_touch(Some(&recent), now));
+        assert!(needs_last_used_touch(Some(&stale), now));
     }
 
     #[nuclei::test]

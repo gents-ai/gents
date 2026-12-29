@@ -1,6 +1,7 @@
-type AgentSessionGoalReceipt @policy(id: "$household", resource: "goal_receipts") {
-    command_doc_id: String @index(unique: true) @immutable
-    command_id: String @index(unique: true) @immutable
+type AgentSessionGoalReceipt @governed(root: "gents") @policy(id: "$household", resource: "goal_receipts") @index(fields: ["_controlID"], unique: true) {
+    control: AgentSessionGoalControl @immutable @policy(relation: "parent")
+    command_doc_id: String @index @immutable
+    command_id: String @index @immutable
     receipt_json: String @immutable
     relationships_pending: Boolean @index
 }

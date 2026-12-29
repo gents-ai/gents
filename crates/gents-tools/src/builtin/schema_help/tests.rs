@@ -30,7 +30,7 @@ async fn call_raw(tool: &SchemaTool, value: Value) -> std::result::Result<String
     } else {
         tool.call_schema(args(value), &gents_loop::tool::ToolCallEnvelope::default())
             .await
-            .map_err(|error| error.0)
+            .map_err(|error| error.to_string())
     }
 }
 
@@ -2226,5 +2226,79 @@ async fn schema_read_only_aliases_execute_while_mutations_stay_strict() {
         );
     }
 
+    node.shutdown().await.unwrap();
+}
+
+#[nuclei::test]
+async fn collection_preview_remove_detects_soft_deleted_tombstones_and_arrays_help_documents_null_coercion(
+) {
+    let db = node().await;
+    let node = db.node.clone();
+    let tool = SchemaTool::new(node.clone());
+    let arrays_help = call_raw(&tool, json!({"argv": ["help", "fields", "arrays"]}))
+        .await
+        .unwrap();
+    assert!(
+        arrays_help.contains("[]") && arrays_help.contains("null"),
+        "arrays help should document empty array -> null coercion: {arrays_help}"
+    );
+
+    apply(
+        &tool,
+        json!({"argv":["collection","create"],"options":{"sdl":"type TombstoneProbe { title: String }"}}),
+    )
+    .await;
+    let created = ConfigAccess::write_local(
+        &node,
+        "schema_test.tombstone_seed",
+        r#"mutation { create_TombstoneProbe(input: {title: "gone"}) { _docID } }"#,
+    )
+    .await
+    .unwrap();
+    let doc_id = created["data"]["create_TombstoneProbe"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    ConfigAccess::write_local(
+        &node,
+        "schema_test.tombstone_delete",
+        &format!(
+            r#"mutation {{ delete_TombstoneProbe(docID: "{}") {{ _docID }} }}"#,
+            gents_store::graphql::escape_graphql_string(&doc_id)
+        ),
+    )
+    .await
+    .unwrap();
+
+    let refused = refusal(
+        &tool,
+        json!({"argv":["collection","preview","remove","TombstoneProbe"]}),
+    )
+    .await;
+    assert!(
+        refused["error"].as_str().unwrap().contains("tombstone"),
+        "{refused}"
+    );
+    assert_eq!(
+        refused["recovery"]["args"]["argv"],
+        json!(["schema", "collection", "preview", "empty", "TombstoneProbe"]),
+        "{refused}"
+    );
+
+    let empty_preview = call(&tool, refused["recovery"]["args"].clone()).await;
+    assert_eq!(empty_preview["loss"]["documents"], 1, "{empty_preview}");
+    assert_eq!(
+        empty_preview["loss"]["deleted_documents"], 1,
+        "{empty_preview}"
+    );
+    call(&tool, empty_preview["next_call"]["args"].clone()).await;
+
+    let remove_preview = call(
+        &tool,
+        json!({"argv":["collection","preview","remove","TombstoneProbe"]}),
+    )
+    .await;
+    let removed = call(&tool, remove_preview["next_call"]["args"].clone()).await;
+    assert_eq!(removed["result"]["removed"], json!(true), "{removed}");
     node.shutdown().await.unwrap();
 }

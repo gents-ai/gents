@@ -3,10 +3,10 @@ import { ChevronDown, UserPlus } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
 import { FieldRows } from "@gents/ui/components/field";
 import { cn } from "@gents/ui/lib/utils";
-import { DEFAULT_LEASE_SECONDS, type JoinRequest } from "../../../hooks/sharing";
+import { DEFAULT_LEASE_SECONDS, type JoinRequest } from "@/hooks/sharing";
 import { sayApproved, sayDenied } from "./decided";
-import { useSharingActions } from "@/hooks/useSharing";
-import { fullTime, shortTime } from "../TranscriptMarker";
+import { useSharingActions } from "@/ui/hooks/useSharing";
+import { fullTime, shortTime } from "@/ui/screens/TranscriptMarker";
 import {
   errorMessage,
   ItemRow,
@@ -15,6 +15,7 @@ import {
   partyName,
   scopeText,
 } from "./parts";
+import { useTimeFormat } from "@/ui/lib/times";
 
 /** The requests waiting for a decision, as one strip at the top of the
     section: its count, opening to each request with its lease, Approve and
@@ -77,6 +78,7 @@ function RequestRow({
   nodeName: string;
   request: JoinRequest;
 }) {
+  useTimeFormat();
   const sharing = useSharingActions();
   const [lease, setLease] = useState(String(DEFAULT_LEASE_SECONDS));
   const [busy, setBusy] = useState<"approve" | "deny" | null>(null);

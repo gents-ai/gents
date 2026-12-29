@@ -1,9 +1,9 @@
 import { Lock } from "lucide-react";
-import { href, navigate } from "@/lib/router";
-import { useNodeConfigReadOnly } from "@/hooks/useClient";
-import { useFleet } from "@/hooks/useFleet";
-import { nodeOf } from "../../../hooks/fleetStore";
-import { SectionedScreen } from "../SectionedScreen";
+import { href, navigate } from "@/ui/lib/router";
+import { useNodeConfigReadOnly } from "@/ui/hooks/useClient";
+import { useFleet } from "@/ui/hooks/useFleet";
+import { nodeOf } from "@/hooks/fleetStore";
+import { SectionedScreen } from "@/ui/screens/SectionedScreen";
 import { ReadOnlyConfig } from "./rows";
 import { isListed, useAgentSections } from "./sections";
 

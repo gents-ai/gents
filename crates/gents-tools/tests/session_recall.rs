@@ -8,6 +8,7 @@ use gents_session::test_support::{AgentHome, ClaimedRequest, Stage};
 use gents_store::config_client::ConfigAccess;
 use gents_store::identity::{KeyIdentity, NodeIdentity as _};
 use gents_tools::external_import::{search_session_chunks_in_txn, ChunkSearchScope};
+use gents_tools::memory::StaticEmbedder;
 use gents_tools::session_index::{reindex_sessions, SessionIndexOptions, TriggerKind};
 use gents_tools::session_recall::{inject, RecallRequest};
 
@@ -203,6 +204,35 @@ async fn recall_serves_each_requester_only_their_own_readable_sessions() {
         "the Agent itself may read every requester's session"
     );
 
+    let nearest = StaticEmbedder::load()
+        .await
+        .expect("the embedder")
+        .embed_one(PROMPT)
+        .await
+        .expect("embed the prompt");
+    let names_bob = serde_json::json!({ "input": {
+        "chunk_key": "alice-earlier:chunk", "session_id": "alice-earlier",
+        "_filed_underID": session_doc(&db.agent_access, "alice-earlier").await,
+        "node_did": db.node_did(), "agent_did": db.agent_did(),
+        "requester_did": bob.user.did(), "chunk_index": 99, "turn_start": 0, "turn_end": 0,
+        "text": format!("{PROMPT} NAMESBOB"), "content_hash": "names-bob", "embedding": nearest,
+        "created_at": "2026-01-01T00:00:00Z",
+    }});
+    db.agent_access
+        .transact_write("test.chunk_naming_another_requester", |txn| {
+            let input = &names_bob;
+            Box::pin(async move {
+                txn.execute_client_signed_create(
+                    "mutation($input: SessionSearchChunkMutationInputArg!) { create_SessionSearchChunk(input: $input) { _docID } }",
+                    input,
+                    gents_protocol::schemas::SESSION_SEARCH_CHUNK,
+                )
+                .await
+            })
+        })
+        .await
+        .expect("the Agent files the chunk");
+
     let limits = MemoryRecallLimits {
         inject_sessions: true,
         ..Default::default()
@@ -286,5 +316,88 @@ async fn recall_serves_each_requester_only_their_own_readable_sessions() {
         recalled(&db, Some(alice.user.did()), "alice-now", &limits).await,
         None,
         "a session the Agent may no longer read is not recalled"
+    );
+}
+
+/// A chunk naming one requester's session is that session's only when it is
+/// filed there, whatever its own fields say.
+#[nuclei::test]
+async fn recall_takes_no_chunk_filed_under_another_session() {
+    let db = AgentHome::start("session-recall-misfiled").await;
+    let alice = Requester {
+        user: &db.home.user,
+        access: db.home.user_access.clone(),
+    };
+    indexed_session(
+        &db,
+        &alice,
+        "earlier",
+        "The quorum checkpoint stalled because ALICEFINDING held the lock",
+    )
+    .await;
+    indexed_session(&db, &alice, "elsewhere", "an unrelated errand").await;
+    indexed_session(&db, &alice, "now", "quorum checkpoint ALICENOW").await;
+    let limits = MemoryRecallLimits {
+        inject_sessions: true,
+        ..Default::default()
+    };
+    let before = recalled(&db, Some(alice.user.did()), "now", &limits)
+        .await
+        .expect("the earlier session is recalled");
+    assert!(before.contains("ALICEFINDING"), "{before}");
+
+    let elsewhere = session_doc(&alice.access, "elsewhere").await;
+    let earlier = session_doc(&alice.access, "earlier").await;
+    for chunk_index in 100..140 {
+        let input = serde_json::json!({
+            "_filed_underID": elsewhere,
+            "chunk_key": format!("misfiled-{chunk_index}"),
+            "session_id": "earlier",
+            "session_doc_id": earlier,
+            "node_did": db.node_did(),
+            "agent_did": db.agent_did(),
+            "requester_did": alice.user.did(),
+            "chunk_index": chunk_index,
+            "turn_start": 1,
+            "turn_end": 1,
+            "text": format!("{PROMPT} {PROMPT} MISFILED"),
+            "content_hash": format!("misfiled-{chunk_index}"),
+            "created_at": "2030-01-01T00:00:00Z",
+        });
+        alice
+            .access
+            .transact_write("test.misfiled_chunk", |txn| {
+                let variables = serde_json::json!({ "input": input });
+                Box::pin(async move {
+                    txn.execute_client_signed_create(
+                        "mutation($input: SessionSearchChunkMutationInputArg!) { create_SessionSearchChunk(input: $input) { _docID } }",
+                        &variables,
+                        gents_protocol::schemas::SESSION_SEARCH_CHUNK,
+                    )
+                    .await
+                })
+            })
+            .await
+            .expect("the owner of a session files a chunk under it");
+    }
+    let node_did = db.node_did();
+    let visible = db
+        .agent_access
+        .execute(
+            r#"{ SessionSearchChunk(filter: { chunk_key: { _like: "misfiled-%" } }) { _docID } }"#,
+        )
+        .await
+        .expect("the Agent reads the chunks");
+    assert_eq!(
+        visible["data"]["SessionSearchChunk"]
+            .as_array()
+            .map(Vec::len),
+        Some(40),
+        "the Agent may read the misfiled chunks of {node_did}"
+    );
+
+    assert_eq!(
+        recalled(&db, Some(alice.user.did()), "now", &limits).await,
+        Some(before)
     );
 }

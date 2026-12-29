@@ -100,14 +100,14 @@ def summarize(paths):
         pending = {}
         by_node = defaultdict(list)
         started = {}
-        for timestamp, _, key, message, metrics in sorted(read_events(path)):
+        for timestamp, lineno, key, message, metrics in sorted(read_events(path)):
             counts[message] += 1
             observation = {"at": timestamp.isoformat(), **metrics}
             if message == SHUTDOWN:
                 interval = {SHUTDOWN: observation}
                 shutdowns.append(interval)
                 pending[key] = interval
-                by_node[metrics["process_id"], metrics["node_did"]].append((timestamp, interval))
+                by_node[metrics["process_id"], metrics["node_did"]].append(((timestamp, lineno), interval))
                 continue
             if message in (STOPPED, CANCEL_TIMEOUT):
                 interval = pending.get(key)
@@ -120,7 +120,7 @@ def summarize(paths):
                 continue
             identity = {"request_doc_id": key[0], "generation": key[1]}
             if message == START:
-                started[key] = timestamp
+                started[key] = (timestamp, lineno)
                 renewals[key] = {**identity, **observation, "polls": []}
                 continue
             if message in (POLL, GATE, FINISH):

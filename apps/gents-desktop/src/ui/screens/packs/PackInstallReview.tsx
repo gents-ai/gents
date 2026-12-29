@@ -24,9 +24,9 @@ import type {
   PackEditedChoice,
   PackInstallReport,
 } from "@source-inc/gents-desktop-client";
-import { useApp } from "@/app/AppContext";
-import { useUxPluginRecords } from "@/contrib/plugins-store";
-import { errorText } from "../../../lib/errorText";
+import { useApp } from "@/ui/app/AppContext";
+import { useUxPluginRecords } from "@/ui/contrib/plugins-store";
+import { errorText } from "@/lib/errorText";
 import {
   Select,
   SelectContent,
@@ -34,9 +34,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@gents/ui/components/select";
-import type { PackInstallChoice } from "../agent/usePackActions";
+import type { PackInstallChoice } from "@/ui/screens/agent/usePackActions";
 import { ItemIcon } from "./PackPage";
-import { AccessAsks, ErrorDetail, FolderAccess, Section } from "./PackCard";
+import { ErrorDetail } from "@/ui/components/ErrorDetail";
+import { AccessAsks, FolderAccess, Section } from "./PackCard";
 import {
   bytes,
   otherLabel,
@@ -46,7 +47,7 @@ import {
   sizeOf,
   useInstalledPacks,
 } from "./model";
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import {
   fileName,
   folderAccessOf,
@@ -59,7 +60,7 @@ import {
   refusalOf,
   type PackReviewApproval,
 } from "./review";
-import type { PackReviewRequest } from "@/lib/packReview";
+import type { PackReviewRequest } from "@/ui/lib/packReview";
 import { docRef, previewTree, requestedName, type SetAsideReview } from "./preview";
 
 type Read =

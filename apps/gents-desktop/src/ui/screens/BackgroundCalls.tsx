@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { SurfaceContext } from "@/app/surfaces";
+import type { SurfaceContext } from "@/ui/app/surfaces";
 import {
   ArrowLeft,
   Ban,
@@ -17,10 +17,13 @@ import { Input } from "@gents/ui/components/input";
 import { ScrollArea } from "@gents/ui/components/scroll-area";
 import { Spinner } from "@gents/ui/components/spinner";
 import { cn } from "@gents/ui/lib/utils";
-import { useApp } from "@/app/AppContext";
-import { openAt } from "@/app/messagePlaces";
-import { useSelectedSessionValue, useSessionFacts } from "@/hooks/useSelectedSession";
-import { toastFailure } from "@/lib/failure";
+import { useApp } from "@/ui/app/AppContext";
+import { openAt } from "@/ui/app/messagePlaces";
+import {
+  useSelectedSessionValue,
+  useSessionFacts,
+} from "@/ui/hooks/useSelectedSession";
+import { toastFailure } from "@/ui/lib/failure";
 import {
   isActive,
   nextWrite,
@@ -37,11 +40,11 @@ import {
 } from "./background";
 import { Hint } from "./Hint";
 import { isEnter } from "./shortcutKeys";
-import { useNow } from "@/lib/clock";
+import { useNow } from "@/ui/lib/clock";
 import { openTerminal, type LogTerminal } from "./terminal";
 import { useMinute } from "./time";
 import { StopButton } from "./WorkerActions";
-import { SEARCH_FIELD } from "@/lib/textAssist";
+import { SEARCH_FIELD } from "@/ui/lib/textAssist";
 
 function ToneIcon({ tone, className }: { tone: Tone; className?: string }) {
   return (

@@ -17,39 +17,34 @@ use crate::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-pub enum OutputFormat {
+pub enum JsonOutputFormat {
+    Json,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum TextJsonOutputFormat {
     Text,
+    Json,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum TableJsonOutputFormat {
     Table,
     Json,
-    Tree,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum TableJsonNdjsonOutputFormat {
+    Table,
+    Json,
     Ndjson,
 }
 
-impl OutputFormat {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Text => "text",
-            Self::Table => "table",
-            Self::Json => "json",
-            Self::Tree => "tree",
-            Self::Ndjson => "ndjson",
-        }
-    }
-
-    pub fn ensure_supported(self, command: &str, supported: &[Self]) -> Result<Self> {
-        if supported.contains(&self) {
-            return Ok(self);
-        }
-        let supported = supported
-            .iter()
-            .map(|format| format.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
-        anyhow::bail!(
-            "unsupported --output {} for {command}; supported values: {supported}",
-            self.as_str()
-        );
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum TextJsonNdjsonOutputFormat {
+    Text,
+    Json,
+    Ndjson,
 }
 
 #[derive(clap::Args, Clone, Debug, Default)]
@@ -642,7 +637,7 @@ pub struct StatusArgs {
         value_enum,
         help = "text (a short summary) or json (every field); defaults to text on a terminal and json otherwise"
     )]
-    pub output: Option<OutputFormat>,
+    pub output: Option<TextJsonOutputFormat>,
 }
 
 #[derive(clap::Args)]
@@ -961,9 +956,9 @@ pub struct PackInstallArgs {
     pub preview: bool,
     #[command(flatten)]
     pub scope: ScopeArgs,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Json,
-        help = "Report format; document/asset installs require json")]
-    pub output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = JsonOutputFormat::Json,
+        help = "Report format")]
+    pub output: JsonOutputFormat,
     #[arg(
         long,
         default_value_t = false,
@@ -1081,8 +1076,8 @@ pub struct JobPromoteArgs {
     pub agent: Option<String>,
     #[arg(long, help = "Pack registry base URL. Defaults to the public registry")]
     pub registry: Option<String>,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
-    pub output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = TextJsonOutputFormat::Text)]
+    pub output: TextJsonOutputFormat,
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import type { PluginApprovalRequest } from "@source-inc/gents-desktop-client";
 
-vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: vi.fn() }));
 
 const { windowListeners, unlisten, registration, environment, forward } = vi.hoisted(
   () => {
@@ -21,7 +21,7 @@ const { windowListeners, unlisten, registration, environment, forward } = vi.hoi
     };
   },
 );
-vi.mock("../src/lib/nativeShell", () => ({
+vi.mock("@/lib/nativeShell", () => ({
   inNativeShell: () => environment.native,
   windowLabel: () => environment.label,
   bringPluginPromptForward: forward,
@@ -36,7 +36,7 @@ vi.mock("../src/lib/nativeShell", () => ({
   },
 }));
 
-import { PluginAccessPrompt } from "../src/ui/screens/PluginAccessPrompt";
+import { PluginAccessPrompt } from "@/ui/screens/PluginAccessPrompt";
 import { renderIn, testApp } from "./app-fixture";
 
 const pending = vi.fn();
@@ -86,7 +86,7 @@ describe("PluginAccessPrompt", () => {
     subscribe.mockResolvedValue(undefined);
     unsubscribe.mockReset();
     unsubscribe.mockResolvedValue(undefined);
-    vi.mocked(toast.error).mockClear();
+    vi.mocked(toast).mockClear();
     environment.native = true;
     environment.label = "main";
     forward.mockClear();
@@ -323,7 +323,10 @@ describe("PluginAccessPrompt", () => {
     pending.mockResolvedValue({ requests: [] });
     const view = show();
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith("prompt registration failed"),
+      expect(toast).toHaveBeenCalledWith(
+        "Couldn’t listen for plugin requests: prompt registration failed",
+        expect.anything(),
+      ),
     );
     await act(async () => announceQueueChange());
     await act(async () => view.unmount());
@@ -342,7 +345,7 @@ describe("PluginAccessPrompt", () => {
     await act(async () => reject(new Error("prompt registration failed")));
     expect(unsubscribe).not.toHaveBeenCalled();
     expect(pending).not.toHaveBeenCalled();
-    expect(toast.error).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
   });
 
   it("reports a failed unregister without leaving an unhandled rejection", async () => {
@@ -352,7 +355,10 @@ describe("PluginAccessPrompt", () => {
     await waitFor(() => expect(pending).toHaveBeenCalledTimes(1));
     view.unmount();
     await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith("prompt removal failed"),
+      expect(toast).toHaveBeenCalledWith(
+        "Couldn’t stop listening for plugin requests: prompt removal failed",
+        expect.anything(),
+      ),
     );
   });
 
@@ -373,7 +379,12 @@ describe("PluginAccessPrompt", () => {
     show();
     await waitFor(() => expect(windowListeners.size).toBe(1));
     await act(async () => registration.reject!(new Error("no window")));
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("no window"));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        "Couldn’t listen for plugin requests: no window",
+        expect.anything(),
+      ),
+    );
     expect(pending).not.toHaveBeenCalled();
     expect(subscribe).not.toHaveBeenCalled();
     expect(unsubscribe).not.toHaveBeenCalled();

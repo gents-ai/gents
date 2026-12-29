@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 
-import { parseTranscriptDirective, resolveDirective } from "@/contrib/directives";
-import { registry } from "@/contrib/registry";
-import { TRANSCRIPT_DIRECTIVE_AREA } from "@/contrib/types";
-import { Markdown } from "@/screens/Markdown";
-import { TranscriptPanel } from "@/screens/Transcript";
-import { NO_PARENT } from "@/screens/parentWork";
-import { NO_WORKERS } from "@/screens/workers";
+import { parseTranscriptDirective, resolveDirective } from "@/ui/contrib/directives";
+import { registry } from "@/ui/contrib/registry";
+import { TRANSCRIPT_DIRECTIVE_AREA } from "@/ui/contrib/types";
+import { Markdown } from "@/ui/screens/Markdown";
+import { TranscriptPanel } from "@/ui/screens/Transcript";
+import { NO_PARENT } from "@/ui/screens/parentWork";
+import { NO_WORKERS } from "@/ui/screens/workers";
 import { renderIn, testApp } from "./app-fixture";
 import { assistantMessage, sessionSnapshot } from "./timeline-fixture";
 import type { RenderedTimelineItem } from "@source-inc/gents-desktop-client";
@@ -123,7 +123,7 @@ describe("Markdown directive rendering", () => {
     render(<Markdown>{`::hello{name="world"}`}</Markdown>);
     expect(screen.queryByTestId("hello-card")).toBeNull();
     expect(screen.getByText(`::hello{name="world"}`)).toBeInTheDocument();
-    /* the mailbox's shape: soft breaks on, directives not asked for */
+    /* soft breaks on, directives not asked for */
     render(<Markdown breaks>{`::hello{name="peer"}`}</Markdown>);
     expect(screen.queryByTestId("hello-card")).toBeNull();
   });

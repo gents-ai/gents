@@ -1,4 +1,4 @@
-import { useThisAppDid } from "@/hooks/useClient";
+import { useThisAppDid } from "@/ui/hooks/useClient";
 import { useState } from "react";
 import { Button } from "@gents/ui/components/button";
 import {
@@ -6,10 +6,10 @@ import {
   DropdownMenuItem,
 } from "@gents/ui/components/dropdown-menu";
 import { cn } from "@gents/ui/lib/utils";
-import type { SharingMember } from "../../../hooks/sharing";
-import { useSharingActions } from "@/hooks/useSharing";
-import { fullTime } from "../TranscriptMarker";
-import { span, useMinute } from "../time";
+import type { SharingMember } from "@/hooks/sharing";
+import { useSharingActions } from "@/ui/hooks/useSharing";
+import { fullTime } from "@/ui/screens/TranscriptMarker";
+import { span, useMinute } from "@/ui/screens/time";
 import {
   CopyButton,
   DAY_SECONDS,
@@ -22,6 +22,7 @@ import {
   scopeText,
   shortDid,
 } from "./parts";
+import { useTimeFormat } from "@/ui/lib/times";
 
 /* access that ends within this long is worth a look */
 const SOON_MS = 7 * DAY_SECONDS * 1000;
@@ -123,6 +124,7 @@ export function MemberRow({
 
 /* until when access lasts, in warning colour once it ends within a week */
 function Lease({ ends }: { ends: string | null }) {
+  useTimeFormat();
   const now = useMinute();
   if (ends === null) return <span>Doesn't lapse</span>;
   const left = Date.parse(ends) - now;

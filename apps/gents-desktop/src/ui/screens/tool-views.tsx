@@ -1,6 +1,6 @@
 import { Fragment, lazy, Suspense, useRef } from "react";
-import { shortPath } from "@/lib/paths";
-import { useHomeFolder } from "@/hooks/useHomeFolder";
+import { shortPath } from "@/ui/lib/paths";
+import { useHomeFolder } from "@/ui/hooks/useHomeFolder";
 import type {
   RenderedToolCallView,
   ToolDiffLineView,
@@ -9,14 +9,14 @@ import { ScrollArea } from "@gents/ui/components/scroll-area";
 import { cn } from "@gents/ui/lib/utils";
 import { Button } from "@gents/ui/components/button";
 import { toast } from "sonner";
-import { revealInFolder } from "../../lib/nativeShell";
-import { revealInFolderLabel } from "../../lib/shellPlatform";
-import { useFollowNewest } from "../lib/scroll";
-import { useHomeDid, useSelectedNode } from "../hooks/useClient";
-import { isWorkingNode } from "../lib/nodes";
+import { revealInFolder } from "@/lib/nativeShell";
+import { revealInFolderLabel } from "@/lib/shellPlatform";
+import { useFollowNewest } from "@/ui/lib/scroll";
+import { useHomeDid, useSelectedNode } from "@/ui/hooks/useClient";
+import { isWorkingNode } from "@/ui/lib/nodes";
 import { CopyButton } from "./Markdown";
 import { JobProgressCell } from "./JobProgressCell";
-import { stopSourceText } from "../../lib/reasonText";
+import { stopSourceText } from "@/lib/reasonText";
 import {
   diffText,
   duration,
@@ -24,6 +24,7 @@ import {
   lineCount,
   toolSummary,
 } from "./tool-summary";
+import { useTimeFormat } from "@/ui/lib/times";
 
 const pretty = (value: string) => {
   try {
@@ -44,6 +45,7 @@ export function ToolSummary({
   className?: string;
   withIcon?: boolean;
 }) {
+  useTimeFormat();
   const s = toolSummary(tool);
   const kind = withIcon && SAID_BY_ICON.has(s.kind) ? "" : s.kind;
   return (

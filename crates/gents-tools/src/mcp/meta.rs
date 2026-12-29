@@ -18,10 +18,9 @@ pub use describe::{DescribeToolArgs, DescribeToolTool};
 pub use discover::{DiscoverToolsArgs, DiscoverToolsTool};
 pub use shared::{MetaToolContext, MetaToolError};
 pub use task::{
-    cancel_remote_task_best_effort, dismiss_open_mcp_attention, effective_task_deadline,
-    run_mcp_task_poll_loop, with_mcp_task_background_binding, with_mcp_task_handoff,
-    McpTaskAttentionContext, McpTaskBackgroundBinding, McpTaskHandoff, McpTaskPromotion,
-    MCP_TASK_CANCEL_TIMEOUT,
+    cancel_remote_task_best_effort, effective_task_deadline, run_mcp_task_poll_loop,
+    with_mcp_task_background_binding, with_mcp_task_handoff, McpTaskBackgroundBinding,
+    McpTaskHandoff, McpTaskPromotion, MCP_TASK_CANCEL_TIMEOUT,
 };
 
 /// Lean `MCPHealth.Recovery.Listing`.

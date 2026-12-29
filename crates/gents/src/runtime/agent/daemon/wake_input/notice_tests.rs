@@ -222,6 +222,25 @@ async fn fail_child_request(
         .unwrap();
 }
 
+async fn install_general_agent(
+    admission: &gents_toolcalls::call::lifecycle::admission_fixture::PublishedAdmission,
+) {
+    let binding = gents_store::identity::provision_agent_identity_authorized(
+        &admission.node,
+        admission.runtime.as_ref(),
+        &identity::Did::new(admission.requester_identity.did()).unwrap(),
+    )
+    .await
+    .unwrap();
+    gents_inference::test_support::install_test_agent_binding_with_access(
+        &admission.node_did,
+        "general",
+        &binding,
+        &admission.client,
+    )
+    .await;
+}
+
 #[nuclei::test]
 async fn delegated_notice_avoids_double_escaping_and_reflects_bound_goal_status() {
     let (
@@ -244,7 +263,7 @@ async fn delegated_notice_avoids_double_escaping_and_reflects_bound_goal_status(
     let did = admission.node_did.clone();
     let access = admission.tool.access().unwrap();
     let signer = access.managed_agent_signer().unwrap();
-    gents_inference::test_support::install_test_agent(&node, &did, "general").await;
+    install_general_agent(&admission).await;
 
     let raw_answer = r#"check a < b && c > d and literal &lt;tag&gt;"#;
     complete_child_managed_verified(
@@ -327,7 +346,7 @@ async fn delegated_notice_detects_multi_hop_retry_recovery_and_supersession() {
     let did = admission.node_did.clone();
     let access = admission.tool.access().unwrap();
     let signer = access.managed_agent_signer().unwrap();
-    gents_inference::test_support::install_test_agent(&node, &did, "general").await;
+    install_general_agent(&admission).await;
 
     fail_child_request(
         &node,
@@ -450,7 +469,7 @@ async fn resumed_wake_project_history_respects_wake_created_at_against_earlier_i
     let did = admission.node_did.clone();
     let access = admission.tool.access().unwrap();
     let signer = access.managed_agent_signer().unwrap();
-    gents_inference::test_support::install_test_agent(&node, &did, "general").await;
+    install_general_agent(&admission).await;
 
     let parent_req = parent.request().clone();
     let parent_row = load_request_row(&access, &parent_req.doc_id).await;

@@ -495,12 +495,62 @@ mod tests {
                     timezone: "UTC".into(),
                     missed_run_policy: Some(CronMissedRunPolicy::LatestOnly),
                 },
+                "once" => ScheduleCadence::Once {
+                    at: at(case.input.due).to_rfc3339(),
+                },
                 other => panic!("unmodelled cadence {other}"),
             };
             let next =
                 advance_schedule_next_run_at(&cadence, at(case.input.due), at(case.input.now))
                     .unwrap();
-            case.check(u64::try_from(next.timestamp()).unwrap());
+            case.check(next.map(|dt| u64::try_from(dt.timestamp()).unwrap()));
+        }
+    }
+
+    #[test]
+    fn once_schedule_validates_rfc3339_seeds_at_and_never_rearms() {
+        use crate::automation::{advance_schedule_next_run_at, seed_schedule_next_run_at};
+        use crate::schedule::ScheduleCadence;
+
+        let valid = ScheduleCadence::Once {
+            at: "2026-06-15T12:30:00Z".into(),
+        };
+        valid.validate().unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 6, 15, 10, 0, 0).unwrap();
+        let expected_at = Utc.with_ymd_and_hms(2026, 6, 15, 12, 30, 0).unwrap();
+        assert_eq!(seed_schedule_next_run_at(&valid, now).unwrap(), expected_at);
+        assert_eq!(
+            advance_schedule_next_run_at(&valid, expected_at, expected_at).unwrap(),
+            None
+        );
+
+        let with_offset = ScheduleCadence::Once {
+            at: "2026-06-15T14:30:00+02:00".into(),
+        };
+        with_offset.validate().unwrap();
+        assert_eq!(
+            seed_schedule_next_run_at(&with_offset, now).unwrap(),
+            expected_at
+        );
+
+        let with_subsec = ScheduleCadence::Once {
+            at: "2026-06-15T12:30:00.250Z".into(),
+        };
+        with_subsec.validate().unwrap();
+        assert_eq!(
+            seed_schedule_next_run_at(&with_subsec, now).unwrap(),
+            Utc.with_ymd_and_hms(2026, 6, 15, 12, 30, 1).unwrap()
+        );
+
+        for invalid in ["", "   ", "not-a-timestamp", "2026-06-15 12:30:00"] {
+            assert!(
+                ScheduleCadence::Once {
+                    at: invalid.to_owned()
+                }
+                .validate()
+                .is_err(),
+                "{invalid:?} must be rejected"
+            );
         }
     }
 }

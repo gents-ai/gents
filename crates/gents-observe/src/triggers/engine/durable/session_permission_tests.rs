@@ -81,7 +81,7 @@ async fn modeled_task_receipt_shares_native_session_permissions() -> anyhow::Res
         &identity::Did::new(agent.did())?,
     )
     .await?;
-    let session_row = user.write("test.receipt.session", &format!("mutation {{create_AgentSession(input:{{node_did:\"{}\",session_id:\"session\",agent_did:\"{}\"}}){{_docID}}}}", escape_graphql_string(root.did()), escape_graphql_string(agent.did()))).await?;
+    let session_row = user.write("test.receipt.session", &gents_store::test_support::filed_rows_as(&user, &format!("mutation {{create_AgentSession(input:{{node_did:\"{}\",session_id:\"session\",agent_did:\"{}\"}}){{_docID}}}}", escape_graphql_string(root.did()), escape_graphql_string(agent.did()))).await).await?;
     let session_doc = gents_store::graphql::created_doc_id(&session_row, "AgentSession")?;
     user.add_resource_relationship("AgentSession", &session_doc, "parent", "agents", &agent_doc)
         .await?;
@@ -99,7 +99,7 @@ async fn modeled_task_receipt_shares_native_session_permissions() -> anyhow::Res
             let agent = &agent;
             let owner_did = &owner_did;
             Box::pin(async move {
-                let response = txn.execute(&format!("mutation {{create_TriggerFire(input:{{fire_key:\"{}\",owner_did:\"{owner_did}\",session_id:\"session\"}}){{_docID}}}}", escape_graphql_string(key))).await?;
+                let response = txn.execute( &gents_store::test_support::filed_rows_in_txn(txn, &format!("mutation {{create_TriggerFire(input:{{fire_key:\"{}\",owner_did:\"{owner_did}\",session_id:\"session\"}}){{_docID}}}}", escape_graphql_string(key))).await).await?;
                 let doc = gents_store::graphql::created_doc_id(&response, "TriggerFire")?;
                 txn.add_resource_relationship("TriggerFire", &doc, "parent", "sessions", session_doc).await?;
                 txn.add_actor_relationship("TriggerFire", &doc, "working_agent", &identity::Did::new(agent.did())?).await?;
@@ -113,7 +113,7 @@ async fn modeled_task_receipt_shares_native_session_permissions() -> anyhow::Res
         let agent = &agent;
         let owner_did = &owner_did;
         Box::pin(async move {
-            let response = txn.execute(&format!("mutation {{create_FireOutcome(input:{{handoff_id:\"outcome\",owner_did:\"{owner_did}\",session_id:\"session\"}}){{_docID}}}}")).await?;
+            let response = txn.execute( &gents_store::test_support::filed_rows_in_txn(txn, &format!("mutation {{create_FireOutcome(input:{{handoff_id:\"outcome\",owner_did:\"{owner_did}\",session_id:\"session\"}}){{_docID}}}}")).await).await?;
             let doc = gents_store::graphql::created_doc_id(&response, "FireOutcome")?;
             txn.add_resource_relationship("FireOutcome", &doc, "parent", "sessions", session_doc).await?;
             txn.add_actor_relationship("FireOutcome", &doc, "working_agent", &identity::Did::new(agent.did())?).await?;
@@ -143,7 +143,7 @@ async fn modeled_task_receipt_shares_native_session_permissions() -> anyhow::Res
         let owner_did = &owner_did;
         let reader = supervisor_identity.did();
         Box::pin(async move {
-            let response = txn.execute(&format!("mutation {{create_FireOutcome(input:{{handoff_id:\"requested\",owner_did:\"{owner_did}\",session_id:\"session\"}}){{_docID}}}}")).await?;
+            let response = txn.execute( &gents_store::test_support::filed_rows_in_txn(txn, &format!("mutation {{create_FireOutcome(input:{{handoff_id:\"requested\",owner_did:\"{owner_did}\",session_id:\"session\"}}){{_docID}}}}")).await).await?;
             let doc = gents_store::graphql::created_doc_id(&response, "FireOutcome")?;
             crate::triggers::engine::durable::stage_session_child_relationships(txn, "FireOutcome", &doc, session_doc, agent.did()).await?;
             crate::triggers::engine::durable::stage_outcome_reader(txn, &doc, reader).await?;
@@ -255,7 +255,7 @@ async fn recover_outcomes_paginates_keyset_and_skips_published_and_non_terminal(
     )
     .await;
     let agent_binding = gents_inference::test_support::default_agent(&signed_home).await;
-    let (store, _user, _access) = signed_home.into_parts();
+    let (store, _user, user_access) = signed_home.into_parts();
     let node = store.node.clone();
     let owner = store.node_identity.did().to_owned();
     let owner_did = identity::Did::new(&owner)?;
@@ -340,27 +340,75 @@ async fn recover_outcomes_paginates_keyset_and_skips_published_and_non_terminal(
     agent_access
         .write(
             "test.seed_recover_sessions",
-            &format!("mutation {{ create_AgentSession(input: {sessions_lit}) {{ _docID }} }}"),
+            &gents_store::test_support::filed_rows_as(
+                &agent_access,
+                &format!("mutation {{ create_AgentSession(input: {sessions_lit}) {{ _docID }} }}"),
+            )
+            .await,
         )
         .await?;
     agent_access
         .write(
             "test.seed_recover_fires",
-            &format!("mutation {{ create_TriggerFire(input: {fires_lit}) {{ _docID }} }}"),
+            &gents_store::test_support::filed_rows_as(
+                &agent_access,
+                &format!("mutation {{ create_TriggerFire(input: {fires_lit}) {{ _docID }} }}"),
+            )
+            .await,
         )
         .await?;
     agent_access
         .write(
             "test.seed_recover_outcomes",
-            &format!("mutation {{ create_FireOutcome(input: {outcomes_lit}) {{ _docID }} }}"),
+            &gents_store::test_support::filed_rows_as(
+                &agent_access,
+                &format!("mutation {{ create_FireOutcome(input: {outcomes_lit}) {{ _docID }} }}"),
+            )
+            .await,
         )
         .await?;
     agent_access
         .write(
             "test.seed_recover_requests",
-            &format!("mutation {{ create_AgentRequest(input: {requests_lit}) {{ _docID }} }}"),
+            &gents_store::test_support::filed_rows_as(
+                &agent_access,
+                &format!("mutation {{ create_AgentRequest(input: {requests_lit}) {{ _docID }} }}"),
+            )
+            .await,
         )
         .await?;
+
+    let unpublished =
+        gents_protocol::trigger_delivery::FireIdentity::schedule(&owner, "trig-recover", "occ-066");
+    for (kind, row) in [
+        (
+            ("TriggerFire", gents_protocol::schemas::TRIGGER_FIRE),
+            serde_json::json!({
+                "fire_key": "undecodable", "owner_did": owner, "emit_outcome": true,
+                "request_id": unpublished.request_id(), "session_id": unpublished.session_id(),
+                "created_at": "2026-10-01T00:00:00Z",
+            }),
+        ),
+        (
+            ("AgentRequest", gents_protocol::schemas::AGENT_REQUEST),
+            serde_json::json!({
+                "request_id": unpublished.request_id(), "session_id": unpublished.session_id(),
+                "retry_key": "foreign", "purpose": "normal", "node_did": owner,
+                "agent_did": agent_binding.agent_did, "content": "foreign",
+                "lifecycle_state": "processing", "created_at": "2026-10-01T00:00:00Z",
+            }),
+        ),
+    ] {
+        gents_session::test_support::file_row(
+            &user_access,
+            &owner,
+            "foreign-session",
+            &agent_binding.agent_did,
+            kind,
+            row,
+        )
+        .await;
+    }
 
     let recovered = super::recovery::recover_outcomes_with_access(
         &agent_access,
@@ -390,6 +438,39 @@ async fn recover_outcomes_paginates_keyset_and_skips_published_and_non_terminal(
     )
     .await?;
     assert_eq!(second, 0, "idempotent second pass writes zero outcomes");
+
+    gents_session::test_support::file_row(
+        &agent_access,
+        &owner,
+        unpublished.session_id().as_str(),
+        &agent_binding.agent_did,
+        ("TriggerFire", gents_protocol::schemas::TRIGGER_FIRE),
+        serde_json::json!({
+            "fire_key": "undecodable", "owner_did": "did:key:elsewhere", "emit_outcome": true,
+            "request_id": unpublished.request_id(), "session_id": unpublished.session_id(),
+            "goal_id": "goal", "created_at": "2026-10-01T00:00:00Z",
+        }),
+    )
+    .await;
+    agent_access
+        .transact_write("test.outcomes_of_one_owner", |txn| {
+            let (owner, fire) = (&owner, &unpublished);
+            Box::pin(async move {
+                let (session, now) = (fire.session_id(), "2026-10-01T00:00:00Z");
+                super::publish_request_outcome(
+                    txn,
+                    owner,
+                    &session,
+                    &fire.request_id(),
+                    gents_protocol::request_lifecycle::RequestLifecycleState::Completed,
+                    "completed",
+                    now,
+                )
+                .await?;
+                super::publish_goal_outcomes(txn, owner, &session, "goal", "completed", now).await
+            })
+        })
+        .await?;
 
     let _ = owner_did;
     node.shutdown().await?;

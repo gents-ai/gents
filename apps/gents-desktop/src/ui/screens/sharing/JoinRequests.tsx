@@ -1,8 +1,8 @@
 import { FieldLegend, FieldRow, FieldRows, FieldSet } from "@gents/ui/components/field";
 import { Skeleton } from "@gents/ui/components/skeleton";
-import type { SharingState } from "../../../hooks/sharing";
-import type { NodeView } from "../../../hooks/fleetStore";
-import { useSharing } from "@/hooks/useSharing";
+import type { SharingState } from "@/hooks/sharing";
+import type { NodeView } from "@/hooks/fleetStore";
+import { useSharing } from "@/ui/hooks/useSharing";
 import { historyNote } from "./History";
 import { RequestsStrip } from "./Requests";
 import { missingText, SharingTabs } from "./SharingTabs";

@@ -33,11 +33,24 @@ const SEARCH_PREFIX: &str = "search: ";
 const NO_MATCH: &str = " (no match)";
 
 pub fn draw(app: &App, frame: &mut Frame) {
-    paint(app, frame);
+    let _ = draw_frame(app, frame);
+}
+
+/// Draws `app` into `frame`, resolving its theme, and returns the exact
+/// approval prompt identities whose choice rows were rendered on screen.
+pub fn draw_frame(app: &App, frame: &mut Frame) -> Vec<String> {
+    let drawn = paint_frame(app, frame);
     theme::resolve(frame.buffer_mut(), app.theme);
+    drawn
 }
 
 pub fn paint(app: &App, frame: &mut Frame) {
+    let _ = paint_frame(app, frame);
+}
+
+/// Paints `app` into `frame` and returns every approval prompt identity whose
+/// choice rows were actually rendered into the buffer.
+pub fn paint_frame(app: &App, frame: &mut Frame) -> Vec<String> {
     let area = frame.area();
     let buf = frame.buffer_mut();
     buf.set_style(area, Style::new().fg(theme::DEFAULT).bg(theme::BG));
@@ -47,25 +60,28 @@ pub fn paint(app: &App, frame: &mut Frame) {
         ))
         .wrap(Wrap { trim: true })
         .render(area, buf);
-        return;
+        return Vec::new();
     };
     let searching = app.ctx() == KeyCtx::SearchLine;
     let focused = |pane| app.focus == pane && !searching;
     if let Some(rect) = panes.sessions {
         sessions::draw(app, rect, focused(Pane::Sessions), buf);
     }
-    agent::draw(app, panes.agent, focused(Pane::Agent), buf);
-    match panes.right {
-        Right::None => {}
+    let agent_prompt = agent::draw(app, panes.agent, focused(Pane::Agent), buf);
+    let sidebar_prompt = match panes.right {
+        Right::None => None,
         // Expanded, the pane's layer covers it; the edges and the status row would show it.
-        Right::Sidebar(_) if app.expanded_open() => {}
-        Right::Rail(rect) => sidebar::draw_rail(app, rect, buf),
+        Right::Sidebar(_) if app.expanded_open() => None,
+        Right::Rail(rect) => {
+            sidebar::draw_rail(app, rect, buf);
+            None
+        }
         Right::Sidebar(rect) => sidebar::draw(app, rect, focused(Pane::Sidebar), buf),
-    }
+    };
     if let Some(search) = &app.search {
         draw_search(app, search, searching, buf);
     }
-    layers::draw(app, panes.above_status(area.width), buf);
+    let layer_prompt = layers::draw(app, panes.above_status(area.width), buf);
     status::draw(app, panes.status, buf);
     match (app.ctx(), &app.search) {
         (KeyCtx::Input, _) => {
@@ -90,6 +106,30 @@ pub fn paint(app: &App, frame: &mut Frame) {
         }
         _ => {}
     }
+    let mut drawn = Vec::new();
+    if app.layers.is_empty() {
+        if let Some(id) = agent_prompt {
+            drawn.push(id);
+        }
+        if let Some(id) = sidebar_prompt {
+            if !drawn.contains(&id) {
+                drawn.push(id);
+            }
+        }
+    } else if let Some(id) = layer_prompt {
+        drawn.push(id);
+    }
+    drawn
+}
+
+/// Renders `app` into a scratch frame at `app.size` and returns the approval
+/// prompt identities whose choice rows were drawn.
+pub(crate) fn rendered_prompts(app: &App) -> Vec<String> {
+    let backend = ratatui::backend::TestBackend::new(app.size.0, app.size.1);
+    let mut terminal = ratatui::Terminal::new(backend).expect("in-memory TestBackend");
+    let mut drawn = Vec::new();
+    let _ = terminal.draw(|frame| drawn = paint_frame(app, frame));
+    drawn
 }
 
 fn search_miss(app: &App, search: &Search) -> &'static str {

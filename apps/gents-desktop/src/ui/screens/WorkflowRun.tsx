@@ -1,16 +1,17 @@
+import { dateAndTime, useTimeFormat } from "@/ui/lib/times";
 import { useEffect, useState } from "react";
 import { History, Pause, Square } from "lucide-react";
 import type { JobControlKind } from "@source-inc/gents-desktop-client/generated/JobControlKind";
 import type { JobView } from "@source-inc/gents-desktop-client/generated/JobView";
 import { Button } from "@gents/ui/components/button";
-import { useApp } from "@/app/AppContext";
-import { duration } from "@/lib/duration";
-import { errorText } from "../../lib/errorText";
-import { nodeOf } from "../../hooks/fleetStore";
-import { useFleet } from "../hooks/useFleet";
-import { useHomeDid } from "../hooks/useClient";
-import { isLocalNode } from "../lib/firstRun";
-import { toastFailure } from "../lib/failure";
+import { useApp } from "@/ui/app/AppContext";
+import { duration } from "@/ui/lib/duration";
+import { errorText } from "@/lib/errorText";
+import { nodeOf } from "@/hooks/fleetStore";
+import { useFleet } from "@/ui/hooks/useFleet";
+import { useHomeDid } from "@/ui/hooks/useClient";
+import { isLocalNode } from "@/ui/lib/firstRun";
+import { toastFailure } from "@/ui/lib/failure";
 import { Hint } from "./Hint";
 import {
   JobAgents,
@@ -22,7 +23,7 @@ import {
 import { PromoteWorkflowDialog } from "./PromoteWorkflowDialog";
 
 export const runAt = (ms: number) =>
-  new Date(ms).toLocaleString(undefined, {
+  dateAndTime(ms, {
     month: "short",
     day: "numeric",
     hour: "numeric",
@@ -96,6 +97,7 @@ export function WorkflowRunView({
   run: WorkflowRunRead;
   onLeave: (toComposer: boolean) => void;
 }) {
+  useTimeFormat();
   const { actions } = useApp();
   const answerJob = useAnswerJob();
   const homeDid = useHomeDid();

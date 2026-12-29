@@ -11,7 +11,7 @@ import {
   isWakePrompt,
   liveGroup,
   thoughtWords,
-} from "@/screens/transcript-groups";
+} from "@/ui/screens/transcript-groups";
 import { assistantMessage, liveAssistant, userMessage } from "./timeline-fixture";
 
 let seq = 0;

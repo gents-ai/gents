@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { asksSystem, notifyDue } from "../../src/ui/lib/notify/permission";
-import type { NotifyPermission } from "../../src/ui/lib/notify/platform";
+import { asksSystem, notifyDue } from "@/ui/lib/notify/permission";
+import type { NotifyPermission } from "@/ui/lib/notify/platform";
 import { loadLeanFamilyCases } from "./leanGenerator";
 
 it("tells, offers once or drops what falls due as the model decides, from the speaking window only", async () => {

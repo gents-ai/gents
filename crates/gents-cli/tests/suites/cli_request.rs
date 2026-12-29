@@ -26,7 +26,7 @@ async fn request_show_expanded_view_surfaces_background_tools_and_child_lineage(
                 create_AgentRequest(input: {{purpose: "normal", 
                     request_id: "{parent_request_id}",
                     node_did: "{node_did}",
-                    agent_did: "parent-agent",
+                    agent_did: "{node_did}",
                     session_id: "{session_id}",
                     content: "parent request that started a session",
                     lifecycle_state: "processing",
@@ -68,6 +68,32 @@ async fn request_show_expanded_view_surfaces_background_tools_and_child_lineage(
     )
     .await?;
     let tool_call_doc_id = doc_id_from_create(&tool_create, "create_AgentToolCall")?;
+    let child_session = create_started_session(
+        &graphql,
+        gents_protocol::session::AgentSession {
+            session_id: child_session_id.clone(),
+            node_did: node_did.clone(),
+            requester_did: Some(node_did.clone()),
+            agent_did: "child-agent".to_owned(),
+            created_at: "2026-05-20T10:00:03Z".to_owned(),
+            closed_at: None,
+            archived_at: None,
+            archive_revision: 0,
+            stopped_at: None,
+            title: None,
+            tags: Vec::new(),
+            provenance: None,
+            observation: None,
+        },
+        gents_protocol::session::SessionReference {
+            node_did: node_did.clone(),
+            session_id: session_id.clone(),
+            requester_did: None,
+        },
+        &parent_doc_id,
+        &tool_call_doc_id,
+    )
+    .await?;
     let child_create = graphql_query(
         &graphql,
         &format!(
@@ -96,32 +122,11 @@ async fn request_show_expanded_view_surfaces_background_tools_and_child_lineage(
     )
     .await?;
     let child_doc_id = doc_id_from_create(&child_create, "create_AgentRequest")?;
-    create_started_session(
+    record_session_creation(
         &graphql,
         &identity_from_init(&init)?,
-        gents_protocol::session::AgentSession {
-            session_id: child_session_id.clone(),
-            node_did: node_did.clone(),
-            requester_did: Some(node_did.clone()),
-            agent_did: "child-agent".to_owned(),
-            created_at: "2026-05-20T10:00:03Z".to_owned(),
-            closed_at: None,
-            archived_at: None,
-            archive_revision: 0,
-            stopped_at: None,
-            title: None,
-            tags: Vec::new(),
-            provenance: None,
-            observation: None,
-        },
-        gents_protocol::session::SessionReference {
-            node_did: node_did.clone(),
-            session_id: session_id.clone(),
-            requester_did: None,
-        },
-        &parent_doc_id,
+        child_session,
         &child_doc_id,
-        &tool_call_doc_id,
     )
     .await?;
 
@@ -221,13 +226,14 @@ async fn request_show_expanded_view_surfaces_background_tools_and_child_lineage(
             r#"mutation {{
                 create_AgentRequest(input: {{purpose: "normal",
                     request_id: "{limited_request_id}", node_did: "{node_did}",
-                    agent_did: "parent-agent", session_id: "{session_id}",
+                    agent_did: "{node_did}", session_id: "{session_id}",
                     content: "limited", lifecycle_state: "failed",
                     failure_reason: "{failure}", created_at: "2026-05-20T10:01:00Z"
                 }}) {{ _docID }}
                 create_InferenceCall(input: {{
                     call_id: "{limited_request_id}-call", request_id: "{limited_request_id}",
-                    call_seq: 1, backend_id: "studios-cluster", agent_did: "parent-agent",
+                    session_id: "{session_id}",
+                    call_seq: 1, backend_id: "studios-cluster", agent_did: "{node_did}",
                     node_did: "{node_did}", call_kind: "inference", attempt: 1,
                     call_state: "failed", failure_reason: "{failure}",
                     provider_limit: "{usage_limited}",
@@ -268,23 +274,115 @@ async fn request_show_expanded_view_surfaces_background_tools_and_child_lineage(
     Ok(())
 }
 
+/// The backlog names an agent this node does not run, so nothing but the
+/// command settles it.
+#[nuclei::test(threads = 2)]
+async fn request_stop_backlog_ends_a_triggers_pending_requests_a_run_at_a_time() -> Result<()> {
+    let home = CliServedMockHome::builder("cli-stop-backlog").initialize()?;
+    let node_did = home.node_did().to_owned();
+    let served = home.serve().await?;
+    let home_dir = served.home_dir().to_path_buf();
+    let graphql = served.graphql().to_owned();
+    for (index, cause) in [
+        r#"execution_origin: "scheduled", caused_by_trigger_kind: "event", caused_by_trigger_id: "flood""#,
+        r#"execution_origin: "scheduled", caused_by_trigger_kind: "event", caused_by_trigger_id: "flood""#,
+        r#"execution_origin: "scheduled", caused_by_trigger_kind: "event", caused_by_trigger_id: "flood""#,
+        r#"execution_origin: "scheduled", caused_by_trigger_kind: "event", caused_by_trigger_id: "other""#,
+        r#"execution_origin: "interactive""#,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        graphql_query(
+            &graphql,
+            &format!(
+                r#"mutation {{ create_AgentRequest(input: {{ purpose: "normal",
+                    request_id: "backlog-{index}", node_did: "{node_did}",
+                    requester_did: "{node_did}", agent_did: "absent-agent",
+                    session_id: "backlog-session-{index}", content: "fire {index}",
+                    lifecycle_state: "pending", {cause},
+                    created_at: "2026-05-20T10:00:0{index}Z", retry_count: 0
+                }}) {{ _docID }} }}"#
+            ),
+        )
+        .await?;
+    }
+    let sessions_before = graphql_query(
+        &graphql,
+        r#"{ AgentSession(filter: { agent_did: { _eq: "absent-agent" } }, order: { session_id: ASC }) { session_id observation } }"#,
+    )
+    .await?["data"]["AgentSession"]
+        .clone();
+    let stop = [
+        "utils",
+        "debug",
+        "request",
+        "stop-backlog",
+        "--graphql",
+        &graphql,
+        "--output",
+        "json",
+        "--limit",
+        "2",
+    ];
+    assert!(
+        run_cli_json(&home_dir, &stop).is_err(),
+        "a selection is required"
+    );
+    let mut stop = stop.to_vec();
+    stop.extend(["--trigger-id", "flood"]);
+    for (stopped, more) in [(2, true), (1, false), (0, false)] {
+        let receipt = run_cli_json(&home_dir, &stop)?;
+        assert_eq!(receipt["stopped"], stopped, "{receipt}");
+        assert_eq!(receipt["more"], more, "{receipt}");
+        assert_eq!(receipt["refused"], serde_json::json!([]), "{receipt}");
+    }
+    let left = graphql_query(
+        &graphql,
+        r#"{ AgentRequest(filter: { agent_did: { _eq: "absent-agent" } }, order: { created_at: ASC }) { lifecycle_state }
+            AgentSession(filter: { agent_did: { _eq: "absent-agent" } }, order: { session_id: ASC }) { session_id observation } }"#,
+    )
+    .await?;
+    let states: Vec<_> = left["data"]["AgentRequest"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| row["lifecycle_state"].as_str())
+        .collect();
+    assert_eq!(
+        states,
+        [
+            "interrupted",
+            "interrupted",
+            "interrupted",
+            "pending",
+            "pending"
+        ]
+    );
+    assert_eq!(left["data"]["AgentSession"], sessions_before);
+    Ok(())
+}
+
+/// A session a tool call started, and the receipt its opening request completes.
+struct StartedSession {
+    provenance: gents_protocol::session::SessionProvenance,
+    receipt: gents_protocol::session::SessionCreationReceipt,
+}
+
+/// The session its opening request is then filed under, as `agent_new` starts one.
 async fn create_started_session(
     graphql: &str,
-    node: &gents_store::identity::KeyIdentity,
     session: gents_protocol::session::AgentSession,
     source: gents_protocol::session::SessionReference,
     parent_doc_id: &str,
-    opening_doc_id: &str,
     tool_call_doc_id: &str,
-) -> Result<()> {
+) -> Result<StartedSession> {
     use gents_protocol::session::{
         SessionCreationCause, SessionCreationReceipt, SessionCreationStarter, SessionProvenance,
     };
-    use gents_store::identity::NodeIdentity as _;
 
-    let mut provenance = SessionProvenance {
+    let provenance = SessionProvenance {
         parent_request_doc_id: Some(parent_doc_id.to_owned()),
-        opening_request_doc_id: Some(opening_doc_id.to_owned()),
         started_by: Some(source.clone()),
         ..Default::default()
     };
@@ -303,13 +401,13 @@ async fn create_started_session(
     )
     .await?;
     let session_doc_id = doc_id_from_create(&created, "create_AgentSession")?;
-    let mut receipt = SessionCreationReceipt {
+    let receipt = SessionCreationReceipt {
         node_did: session.node_did,
         session_id: session.session_id,
-        session_doc_id: session_doc_id.clone(),
+        session_doc_id,
         requester_did: session.requester_did,
         agent_did: session.agent_did,
-        opening_request_doc_id: opening_doc_id.to_owned(),
+        opening_request_doc_id: String::new(),
         cause: SessionCreationCause::AgentNew,
         cause_binding: tool_call_doc_id.to_owned(),
         starter: Some(SessionCreationStarter {
@@ -318,6 +416,27 @@ async fn create_started_session(
         }),
         signature: Vec::new(),
     };
+    Ok(StartedSession {
+        provenance,
+        receipt,
+    })
+}
+
+async fn record_session_creation(
+    graphql: &str,
+    node: &gents_store::identity::KeyIdentity,
+    started: StartedSession,
+    opening_doc_id: &str,
+) -> Result<()> {
+    use gents_store::identity::NodeIdentity as _;
+
+    let StartedSession {
+        mut provenance,
+        mut receipt,
+    } = started;
+    provenance.opening_request_doc_id = Some(opening_doc_id.to_owned());
+    receipt.opening_request_doc_id = opening_doc_id.to_owned();
+    let session_doc_id = receipt.session_doc_id.clone();
     receipt.signature = node.sign(&receipt.signing_payload()).await?;
     provenance.creation_receipt = Some(receipt);
     graphql_query(

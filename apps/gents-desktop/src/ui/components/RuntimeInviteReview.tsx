@@ -1,6 +1,7 @@
+import { dateAndTime, useTimeFormat } from "@/ui/lib/times";
 import { Button } from "@gents/ui/components/button";
-import type { RuntimeInvitePreview } from "../../lib/runtimeInvite";
-import { shortDid } from "@/screens/sharing/parts";
+import type { RuntimeInvitePreview } from "@/lib/runtimeInvite";
+import { shortDid } from "@/ui/screens/sharing/parts";
 
 export function RuntimeInviteReview({
   invite,
@@ -9,6 +10,7 @@ export function RuntimeInviteReview({
   invite: RuntimeInvitePreview;
   onBack: () => void;
 }) {
+  useTimeFormat();
   return (
     <div className="grid min-w-0 gap-3 text-sm">
       <p className="break-words font-medium">{invite.label} invited this device.</p>
@@ -31,7 +33,7 @@ export function RuntimeInviteReview({
         </div>
         <div>
           <dt>Expires</dt>
-          <dd>{new Date(invite.expiresAt).toLocaleString()}</dd>
+          <dd>{dateAndTime(invite.expiresAt)}</dd>
         </div>
       </dl>
       {invite.expired && (

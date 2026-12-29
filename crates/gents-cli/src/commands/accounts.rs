@@ -15,7 +15,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::cli::args::{AccountsCommand, AccountsTargetArgs};
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::TableJsonOutputFormat;
 use crate::config_writes::ConfigAccess;
 use crate::{print_json, resolve_config_access};
 use gents_service::home_state::resolve_node_did;
@@ -58,11 +58,9 @@ pub(crate) async fn dispatch(command: AccountsCommand) -> Result<()> {
                 &mut std::io::stderr(),
             )
             .await?;
-            match output
-                .ensure_supported("accounts list", &[OutputFormat::Table, OutputFormat::Json])?
-            {
-                OutputFormat::Json => print_json(&serde_json::to_value(rows)?),
-                _ => {
+            match output {
+                TableJsonOutputFormat::Json => print_json(&serde_json::to_value(rows)?),
+                TableJsonOutputFormat::Table => {
                     print!("{}", render_table(&rows, now));
                     Ok(())
                 }
@@ -147,6 +145,24 @@ pub(crate) async fn account_rows(
     provider: Option<&str>,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<Vec<AccountRow>> {
+    account_rows_with_probes(
+        access,
+        node_did,
+        provider,
+        now,
+        &std::collections::BTreeMap::new(),
+    )
+    .await
+}
+
+async fn account_rows_with_probes(
+    access: &ConfigAccess,
+    node_did: &str,
+    provider: Option<&str>,
+    now: chrono::DateTime<chrono::Utc>,
+    runtime_probes: &std::collections::BTreeMap<String, Value>,
+) -> Result<Vec<AccountRow>> {
+    use gents_inference::backends::health::{probe_matches_backend, BackendHealthState};
     let snapshot = snapshot(access, node_did).await?;
     let refusals = standing_refusals(access, node_did, &snapshot.profiles, now).await?;
     let refused_on = |backend_ids: &[&str]| {
@@ -168,23 +184,44 @@ pub(crate) async fn account_rows(
         let usage = kind
             .filter(|_| account.enabled)
             .map(|kind| usage_view(None, kind, now));
+        let bound_backends = snapshot.account_backends(account);
+        let serving_backends = snapshot.account_serving_backends(account);
+        let matching_probe_state = |target: BackendHealthState| {
+            serving_backends.iter().any(|backend| {
+                let Some(probe) = runtime_probes
+                    .get(backend.backend_id.as_str())
+                    .filter(|probe| probe_matches_backend(backend, probe))
+                else {
+                    return false;
+                };
+                if matches!(
+                    backend.auth,
+                    gents_documents::BackendAuth::NodeOAuthPool { .. }
+                ) && probe.get("credential_id").and_then(Value::as_str)
+                    != Some(account.credential_id.as_str())
+                {
+                    return false;
+                }
+                probe.get("state").and_then(Value::as_str) == Some(target.as_str())
+            })
+        };
+        let status = gents_inference::auth::credential::account_status(
+            account.enabled,
+            matching_probe_state(BackendHealthState::CredentialsRequired),
+            matching_probe_state(BackendHealthState::SubscriptionNotEntitled),
+        );
         rows.push(AccountRow {
             provider: account.provider.clone(),
             label: account.label.clone(),
             identity: account.identity.clone(),
             plan: account.plan.clone(),
-            status: if account.enabled {
-                "enabled"
-            } else {
-                "disabled"
-            }
-            .to_owned(),
+            status: status.to_owned(),
             default: account.default,
             credential_id: Some(account.credential_id.clone()),
             account_ref: account.account_ref.clone(),
             backend_id: None,
             profiles: snapshot.account_profiles(account),
-            refusals: refused_on(&snapshot.account_backends(account)),
+            refusals: refused_on(&bound_backends),
             usage,
             read: None,
         });
@@ -281,7 +318,14 @@ pub(crate) async fn list_with_usage(
             None
         }
     };
-    let mut rows = account_rows(access, node_did, provider, now).await?;
+    let runtime_probes = match access {
+        ConfigAccess::Graphql(graphql) => {
+            crate::commands::status::load_runtime_backend_probes(graphql, node_did).await
+        }
+        ConfigAccess::Local(_) => std::collections::BTreeMap::new(),
+    };
+    let mut rows =
+        account_rows_with_probes(access, node_did, provider, now, &runtime_probes).await?;
     if let Some(reads) = reads {
         attach_reads(&mut rows, &reads, node_did);
     }

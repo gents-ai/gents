@@ -10,13 +10,13 @@ import type {
   DesktopSessionSnapshot,
 } from "@source-inc/gents-desktop-client";
 
-import { applyFleetSnapshot } from "../src/hooks/fleetStore";
-import { readSession, writeSession } from "../src/hooks/sessionStore";
+import { applyFleetSnapshot } from "@/hooks/fleetStore";
+import { readSession, writeSession } from "@/hooks/sessionStore";
 import { admittingProjection, shellStores } from "./shell-fixture";
-import { reconcileSelection } from "../src/hooks/selectionReconcile";
-import { createSelectionActions } from "../src/hooks/selectionActions";
-import { createSelectionStore, useSelection } from "../src/hooks/selectionStore";
-import { createChatActions } from "../src/hooks/chatActions";
+import { reconcileSelection } from "@/hooks/selectionReconcile";
+import { createSelectionActions } from "@/hooks/selectionActions";
+import { createSelectionStore, useSelection } from "@/hooks/selectionStore";
+import { createChatActions } from "@/hooks/chatActions";
 import { memorySendAttachments } from "./send-attachments-fixture";
 
 const initialDeployment = {
@@ -30,7 +30,6 @@ const initialDeployment = {
     { sessionId: "first-setup", agentDid: "setup" },
     { sessionId: "first-coding", agentDid: "coding" },
   ],
-  mailboxItems: [],
 } as unknown as DeploymentView;
 
 function useHarness(
@@ -101,28 +100,6 @@ describe("explicit session selection", () => {
     rerender({ deployment: null });
     expect(result.current.nodeDid).toBe("agent");
     expect(result.current.selected).toBe("first-setup");
-  });
-  it("keeps the agent and an armed mailbox reply across a temporary missing snapshot", () => {
-    const { result, rerender } = renderHook(
-      ({ deployment }) => useHarness(deployment, null),
-      { initialProps: { deployment: initialDeployment as DeploymentView | null } },
-    );
-    const reply = {
-      itemId: "item-1",
-      nodeDid: "agent",
-      agentDid: "setup",
-      sessionId: null,
-    };
-    act(() =>
-      result.current.store.setState({ mailboxRoute: reply, composingFor: "agent" }),
-    );
-    rerender({ deployment: null });
-    expect(result.current.agentDid).toBe("setup");
-    expect(result.current.store.getState().mailboxRoute).toEqual(reply);
-
-    rerender({ deployment: initialDeployment });
-    expect(result.current.agentDid).toBe("setup");
-    expect(result.current.store.getState().mailboxRoute).toEqual(reply);
   });
 
   it("uses the node default instead of a conflicting marked default", () => {

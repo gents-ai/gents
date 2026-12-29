@@ -1,6 +1,6 @@
 import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RailFlyout } from "@/app/RailFlyout";
+import { RailFlyout } from "@/ui/app/RailFlyout";
 import { renderIn, testApp } from "./app-fixture";
 
 describe("the rail flyout", () => {

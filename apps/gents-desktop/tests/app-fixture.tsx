@@ -8,22 +8,22 @@ import type {
   DesktopSessionSnapshot,
 } from "@source-inc/gents-desktop-client";
 
-import { createDesktopApp, type DesktopApp } from "../src/hooks/desktopApp";
-import type { SharingAdapter } from "../src/hooks/sharing";
-import { applyFleetSnapshot } from "../src/hooks/fleetStore";
-import type { SelectionState } from "../src/hooks/selectionStore";
+import { createDesktopApp, type DesktopApp } from "@/hooks/desktopApp";
+import type { SharingAdapter } from "@/hooks/sharing";
+import { applyFleetSnapshot } from "@/hooks/fleetStore";
+import type { SelectionState } from "@/hooks/selectionStore";
 import { sessionGoalReadOf } from "@source-inc/gents-desktop-client";
-import { writeSession, writeSessionGoalRead } from "../src/hooks/sessionStore";
-import { AppProvider } from "../src/ui/app/AppContext";
-import type { FlagId } from "../src/ui/lib/flags";
-import { bindNav, type Route } from "../src/ui/lib/router";
-import { resetPreferences } from "../src/ui/preferences";
+import { writeSession, writeSessionGoalRead } from "@/hooks/sessionStore";
+import { AppProvider } from "@/ui/app/AppContext";
+import type { FlagId } from "@/ui/lib/flags";
+import { bindNav, type Route } from "@/ui/lib/router";
+import { resetPreferences } from "@/ui/preferences";
 import { deployment } from "./config-panel-wiring/fixtures";
-import type { SendAttachmentStore } from "../src/hooks/sendAttachments";
+import type { SendAttachmentStore } from "@/hooks/sendAttachments";
 import { memorySendAttachments } from "./send-attachments-fixture";
 
 export function node(overrides: Record<string, unknown> = {}) {
-  return { ...deployment, sessions: [], mailboxItems: [], ...overrides };
+  return { ...deployment, sessions: [], ...overrides };
 }
 
 export function publish(app: DesktopApp, deployments: unknown[]) {
@@ -125,5 +125,12 @@ export function renderRouted(
       <Routed />
     </MemoryNavProvider>,
   );
-  return { ...view, nav: () => nav! };
+  return {
+    ...view,
+    nav: () =>
+      nav! as Omit<Nav, "route" | "navigate"> & {
+        readonly route: Route;
+        navigate: (route: Route) => void;
+      },
+  };
 }

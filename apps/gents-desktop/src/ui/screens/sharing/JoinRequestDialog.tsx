@@ -10,16 +10,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@gents/ui/components/dialog";
-import { DEFAULT_LEASE_SECONDS, type JoinRequest } from "../../../hooks/sharing";
-import { useSharingActions } from "@/hooks/useSharing";
-import { SHARING_SECTION } from "@/lib/sharingSection";
-import { navigate } from "@/lib/router";
-import { fullTime, shortTime } from "../TranscriptMarker";
+import { DEFAULT_LEASE_SECONDS, type JoinRequest } from "@/hooks/sharing";
+import { useSharingActions } from "@/ui/hooks/useSharing";
+import { SHARING_SECTION } from "@/ui/lib/sharingSection";
+import { navigate } from "@/ui/lib/router";
+import { fullTime, shortTime } from "@/ui/screens/TranscriptMarker";
 import { CopyButton, errorMessage, LeaseSelect, partyName, shortDid } from "./parts";
 import { MonitorSmartphone, TriangleAlert } from "lucide-react";
 import { cn } from "@gents/ui/lib/utils";
-import { useMinute } from "../time";
+import { useMinute } from "@/ui/screens/time";
 import { sayApproved, sayDenied } from "./decided";
+import { useTimeFormat } from "@/ui/lib/times";
 
 const reviewing = createStore<{
   nodeDid: string;
@@ -58,6 +59,7 @@ export const resetJoinRequestReview = () => {
     get and for how long, with Approve and Deny. The Sharing section has the
     whole picture. */
 export function JoinRequestDialog() {
+  useTimeFormat();
   const open = useStore(reviewing);
   const waiting = useStore(waitingNow);
   const sharing = useSharingActions();

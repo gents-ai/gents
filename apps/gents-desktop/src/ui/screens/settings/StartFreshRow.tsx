@@ -1,6 +1,6 @@
 import { Button } from "@gents/ui/components/button";
-import { useApp } from "@/app/AppContext";
-import { Row } from "../agent/rows";
+import { useApp } from "@/ui/app/AppContext";
+import { Row } from "@/ui/screens/agent/rows";
 
 /** Where no node runs beside this app, the way back to connecting to a node:
     forgets the app's identity, its nodes and its history, after showing what

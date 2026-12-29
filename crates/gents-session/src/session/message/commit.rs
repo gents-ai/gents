@@ -740,7 +740,7 @@ async fn validate_steer_in_txn(
 ) -> Result<std::result::Result<(), crate::request::lifecycle::queue::SteerAdmissionRefusal>> {
     let rendered = {
         use gents_protocol::document_query::{
-            fields::agent_request as fields, Filter, Query, Selection,
+            fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
         };
         Query::select(
             Selection::owned(gents_protocol::request_admission::SIGNED_REQUEST_FIELDS)
@@ -748,6 +748,7 @@ async fn validate_steer_in_txn(
         )
         .filter(Filter::eq(fields::NODE_DID, &create.node_did))
         .filter(Filter::eq(fields::SESSION_ID, &create.session_id))
+        .filter(filed_under_session(&create.node_did, &create.session_id))
         .filter(Filter::eq(fields::PURPOSE, "normal"))
         .filter(Filter::any_of(
             fields::LIFECYCLE_STATE,

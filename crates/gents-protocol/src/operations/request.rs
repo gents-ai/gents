@@ -56,7 +56,6 @@ pub struct MessageSendInput {
     pub input: RequestInput<RequestAttachment>,
     pub delivery: DeliveryChoice,
     pub valid_until: Option<DateTime<Utc>>,
-    pub mailbox_item_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -73,7 +72,6 @@ pub struct MessageSendBody {
     pub input: RequestInput<RequestAttachment>,
     pub delivery: DeliveryChoice,
     pub valid_until: Option<DateTime<Utc>>,
-    pub mailbox_item_id: Option<String>,
 }
 
 impl MessageSendInput {
@@ -90,7 +88,6 @@ impl MessageSendInput {
                 input: self.input,
                 delivery: self.delivery,
                 valid_until: self.valid_until,
-                mailbox_item_id: self.mailbox_item_id,
             },
         )
     }
@@ -238,40 +235,64 @@ pub struct RequestInterruptReceipt {
     pub already_interrupted: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MailboxCauseRefusal {
-    NotOneItem,
-    Closed,
-    NotCompose,
-    OtherAgent,
-    OtherRequester,
-    OtherSession,
+/// Stops a node's pending requests that an event or schedule trigger caused:
+/// those of a trigger, of an Agent, or of both.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BacklogStopInput {
+    pub node_did: String,
+    pub trigger_id: Option<String>,
+    pub agent_did: Option<String>,
+    /// The most requests one call attempts to stop.
+    pub limit: u64,
 }
 
-impl MailboxCauseRefusal {
-    fn describe(self) -> &'static str {
-        match self {
-            Self::NotOneItem => "it does not identify exactly one item",
-            Self::Closed => "the item is no longer open",
-            Self::NotCompose => "the item does not ask for a message",
-            Self::OtherAgent => "the item is addressed to another agent",
-            Self::OtherRequester => "the item belongs to another requester",
-            Self::OtherSession => "the item belongs to another session",
+impl BacklogStopInput {
+    pub const DEFAULT_LIMIT: u64 = 1000;
+    pub const MAX_LIMIT: u64 = 10_000;
+
+    pub fn validate(mut self) -> Result<Self, RequestOperationError> {
+        self.trigger_id = self
+            .trigger_id
+            .map(|id| id.trim().to_owned())
+            .filter(|id| !id.is_empty());
+        self.agent_did = self
+            .agent_did
+            .map(|id| id.trim().to_owned())
+            .filter(|id| !id.is_empty());
+        if self.trigger_id.is_none() && self.agent_did.is_none() {
+            return Err(RequestOperationError::FieldRequired(
+                "trigger_id or agent_did",
+            ));
         }
+        if !(1..=Self::MAX_LIMIT).contains(&self.limit) {
+            return Err(RequestOperationError::BacklogLimit(Self::MAX_LIMIT));
+        }
+        Ok(self)
     }
 }
 
-impl std::fmt::Display for MailboxCauseRefusal {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(self.describe())
-    }
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BacklogStopRefusal {
+    pub request_doc_id: String,
+    pub reason: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BacklogStopReceipt {
+    pub node_did: String,
+    pub stopped: u64,
+    /// Requests whose stop did not return a confirmed outcome.
+    pub refused: Vec<BacklogStopRefusal>,
+    /// Whether pending requests are left that this call did not reach; the
+    /// same call continues.
+    pub more: bool,
+}
 #[derive(Debug, thiserror::Error)]
 pub enum RequestOperationError {
     #[error("{0} is required")]
     FieldRequired(&'static str),
+    #[error("limit must be from 1 to {0}")]
+    BacklogLimit(u64),
     #[error("a message needs content, captured context or an attachment")]
     ContentRequired,
     #[error("this operation needs an authenticated client identity")]
@@ -291,11 +312,6 @@ pub enum RequestOperationError {
         session_id: String,
         session_agent: String,
         requested: String,
-    },
-    #[error("mailbox item {item_id} cannot cause this message: {refusal}")]
-    MailboxCause {
-        item_id: String,
-        refusal: MailboxCauseRefusal,
     },
     #[error("request {request_id} was not found on node {node_did}")]
     NotFound {
@@ -410,6 +426,7 @@ impl RequestOperationError {
     pub fn code(&self) -> &'static str {
         match self {
             Self::FieldRequired(_) => "field_required",
+            Self::BacklogLimit(_) => "backlog_limit",
             Self::ContentRequired => "content_required",
             Self::IdentityRequired => "identity_required",
             Self::QueueEntryOwned => "queue_entry_owned",
@@ -418,7 +435,6 @@ impl RequestOperationError {
             Self::NoDefaultAgent { .. } => "no_default_agent",
             Self::AgentUnavailable { .. } => "agent_unavailable",
             Self::SessionAgentMismatch { .. } => "session_agent_mismatch",
-            Self::MailboxCause { .. } => "mailbox_cause",
             Self::NotFound { .. } => "request_not_found",
             Self::Ambiguous { .. } => "request_ambiguous",
             Self::ReissueParentState { .. } => "reissue_parent_state",
@@ -440,6 +456,9 @@ impl RequestOperationError {
 
     pub fn next_call(&self) -> NextCall {
         match self {
+            Self::BacklogLimit(_) => NextCall::Inspect {
+                resource: "request",
+            },
             Self::FieldRequired(_)
             | Self::ContentRequired
             | Self::QueueEntryOwned
@@ -458,9 +477,6 @@ impl RequestOperationError {
             Self::NoDefaultAgent { .. }
             | Self::AgentUnavailable { .. }
             | Self::SessionAgentMismatch { .. } => NextCall::List { resource: "agent" },
-            Self::MailboxCause { .. } => NextCall::List {
-                resource: "mailbox",
-            },
             Self::ConflictingActiveRequests { .. }
             | Self::ReissueNotLatest { .. }
             | Self::NotFound { .. }

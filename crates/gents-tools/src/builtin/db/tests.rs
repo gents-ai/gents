@@ -92,7 +92,7 @@ async fn db_enforces_fine_grained_subcommand_grants_and_self_corrects() {
     assert_eq!(help["examples"], json!({}));
     assert_eq!(help["topics"], json!([]));
 
-    for topic in ["schema", "query", "p2p"] {
+    for topic in ["schema", "query"] {
         let err = tool
             .call(
                 serde_json::from_value(json!({"argv": ["help", topic]})).unwrap(),
@@ -102,6 +102,31 @@ async fn db_enforces_fine_grained_subcommand_grants_and_self_corrects() {
             .unwrap_err()
             .to_string();
         assert!(err.contains("not granted"), "help {topic}: {err}");
+    }
+    for argv in [
+        json!(["help", "p2p"]),
+        json!(["p2p", "--help"]),
+        json!(["p2p", "help", "enrollment"]),
+    ] {
+        let p2p_help: Value = serde_json::from_str(
+            &tool
+                .call(serde_json::from_value(json!({"argv": argv})).unwrap(), &env)
+                .await
+                .expect("p2p help should work read-only even when ungranted"),
+        )
+        .unwrap();
+        assert_eq!(p2p_help["granted"], json!(false), "{p2p_help}");
+        assert!(
+            p2p_help["outcome"]["help"].is_string(),
+            "expected p2p help text: {p2p_help}"
+        );
+        assert!(
+            p2p_help["grant_guidance"]
+                .as_str()
+                .unwrap()
+                .contains("enable_p2p_tool"),
+            "{p2p_help}"
+        );
     }
     for argv in [json!(["help", "mutate"]), json!(["mutate", "--help"])] {
         let mutate_help: Value = serde_json::from_str(
@@ -124,15 +149,6 @@ async fn db_enforces_fine_grained_subcommand_grants_and_self_corrects() {
             "{mutate_help}"
         );
     }
-    let enrollment_err = tool
-        .call(
-            serde_json::from_value(json!({"argv": ["p2p", "help", "enrollment"]})).unwrap(),
-            &env,
-        )
-        .await
-        .unwrap_err()
-        .to_string();
-    assert!(enrollment_err.contains("not granted"), "{enrollment_err}");
 
     let ungranted_bare_err: Value = serde_json::from_str(
         &tool

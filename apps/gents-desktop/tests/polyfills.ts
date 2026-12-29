@@ -20,6 +20,13 @@ if (typeof globalThis.ResizeObserver !== "function") {
     disconnect() {}
   } as unknown as typeof ResizeObserver;
 }
+if (typeof globalThis.IntersectionObserver !== "function") {
+  globalThis.IntersectionObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof IntersectionObserver;
+}
 if (typeof window.PointerEvent !== "function") {
   window.PointerEvent = class extends MouseEvent {
     readonly pointerId: number;
@@ -33,6 +40,10 @@ if (typeof window.PointerEvent !== "function") {
 }
 if (typeof Element.prototype.getAnimations !== "function") {
   Element.prototype.getAnimations = () => [];
+}
+/* an avatar's roll waits for its portraits to decode */
+if (typeof HTMLImageElement.prototype.decode !== "function") {
+  HTMLImageElement.prototype.decode = () => Promise.resolve();
 }
 if (!HTMLElement.prototype.scrollIntoView) {
   HTMLElement.prototype.scrollIntoView = () => {};

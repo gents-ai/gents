@@ -43,7 +43,22 @@ pub const AGENT_REQUEST_FIELDS: &str = r#"
                     workspace_owner_node_did
                     workspace_authority
                     workspace_seal_hash
+                    filed_under { node_did session_id }
 "#;
+
+/// The session a row is filed under. DefraDB decided the relation at creation,
+/// unlike the row's own `session_id`, which its creator writes freely.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FiledSession {
+    pub node_did: Option<String>,
+    pub session_id: Option<String>,
+}
+
+impl FiledSession {
+    pub fn is(&self, node_did: Option<&str>, session_id: Option<&str>) -> bool {
+        self.node_did.as_deref() == node_did && self.session_id.as_deref() == session_id
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum AgentRequestRowError {
@@ -63,6 +78,17 @@ pub enum AgentRequestRowError {
     AuxiliaryProvenance,
     #[error("AgentRequest parent linkage incoherent: must set both or neither parent fields")]
     ParentLinkageIncoherent,
+    #[error("agent request names a session other than the one it is filed under")]
+    FiledUnderAnotherSession,
+}
+
+impl AgentRequestRow {
+    /// Whether the row was read with its filed session and names another one.
+    pub fn names_another_session(&self) -> bool {
+        self.filed_under
+            .as_ref()
+            .is_some_and(|filed| !filed.is(self.node_did.as_deref(), self.session_id.as_deref()))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -159,6 +185,9 @@ impl TryFrom<AgentRequestRow> for AgentRequest {
     type Error = AgentRequestRowError;
 
     fn try_from(row: AgentRequestRow) -> Result<Self, Self::Error> {
+        if row.names_another_session() {
+            return Err(AgentRequestRowError::FiledUnderAnotherSession);
+        }
         let request_hop = row
             .request_hop
             .map(u32::try_from)

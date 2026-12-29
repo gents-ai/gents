@@ -16,7 +16,7 @@ import {
   DropdownMenuTrigger,
 } from "@gents/ui/components/dropdown-menu";
 import { cn } from "@gents/ui/lib/utils";
-import { useSelectedNodeDid } from "@/hooks/useClient";
+import { useSelectedNodeDid } from "@/ui/hooks/useClient";
 import {
   isShown,
   matchesSource,
@@ -24,13 +24,13 @@ import {
   sameFilter,
   toggleShown,
   type SessionFilter,
-} from "@/lib/session-filter";
+} from "@/ui/lib/session-filter";
 import {
   SOURCES,
   STATES,
   useAgentChoices,
   type Option,
-} from "@/screens/SessionFilters";
+} from "@/ui/screens/SessionFilters";
 import { listViews, recentDefault, useListViews } from "./listViews";
 
 /** The side nav's options for its recent sessions: whether sessions other
@@ -180,7 +180,7 @@ function Axis({
               onCheckedChange={onToggle}
               closeOnClick={false}
             >
-              {Icon && <Icon className={cn("size-4 shrink-0", tint)} />}
+              {Icon && <Icon className={tint} />}
               <span className="min-w-0 flex-1 truncate">{text}</span>
               {count > 0 && (
                 <span className="text-xs tabular-nums text-muted-foreground">

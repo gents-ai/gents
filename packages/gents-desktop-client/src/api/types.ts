@@ -1,8 +1,6 @@
 import type { AgentIdentityBinding } from "../generated/AgentIdentityBinding.js";
 import type { SkillFileReadRequest } from "../generated/SkillFileReadRequest.js";
 import type { SkillFileView } from "../generated/SkillFileView.js";
-import type { MailboxItemObservation } from "../generated/MailboxItemObservation.js";
-import type { MailboxItemObservationRequest } from "../generated/MailboxItemObservationRequest.js";
 import type { RequestAttachment } from "../generated/RequestAttachment.js";
 import type { ToolFileChanges } from "../generated/ToolFileChanges.js";
 import type { ReviewUndoRequest } from "../generated/ReviewUndoRequest.js";
@@ -86,6 +84,7 @@ import type {
   SessionArchiveRequest,
   SessionArchiveReceipt,
   SessionLiveDeltaView,
+  SessionOutlineView,
   SessionRowsView,
   SessionRowsWindow,
   TriggerDeleteRequest,
@@ -95,7 +94,6 @@ import type {
   InferenceProfileSaveRequest,
   InitSummary,
   InterruptRequestResult,
-  MailboxItemView,
   MCPServiceHealthView,
   McpServiceProbeResult,
   RequestTimelineView,
@@ -317,6 +315,12 @@ export type DesktopApiAdapter = {
     window: SessionRowsWindow;
     limit?: number;
   }) => Promise<SessionRowsView | null>;
+  /** Every message the person sent in a session, by number, without the rows
+   *  between them. */
+  fetchSessionOutline?: (request: {
+    sessionId: string;
+    nodeDid?: string | null;
+  }) => Promise<SessionOutlineView | null>;
   /** The file versions one native file tool call recorded before and after
    *  its edit; null when the call recorded none or the client is not running. */
   fetchToolFileChanges?: (request: {
@@ -343,18 +347,6 @@ export type DesktopApiAdapter = {
   editPendingQueue: (
     request: PendingQueueEditRequest,
   ) => Promise<PendingQueueEditResult>;
-  observeMailboxItem: (
-    request: MailboxItemObservationRequest,
-  ) => Promise<MailboxItemObservation | null>;
-  /** `nodeDid` is the node whose store lists the item. */
-  startMailboxRequest: (
-    itemId: string,
-    nodeDid?: string | null,
-  ) => Promise<MailboxItemView>;
-  dismissMailboxItem: (
-    itemId: string,
-    nodeDid?: string | null,
-  ) => Promise<void>;
   forkSessionBeforeMessage: (
     request: SessionForkBeforeRequest,
   ) => Promise<SessionForkResult>;

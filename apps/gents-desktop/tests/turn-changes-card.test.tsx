@@ -1,9 +1,9 @@
 import { fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ChangedFile } from "@/lib/turnChanges";
-import { resetChangesView, useShownChanges } from "@/screens/changes";
-import { TurnChanges } from "@/screens/TurnChanges";
-import type { Route } from "@/lib/router";
+import type { ChangedFile } from "@/ui/lib/turnChanges";
+import { resetChangesView, useShownChanges } from "@/ui/screens/changes";
+import { TurnChanges } from "@/ui/screens/TurnChanges";
+import type { Route } from "@/ui/lib/router";
 import { renderRouted, testApp, withFlags } from "./app-fixture";
 
 const SCOPE = { nodeDid: "did:node", sessionId: "s" };
@@ -37,8 +37,9 @@ describe("a turn's change card", () => {
         <TurnChanges scope={SCOPE} turn="t" files={[file(1)]} />
       ));
     const review = () => screen.queryByRole("button", { name: /^Review$/ });
-    show().unmount();
+    const off = show();
     expect(review()).toBeNull();
+    off.unmount();
     withFlags({ "review-changes": true });
     show();
     expect(review()).not.toBeNull();

@@ -9,15 +9,16 @@ import {
   within,
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Profiler } from "react";
 import { webcrypto, randomUUID } from "node:crypto";
 import { MemoryNavProvider } from "@gents/shell";
-import { SessionScreen } from "../src/ui/screens/SessionScreen";
-import { SentAttachments } from "../src/ui/screens/session/attachments";
+import { SessionScreen } from "@/ui/screens/SessionScreen";
+import { SentAttachments } from "@/ui/screens/session/attachments";
 import { node, testApp, withApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 
 const drop = vi.hoisted(() => ({ fails: false }));
-vi.mock("../src/lib/nativeShell", async (importOriginal) => ({
+vi.mock("@/lib/nativeShell", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   inNativeShell: () => false,
   listenFileDrop: async () => {
@@ -25,19 +26,11 @@ vi.mock("../src/lib/nativeShell", async (importOriginal) => ({
     return () => {};
   },
 }));
-vi.mock("../src/ui/screens/Markdown", () => ({
+vi.mock("@/ui/screens/Markdown", () => ({
   CopyButton: () => null,
   Markdown: ({ children }: { children: string }) => <div>{children}</div>,
 }));
-vi.mock("../src/ui/screens/BehaviorPicker", () => ({ AgentPicker: () => null }));
-vi.stubGlobal(
-  "IntersectionObserver",
-  class {
-    observe() {}
-    disconnect() {}
-  },
-);
-
+vi.mock("@/ui/screens/BehaviorPicker", () => ({ AgentPicker: () => null }));
 const PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==";
 const attached = { name: "pixel.png", mediaType: "image/png", data: PNG };
@@ -204,6 +197,21 @@ describe("desktop attachments", () => {
       },
     });
     expect(screen.queryByTestId("attachment-tray")).not.toBeInTheDocument();
+  });
+
+  it("draws a message without attachments once", () => {
+    const app = testApp({
+      deployments: [node({})],
+      selection: { nodeDid: deployment.nodeDid, sessionId: "session" },
+    });
+    const drawn = vi.fn();
+    render(
+      <Profiler id="sent" onRender={drawn}>
+        <SentAttachments items={null} requestId="request" />
+      </Profiler>,
+      { wrapper: withApp(app) },
+    );
+    expect(drawn).toHaveBeenCalledTimes(1);
   });
 
   it("loads forked-message previews without a request ID and can retry a failed read", async () => {

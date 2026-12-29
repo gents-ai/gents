@@ -2,39 +2,28 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createStore } from "zustand/vanilla";
-import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
+import type { SessionSummary } from "@source-inc/gents-desktop-client";
 
-import { sessionKeyOf, type FleetState, type NodeView } from "../src/hooks/fleetStore";
-import { createSessionShownStore } from "../src/hooks/sessionShown";
-import { changesBetween, type NotifyKind } from "../src/ui/lib/notify/events";
+import { sessionKeyOf, type FleetState, type NodeView } from "@/hooks/fleetStore";
+import { createSessionShownStore } from "@/hooks/sessionShown";
+import { changesBetween, type NotifyKind } from "@/ui/lib/notify/events";
 import {
   notifyPlatform,
   type Notice,
   type NotifyPermission,
   type NotifyPlatform,
-} from "../src/ui/lib/notify/platform";
-import {
-  FOLLOW_WITHIN,
-  MISSED_KEPT,
-  PACE,
-  type PaceDeps,
-} from "../src/ui/lib/notify/pace";
-import { createPluginNotifier } from "../src/ui/lib/notify/plugins";
-import {
-  BURST_MOST,
-  BURST_QUIET,
-  noticesFor,
-  watchNotifications,
-} from "../src/ui/lib/notify/watch";
+} from "@/ui/lib/notify/platform";
+import { FOLLOW_WITHIN, MISSED_KEPT, PACE, type PaceDeps } from "@/ui/lib/notify/pace";
+import { createPluginNotifier } from "@/ui/lib/notify/plugins";
+import { BURST_MOST, BURST_QUIET, watchNotifications } from "@/ui/lib/notify/watch";
 import {
   notifyMinSeconds,
   notifyOffered,
   preferences,
   resetPreferences,
-} from "../src/ui/preferences";
-import { mailboxSeen, resetMailboxSeen } from "../src/ui/app/mailboxSeen";
-import { resetSessionViews, seenMarks } from "../src/ui/app/sessionViews";
-import { seenMarkOf } from "../src/ui/lib/seen";
+} from "@/ui/preferences";
+import { resetSessionViews, seenMarks } from "@/ui/app/sessionViews";
+import { seenMarkOf } from "@/ui/lib/seen";
 
 const NODE = "did:key:node";
 const START = Date.parse("2026-11-02T12:00:00Z");
@@ -56,52 +45,15 @@ const session = (
     ...more,
   }) as SessionSummary;
 
-const item = (itemId: string, more: Partial<MailboxItemView> = {}) =>
-  ({
-    itemId,
-    itemKey: itemId,
-    nodeDid: NODE,
-    status: "open",
-    kind: "finished",
-    title: `Item ${itemId}`,
-    payload: null,
-    sessionId: null,
-    targetNodeDid: NODE,
-    createdAt: new Date(START + 1000).toISOString(),
-    ...more,
-  }) as MailboxItemView;
-
-const question = (itemId: string, sessionId: string) =>
-  item(itemId, {
-    kind: "ask",
-    action: "start_request",
-    sourceKind: "session",
-    sourceId: sessionId,
-    requestId: "request",
-    targetAgentDid: "default",
-    sessionId,
-    payload: JSON.stringify({
-      version: 1,
-      prompt: "Which one?",
-      options: [
-        { id: "a", label: "A" },
-        { id: "b", label: "B" },
-      ],
-      multi_select: false,
-      allow_free_text: true,
-    }),
-  });
-
-/* the node lists its sessions and open items; `listed: false` drops it out
-   of the fleet, and `connection` is how its runtime connection reads */
+/* the node lists its sessions; `listed: false` drops it out of the fleet,
+   and `connection` is how its runtime connection reads */
 const fleetOf = (
   sessions: SessionSummary[],
-  items: MailboxItemView[] = [],
   node: { listed?: boolean; connection?: string } = {},
-): Pick<FleetState, "sessions" | "mailboxOf" | "nodes" | "sessionsOf"> => ({
+): Pick<FleetState, "sessions" | "nodes" | "sessionsOf"> => ({
   sessions: Object.fromEntries(sessions.map((s) => [sessionKeyOf(s), s])),
   ...(node.listed === false
-    ? { nodes: {}, sessionsOf: {}, mailboxOf: {} }
+    ? { nodes: {}, sessionsOf: {} }
     : {
         nodes: {
           [NODE]: {
@@ -110,33 +62,27 @@ const fleetOf = (
           } as NodeView,
         },
         sessionsOf: { [NODE]: sessions },
-        mailboxOf: { [NODE]: items },
       }),
 });
 
 describe("what the notifications tell", () => {
-  const since = new Date(START).toISOString();
-
   it("says nothing about what had already happened when the view was first seen", () => {
     const before = fleetOf([]);
-    const after = fleetOf(
-      [session("a", "completed")],
-      [item("old", { createdAt: new Date(START - 1000).toISOString() })],
-    );
-    expect(changesBetween(before, after, since)).toEqual([]);
+    const after = fleetOf([session("a", "completed")]);
+    expect(changesBetween(before, after)).toEqual([]);
   });
 
   it("tells a session that finished or failed, once per request", () => {
     const running = fleetOf([session("a", "running"), session("b", "running")]);
     const ended = fleetOf([session("a", "completed"), session("b", "failed")]);
-    const events = changesBetween(running, ended, since);
+    const events = changesBetween(running, ended);
     expect(events.map((e) => [e.kind, e.title])).toEqual([
       ["finished", "Session a"],
       ["failed", "Session b"],
     ]);
-    expect(changesBetween(ended, ended, since)).toEqual([]);
+    expect(changesBetween(ended, ended)).toEqual([]);
     const again = fleetOf([session("a", "completed", "r2"), session("b", "failed")]);
-    expect(changesBetween(ended, again, since).map((e) => e.key)).toHaveLength(1);
+    expect(changesBetween(ended, again).map((e) => e.key)).toHaveLength(1);
   });
 
   it("tells a worker only when it failed, and nothing for a stopped turn", () => {
@@ -151,7 +97,7 @@ describe("what the notifications tell", () => {
       session("w2", "failed", "r1", worker),
       session("s", "interrupted"),
     ]);
-    const events = changesBetween(before, after, since);
+    const events = changesBetween(before, after);
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ kind: "failed", worker: true });
   });
@@ -162,38 +108,13 @@ describe("what the notifications tell", () => {
     const queued = fleetOf([session("a", "waitingForClaim", "r2")]);
     const next = fleetOf([session("a", "running", "r2")]);
     const done = fleetOf([session("a", "completed", "r2")]);
-    expect(changesBetween(running, queued, since)).toEqual([]);
-    expect(changesBetween(queued, next, since)).toEqual([]);
-    expect(changesBetween(running, next, since)).toEqual([]);
-    expect(changesBetween(next, done, since).map((e) => [e.kind, e.key])).toEqual([
+    expect(changesBetween(running, queued)).toEqual([]);
+    expect(changesBetween(queued, next)).toEqual([]);
+    expect(changesBetween(running, next)).toEqual([]);
+    expect(changesBetween(next, done).map((e) => [e.kind, e.key])).toEqual([
       ["finished", `${sessionKeyOf(session("a", "completed"))}\u0000r2`],
     ]);
-    expect(changesBetween(done, done, since)).toEqual([]);
-  });
-
-  it("tells a question that arrived, and a new mailbox item", () => {
-    const before = fleetOf([session("a", "running")]);
-    const after = fleetOf([session("a", "running")], [question("q", "a"), item("m")]);
-    const events = changesBetween(before, after, since);
-    expect(events.map((e) => [e.kind, e.title, e.to])).toEqual([
-      ["question", "Session a", { name: "session", sessionId: "a", nodeDid: NODE }],
-      ["mailbox", "Item m", { name: "mailbox" }],
-    ]);
-  });
-});
-
-describe("what a notification says", () => {
-  it("names a question only in its body, and in the app's own line", () => {
-    const before = fleetOf([session("a", "running")]);
-    const after = fleetOf([session("a", "running")], [question("q", "a")]);
-    const [asked] = noticesFor(
-      changesBetween(before, after, new Date(START).toISOString()),
-    );
-    expect(asked).toMatchObject({
-      title: "A session needs your answer",
-      body: "Session a",
-      said: "Needs your answer: Session a",
-    });
+    expect(changesBetween(done, done)).toEqual([]);
   });
 });
 
@@ -233,15 +154,6 @@ describe("the notification owner", () => {
   /* the notices the platform can withdraw, and those it was asked to */
   let withdrawable: (n: Notice) => boolean = () => false;
   let withdrawn: string[] = [];
-  /* the items their node reports answered, dismissed or expired, and the
-     items it was asked about */
-  let settledAtNode = new Set<string>();
-  let askedNode: string[] = [];
-  /* while held, each node's answer waits until the test gives it; while
-     failing, each read fails */
-  let holdingAnswers = false;
-  let answers: (() => void)[] = [];
-  let failingReads = false;
   /* the platform throws as it is called, before it returns */
   let throwing = false;
   /* while held, each notice the system takes settles when the test says */
@@ -314,12 +226,6 @@ describe("the notification owner", () => {
         fleet: fleet as never,
         selection: selection as never,
         sessionShown,
-        settledAtNode: async ({ itemId }) => {
-          askedNode.push(itemId);
-          if (holdingAnswers) await new Promise<void>((give) => answers.push(give));
-          if (failingReads) throw new Error("unreachable");
-          return settledAtNode.has(itemId);
-        },
       },
       {
         ...pace,
@@ -332,9 +238,8 @@ describe("the notification owner", () => {
     stops.push(stop);
     const set = (
       sessions: SessionSummary[],
-      items: MailboxItemView[] = [],
-      node: Parameters<typeof fleetOf>[2] = {},
-    ) => fleet.setState(fleetOf(sessions, items, node) as FleetState, true);
+      node: Parameters<typeof fleetOf>[1] = {},
+    ) => fleet.setState(fleetOf(sessions, node) as FleetState, true);
     /* this window alone comes back to the front */
     const backHere = () => own.forEach((then) => then());
     return { set, selection, sessionShown, stop, backHere, pace };
@@ -386,18 +291,12 @@ describe("the notification owner", () => {
     failures = [];
     withdrawable = () => false;
     withdrawn = [];
-    settledAtNode = new Set();
-    askedNode = [];
-    holdingAnswers = false;
-    answers = [];
-    failingReads = false;
     throwing = false;
     heldShows = false;
     settling = [];
     stops = [];
     resetSessionViews();
-    resetMailboxSeen();
-    kinds = { finished: true, failed: true, question: true, mailbox: true };
+    kinds = { finished: true, failed: true };
     minimum = 0;
   });
   afterEach(() => {
@@ -449,31 +348,6 @@ describe("the notification owner", () => {
     }
     expect(finished).toBeGreaterThan(3 * during);
     expect(shown.slice(1).every((n) => n.replaces === "finished")).toBe(true);
-  });
-
-  it("tells a question at once while finished sessions wait for their summary", async () => {
-    const { set } = start([session("a", "running"), session("b", "running")]);
-    const began = now();
-    set([session("a", "completed"), session("b", "running")]);
-    await pass(10_000);
-    set([session("a", "completed"), session("b", "completed")]);
-    await pass(10_000);
-    set([session("a", "completed"), session("b", "completed")], [question("q", "a")]);
-    await pass(BURST_QUIET);
-    expect(shown.map(named)).toEqual([
-      "Session finished: Session a",
-      "A session needs your answer: Session a",
-    ]);
-    set(
-      [session("a", "completed", "r2"), session("b", "completed")],
-      [question("q", "a")],
-    );
-    await pass(PACE);
-    expect(shown.map((n) => [named(n), n.at - began])).toEqual([
-      ["Session finished: Session a", BURST_QUIET],
-      ["A session needs your answer: Session a", 20_000 + BURST_QUIET],
-      ["2 sessions finished", BURST_QUIET + PACE],
-    ]);
   });
 
   it("tells a failure at once while finished sessions wait for their summary", async () => {
@@ -528,23 +402,6 @@ describe("the notification owner", () => {
     expect(shown.map((n) => [n.title, n.body])).toEqual([
       ["Session finished", "Session a"],
       ["3 sessions finished", "Session c, Session a, Session b"],
-    ]);
-  });
-
-  it("sums up each held kind on its own", async () => {
-    const { set } = start([session("a", "running"), session("b", "running")]);
-    set([session("a", "completed"), session("b", "running")]);
-    await pass(10_000);
-    set(
-      [session("a", "completed"), session("b", "completed")],
-      [item("m1"), item("m2")],
-    );
-    await pass(PACE);
-    expect(shown.map((n) => [named(n), n.replaces])).toEqual([
-      ["Session finished: Session a", "finished"],
-      /* the first is not seen yet, so the one in its place names it too */
-      ["2 sessions finished", "finished"],
-      ["2 new items in the mailbox", "mailbox"],
     ]);
   });
 
@@ -746,16 +603,6 @@ describe("the notification owner", () => {
       expect(shown.map(named)).toEqual(["Session failed: Session a"]);
     });
 
-    it("tells a question however soon it came", async () => {
-      minimum = 30;
-      const { set } = start([session("a", "completed", "r1")]);
-      set([session("a", "running", "r2")]);
-      await pass(1_000);
-      set([session("a", "running", "r2")], [question("q", "a")]);
-      await pass(BURST_QUIET);
-      expect(shown.map(named)).toEqual(["A session needs your answer: Session a"]);
-    });
-
     it("tells a turn running at startup, and one begun and ended unseen over a stretch longer than the minimum", async () => {
       minimum = 30;
       const { set } = start([session("a", "running"), session("b", "completed", "r1")]);
@@ -794,7 +641,7 @@ describe("the notification owner", () => {
       minimum = 30;
       const { set } = start([session("a", "completed", "r1")]);
       /* the node drops out; its rows stay as they were while a long turn runs */
-      set([session("a", "completed", "r1")], [], { connection: "disconnected" });
+      set([session("a", "completed", "r1")], { connection: "disconnected" });
       await pass(20 * 60_000);
       set([session("a", "running", "r2")]);
       await pass(10_000);
@@ -843,9 +690,9 @@ describe("the notification owner", () => {
       minimum = 0;
       /* the same request reads as running and ended again */
       set([session("a", "running", "r2")]);
-      set([session("a", "completed", "r2")], [item("m")]);
+      set([session("a", "completed", "r2")]);
       await pass(BURST_QUIET);
-      expect(shown.map(named)).toEqual(["New in your mailbox: Item m"]);
+      expect(shown).toEqual([]);
     });
 
     it("still drops at tell time a longer turn seen meanwhile", async () => {
@@ -856,18 +703,6 @@ describe("the notification owner", () => {
       await pass(BURST_QUIET);
       expect(shown).toEqual([]);
     });
-  });
-
-  it("tells a question and a mailbox item that arrived", async () => {
-    const { set } = start([session("a", "running")]);
-    set([session("a", "running")], [question("q", "a"), item("m")]);
-    await pass(BURST_QUIET);
-    expect(shown.map(named)).toEqual([
-      "A session needs your answer: Session a",
-      "New in your mailbox: Item m",
-    ]);
-    /* a question stays beside the others; a mailbox item takes its kind's place */
-    expect(shown.map((n) => n.replaces)).toEqual([undefined, "mailbox"]);
   });
 
   it("opens what a clicked notification is about", async () => {
@@ -1115,12 +950,12 @@ describe("the notification owner", () => {
     expect(shown.map(named)).toEqual(["Session finished: Session b"]);
   });
 
-  it("tells a question while a plugin's own window is in front, which shows only its page", async () => {
+  it("tells a failure while a plugin's own window is in front, which shows only its page", async () => {
     pageInFront = true;
     const { set } = start([session("a", "running")]);
-    set([session("a", "running")], [question("q", "a")]);
+    set([session("a", "failed")]);
     await pass(BURST_QUIET);
-    expect(shown.map(named)).toEqual(["A session needs your answer: Session a"]);
+    expect(shown.map(named)).toEqual(["Session failed: Session a"]);
   });
 
   it("keeps its own pace whatever a plugin tells", async () => {
@@ -1196,151 +1031,14 @@ describe("the notification owner", () => {
     expect(shown).toHaveLength(1);
   });
 
-  it("withdraws a question once answered elsewhere, and a mailbox notice once opened", async () => {
-    withdrawable = () => true;
-    const { set } = start([session("a", "running")]);
-    set([session("a", "running")], [question("q", "a"), item("m")]);
-    await pass(BURST_QUIET);
-    expect(shown.map(named)).toEqual([
-      "A session needs your answer: Session a",
-      "New in your mailbox: Item m",
-    ]);
-    /* the fleet lists only open items: one answered elsewhere leaves it, and
-       its node says so */
-    settledAtNode.add("q");
-    set([session("a", "running")], [item("m")]);
-    await pass(0);
-    expect(withdrawn).toEqual(["A session needs your answer: Session a"]);
-    mailboxSeen.open([item("m")]);
-    await pass(0);
-    expect(withdrawn).toEqual([
-      "A session needs your answer: Session a",
-      "New in your mailbox: Item m",
-    ]);
-  });
-
-  it("keeps an item's notice while its node is gone, refused or empty, and withdraws it once the node lists its mailbox without it", async () => {
-    withdrawable = () => true;
-    settledAtNode.add("q");
-    const { set } = start([session("a", "running")]);
-    set([session("a", "running")], [question("q", "a")]);
-    await pass(BURST_QUIET);
-    expect(shown.map(named)).toEqual(["A session needs your answer: Session a"]);
-    set([session("a", "running")], [], { listed: false });
-    await pass(0);
-    set([session("a", "running")], [], { connection: "refused" });
-    await pass(0);
-    set([], []);
-    await pass(0);
-    expect({ withdrawn, askedNode }).toEqual({ withdrawn: [], askedNode: [] });
-    set([session("a", "running")], []);
-    await pass(0);
-    expect(withdrawn).toEqual(["A session needs your answer: Session a"]);
-  });
-
-  it("keeps an item's notice when it leaves a listed mailbox but its node does not report it settled", async () => {
-    withdrawable = () => true;
-    const { set } = start([session("a", "running")]);
-    set([session("a", "running")], [question("q", "a")]);
-    await pass(BURST_QUIET);
-    /* read access to the mailbox alone was revoked, or the item's creator
-       deleted it: the mailbox reads empty while the node still lists */
-    set([session("a", "running")], []);
-    await pass(PACE);
-    set([session("a", "completed")], []);
-    await pass(PACE);
-    expect({ withdrawn, askedNode }).toEqual({ withdrawn: [], askedNode: ["q"] });
-    /* back in the mailbox, and out again: the node is asked again */
-    set([session("a", "completed")], [question("q", "a")]);
-    await pass(0);
-    settledAtNode.add("q");
-    set([session("a", "completed")], []);
-    await pass(0);
-    expect({ withdrawn, askedNode }).toEqual({
-      withdrawn: ["A session needs your answer: Session a"],
-      askedNode: ["q", "q"],
-    });
-  });
-
   it("tells nothing that was seen already as it is told", async () => {
     withdrawable = () => true;
     const { set } = start([session("a", "running")]);
-    set([session("a", "completed")], [question("q", "a")]);
-    /* before the burst is told, another window shows the session, and the
-       question is answered elsewhere */
-    settledAtNode.add("q");
+    set([session("a", "completed")]);
+    /* before the burst is told, another window shows the session */
     shownElsewhere(session("a", "completed"));
-    set([session("a", "completed")], []);
     await pass(BURST_QUIET);
     expect({ shown, withdrawn }).toEqual({ shown: [], withdrawn: [] });
-  });
-
-  it("withdraws a held item settled before its summary once its node answers, after the summary was posted", async () => {
-    withdrawable = () => true;
-    const { set } = start([session("a", "running")]);
-    set([session("a", "completed")]);
-    await pass(BURST_QUIET);
-    /* an item arrives while the pace window is open, and is held */
-    set([session("a", "completed")], [item("m")]);
-    await pass(BURST_QUIET);
-    /* it is dismissed on another device before the summary, and its node
-       answers only once the summary was posted */
-    holdingAnswers = true;
-    settledAtNode.add("m");
-    set([session("a", "completed")], []);
-    await pass(PACE);
-    expect({ shown: shown.map(named), withdrawn, askedNode }).toEqual({
-      shown: ["Session finished: Session a", "New in your mailbox: Item m"],
-      withdrawn: [],
-      askedNode: ["m"],
-    });
-    answers.forEach((give) => give());
-    await pass(0);
-    expect(withdrawn).toEqual(["New in your mailbox: Item m"]);
-  });
-
-  it("never lets a read made before an item came back answer for one made after it left again", async () => {
-    withdrawable = () => true;
-    const { set } = start([session("a", "running")]);
-    set([session("a", "running")], [item("m")]);
-    await pass(BURST_QUIET);
-    expect(shown.map(named)).toEqual(["New in your mailbox: Item m"]);
-    holdingAnswers = true;
-    /* it leaves, comes back open and leaves again while the first read waits */
-    set([session("a", "running")], []);
-    await pass(0);
-    set([session("a", "running")], [item("m")]);
-    await pass(0);
-    set([session("a", "running")], []);
-    await pass(0);
-    expect(askedNode).toEqual(["m", "m"]);
-    /* the first read answers from before it was settled, the second after */
-    answers[0]!();
-    await pass(0);
-    settledAtNode.add("m");
-    answers[1]!();
-    await pass(0);
-    expect(withdrawn).toEqual(["New in your mailbox: Item m"]);
-  });
-
-  it("asks the node again after a read that answered nothing", async () => {
-    withdrawable = () => true;
-    const { set } = start([session("a", "running")]);
-    set([session("a", "running")], [question("q", "a")]);
-    await pass(BURST_QUIET);
-    /* answered on another device while the read of its node fails */
-    settledAtNode.add("q");
-    failingReads = true;
-    set([session("a", "running")], []);
-    await pass(0);
-    expect({ withdrawn, askedNode }).toEqual({ withdrawn: [], askedNode: ["q"] });
-    failingReads = false;
-    set([session("a", "completed")], []);
-    await pass(0);
-    expect({ withdrawn, askedNode }).toEqual({
-      withdrawn: ["A session needs your answer: Session a"],
-      askedNode: ["q", "q"],
-    });
   });
 
   it("withdraws a worker's failure once the session that started it was seen", async () => {
@@ -1475,13 +1173,14 @@ describe("the notification owner", () => {
   });
 
   it("withdraws only what the platform can, leaving the rest to the person", async () => {
-    withdrawable = (n) => n.title !== "New in your mailbox";
-    const { set } = start([session("a", "running")]);
-    set([session("a", "running")], [question("q", "a"), item("m")]);
+    withdrawable = (n) => n.title !== "Session failed";
+    const { set } = start([session("a", "running"), session("b", "running")]);
+    set([session("a", "completed"), session("b", "failed")]);
     await pass(BURST_QUIET);
-    mailboxSeen.open([question("q", "a"), item("m")]);
+    shownHere(session("a", "completed"));
+    shownHere(session("b", "failed"));
     await pass(0);
-    expect(withdrawn).toEqual(["A session needs your answer: Session a"]);
+    expect(withdrawn).toEqual(["Session finished: Session a"]);
   });
 
   it("neither tells nor offers where the device has no system notifications", async () => {
@@ -1535,7 +1234,7 @@ describe("the notification settings", () => {
 
   it("switch each kind on this device", async () => {
     const { NotificationsGroup } =
-      await import("../src/ui/screens/settings/NotificationsGroup");
+      await import("@/ui/screens/settings/NotificationsGroup");
     render(<NotificationsGroup />);
     const finished = screen.getByRole("switch", { name: "Finished" });
     expect(finished).toBeChecked();
@@ -1547,14 +1246,14 @@ describe("the notification settings", () => {
 
   it("choose the shortest finished turn told, Off at first and only while Finished is on", async () => {
     const { NotificationsGroup } =
-      await import("../src/ui/screens/settings/NotificationsGroup");
+      await import("@/ui/screens/settings/NotificationsGroup");
     render(<NotificationsGroup />);
     const minimum = () =>
       screen.getByRole("combobox", { name: "Only after working longer than" });
     expect(minimum()).toHaveTextContent("Off");
     expect(
       screen.getByText(
-        "Stays quiet about a session that finished within that time. Failures and questions are always told.",
+        "Stays quiet about a session that finished within that time. Failures are always told.",
       ),
     ).toBeInTheDocument();
     const user = userEvent.setup();
@@ -1572,7 +1271,7 @@ describe("the notification settings", () => {
 
   it("say in place whether the test notification was refused or sent", async () => {
     const { NotificationsGroup } =
-      await import("../src/ui/screens/settings/NotificationsGroup");
+      await import("@/ui/screens/settings/NotificationsGroup");
     vi.spyOn(notifyPlatform, "permission").mockResolvedValue("granted");
     const show = vi
       .spyOn(notifyPlatform, "show")
@@ -1594,7 +1293,7 @@ describe("the notification settings", () => {
 
   it("say they couldn't read the system's settings, not that notifications are on", async () => {
     const { NotificationsGroup } =
-      await import("../src/ui/screens/settings/NotificationsGroup");
+      await import("@/ui/screens/settings/NotificationsGroup");
     vi.spyOn(notifyPlatform, "permission").mockRejectedValue(new Error("not allowed"));
     render(<NotificationsGroup />);
     expect(
@@ -1608,7 +1307,7 @@ describe("the notification settings", () => {
 
   it("never ask the system by being shown, only when the person presses Turn on", async () => {
     const { NotificationsGroup } =
-      await import("../src/ui/screens/settings/NotificationsGroup");
+      await import("@/ui/screens/settings/NotificationsGroup");
     vi.spyOn(notifyPlatform, "permission").mockResolvedValue("default");
     const request = vi.spyOn(notifyPlatform, "request").mockResolvedValue("granted");
     render(<NotificationsGroup />);
@@ -1626,7 +1325,7 @@ describe("the notification settings", () => {
 
   it("count Turn on as the offer, even when the system leaves it unanswered", async () => {
     const { NotificationsGroup } =
-      await import("../src/ui/screens/settings/NotificationsGroup");
+      await import("@/ui/screens/settings/NotificationsGroup");
     vi.spyOn(notifyPlatform, "permission").mockResolvedValue("default");
     vi.spyOn(notifyPlatform, "request").mockResolvedValue("default");
     render(<NotificationsGroup />);
@@ -1637,7 +1336,7 @@ describe("the notification settings", () => {
 
   it("say so where the device has no system notifications", async () => {
     const { NotificationsGroup } =
-      await import("../src/ui/screens/settings/NotificationsGroup");
+      await import("@/ui/screens/settings/NotificationsGroup");
     const request = vi.spyOn(notifyPlatform, "request");
     notifyPlatform.supported = false;
     render(<NotificationsGroup />);
@@ -1649,8 +1348,7 @@ describe("the notification settings", () => {
   });
 
   it("have their own Settings section for everyone", async () => {
-    const { SettingsScreen } =
-      await import("../src/ui/screens/settings/SettingsScreen");
+    const { SettingsScreen } = await import("@/ui/screens/settings/SettingsScreen");
     const { renderIn, testApp } = await import("./app-fixture");
     renderIn(testApp(), <SettingsScreen section="notifications" />);
     expect(screen.getByRole("switch", { name: "Finished" })).toBeInTheDocument();

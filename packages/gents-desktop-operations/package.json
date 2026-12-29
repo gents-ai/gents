@@ -23,8 +23,7 @@
     "README.md"
   ],
   "scripts": {
-    "build": "node ../../scripts/clean-desktop-package-dist.mjs && tsc -p tsconfig.json",
-    "test": "vitest run --passWithNoTests"
+    "build": "node ../../scripts/clean-desktop-package-dist.mjs && tsc -p tsconfig.json"
   },
   "peerDependencies": {
     "react": "^19.0.0",
@@ -41,7 +40,6 @@
     "@types/react-dom": "^19.1.6",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "vitest": "^4.1.12",
     "typescript": "~5.8.3"
   }
 }

@@ -2,12 +2,13 @@ use anyhow::{Context, Result};
 use gents_protocol::enrollment::EnrollmentOperatorAction;
 use gents_service::enrollment_admin::{
     approve_verified_client, decide_verified_client, grant_verified_client,
-    load_pending_enrollments,
+    load_pending_enrollments, submit_enrollment_request,
 };
 use gents_service::home_state::{resolve_graphql_endpoint, resolve_home_dir};
 
 use crate::cli::args::{
     DeviceGroupMemberArgs, P2pAccessArgs, P2pEnrollmentDecisionArgs, P2pEnrollmentGrantArgs,
+    P2pEnrollmentRequestArgs,
 };
 use crate::print_json;
 
@@ -28,6 +29,30 @@ pub(super) async fn decide_enrollment(
     } else {
         decide_verified_client(&home, graphql, request_id, action).await?
     };
+    print_json(&body)
+}
+
+pub(super) async fn enrollment_offer(args: P2pAccessArgs) -> Result<()> {
+    let graphql = resolve_graphql_endpoint(args.graphql.as_deref(), args.home.as_deref()).await?;
+    let status = crate::commands::status::fetch_runtime_status(&graphql).await?;
+    let enrollment = status
+        .get("enrollment")
+        .context("runtime status response omitted enrollment offer state")?;
+    if enrollment.get("state").and_then(serde_json::Value::as_str) != Some("available") {
+        let reason = enrollment
+            .get("reason")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("unavailable");
+        anyhow::bail!("enrollment offer is unavailable on this runtime: {reason}");
+    }
+    print_json(enrollment)
+}
+
+pub(super) async fn enrollment_request(args: P2pEnrollmentRequestArgs) -> Result<()> {
+    let home = resolve_home_dir(args.home.as_deref());
+    let graphql = resolve_graphql_endpoint(args.graphql.as_deref(), args.home.as_deref()).await?;
+    let body =
+        submit_enrollment_request(&home, graphql.url(), &args.offer_token, args.name).await?;
     print_json(&body)
 }
 

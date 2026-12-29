@@ -83,12 +83,11 @@ test.describe("a large session index", () => {
       });
     await page.getByRole("button", { name: "Search sessions", exact: true }).click();
     await page
-      .getByRole("textbox", { name: "Search sessions", exact: true })
+      .getByRole("combobox", { name: "Search", exact: true })
       .fill("Comparable session 5000");
-    await expect(page.getByTestId("session-session-index-5000")).toBeVisible();
     await expect(
-      page.getByRole("list", { name: "Sessions", exact: true }),
-    ).toHaveAttribute("data-session-count", "1");
+      page.getByRole("option", { name: /Comparable session 5000/ }),
+    ).toBeVisible();
   });
 });
 

@@ -1,4 +1,4 @@
-import { createChatDelivery } from "../src/hooks/chatDelivery";
+import { createChatDelivery } from "@/hooks/chatDelivery";
 import { shellStores } from "./shell-fixture";
 import { memorySendAttachments } from "./send-attachments-fixture";
 import type {
@@ -26,7 +26,7 @@ export function chatDeliveryFixture(
   sendChatMessage: DesktopApiAdapter["sendChatMessage"],
 ) {
   const stores = shellStores({
-    deployments: [{ nodeDid: "node", sessions: [], mailboxItems: [] }],
+    deployments: [{ nodeDid: "node", sessions: [] }],
     selection: { nodeDid: "node", sessionId: "session" },
   });
   stores.client.setState({

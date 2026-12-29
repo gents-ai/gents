@@ -1,9 +1,9 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { NodeAvatar } from "../src/ui/screens/AgentAvatar";
-import { AvatarRoll } from "../src/ui/screens/AvatarRoll";
-import { settleAvatar } from "@/lib/avatarRoll";
+import { NodeAvatar } from "@/ui/screens/AgentAvatar";
+import { AvatarRoll } from "@/ui/screens/AvatarRoll";
+import { settleAvatar } from "@/ui/lib/avatarRoll";
 
 describe("a node avatar", () => {
   it("falls back to initials when its picture fails, and tries the next node's picture", () => {

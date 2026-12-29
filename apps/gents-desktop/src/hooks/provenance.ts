@@ -7,6 +7,7 @@ import type {
 } from "@source-inc/gents-desktop-client";
 
 import { createSelectors, type WithSelectors } from "./createSelectors";
+import { shareUnchanged } from "./fleetStore";
 import { heldFor } from "./sessionStore";
 import type { ShellStores } from "./shellProjection";
 
@@ -150,7 +151,10 @@ export function createProvenance({ api, stores }: ProvenanceParams) {
     out = true;
     void api.sessionProvenance({ sessionId, nodeDid, requesterDid }).then(
       (value) => {
-        held = { scope, value };
+        held = {
+          scope,
+          value: held?.scope === scope ? shareUnchanged(held.value, value) : value,
+        };
         landed();
       },
       () => {

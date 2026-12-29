@@ -23,12 +23,12 @@ import {
 import { Checkbox } from "@gents/ui/components/checkbox";
 import { FieldLegend, FieldRows, FieldSet } from "@gents/ui/components/field";
 import { toast } from "sonner";
-import { href, navigate, type Route } from "@/lib/router";
-import { isEnter } from "../shortcutKeys";
+import { href, navigate, type Route } from "@/ui/lib/router";
+import { isEnter } from "@/ui/screens/shortcutKeys";
 import { Row } from "./rows";
 import type { DeleteBlocker } from "./dependents";
-import { toastFailure } from "@/lib/failure";
-import { SEARCH_FIELD } from "@/lib/textAssist";
+import { toastFailure } from "@/ui/lib/failure";
+import { SEARCH_FIELD } from "@/ui/lib/textAssist";
 
 function RowLink({
   onOpen,

@@ -2,8 +2,8 @@ import { CircleMinus, CircleX, Clock } from "lucide-react";
 import { Spinner } from "@gents/ui/components/spinner";
 import { cn } from "@gents/ui/lib/utils";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import { stateOf, turnLabel } from "@/lib/live";
-import { useIsNew } from "@/lib/seen";
+import { stateOf, turnLabel } from "@/ui/lib/live";
+import { useIsNew } from "@/ui/lib/seen";
 
 /** A session's state, and, where its work finished since it was last on
     screen here, that it is new: a filled ring when finished, a dot on the
@@ -24,7 +24,7 @@ export function SessionStatus({
     state === "waiting" ? (
       <Clock className="size-3.5 text-muted-foreground" />
     ) : state === "working" ? (
-      <Spinner className="text-foreground" />
+      <Spinner className="text-base text-foreground" />
     ) : state === "failed" ? (
       <CircleX className="size-3.5 text-destructive" />
     ) : state === "stopped" ? (

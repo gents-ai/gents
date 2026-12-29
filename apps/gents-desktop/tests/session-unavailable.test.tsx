@@ -2,17 +2,17 @@ import { act, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup } from "@testing-library/react";
 import { BridgeInvokeError } from "@source-inc/gents-desktop-client";
-import { OPEN_ON_WAIT_MS } from "../src/hooks/selectionReconcile";
-import { writeSessionLoad } from "../src/hooks/sessionStore";
-import { chat } from "../src/hooks/chatStore";
+import { OPEN_ON_WAIT_MS } from "@/hooks/selectionReconcile";
+import { writeSessionLoad } from "@/hooks/sessionStore";
+import { chat } from "@/hooks/chatStore";
 import {
   SessionUnavailable,
   missingSessionText,
   sessionReport,
   useSessionAbsence,
-} from "../src/ui/screens/session/SessionUnavailable";
-import { useFollowRoute } from "../src/ui/hooks/useFollowRoute";
-import { SessionScreen } from "../src/ui/screens/SessionScreen";
+} from "@/ui/screens/session/SessionUnavailable";
+import { useFollowRoute } from "@/ui/hooks/useFollowRoute";
+import { SessionScreen } from "@/ui/screens/SessionScreen";
 import { node, publish, renderIn, testApp } from "./app-fixture";
 
 const NODE = node().nodeDid;
@@ -60,6 +60,28 @@ describe("a session link that leads nowhere", () => {
     expect(screen.getByRole("heading", { name: "Session not found" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Sessions" })).toBeTruthy();
+  });
+
+  it("ignores a missing result for the same session on another node", () => {
+    const app = appOn(ELSEWHERE, [node(), node({ nodeDid: ELSEWHERE })]);
+    renderIn(app, <Probe />);
+    lookedAndFoundNothing(app);
+    expect(screen.getByText("the session screen")).toBeTruthy();
+  });
+
+  it("does not let a listing elsewhere hide the selected node's refusal", () => {
+    const app = appOn(NODE, [
+      node({ runtimeConnection: "refused" }),
+      node({
+        nodeDid: ELSEWHERE,
+        sessions: [{ nodeDid: ELSEWHERE, sessionId: "s-gone", title: "Other" }],
+      }),
+    ]);
+    renderIn(app, <Probe />);
+    lookedAndFoundNothing(app);
+    expect(
+      screen.getByRole("heading", { name: /doesn’t accept this app/ }),
+    ).toBeTruthy();
   });
 
   it("takes the node's own answer that it has no record of the session", async () => {

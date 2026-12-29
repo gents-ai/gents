@@ -8,11 +8,11 @@ import {
   findMatches,
   openFind,
   type FindMatch,
-} from "@/screens/session/find";
-import { FindBar, pickedAt, redrawn } from "@/screens/session/FindBar";
-import { IS_MAC } from "@/screens/shortcutKeys";
-import { useGroupState } from "@/screens/ActivityGroup";
-import { groupTranscript, type TranscriptEntry } from "@/screens/transcript-groups";
+} from "@/ui/screens/session/find";
+import { FindBar, pickedAt, redrawn } from "@/ui/screens/session/FindBar";
+import { IS_MAC } from "@/ui/screens/shortcutKeys";
+import { useGroupState } from "@/ui/screens/ActivityGroup";
+import { groupTranscript, type TranscriptEntry } from "@/ui/screens/transcript-groups";
 import { assistantMessage, userMessage } from "./timeline-fixture";
 
 const command = (itemKey: string, stdout: string): RenderedToolCallView =>

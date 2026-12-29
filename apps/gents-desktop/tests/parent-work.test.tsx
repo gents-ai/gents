@@ -7,7 +7,7 @@ import type {
   SessionSummary,
 } from "@source-inc/gents-desktop-client";
 
-import { useParentWork } from "../src/ui/screens/parentWork";
+import { useParentWork } from "@/ui/screens/parentWork";
 
 const NODE = "did:key:parent";
 

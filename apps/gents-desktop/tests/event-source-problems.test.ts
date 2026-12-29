@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { eventSourceProblems } from "../src/ui/screens/agent/EventSourcesPanel";
+import { eventSourceProblems } from "@/ui/screens/agent/EventSourcesPanel";
 
 const draft = (over: Record<string, string> = {}) => ({
   displayName: "",

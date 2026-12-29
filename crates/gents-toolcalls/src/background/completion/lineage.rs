@@ -120,7 +120,7 @@ pub(crate) async fn answering_request(
         }
         let mut owed = false;
         if terminal {
-            for call in session_message_calls(access, &doc_id).await? {
+            for call in session_message_calls(access, &request, &doc_id).await? {
                 if call.owes_result() {
                     owed = true;
                 } else if let Some(next) = delivered_wake(access, &request, &call.doc_id).await? {
@@ -194,8 +194,12 @@ async fn lineage_request(access: &ConfigAccess, doc_id: &str) -> Result<Option<A
 
 async fn session_message_calls(
     access: &ConfigAccess,
+    request: &AgentRequestRow,
     request_doc_id: &str,
 ) -> Result<Vec<CallRow>> {
+    let (Some(node_did), Some(session_id)) = (&request.node_did, &request.session_id) else {
+        anyhow::bail!("lineage request {request_doc_id} lacks its session scope");
+    };
     use gents_protocol::document_query::{
         fields::agent_tool_call as fields, Filter, Query, Selection,
     };
@@ -206,6 +210,9 @@ async fn session_message_calls(
     )
     .filter(
         Filter::eq(fields::REQUEST_DOC_ID, request_doc_id)
+            .and(gents_protocol::document_query::filed_under_session(
+                node_did, session_id,
+            ))
             .and(Filter::eq(
                 fields::AWAIT_MODE,
                 gents_protocol::tool_call::AwaitMode::Background.as_str(),

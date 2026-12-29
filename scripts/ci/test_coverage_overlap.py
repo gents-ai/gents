@@ -118,6 +118,23 @@ class CoverageReportTests(unittest.TestCase):
         )
 
 
+    def test_two_suites_cannot_each_be_replaced_by_a_test_in_the_other(self):
+        inventory = Coverage({("owner.rs", 1, 1, 1, 9)}, {("owner.rs", 1)})
+        runs = [Run(name, test, seconds, inventory)
+                for name in ("left", "right")
+                for test, seconds in (("case", 1), (None, 3))]
+        candidate, = report(inventory, runs)["candidates"]
+        self.assertIsNone(candidate["test"])
+        self.assertNotEqual(candidate["binary"], candidate["covered_by"]["binary"])
+
+    def test_suite_used_as_a_replacement_keeps_its_constituent_cases(self):
+        inventory = Coverage({("owner.rs", 1, 1, 1, 9)}, {("owner.rs", 1)})
+        runs = [Run("left", None, 1, inventory), Run("right", "first", 2, inventory),
+                Run("left", "second", 3, inventory)]
+        candidate, = report(inventory, runs)["candidates"]
+        self.assertEqual(candidate["test"], "first")
+        self.assertEqual(candidate["covered_by"]["binary"], "left")
+
     def test_suite_and_its_own_test_cannot_replace_each_other(self):
         inventory = Coverage({("owner.rs", 1, 1, 1, 9)}, {("owner.rs", 1)})
         runs = [Run("owner/integration", None, 1, inventory),

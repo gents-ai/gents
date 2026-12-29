@@ -1,5 +1,7 @@
 import { cn } from "@gents/ui/lib/utils";
-import { COMPOSER_FIELD } from "./composerField";
+import { useComposerField } from "./composerField";
+import { startsLine } from "@/ui/lib/sendKey";
+import { useSendKey } from "@/ui/preferences";
 import { AttachmentTray, useAttachmentDraft } from "./attachments";
 import { useMemo, useRef, useState } from "react";
 import { composerActions } from "./composerActions";
@@ -7,28 +9,26 @@ import { ComposerActionsMenu } from "./ComposerActionsMenu";
 import { ComposerReasonBox, composerReason } from "./ComposerReason";
 import { ChevronDown } from "lucide-react";
 import { RichComposer } from "@gents/ui/conversation";
-import { useApp, useView } from "@/app/AppContext";
+import { useApp, useView } from "@/ui/app/AppContext";
 import {
-  useMailboxCause,
   useSelectedNode,
   useSelectedNodeDid,
   useFolderOffered,
-} from "@/hooks/useClient";
-import { href, navigate } from "@/lib/router";
-import { NodeSwitcher } from "@/app/NodeSwitcher";
-import { useShownNodeCount } from "@/lib/hidden";
-import { placeholderFor } from "@/lib/send-status";
-import { agentOf } from "@/lib/agents";
-import { ENGINEER_AGENT_TAG } from "@/lib/engineer";
-import { NodeAvatar, nodeAvatarOf } from "../AgentAvatar";
-import { NodeHoverCard } from "../HoverCards";
-import { AgentPicker } from "../BehaviorPicker";
-import { agentName } from "../behavior";
-import { SelectedChatFolder } from "../ChatFolderPicker";
-import { AccessSentence } from "../parts";
-import { ReplyingTo } from "../ReplyingTo";
-import { useMentionMenu } from "../useMentionMenu";
-import { useSlashMenu } from "../useSlashMenu";
+} from "@/ui/hooks/useClient";
+import { href, navigate } from "@/ui/lib/router";
+import { NodeSwitcher } from "@/ui/app/NodeSwitcher";
+import { useShownNodeCount } from "@/ui/lib/hidden";
+import { placeholderFor } from "@/ui/lib/send-status";
+import { agentOf } from "@/ui/lib/agents";
+import { ENGINEER_AGENT_TAG } from "@/ui/lib/engineer";
+import { NodeAvatar, nodeAvatarOf } from "@/ui/screens/AgentAvatar";
+import { NodeHoverCard } from "@/ui/screens/HoverCards";
+import { AgentPicker } from "@/ui/screens/BehaviorPicker";
+import { agentName } from "@/ui/screens/behavior";
+import { SelectedChatFolder } from "@/ui/screens/ChatFolderPicker";
+import { AccessSentence } from "@/ui/screens/parts";
+import { useMentionMenu } from "@/ui/screens/useMentionMenu";
+import { useSlashMenu } from "@/ui/screens/useSlashMenu";
 import { GoalChip, goalCommand, useGoalMode } from "./goalMode";
 import {
   ComposerFooter,
@@ -40,10 +40,10 @@ import { GoalDeliveryFeedback } from "./GoalDeliveryFeedback";
 import { ChatDeliveryFeedback } from "./ChatDeliveryFeedback";
 import { SelectedAccessMode } from "./AccessModeChip";
 import { ModelChip } from "./ModelChip";
-import { useDraftField } from "../../../hooks/draftStore";
+import { KeyTip } from "./KeyTip";
+import { useDraftField } from "@/hooks/draftStore";
 
 export function NewSession() {
-  const mailboxCause = useMailboxCause();
   const selectedNodeDid = useSelectedNodeDid();
   const nodeCount = useShownNodeCount(selectedNodeDid);
   const deployment = useSelectedNode();
@@ -97,11 +97,9 @@ export function NewSession() {
             )}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {mailboxCause
-              ? "Answering a mailbox item; the first message starts its request"
-              : engineer
-                ? "The Engineer builds what you describe on this node: apps, automations and teams of agents. The first message creates the session."
-                : "The first message creates the session automatically"}
+            {engineer
+              ? "The Engineer builds what you describe on this node: apps, automations and teams of agents. The first message creates the session."
+              : "The first message creates the session automatically"}
           </p>
         </div>
       </div>
@@ -127,6 +125,7 @@ export function NewSession() {
           )}
         </p>
       )}
+      <KeyTip />
     </div>
   );
 }
@@ -169,6 +168,8 @@ function NewSessionComposer() {
     />
   );
   const goalMode = useGoalMode({ draft, setDraft, onSet: setGoal });
+  const sendKey = useSendKey();
+  const composerField = useComposerField();
   const slash = useSlashMenu(
     deployment?.skills ?? [],
     deployment?.contexts.find((c) => c.context_id === agent?.contextId),
@@ -209,7 +210,7 @@ function NewSessionComposer() {
             onEditorStateChange={setField}
             /* a size container, so a long name can't widen the row past the page */
             className="@container/composer text-foreground"
-            fieldProps={COMPOSER_FIELD}
+            fieldProps={composerField}
             value={draft}
             onChange={setDraft}
             onSend={
@@ -233,7 +234,6 @@ function NewSessionComposer() {
                 <GoalChip editing={false} onCancel={goalMode.leave} />
               ) : (
                 <>
-                  <ReplyingTo />
                   {attachments.over && (
                     <p
                       role="status"
@@ -251,6 +251,7 @@ function NewSessionComposer() {
               )
             }
             onKeyDown={(event) => {
+              if (startsLine(event, sendKey, slash.field)) return;
               goalMode.onKeyDown(event);
             }}
             submitLabel={goalMode.mode ? "Set goal" : "Send"}

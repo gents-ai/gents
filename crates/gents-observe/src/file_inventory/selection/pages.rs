@@ -58,13 +58,14 @@ pub(super) fn session_filter(
         .context("canonical page scope omitted requester")?;
     Ok(if collection == SessionCollection::AgentOutputSegment {
         format!(
-            r#"session_id: {{ _eq: "{}" }}, _or: [{{ node_did: {{ _eq: "{}" }}, requester_did: {{ _eq: "{}" }} }}]"#,
+            r#"session_id: {{ _eq: "{}" }}, _or: [{{ node_did: {{ _eq: "{}" }}, requester_did: {{ _eq: "{}" }} }}], {}"#,
             escape_graphql_string(&scope.session_id),
             escape_graphql_string(&scope.node_did),
-            escape_graphql_string(requester)
+            escape_graphql_string(requester),
+            gents_protocol::session::filed_under_filter(&scope.node_did, &scope.session_id)
         )
     } else {
-        gents_protocol::session::session_scope_filter(
+        gents_protocol::session::filed_session_scope_filter(
             &scope.node_did,
             &scope.session_id,
             Some(requester),

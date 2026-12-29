@@ -1,14 +1,15 @@
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 import type { JobState } from "@source-inc/gents-desktop-client/generated/JobState";
 import type { JobView } from "@source-inc/gents-desktop-client/generated/JobView";
-import { useJobs } from "../../../hooks/jobs";
-import { duration } from "@/lib/duration";
-import { href } from "@/lib/router";
-import { JobStatePill } from "../jobParts";
-import { runAt } from "../WorkflowRun";
-import { span, useMinute } from "../time";
+import { useJobs } from "@/hooks/jobs";
+import { duration } from "@/ui/lib/duration";
+import { href } from "@/ui/lib/router";
+import { JobStatePill } from "@/ui/screens/jobParts";
+import { runAt } from "@/ui/screens/WorkflowRun";
+import { span, useMinute } from "@/ui/screens/time";
 import { EmptyList } from "./ListDetail";
 import { Group } from "./rows";
+import { useTimeFormat } from "@/ui/lib/times";
 
 export const ACTIVE_STATES: JobState[] = ["running", "paused", "awaiting_user"];
 export const ALL_STATES: JobState[] = [
@@ -105,6 +106,7 @@ export function RunHistory({
   observed: unknown;
   onOpen: (run: JobView) => void;
 }) {
+  useTimeFormat();
   const { runs, error } = useJobs(
     { nodeDid, states: ALL_STATES, ...(plugin ? { plugin } : {}) },
     observed,

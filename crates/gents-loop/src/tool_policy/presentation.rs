@@ -53,7 +53,7 @@ pub fn configuration_valid(hides_others: bool, script_selected: bool, hides_gate
 /// definition stays byte-identical regardless of which or how many tools are
 /// hidden, preserving Turn-0 prompt caches.
 pub fn script_hint() -> &'static str {
-    "Additional granted tools may be offered only here, not as direct tools. Call `listTools()`, `searchTools(query)`, or `describeTool(name)` (or pass `{\"discover\": \"list\"}`) to inspect them, then `await tools.NAME({...})` or chained `await tools.NAME.sub(...)`."
+    "Additional granted tools may be offered only here, not as direct tools. Call `listTools()`, `searchTools(query)`, or `describeTool(name)` (or pass `{\"discover\": \"list\"}`) to inspect them, then `await tools.NAME({...})` or chained `await tools.NAME.sub(...)`. Note: `tools.NAME(...)` auto-enables `raw_json: true` when supported and already returns a parsed JS object/array for JSON outputs — access fields directly and do not pass objects to `JSON.parse()` (check `typeof res === 'string'` first)."
 }
 
 /// Lean `ToolPresentation.defaultHidden`.
@@ -66,7 +66,6 @@ pub fn default_hidden(name: &str) -> bool {
             | "db"
             | "sessions"
             | "goal"
-            | "mailbox"
             | "memory"
             | "external_import"
             | "web_search"

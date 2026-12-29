@@ -5,10 +5,10 @@ import { TooltipProvider } from "@gents/ui/components/tooltip";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 
-import { AppShell } from "@/app/AppShell";
-import { NavPanel } from "@/app/RailFlyout";
-import { emptyFilter, type SessionFilter } from "@/lib/session-filter";
-import { SessionFilters } from "@/screens/SessionFilters";
+import { AppShell } from "@/ui/app/AppShell";
+import { NavPanel } from "@/ui/app/RailFlyout";
+import { emptyFilter, type SessionFilter } from "@/ui/lib/session-filter";
+import { SessionFilters } from "@/ui/screens/SessionFilters";
 import { deployment } from "./config-panel-wiring/fixtures";
 import { node, renderIn, testApp } from "./app-fixture";
 
@@ -48,7 +48,7 @@ describe("on a narrow window", () => {
     renderIn(
       app,
       <TooltipProvider>
-        <NavPanel route={{ name: "mailbox" }} settings={null} syncRow={false} />
+        <NavPanel route={{ name: "sessions" }} settings={null} syncRow={false} />
       </TooltipProvider>,
     );
     const user = userEvent.setup({ pointerEventsCheck: 0 });
@@ -132,7 +132,7 @@ describe("on a narrow window", () => {
       app,
       <TooltipProvider>
         <AppShell
-          route={{ name: "mailbox" }}
+          route={{ name: "sessions" }}
           history={{ canBack: true, canForward: false, back, forward: () => {} }}
         >
           <p>Content</p>
@@ -175,7 +175,7 @@ describe("on a narrow window", () => {
     renderIn(
       app,
       <TooltipProvider>
-        <AppShell route={{ name: "mailbox" }}>
+        <AppShell route={{ name: "sessions" }}>
           <p>Content</p>
         </AppShell>
       </TooltipProvider>,
@@ -229,7 +229,7 @@ describe("on a narrow window", () => {
     renderIn(
       app,
       <TooltipProvider>
-        <AppShell route={{ name: "mailbox" }}>
+        <AppShell route={{ name: "sessions" }}>
           <p>Content</p>
         </AppShell>
       </TooltipProvider>,
@@ -257,7 +257,7 @@ describe("on a narrow window", () => {
       app,
       <TooltipProvider>
         <AppShell
-          route={{ name: "mailbox" }}
+          route={{ name: "sessions" }}
           history={{
             canBack: true,
             canForward: true,

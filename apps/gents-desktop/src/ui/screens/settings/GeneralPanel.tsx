@@ -3,18 +3,28 @@ import {
   productTelemetryStatus,
   setProductTelemetry,
   type ProductTelemetryStatus,
-} from "../../../lib/nativeShell";
-import type { FollowUp, SentTurnPlacement } from "@/preferences";
-import { preferences, useFollowUp, useSentTurnPlacement } from "@/preferences";
-import { MOD } from "../shortcutKeys";
-import { ChoiceRow } from "../agent/editors";
-import { Group, Row } from "../agent/rows";
+} from "@/lib/nativeShell";
+import type { FollowUp, SentTurnPlacement } from "@/ui/preferences";
+import {
+  preferences,
+  useFollowUp,
+  useSendKey,
+  usePreferences,
+  useSentTurnPlacement,
+} from "@/ui/preferences";
+import type { SendKey } from "@/ui/lib/sendKey";
+import { MOD, otherWayKeys } from "@/ui/screens/shortcutKeys";
+import { ChoiceRow, SwitchRow } from "@/ui/screens/agent/editors";
+import { Group, Row } from "@/ui/screens/agent/rows";
 import { NodesGroup } from "./NodesGroup";
 import { SystemGroup } from "./SystemGroup";
 
 export function GeneralPanel() {
   const sentTurn = useSentTurnPlacement();
   const followUp = useFollowUp();
+  const sendKey = useSendKey();
+  const spelling = usePreferences((p) => p.spelling);
+  const keyTips = usePreferences((p) => p.keyTips);
   const [usageTelemetry, setUsageTelemetry] = useState<ProductTelemetryStatus | null>(
     null,
   );
@@ -49,7 +59,7 @@ export function GeneralPanel() {
             <>
               What a message sent while the agent works does.
               <br />
-              {MOD}↵ sends one message the other way.
+              {otherWayKeys(sendKey)} sends one message the other way.
             </>
           }
           value={followUp}
@@ -58,6 +68,31 @@ export function GeneralPanel() {
             { value: "steer", label: "Steer the running turn" },
             { value: "queue", label: "Queue for after it" },
           ]}
+        />
+        <ChoiceRow
+          id="settings-send-key"
+          label="Send messages with"
+          description={`${sendKey === "mod" ? "Enter" : "Shift+Enter"} starts a new line.`}
+          value={sendKey}
+          onChange={(v) => preferences.setSendKey(v as SendKey)}
+          items={[
+            { value: "enter", label: "Enter" },
+            { value: "mod", label: `${MOD}Enter` },
+          ]}
+        />
+        <SwitchRow
+          id="settings-spelling"
+          label="Check spelling"
+          description="Underline misspelled words while you write a message."
+          checked={spelling}
+          onChange={preferences.setSpelling}
+        />
+        <SwitchRow
+          id="settings-key-tips"
+          label="Key tips"
+          description="A key worth knowing, under a new session's composer, until you have used it."
+          checked={keyTips}
+          onChange={preferences.setKeyTips}
         />
       </Group>
       <SystemGroup />

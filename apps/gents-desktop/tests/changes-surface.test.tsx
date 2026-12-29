@@ -1,19 +1,19 @@
 import { act, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ChangedFile, ChangedTurn } from "@/lib/turnChanges";
-import type { Route } from "@/lib/router";
-import { changesView, resetChangesView, type ShownChanges } from "@/screens/changes";
-import { ChangesSurface } from "@/screens/ChangesSurface";
-import { fileId, queued } from "../src/lib/fileReads";
+import type { ChangedFile, ChangedTurn } from "@/ui/lib/turnChanges";
+import type { Route } from "@/ui/lib/router";
+import { changesView, resetChangesView, type ShownChanges } from "@/ui/screens/changes";
+import { ChangesSurface } from "@/ui/screens/ChangesSurface";
+import { fileId, queued } from "@/lib/fileReads";
 import { renderRouted, testApp } from "./app-fixture";
 
 const SCOPE = { nodeDid: "did:node", sessionId: "s" };
-vi.mock("@/hooks/useSelectedSession", async (actual) => ({
-  ...(await actual<typeof import("@/hooks/useSelectedSession")>()),
+vi.mock("@/ui/hooks/useSelectedSession", async (actual) => ({
+  ...(await actual<typeof import("@/ui/hooks/useSelectedSession")>()),
   useSelectedSessionValue: (select: (session: typeof SCOPE) => unknown) =>
     select(SCOPE),
 }));
-vi.mock("@/screens/TurnDiffs", () => ({
+vi.mock("@/ui/screens/TurnDiffs", () => ({
   TurnDiffs: ({ shown }: { shown: ShownChanges }) => (
     <output>
       {`${shown.turn} ${shown.path} [${shown.files

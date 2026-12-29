@@ -7,7 +7,6 @@ import type {
 import { createChatActions } from "./chatActions";
 import { createConfigActions } from "./configActions";
 import { createHostActions } from "./hostActions";
-import { createMailboxActions } from "./mailboxActions";
 import { createPeerActions } from "./peerActions";
 import { createSelectionActions } from "./selectionActions";
 import { createTaskActions } from "./taskActions";
@@ -15,6 +14,7 @@ import { selection } from "./selectionStore";
 import type { SendAttachmentStore } from "./sendAttachments";
 import type { createSessionReads } from "./sessionReads";
 import type { ShellProjection, ShellStores } from "./shellProjection";
+import { type ReportFailure } from "./actionFailure";
 
 type ShellActionParams = {
   api: DesktopApiAdapter;
@@ -26,7 +26,7 @@ type ShellActionParams = {
     mutateSnapshot: <T>(operation: () => Promise<T>) => Promise<T>;
     ensureDesktopClientStarted: () => Promise<DesktopClientSnapshot>;
   };
-  reportFailure: (message: string) => void;
+  reportFailure: ReportFailure;
   sendAttachments: SendAttachmentStore;
 };
 
@@ -59,14 +59,6 @@ export function createShellActions({
     openDbExplorer: async () => {
       await api.openDbExplorer?.();
     },
-    ...createMailboxActions({
-      api,
-      stores,
-      refreshSnapshot,
-      reportFailure,
-      sendAttachments,
-    }),
-    clearMailboxCause: () => selection.releaseMailboxRoute(stores.selection),
     ...createPeerActions({
       api,
       stores,

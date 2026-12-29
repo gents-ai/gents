@@ -1,3 +1,4 @@
+import { dateAndTime, useTimeFormat } from "@/ui/lib/times";
 import { useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { toast } from "sonner";
@@ -10,17 +11,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@gents/ui/components/select";
-import { useApp } from "@/app/AppContext";
-import { useFleet } from "@/hooks/useFleet";
-import { nodeOf } from "../../../hooks/fleetStore";
-import { useProviderRecovery } from "../../../hooks/useProviderRecovery";
-import { setupErrorMessage } from "../../../lib/setupErrors";
-import { errorWords, reasonText, sentence } from "../../../lib/reasonText";
-import { Notice } from "../../components/Notice";
-import { Hint } from "../Hint";
-import { ProviderLogo } from "../ProviderLogo";
-import { ProviderSignIn } from "../agent/ProviderSignIn";
-import { SUBSCRIPTION } from "../agent/inferenceKinds";
+import { useApp } from "@/ui/app/AppContext";
+import { useFleet } from "@/ui/hooks/useFleet";
+import { nodeOf } from "@/hooks/fleetStore";
+import { useProviderRecovery } from "@/hooks/useProviderRecovery";
+import { setupErrorMessage } from "@/lib/setupErrors";
+import { errorWords, reasonText, sentence } from "@/lib/reasonText";
+import { Notice } from "@/ui/components/Notice";
+import { Hint } from "@/ui/screens/Hint";
+import { ProviderLogo } from "@/ui/screens/ProviderLogo";
+import { ProviderSignIn } from "@/ui/screens/agent/ProviderSignIn";
+import { SUBSCRIPTION } from "@/ui/screens/agent/inferenceKinds";
 
 const ACCOUNT_STATE: Record<string, string> = {
   usage_limit: "has reached its usage limit",
@@ -52,6 +53,7 @@ export function ProviderRecovery({
   requestId: string;
   turnState: string | null;
 }) {
+  useTimeFormat();
   const {
     plan,
     target,
@@ -194,7 +196,7 @@ export function ProviderRecovery({
           <p>
             {plan.reason === "usage_limit" &&
               (plan.resetsAt && Number.isFinite(Date.parse(plan.resetsAt)) ? (
-                <Hint label={new Date(plan.resetsAt).toLocaleString()}>
+                <Hint label={dateAndTime(plan.resetsAt)}>
                   <span className="underline decoration-border decoration-dotted underline-offset-4">
                     {resetDescription(plan.resetsAt, now)}
                   </span>

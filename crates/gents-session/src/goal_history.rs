@@ -226,7 +226,7 @@ pub async fn load_goal_doc_ids_for_session(
     let query = format!(
         r#"{{
             Goal(
-                filter: {{ node_did: {{ _eq: "{escaped_owner}" }}, session_id: {{ _eq: "{escaped_session_id}" }} }},
+                filter: {{ node_did: {{ _eq: "{escaped_owner}" }}, filed_under: {{ node_did: {{ _eq: "{escaped_owner}" }}, session_id: {{ _eq: "{escaped_session_id}" }} }}, session_id: {{ _eq: "{escaped_session_id}" }} }},
                 showDeleted: true
             ) {{ _docID }}
         }}"#

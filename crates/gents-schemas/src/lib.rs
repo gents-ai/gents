@@ -12,8 +12,6 @@ pub const AGENT_OWNERSHIP_POLICY: &str =
 pub const AGENT_OWNERSHIP_POLICY_TRANSPORT_V2: &str =
     include_str!("../schemas/agent/agent_ownership_policy_v2.yaml");
 pub const SESSION_POLICY_RESOURCE: &str = "sessions";
-pub const MAILBOX_POLICY: &str = include_str!("../schemas/agent/mailbox_policy.yaml");
-pub const MAILBOX_POLICY_RESOURCE: &str = "mailbox_items";
 pub const TOOL_FILE_CHANGE_POLICY: &str =
     include_str!("../schemas/agent/tool_file_change_policy.yaml");
 pub const TOOL_FILE_CHANGE_POLICY_RESOURCE: &str = "file_images";
@@ -94,12 +92,19 @@ pub trait SelectFields: Collection + Sized {
         S: FieldSelection<Self>;
 }
 
+/// A collection whose rows name the session they are filed under through a
+/// `filed_under` relation, which DefraDB decides at creation.
+pub trait FiledUnderSession: Collection {}
+
 /// A collection keyed by the node, session and requester that own a session.
 /// Implemented by the generator for every type that declares all three.
 pub trait SessionScoped: Collection + Sized {
     const NODE_DID: Field<Self, kind::Str>;
     const SESSION_ID: Field<Self, kind::Str>;
     const REQUESTER_DID: Field<Self, kind::Str>;
+    /// The relation naming the session a row is filed under. DefraDB decides
+    /// it at creation, unlike `SESSION_ID`, which the creator writes freely.
+    const FILED_UNDER: Option<&'static str>;
 }
 
 /// Scalar kinds a schema field can declare. They select which Rust values a
@@ -192,7 +197,11 @@ mod field_tests {
         assert_eq!(agent_request::LIFECYCLE_STATE.name(), "lifecycle_state");
         assert_eq!(agent_request::DOC_ID.name(), "_docID");
         for name in agent_request::FIELD_NAMES {
-            assert!(super::AGENT_REQUEST.contains(&format!("{name}:")));
+            let declared = name
+                .strip_prefix('_')
+                .and_then(|relation| relation.strip_suffix("ID"))
+                .unwrap_or(name);
+            assert!(super::AGENT_REQUEST.contains(&format!("{declared}:")));
         }
         assert_eq!(
             <callback_invocation::Doc as Collection>::NAME,

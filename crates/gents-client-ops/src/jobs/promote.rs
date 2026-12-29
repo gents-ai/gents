@@ -16,7 +16,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::resolve_job;
-use crate::args::{OutputFormat, PackDriftArgs, PackInstallArgs, ScopeArgs};
+use crate::args::{JsonOutputFormat, PackDriftArgs, PackInstallArgs, ScopeArgs};
 use gents_pack::pack::plugin_wire::{wire_in, WireRequest};
 
 /// A stage of a promotion; `promote` reports each one before it starts.
@@ -220,7 +220,7 @@ pub async fn promote(
             graphql: None,
             node_did: None,
         },
-        output: OutputFormat::Json,
+        output: JsonOutputFormat::Json,
         force_rebind_concrete_did: false,
         registry: registry.map(str::to_owned),
         drift: PackDriftArgs::default(),

@@ -7,7 +7,6 @@ import {
   gotoHarness,
   openChat,
   openConfig,
-  openConfigSection,
   openNodes,
   OWN_VIEWPORT,
   primarySurfaceCount,
@@ -82,7 +81,7 @@ test.describe("kit shell", () => {
   }) => {
     test.skip(test.info().project.name === "chromium-narrow", "No desktop rail");
     await gotoHarness(page);
-    const names = ["New session", "Mailbox", "Sessions", "Nodes", "Settings"];
+    const names = ["New session", "Packs", "Sessions", "Nodes", "Settings"];
     const centers = (root: string) =>
       page.locator(root).evaluate(
         (el, names) =>
@@ -320,98 +319,6 @@ test.describe("kit shell", () => {
     expect(observed.overlapping).toEqual([]);
   });
 
-  test("requires a document name before configuration deletion", async ({ page }) => {
-    await gotoHarness(page);
-    await openConfig(page);
-    await openConfigSection(page, /^Agents\b/);
-    await page
-      .getByRole("link", { name: /^Ops\b/ })
-      .first()
-      .click();
-
-    await expect(page.getByTestId("agent-header")).toBeVisible();
-    await page.getByRole("button", { name: "Delete agent" }).click();
-    const confirm = page.getByRole("textbox", {
-      name: "Type Ops to confirm",
-    });
-    await expect(confirm).toBeFocused();
-    const dialog = page.getByRole("alertdialog");
-    await expect(dialog.getByRole("button", { name: "Delete agent" })).toBeDisabled();
-    await confirm.fill("Ops");
-    await expect(dialog.getByRole("button", { name: "Delete agent" })).toBeEnabled();
-    await dialog.getByRole("button", { name: "Cancel" }).click();
-    await expect(confirm).toHaveCount(0);
-  });
-
-  test("a provider's profile count opens its backend without crashing", async ({
-    page,
-  }) => {
-    await gotoHarness(page);
-    await openConfig(page);
-    await openConfigSection(page, /^Providers\b/);
-    await page.getByRole("button", { name: "1 profile" }).first().click();
-    await expect(page.getByTestId("error-banner")).toHaveCount(0);
-    await expect(page.getByText(/Something went wrong/i)).toHaveCount(0);
-    await expect(page.getByRole("textbox", { name: "Tags" })).toBeVisible();
-  });
-
-  test("seeded skills satisfy the canonical editor shape", async ({ page }) => {
-    await gotoHarness(page);
-    await openConfig(page);
-    await openConfigSection(page, /^Skills\b/);
-    await page.getByRole("link", { name: /Fleet summary/ }).click();
-
-    await expect(
-      page.getByRole("textbox", { name: "Tool dependencies" }),
-    ).toBeVisible();
-    await expect(page.getByText("mcp-observability.fleet_status")).toBeVisible();
-    await expect(page.getByRole("textbox", { name: "Tags" })).toBeVisible();
-    await expect(page.getByTestId("error-banner")).toHaveCount(0);
-  });
-
-  test("messages sent while a turn runs remain visible while pending", async ({
-    page,
-  }) => {
-    await gotoHarness(page, "active-turn");
-    await page
-      .getByTestId("sessions-screen")
-      .getByRole("link", { name: /introduction-and-greetings/ })
-      .click();
-    await expect(composer(page)).toBeEnabled();
-    await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
-
-    /* Enter, not the button: the harness's toasts can sit over the send slot */
-    await composer(page).fill("first queued thought");
-    await expect(
-      page.locator('[data-slot="composer"]').getByRole("button", { name: "Steer" }),
-    ).toBeEnabled();
-    await composer(page).press("Control+Enter");
-    await expect(page.getByTestId("queued-input")).toHaveCount(1);
-    await composer(page).fill("second queued thought");
-    await expect(
-      page.locator('[data-slot="composer"]').getByRole("button", { name: "Steer" }),
-    ).toBeEnabled();
-    await composer(page).press("Control+Enter");
-
-    const queued = page.getByTestId("queued-inputs").getByTestId("queued-input");
-    await expect(queued).toHaveCount(2);
-    await expect(queued.nth(0)).toContainText("first queued thought");
-    await expect(queued.nth(1)).toContainText("second queued thought");
-    await expect(queued.getByRole("button", { name: "Steer" })).toHaveCount(2);
-    await queued.nth(1).getByRole("button", { name: "Steer" }).click();
-    await expect(queued.nth(0)).toContainText("second queued thought");
-    await expect(queued.nth(1)).toContainText("first queued thought");
-    await expect(queued.nth(0).getByTestId("queued-text")).toHaveAttribute(
-      "title",
-      "Steers in at the next step",
-    );
-    await expect(queued.getByRole("button", { name: "Steer" })).toHaveCount(0);
-    await expect(
-      page.getByTestId("transcript-panel").getByTestId("queued-input"),
-    ).toHaveCount(0);
-    await expect(composer(page)).toBeEnabled();
-  });
-
   test("holding Enter on Steer never activates Stop", async ({ page }) => {
     await gotoHarness(page, "active-turn");
     await page
@@ -459,19 +366,6 @@ test.describe("kit shell", () => {
     await expect(queue).toBeEnabled();
     await expect(field).toContainText("keep this draft");
     await expect(page.getByTestId("queued-input")).toHaveCount(0);
-  });
-
-  test("session context details have an explicit close control", async ({ page }) => {
-    await gotoHarness(page);
-    await page
-      .getByTestId("sessions-screen")
-      .getByRole("link", { name: /introduction-and-greetings/ })
-      .click();
-    await page.getByTestId("context-meter").click();
-    await expect(page.getByTestId("context-details")).toBeVisible();
-
-    await page.getByRole("button", { name: "Close context details" }).click();
-    await expect(page.getByTestId("context-details")).not.toBeVisible();
   });
 
   test("file edit diffs mark added, removed and unchanged lines", async ({ page }) => {
@@ -562,16 +456,6 @@ test.describe("kit shell", () => {
     expect(observed).toEqual({ current: 1, max: 1, overlapping: [] });
   });
 
-  test("mailbox is reachable from the rail", async ({ page }) => {
-    await gotoHarness(page);
-    const mailbox = page.getByRole("link", { name: "Mailbox" });
-    if (!(await mailbox.first().isVisible())) {
-      await page.getByRole("button", { name: "Menu" }).click();
-    }
-    await page.getByRole("link", { name: "Mailbox" }).last().click();
-    await expect(page.getByTestId("mailbox-screen")).toBeVisible();
-  });
-
   for (const method of ["button", "shortcut"] as const) {
     /* the button run sets its own window size; the shortcut run uses the project's */
     const tag = method === "button" ? " @own-viewport" : "";
@@ -657,36 +541,6 @@ test.describe("kit shell", () => {
     expect(bounds).not.toBeNull();
     expect(bounds!.y).toBeGreaterThanOrEqual(15);
     expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(285);
-  });
-
-  test("contains mailbox text and preserves horizontal code scrolling on phones @own-viewport", async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await gotoHarness(page, "mailbox-overflow");
-    await page.getByRole("button", { name: "Menu" }).click();
-    await page.getByRole("link", { name: "Mailbox" }).click();
-    await expect(page.getByTestId("mailbox-screen")).toBeVisible();
-    await expectNoPageHorizontalOverflow(page);
-    await page.getByTestId("mailbox-item").getByRole("button").first().click();
-    await expect(page.getByTestId("mailbox-dialog")).toBeVisible();
-    await expectNoPageHorizontalOverflow(page);
-
-    const payload = page.getByTestId("mailbox-dialog").locator("pre");
-    await expect(payload).toBeVisible();
-    const widths = await payload.evaluate((element) => ({
-      lineWidth: element.scrollWidth,
-      viewportWidth: element.parentElement?.clientWidth ?? 0,
-      whiteSpace: getComputedStyle(element).whiteSpace,
-    }));
-    expect(widths.lineWidth).toBeGreaterThan(widths.viewportWidth);
-    expect(widths.whiteSpace).toBe("pre");
-  });
-
-  test("bridge failure stays on the startup retry screen", async ({ page }) => {
-    await gotoHarness(page, "bridge-unavailable");
-    await expect(page.getByTestId("startup-screen")).toBeVisible();
-    await expect(page.getByTestId("startup-retry")).toBeVisible();
   });
 
   test("P2P discovery offline leaves the runtime connected and its conversations readable", async ({

@@ -21,9 +21,9 @@ use serde::{Deserialize, Serialize};
 pub use account_backend::preset_account_backend;
 use account_backend::sync_account_backend;
 pub use accounts::{
-    enabled_accounts_note, list_accounts, list_stored_accounts, no_switch_candidate_note,
-    remove_account_in_txn, set_account_enabled, set_account_label, AccountSummary,
-    OAuthCredentialSummary, StoredAccount,
+    account_status, enabled_accounts_note, list_accounts, list_stored_accounts,
+    no_switch_candidate_note, remove_account_in_txn, set_account_enabled, set_account_label,
+    AccountSummary, OAuthCredentialSummary, StoredAccount,
 };
 pub use auth_error::account_failure;
 use auth_error::MOVE_OFF_ACCOUNT;
@@ -71,7 +71,6 @@ pub(crate) use resolve::{
 #[cfg(feature = "embedded-node")]
 pub use rows::{
     list_oauth_credentials, lookup_oauth_credential_by_doc_id, runtime_credential_access,
-    upsert_oauth_credential,
 };
 pub use rows::{list_oauth_credentials_on, upsert_oauth_credential_on};
 use rows::{lookup_oauth_credential_by_id_on, provider_rows_in_txn};
@@ -219,6 +218,8 @@ pub fn oauth_credential_id(node_did: &str, provider: &str) -> String {
     format!("{provider}:{node_did}")
 }
 
+#[cfg(test)]
+mod admission_tests;
 #[cfg(test)]
 mod serving_account_tests;
 #[cfg(test)]

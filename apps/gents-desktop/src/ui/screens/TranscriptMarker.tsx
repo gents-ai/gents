@@ -1,15 +1,16 @@
+import { dateAndTime, timeOfDay, useTimeFormat } from "@/ui/lib/times";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { ChevronRight, FoldVertical } from "lucide-react";
 import type { RenderedTimelineItem } from "@source-inc/gents-desktop-client";
-import { compactTokens } from "@/lib/tokens";
+import { compactTokens } from "@/ui/lib/tokens";
 import { cn } from "@gents/ui/lib/utils";
 import {
   checkpointSections,
   isLeadingSection,
   sectionLabel,
   type CheckpointSection,
-} from "@/lib/checkpoint";
-import { messagePlaces, useOpening } from "@/app/messagePlaces";
+} from "@/ui/lib/checkpoint";
+import { messagePlaces, useOpening } from "@/ui/app/messagePlaces";
 import { Markdown } from "./Markdown";
 
 /** A rule across the transcript naming something that happened between
@@ -31,6 +32,7 @@ export function TranscriptMarker({
   testId?: string;
   toggle?: { open: boolean; controls: string; onToggle: () => void };
 }) {
+  useTimeFormat();
   const content = (
     <>
       {icon && (
@@ -53,7 +55,7 @@ export function TranscriptMarker({
       {detail && <span className="truncate">· {detail}</span>}
       {time && (
         <time dateTime={time} title={fullTime(time)} className="shrink-0">
-          · {clockTime(time)}
+          · {timeOfDay(time)}
         </time>
       )}
     </>
@@ -107,30 +109,21 @@ export function dayLabel(day: number, now = new Date()) {
   });
 }
 
-const clockTime = (timestamp: string) =>
-  new Date(timestamp).toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-
 export const fullTime = (timestamp: string) =>
-  new Date(timestamp).toLocaleString(undefined, {
-    dateStyle: "full",
-    timeStyle: "short",
-  });
+  dateAndTime(timestamp, { dateStyle: "full", timeStyle: "short" });
 
 /** a time as a marker gives it, with its date when that isn't today, for
     places without day markers around them; null when it can't be read */
 export function shortTime(timestamp: string, now = new Date()): string | null {
   const day = dayOf(timestamp);
   if (day === null) return null;
-  if (day === dayStart(now)) return clockTime(timestamp);
+  if (day === dayStart(now)) return timeOfDay(timestamp);
   const date = new Date(timestamp);
   return `${date.toLocaleDateString(undefined, {
     day: "numeric",
     month: "short",
     ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
-  })}, ${clockTime(timestamp)}`;
+  })}, ${timeOfDay(timestamp)}`;
 }
 
 export function DayMarker({ day }: { day: number }) {

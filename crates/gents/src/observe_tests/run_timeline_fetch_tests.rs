@@ -167,7 +167,7 @@ async fn timeline_batches_request_local_events_and_restores_request_sequence_ord
                     ("InferenceCall", "mutation($input: InferenceCallMutationInputArg!) { create_InferenceCall(input: $input) { _docID } }", call),
                     ("ProviderContextReduction", "mutation($input: ProviderContextReductionMutationInputArg!) { create_ProviderContextReduction(input: $input) { _docID } }", reduction),
                 ] {
-                    let response = txn.execute_with_variables(mutation, &serde_json::json!({"input": input})).await?;
+                    let response = txn.execute_with_variables(mutation, &gents_store::test_support::filed_under(input, session_doc)).await?;
                     let doc = gents_store::graphql::created_doc_id(&response, collection)?;
                     txn.add_resource_relationship(collection, &doc, "parent", "sessions", session_doc).await?;
                 }
@@ -948,7 +948,7 @@ async fn timeline_fetch_filters_out_of_scope_session_rows_and_preserves_fork_ori
                     let resp = txn
                         .execute_with_variables(
                             "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                            &serde_json::json!({"input": req_input}),
+                            &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!(req_input)).await}),
                         )
                         .await?;
                     let doc = gents_store::graphql::created_doc_id(&resp, "AgentRequest")?;
@@ -1083,7 +1083,7 @@ async fn timeline_fetch_filters_out_of_scope_session_rows_and_preserves_fork_ori
                     ("RenderedRequest", "mutation($input: RenderedRequestMutationInputArg!) { create_RenderedRequest(input: $input) { _docID } }", other_rendered),
                 ] {
                     let resp = txn
-                        .execute_with_variables(mut_str, &serde_json::json!({"input": input}))
+                        .execute_with_variables(mut_str, &gents_store::test_support::filed_under(input, session_doc))
                         .await?;
                     let doc = gents_store::graphql::created_doc_id(&resp, col)?;
                     txn.add_resource_relationship(col, &doc, "parent", "sessions", session_doc)

@@ -9,7 +9,6 @@ use crate::test_support::running_runtime::AgentRuntimeHome;
 use crate::test_support::runtime::ScriptedWatcher;
 use gents_inference::test_support::scripted_backend::{ScriptedBackend, Unscripted};
 use gents_observe::triggers::request_queue::{request_queue, RequestQueue, RequestReceiver};
-use gents_store::test_support::snapshot_reader::SnapshotReader as _;
 use gents_store::test_support::{read_when_changed, STALL_CEILING};
 use rapidhash::{HashMapExt, RapidHashMap};
 use tracing::instrument::WithSubscriber as _;
@@ -158,6 +157,19 @@ async fn unresolvable_session_terminalizes_the_request_at_the_attempt_bound() {
         "hello",
     )
     .await;
+    let access = gents_store::config_client::ConfigAccess::local_managed_agent(
+        node.clone(),
+        agent_did.parse().unwrap(),
+        agent.as_ref(),
+    )
+    .unwrap();
+    access
+        .write(
+            "test.router.session_gone",
+            r#"mutation { delete_AgentSession(filter: { session_id: { _eq: "unresolved-session" } }) { _docID } }"#,
+        )
+        .await
+        .unwrap();
     let resolved = Arc::new(
         crate::runtime::agent::PendingAgent::new("unresolved-session")
             .with_identity_binding_for_test(binding)
@@ -215,12 +227,6 @@ async fn unresolvable_session_terminalizes_the_request_at_the_attempt_bound() {
         .await
     });
 
-    let access = gents_store::config_client::ConfigAccess::local_managed_agent(
-        node.clone(),
-        agent_did.parse().unwrap(),
-        agent.as_ref(),
-    )
-    .unwrap();
     let deadline = nuclei::time::Instant::now() + Duration::from_secs(10);
     let reason = loop {
         let response = access
@@ -267,23 +273,6 @@ async fn unresolvable_session_terminalizes_the_request_at_the_attempt_bound() {
         .unwrap();
     status_owner.close().await.unwrap();
     node.shutdown().await.expect("node shutdown");
-}
-
-async fn read_request_state_and_generation(
-    access: &gents_store::config_client::ConfigAccess,
-    request_id: &str,
-) -> (Option<String>, Option<i64>) {
-    let escaped = escape_graphql_string(request_id);
-    let data = access
-        .read_data(&format!(
-            r#"{{ AgentRequest(filter: {{ request_id: {{ _eq: "{escaped}" }} }}, limit: 1) {{ lifecycle_state executed_runtime_generation }} }}"#
-        ))
-        .await;
-    let row = &data["AgentRequest"][0];
-    (
-        row["lifecycle_state"].as_str().map(str::to_owned),
-        row["executed_runtime_generation"].as_i64(),
-    )
 }
 
 const FILLED_AGENT_REQUESTS: usize = 45;
@@ -1102,10 +1091,9 @@ impl UnhealthyRouting {
             .unwrap();
         self.agent_access()
             .write(
-                "test.runtime.park_request_wait",
-                &format!(
+                "test.runtime.park_request_wait", &gents_store::test_support::filed_rows_as(&self.agent_access(), &format!(
                     r#"mutation {{ create_AgentRequestBackendWait(input: {{ request_doc_id: "{doc}", node_did: "{node}", claim_cid: "claim-parked", attempts: 1, retry_at: "{past}", wait_started_at: "{past}" }}) {{ _docID }} }}"#
-                ),
+                )).await,
             )
             .await
             .unwrap();

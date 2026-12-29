@@ -143,6 +143,7 @@ impl DefraSessionHook {
                     &self.actor_access()?,
                     &caller.request_id,
                     &caller.node_did,
+                    &caller.session_id,
                     caller.requester_did.as_deref(),
                 )
                 .await?;
@@ -283,7 +284,7 @@ impl DefraSessionHook {
                 &self.truncation_limits,
             ))
         } else {
-            Ok(json!({
+            let mut payload = json!({
                 "ok": false,
                 "tool_call_id": lifecycle.tool_call_id(),
                 "tool_name": lifecycle.tool_name(),
@@ -299,8 +300,13 @@ impl DefraSessionHook {
                 "read_at": read_at,
                 "result": serde_json::Value::Null,
                 "error": error
-            })
-            .to_string())
+            });
+            if reason == "wait_timeout" {
+                payload["hint"] = json!(
+                    "Process is still running. Do not chain repeated process wait calls (which risks request lease expiry); end your turn to receive the automatic background-completion wake, or inspect partial output with process read."
+                );
+            }
+            Ok(payload.to_string())
         }
     }
 }

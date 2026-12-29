@@ -3,7 +3,7 @@ import type { ClientAccessRequestView } from "@source-inc/gents-desktop-client";
 import { Button } from "@gents/ui/components/button";
 import { FieldRow, FieldRows } from "@gents/ui/components/field";
 import { Skeleton } from "@gents/ui/components/skeleton";
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import {
   approvalOf,
   denialOf,
@@ -12,12 +12,12 @@ import {
   revocationOf,
   type DeviceAccess,
   type DeviceDecision,
-} from "../../../hooks/deviceAccess";
-import { useApp } from "@/app/AppContext";
-import { useThisAppDid } from "@/hooks/useClient";
-import { showsOperatorAccess } from "@/lib/nodeConnection";
-import { useFlag } from "@/preferences";
-import { JoinRequests } from "../sharing/JoinRequests";
+} from "@/hooks/deviceAccess";
+import { useApp } from "@/ui/app/AppContext";
+import { useThisAppDid } from "@/ui/hooks/useClient";
+import { showsOperatorAccess } from "@/ui/lib/nodeConnection";
+import { useFlag } from "@/ui/preferences";
+import { JoinRequests } from "@/ui/screens/sharing/JoinRequests";
 import { HomeRecovery } from "./HomeRecovery";
 import {
   CopyButton,
@@ -25,7 +25,7 @@ import {
   ItemRow,
   ListGroup,
   shortDid,
-} from "../sharing/parts";
+} from "@/ui/screens/sharing/parts";
 
 export function SharingPanel({ deployment }: { deployment: NodeView }) {
   const name = deployment.node.displayName ?? deployment.label;

@@ -26,6 +26,63 @@
   }
 }
 
+/* More contrast, when the system asks for it or it is chosen in Settings: text
+   and icons that are quiet by color are read as easily as the rest, and every
+   edge can be made out. A border is at least 3:1 against what it sits on, and
+   quiet text 7:1. Fields, which otherwise show by their fill alone, get an edge
+   as well. */
+:root[data-context="app"][data-contrast="more"] {
+  --border: var(--neutral-500);
+  --text: var(--neutral-950);
+  --text-muted: var(--neutral-600);
+  --input: var(--neutral-200);
+  &[data-theme="dark"] {
+    --border: var(--neutral-400);
+    --text: var(--neutral-0);
+    --text-muted: var(--neutral-200);
+    /* a field's fill is the border's color at half strength: kept dark */
+    --input: var(--neutral-700);
+  }
+  :is(
+    [data-slot="input"],
+    [data-slot="input-group"],
+    [data-slot="textarea"],
+    [data-slot="select-trigger"],
+    [data-slot="combobox-chips"],
+    [data-slot="switch"]
+  ):not(:focus-visible, :has(:focus-visible), [aria-invalid="true"]) {
+    border-color: var(--color-border);
+  }
+  /* edges drawn at part strength are drawn in full */
+  [class*="border-border/"] {
+    border-color: var(--color-border);
+  }
+  [class*="text-muted-foreground/"] {
+    color: var(--color-muted-foreground);
+  }
+}
+
+/* the code size chosen in Settings, in a chat's code blocks; diffs read it
+   through their own font size */
+:root[data-code-size] .prose-app pre {
+  font-size: var(--code-size);
+}
+
+/* the width chosen in Settings for a session's column, its composer included */
+:root[data-chat-width="narrow"] [data-chat-column] {
+  max-width: 46rem;
+}
+:root[data-chat-width="wide"] [data-chat-column] {
+  max-width: 88rem;
+}
+
+/* a long line in a reply's code block wraps where that is chosen */
+:root[data-wrap-code] .prose-app pre,
+:root[data-wrap-code] .prose-app pre code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* the side padding of a page's max-w-page column: narrower on a phone, so
    the page and its composer keep the width */
 @utility px-page-gutter {
@@ -204,9 +261,8 @@ body,
 }
 
 /* a transcript's scroll bar hides with its rows while a session lands */
-[data-slot="scroll-area"]:has(> [data-slot="scroll-area-viewport"][data-landing])
-  > [data-slot="scroll-area-scrollbar"] {
-  visibility: hidden;
+[data-slot="scroll-area-viewport"][data-landing]::-webkit-scrollbar-thumb {
+  background-color: transparent;
 }
 
 /* The phone's menu: native drawer sizes, larger than the desktop nav it
@@ -229,46 +285,5 @@ body,
 @media (max-width: 767px) {
   [data-slot="dialog-content"] [data-slot="dialog-header"] {
     padding-inline-end: 2.5rem;
-  }
-}
-
-/* Menus on mouse and trackpad layouts: 13px text in 28px rows with 14px
-   icons, so a menu opened over the 12px sidebar rows is no louder than the
-   rows, and nearer a native menu. Touch layouts keep the larger text and the
-   44px rows. Outside any layer, so it wins over the design package's item
-   classes; an item that needs its own size has to be more specific than
-   this. The slots are named in full: a suffix match would also take the
-   composer's menu. These values belong in the design package: move them
-   there and delete this. */
-@media (pointer: fine) {
-  :is(
-    [data-slot="dropdown-menu-item"],
-    [data-slot="dropdown-menu-sub-trigger"],
-    [data-slot="dropdown-menu-checkbox-item"],
-    [data-slot="dropdown-menu-radio-item"],
-    [data-slot="context-menu-item"],
-    [data-slot="context-menu-sub-trigger"],
-    [data-slot="select-item"],
-    [data-slot="combobox-item"]
-  ) {
-    font-size: 13px;
-    line-height: 20px;
-    padding-block: 4px;
-  }
-  /* an item's icon, its check or radio mark and the sub-menu arrow; an icon
-     given any other size keeps it */
-  :is(
-      [data-slot="dropdown-menu-item"],
-      [data-slot="dropdown-menu-sub-trigger"],
-      [data-slot="dropdown-menu-checkbox-item"],
-      [data-slot="dropdown-menu-radio-item"],
-      [data-slot="context-menu-item"],
-      [data-slot="context-menu-sub-trigger"],
-      [data-slot="select-item"],
-      [data-slot="combobox-item"]
-    )
-    svg:is(:not([class*="size-"]), .size-4) {
-    width: 14px;
-    height: 14px;
   }
 }

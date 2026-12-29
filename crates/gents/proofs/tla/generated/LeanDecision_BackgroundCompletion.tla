@@ -720,520 +720,1032 @@ completionWakeSkipReason(parent_state, session_exists, session_open, parent_has_
 
 \* Lean `BackgroundCompletion.redriveCandidateEligible`.
 redriveCandidateEligible_table ==
-  (((((((((<<FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-           @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-          @@ (<<FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-              @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-         @@ ((<<FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-              @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-             @@ (<<FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                 @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-        @@ (((<<FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-              @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-             @@ (<<FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                 @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-            @@ ((<<FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                 @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                @@ (<<FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
-       @@ ((((<<FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-              @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-             @@ (<<FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                 @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-            @@ ((<<FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                 @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                @@ (<<FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-           @@ (((<<FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                 @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                @@ (<<FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-               @@ ((<<FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))
-      @@ (((((<<FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-              @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-             @@ (<<FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                 @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-            @@ ((<<FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                 @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                @@ (<<FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-           @@ (((<<FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                 @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                @@ (<<FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-               @@ ((<<FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
-          @@ ((((<<FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                 @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                @@ (<<FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-               @@ ((<<FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-              @@ (((<<FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                  @@ ((<<FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))))
-     @@ ((((((<<FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-              @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-             @@ (<<FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                 @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-            @@ ((<<FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                 @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                @@ (<<FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-           @@ (((<<FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                 @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                @@ (<<FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-               @@ ((<<FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
-          @@ ((((<<FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                 @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                @@ (<<FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-               @@ ((<<FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-              @@ (((<<FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                  @@ ((<<FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))
-         @@ (((((<<FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                 @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                @@ (<<FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-               @@ ((<<FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-              @@ (((<<FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                  @@ ((<<FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
-             @@ ((((<<FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                  @@ ((<<FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-                 @@ (((<<FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                     @@ ((<<FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                          @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                         @@ (<<FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                             @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))))
-    @@ (((((((<<FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-              @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-             @@ (<<FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                 @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-            @@ ((<<FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                 @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                @@ (<<FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-           @@ (((<<FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                 @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                @@ (<<FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-               @@ ((<<FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
-          @@ ((((<<FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                 @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                @@ (<<FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-               @@ ((<<FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-              @@ (((<<FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                  @@ ((<<FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))
-         @@ (((((<<FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                 @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                @@ (<<FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-               @@ ((<<FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-              @@ (((<<FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                  @@ ((<<FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
-             @@ ((((<<FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                  @@ ((<<FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-                 @@ (((<<FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                     @@ ((<<FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                          @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                         @@ (<<FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                             @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))))
-        @@ ((((((<<FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                 @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                @@ (<<FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-               @@ ((<<FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-              @@ (((<<FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                  @@ ((<<FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
-             @@ ((((<<FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                  @@ ((<<FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-                 @@ (((<<FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                     @@ ((<<FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                          @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                         @@ (<<FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                             @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))
-            @@ (((((<<FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                  @@ ((<<FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-                 @@ (((<<FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                     @@ ((<<FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                          @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                         @@ (<<FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                             @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
-                @@ ((((<<FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                     @@ ((<<FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                          @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                         @@ (<<FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                             @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-                    @@ (((<<FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                          @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                         @@ (<<FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                             @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                        @@ ((<<FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                             @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                            @@ (<<FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                                @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))))))
-   @@ ((((((((<<TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-              @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-             @@ (<<TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                 @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-            @@ ((<<TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                 @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                @@ (<<TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                    @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-           @@ (((<<TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                 @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                @@ (<<TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                    @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-               @@ ((<<TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
-          @@ ((((<<TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                 @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                @@ (<<TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                    @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-               @@ ((<<TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-              @@ (((<<TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                  @@ ((<<TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))
-         @@ (((((<<TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                 @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                @@ (<<TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                    @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-               @@ ((<<TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-              @@ (((<<TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                  @@ ((<<TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
-             @@ ((((<<TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                  @@ ((<<TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-                 @@ (((<<TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                     @@ ((<<TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                         @@ (<<TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                             @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))))
-        @@ ((((((<<TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                 @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                @@ (<<TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                    @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-               @@ ((<<TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-              @@ (((<<TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                  @@ ((<<TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
-             @@ ((((<<TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                  @@ ((<<TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-                 @@ (((<<TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                     @@ ((<<TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                         @@ (<<TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                             @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))
-            @@ (((((<<TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                  @@ ((<<TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-                 @@ (((<<TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                     @@ ((<<TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                         @@ (<<TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                             @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
-                @@ ((((<<TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                     @@ ((<<TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                         @@ (<<TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                             @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-                    @@ (((<<TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                         @@ (<<TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                             @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                        @@ ((<<TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                             @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                            @@ (<<TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                                @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))))
-       @@ (((((((<<TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                 @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                @@ (<<TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                    @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-               @@ ((<<TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-              @@ (((<<TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                  @@ ((<<TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
-             @@ ((((<<TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                  @@ ((<<TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-                 @@ (((<<TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                     @@ ((<<TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                         @@ (<<TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                             @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))
-            @@ (((((<<TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                  @@ ((<<TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-                 @@ (((<<TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                     @@ ((<<TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                         @@ (<<TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                             @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
-                @@ ((((<<TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                     @@ ((<<TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                         @@ (<<TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                             @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-                    @@ (((<<TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                         @@ (<<TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                             @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                        @@ ((<<TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                             @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                            @@ (<<TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                                @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))))
-           @@ ((((((<<TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                    @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                   @@ (<<TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                  @@ ((<<TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-                 @@ (((<<TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                     @@ ((<<TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                         @@ (<<TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                             @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
-                @@ ((((<<TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                     @@ ((<<TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                         @@ (<<TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                             @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-                    @@ (((<<TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                         @@ (<<TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                             @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                        @@ ((<<TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                             @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                            @@ (<<TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                                @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))
-               @@ (((((<<TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
-                       @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
-                      @@ (<<TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                     @@ ((<<TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
-                         @@ (<<TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
-                             @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
-                    @@ (((<<TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                          @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                         @@ (<<TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                             @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                        @@ ((<<TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
-                             @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
-                            @@ (<<TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
-                                @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
-                   @@ ((((<<TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "deferred"
-                          @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "redriven")
-                         @@ (<<TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "coalesced"
-                             @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "coalesced"))
-                        @@ ((<<TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "deferred"
-                             @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "redriven")
-                            @@ (<<TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "coalesced"
-                                @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "coalesced")))
-                       @@ (((<<TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
-                             @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
-                            @@ (<<TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
-                                @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
-                           @@ ((<<TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "deferred"
-                                @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "redriven")
-                               @@ (<<TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "coalesced"
-                                   @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "coalesced")))))))))
+  ((((((((((<<FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+            @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+           @@ (<<FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+               @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+          @@ ((<<FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+               @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+              @@ (<<FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+         @@ (((<<FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+               @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+              @@ (<<FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+             @@ ((<<FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+        @@ ((((<<FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+               @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+              @@ (<<FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+             @@ ((<<FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+            @@ (((<<FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                @@ ((<<FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))
+       @@ (((((<<FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+               @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+              @@ (<<FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+             @@ ((<<FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+            @@ (((<<FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                @@ ((<<FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+           @@ ((((<<FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                @@ ((<<FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+               @@ (((<<FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))))
+      @@ ((((((<<FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+               @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+              @@ (<<FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+             @@ ((<<FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+            @@ (((<<FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                @@ ((<<FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+           @@ ((((<<FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                @@ ((<<FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+               @@ (((<<FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))
+          @@ (((((<<FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                @@ ((<<FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+               @@ (((<<FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+              @@ ((((<<FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                  @@ (((<<FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))))
+     @@ (((((((<<FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+               @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+              @@ (<<FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+             @@ ((<<FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+            @@ (((<<FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                @@ ((<<FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+           @@ ((((<<FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                @@ ((<<FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+               @@ (((<<FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))
+          @@ (((((<<FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                @@ ((<<FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+               @@ (((<<FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+              @@ ((((<<FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                  @@ (((<<FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))))
+         @@ ((((((<<FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                @@ ((<<FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+               @@ (((<<FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+              @@ ((((<<FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                  @@ (((<<FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))
+             @@ (((((<<FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                  @@ (((<<FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+                 @@ ((((<<FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                     @@ (((<<FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                         @@ ((<<FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))))))
+    @@ ((((((((<<FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+               @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+              @@ (<<FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+             @@ ((<<FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+            @@ (((<<FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                @@ ((<<FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+           @@ ((((<<FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                @@ ((<<FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+               @@ (((<<FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))
+          @@ (((((<<FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                @@ ((<<FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+               @@ (((<<FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+              @@ ((((<<FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                  @@ (((<<FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))))
+         @@ ((((((<<FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                @@ ((<<FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+               @@ (((<<FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+              @@ ((((<<FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                  @@ (((<<FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))
+             @@ (((((<<FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                  @@ (((<<FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+                 @@ ((((<<FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                     @@ (((<<FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                         @@ ((<<FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))))
+        @@ (((((((<<FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                @@ ((<<FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+               @@ (((<<FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+              @@ ((((<<FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                  @@ (((<<FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))
+             @@ (((((<<FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                  @@ (((<<FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+                 @@ ((((<<FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                     @@ (((<<FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                         @@ ((<<FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))))
+            @@ ((((((<<FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                  @@ (((<<FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+                 @@ ((((<<FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                     @@ (((<<FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                         @@ ((<<FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))
+                @@ (((((<<FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                     @@ (((<<FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                         @@ ((<<FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+                    @@ ((((<<FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                         @@ ((<<FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                        @@ (((<<FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                            @@ ((<<FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                                 @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                                @@ (<<FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                    @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))))))
+   @@ (((((((((<<TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+               @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+              @@ (<<TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                  @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+             @@ ((<<TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+            @@ (((<<TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                @@ ((<<TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+           @@ ((((<<TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                @@ ((<<TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+               @@ (((<<TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))
+          @@ (((((<<TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                @@ ((<<TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+               @@ (((<<TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+              @@ ((((<<TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                  @@ (((<<TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))))
+         @@ ((((((<<TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                @@ ((<<TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+               @@ (((<<TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+              @@ ((((<<TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                  @@ (((<<TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))
+             @@ (((((<<TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                  @@ (((<<TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+                 @@ ((((<<TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                     @@ (((<<TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                         @@ ((<<TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))))
+        @@ (((((((<<TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                @@ ((<<TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+               @@ (((<<TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+              @@ ((((<<TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                  @@ (((<<TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))
+             @@ (((((<<TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                  @@ (((<<TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+                 @@ ((((<<TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                     @@ (((<<TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                         @@ ((<<TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))))
+            @@ ((((((<<TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                  @@ (((<<TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+                 @@ ((((<<TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                     @@ (((<<TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                         @@ ((<<TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))
+                @@ (((((<<TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                     @@ (((<<TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                         @@ ((<<TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+                    @@ ((((<<TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                         @@ ((<<TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                        @@ (((<<TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                            @@ ((<<TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                                 @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                                @@ (<<TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                    @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))))))
+       @@ ((((((((<<TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                  @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                 @@ (<<TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                @@ ((<<TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+               @@ (((<<TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+              @@ ((((<<TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                  @@ (((<<TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))
+             @@ (((((<<TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                  @@ (((<<TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+                 @@ ((((<<TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                     @@ (((<<TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                         @@ ((<<TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))))
+            @@ ((((((<<TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                  @@ (((<<TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+                 @@ ((((<<TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                     @@ (((<<TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                         @@ ((<<TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))
+                @@ (((((<<TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                     @@ (((<<TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                         @@ ((<<TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+                    @@ ((((<<TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                         @@ ((<<TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                        @@ (((<<TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                            @@ ((<<TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                                 @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                                @@ (<<TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                    @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))))
+           @@ (((((((<<TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                     @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                    @@ (<<TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                   @@ ((<<TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                  @@ (((<<TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+                 @@ ((((<<TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                     @@ (((<<TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                         @@ ((<<TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))
+                @@ (((((<<TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                     @@ (((<<TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                         @@ ((<<TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+                    @@ ((((<<TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                         @@ ((<<TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                        @@ (((<<TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                            @@ ((<<TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                                 @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                                @@ (<<TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                    @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))))
+               @@ ((((((<<TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                        @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                       @@ (<<TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                      @@ ((<<TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                     @@ (((<<TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                         @@ ((<<TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible"))))
+                    @@ ((((<<TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                           @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                          @@ (<<TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                         @@ ((<<TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                        @@ (((<<TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                            @@ ((<<TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "ineligible"
+                                 @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "ineligible")
+                                @@ (<<TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                    @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "ineligible")))))
+                   @@ (((((<<TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, FALSE>> :> "deferred"
+                           @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE>> :> "deferred")
+                          @@ (<<TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, FALSE>> :> "redriven"
+                              @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE, TRUE>> :> "deferred"))
+                         @@ ((<<TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, FALSE>> :> "coalesced"
+                              @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE, TRUE>> :> "coalesced")
+                             @@ (<<TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, FALSE>> :> "coalesced"
+                                 @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE, TRUE>> :> "coalesced")))
+                        @@ (((<<TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, FALSE>> :> "deferred"
+                              @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE, TRUE>> :> "deferred")
+                             @@ (<<TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, FALSE>> :> "redriven"
+                                 @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE, TRUE>> :> "deferred"))
+                            @@ ((<<TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, FALSE>> :> "coalesced"
+                                 @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE>> :> "coalesced")
+                                @@ (<<TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, FALSE>> :> "coalesced"
+                                    @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE, TRUE>> :> "coalesced"))))
+                       @@ ((((<<TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE>> :> "ineligible"
+                              @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, TRUE>> :> "ineligible")
+                             @@ (<<TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, FALSE>> :> "ineligible"
+                                 @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE, TRUE>> :> "ineligible"))
+                            @@ ((<<TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE>> :> "ineligible"
+                                 @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE, TRUE>> :> "ineligible")
+                                @@ (<<TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, FALSE>> :> "ineligible"
+                                    @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE, TRUE>> :> "ineligible")))
+                           @@ (((<<TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, FALSE>> :> "deferred"
+                                 @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE, TRUE>> :> "deferred")
+                                @@ (<<TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, FALSE>> :> "redriven"
+                                    @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE, TRUE>> :> "deferred"))
+                               @@ ((<<TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, FALSE>> :> "coalesced"
+                                    @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE, TRUE>> :> "coalesced")
+                                   @@ (<<TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE>> :> "coalesced"
+                                       @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE>> :> "coalesced"))))))))))
 
-redriveCandidateEligible(budget_open, session_exists, session_open, is_session_head, has_unacknowledged_notifications, parent_failed, explicitly_resumed, pending_sibling, backoff_due) ==
-  redriveCandidateEligible_table[<<budget_open, session_exists, session_open, is_session_head, has_unacknowledged_notifications, parent_failed, explicitly_resumed, pending_sibling, backoff_due>>]
+redriveCandidateEligible(budget_open, session_exists, session_open, is_session_head, has_unacknowledged_notifications, parent_failed, explicitly_resumed, pending_sibling, backoff_due, usage_limit_standing) ==
+  redriveCandidateEligible_table[<<budget_open, session_exists, session_open, is_session_head, has_unacknowledged_notifications, parent_failed, explicitly_resumed, pending_sibling, backoff_due, usage_limit_standing>>]
 
 ====

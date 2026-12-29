@@ -108,6 +108,17 @@ pub fn is_valid_ux_data_tool_name(name: &str) -> bool {
     name.len() <= 64 && is_snake_case_name(name)
 }
 
+/// Whether a page may run a tool: its declaration names the pair and the page
+/// is enabled (Lean `PluginJob.pageDataCallAllowed`).
+pub fn page_data_call_allowed(declared: bool, enabled: bool) -> bool {
+    declared && enabled
+}
+
+pub fn declares_data_tool(data: &[UxDataSurface], surface: &str, tool: &str) -> bool {
+    data.iter()
+        .any(|grant| grant.surface == surface && grant.tools.iter().any(|name| name == tool))
+}
+
 /// The rules a page's data grants satisfy, whichever door declares them.
 /// `what` names the declarer in a refusal: `ux plugin` for a pack's manifest,
 /// `page` for a page document.
@@ -429,18 +440,24 @@ pub async fn list_pages(access: &ConfigAccess, node_did: &str) -> Result<Vec<Pag
     let (fields, _) = crate::config_projection(gents_store::collection::Collection::Page, None)?;
     let owner = escape_graphql_string(node_did);
     let query = format!(
-        "{{ Page(filter: {{ node_did: {{ _eq: \"{owner}\" }} }}) {{ {} }} }}",
+        "{{ Page(filter: {{ node_did: {{ _eq: \"{owner}\" }} }}) {{ _docID tenant_id {} }} }}",
         fields.join(" "),
     );
-    let response = access.execute(&query).await?;
+    let mut response = access
+        .execute_configuration(node_did, &query, &["Page"])
+        .await?;
     let rows = response
-        .get("data")
-        .and_then(|data| data.get("Page"))
-        .and_then(serde_json::Value::as_array)
+        .get_mut("data")
+        .and_then(|data| data.get_mut("Page"))
+        .and_then(serde_json::Value::as_array_mut)
         .ok_or_else(|| anyhow::anyhow!("page query returned no row array"))?;
     let mut pages = rows
-        .iter()
+        .iter_mut()
         .map(|row| {
+            if let Some(row) = row.as_object_mut() {
+                row.remove("_docID");
+                row.remove("tenant_id");
+            }
             let page: PageDocument = serde_json::from_value(row.clone())?;
             anyhow::ensure!(page.node_did == node_did, "page owner mismatch");
             Ok(page)

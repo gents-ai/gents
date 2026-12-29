@@ -4,6 +4,7 @@ import type {
   DesktopSessionSnapshot,
   HeldSessionGoal,
   RenderedTimelineItem,
+  SessionOutlineMessage,
   SessionRowsView,
   SessionRowsWindow,
 } from "@source-inc/gents-desktop-client";
@@ -17,14 +18,14 @@ import { refreshSoon, staleTip } from "./turnControl";
 import { sessionKeyOf, shareUnchanged } from "./fleetStore";
 import { acceptsAsyncResult } from "./observationOrdering";
 import { createContextDetailsCache } from "./sessionContextDetails";
-import { isMobileTauriShell } from "../lib/shellPlatform";
+import { isMobileTauriShell } from "@/lib/shellPlatform";
 import { timingConfig } from "./timing";
 import { mobilePreviewQueue } from "./mobilePreviewQueue";
 import {
   mergeSessionTipSnapshot,
   sessionGoalReadOf,
 } from "@source-inc/gents-desktop-client";
-import { selectionMatches, type SessionLoadState } from "../lib/loadingStatus";
+import { selectionMatches, type SessionLoadState } from "@/lib/loadingStatus";
 import type { SelectionStore } from "./selectionStore";
 import {
   IDLE_LOAD,
@@ -702,9 +703,20 @@ export function createSessionReads({
     });
   }
 
+  /* the messages the person sent in a session, open or not; null where the
+     node can't list them */
+  async function readSentMessages(
+    nodeDid: string,
+    sessionId: string,
+  ): Promise<readonly SessionOutlineMessage[] | null> {
+    const outline = await api.fetchSessionOutline?.({ nodeDid, sessionId });
+    return outline && !outline.unreadable ? outline.messages : null;
+  }
+
   return {
     loadSessionContextDetails,
     readTranscript,
+    readSentMessages,
     /** Requests each waiting phase's re-read through `request` until the
         returned function stops following. */
     followSessionReads(request: () => void) {

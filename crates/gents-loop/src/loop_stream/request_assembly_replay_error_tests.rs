@@ -1322,7 +1322,6 @@ async fn hidden_tools_stay_out_of_the_provider_request_through_request_binding()
             agent_did: "did:key:agent".into(),
             session_id: "session".into(),
             caused_by_source_doc_id: None,
-            admitted_client: None,
         },
     );
     let request = super::build_request(
@@ -1739,4 +1738,72 @@ fn source_tagging_matches_the_lean_model() {
             },
         }
     });
+}
+
+#[nuclei::test]
+async fn responses_wire_skips_canonical_resolver_when_reasoning_is_not_replayable() {
+    use crate::backend_provider::BackendProviderKind;
+    use crate::claude_messages_body::ReplayWire;
+    use crate::openai_wire::OpenAiWireApi;
+    use gents_protocol::message::{AssistantContent, Reasoning, ReasoningContent, Text};
+
+    let mut config = replay_assembly_config();
+    config.provider_input_counter = Arc::new(crate::provider_input::ProviderInputCounter::new(
+        BackendProviderKind::OpenAiCompatible,
+        OpenAiWireApi::Responses,
+        "gpt-6.3-astra",
+    ));
+    let resolve_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let calls_ref = resolve_calls.clone();
+    let replay = LoopReplayInput {
+        wire: Some(ReplayWire::Responses),
+        issuer: Some(ReplayIssuer {
+            family: "OpenAiCompatible".into(),
+            endpoint: "https://api.openai.test".into(),
+        }),
+        resolve: Some(Arc::new(move |_| {
+            calls_ref.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Box::pin(async {
+                Err(ReplayEvidenceResolveError::Storage {
+                    source: "resolver must not be called for non-replayable reasoning".into(),
+                })
+            })
+        })),
+        ..LoopReplayInput::default()
+    };
+    let mut history = vec![
+        TaggedMessage::unassociated(Message::user("first")),
+        TaggedMessage {
+            message: Message::Assistant {
+                request_id: None,
+                id: None,
+                content: vec![
+                    AssistantContent::Reasoning(Reasoning {
+                        id: None,
+                        content: vec![ReasoningContent::Summary("summary only".into())],
+                    }),
+                    AssistantContent::Text(Text {
+                        text: "answer".into(),
+                    }),
+                ],
+            },
+            source: Some(provider_tag(0)),
+            physical_header: Some("hdr-1".into()),
+            block_indices: vec![0, 1],
+            stub_receipts: Vec::new(),
+            message_time: None,
+            current_request_context: false,
+            is_runtime_context: false,
+            covered_by_prune_cursor: false,
+        },
+    ];
+    let mut new_messages = vec![TaggedMessage::unassociated(Message::user("follow-up"))];
+    assemble_provider_request(&mut history, &mut new_messages, &[], &config, &replay)
+        .await
+        .expect("non-replayable summary-only reasoning must strip without calling resolver");
+    assert_eq!(
+        resolve_calls.load(std::sync::atomic::Ordering::SeqCst),
+        0,
+        "canonical resolver must not be invoked when no reasoning is replayable on Responses"
+    );
 }

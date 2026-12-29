@@ -2,7 +2,7 @@ import type { ComponentType, ReactNode } from "react";
 import { Check } from "lucide-react";
 import { ContextMenuItem } from "@gents/ui/components/context-menu";
 import { cn } from "@gents/ui/lib/utils";
-import { useSidebarMode, type SidebarMode } from "@/preferences";
+import { useSidebarMode, type SidebarMode } from "@/ui/preferences";
 import { sidebar } from "./sidebarChange";
 
 /** The ways the sidebar shows, as Settings, the sidebar's context menu and

@@ -8,24 +8,25 @@ import {
   CollapsibleTrigger,
 } from "@gents/ui/components/collapsible";
 import { Spinner } from "@gents/ui/components/spinner";
-import { useApp } from "@/app/AppContext";
-import { useUxPluginRecords } from "@/contrib/plugins-store";
-import { useContributions } from "@/contrib/react/use-contributions";
-import { PLUGIN_PAGE_AREA } from "@/contrib/types";
-import { href, navigate, type Route } from "@/lib/router";
-import type { NodeView } from "../../../hooks/fleetStore";
-import { UxPluginSwitch } from "../agent/UxPluginsPanel";
-import type { PackActions } from "../PacksScreen";
-import { Hint } from "../Hint";
-import { AgentInitials } from "../parts";
-import { SECTION_ICONS } from "../agent/sectionIcons";
-import { canOpenPageWindows, openPageWindow } from "../PluginPageScreen";
-import { IS_MAC } from "../shortcutKeys";
-import { CARD, PackMenu, PackMeta, Section, ErrorDetail } from "./PackCard";
-import { isExternalUrl } from "../../../lib/externalLinks";
-import { copyText } from "../../lib/clipboard";
-import { isPackName, packLink, type PackReviewRequest } from "@/lib/packReview";
-import { bareOriginCount, packSettings } from "../agent/packContents";
+import { useApp } from "@/ui/app/AppContext";
+import { useUxPluginRecords } from "@/ui/contrib/plugins-store";
+import { useContributions } from "@/ui/contrib/react/use-contributions";
+import { PLUGIN_PAGE_AREA } from "@/ui/contrib/types";
+import { href, navigate, type Route } from "@/ui/lib/router";
+import type { NodeView } from "@/hooks/fleetStore";
+import { UxPluginSwitch } from "@/ui/screens/agent/UxPluginsPanel";
+import type { PackActions } from "@/ui/screens/PacksScreen";
+import { Hint } from "@/ui/screens/Hint";
+import { AgentInitials } from "@/ui/screens/parts";
+import { SECTION_ICONS } from "@/ui/screens/agent/sectionIcons";
+import { canOpenPageWindows, openPageWindow } from "@/ui/screens/PluginPageScreen";
+import { IS_MAC } from "@/ui/screens/shortcutKeys";
+import { ErrorDetail } from "@/ui/components/ErrorDetail";
+import { CARD, PackMenu, PackMeta, Section } from "./PackCard";
+import { isExternalUrl } from "@/lib/externalLinks";
+import { copyText } from "@/ui/lib/clipboard";
+import { isPackName, packLink, type PackReviewRequest } from "@/ui/lib/packReview";
+import { bareOriginCount, packSettings } from "@/ui/screens/agent/packContents";
 import {
   type InstalledPackList,
   type Resource,
@@ -329,20 +330,15 @@ export function PackPage({
   const listedPack = named ?? (request ? requestedPack(request) : null);
   const installedPacks = node ? packs : null;
   const installedListed = installedPacks?.find((p) => p.pack === listedPack);
-  /* a registry pack, named as the registry names packs, is previewed once
-     the node's own packs are known not to hold it */
-  const previewing: PackReviewRequest | null = useMemo(
-    () =>
-      request ??
-      (listedPack &&
-      listedPack.split("/").length === 2 &&
-      listedPack.split("/").every(isPackName) &&
-      (!node || (installedPacks !== null && (local || unread === null))) &&
-      !installedListed
-        ? { package: listedPack, source: "registry" }
-        : null),
-    [request, listedPack, node, installedPacks, installedListed, local, unread],
-  );
+  const previewing: PackReviewRequest | null = useMemo(() => {
+    if (!local) return null;
+    if (request) return request;
+    if (!installedPacks || !listedPack || installedListed) return null;
+    const parts = listedPack.split("/");
+    return parts.length === 2 && parts.every(isPackName)
+      ? { package: listedPack, source: "registry" }
+      : null;
+  }, [request, listedPack, installedPacks, installedListed, local]);
   const preview = usePackPreview(previewing);
   useEffect(() => {
     if (previewing) void readPackPreview(actions, previewing);
@@ -457,6 +453,9 @@ export function PackPage({
             </span>
           </p>
           {readError && <ErrorDetail error={readError} />}
+          {!local && !shown && (
+            <p className="text-xs text-muted-foreground">{blocked}</p>
+          )}
           {shown && installed.archive_missing && (
             <p role="alert" className="max-w-prose text-xs text-warning">
               This node&apos;s pack store no longer holds the archive of the installed

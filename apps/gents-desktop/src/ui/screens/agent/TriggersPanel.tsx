@@ -1,4 +1,5 @@
-import type { NodeView } from "../../../hooks/fleetStore";
+import { dateAndTime, useTimeFormat } from "@/ui/lib/times";
+import type { NodeView } from "@/hooks/fleetStore";
 import { setEnabled } from "./enabled";
 import { useState } from "react";
 import { Timer, Zap } from "lucide-react";
@@ -32,12 +33,12 @@ import { TaskEditor } from "./TasksPanel";
 import { ScheduleEditor } from "./SchedulesPanel";
 import { EventSourceEditor } from "./EventSourcesPanel";
 import { RowMenu } from "./RowMenu";
-import { agentOf } from "@/lib/agents";
-import { useApp } from "@/app/AppContext";
+import { agentOf } from "@/ui/lib/agents";
+import { useApp } from "@/ui/app/AppContext";
+import { tagsInUse } from "./tags";
 
 const SECTION = "triggers";
-const when = (iso: string | null | undefined) =>
-  iso ? new Date(iso).toLocaleString() : "—";
+const when = (iso: string | null | undefined) => (iso ? dateAndTime(iso) : "—");
 
 export function TriggerEditor({
   deployment,
@@ -48,6 +49,7 @@ export function TriggerEditor({
   trigger: TriggerView;
   embedded?: boolean;
 }) {
+  useTimeFormat();
   const { changeConfig } = useApp().actions;
   const cfg = trigger.config;
   const base = {
@@ -273,7 +275,8 @@ export function TriggerEditor({
               ? [
                   {
                     value: pending.task.task_id,
-                    label: `${pending.task.display_name} · new, saved with the trigger`,
+                    label: pending.task.display_name ?? pending.task.task_id,
+                    hint: "new, saved with the trigger",
                   },
                 ]
               : []),
@@ -318,7 +321,9 @@ export function TriggerEditor({
                 ? [
                     {
                       value: pending.schedule.schedule_id,
-                      label: `${pending.schedule.display_name} · new, saved with the trigger`,
+                      label:
+                        pending.schedule.display_name ?? pending.schedule.schedule_id,
+                      hint: "new, saved with the trigger",
                     },
                   ]
                 : []),
@@ -344,7 +349,9 @@ export function TriggerEditor({
                 ? [
                     {
                       value: pending.event.event_source_id,
-                      label: `${pending.event.display_name} · new, saved with the trigger`,
+                      label:
+                        pending.event.display_name ?? pending.event.event_source_id,
+                      hint: "new, saved with the trigger",
                     },
                   ]
                 : []),
@@ -397,6 +404,7 @@ export function TriggerEditor({
           label="Tags"
           value={d.draft.tags}
           onChange={(v) => d.set("tags", v)}
+          suggestions={tagsInUse(deployment)}
         />
       </Group>
       <DraftActions
@@ -452,6 +460,7 @@ export function TriggersPanel({
   deployment: NodeView;
   item?: string;
 }) {
+  useTimeFormat();
   const { changeConfig } = useApp().actions;
   const base = {
     name: "agent" as const,

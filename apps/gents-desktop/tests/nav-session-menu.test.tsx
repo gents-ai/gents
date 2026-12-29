@@ -11,10 +11,10 @@ import { TooltipProvider } from "@gents/ui/components/tooltip";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { NavPanel, RailFlyout } from "@/app/RailFlyout";
-import { resetListViews } from "@/app/listViews";
-import { preferences, resetPreferences } from "@/preferences";
-import { sessionKeyOf } from "../src/hooks/fleetStore";
+import { NavPanel, RailFlyout } from "@/ui/app/RailFlyout";
+import { resetListViews } from "@/ui/app/listViews";
+import { preferences, resetPreferences } from "@/ui/preferences";
+import { sessionKeyOf } from "@/hooks/fleetStore";
 import { deployment } from "./config-panel-wiring/fixtures";
 import { node, publish, renderIn, renderRouted, testApp } from "./app-fixture";
 

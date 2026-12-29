@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
-      "@": fileURLToPath(new URL("./src/ui", import.meta.url)),
+      "@": fileURLToPath(new URL("./src", import.meta.url)),
       "@gents/ux-sdk": fileURLToPath(new URL("./src/ui/sdk/index.ts", import.meta.url)),
     },
   },
@@ -20,5 +20,12 @@ export default defineConfig({
       "src/**/*.test.tsx",
     ],
     setupFiles: ["./tests/polyfills.ts", "./tests/setup.ts"],
+    // Put back whatever a test spied on or stubbed before the next one runs,
+    // even when it failed before its own cleanup. That includes the first test,
+    // so set them in a test or beforeEach, not at the top of a file.
+    restoreMocks: true,
+    unstubGlobals: true,
+    unstubEnvs: true,
+    expect: { requireAssertions: true },
   },
 });

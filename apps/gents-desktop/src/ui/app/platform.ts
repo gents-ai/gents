@@ -1,25 +1,25 @@
 import { useEffect } from "react";
 
-import { installExternalLinkGuard } from "../../lib/externalLinks";
+import { installExternalLinkGuard } from "@/lib/externalLinks";
 import {
   inNativeShell,
   onZoomMenu,
   setWebviewZoom,
   setWindowTitle,
-} from "../../lib/nativeShell";
-import { startNativeSimulatorE2e } from "../../lib/nativeSimulatorE2e";
-import { applyShellPlatform, isMacTauriShell } from "../../lib/shellPlatform";
-import { useSelectedSessionValue } from "../hooks/useSelectedSession";
-import { useSelectedNode } from "../hooks/useClient";
-import type { Route } from "../lib/router";
+} from "@/lib/nativeShell";
+import { startNativeSimulatorE2e } from "@/lib/nativeSimulatorE2e";
+import { applyShellPlatform, isMacTauriShell } from "@/lib/shellPlatform";
+import { useSelectedSessionValue } from "@/ui/hooks/useSelectedSession";
+import { useSelectedNode } from "@/ui/hooks/useClient";
+import type { Route } from "@/ui/lib/router";
 import { useApp } from "./AppContext";
 import {
   applyChosenAppearance,
   followOtherWindows,
   followZoom,
   preferences,
-} from "../preferences";
-import { onZoomKeys, type ZoomAction } from "../lib/zoom";
+} from "@/ui/preferences";
+import { onZoomKeys, type ZoomAction } from "@/ui/lib/zoom";
 
 export function usePlatformSetup() {
   const { openExternalUrl } = useApp().actions;
@@ -52,7 +52,6 @@ export function usePlatformSetup() {
 const TITLES: Partial<Record<Route["name"], string>> = {
   sessions: "Sessions",
   agents: "Nodes",
-  mailbox: "Mailbox",
   automations: "Automations",
   packs: "Packs",
 };

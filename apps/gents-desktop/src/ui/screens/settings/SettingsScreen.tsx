@@ -1,5 +1,5 @@
-import { href, navigate } from "@/lib/router";
-import { SectionedScreen } from "../SectionedScreen";
+import { href, navigate } from "@/ui/lib/router";
+import { SectionedScreen } from "@/ui/screens/SectionedScreen";
 import { DEFAULT_SETTINGS_SECTION, useSettingsSections } from "./sections";
 
 export function SettingsScreen({ section }: { section?: string }) {

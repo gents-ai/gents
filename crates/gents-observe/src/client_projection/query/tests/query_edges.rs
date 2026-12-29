@@ -24,7 +24,11 @@ async fn bounded_task_history_preserves_physical_twins_at_the_cutoff() {
         let result = gents_store::config_client::ConfigAccess::write_local(
             &node,
             "test.task_history_twins",
-            &format!("mutation {{ create_AgentRequest(input: {input}) {{ _docID }} }}"),
+            &gents_store::test_support::filed_rows(
+                &node,
+                &format!("mutation {{ create_AgentRequest(input: {input}) {{ _docID }} }}"),
+            )
+            .await,
         )
         .await
         .unwrap();
@@ -41,7 +45,11 @@ async fn bounded_task_history_preserves_physical_twins_at_the_cutoff() {
         gents_store::config_client::ConfigAccess::write_local(
             &node,
             "test.task_history_nonpublic",
-            &format!("mutation {{ create_AgentRequest(input: {input}) {{ _docID }} }}"),
+            &gents_store::test_support::filed_rows(
+                &node,
+                &format!("mutation {{ create_AgentRequest(input: {input}) {{ _docID }} }}"),
+            )
+            .await,
         )
         .await
         .unwrap();
@@ -319,7 +327,9 @@ async fn load_agent_tool_calls_hydrates_background_projection_fields() {
 
     let response = node
         .execute(
-            r#"mutation {
+            &gents_store::test_support::filed_rows(
+                &node,
+                r#"mutation {
                 create_AgentToolCall(input: {
                     node_did: "did:test:agent",
                     tool_call_key: "session-1:start-1",
@@ -334,6 +344,8 @@ async fn load_agent_tool_calls_hydrates_background_projection_fields() {
                     started_at: "2026-07-29T00:00:00Z"
                 }) { tool_call_key }
             }"#,
+            )
+            .await,
         )
         .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
@@ -432,7 +444,10 @@ async fn load_agent_tool_calls_hydrates_job_pin_and_progress() {
     ConfigAccess::local(node.clone())
         .transact_write("test.fixture.variables", |txn| {
             let variables = variables.clone();
-            Box::pin(async move { txn.execute_with_variables(mutation, &variables).await })
+            Box::pin(async move {
+                let mutation = gents_store::test_support::filed_rows_in_txn(txn, mutation).await;
+                txn.execute_with_variables(&mutation, &variables).await
+            })
         })
         .await
         .expect("seed job row");
@@ -466,6 +481,19 @@ async fn load_node_scoped_snapshot_excludes_other_nodes() {
         .await
         .expect("schemas");
 
+    let response = node
+        .execute(
+            r#"mutation {
+                alpha: create_Agent(input: {
+                    node_did: "did:alpha", agent_did: "alpha-agent", creation_nonce: "alpha", inference_profile_id: "fixture"
+                }) { _docID }
+                beta: create_Agent(input: {
+                    node_did: "did:beta", agent_did: "beta-agent", creation_nonce: "beta", inference_profile_id: "fixture"
+                }) { _docID }
+            }"#,
+        )
+        .await;
+    assert!(!response.has_errors(), "{:?}", response.errors);
     let mutation = r#"mutation {
         root: create_Node(input: {
             node_did: "did:alpha",
@@ -477,19 +505,21 @@ async fn load_node_scoped_snapshot_excludes_other_nodes() {
         alpha: create_AgentSession(input: {
             session_id: "alpha-1",
             node_did: "did:alpha",
-            agent_did: "default",
+            agent_did: "alpha-agent",
             title: { text: "alpha", source: "user" },
             created_at: "2026-05-07T00:00:00Z"
         }) { _docID }
         beta: create_AgentSession(input: {
             session_id: "beta-1",
             node_did: "did:beta",
-            agent_did: "default",
+            agent_did: "beta-agent",
             title: { text: "beta", source: "user" },
             created_at: "2026-05-07T00:00:00Z"
         }) { _docID }
     }"#;
-    let response = node.execute(mutation).await;
+    let response = node
+        .execute(&gents_store::test_support::filed_rows(&node, mutation).await)
+        .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
 
     let goal_mutation = r#"mutation {
@@ -497,6 +527,7 @@ async fn load_node_scoped_snapshot_excludes_other_nodes() {
             goal_id: "alpha-goal",
             session_id: "alpha-goal-only",
             node_did: "did:alpha",
+            agent_did: "alpha-agent",
             objective: "goal-only session",
             status: "active",
             created_at: "2026-05-07T00:00:00Z"
@@ -505,12 +536,15 @@ async fn load_node_scoped_snapshot_excludes_other_nodes() {
             goal_id: "beta-goal",
             session_id: "beta-goal-only",
             node_did: "did:beta",
+            agent_did: "beta-agent",
             objective: "other agent",
             status: "active",
             created_at: "2026-05-07T00:00:00Z"
         }) { _docID }
     }"#;
-    let response = node.execute(goal_mutation).await;
+    let response = node
+        .execute(&gents_store::test_support::filed_rows(&node, goal_mutation).await)
+        .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
 
     let store = load_node_snapshot_on(
@@ -523,19 +557,16 @@ async fn load_node_scoped_snapshot_excludes_other_nodes() {
     .await
     .expect("load_node_scoped_snapshot");
 
-    let dids: Vec<&str> = store
+    let mut sessions: Vec<_> = store
         .sessions
         .iter()
-        .map(|session| session.node_did.as_str())
+        .map(|session| (session.node_did.as_str(), session.session_id.as_str()))
         .collect();
+    sessions.sort_unstable();
     assert_eq!(
-        dids.len(),
-        1,
-        "the owning session must survive the scope filter"
-    );
-    assert!(
-        dids.iter().all(|d| *d == "did:alpha"),
-        "expected only did:alpha sessions; got {dids:?}"
+        sessions,
+        [("did:alpha", "alpha-1"), ("did:alpha", "alpha-goal-only")],
+        "only the owning Node's sessions survive the scope filter"
     );
     assert_eq!(store.goals.len(), 1);
     assert_eq!(store.goals[0].session_id, "alpha-goal-only");

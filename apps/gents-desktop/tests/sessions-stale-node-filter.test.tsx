@@ -1,8 +1,8 @@
 import { act, cleanup, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import { resetListViews } from "../src/ui/app/listViews";
-import { SessionsScreen } from "../src/ui/screens/SessionsScreen";
+import { resetListViews } from "@/ui/app/listViews";
+import { SessionsScreen } from "@/ui/screens/SessionsScreen";
 import { node, renderIn, testApp } from "./app-fixture";
 
 const session = (overrides: Partial<SessionSummary>): SessionSummary => ({

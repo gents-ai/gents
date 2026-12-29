@@ -865,16 +865,16 @@ theorem declared_outcome_reader_grants_no_other_subject_anything :
 
 /-- A callback child belongs to its authenticated agent. The publisher must
 bind the physical Agent parent to that same actor even if the actor can read
-other Agent documents. ACP1 does not constrain an arbitrary authored parent. -/
+or administer other Agents, which the create gate alone would admit. -/
 def callbackParentAllowed (actor : Option String) (selected : String) : Bool :=
   actor == some selected
 
-/-- Fresh callback children publish their selected Agent parent in the same
-native transaction. A duplicate is observed without restoring a revoked
-relationship. -/
+/-- A fresh callback child stores its selected Agent parent, which its create
+gate admits. A duplicate is observed and writes nothing. -/
 def publishCallbackChild (state : Household.State) (actor selected child parent : String)
     (fresh committed : Bool) : Household.State :=
-  if actor == selected && fresh && committed then
+  if actor == selected && fresh && committed &&
+      Household.gatedCreateAllowed Household.policy state actor "agent_children" "agents" parent then
     Household.commitAgentChild state child actor parent true
   else state
 
@@ -882,7 +882,7 @@ theorem callback_child_abort (state : Household.State) (actor selected child par
     (fresh : Bool) : publishCallbackChild state actor selected child parent fresh false = state := by
   simp [publishCallbackChild]
 
-theorem callback_child_duplicate_preserves_revocation (state : Household.State)
+theorem callback_child_duplicate_changes_nothing (state : Household.State)
     (actor selected child parent : String) (committed : Bool) :
     publishCallbackChild state actor selected child parent false committed = state := by
   simp [publishCallbackChild]
