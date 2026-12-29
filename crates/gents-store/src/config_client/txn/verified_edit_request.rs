@@ -54,8 +54,7 @@ impl ConfigApplyTxn<'_> {
         }
         let context = self.request_context(Some(signer.clone()));
         let stored = self.stored_create(&created);
-        let relations =
-            super::super::stored_create::request_relations(create, session_doc, agent_doc)?;
+        let relations = super::super::stored_create::request_relations(create, agent_doc)?;
         for (index, (relation, target)) in relations.into_iter().enumerate() {
             let node = Arc::clone(node);
             let handle = handle.clone();

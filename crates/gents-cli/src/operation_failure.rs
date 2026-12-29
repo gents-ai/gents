@@ -11,12 +11,12 @@ use gents_protocol::operations::NextCall;
 #[derive(Debug)]
 pub(crate) struct OperationFailure {
     error: Box<dyn Error + Send + Sync>,
-    next: NextCall,
+    next: Option<NextCall>,
 }
 
 impl From<RequestOperationError> for OperationFailure {
     fn from(error: RequestOperationError) -> Self {
-        let next = error.next_call();
+        let next = Some(error.next_call());
         Self {
             error: Box::new(error),
             next,
@@ -36,13 +36,56 @@ impl From<SessionOperationError> for OperationFailure {
 
 impl std::fmt::Display for OperationFailure {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "{}\nNext: {}",
-            ErrorChain(self.error.as_ref()),
-            crate::next_call::command(self.next, None)
-        )
+        match self.next {
+            Some(next) => write!(
+                formatter,
+                "{}\nNext: {}",
+                ErrorChain(self.error.as_ref()),
+                crate::next_call::command(next, None)
+            ),
+            None => write!(formatter, "{}", ErrorChain(self.error.as_ref())),
+        }
     }
 }
 
 impl Error for OperationFailure {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn session_passthrough_omits_bogus_fork_hint() {
+        let failure = OperationFailure::from(SessionOperationError::passthrough(anyhow::anyhow!(
+            "graphql returned errors: boom"
+        )));
+        let rendered = failure.to_string();
+        assert!(
+            rendered.contains("graphql returned errors: boom"),
+            "{rendered}"
+        );
+        assert!(!rendered.contains("fork --help"), "{rendered}");
+        assert!(!rendered.contains("Next:"), "{rendered}");
+
+        let fork_failure = OperationFailure::from(SessionOperationError::ForkTurnOutOfRange {
+            session_id: "s1".into(),
+            at_user_turn: 3,
+            user_messages: 1,
+        });
+        assert!(
+            fork_failure
+                .to_string()
+                .contains("Next: gents sessions fork --help"),
+            "{fork_failure}"
+        );
+
+        let required_failure =
+            OperationFailure::from(SessionOperationError::FieldRequired("session_id"));
+        assert!(
+            required_failure
+                .to_string()
+                .contains("Next: gents sessions --help"),
+            "{required_failure}"
+        );
+    }
+}

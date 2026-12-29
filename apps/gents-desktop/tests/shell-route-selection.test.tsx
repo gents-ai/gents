@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { DeploymentView } from "@source-inc/gents-desktop-client";
-import { createSelectionActions } from "../src/hooks/selectionActions";
-import { selection } from "../src/hooks/selectionStore";
+import { createSelectionActions } from "@/hooks/selectionActions";
 import { shellStores } from "./shell-fixture";
 
 const node = (nodeDid: string, sessionIds: string[]) =>
@@ -11,7 +10,6 @@ const node = (nodeDid: string, sessionIds: string[]) =>
     node: { defaultAgentDid: null },
     agents: [],
     sessions: sessionIds.map((sessionId) => ({ nodeDid, sessionId })),
-    mailboxItems: [],
   }) as unknown as DeploymentView;
 
 function routeOwner(initial = { nodeDid: "a", sessionId: "a-1" as string | null }) {
@@ -37,18 +35,6 @@ describe("following the route", () => {
     const { store, route } = routeOwner({ nodeDid: "a", sessionId: null });
     route.followRoute("a-1");
     expect(store.getState()).toMatchObject({ nodeDid: "a", sessionId: "a-1" });
-  });
-
-  it("keeps a mailbox item's cause when it opens into a new session", () => {
-    const { store, route } = routeOwner({ nodeDid: "a", sessionId: null });
-    selection.openMailboxRoute(store, {
-      itemId: "item-1",
-      nodeDid: "a",
-      agentDid: "engineer",
-      sessionId: null,
-    });
-    route.followRoute(null);
-    expect(store.getState().mailboxRoute?.itemId).toBe("item-1");
   });
 
   it("starts a new session for an ordinary new-session route", () => {

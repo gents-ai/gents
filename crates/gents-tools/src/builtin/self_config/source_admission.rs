@@ -29,7 +29,7 @@ use super::source_install::{
 
 /// The name a scratch lease of this process is held under.
 pub(crate) fn scratch_holder() -> String {
-    format!("runtime:{}", std::process::id())
+    gents_store::local::scratch::runtime_holder(std::process::id())
 }
 
 pub(crate) fn coordinate_of(id: &str) -> String {

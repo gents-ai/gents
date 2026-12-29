@@ -15,7 +15,7 @@ import {
 import { Button } from "@gents/ui/components/button";
 import { Input } from "@gents/ui/components/input";
 import { cn } from "@gents/ui/lib/utils";
-import { inNativeShell, pickFile } from "../../../lib/nativeShell";
+import { inNativeShell, pickFile } from "@/lib/nativeShell";
 import { seeThrough } from "./seeThrough";
 import {
   activeTab,
@@ -118,6 +118,18 @@ export function BrowserSurface() {
   const [address, setAddress] = useState(current.url);
   const [editing, setEditing] = useState(false);
   const [recents, setRecents] = useState(readRecents);
+  /* the address follows the tab and its page unless it's being typed into */
+  const showing = `${current.id}\u0000${current.url}\u0000${editing}`;
+  const [shownFor, setShownFor] = useState(showing);
+  if (shownFor !== showing) {
+    setShownFor(showing);
+    if (!editing) setAddress(current.url);
+  }
+  const [wasLoading, setWasLoading] = useState(current.loading);
+  if (wasLoading !== current.loading) {
+    setWasLoading(current.loading);
+    if (!current.loading) setRecents(readRecents());
+  }
   const place = useRef<HTMLDivElement>(null);
   const addressField = useRef<HTMLInputElement>(null);
   const startField = useRef<HTMLInputElement>(null);
@@ -127,15 +139,6 @@ export function BrowserSurface() {
     onFocusAddress(() => (startField.current ?? addressField.current)?.focus());
     return () => onFocusAddress(null);
   }, []);
-
-  /* the address follows the tab and its page unless it's being typed into */
-  useEffect(() => {
-    if (!editing) setAddress(current.url);
-  }, [current.id, current.url, editing]);
-
-  useEffect(() => {
-    if (!current.loading) setRecents(readRecents());
-  }, [current.loading]);
 
   useEffect(() => {
     const el = place.current;

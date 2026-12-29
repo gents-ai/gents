@@ -3,12 +3,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{clamp_limit, guided, SessionHistoryTool, SessionOptions};
+use gents_protocol::session::filed_session_scope_filter;
 use gents_session::session::tool_presentation::{
     cached_failed_tool_output_in_txn, format_transcript_tool_result, harvest_page_tool_outputs,
     insert_failed_tool_fields, load_tool_call_outcomes_in_txn, ToolCallOutcomeRow,
 };
 use gents_session::session::TxnCanonicalReader;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
+#[cfg(any(test, feature = "test-fixtures"))]
 use gents_store::graphql::escape_graphql_string;
 use rapidhash::RapidHashMap;
 
@@ -30,7 +32,7 @@ fn action_help(topic: Option<&str>) -> Result<&'static str> {
             r#"{"argv":["get","<ID>"],"options":{"details":false}} (or options.session_id). Session ID is required; discover it with list or search. Returns the session's identity, state and latest request. options.details=true adds the whole session document with its signed creation receipt, plus timeline, tool/token/context accounting and compaction observations."#
         }
         Some("transcript") => {
-            r#"{"argv":["transcript","<ID>"],"options":{"limit":6,"from_sequence":0,"to_sequence":20}} (or options.session_id). Session ID is required; discover it with list or search. Optional from_sequence / to_sequence slice to an inclusive sequence range. Returns canonical text by sequence and role, up to six messages and 8000 characters per chunk; text_offset and text_complete appear only on a split message. A message that called tools lists them in tool_calls, each with the call_id that output reads; failed tool calls include their failure class, denial reason and a concise inline error preview alongside the full_output call, while large successful tool outputs are compactly stubbed. options.details=true adds physical message IDs and payload references. Pass next_cursor as options.cursor with the same session_id and range to continue."#
+            r#"{"argv":["transcript","<ID>"],"options":{"limit":6,"tail":false,"from_sequence":0,"to_sequence":20}} (or options.session_id). Session ID is required; discover it with list or search. Optional from_sequence / to_sequence slice to an inclusive sequence range. Pass options.tail=true (without cursor) to return the latest messages (up to limit) in chronological order in one call; when earlier messages exist, has_older=true and older_to_sequence are returned so you can page backwards with to_sequence. If the final message in a tail response is split (text_complete=false), pass the returned next_cursor as options.cursor without tail=true to continue reading it; for an earlier split message in a tail window, read it with from_sequence/to_sequence. Returns canonical text by sequence and role, up to six messages and 8000 characters per chunk; text_offset and text_complete appear only on a split message. A message that called tools lists them in tool_calls, each with the call_id that output reads; failed tool calls include their failure class, denial reason and a concise inline error preview alongside the full_output call, while large successful tool outputs are compactly stubbed. options.details=true adds physical message IDs and payload references. Pass next_cursor as options.cursor with the same session_id and range to continue."#
         }
         Some("sketch") => {
             r#"{"argv":["sketch","<ID>"],"options":{"units":6,"max_chars":4000,"from_sequence":0,"to_sequence":100}} (or options.session_id). Zero-LLM vector-diversity digest over a session's stored embeddings (or live-embedded turns when unindexed). Always anchors the opening user ask and closing reply in chronological order and fills remaining slots via deterministic MMR diversity under options.units (1–24, default 6) and options.max_chars (400–24000, default 4000), optionally scoped to from_sequence..=to_sequence."#
@@ -95,18 +97,20 @@ struct Cursor {
     hit_sequence: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     indexed_offset: Option<usize>,
+    /// Set when paginating into literal scan after indexed search exhausted its
+    /// native supplement budget, so imported sessions already searched by
+    /// BM25/vector are skipped rather than duplicated.
+    #[serde(default, skip_serializing_if = "is_false")]
+    native_only: bool,
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+#[cfg(any(test, feature = "test-fixtures"))]
 pub fn quoted(value: &str) -> String {
     format!("\"{}\"", escape_graphql_string(value))
-}
-
-pub(super) fn scope(agent: &str, requester: Option<&str>) -> String {
-    format!(
-        "node_did: {{_eq: {}}}, requester_did: {{_eq: {}}}",
-        quoted(agent),
-        requester.map(quoted).unwrap_or_else(|| "null".into())
-    )
 }
 
 fn page_view(
@@ -375,7 +379,8 @@ async fn execute(
                     &docs,
                     Some(requester),
                 );
-                let value = txn.execute(&query).await?;
+                let mut value = txn.execute(&query).await?;
+                retain_children_of(txn, &session, &mut value).await?;
                 let calls: super::InvestigationCallsEnvelope =
                     super::decode(value.get("data"), "session investigation calls")?;
                 Some(super::investigation::build_session_investigation(
@@ -443,6 +448,8 @@ async fn execute(
             if !indexed.hits.is_empty() {
                 let mut lexical_hits: Vec<(Value, Option<String>)> = Vec::new();
                 let mut dense_only_hits: Vec<(Value, Option<String>)> = Vec::new();
+                let mut indexed_lexical_ranges: rapidhash::RapidHashMap<String, Vec<(i64, i64)>> =
+                    rapidhash::RapidHashMap::default();
                 for chunk_hit in indexed.hits {
                     let Some(session_row) =
                         authorized_filtered_session(txn, agent, &filter, &chunk_hit.session_id)
@@ -455,6 +462,12 @@ async fn execute(
                         .and_then(Value::as_str)
                         .map(str::to_owned);
                     let has_bm25 = chunk_hit.bm25_rank.is_some();
+                    if has_bm25 {
+                        indexed_lexical_ranges
+                            .entry(chunk_hit.session_id.clone())
+                            .or_default()
+                            .push((chunk_hit.turn_start, chunk_hit.turn_end));
+                    }
                     let mut hit = json!({
                         "session_id": chunk_hit.session_id,
                         "title": session_row.pointer("/title/text").and_then(Value::as_str),
@@ -479,10 +492,17 @@ async fn execute(
                         dense_only_hits.push((hit, session_requester));
                     }
                 }
+                const MAX_NATIVE_SUPPLEMENT_SESSIONS: usize = 32;
                 let native_target = needed.saturating_add(1);
                 let mut native_hits: Vec<(Value, Option<String>)> = Vec::new();
+                let mut native_sessions_scanned = 0usize;
                 let mut scan_cursor = None;
+                let mut native_scan_truncated = false;
                 'native_scan: loop {
+                    if native_sessions_scanned >= MAX_NATIVE_SUPPLEMENT_SESSIONS {
+                        native_scan_truncated = true;
+                        break;
+                    }
                     let page = txn
                         .read_view(&page_view(agent, &filter, scan_cursor.as_ref())?)
                         .await?;
@@ -490,10 +510,12 @@ async fn execute(
                         break;
                     }
                     let exhausted = page.len() < 100;
-                    for row in page {
+                    let page_len = page.len();
+                    for (idx, row) in page.into_iter().enumerate() {
                         let position = Cursor {
                             hit_sequence: None,
                             indexed_offset: None,
+                            native_only: true,
                             created_at: row.session.created_at.clone(),
                             session_id: row.session.session_id.clone(),
                         };
@@ -505,17 +527,23 @@ async fn execute(
                         if !matches_text(&row_val, filter.text.as_deref()) {
                             continue;
                         }
+                        native_sessions_scanned += 1;
+                        let session_id = row_val
+                            .get("session_id")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default();
+                        let covered_ranges =
+                            indexed_lexical_ranges.get(session_id).map(Vec::as_slice);
                         let row_requester = row_val
                             .get("requester_did")
                             .and_then(Value::as_str)
                             .map(str::to_owned);
                         let session_hits = search_session(
                             txn,
-                            agent,
-                            requester,
                             &row_val,
                             needle,
                             None,
+                            covered_ranges,
                             native_target.saturating_sub(native_hits.len()),
                         )
                         .await?;
@@ -524,6 +552,12 @@ async fn execute(
                             if native_hits.len() == native_target {
                                 break 'native_scan;
                             }
+                        }
+                        if native_sessions_scanned >= MAX_NATIVE_SUPPLEMENT_SESSIONS {
+                            if idx + 1 < page_len || !exhausted {
+                                native_scan_truncated = true;
+                            }
+                            break 'native_scan;
                         }
                     }
                     if exhausted {
@@ -550,7 +584,13 @@ async fn execute(
                             session_id: String::new(),
                             hit_sequence: None,
                             indexed_offset: Some(next_offset),
+                            native_only: false,
                         })?)
+                    } else if native_scan_truncated {
+                        scan_cursor
+                            .as_ref()
+                            .map(serde_json::to_string)
+                            .transpose()?
                     } else {
                         None
                     };
@@ -561,18 +601,29 @@ async fn execute(
                     }));
                 }
                 if resume_indexed_offset.is_some() {
+                    let next_cursor = if native_scan_truncated {
+                        scan_cursor
+                            .as_ref()
+                            .map(serde_json::to_string)
+                            .transpose()?
+                    } else {
+                        None
+                    };
                     return Ok(json!({
                         "hits": [],
-                        "next_cursor": null,
+                        "next_cursor": next_cursor,
                         "search_kind": indexed.ranking,
                     }));
                 }
             }
         }
     }
+    const MAX_LITERAL_SCAN_SESSIONS: usize = 64;
     let mut selected = Vec::new();
     let mut hits: Vec<(Value, Option<String>)> = Vec::new();
     let mut count = 0usize;
+    let mut literal_sessions_scanned = 0usize;
+    let native_only_continuation = cursor.as_ref().is_some_and(|c| c.native_only);
     let mut scan_cursor = cursor;
     let mut last_selected = None;
     let mut last_hit = None;
@@ -584,10 +635,12 @@ async fn execute(
             break;
         }
         let exhausted = page.len() < 100;
-        for row in page {
+        let page_len = page.len();
+        for (idx, row) in page.into_iter().enumerate() {
             let position = Cursor {
                 hit_sequence: None,
                 indexed_offset: None,
+                native_only: native_only_continuation,
                 created_at: row.session.created_at.clone(),
                 session_id: row.session.session_id.clone(),
             };
@@ -597,21 +650,24 @@ async fn execute(
                 .filter(|cursor| cursor.session_id == position.session_id)
                 .and_then(|cursor| cursor.hit_sequence);
             scan_cursor = Some(position.clone());
+            if native_only_continuation && row.pointer("/provenance/external_import").is_some() {
+                continue;
+            }
             if !matches_text(&row, filter.text.as_deref()) {
                 continue;
             }
             if let Some(needle) = needle {
+                literal_sessions_scanned += 1;
                 let row_requester = row
                     .get("requester_did")
                     .and_then(Value::as_str)
                     .map(str::to_owned);
                 let session_hits = search_session(
                     txn,
-                    agent,
-                    requester,
                     &row,
                     needle,
                     resume_sequence,
+                    None,
                     limit.saturating_add(1).saturating_sub(hits.len()),
                 )
                 .await?;
@@ -629,6 +685,15 @@ async fn execute(
                         hit_sequence: Some(sequence),
                         ..position.clone()
                     });
+                }
+                let more_sessions = idx + 1 < page_len || !exhausted;
+                if literal_sessions_scanned >= MAX_LITERAL_SCAN_SESSIONS && more_sessions {
+                    let enriched =
+                        super::retrieval::enrich_search_hits(txn, agent, hits, args.oneline)
+                            .await?;
+                    return Ok(
+                        json!({"hits":enriched,"next_cursor":serde_json::to_string(&position)?,"search_kind":"literal_scan"}),
+                    );
                 }
             } else {
                 count += 1;
@@ -694,6 +759,42 @@ async fn authorized_filtered_session(
     Ok(Some(row))
 }
 
+/// Keeps the child requests the session's own Agent created, whoever reads the
+/// session.
+async fn retain_children_of(
+    txn: &ConfigApplyTxn<'_>,
+    session: &Value,
+    response: &mut Value,
+) -> Result<()> {
+    let agent = session["agent_did"]
+        .as_str()
+        .context("session Agent DID missing")?;
+    let Some(children) = response["data"]
+        .get_mut("AgentRequest")
+        .and_then(Value::as_array_mut)
+    else {
+        return Ok(());
+    };
+    let ids = children
+        .iter()
+        .map(|row| row["_docID"].as_str().map(str::to_owned))
+        .collect::<Option<Vec<_>>>()
+        .context("child request has no physical ID")?;
+    let mut created = std::collections::BTreeSet::new();
+    for batch in ids.chunks(query::owners::MAX_OWNER_OBSERVATIONS) {
+        let owners = txn.document_owners("AgentRequest", batch).await?;
+        created.extend(owners.into_iter().filter_map(|row| {
+            (row.owner.as_ref().map(identity::Did::as_str) == Some(agent)).then_some(row.doc_id)
+        }));
+    }
+    children.retain(|row| {
+        row["_docID"]
+            .as_str()
+            .is_some_and(|id| created.contains(id))
+    });
+    Ok(())
+}
+
 async fn authorized_session(txn: &ConfigApplyTxn<'_>, node_did: &str, id: &str) -> Result<Value> {
     let mut sessions = txn
         .read_view(&gents_session::views::SessionPage {
@@ -754,9 +855,8 @@ async fn tool_output(
         (None, Some(key)) => {
             let headers = rows(
                 txn.execute(&format!(
-                    "{{AgentMessage(filter: {{{},session_id: {{_eq: {}}}}},order: {{sequence: ASC}}) {{{}}}}}",
-                    scope(agent, requester),
-                    quoted(&session_id),
+                    "{{AgentMessage(filter: {{{}}},order: {{sequence: ASC}}) {{{}}}}}",
+                    filed_session_scope_filter(agent, &session_id, requester),
                     gents_protocol::output::rows::AGENT_MESSAGE_FIELDS
                 ))
                 .await?,
@@ -898,6 +998,12 @@ async fn transcript(
     limit: usize,
 ) -> Result<Value> {
     super::retrieval::validate_sequence_range("transcript", args.from_sequence, args.to_sequence)?;
+    if args.tail && args.cursor.is_some() {
+        bail!(guided(
+            "tail cannot be combined with cursor; omit cursor to read the latest messages, or pass to_sequence to page earlier",
+            json!({"argv":["transcript", id],"options":{"tail":true}})
+        ));
+    }
     let cursor = args
         .cursor
         .as_deref()
@@ -939,7 +1045,22 @@ async fn transcript(
         (false, false) => format!(",sequence: {{{lower_clause}, {upper_clause}}}"),
     };
     let page_limit = limit.min(6);
-    let headers = rows(txn.execute(&format!("{{AgentMessage(filter: {{{},session_id: {{_eq: {}}}{bounds}}},order: {{sequence: ASC}},limit: {}) {{{}}}}}",scope(agent,requester),quoted(id),page_limit+1,gents_protocol::output::rows::AGENT_MESSAGE_FIELDS)).await?,"AgentMessage")?;
+    let order = if args.tail { "DESC" } else { "ASC" };
+    let mut headers = rows(
+        txn.execute(&format!(
+            "{{AgentMessage(filter: {{{}{bounds}}},order: {{sequence: {order}}},limit: {}) {{{}}}}}",
+            filed_session_scope_filter(agent, id, requester),
+            page_limit + 1,
+            gents_protocol::output::rows::AGENT_MESSAGE_FIELDS
+        ))
+        .await?,
+        "AgentMessage",
+    )?;
+    let has_older = args.tail && headers.len() > page_limit;
+    if args.tail {
+        headers.truncate(page_limit);
+        headers.reverse();
+    }
     let mut reader = TxnCanonicalReader::new(txn, agent, requester);
     let observed = headers
         .iter()
@@ -981,7 +1102,10 @@ async fn transcript(
     };
     let mut messages = Vec::new();
     let mut next = None;
-    for (header_id, (header, message)) in loaded_ids.iter().zip(loaded_messages.iter()) {
+    let last_index = loaded_ids.len().saturating_sub(1);
+    for (index, (header_id, (header, message))) in
+        loaded_ids.iter().zip(loaded_messages.iter()).enumerate()
+    {
         let presentation = gents_protocol::transcript::present_message(message);
         let body_markdown = if presentation.has_tool_results {
             render_transcript_message_body(header, message, id, &outcomes)
@@ -1017,13 +1141,22 @@ async fn transcript(
         }
         messages.push(entry);
         if !complete {
+            if args.tail {
+                if index == last_index {
+                    next = Some(serde_json::to_string(&TranscriptCursor {
+                        sequence: header.sequence,
+                        offset: consumed,
+                    })?);
+                }
+                continue;
+            }
             next = Some(serde_json::to_string(&TranscriptCursor {
                 sequence: header.sequence,
                 offset: consumed,
             })?);
             break;
         }
-        if headers.len() > messages.len() {
+        if !args.tail && headers.len() > messages.len() {
             next = Some(serde_json::to_string(&TranscriptCursor {
                 sequence: header.sequence,
                 offset: 0,
@@ -1032,7 +1165,16 @@ async fn transcript(
             next = None;
         }
     }
-    Ok(json!({"messages":messages,"session_id":id,"next_cursor":next}))
+    let mut response = json!({"messages":messages,"session_id":id,"next_cursor":next});
+    if has_older {
+        response["has_older"] = json!(true);
+        if let Some(first_seq) = loaded_messages.first().map(|(header, _)| header.sequence) {
+            if first_seq > 0 {
+                response["older_to_sequence"] = json!(first_seq - 1);
+            }
+        }
+    }
+    Ok(response)
 }
 
 struct TranscriptToolContext<'a, 'txn> {
@@ -1219,11 +1361,10 @@ async fn transcript_tool_results(
 
 async fn search_session(
     txn: &ConfigApplyTxn<'_>,
-    _agent: &str,
-    _requester: Option<&str>,
     session: &Value,
     needle: &str,
     resume_sequence: Option<i64>,
+    skip_ranges: Option<&[(i64, i64)]>,
     remaining: usize,
 ) -> Result<Vec<(i64, Value)>> {
     let id = session["session_id"]
@@ -1234,7 +1375,7 @@ async fn search_session(
         .context("session node DID missing")?;
     let requester = session["requester_did"].as_str();
     let mut hits = Vec::new();
-    if resume_sequence.is_none() && matches_text(session, Some(needle)) {
+    if resume_sequence.is_none() && skip_ranges.is_none() && matches_text(session, Some(needle)) {
         hits.push((-1, json!({"session_id":id,"session_doc_id":session["_docID"],"title":session["title"]["text"],"source":"metadata"})));
     }
     let mut reader = TxnCanonicalReader::new(txn, agent, requester);
@@ -1244,7 +1385,7 @@ async fn search_session(
         let bound = after
             .map(|sequence| format!(",sequence: {{_gt: {sequence}}}"))
             .unwrap_or_default();
-        let headers = rows(txn.execute(&format!("{{AgentMessage(filter: {{{},session_id: {{_eq: {}}}{bound}}},order: {{sequence: ASC}},limit: {SEARCH_MESSAGE_PAGE}) {{{}}}}}",scope(agent,requester),quoted(id),gents_protocol::output::rows::AGENT_MESSAGE_FIELDS)).await?,"AgentMessage")?;
+        let headers = rows(txn.execute(&format!("{{AgentMessage(filter: {{{}{bound}}},order: {{sequence: ASC}},limit: {SEARCH_MESSAGE_PAGE}) {{{}}}}}",filed_session_scope_filter(agent,id,requester),gents_protocol::output::rows::AGENT_MESSAGE_FIELDS)).await?,"AgentMessage")?;
         let observed = headers
             .iter()
             .map(gents_protocol::output::rows::decode_transcript_message_row)
@@ -1260,6 +1401,15 @@ async fn search_session(
                 .as_i64()
                 .context("message has no sequence")?;
             after = Some(sequence);
+            // Filter sequences already covered by BM25 chunks BEFORE counting
+            // against `remaining`, so covered hits never starve unindexed tail hits.
+            if skip_ranges.is_some_and(|ranges| {
+                ranges
+                    .iter()
+                    .any(|&(start, end)| sequence >= start && sequence <= end)
+            }) {
+                continue;
+            }
             let (header, message) = reader.load_message(header_id).await?;
             let text = gents_protocol::transcript::present_message(&message).body_markdown;
             if let Some(position) = text.to_lowercase().find(&needle_lower) {

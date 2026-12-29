@@ -71,6 +71,7 @@ pub async fn create_in_txn(
         .execute_client_signed_create(
             "mutation($input: AgentSessionInterruptMutationInputArg!) { create_AgentSessionInterrupt(input: $input) { _docID } }",
             &serde_json::json!({"input": {
+                "_filed_underID": session_doc_id,
                 "session_doc_id": session_doc_id, "node_did": node_did,
                 "session_id": session_id, "generation": 0,
             }}),
@@ -93,7 +94,7 @@ pub async fn read_in_txn(
     session_doc_id: &str,
 ) -> Result<Option<InterruptMarker>> {
     let locate = Query::select(Selection::doc_id())
-        .filter(Filter::eq(fields::SESSION_DOC_ID, session_doc_id))
+        .filter(Filter::eq(fields::FILED_UNDER_ID, session_doc_id))
         .limit(2)
         .render();
     let Some(row) = locate_and_read(txn, &locate).await? else {
@@ -106,31 +107,39 @@ pub async fn read_in_txn(
     marker_of(&row).map(Some)
 }
 
-/// Reads the marker of the session `(node_did, session_id)` by the session key
-/// the marker carries, and then by its own id, without reading the session
-/// document: an interrupt that reads only its marker is aborted by no write of
-/// the session (`InterruptGeneration.interruptFootprint`). `None` when the
-/// actor reads no such marker.
+/// Reads the marker filed under the session `(node_did, session_id)`, by its
+/// own id. The key and the document it names never change, so the session is
+/// found outside the transaction and no write of it aborts the transaction
+/// (`InterruptGeneration.interruptFootprint`); only a session this transaction
+/// created is found inside it. `None` when the actor reads no such session or
+/// marker.
 pub async fn read_by_session_key_in_txn(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,
     session_id: &str,
 ) -> Result<Option<InterruptMarker>> {
-    let locate = Query::select(Selection::doc_id())
+    use gents_protocol::document_query::fields::agent_session;
+    let find = Query::select(Selection::doc_id())
         .filter(
-            Filter::eq(fields::NODE_DID, node_did).and(Filter::eq(fields::SESSION_ID, session_id)),
+            Filter::eq(agent_session::NODE_DID, node_did)
+                .and(Filter::eq(agent_session::SESSION_ID, session_id)),
         )
-        .limit(2)
         .render();
-    let Some(row) = locate_and_read(txn, &locate).await? else {
-        return Ok(None);
+    let session_doc_id = |response: &serde_json::Value| {
+        response
+            .pointer("/data/AgentSession/0/_docID")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
     };
-    anyhow::ensure!(
-        row["node_did"].as_str() == Some(node_did)
-            && row["session_id"].as_str() == Some(session_id),
-        "interrupt marker names another session"
-    );
-    marker_of(&row).map(Some)
+    let committed = session_doc_id(&txn.run_committed(&find).await?);
+    let session = match committed {
+        Some(session) => Some(session),
+        None => session_doc_id(&txn.run(&find).await?),
+    };
+    match session {
+        Some(session_doc_id) => read_in_txn(txn, &session_doc_id).await,
+        None => Ok(None),
+    }
 }
 
 /// External premise: DefraDB omits from its response a collection the actor
@@ -198,9 +207,9 @@ pub struct UnreadableMarker {
 /// Reads the marker of the session `(node_did, session_id)` (unique), whoever
 /// requested it: every request of the session, an Agent's auxiliary request in
 /// a User's session included, records and compares that session's generation.
-/// Locates the marker by `(node_did, session_id)` first so callers never read
-/// `AgentSession` on the common path (`InterruptGeneration.markerReadFootprint`);
-/// only when no marker is readable is `AgentSession` read to distinguish a
+/// Locates the marker by `(node_did, session_id)` first so no write of
+/// `AgentSession` aborts callers on the common path (`InterruptGeneration.markerReadFootprint`);
+/// only when no marker is readable is `AgentSession` read by its key to distinguish a
 /// missing session from one whose marker this reader cannot read.
 pub async fn session_marker_in_txn(
     txn: &ConfigApplyTxn<'_>,
@@ -241,8 +250,8 @@ pub async fn read_for_session_in_txn(
     }
 }
 
-/// The marker an interrupt bumps: found by the session key alone, so the
-/// interrupt reads no session document; only when no marker is readable is
+/// The marker an interrupt bumps: found by the session key alone, so no write
+/// of the session document aborts the interrupt; only when no marker is readable is
 /// the session read, to tell a caller who reads no session from a session
 /// whose marker its reader cannot read. That refusal writes nothing.
 pub async fn interrupt_marker_in_txn(

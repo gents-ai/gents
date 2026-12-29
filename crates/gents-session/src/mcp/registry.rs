@@ -41,12 +41,18 @@ pub async fn configured_mcp_services_on(
         return Err(RegistryReadError::MissingNode);
     }
     let services = access
-        .read_view(&gents_documents::views::mcp::Services {
+        .read_configuration_view(
             node_did,
-            service_id: None,
-            enabled_only: false,
-        })
-        .await?;
+            &gents_documents::views::mcp::ServiceInventory {
+                node_did,
+                service_id: None,
+                enabled_only: false,
+            },
+        )
+        .await?
+        .into_iter()
+        .map(|row| row.config)
+        .collect::<Vec<_>>();
     validate_services(&services, node_did)?;
     Ok(services)
 }
@@ -63,12 +69,18 @@ pub(crate) async fn configured_mcp_service_on(
         return Err(RegistryReadError::MissingService);
     }
     let services = access
-        .read_view(&gents_documents::views::mcp::Services {
+        .read_configuration_view(
             node_did,
-            service_id: Some(service_id),
-            enabled_only: false,
-        })
-        .await?;
+            &gents_documents::views::mcp::ServiceInventory {
+                node_did,
+                service_id: Some(service_id),
+                enabled_only: false,
+            },
+        )
+        .await?
+        .into_iter()
+        .map(|row| row.config)
+        .collect::<Vec<_>>();
     validate_services(&services, node_did)?;
     Ok(services.into_iter().next())
 }

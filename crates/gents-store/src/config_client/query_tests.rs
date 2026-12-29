@@ -122,8 +122,12 @@ async fn graphql_response_errors_remain_distinct_from_transport_failures() {
                 );
             }
             ("graphql", None) => {
-                assert_diagnostic(&error, &endpoint);
-                assert!(error.to_string().contains("timeout"));
+                let message = error.to_string();
+                assert!(message.contains(endpoint.url()), "{message}");
+                assert!(message.contains("timeout"), "{message}");
+                assert!(!message.contains("gents init"), "{message}");
+                assert!(!message.contains("gents runtime server"), "{message}");
+                assert!(!message.contains("\nNext:\n"), "{message}");
             }
             _ => panic!("{kind} changed classification: {}", ErrorChain(&error)),
         }

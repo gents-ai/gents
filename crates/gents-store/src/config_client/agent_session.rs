@@ -14,6 +14,26 @@ pub async fn load_agent_session_row_in_txn(
         .filter(|row| row.session.requester_did.as_deref() == requester_did))
 }
 
+pub async fn load_agent_session_by_doc_id_in_txn(
+    txn: &super::ConfigApplyTxn<'_>,
+    doc_id: &str,
+) -> Result<Option<SessionOwnerRow>> {
+    let query = format!(
+        r#"{{
+            AgentSession(filter: {{ _docID: {{ _eq: "{}" }} }}, limit: 2) {{
+                {AGENT_SESSION_FIELDS}
+            }}
+        }}"#,
+        escape_graphql_string(doc_id),
+    );
+    Ok(
+        match decode_agent_session_read(&txn.execute(&query).await?, doc_id)? {
+            AgentSessionRowRead::Present(row) => Some(*row),
+            AgentSessionRowRead::Absent => None,
+        },
+    )
+}
+
 pub async fn load_agent_session_owner_in_txn(
     txn: &super::ConfigApplyTxn<'_>,
     node_did: &str,

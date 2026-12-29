@@ -58,13 +58,27 @@ impl LivenessActivityRow {
 #[derive(Default)]
 pub(crate) struct LivenessActivity<'a> {
     pub rows: Vec<LivenessActivityRow>,
-    pub completed: RapidHashSet<(&'a str, &'a str)>,
+    pub completed: RapidHashSet<ActivityKey<'a>>,
 }
 
-pub(crate) fn activity_request_key(row: &LivenessRequestRow) -> Option<(&str, &str)> {
-    let doc_id = row.doc_id.as_deref()?.trim();
-    let node_did = row.node_did.as_deref()?.trim();
-    (!doc_id.is_empty() && !node_did.is_empty()).then_some((doc_id, node_did))
+/// The request whose activity is read: its rows are those filed under its session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct ActivityKey<'a> {
+    pub request_doc_id: &'a str,
+    pub node_did: &'a str,
+    pub session_id: &'a str,
+}
+
+pub(crate) fn activity_request_key(row: &LivenessRequestRow) -> Option<ActivityKey<'_>> {
+    let key = ActivityKey {
+        request_doc_id: row.doc_id.as_deref()?.trim(),
+        node_did: row.node_did.as_deref()?.trim(),
+        session_id: row.session_id.as_deref()?.trim(),
+    };
+    [key.request_doc_id, key.node_did, key.session_id]
+        .iter()
+        .all(|part| !part.is_empty())
+        .then_some(key)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -100,7 +114,7 @@ pub struct ActiveRequest {
     pub deadline_expired: bool,
     pub deadline_age_ms: Option<i64>,
     pub last_progress_at: Option<DateTime<Utc>>,
-    pub last_progress_age_ms: i64,
+    pub last_progress_age_ms: Option<i64>,
     pub progress_observation: ProgressObservation,
     pub request_hop: i64,
     pub caused_by_parent_request_id: Option<String>,
@@ -177,21 +191,23 @@ pub(crate) fn compute_request_liveness_summary(
         let observed_key = request_key.filter(|key| activity.completed.contains(key));
         let progress_observation =
             progress_observation(request_key.is_some(), observed_key.is_some());
-        let progress_at = activity
-            .rows
-            .iter()
-            .filter(|activity| {
-                observed_key.is_some_and(|(doc_id, node_did)| {
-                    activity.request_doc_id.as_deref().map(str::trim) == Some(doc_id)
-                        && activity.node_did.as_deref().map(str::trim) == Some(node_did)
+        let progress_at = match progress_observation {
+            ProgressObservation::Observed => activity
+                .rows
+                .iter()
+                .filter(|activity| {
+                    observed_key.is_some_and(|key| {
+                        activity.request_doc_id.as_deref().map(str::trim)
+                            == Some(key.request_doc_id)
+                            && activity.node_did.as_deref().map(str::trim) == Some(key.node_did)
+                    })
                 })
-            })
-            .filter_map(LivenessActivityRow::latest_at)
-            .chain(claimed_at)
-            .max();
-        let last_progress_age_ms = progress_at
-            .map(|progress| millis_between(progress, now).max(0))
-            .unwrap_or(0);
+                .filter_map(LivenessActivityRow::latest_at)
+                .max()
+                .or(claimed_at),
+            ProgressObservation::Unavailable => None,
+        };
+        let last_progress_age_ms = progress_at.map(|progress| millis_between(progress, now).max(0));
 
         request_views.push(ActiveRequest {
             request_id: row.request_id.clone(),
@@ -258,6 +274,75 @@ mod tests {
         });
     }
 
+    #[test]
+    fn reported_progress_matches_the_model() {
+        #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum ProgressSource {
+            None,
+            Claim,
+            Activity,
+        }
+
+        let reference_now = now();
+        for (claim_offset_secs, activity_start_secs, activity_end_secs) in
+            [(-120, -20, -15), (-10, -30, -25)]
+        {
+            let claim_at = reference_now + chrono::Duration::seconds(claim_offset_secs);
+            let activity_at = reference_now + chrono::Duration::seconds(activity_end_secs);
+            let expected_claim_age = millis_between(claim_at, reference_now).max(0);
+            let expected_activity_age = millis_between(activity_at, reference_now).max(0);
+            gents_lean_vocab::families::status_progress_reported_progress::replay::<ProgressSource>(
+                |inputs| {
+                    let completed_row = request("req-1", claim_offset_secs, 600);
+                    let mut row = request("req-1", claim_offset_secs, 600);
+                    if !inputs.request_scoped {
+                        row.doc_id = None;
+                    }
+                    if !inputs.has_claim {
+                        row.claimed_at = None;
+                    }
+                    let activity = LivenessActivity {
+                        rows: if inputs.has_activity {
+                            vec![tool_activity(
+                                "req-1",
+                                activity_start_secs,
+                                Some(activity_end_secs),
+                            )]
+                        } else {
+                            Vec::new()
+                        },
+                        completed: if inputs.read_completed {
+                            activity_request_key(&completed_row).into_iter().collect()
+                        } else {
+                            RapidHashSet::default()
+                        },
+                    };
+                    let snapshot = compute_request_liveness_summary(
+                        reference_now,
+                        "did:test:local",
+                        &[row],
+                        Vec::new(),
+                        activity,
+                    );
+                    let req = &snapshot.requests[0];
+                    match (req.last_progress_at, req.last_progress_age_ms) {
+                        (None, None) => ProgressSource::None,
+                        (Some(at), Some(age)) if at == claim_at && age == expected_claim_age => {
+                            ProgressSource::Claim
+                        }
+                        (Some(at), Some(age))
+                            if at == activity_at && age == expected_activity_age =>
+                        {
+                            ProgressSource::Activity
+                        }
+                        other => panic!("unexpected reported progress {other:?} for {inputs:?}"),
+                    }
+                },
+            );
+        }
+    }
+
     fn now() -> chrono::DateTime<chrono::Utc> {
         chrono::Utc.with_ymd_and_hms(2026, 5, 13, 12, 0, 0).unwrap()
     }
@@ -275,6 +360,7 @@ mod tests {
             "_docID": format!("doc-{request_id}"),
             "request_id": request_id,
             "node_did": "did:test:local",
+            "session_id": "session",
             "claimed_at": iso(claimed_offset_secs),
             "deadline": iso(deadline_offset_secs),
         }))
@@ -379,10 +465,14 @@ mod tests {
             tools,
             LivenessActivity {
                 rows: activity,
-                completed: [("doc-req-1", "did:test:local")].into_iter().collect(),
+                completed: activity_request_key(&request("req-1", -300, 600))
+                    .into_iter()
+                    .collect(),
             },
         );
-        snapshot.requests[0].last_progress_age_ms
+        snapshot.requests[0]
+            .last_progress_age_ms
+            .expect("observed request with claim has progress age")
     }
 
     #[test]
@@ -497,22 +587,41 @@ mod tests {
     }
 
     #[test]
-    fn last_progress_age_ms_falls_back_to_claimed_at_when_no_tool_calls() {
+    fn last_progress_uses_claimed_at_only_when_activity_was_observed_empty() {
         let requests = vec![request("req-1", -45, 60)];
-        let snapshot = compute_request_liveness_summary(
+        let observed = compute_request_liveness_summary(
             now(),
             "did:test:local",
             &requests,
             Vec::new(),
-            LivenessActivity::default(),
+            LivenessActivity {
+                rows: Vec::new(),
+                completed: activity_request_key(&requests[0]).into_iter().collect(),
+            },
+        );
+        let req = &observed.requests[0];
+        assert_eq!(req.progress_observation, ProgressObservation::Observed);
+        assert_eq!(req.last_progress_age_ms, Some(45_000));
+        assert_eq!(
+            req.last_progress_at,
+            Some(now() - chrono::Duration::seconds(45))
         );
 
-        let req = &snapshot.requests[0];
-        assert!(
-            req.last_progress_age_ms >= 45_000,
-            "claimed 45s ago, got {}",
-            req.last_progress_age_ms
+        let unobserved = compute_request_liveness_summary(
+            now(),
+            "did:test:local",
+            &requests,
+            Vec::new(),
+            LivenessActivity {
+                rows: vec![tool_activity("req-1", -5, Some(-2))],
+                completed: RapidHashSet::default(),
+            },
         );
+        let req = &unobserved.requests[0];
+        assert_eq!(req.progress_observation, ProgressObservation::Unavailable);
+        assert_eq!(req.last_progress_at, None);
+        assert_eq!(req.last_progress_age_ms, None);
+        assert_eq!(req.claimed_at, Some(iso(-45)));
     }
 
     #[test]

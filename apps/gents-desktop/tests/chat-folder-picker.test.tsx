@@ -3,16 +3,13 @@ import { describe, expect, it, vi } from "vitest";
 
 const toast = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast }));
-vi.mock("../src/lib/nativeShell", () => ({
+vi.mock("@/lib/nativeShell", () => ({
   canPickDirectory: () => true,
   pickDirectory: vi.fn().mockRejectedValue(new Error("dialog unavailable")),
   homeFolder: () => Promise.resolve(null),
 }));
 
-import {
-  ChatFolderPicker,
-  SelectedChatFolder,
-} from "../src/ui/screens/ChatFolderPicker";
+import { ChatFolderPicker, SelectedChatFolder } from "@/ui/screens/ChatFolderPicker";
 import { node, renderIn, testApp } from "./app-fixture";
 
 const open = async (name: RegExp) => {

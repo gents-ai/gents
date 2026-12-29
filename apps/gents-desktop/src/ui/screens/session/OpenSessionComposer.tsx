@@ -1,18 +1,10 @@
-import { QuestionPanel } from "./QuestionPanel";
-import { MorphProvider, useMorphCard } from "@/lib/morph";
 import { COMPOSER_FIELD } from "./composerField";
-import { acceptsEscape } from "../activity-status";
-import { AskedChip } from "./AskedChip";
-import { useUnansweredQuestions } from "../../hooks/useSessionQuestions";
-import {
-  useSelectedSessionFields,
-  useSelectedSessionGoal,
-} from "../../hooks/useSelectedSession";
+import { acceptsEscape } from "@/ui/screens/activity-status";
+import { useSelectedSessionGoal } from "@/ui/hooks/useSelectedSession";
 import { AttachmentTray, SentAttachments, useAttachmentDraft } from "./attachments";
 import { composerActions } from "./composerActions";
 import { ComposerActionsMenu } from "./ComposerActionsMenu";
 import {
-  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -35,19 +27,22 @@ import { Button } from "@gents/ui/components/button";
 import { ComposerReasonBox, composerReason } from "./ComposerReason";
 import { RichComposer } from "@gents/ui/conversation";
 import { cn } from "@gents/ui/lib/utils";
-import { useApp, useView } from "@/app/AppContext";
-import { useFolderOffered, useTurnInFlight, useSelectedNode } from "@/hooks/useClient";
-import { focusDraft, useDraftField, writeAttachments } from "../../../hooks/draftStore";
-import { agentOf } from "@/lib/agents";
-import { placeholderFor } from "@/lib/send-status";
-import { SelectedChatFolder } from "../ChatFolderPicker";
-import { LoadingStatus } from "../LoadingStatus";
-import { SelectedPendingTray, useSessionQueue } from "../PendingTray";
-import { ReplyingTo } from "../ReplyingTo";
-import { Goal, GoalUnavailable } from "../SessionHeader";
-import { goalShown } from "../../../hooks/goalState";
-import { useMentionMenu } from "../useMentionMenu";
-import { useSlashMenu } from "../useSlashMenu";
+import { useApp, useView } from "@/ui/app/AppContext";
+import {
+  useFolderOffered,
+  useTurnInFlight,
+  useSelectedNode,
+} from "@/ui/hooks/useClient";
+import { focusDraft, useDraftField, writeAttachments } from "@/hooks/draftStore";
+import { agentOf } from "@/ui/lib/agents";
+import { placeholderFor } from "@/ui/lib/send-status";
+import { SelectedChatFolder } from "@/ui/screens/ChatFolderPicker";
+import { LoadingStatus } from "@/ui/screens/LoadingStatus";
+import { SelectedPendingTray, useSessionQueue } from "@/ui/screens/PendingTray";
+import { Goal, GoalUnavailable } from "@/ui/screens/SessionHeader";
+import { goalShown } from "@/hooks/goalState";
+import { useMentionMenu } from "@/ui/screens/useMentionMenu";
+import { useSlashMenu } from "@/ui/screens/useSlashMenu";
 import {
   ComposerFooter,
   SessionSubmissionStatus,
@@ -55,7 +50,7 @@ import {
 } from "./composerParts";
 import { ComposerEditContext, lastEditable, useComposerEditing } from "./composerEdit";
 import { sentMessages, useComposerHistory } from "./composerHistory";
-import { selectedIn } from "@/hooks/useSelectedSession";
+import { selectedIn } from "@/ui/hooks/useSelectedSession";
 import { GoalChip, goalCommand, goalIsEditable, useGoalMode } from "./goalMode";
 import { useComposerPress } from "./useComposerPress";
 import { GOAL_COMMAND, useComposerSend } from "./useComposerSend";
@@ -63,18 +58,15 @@ import {
   composerAction,
   type interruptControl,
   type TurnIdentity,
-} from "../../../hooks/turnControl";
-import { useFollowUp } from "@/preferences";
+} from "@/hooks/turnControl";
+import { useFollowUp } from "@/ui/preferences";
 import { GoalDeliveryFeedback } from "./GoalDeliveryFeedback";
-import { WorkflowStrip } from "../WorkflowsSurface";
+import { WorkflowStrip } from "@/ui/screens/WorkflowsSurface";
 import { ChatDeliveryFeedback } from "./ChatDeliveryFeedback";
 import { SelectedAccessMode } from "./AccessModeChip";
 import { ModelChip } from "./ModelChip";
-import { ActiveNodeLabel } from "@/app/ActiveNodeLabel";
-import { chipSkills, withSkillLines } from "@/lib/skillLines";
-
-/* the one card the composer box and the question panel share (morph.css) */
-const CARD = "[view-transition-class:morph-card]";
+import { ActiveNodeLabel } from "@/ui/app/ActiveNodeLabel";
+import { chipSkills, withSkillLines } from "@/ui/lib/skillLines";
 
 const actionLabels = {
   send: "Send",
@@ -204,45 +196,8 @@ export function OpenSessionComposer({
   const reason =
     blocked && !covered ? composerReason(deployment, agentDid, sendStatus) : null;
   const inputHidden = covered || (!!reason && !editing);
-  /* an open question takes the composer's place until it is answered, or
-     until the person chooses to write instead; a new question asks again */
-  const questionScope = useSelectedSessionFields((session) =>
-    session?.nodeDid
-      ? { nodeDid: session.nodeDid, sessionId: session.sessionId }
-      : null,
-  );
-  const questions = useUnansweredQuestions(questionScope);
-  const questionsKey = questions.map((q) => q.itemId).join(" ");
-  const [typingFor, setTypingFor] = useState<string | null>(null);
   const [folderOpen, setFolderOpen] = useState(false);
   const folderOffered = useFolderOffered();
-  /* a question that arrives while the person writes waits beside the
-     composer, so it neither hides their draft nor reads their next key as a
-     pick; the composer still holds the focus while this renders */
-  const [askedKey, setAskedKey] = useState(questionsKey);
-  if (askedKey !== questionsKey) {
-    setAskedKey(questionsKey);
-    const shown = askedKey !== "" && typingFor !== askedKey && !editing;
-    const writing =
-      draft.trim() !== "" || !!attachmentRoot.current?.contains(document.activeElement);
-    if (questionsKey && !shown && writing) setTypingFor(questionsKey);
-  }
-  const asking = questions.length > 0 && typingFor !== questionsKey && !editing;
-  /* the composer box and the question panel are one card, so a question
-     arriving or leaving morphs one into the other */
-  const card = useMorphCard();
-  const [shownAsking, setShownAsking] = useState(asking);
-  useEffect(() => {
-    if (shownAsking !== asking) card.morph(() => setShownAsking(asking));
-  }, [asking, shownAsking, card]);
-  const cardPart = card.part("card");
-  const composerRef = useCallback(
-    (element: HTMLDivElement | null) => {
-      attachmentRoot.current = element;
-      return cardPart(element);
-    },
-    [cardPart],
-  );
   const draftKey = useView((view) => view.draftKey);
   const [field, setField] = useDraftField(drafts, draftKey);
   const leaveHistory = history.leave;
@@ -314,7 +269,7 @@ export function OpenSessionComposer({
 
   const rawGoal = !editing && !goalMode.mode && GOAL_COMMAND.test(draft);
   const settingGoal = !!goalMode.mode || rawGoal;
-  const ordinary = !editing && !settingGoal && !shownAsking;
+  const ordinary = !editing && !settingGoal;
   const actionFor = (preferSteer: boolean) =>
     composerAction(
       ordinary ? control : "hidden",
@@ -412,6 +367,12 @@ export function OpenSessionComposer({
     }
   };
 
+  /* core ends the turn and keeps a person's waiting messages, which then start
+     the next one */
+  const waiting = queue?.filter((entry) => entry.editable || entry.steerable).length;
+  const stopKeeps = waiting
+    ? `Your waiting ${waiting === 1 ? "message" : "messages"} will still be sent.`
+    : undefined;
   const stopButton = control !== "hidden" && (
     <Button
       key={turnKey}
@@ -420,7 +381,8 @@ export function OpenSessionComposer({
       size="sm"
       aria-label={stopping ? "Stopping…" : "Stop"}
       aria-keyshortcuts="Escape"
-      title="Stop current turn (Esc)"
+      aria-description={stopKeeps}
+      title={`Stop current turn (Esc)${stopKeeps ? `. ${stopKeeps}` : ""}`}
       disabled={stopping}
       onClick={stop}
     >
@@ -437,7 +399,10 @@ export function OpenSessionComposer({
   );
 
   return (
-    <div ref={roomRef} className="sticky bottom-0 z-20 mt-auto bg-background pt-6 pb-6">
+    <div
+      ref={roomRef}
+      className="group/room sticky bottom-0 z-20 mt-auto bg-background pt-6 pb-6"
+    >
       {sessionId && <WorkflowStrip sessionId={sessionId} />}
       {shown.kind === "unavailable" && (
         <GoalUnavailable label={shown.label} text={shown.text} />
@@ -481,27 +446,12 @@ export function OpenSessionComposer({
       </ComposerEditContext.Provider>
       <GoalDeliveryFeedback />
       <ChatDeliveryFeedback />
-      {shownAsking && (
-        <div ref={cardPart} className={CARD}>
-          <MorphProvider value={card}>
-            <QuestionPanel
-              items={questions}
-              onTypeInstead={() => setTypingFor(questionsKey)}
-            />
-          </MorphProvider>
-        </div>
-      )}
-      {!shownAsking && questions.length > 0 && (
-        <AskedChip item={questions[0]!} onAnswer={() => setTypingFor(null)} />
-      )}
       <div
         data-testid="composer"
-        hidden={shownAsking || undefined}
-        ref={composerRef}
+        ref={attachmentRoot}
         {...activeAttachments.dropProps}
         className={cn(
           "relative grid rounded-2xl",
-          CARD,
           activeAttachments.over && "ring-2 ring-ring",
         )}
       >
@@ -642,7 +592,6 @@ export function OpenSessionComposer({
                       History {history.position.index}/{history.position.total}
                     </p>
                   )}
-                  <ReplyingTo />
                   {attachments.over && (
                     <p
                       role="status"
@@ -734,25 +683,33 @@ export function OpenSessionComposer({
           </>
         }
         status={
-          (shownAsking || settingGoal) && stopButton ? (
+          settingGoal && stopButton ? (
             stopButton
           ) : reason ? null : (
-            <SessionSubmissionStatus
-              activityStatus={
-                turnRunning && inFlight && (atBottom || stopping)
-                  ? null
-                  : activityStatus
-              }
-              refresh={loadingStatus?.quiet ? loadingStatus : null}
-              hint={
-                status.kind === "disabled" &&
-                !inFlight &&
-                !covered &&
-                (draft.trim() !== "" || attachments.hasAttachments)
-                  ? status.hint
-                  : null
-              }
-            />
+            <>
+              {action === "stop" && stopKeeps && (
+                /* only for someone about to press Stop */
+                <span className="hidden text-xs text-muted-foreground group-has-[button[aria-label=Stop]:is(:hover,:focus-visible)]/room:inline">
+                  Stop ends this turn. {stopKeeps}
+                </span>
+              )}
+              <SessionSubmissionStatus
+                activityStatus={
+                  turnRunning && inFlight && (atBottom || stopping)
+                    ? null
+                    : activityStatus
+                }
+                refresh={loadingStatus?.quiet ? loadingStatus : null}
+                hint={
+                  status.kind === "disabled" &&
+                  !inFlight &&
+                  !covered &&
+                  (draft.trim() !== "" || attachments.hasAttachments)
+                    ? status.hint
+                    : null
+                }
+              />
+            </>
           )
         }
       />

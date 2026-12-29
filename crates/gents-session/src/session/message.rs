@@ -52,7 +52,7 @@ pub use interrupt::{
 pub use plan::plan;
 #[cfg(feature = "embedded-node")]
 pub use plan::plan_with_delivery;
-pub use plan::{MessageContent, Plan};
+pub use plan::{MessageContent, Plan, PlanRefusal};
 #[cfg(feature = "embedded-node")]
 pub use target::{
     agent_list, load_caller_session_tools, resolve_send_target, target_agent_exists, target_scope,

@@ -10,17 +10,12 @@ pub(crate) const HOST_RELATION: &str = "host";
 /// creates, as that User: what a stored create sends besides its registration.
 pub(crate) fn request_relations(
     create: &AgentRequestCreate,
-    session_doc: &str,
     agent_doc: &str,
-) -> Result<[(&'static str, String); 3], ConfigClientError> {
+) -> Result<[(&'static str, String); 2], ConfigClientError> {
     Ok([
         (
             "parent",
             super::relationships::resource_target("agents", agent_doc)?,
-        ),
-        (
-            "session",
-            super::relationships::resource_target("sessions", session_doc)?,
         ),
         ("working_agent", create.agent_did.clone()),
     ])
@@ -32,7 +27,7 @@ enum Subject {
 }
 
 enum Action {
-    Register,
+    Register(Vec<acp::DerivedRelationship>),
     Relate { relation: String, subject: Subject },
 }
 
@@ -46,7 +41,9 @@ struct Command {
 impl Command {
     fn sent(&self) -> vera_delegation::PolicyCommand<'_> {
         let action = match &self.action {
-            Action::Register => vera_delegation::PolicyAction::RegisterObject,
+            Action::Register(relationships) => {
+                vera_delegation::PolicyAction::register(relationships)
+            }
             Action::Relate { relation, subject } => {
                 vera_delegation::PolicyAction::SetRelationship {
                     relation,
@@ -81,7 +78,8 @@ const OBJECT_SUBJECT: u8 = 2;
 /// The policy commands a User's request create sends for its User, in the
 /// order its request-bound credentials name them
 /// (`Identity.UserDelegation.storedCreateCommands`): the registration of
-/// `doc_id`, then each of `request_relations`.
+/// `doc_id` with the relationship its session field carries, then each of
+/// `request_relations`.
 pub struct StoredCreateCommands(Vec<Command>);
 
 impl StoredCreateCommands {
@@ -112,8 +110,12 @@ impl StoredCreateCommands {
             object_id: doc_id.to_owned(),
             action,
         };
-        let mut commands = vec![command(Action::Register)];
-        for (relation, target) in request_relations(create, session_doc, agent_doc)? {
+        let mut commands = vec![command(Action::Register(vec![acp::DerivedRelationship {
+            relation: "session".to_owned(),
+            target_resource: "sessions".to_owned(),
+            target_doc_id: session_doc.to_owned(),
+        }]))];
+        for (relation, target) in request_relations(create, agent_doc)? {
             let subject = match acp::parse_target_subject(&target) {
                 Ok(acp::Subject::EntitySet {
                     resource,

@@ -1,6 +1,6 @@
-import type { NodeView } from "../../../hooks/fleetStore";
-import { agentOf, backendOf } from "@/lib/agents";
-import { effortLabel, effortPhrase } from "@/lib/effort";
+import type { NodeView } from "@/hooks/fleetStore";
+import { agentOf, backendOf } from "@/ui/lib/agents";
+import { effortLabel, effortPhrase } from "@/ui/lib/effort";
 
 export type ComposerModel =
   | {

@@ -36,6 +36,8 @@ fn active_for_request(
 #[derive(Clone)]
 pub(crate) struct OutputObligationGate {
     access: gents_store::config_client::ConfigAccess,
+    node_did: String,
+    session_id: String,
     request_doc_ids: Vec<String>,
     obligations: Vec<ActiveOutputObligation>,
 }
@@ -61,12 +63,14 @@ impl OutputObligationGate {
     pub(crate) fn new(
         node: Arc<EmbeddedNode>,
         actor: identity::Did,
-        request_doc_id: impl Into<String>,
+        request: gents_protocol::output::rows::RequestOutputScope<'_>,
         obligations: Vec<ActiveOutputObligation>,
     ) -> Self {
         Self {
             access: gents_store::config_client::ConfigAccess::local_as(node, actor),
-            request_doc_ids: vec![request_doc_id.into()],
+            node_did: request.node_did.to_owned(),
+            session_id: request.session_id.to_owned(),
+            request_doc_ids: vec![request.request_doc_id.to_owned()],
             obligations,
         }
     }
@@ -89,13 +93,14 @@ impl OutputObligationGate {
             == Some(gents_protocol::goal_names::GOAL_TRIGGER_KIND)
         {
             use gents_protocol::document_query::{
-                fields::agent_request as fields, Filter, Query, Selection,
+                fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
             };
             let query = Query::select(Selection::owned(
                 gents_protocol::request_admission::SIGNED_REQUEST_FIELDS,
             ))
             .filter(Filter::eq(fields::NODE_DID, &request.node_did))
             .filter(Filter::eq(fields::SESSION_ID, &request.session_id))
+            .filter(filed_under_session(&request.node_did, &request.session_id))
             .render();
             let response = access.read(&query).await?;
             let rows: Vec<gents_protocol::row::AgentRequestRow> = serde_json::from_value(
@@ -118,6 +123,8 @@ impl OutputObligationGate {
         let obligations = active_for_request(configured, triggered);
         Ok((!obligations.is_empty()).then_some(Self {
             access,
+            node_did: request.node_did.clone(),
+            session_id: request.session_id.clone(),
             request_doc_ids,
             obligations,
         }))
@@ -134,7 +141,7 @@ impl OutputObligationGate {
         }
 
         use gents_protocol::document_query::{
-            fields::agent_tool_call as fields, Filter, Query, Selection,
+            fields::agent_tool_call as fields, filed_under_session, Filter, Query, Selection,
         };
         let query = Query::select(
             Selection::doc_id()
@@ -148,6 +155,7 @@ impl OutputObligationGate {
             fields::REQUEST_DOC_ID,
             &self.request_doc_ids,
         ))
+        .filter(filed_under_session(&self.node_did, &self.session_id))
         .filter(Filter::eq(fields::LIFECYCLE_STATE, "completed"))
         .render();
         let response = self.access.read(&query).await?;

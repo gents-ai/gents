@@ -24,12 +24,19 @@ async fn reference_loader_isolates_foreign_malformed_backends_and_rejects_owned_
         (owner, "good", "unauthenticated"),
         (foreign.did(), "bad", "invalid-auth"),
     ] {
-        let input = serde_json::json!({
+        let mut input = serde_json::json!({
             "node_did": node_did, "backend_id": id, "name": "fixture",
             "provider_kind": "OpenAiCompatible", "endpoint": "http://localhost:8000/v1",
             "auth_kind": auth, "enabled": true,
             "creation_nonce": uuid::Uuid::new_v4().to_string(),
         });
+        let node_doc = access
+            .transact_readonly("test.reference_node", |txn| {
+                Box::pin(async move { registered_node_doc_in_txn(txn, node_did).await })
+            })
+            .await
+            .unwrap();
+        input["_nodeID"] = node_doc.into();
         access.transact_write("test.reference_fixture", |txn| {
             let input = &input;
             Box::pin(async move {
@@ -38,10 +45,7 @@ async fn reference_loader_isolates_foreign_malformed_backends_and_rejects_owned_
                     &serde_json::json!({"input": input}),
                     gents_protocol::schemas::INFERENCE_BACKEND_METADATA,
                 ).await?;
-                let doc = gents_store::graphql::created_doc_id(&response, "InferenceBackendMetadata")?;
-                gents_documents::publish_node_child_in_txn(
-                    txn, "InferenceBackendMetadata", &doc, node_did,
-                ).await?;
+                gents_store::graphql::created_doc_id(&response, "InferenceBackendMetadata")?;
                 Ok::<_, anyhow::Error>(())
             })
         }).await.unwrap();

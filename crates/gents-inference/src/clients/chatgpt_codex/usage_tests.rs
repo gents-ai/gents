@@ -6,19 +6,19 @@ const CODEX_USAGE_HEADERS: &[(&str, &str)] = &[
 ];
 
 async fn seed_codex_account(
-    node: &Arc<EmbeddedNode>,
+    owner: &gents_store::config_client::ConfigAccess,
     node_did: &str,
     key: Option<&str>,
 ) -> crate::auth::credential::OAuthCredential {
     crate::auth::credential::test_support::seed_credential(
-        &crate::auth::credential::runtime_credential_access(node, node_did).unwrap(),
+        owner,
         node_did,
         CHATGPT_CODEX_PROVIDER,
         Utc::now() + chrono::Duration::hours(1),
     )
     .await;
     let mut row = crate::auth::credential::resolve_oauth_credential(
-        &crate::auth::credential::runtime_credential_access(node, node_did).unwrap(),
+        owner,
         node_did,
         CHATGPT_CODEX_PROVIDER,
         crate::auth::credential::AccountPick::Reference(None),
@@ -28,7 +28,7 @@ async fn seed_codex_account(
     .expect("seeded row");
     if let Some(key) = key {
         row.provider_account_key = Some(key.to_string());
-        crate::auth::credential::upsert_oauth_credential(node, &row)
+        crate::auth::credential::upsert_oauth_credential_on(owner, &row)
             .await
             .unwrap();
     }
@@ -48,7 +48,7 @@ async fn usage_wiring_codex_client_records_under_its_account_key() {
     let did = db.node_identity.did();
     let cache: std::sync::Arc<crate::usage_observation::UsageCache> = std::sync::Arc::default();
     let node = db.node.clone();
-    let row = seed_codex_account(&node, did, Some("acct-key-a")).await;
+    let row = seed_codex_account(&db.user_access, did, Some("acct-key-a")).await;
     let url =
         crate::clients::provider_http::tests::one_shot_server("200 OK", CODEX_USAGE_HEADERS, "")
             .await;
@@ -89,7 +89,7 @@ async fn usage_wiring_codex_key_backfill_lands_under_the_key() {
     let did = db.node_identity.did();
     let cache: std::sync::Arc<crate::usage_observation::UsageCache> = std::sync::Arc::default();
     let node = db.node.clone();
-    let mut row = seed_codex_account(&node, did, None).await;
+    let mut row = seed_codex_account(&db.user_access, did, None).await;
     let url =
         crate::clients::provider_http::tests::server_for(2, "200 OK", CODEX_USAGE_HEADERS, "")
             .await;
@@ -108,7 +108,7 @@ async fn usage_wiring_codex_key_backfill_lands_under_the_key() {
         let _ = futures::StreamExt::next(&mut stream).await;
     }
     row.provider_account_key = Some("acct-key-a".into());
-    crate::auth::credential::upsert_oauth_credential(&node, &row)
+    crate::auth::credential::upsert_oauth_credential_on(&db.user_access, &row)
         .await
         .unwrap();
     if let Ok(mut stream) = model

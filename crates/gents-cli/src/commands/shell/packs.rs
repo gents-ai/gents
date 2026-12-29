@@ -503,7 +503,9 @@ pub(super) fn installed(
         }
         Err(
             error @ (PackChangeError::Grant(GrantError::Other(_))
-            | PackChangeError::Slots(SlotBindingError::Other(_))
+            | PackChangeError::Slots(
+                SlotBindingError::Other(_) | SlotBindingError::IncompatiblePluginSlot { .. },
+            )
             | PackChangeError::PluginReference(_)
             | PackChangeError::Hosted(_)
             | PackChangeError::Refused { .. }

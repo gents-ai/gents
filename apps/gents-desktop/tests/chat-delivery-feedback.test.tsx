@@ -4,34 +4,34 @@ import type {
   ChatSendRequest,
   RequestAttachment,
 } from "@source-inc/gents-desktop-client";
-import { ChatDeliveryFeedback } from "../src/ui/screens/session/ChatDeliveryFeedback";
-import { attachmentMetadata } from "../src/hooks/attachmentMetadata";
+import { ChatDeliveryFeedback } from "@/ui/screens/session/ChatDeliveryFeedback";
+import { attachmentMetadata } from "@/hooks/attachmentMetadata";
 import {
   chatDraftKey,
   chatDraftOf,
   saveChatDraft,
   type ChatDraft,
-} from "../src/hooks/chatDrafts";
+} from "@/hooks/chatDrafts";
 type ChatDraftFailure = NonNullable<ChatDraft["failure"]>;
 import { acceptedChat } from "./chat-delivery-fixture";
 import { goalDeliveryStorage } from "./goal-delivery-storage";
-import { loadChatDrafts } from "../src/hooks/chatDrafts";
-import { navigate } from "../src/ui/lib/router";
+import { loadChatDrafts } from "@/hooks/chatDrafts";
+import { navigate } from "@/ui/lib/router";
 import { node, testApp, withApp } from "./app-fixture";
-import { writeSession } from "../src/hooks/sessionStore";
-import { sessionDraftKey } from "../src/hooks/shellView";
+import { writeSession } from "@/hooks/sessionStore";
+import { sessionDraftKey } from "@/hooks/shellView";
 import { deferred } from "./deferred";
 import { memorySendAttachments } from "./send-attachments-fixture";
 import type { DesktopSessionSnapshot } from "@source-inc/gents-desktop-client";
 import type { SubmissionWithdrawal } from "@source-inc/gents-desktop-client";
 import { toast } from "sonner";
 import type { DesktopClientSnapshot } from "@source-inc/gents-desktop-client";
-import type { DesktopApp } from "../src/hooks/desktopApp";
+import type { DesktopApp } from "@/hooks/desktopApp";
 import { publishSnapshot } from "./app-fixture";
 
 vi.mock("sonner", () => ({ toast: { info: vi.fn() } }));
-vi.mock("@/lib/router", async (original) => ({
-  ...(await original<typeof import("../src/ui/lib/router")>()),
+vi.mock("@/ui/lib/router", async (original) => ({
+  ...(await original<typeof import("@/ui/lib/router")>()),
   navigate: vi.fn(),
 }));
 beforeEach(() => {
@@ -83,7 +83,6 @@ async function fixture(
     request,
     sentFrom,
     false,
-    undefined,
     await Promise.all(attachments.map(attachmentMetadata)),
   );
   saveChatDraft(

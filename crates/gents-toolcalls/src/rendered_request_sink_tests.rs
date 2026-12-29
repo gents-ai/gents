@@ -129,34 +129,6 @@ async fn failed_capture_publication_rolls_back_bound_blocks_and_record() {
             .await
             .unwrap(),
     );
-    let policy = node
-        .add_dac_policy_with_counter_as(
-            &defra_core::RequestContext::default().with_identity(Some(root.did().to_owned())),
-            gents_protocol::schemas::AGENT_OWNERSHIP_POLICY,
-            0,
-        )
-        .await
-        .unwrap();
-    for (name, schema) in [
-        ("RenderedRequest", gents_protocol::schemas::RENDERED_REQUEST),
-        (
-            "RenderedRequestBlock",
-            gents_protocol::schemas::RENDERED_REQUEST_BLOCK,
-        ),
-    ] {
-        let bound = if schema.contains("@policy(") {
-            schema.to_owned()
-        } else {
-            schema.replacen(
-                &format!("type {name}"),
-                &format!("type {name} @policy(id: \"{policy}\", resource: \"children\")"),
-                1,
-            )
-        };
-        node.add_collection(&gents_protocol::schemas::HomePolicyIds::node_store().render(&bound))
-            .await
-            .unwrap();
-    }
     gents_store::schema::ensure_runtime_schemas(node.as_ref())
         .await
         .unwrap();
@@ -170,6 +142,18 @@ async fn failed_capture_publication_rolls_back_bound_blocks_and_record() {
             .await
             .unwrap();
     }
+    let agent_doc =
+        gents_session::test_support::ensure_fixture_agent(&node_admin, root.did(), agent.did())
+            .await;
+    node_admin
+        .add_actor_relationship(
+            "Agent",
+            &agent_doc,
+            "executor",
+            &agent.did().parse().unwrap(),
+        )
+        .await
+        .unwrap();
     let access = ConfigAccess::local_managed_agent(
         node.clone(),
         agent.did().parse().unwrap(),
@@ -359,7 +343,7 @@ async fn capture_and_context_accounting_commit_together() {
     access.transact_write("test.create_accounting_call", |txn| {
         let session = &session;
         Box::pin(async move {
-            let response = txn.execute(r#"mutation { create_InferenceCall(input: { call_id: "accounting", request_id: "request", call_state: "running" }) { _docID } }"#).await?;
+            let response = txn.execute(&format!(r#"mutation {{ create_InferenceCall(input: {{ _filed_underID: "{session}", call_id: "accounting", request_id: "request", call_state: "running" }}) {{ _docID }} }}"#)).await?;
             let doc = gents_store::graphql::created_doc_id(&response, "InferenceCall")?;
             txn.add_resource_relationship("InferenceCall", &doc, "parent", "sessions", session).await?;
             Ok::<_, anyhow::Error>(())

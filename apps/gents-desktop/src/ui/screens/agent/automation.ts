@@ -1,12 +1,12 @@
-import type { NodeView } from "../../../hooks/fleetStore";
-import { agentReadiness } from "@/lib/agent-readiness";
+import type { NodeView } from "@/hooks/fleetStore";
+import { agentReadiness } from "@/ui/lib/agent-readiness";
 import type {
   EventSource,
   Schedule,
   Tools,
   TriggerView,
 } from "@source-inc/gents-desktop-client";
-import { agentOf } from "@/lib/agents";
+import { agentOf } from "@/ui/lib/agents";
 
 const DAYS = [
   "Sunday",
@@ -28,6 +28,12 @@ export function cadenceInWords(s: Schedule): string {
     if (secs % 60 === 0)
       return `Every ${secs === 60 ? "minute" : plural(secs / 60, "minute")}`;
     return `Every ${plural(secs, "second")}`;
+  }
+  if (s.cadence.kind === "once") {
+    const parsed = Date.parse(s.cadence.at);
+    return Number.isNaN(parsed)
+      ? `Once at ${s.cadence.at}`
+      : `Once at ${new Date(parsed).toLocaleString()}`;
   }
   const parts = s.cadence.expression.trim().split(/\s+/);
   if (parts.length !== 5) return `Cron ${s.cadence.expression}`;
@@ -77,7 +83,8 @@ export const lastRunFailed = (t: Pick<TriggerView, "lastStatus">) =>
   t.lastStatus === "error" || t.lastStatus === "failed";
 
 export type Readiness =
-  { ok: true; note: string | null } | { ok: false; reason: string };
+  | { ok: true; note: string | null }
+  | { ok: false; reason: string };
 
 export function triggerReadiness(deployment: NodeView, t: TriggerView): Readiness {
   const cfg = t.config;
@@ -115,11 +122,17 @@ export function actionInWords(deployment: NodeView, t: TriggerView): string {
   return `run ${task.name ?? task.taskId}${b ? ` with ${b.displayName}` : ""}`;
 }
 
+/** A profile's name, with its model as the hint where the name leaves it out. */
+export function profileChoice(p: NodeView["inferenceProfiles"][number]) {
+  const label = p.display_name ?? p.profile_id;
+  return { label, hint: label.includes(p.model_name) ? undefined : p.model_name };
+}
+
 export function profileLabel(deployment: NodeView, profileId: string) {
   const p = deployment.inferenceProfiles.find((x) => x.profile_id === profileId);
   if (!p) return profileId;
-  const name = p.display_name ?? p.profile_id;
-  return name.includes(p.model_name) ? name : `${name} · ${p.model_name}`;
+  const { label, hint } = profileChoice(p);
+  return hint ? `${label} · ${hint}` : label;
 }
 
 type BashSettings = NonNullable<NonNullable<Tools["host"]>["bash"]>;

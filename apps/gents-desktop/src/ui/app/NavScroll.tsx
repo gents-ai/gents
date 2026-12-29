@@ -1,7 +1,7 @@
 import { useRef, type ReactNode } from "react";
 import { ScrollArea } from "@gents/ui/components/scroll-area";
 import { cn } from "@gents/ui/lib/utils";
-import { useScrollEdges } from "@/lib/scroll";
+import { useScrollEdges } from "@/ui/lib/scroll";
 
 const FADE = "20px";
 

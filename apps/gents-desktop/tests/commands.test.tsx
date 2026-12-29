@@ -1,11 +1,11 @@
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { registerCommand, type Command } from "../src/ui/commands/commands";
-import { dispatchKey } from "../src/ui/commands/dispatch";
-import { chordText, matches } from "../src/ui/commands/keys";
-import { SearchPalette, openSearch } from "../src/ui/screens/SearchPalette";
-import { Shortcuts } from "../src/ui/screens/Shortcuts";
+import { registerCommand, type Command } from "@/ui/commands/commands";
+import { dispatchKey } from "@/ui/commands/dispatch";
+import { chordText, matches } from "@/ui/commands/keys";
+import { SearchPalette, openSearch } from "@/ui/screens/SearchPalette";
+import { Shortcuts } from "@/ui/screens/Shortcuts";
 import { renderIn, testApp } from "./app-fixture";
 
 const press = (init: KeyboardEventInit & { key: string }, target?: Element) => {
@@ -142,7 +142,9 @@ describe("the reference", () => {
     });
     const dialog = screen.getByTestId("shortcuts-help");
     expect(dialog).toHaveTextContent("A listed probe");
-    expect(dialog).toHaveTextContent("Ctrl+P");
+    expect(within(dialog).getByRole("img", { name: "Ctrl+P" })).toHaveTextContent(
+      "CtrlP",
+    );
     expect(dialog).toHaveTextContent("Show keyboard shortcuts");
     expect(dialog).toHaveTextContent("Session");
   });

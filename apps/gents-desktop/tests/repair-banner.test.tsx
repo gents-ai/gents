@@ -1,11 +1,11 @@
 import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { AppBody } from "../src/App";
-import { writeSessionLoad } from "../src/hooks/sessionStore";
-import { RepairBanner } from "../src/ui/app/RepairBanner";
-import { DELETED_HOME_RECHECK_MS } from "../src/ui/screens/LoadingStatus";
+import { AppBody } from "@/App";
+import { writeSessionLoad } from "@/hooks/sessionStore";
+import { RepairBanner } from "@/ui/app/RepairBanner";
+import { DELETED_HOME_RECHECK_MS } from "@/ui/screens/LoadingStatus";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 import { node, renderIn, renderRouted, testApp } from "./app-fixture";
 
@@ -161,13 +161,6 @@ describe("repair banner", () => {
   });
 
   const openLocalSessionThenDeleteItsFolder = (statusNamesIt: () => boolean) => {
-    vi.stubGlobal(
-      "IntersectionObserver",
-      class {
-        observe() {}
-        disconnect() {}
-      },
-    );
     const local = node({
       label: "Forge",
       inferenceBackends: [

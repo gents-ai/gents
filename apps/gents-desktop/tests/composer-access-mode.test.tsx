@@ -10,15 +10,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryNavProvider } from "@gents/shell";
 import type { AccessModeState } from "@source-inc/gents-desktop-client";
 
-vi.mock("../src/lib/nativeShell", async (original) => ({
-  ...(await original<typeof import("../src/lib/nativeShell")>()),
+vi.mock("@/lib/nativeShell", async (original) => ({
+  ...(await original<typeof import("@/lib/nativeShell")>()),
   canPickDirectory: () => true,
 }));
 
-import { ACCESS_RETRY_AFTER_MS } from "../src/ui/hooks/useAccessMode";
-import { AccessModeChip } from "../src/ui/screens/session/AccessModeChip";
-import { href } from "../src/ui/lib/router";
-import { SessionScreen } from "../src/ui/screens/SessionScreen";
+import { ACCESS_RETRY_AFTER_MS } from "@/ui/hooks/useAccessMode";
+import { AccessModeChip } from "@/ui/screens/session/AccessModeChip";
+import { href } from "@/ui/lib/router";
+import { SessionScreen } from "@/ui/screens/SessionScreen";
 import { node, renderIn, testApp, withApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 import {
@@ -26,15 +26,7 @@ import {
   createAccessModeHarness,
 } from "./ui-harness/accessModeHarness";
 
-beforeEach(() => {
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
-});
+beforeEach(() => {});
 
 /* every call the chip makes of the node, so a test waits on the answers
    themselves and not on a clock */

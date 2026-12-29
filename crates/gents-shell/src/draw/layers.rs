@@ -38,7 +38,8 @@ pub fn list_area(kind: LayerKind, rect: Rect) -> Rect {
 }
 
 /// Everything under the top layer, lower layers too, dims to faint text.
-pub fn draw(app: &App, area: Rect, buf: &mut Buffer) {
+pub fn draw(app: &App, area: Rect, buf: &mut Buffer) -> Option<String> {
+    let mut drawn_prompt = None;
     for (depth, layer) in app.layers.iter().enumerate() {
         let focused = depth + 1 == app.layers.len();
         if focused {
@@ -53,11 +54,17 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer) {
             LayerKind::Menu(id) => draw_menu(app, layer, id, rect, focused, buf),
             LayerKind::Keys => draw_keys(app, layer, rect, focused, buf),
             LayerKind::Sessions => sessions::draw(app, rect, focused, buf),
-            LayerKind::Sidebar => sidebar::draw(app, rect, focused, buf),
+            LayerKind::Sidebar => {
+                let prompt = sidebar::draw(app, rect, focused, buf);
+                if focused {
+                    drawn_prompt = prompt;
+                }
+            }
             LayerKind::Setup => setup::draw(app, rect, focused, buf),
             LayerKind::Form => form::draw(app, rect, focused, buf),
         }
     }
+    drawn_prompt
 }
 
 fn draw_menu(app: &App, layer: &Layer, id: MenuId, rect: Rect, focused: bool, buf: &mut Buffer) {

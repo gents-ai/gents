@@ -1,5 +1,5 @@
 import type { ComponentType } from "react";
-import type { FleetState } from "../../hooks/fleetStore";
+import type { FleetState } from "@/hooks/fleetStore";
 import { createRegistry } from "./registry";
 
 export type Placement = "dock" | "inline" | "sheet";

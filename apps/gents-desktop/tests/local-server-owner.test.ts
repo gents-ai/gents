@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ManagedServerStatus } from "@source-inc/gents-desktop-client";
 
-import { createClientStore } from "../src/hooks/clientStore";
-import { createLocalServer } from "../src/hooks/localServer";
-import { createLocalServerStore } from "../src/hooks/localServerStore";
+import { createClientStore } from "@/hooks/clientStore";
+import { createLocalServer } from "@/hooks/localServer";
+import { createLocalServerStore } from "@/hooks/localServerStore";
 
 const status = (state: ManagedServerStatus["state"]) =>
   ({

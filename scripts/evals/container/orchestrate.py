@@ -125,12 +125,9 @@ def case_weight(case):
     return (score, stage_count, prompt_turns, deadline_secs, check_count)
 
 
-def parse_jsonl(raw, expected_run_id):
+def parse_jsonl(raw, expected):
     """Parse an exported JSONL payload strictly on LF, returning its single record."""
-    if not isinstance(expected_run_id, str) or not expected_run_id:
-        raise ValueError("expected_run_id must be a non-empty string")
     record = None
-    records = 0
     stream = io.BytesIO(raw)
     line_no = 0
     while True:
@@ -145,14 +142,15 @@ def parse_jsonl(raw, expected_run_id):
         value = json.loads(line)
         if not isinstance(value, dict):
             raise ValueError(f"export.jsonl line {line_no} is not a JSON object")
-        if value.get("run_id") != expected_run_id:
-            raise ValueError(f"export.jsonl line {line_no} run_id does not match {expected_run_id}")
-        if records == 0:
-            record = value
-        records += 1
-    if not records:
+        if record is not None:
+            raise ValueError("export.jsonl contains multiple trials for one slot")
+        for key, required in expected.items():
+            if value.get(key) != required:
+                raise ValueError(f"export.jsonl line {line_no} {key} does not match the report")
+        record = value
+    if record is None:
         raise ValueError("export.jsonl has no records")
-    return record if records == 1 else None
+    return record
 
 
 def stage_usage(record):
@@ -170,15 +168,19 @@ def stage_usage(record):
 def request_usage(transcript):
     totals = dict.fromkeys(("tool_calls", "input_tokens", "output_tokens"), 0)
     requests = [transcript]
-    seen = set()
+    seen = {}
     while requests:
         request = requests.pop()
         if not isinstance(request, dict) or not isinstance(request.get("request_id"), str):
             return dict.fromkeys(totals)
         request_id = request["request_id"]
+        if not request_id.strip():
+            return dict.fromkeys(totals)
         if request_id in seen:
+            if seen[request_id] != request:
+                return dict.fromkeys(totals)
             continue
-        seen.add(request_id)
+        seen[request_id] = request
         tools, usage, children = (request.get(key) for key in ("tool_calls", "usage", "child_requests"))
         values = {"tool_calls": tools.get("total") if isinstance(tools, dict) else None}
         for key in ("input_tokens", "output_tokens"):
@@ -190,7 +192,13 @@ def request_usage(transcript):
                 totals[key] = total if total is not None and total < 2**64 else None
         if not isinstance(children, list):
             return dict.fromkeys(totals)
-        requests.extend(child.get("transcript") if isinstance(child, dict) else None for child in children)
+        for child in children:
+            if not isinstance(child, dict) or child.get("transcript_error") is not None:
+                return dict.fromkeys(totals)
+            nested = child.get("transcript")
+            if not isinstance(nested, dict) or child.get("request_id") != nested.get("request_id"):
+                return dict.fromkeys(totals)
+            requests.append(nested)
     return totals
 
 
@@ -210,6 +218,27 @@ def read_report_summary(report, case_id):
             if isinstance(verdict, dict)
         ]
     return entry
+
+
+def slot_report(eval_home, run_id, spec):
+    view = load(eval_home / "eval" / "runs" / run_id / "report.json")
+    report = view["report"]
+    run = report["run"]
+    for key, required in (("run_id", run_id), ("split", spec["split"]),
+                          ("seed_base", spec["seed_base"]), ("trials_per_case", 1)):
+        if run[key] != required:
+            raise ValueError(f"report {key} does not match the planned slot")
+    if run["definition"]["definition_id"] != spec["definition_id"]:
+        raise ValueError("report definition does not match the planned slot")
+    if len(report["cells"]) != 1 or report["cells"][0]["cell_id"] != "engineer":
+        raise ValueError("expected one engineer cell in the report")
+    cell = report["cells"][0]
+    if len(cell["slots"]) != 1:
+        raise ValueError("expected one trial in the report")
+    trial = cell["slots"][0]
+    if trial["case_id"] != spec["case_id"] or trial["trial_index"] != 0:
+        raise ValueError("report trial does not match the planned case and index")
+    return view
 
 
 def read_divergences(divergences):
@@ -413,8 +442,8 @@ class Run:
                 if case["split"] not in requested_splits:
                     continue
                 if not self.cases or case["case_id"] in self.cases:
-                    eligible.append((suite_id, case["case_id"], case["split"], case_weight(case)))
-        missing = self.cases - {case_id for _, case_id, _, _ in eligible}
+                    eligible.append((suite_id, case["case_id"], case["split"], case_weight(case), suite["definition_id"]))
+        missing = self.cases - {case_id for _, case_id, _, _, _ in eligible}
         if missing:
             raise SystemExit(f"cases absent from the selected suite and splits: {', '.join(sorted(missing))}")
         if not eligible:
@@ -422,11 +451,11 @@ class Run:
         planned = []
         specs = {}
         self.slot_weights = {}
-        for suite_id, case_id, split, weight in eligible:
+        for suite_id, case_id, split, weight, definition_id in eligible:
             for trial_index in range(self.config["trials"]):
                 slot_id = checked("slot", f"{suite_id}.{case_id}.t{trial_index}")
                 specs[slot_id] = {
-                    "suite": suite_id, "case_id": case_id, "split": split,
+                    "suite": suite_id, "case_id": case_id, "split": split, "definition_id": definition_id,
                     "trial_index": trial_index,
                     "seed_base": self.config["seed_base"] + trial_index,
                 }
@@ -610,18 +639,27 @@ class Run:
         args = runs[0].get("args") or []
         return args[args.index("--run-id") + 1] if "--run-id" in args else None
 
-    def export_slot_jsonl(self, slot_id, eval_home, run_id):
+    def export_slot_jsonl(self, slot_id, eval_home, run_id, spec):
         destination = self.dir / "exports" / f"{checked('slot', slot_id)}.jsonl"
         destination.parent.mkdir(parents=True, exist_ok=True)
         temporary = destination.with_name(destination.name + ".tmp")
         try:
+            view = slot_report(eval_home, run_id, spec)
+            cell = view["report"]["cells"][0]
+            trial = cell["slots"][0]
+            latest = trial["latest"]
+            expected = {
+                "run_id": run_id, "definition_id": spec["definition_id"], "split": spec["split"],
+                "cell_id": cell["cell_id"], "case_id": trial["case_id"], "trial_index": trial["trial_index"],
+                "trial_id": latest["trial_id"], "attempt": latest["attempt"], "class": trial["class"],
+            }
             subprocess.run(
                 [str(self.gents_bin), "utils", "eval", "export", "--home", str(eval_home),
                  "--calls", "final", "--redaction", "full", "--output-file", str(temporary), run_id],
                 check=True, capture_output=True, timeout=INLINE_EXPORT_TIMEOUT_SECS,
             )
             raw = temporary.read_bytes()
-            record = parse_jsonl(raw, run_id)
+            record = parse_jsonl(raw, expected)
             os.replace(temporary, destination)
             return f"exports/{destination.name}", record
         except BaseException:
@@ -640,10 +678,9 @@ class Run:
             state["state"] = "done"
             if self.export_jsonl:
                 try:
-                    state["export_jsonl"], record = self.export_slot_jsonl(slot_id, eval_home, run_id)
-                    if record and all(record.get(key) == spec[key] for key in ("case_id", "split")):
-                        state["stage_usage"] = stage_usage(record)
-                except (ValueError, OSError, subprocess.SubprocessError) as error:
+                    state["export_jsonl"], record = self.export_slot_jsonl(slot_id, eval_home, run_id, spec)
+                    state["stage_usage"] = stage_usage(record)
+                except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError) as error:
                     state["export_jsonl_error"] = relay.clipped(str(error))
                     log(f"{slot_id}: inline export unavailable ({state['export_jsonl_error']})")
         elif status == NOTHING_RAN:
@@ -788,8 +825,9 @@ def slot_summary(run, slot_id):
     if entry["state"] != "done":
         return entry
     try:
-        report_path = pathlib.Path(state["export"]) / "home" / "eval" / "runs" / str(state["run_id"]) / "report.json"
-        entry.update(read_report_summary(load(report_path), spec["case_id"]))
+        eval_home = pathlib.Path(state["export"]) / "home"
+        view = slot_report(eval_home, state["run_id"], spec)
+        entry.update(read_report_summary(view, spec["case_id"]))
     except (OSError, ValueError, KeyError, IndexError, TypeError) as error:
         entry["state"] = "unreadable"
         entry["error"] = relay.clipped(str(error))

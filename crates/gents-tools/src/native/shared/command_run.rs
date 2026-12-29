@@ -67,6 +67,7 @@ pub async fn run_command(
     let live_output = bounds.live_output.clone();
     let request_deadline = bounds.request_deadline_at;
     let started = bounds.armed_at;
+    let launch_program = launch.program.clone();
     let outcome = run_managed_exec(ManagedExecRequest {
         argv: std::iter::once(launch.program)
             .chain(launch.args)
@@ -127,7 +128,16 @@ pub async fn run_command(
         }
         ManagedExecOutcome::Cancelled { .. } => return Ok("command was cancelled".to_string()),
         ManagedExecOutcome::SpawnFailed { error } => {
-            return Err(anyhow!("spawning managed command failed: {error}").into());
+            let program_detail = if launch_program != command_name {
+                format!(" (executable {launch_program:?})")
+            } else {
+                String::new()
+            };
+            return Err(anyhow!(
+                "spawning managed command {command_name:?}{program_detail} in cwd {} failed: {error}",
+                cwd.display()
+            )
+            .into());
         }
     };
     let stdout_raw = String::from_utf8_lossy(&stdout_bytes).into_owned();
@@ -202,12 +212,12 @@ pub async fn run_command(
     }
     if output.metadata.ok {
         Ok(rendered)
+    } else if output.metadata.timed_out {
+        Err(ToolError::command_timed_out(rendered))
     } else {
-        let class = if output.metadata.timed_out {
-            FailureClass::External
-        } else {
-            FailureClass::ToolReturnedError
-        };
-        Err(ToolError::reported_failure(class, rendered))
+        Err(ToolError::reported_failure(
+            FailureClass::ToolReturnedError,
+            rendered,
+        ))
     }
 }

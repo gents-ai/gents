@@ -176,10 +176,10 @@ pub async fn load_applied_opening_goal_provenance(
             let command = escape_graphql_string(candidate.command_id);
             let doc = escape_graphql_string(request.doc_id.as_deref().unwrap_or_default());
             format!(r#"
-                goal_{i}: Goal(filter: {{node_did: {{_eq: "{node}"}}, session_id: {{_eq: "{session}"}}, goal_id: {{_eq: "{goal}"}}, assignment_root_request_doc_id: {{_eq: "{doc}"}}}}, showDeleted: true, limit: 1) {{assignment_root_request_doc_id}}
+                goal_{i}: Goal(filter: {{node_did: {{_eq: "{node}"}}, filed_under: {{ node_did: {{ _eq: "{node}" }}, session_id: {{ _eq: "{session}" }} }}, session_id: {{_eq: "{session}"}}, goal_id: {{_eq: "{goal}"}}, assignment_root_request_doc_id: {{_eq: "{doc}"}}}}, showDeleted: true, limit: 1) {{assignment_root_request_doc_id}}
                 session_{i}: AgentSession(filter: {{node_did: {{_eq: "{node}"}}, session_id: {{_eq: "{session}"}}}}, limit: 2) {{_docID requester_did agent_did}}
-                control_{i}: AgentSessionGoalControl(filter: {{command_id: {{_eq: "{command}"}}, node_did: {{_eq: "{node}"}}, session_id: {{_eq: "{session}"}}, requester_did: {{_eq: {requester}}}}}, limit: 2) {{_docID intent_json}}
-                receipt_{i}: AgentSessionGoalReceipt(filter: {{command_id: {{_eq: "{command}"}}}}, limit: 2) {{command_doc_id receipt_json}}
+                control_{i}: AgentSessionGoalControl(filter: {{command_id: {{_eq: "{command}"}}, node_did: {{_eq: "{node}"}}, filed_under: {{ node_did: {{ _eq: "{node}" }}, session_id: {{ _eq: "{session}" }} }}, session_id: {{_eq: "{session}"}}, requester_did: {{_eq: {requester}}}}}, limit: 2) {{_docID intent_json}}
+                receipt_{i}: AgentSessionGoalReceipt(filter: {{command_id: {{_eq: "{command}"}}, control: {{filed_under: {{node_did: {{_eq: "{node}"}}, session_id: {{_eq: "{session}"}}}}}}}}, limit: 2) {{_controlID receipt_json}}
             "#)
         }).collect::<Vec<_>>().join("\n");
         let data = access.execute_read(&format!("{{ {selections} }}")).await?;
@@ -204,7 +204,7 @@ pub async fn load_applied_opening_goal_provenance(
             let [receipt] = receipts.as_slice() else {
                 continue;
             };
-            if receipt["command_doc_id"].as_str() != Some(control.doc_id.as_str()) {
+            if receipt["_controlID"].as_str() != Some(control.doc_id.as_str()) {
                 continue;
             }
             let sessions = data["data"][format!("session_{i}")]

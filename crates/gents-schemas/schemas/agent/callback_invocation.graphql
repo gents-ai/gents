@@ -1,12 +1,12 @@
 type CallbackInvocation
+    @governed(root: "gents")
     @policy(id: "$household", resource: "agent_children")
-    @index(fields: ["owner_node_did", "invocation_id"], unique: true)
-    @index(fields: ["owner_node_did", "idempotency_key"], unique: true) {
+    @index(fields: ["owner_node_did", "invocation_id", "_agentID"], unique: true)
+    @index(fields: ["owner_node_did", "idempotency_key", "_agentID"], unique: true) {
     invocation_id: String @immutable
     owner_node_did: String @index @immutable
     agent_did: String @index @immutable
-    agent_doc_id: String @immutable
-    parent_linked: Boolean @index
+    agent: Agent @immutable @policy(relation: "parent")
     callback_id: String @index @immutable
     configuration_generation: String @immutable
     claimed_callback: String

@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
-import { ChipsRow, RefRow, type Choice } from "../src/ui/screens/agent/editors";
+import { ChipsRow, RefRow, type Choice } from "@/ui/screens/agent/editors";
 import { renderIn, testApp } from "./app-fixture";
 
 const items: Choice[] = [
@@ -106,6 +106,33 @@ describe("a reference field", () => {
     }
     expect([...seen].every((name) => own.includes(name))).toBe(true);
     expect(seen.size).toBeGreaterThan(1);
+  });
+});
+
+describe("a document's name", () => {
+  it("shows whole, dots and all, with its hint beside it and out of a rename", async () => {
+    const user = userEvent.setup();
+    renderIn(
+      testApp(),
+      <RefRow
+        id="tools"
+        label="Tools"
+        value="a"
+        onChange={() => {}}
+        items={[{ value: "a", label: "Search · read only", hint: "no bash" }]}
+        createLabel="New tools…"
+        onRename={async () => {}}
+      />,
+    );
+    const field = screen.getByRole("combobox", { name: "Tools" });
+    expect(field).toHaveTextContent(/^Search · read only$/);
+    await user.click(field);
+    const list = await screen.findByRole("listbox");
+    expect(names(list)).toEqual(["Search · read onlyno bash"]);
+    await user.click(screen.getByRole("button", { name: "Rename Search · read only" }));
+    expect(
+      screen.getByRole("textbox", { name: "Rename Search · read only" }),
+    ).toHaveValue("Search · read only");
   });
 });
 

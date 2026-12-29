@@ -545,10 +545,11 @@ async fn streamed_wait_call_precedes_concurrent_notification_and_tool_result() {
     )
     .await
     .unwrap();
-    gents_store::config_client::ConfigAccess::local(node.clone())
+    access
         .write(
             "test.stream_processor.pending_wake",
-            &wake.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows_as(&access, &wake.graphql_mutation().unwrap())
+                .await,
         )
         .await
         .unwrap();

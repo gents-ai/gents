@@ -367,7 +367,11 @@ impl TaskHookEnv {
                     .agent_access
                     .write(
                         "test.create_task_hook_request",
-                        &create.graphql_mutation().unwrap(),
+                        &gents_store::test_support::filed_rows_as(
+                            &self.agent_access,
+                            &create.graphql_mutation().unwrap(),
+                        )
+                        .await,
                     )
                     .await
                     .expect("create task-hook AgentRequest");

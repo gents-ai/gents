@@ -14,8 +14,8 @@ import {
   SelectValue,
 } from "@gents/ui/components/select";
 import { Spinner } from "@gents/ui/components/spinner";
-import { useApp } from "@/app/AppContext";
-import { PROVIDER_CREDENTIAL_KIND } from "@/lib/providerLogin";
+import { useApp } from "@/ui/app/AppContext";
+import { PROVIDER_CREDENTIAL_KIND } from "@/ui/lib/providerLogin";
 import { ArrowLeftRight } from "lucide-react";
 import { Field, IconAction } from "./parts";
 import {

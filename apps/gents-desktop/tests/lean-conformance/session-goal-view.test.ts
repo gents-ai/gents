@@ -10,8 +10,8 @@ import {
   type SessionGoalState,
 } from "@source-inc/gents-desktop-client";
 
-import { GOAL_NEXT_STEP, goalShown } from "../../src/hooks/goalState";
-import { goalCommand } from "../../src/ui/screens/session/goalMode";
+import { GOAL_NEXT_STEP, goalShown } from "@/hooks/goalState";
+import { goalCommand } from "@/ui/screens/session/goalMode";
 import { goalControl, observedGoal } from "../goal-state-fixture";
 import { runLeanGeneratorJson } from "./leanGenerator";
 
@@ -45,7 +45,8 @@ type FoldCase = {
   reads: ModeledRead[];
   session: number;
   expected_shown:
-    { kind: "pending" | "unread" } | { kind: "current" | "stale"; view: ModeledView };
+    | { kind: "pending" | "unread" }
+    | { kind: "current" | "stale"; view: ModeledView };
   expected_offered: {
     next: SessionGoalNextAction;
     revision: GoalRevision | null;

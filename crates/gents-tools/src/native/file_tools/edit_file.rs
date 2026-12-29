@@ -179,6 +179,7 @@ impl Tool for EditFileTool {
             result,
             edits,
             replacements,
+            skipped_noops,
             diff,
         } = on_blocking(move || Ok(edit_batch(&content, &requests, match_mode, &shown)))
             .await?
@@ -235,6 +236,7 @@ impl Tool for EditFileTool {
                 replacements_applied: replacements,
                 dry_run: args.dry_run,
                 edits,
+                skipped_noops: skipped_noops.clone(),
                 pre_edit_hash,
                 post_edit_hash,
                 bytes_written: if args.dry_run { 0 } else { post_text.len() },
@@ -256,6 +258,19 @@ impl Tool for EditFileTool {
             if replacements != 1 { "s" } else { "" },
             output.diff,
         );
+        if !skipped_noops.is_empty() {
+            let labels = skipped_noops
+                .iter()
+                .map(|index| format!("edits[{index}]"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let _ = write!(
+                body,
+                "\nNote: skipped {} no-op edit{} ({labels} already matched target text).",
+                skipped_noops.len(),
+                if skipped_noops.len() != 1 { "s" } else { "" },
+            );
+        }
         if let Some(note) = edit_note.filter(|note| !note.is_empty()) {
             body.push('\n');
             body.push_str(&note);
@@ -286,6 +301,8 @@ struct EditFileMetadata {
     replacements_applied: usize,
     dry_run: bool,
     edits: Vec<EditSummary>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    skipped_noops: Vec<usize>,
     pre_edit_hash: String,
     post_edit_hash: String,
     bytes_written: usize,
@@ -309,6 +326,7 @@ pub(super) struct Edited {
     result: String,
     edits: Vec<EditSummary>,
     replacements: usize,
+    skipped_noops: Vec<usize>,
     pub(super) diff: String,
 }
 
@@ -342,15 +360,21 @@ pub(super) fn edit_batch(
             edit_match::match_edit(content, &request)
         })
         .collect();
-    let result = match edit_match::decide_batch(content, &matches) {
-        BatchOutcome::Applied { result } => result,
+    let (result, skipped_noops) = match edit_match::decide_batch(content, &matches) {
+        BatchOutcome::Applied {
+            result,
+            skipped_noops,
+        } => (result, skipped_noops),
         BatchOutcome::Refused { refusals } => {
             return Err(refusal_reason(content, display, &matches, &refusals));
         }
     };
     let mut edits = Vec::new();
     let mut splices = Vec::new();
-    for edit in &matches {
+    for (index, edit) in matches.iter().enumerate() {
+        if skipped_noops.contains(&index) {
+            continue;
+        }
         if let EditMatch::Matched {
             strategy,
             splices: own,
@@ -369,17 +393,14 @@ pub(super) fn edit_batch(
         result,
         edits,
         replacements: splices.len(),
+        skipped_noops,
         diff,
     })
 }
 
 fn guided(display: &str, reason: impl Into<String>) -> ToolError {
-    anyhow::Error::from(GuidedFailure::new(
-        READ_FILE_TOOL_NAME,
-        reason,
-        json!({"path": display}),
-    ))
-    .into()
+    let failure = GuidedFailure::new(READ_FILE_TOOL_NAME, reason, json!({"path": display}));
+    ToolError::reported_failure(FailureClass::ToolReturnedError, failure.to_string())
 }
 
 fn refusal_reason(

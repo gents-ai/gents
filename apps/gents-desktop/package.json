@@ -11,8 +11,8 @@
     "build:sandbox": "vite build -c vite.sandbox.config.ts --logLevel warn",
     "build:ux-preview": "npm run build:packages && npm run build:sandbox && vite build -c vite.ux-preview.config.ts --logLevel warn",
     "build:packages": "npm run build:packages --prefix ../..",
-    "format": "prettier --write \"src/**/*.{css,json,ts,tsx}\" \"tests/**/*.{html,mjs,ts,tsx}\" \"*.{json,ts}\"",
-    "format:check": "prettier --check \"src/**/*.{css,json,ts,tsx}\" \"tests/**/*.{html,mjs,ts,tsx}\" \"*.{json,ts}\"",
+    "format": "oxfmt \"src/**/*.{css,json,ts,tsx}\" \"tests/**/*.{html,mjs,ts,tsx}\" \"*.{json,ts}\"",
+    "format:check": "oxfmt --check \"src/**/*.{css,json,ts,tsx}\" \"tests/**/*.{html,mjs,ts,tsx}\" \"*.{json,ts}\"",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p tests",
     "test:lean-conformance": "vitest run --config vitest.lean-conformance.config.ts",
@@ -94,10 +94,10 @@
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^4.6.0",
     "jsdom": "^26.1.0",
-    "prettier": "^3.8.3",
+    "oxfmt": "0.84.0",
     "tailwindcss": "^4.1.13",
     "typescript": "~5.8.3",
     "vite": "^7.3.7",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   }
 }

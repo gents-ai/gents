@@ -1,0 +1,4 @@
+---- MODULE MCApprovalKeyGuardBrokenNoDeferral ----
+EXTENDS ApprovalKeyGuard
+
+====

@@ -1,8 +1,8 @@
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import { useState } from "react";
 import { EditorSheet } from "./EditorSheet";
 import { ProfileEditor, newProfileDocument } from "./ProfileEditor";
-import { useAccounts } from "@/hooks/useProviders";
+import { useAccounts } from "@/ui/hooks/useProviders";
 
 export function ProfileSheet({
   deployment,

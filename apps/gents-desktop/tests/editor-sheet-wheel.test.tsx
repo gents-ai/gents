@@ -8,7 +8,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@gents/ui/components/select";
-import { EditorSheet } from "../src/ui/screens/agent/EditorSheet";
+import { EditorSheet } from "@/ui/screens/agent/EditorSheet";
 
 function Stacked({
   onCloseBelow = () => {},

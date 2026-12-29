@@ -3,8 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
 import { describe, expect, it } from "vitest";
 
-import { AppShell } from "../src/ui/app/AppShell";
-import type { Route } from "../src/ui/lib/router";
+import { AppShell } from "@/ui/app/AppShell";
+import type { Route } from "@/ui/lib/router";
 import { renderIn, testApp } from "./app-fixture";
 
 const shell = (route: Route) =>

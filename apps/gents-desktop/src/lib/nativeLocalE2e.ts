@@ -9,8 +9,8 @@ import {
   type PendingQueueEditRequest,
 } from "@source-inc/gents-desktop-client";
 import { findAssistantResponseMarker } from "./nativeSimulatorE2eDom";
-import { Markdown } from "../ui/screens/Markdown";
-import { REDUCED_MOTION_QUERY } from "../ui/motion";
+import { Markdown } from "@/ui/screens/Markdown";
+import { REDUCED_MOTION_QUERY } from "@/ui/motion";
 
 export type NativeLocalSetup = {
   endpoint: string;

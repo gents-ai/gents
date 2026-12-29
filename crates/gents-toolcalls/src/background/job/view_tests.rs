@@ -434,21 +434,6 @@ fn sorted(mut rows: Vec<String>) -> Vec<String> {
     rows
 }
 
-async fn update_row(job: &Job, row: &str, field: &str, value: &str) {
-    let mutation = format!(
-        r#"mutation {{ update_AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}, input: {{ {field}: "{}" }}) {{ _docID }} }}"#,
-        escape_graphql_string(row),
-        escape_graphql_string(value),
-    );
-    job.access
-        .transact_write("test.view.update_row", |txn| {
-            let mutation = &mutation;
-            Box::pin(async move { txn.execute(mutation).await })
-        })
-        .await
-        .unwrap();
-}
-
 #[nuclei::test]
 async fn list_jobs_returns_two_session_jobs_newest_first() {
     let mut job = new().await;
@@ -541,8 +526,26 @@ async fn list_jobs_skips_an_undecodable_row_with_a_warning() {
 async fn list_jobs_without_a_session_lists_job_rows_of_every_session() {
     let mut job = new().await;
     let s1 = pinned_job_row(&mut job, "call-1").await;
-    let s2 = pinned_job_row(&mut job, "call-2").await;
-    update_row(&job, &s2, "session_id", "s2").await;
+    let seed = |call_id: &str| BulkSeedRow {
+        call_id: call_id.to_owned(),
+        lifecycle_state: "running",
+        started_at: "2026-10-01T00:00:00Z".to_owned(),
+        adopted_at: 1_700_000_000_000,
+        plugin_ref: "acme/engine",
+        progress_state: None,
+    };
+    let own = BulkSession {
+        named: "s2",
+        filed: "s2",
+    };
+    let s2 = seed_bulk_pinned_jobs(&job, own, vec![seed("call-2")])
+        .await
+        .remove(0);
+    let misfiled = BulkSession {
+        named: "session-1",
+        filed: "s2",
+    };
+    seed_bulk_pinned_jobs(&job, misfiled, vec![seed("call-3")]).await;
     let only = |session_id| JobFilter {
         session_id,
         ..every_job()
@@ -688,6 +691,12 @@ async fn job_view_reads_over_a_served_graphql_endpoint() {
     nuclei::fs::remove_dir_all(fixture.path).await.unwrap();
 }
 
+/// The session a bulk row names and the one it is filed under.
+struct BulkSession {
+    named: &'static str,
+    filed: &'static str,
+}
+
 struct BulkSeedRow {
     call_id: String,
     lifecycle_state: &'static str,
@@ -697,7 +706,18 @@ struct BulkSeedRow {
     progress_state: Option<JobState>,
 }
 
-async fn seed_bulk_pinned_jobs(job: &Job, rows: Vec<BulkSeedRow>) -> Vec<String> {
+async fn seed_bulk_pinned_jobs(
+    job: &Job,
+    session: BulkSession,
+    rows: Vec<BulkSeedRow>,
+) -> Vec<String> {
+    let filed = gents_store::test_support::filed_input_as(
+        &job.access,
+        "AgentRequest",
+        json!({"node_did": node_did(), "session_id": session.filed}),
+    )
+    .await["_filed_underID"]
+        .clone();
     let mut created_doc_ids = Vec::with_capacity(rows.len());
     for chunk in rows.chunks(64) {
         let input_rows = chunk
@@ -710,11 +730,12 @@ async fn seed_bulk_pinned_jobs(job: &Job, rows: Vec<BulkSeedRow>) -> Vec<String>
                     ..job.pin(&format!("chain-{}", row.call_id), None)
                 };
                 let mut value = json!({
-                    "tool_call_key": format!("session-1:{}", row.call_id),
+                    "_filed_underID": filed,
+                    "tool_call_key": format!("{}:{}", session.named, row.call_id),
                     "request_id": "request-1",
                     "request_doc_id": "request-doc-1",
-                    "session_id": "session-1",
-                    "session_doc_id": "session-doc-1",
+                    "session_id": session.named,
+                    "session_doc_id": filed,
                     "agent_did": agent_did(),
                     "creator_did": agent_did(),
                     "node_did": node_did(),
@@ -849,7 +870,12 @@ fn bulk_205_plus_active_rows(tied_started_at: bool) -> Vec<BulkSeedRow> {
 
 async fn assert_list_jobs_past_200_completed(tied_started_at: bool) {
     let job = new().await;
-    let doc_ids = seed_bulk_pinned_jobs(&job, bulk_205_plus_active_rows(tied_started_at)).await;
+    let session = BulkSession {
+        named: "session-1",
+        filed: "session-1",
+    };
+    let doc_ids =
+        seed_bulk_pinned_jobs(&job, session, bulk_205_plus_active_rows(tied_started_at)).await;
     let paused_view = load_job_view(&job.access, None, JobKey::RowDocId(doc_ids[200].clone()))
         .await
         .expect("paused-old should decode cleanly");

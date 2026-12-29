@@ -3,9 +3,9 @@
 
 pub mod agent;
 pub mod document;
-pub mod mailbox;
 pub mod mcp_service;
 pub mod request;
 pub mod session;
+pub mod session_access;
 pub mod skill;
 pub mod tools;

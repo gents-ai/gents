@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import { sessionKeyOf } from "../src/hooks/fleetStore";
-import { OPENED_SHOWN, sessionRows, type SessionRow } from "../src/ui/lib/session-rows";
-import { stateOf } from "../src/ui/lib/session-filter";
-import { turnLabel } from "../src/ui/lib/live";
-import { startedCount } from "../src/ui/screens/StartedCount";
+import { sessionKeyOf } from "@/hooks/fleetStore";
+import { OPENED_SHOWN, sessionRows, type SessionRow } from "@/ui/lib/session-rows";
+import { stateOf } from "@/ui/lib/session-filter";
+import { turnLabel } from "@/ui/lib/live";
+import { startedCount } from "@/ui/screens/StartedCount";
 
 const session = (sessionId: string, turnState: string | null = "completed") =>
   ({

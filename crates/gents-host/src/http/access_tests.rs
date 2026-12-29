@@ -1065,13 +1065,11 @@ async fn p2p_registry_http_endpoints_register_update_and_deregister_for_admin_cl
     let other_access = ConfigAccess::Graphql(
         principal_endpoint(graphql_url.clone(), &other).with_client_signed_agent_creates(),
     );
-    let hybrid_admin_access = ConfigAccess::local_as(
-        Arc::clone(&node),
-        identity::Did::new(admin.did())?,
-    )
-    .with_client_signed_writes_through(
-        principal_endpoint(graphql_url.clone(), &admin).with_client_signed_agent_creates(),
-    )?;
+    let hybrid_admin_access =
+        ConfigAccess::local_as(Arc::clone(&node), identity::Did::new(admin.did())?)
+            .with_client_signed_writes_through(
+                principal_endpoint(graphql_url.clone(), &admin).with_client_signed_agent_creates(),
+            )?;
 
     let peer_id = "12D3KooWTestRegistryPeerHttp0001".to_owned();
     let listen_address = format!("/ip4/127.0.0.1/tcp/4001/p2p/{peer_id}");
@@ -1103,7 +1101,11 @@ async fn p2p_registry_http_endpoints_register_update_and_deregister_for_admin_cl
             .json(&serde_json::json!({}))
             .send()
             .await?;
-        assert_eq!(misdirected.status(), StatusCode::MISDIRECTED_REQUEST, "{path}");
+        assert_eq!(
+            misdirected.status(),
+            StatusCode::MISDIRECTED_REQUEST,
+            "{path}"
+        );
         assert_eq!(misdirected.headers()[header::CACHE_CONTROL], "no-store");
     }
 
@@ -1121,7 +1123,10 @@ async fn p2p_registry_http_endpoints_register_update_and_deregister_for_admin_cl
         .send()
         .await?;
     assert_eq!(unauth_deregister.status(), StatusCode::UNAUTHORIZED);
-    assert_eq!(unauth_deregister.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(
+        unauth_deregister.headers()[header::CACHE_CONTROL],
+        "no-store"
+    );
 
     // Authenticated non-admin callers are refused with 403 on BOTH endpoints.
     let non_admin_register_http = other_ep
@@ -1277,11 +1282,9 @@ async fn p2p_registry_http_endpoints_register_update_and_deregister_for_admin_cl
         now + chrono::Duration::seconds(10),
     )
     .await?;
-    let foreign_removed = gents_p2p::operations::registry::deregister_self(
-        &client_access,
-        Some(&foreign_peer_id),
-    )
-    .await?;
+    let foreign_removed =
+        gents_p2p::operations::registry::deregister_self(&client_access, Some(&foreign_peer_id))
+            .await?;
     assert_eq!(foreign_removed.removed_count, 0);
 
     let removed =

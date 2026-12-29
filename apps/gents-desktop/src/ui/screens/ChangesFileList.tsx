@@ -5,10 +5,10 @@ import {
   type RefObject,
 } from "react";
 import { cn } from "@gents/ui/lib/utils";
-import { thinScrollbar } from "@/lib/scrollbar";
-import { shortFolder, type ChangedFile } from "@/lib/turnChanges";
-import { useViewed } from "@/app/viewedFiles";
-import type { SessionScope } from "../../lib/recordedFiles";
+import { thinScrollbar } from "@/ui/lib/scrollbar";
+import { shortFolder, type ChangedFile } from "@/ui/lib/turnChanges";
+import { useViewed } from "@/ui/app/viewedFiles";
+import type { SessionScope } from "@/lib/recordedFiles";
 import { keepFileListWidth, setFileListWidth, useFileListWidth } from "./changes";
 import { FileContextMenu, ViewedMark } from "./ChangedFileSection";
 import { FileRow } from "./TurnChanges";

@@ -71,8 +71,7 @@ export function createSelectionActions({ stores }: SelectionActionParams) {
   ) {
     if (sessionId === null) {
       if (routeNodeDid) selectNode(routeNodeDid);
-      const state = store.getState();
-      if (fromSnapshot || (state.sessionId === null && state.mailboxRoute)) return;
+      if (fromSnapshot) return;
       startNewSession();
       return;
     }

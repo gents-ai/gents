@@ -9,7 +9,7 @@ import {
   revocationOf,
   type DeviceAccess,
   type DeviceDecision,
-} from "../../src/hooks/deviceAccess";
+} from "@/hooks/deviceAccess";
 import { loadLeanFamilyCases } from "./leanGenerator";
 
 type Row = { request: number; device: number; state: string };

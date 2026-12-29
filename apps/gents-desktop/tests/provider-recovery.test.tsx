@@ -7,19 +7,20 @@ import {
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderRecoveryPlan } from "@source-inc/gents-desktop-client";
 import {
   ProviderRecovery,
   resetDescription,
-} from "../src/ui/screens/session/ProviderRecovery";
+} from "@/ui/screens/session/ProviderRecovery";
 
 const api = vi.hoisted(() => ({
   signInToProvider: vi.fn(),
   fetchProviderRecovery: vi.fn(),
   applyProviderRecovery: vi.fn(),
 }));
-vi.mock("@/app/AppContext", () => ({
+vi.mock("@/ui/app/AppContext", () => ({
   useApp: () => ({ api, actions: { signInToProvider: api.signInToProvider } }),
 }));
 /* no node in the fleet unless a test lists one's operator access: the card
@@ -29,8 +30,8 @@ const fleet = vi.hoisted(() => ({
   providerKind: "ChatGptCodex",
 }));
 const useSetupCatalog = vi.hoisted(() => vi.fn());
-vi.mock("@/hooks/useProviders", () => ({ useSetupCatalog }));
-vi.mock("@/hooks/useFleet", () => ({
+vi.mock("@/ui/hooks/useProviders", () => ({ useSetupCatalog }));
+vi.mock("@/ui/hooks/useFleet", () => ({
   useFleet: (select: (state: unknown) => unknown) =>
     fleet.operatorAccess === null
       ? null
@@ -135,6 +136,32 @@ describe("provider account recovery", () => {
     await act(async () => {});
     expect(api.fetchProviderRecovery).not.toHaveBeenCalled();
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("drops one request's plan in the frame another request is shown", async () => {
+    const frames: boolean[] = [];
+    const shown = (requestId: string) => (
+      <Profiler
+        id="recovery"
+        onRender={() => frames.push(screen.queryByText(/Work has reached/) !== null)}
+      >
+        <ProviderRecovery
+          nodeDid="node-1"
+          sessionId="session-1"
+          requestId={requestId}
+          turnState="failed"
+        />
+      </Profiler>
+    );
+    const view = render(shown("request-1"));
+    expect(await screen.findByText(/Work has reached/)).toBeVisible();
+    api.fetchProviderRecovery.mockReturnValue(new Promise(() => {}));
+    frames.length = 0;
+    view.rerender(shown("request-2"));
+    expect([...new Set(frames)]).toEqual([false]);
+    expect(api.fetchProviderRecovery).toHaveBeenLastCalledWith(
+      expect.objectContaining({ requestId: "request-2" }),
+    );
   });
 
   it.each([

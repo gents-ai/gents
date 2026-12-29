@@ -10,7 +10,7 @@ import {
   listedSession,
   nodeOrFirst,
   sessionKeyOf,
-} from "../src/hooks/fleetStore";
+} from "@/hooks/fleetStore";
 
 const session = (
   nodeDid: string,
@@ -41,7 +41,6 @@ const read = (parentTitle = "parent") =>
             session("a", "parent", undefined, parentTitle),
             session("a", "local-worker", "parent"),
           ],
-          mailboxItems: [{ itemId: "m1", status: "open" }],
         },
         {
           nodeDid: "b",
@@ -49,7 +48,6 @@ const read = (parentTitle = "parent") =>
           label: "remote",
           agents: [],
           sessions: [session("b", "remote-worker", "parent"), session("b", "alone")],
-          mailboxItems: [],
         },
       ],
     },
@@ -95,7 +93,6 @@ describe("the fleet store", () => {
     expect(after.nodes).toBe(before.nodes);
     expect(after.sessionsOf.b).toBe(before.sessionsOf.b);
     expect(after.byNodeSessionId.b).toBe(before.byNodeSessionId.b);
-    expect(after.mailboxOf).toBe(before.mailboxOf);
     expect(after.workersOf[parentKey]).toBe(before.workersOf[parentKey]);
   });
 

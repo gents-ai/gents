@@ -3,24 +3,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryNavProvider } from "@gents/shell";
 import type { DesktopSessionSnapshot } from "@source-inc/gents-desktop-client";
 
-import { SessionScreen } from "../src/ui/screens/SessionScreen";
-import type { DesktopApp } from "../src/hooks/desktopApp";
+import { SessionScreen } from "@/ui/screens/SessionScreen";
+import type { DesktopApp } from "@/hooks/desktopApp";
 import { node, publish, testApp, withApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 
-vi.mock("../src/ui/screens/BehaviorPicker", () => ({
+vi.mock("@/ui/screens/BehaviorPicker", () => ({
   AgentPicker: () => <button type="button">Agent</button>,
 }));
 
-beforeEach(() => {
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
-});
+beforeEach(() => {});
 
 const NODE = deployment.nodeDid;
 

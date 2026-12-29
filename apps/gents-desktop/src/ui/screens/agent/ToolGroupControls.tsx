@@ -1,13 +1,13 @@
 import { supportsLoopback } from "./automation";
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import type { Tools } from "@source-inc/gents-desktop-client";
 import { AreaRow, ChoiceRow, NumberRow, SwitchRow } from "./editors";
 import { DocumentSelection } from "./DocumentSelection";
 import { Group, Row } from "./rows";
 import { RemoteToolNames } from "./RemoteToolNames";
-import { Disclosure } from "../../components/Disclosure";
+import { Disclosure } from "@/ui/components/Disclosure";
 import { Fragment, useEffect, useState, type ReactNode } from "react";
-import { useApp } from "@/app/AppContext";
+import { useApp } from "@/ui/app/AppContext";
 
 export const TOOL_LIMIT_DEFAULTS = {
   bashTimeout: 120,

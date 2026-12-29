@@ -4,11 +4,11 @@ import { TooltipProvider } from "@gents/ui/components/tooltip";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
-import { NavPanel } from "@/app/RailFlyout";
-import { parseRoute, pathFor, type Route } from "@/lib/router";
-import { AgentsScreen } from "@/screens/AgentsScreen";
-import { NewSession } from "@/screens/session/NewSession";
-import type { DesktopApp } from "../src/hooks/desktopApp";
+import { NavPanel } from "@/ui/app/RailFlyout";
+import { parseRoute, pathFor, type Route } from "@/ui/lib/router";
+import { AgentsScreen } from "@/ui/screens/AgentsScreen";
+import { NewSession } from "@/ui/screens/session/NewSession";
+import type { DesktopApp } from "@/hooks/desktopApp";
 import { deployment } from "./config-panel-wiring/fixtures";
 import { node, renderRouted, testApp } from "./app-fixture";
 
@@ -48,7 +48,7 @@ const newSession = (app: DesktopApp) =>
   routed(app, { name: "session", sessionId: null }, () => <NewSession />);
 
 const sidebar = (app: DesktopApp) =>
-  routed(app, { name: "mailbox" }, (route) => (
+  routed(app, { name: "sessions" }, (route) => (
     <NavPanel route={route} settings={null} syncRow={false} />
   ));
 
@@ -116,7 +116,7 @@ describe("adding a node from the pickers", () => {
     /* the history holds the plain page alone: back leaves it, forward
        returns to it with nothing open */
     act(() => view.nav().back());
-    expect(view.nav().route).toEqual({ name: "mailbox" });
+    expect(view.nav().route).toEqual({ name: "sessions" });
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Add node" })).toBeNull(),
     );

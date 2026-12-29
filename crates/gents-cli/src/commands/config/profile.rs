@@ -1,5 +1,5 @@
 use super::inference_failure::InferenceFailure;
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::{JsonOutputFormat, TableJsonOutputFormat};
 use crate::cli::{
     ConfigListArgs, ConfigShowArgs, InferenceProfileSetAccountArgs, InferenceProfileSetArgs,
 };
@@ -311,16 +311,13 @@ pub(super) async fn target(
 pub(super) async fn profile_list(args: ConfigListArgs) -> Result<()> {
     let (access, node_did) = target(args.home.as_deref(), args.graphql.as_deref()).await?;
     let rows = profile_rows(&access, &node_did, None).await?;
-    match args.output.ensure_supported(
-        "config profile list",
-        &[OutputFormat::Table, OutputFormat::Json],
-    )? {
-        OutputFormat::Json => crate::print_json(&json!({
+    match args.output {
+        TableJsonOutputFormat::Json => crate::print_json(&json!({
             "collection": gents_store::collection::Collection::InferenceProfile.graphql_type(),
             "count": rows.len(),
             "items": rows,
         })),
-        _ => {
+        TableJsonOutputFormat::Table => {
             print!("{}", render_profile_table(&rows));
             Ok(())
         }
@@ -334,8 +331,6 @@ pub(super) async fn profile_show(args: ConfigShowArgs) -> Result<()> {
         args.id.as_deref(),
         args.id_flag.as_deref(),
     )?;
-    args.output
-        .ensure_supported("config profile show", &[OutputFormat::Json])?;
     let (access, node_did) = target(args.home.as_deref(), args.graphql.as_deref()).await?;
     let row = profile_rows(&access, &node_did, Some(&id))
         .await?
@@ -345,7 +340,9 @@ pub(super) async fn profile_show(args: ConfigShowArgs) -> Result<()> {
     if let Some(warning) = profile_effort_warning(&access, &node_did, &row).await {
         eprintln!("warning: {warning}");
     }
-    crate::print_json(&row)
+    match args.output {
+        JsonOutputFormat::Json => crate::print_json(&row),
+    }
 }
 
 async fn profile_rows(
@@ -370,17 +367,13 @@ async fn profile_rows(
 }
 
 fn render_profile_table(rows: &[Value]) -> String {
-    let headers = ["ID", "ENABLED", "NAME", "ACCOUNT"].map(str::to_owned);
+    let headers = ["ID", "NAME", "ACCOUNT"].map(str::to_owned);
     let text = |value: &Value| value.as_str().map(str::trim).unwrap_or_default().to_owned();
-    let rendered: Vec<[String; 4]> = rows
+    let rendered: Vec<[String; 3]> = rows
         .iter()
         .map(|row| {
             [
                 text(&row["profile_id"]),
-                row["enabled"]
-                    .as_bool()
-                    .map(|on| on.to_string())
-                    .unwrap_or_default(),
                 Some(text(&row["display_name"]))
                     .filter(|name| !name.is_empty())
                     .unwrap_or_else(|| text(&row["name"])),
@@ -400,7 +393,7 @@ fn render_profile_table(rows: &[Value]) -> String {
             *width = (*width).max(value.chars().count());
         }
     }
-    let line = |cells: &[String; 4]| {
+    let line = |cells: &[String; 3]| {
         let line = cells
             .iter()
             .zip(widths)
@@ -651,7 +644,9 @@ mod tests {
         let (access, _, _) = seeded().await;
         let table = render_profile_table(&profile_rows(&access, DID, None).await.unwrap());
         let mut lines = table.lines();
-        assert!(lines.next().unwrap().ends_with("ACCOUNT"), "{table}");
+        let header = lines.next().unwrap();
+        assert!(header.ends_with("ACCOUNT"), "{table}");
+        assert!(!header.contains("ENABLED"), "{table}");
         assert!(table.contains("label-c (disabled)"), "{table}");
         assert!(table.contains("Gone (account not on this node)"), "{table}");
         assert_redacted(&table);

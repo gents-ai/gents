@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 
 use super::{CommandExecutionMode, CommandNetworkMode};
-use gents_loop::live_output::COMMAND_OUTPUT_META_PREFIX as OUTPUT_META_PREFIX;
+use gents_loop::live_output::{CapturedShown, COMMAND_OUTPUT_META_PREFIX as OUTPUT_META_PREFIX};
 use gents_loop::truncation::{truncate, TruncationLimits, TruncationMode};
 
 #[derive(Serialize)]
@@ -57,7 +57,7 @@ pub(super) struct StreamTruncationMetadata {
 
 pub(crate) struct TruncatedStream {
     pub(crate) content: String,
-    pub(crate) shown: std::ops::Range<usize>,
+    pub(crate) shown: CapturedShown,
     pub(super) metadata: StreamTruncationMetadata,
 }
 
@@ -66,10 +66,18 @@ pub(crate) fn truncate_stream(text: &str, max_bytes: usize) -> TruncatedStream {
         max_bytes,
         max_lines: usize::MAX,
     };
-    let result = truncate(text, TruncationMode::Head, &limits);
+    let result = truncate(text, TruncationMode::HeadTail, &limits);
+    let shown = if result.truncated {
+        CapturedShown::HeadTail {
+            head_end: result.head_end,
+            tail_start: result.tail_start,
+        }
+    } else {
+        CapturedShown::Single(0..result.returned_bytes)
+    };
     TruncatedStream {
         content: result.text,
-        shown: 0..result.returned_bytes,
+        shown,
         metadata: StreamTruncationMetadata {
             returned_bytes: result.returned_bytes,
             total_bytes: result.original_bytes,
@@ -92,7 +100,7 @@ pub(crate) fn stopped_stream(text: &str, max_bytes: usize) -> TruncatedStream {
     };
     TruncatedStream {
         content,
-        shown: start..text.len(),
+        shown: CapturedShown::Single(start..text.len()),
         metadata: StreamTruncationMetadata {
             returned_bytes: tail.len(),
             total_bytes: text.len(),

@@ -349,6 +349,16 @@ pub struct SweepReport {
     pub passes: Vec<SweepPass>,
 }
 
+/// Canonical scratch lease holder name for a runtime process.
+pub fn runtime_holder(pid: u32) -> String {
+    format!("runtime:{pid}")
+}
+
+/// Parses a runtime PID from a holder string written by [`runtime_holder`].
+pub fn parse_runtime_holder_pid(holder: &str) -> Option<u32> {
+    holder.strip_prefix("runtime:")?.parse::<u32>().ok()
+}
+
 #[derive(Debug, Clone)]
 pub struct ScratchRoot {
     home: RootDir,
@@ -550,12 +560,27 @@ impl ScratchRoot {
     where
         L: AsyncFn(ScratchClass, &str) -> OwnerLiveness,
     {
+        self.sweep_owned(|class, key| {
+            let liveness = &liveness;
+            async move { liveness(class, &key).await }
+        })
+        .await
+    }
+
+    /// `Send`-friendly variant of [`Self::sweep`] taking owned keys so callers
+    /// inside spawned runtime tasks avoid higher-ranked `AsyncFn` lifetime
+    /// bounds.
+    pub async fn sweep_owned<L, Fut>(&self, liveness: L) -> Result<SweepReport, ScratchError>
+    where
+        L: Fn(ScratchClass, String) -> Fut,
+        Fut: std::future::Future<Output = OwnerLiveness>,
+    {
         let root = self.clone();
         let observations = off_runtime(move || root.observe()).await?;
         let mut report = SweepReport::default();
         let mut failed = None;
         for observation in observations {
-            let read = liveness(observation.class, &observation.key).await;
+            let read = liveness(observation.class, observation.key.clone()).await;
             let root = self.clone();
             match off_runtime(move || root.settle(observation, read)).await {
                 Ok(pass) => report.passes.push(pass),

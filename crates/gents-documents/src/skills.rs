@@ -147,8 +147,46 @@ pub fn render_activated_skill(skill: &Skill, ceiling: &SkillToolCeiling) -> Stri
     out
 }
 
+fn normalize_skill_key(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut prev_sep = false;
+    for ch in value.trim().chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            prev_sep = false;
+        } else if matches!(ch, '-' | '_' | '/' | ' ' | '\t') || ch.is_whitespace() {
+            if !out.is_empty() && !prev_sep {
+                out.push('-');
+                prev_sep = true;
+            }
+        } else {
+            out.push(ch.to_ascii_lowercase());
+            prev_sep = false;
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    out
+}
+
+fn unique_skill_match<F>(skills: &[Skill], predicate: F) -> Option<&Skill>
+where
+    F: Fn(&Skill) -> bool,
+{
+    let mut matches = skills.iter().filter(|skill| predicate(skill));
+    let first = matches.next()?;
+    if matches.next().is_some() {
+        return None;
+    }
+    Some(first)
+}
+
 pub fn find_skill<'a>(skills: &'a [Skill], needle: &str) -> Option<&'a Skill> {
     let needle = needle.trim();
+    if needle.is_empty() {
+        return None;
+    }
     let display_name = |skill: &Skill| {
         skill
             .display_name
@@ -163,10 +201,32 @@ pub fn find_skill<'a>(skills: &'a [Skill], needle: &str) -> Option<&'a Skill> {
             skill.name == needle || skill.skill_id == needle || display_name(skill) == needle
         })
         .or_else(|| {
-            skills.iter().find(|skill| {
+            unique_skill_match(skills, |skill| {
                 skill.name.eq_ignore_ascii_case(needle)
                     || skill.skill_id.eq_ignore_ascii_case(needle)
                     || display_name(skill).eq_ignore_ascii_case(needle)
+            })
+        })
+        .or_else(|| unique_skill_match(skills, |skill| skill_short_name(&skill.skill_id) == needle))
+        .or_else(|| {
+            unique_skill_match(skills, |skill| {
+                skill_short_name(&skill.skill_id).eq_ignore_ascii_case(needle)
+            })
+        })
+        .or_else(|| {
+            let norm = normalize_skill_key(needle);
+            if norm.is_empty() {
+                return None;
+            }
+            unique_skill_match(skills, |skill| {
+                normalize_skill_key(&skill.name) == norm
+                    || normalize_skill_key(&skill.skill_id) == norm
+                    || normalize_skill_key(&display_name(skill)) == norm
+            })
+            .or_else(|| {
+                unique_skill_match(skills, |skill| {
+                    normalize_skill_key(skill_short_name(&skill.skill_id)) == norm
+                })
             })
         })
 }
@@ -399,6 +459,101 @@ mod tests {
         assert_eq!(skill_short_name("acme::web::fetch"), "web::fetch");
         assert_eq!(skill_short_name("commit"), "commit");
         assert_eq!(skill_short_name("gents::"), "gents::");
+    }
+
+    #[test]
+    fn find_skill_matches_short_ids_and_normalized_slugs() {
+        let skills = vec![Skill {
+            skill_id: "gents::living-knowledge".into(),
+            node_did: "did:node".into(),
+            name: "Living knowledge".into(),
+            description: "Knowledge base".into(),
+            instructions: "Use it.".into(),
+            source_directory: None,
+            tool_refs: Vec::new(),
+            covers: Vec::new(),
+            display_name: Some("Living Knowledge".into()),
+            enabled: true,
+        }];
+        for query in [
+            "gents::living-knowledge",
+            "living-knowledge",
+            "Living knowledge",
+            "living_knowledge",
+            "LIVING  KNOWLEDGE",
+        ] {
+            let found = find_skill(&skills, query).unwrap_or_else(|| panic!("match {query:?}"));
+            assert_eq!(found.skill_id, "gents::living-knowledge");
+        }
+        assert!(find_skill(&skills, "   ").is_none());
+        assert!(find_skill(&skills, "unknown-skill").is_none());
+
+        let shadowed = vec![
+            Skill {
+                skill_id: "acme::review".into(),
+                node_did: "did:node".into(),
+                name: "Acme review".into(),
+                description: "Namespaced review".into(),
+                instructions: "Acme".into(),
+                source_directory: None,
+                tool_refs: Vec::new(),
+                covers: Vec::new(),
+                display_name: None,
+                enabled: true,
+            },
+            Skill {
+                skill_id: "review".into(),
+                node_did: "did:node".into(),
+                name: "review".into(),
+                description: "Exact review".into(),
+                instructions: "Exact".into(),
+                source_directory: None,
+                tool_refs: Vec::new(),
+                covers: Vec::new(),
+                display_name: None,
+                enabled: true,
+            },
+        ];
+        assert_eq!(
+            find_skill(&shadowed, "review").map(|skill| skill.skill_id.as_str()),
+            Some("review")
+        );
+        assert_eq!(
+            find_skill(&shadowed, "acme::review").map(|skill| skill.skill_id.as_str()),
+            Some("acme::review")
+        );
+
+        let ambiguous = vec![
+            Skill {
+                skill_id: "acme::review".into(),
+                node_did: "did:node".into(),
+                name: "Acme review".into(),
+                description: "Acme".into(),
+                instructions: "Acme".into(),
+                source_directory: None,
+                tool_refs: Vec::new(),
+                covers: Vec::new(),
+                display_name: None,
+                enabled: true,
+            },
+            Skill {
+                skill_id: "beta::review".into(),
+                node_did: "did:node".into(),
+                name: "Beta review".into(),
+                description: "Beta".into(),
+                instructions: "Beta".into(),
+                source_directory: None,
+                tool_refs: Vec::new(),
+                covers: Vec::new(),
+                display_name: None,
+                enabled: true,
+            },
+        ];
+        assert!(find_skill(&ambiguous, "review").is_none());
+        assert_eq!(
+            find_skill(&ambiguous, "beta::review").map(|skill| skill.skill_id.as_str()),
+            Some("beta::review")
+        );
     }
 
     #[test]

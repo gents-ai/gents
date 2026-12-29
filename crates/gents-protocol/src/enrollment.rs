@@ -11,6 +11,8 @@ const ROUTE_RECEIPT_SIGNATURE_DOMAIN: &str = "gents-enrollment-route-receipt-sig
 const OPERATOR_DECISION_COMMAND_SIGNATURE_DOMAIN: &str =
     "gents-enrollment-operator-decision-command-v1";
 const OPERATOR_QUERY_COMMAND_SIGNATURE_DOMAIN: &str = "gents-enrollment-operator-query-command-v1";
+const OPERATOR_REQUEST_COMMAND_SIGNATURE_DOMAIN: &str =
+    "gents-enrollment-operator-request-command-v1";
 const MAX_OFFER_TOKEN_BYTES: usize = 32 * 1024;
 pub const MAX_LINKABLE_OFFER_CHARACTERS: usize = 1900;
 const MAX_ENROLLMENT_FIELD_BYTES: usize = 16 * 1024;
@@ -57,8 +59,8 @@ pub use offer::{
     renewal_challenge_matches, EnrollmentOfferRecord,
 };
 pub use operator::{
-    EnrollmentOperatorAction, EnrollmentOperatorDecisionCommand, EnrollmentOperatorQuery,
-    EnrollmentOperatorQueryCommand,
+    EnrollmentCandidateRequestCommand, EnrollmentOperatorAction, EnrollmentOperatorDecisionCommand,
+    EnrollmentOperatorQuery, EnrollmentOperatorQueryCommand,
 };
 pub use renewal_intent::{RenewalIntent, RenewalOfferResponse, RENEWAL_INTENT_VALIDITY_SECONDS};
 pub use request::{

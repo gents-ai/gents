@@ -1,4 +1,4 @@
-import type { NodeView } from "../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 import { isLocalNode } from "./firstRun";
 

@@ -392,7 +392,7 @@ async fn modeled_publication_retries_pending_receipt_relationships() {
             Box::pin(async move {
                 txn.execute_with_variables(
                     "mutation($input: AgentSessionGoalReceiptMutationInputArg!) { create_AgentSessionGoalReceipt(input: $input) { _docID } }",
-                    &serde_json::json!({"input": {"command_doc_id": command_doc, "command_id": command.command_id,
+                    &serde_json::json!({"input": {"_controlID": command_doc, "command_doc_id": command_doc, "command_id": command.command_id,
                         "receipt_json": serde_json::to_string(result)?, "relationships_pending": true}}),
                 ).await
             })

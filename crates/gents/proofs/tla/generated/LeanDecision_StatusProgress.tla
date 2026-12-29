@@ -12,4 +12,26 @@ activityObserved_table ==
 activityObserved(request_scoped, read_completed) ==
   activityObserved_table[<<request_scoped, read_completed>>]
 
+\* Lean `StatusProgress.reportedProgress`.
+reportedProgress_table ==
+  ((((<<FALSE, FALSE, FALSE, FALSE>> :> "none"
+      @@ <<FALSE, FALSE, FALSE, TRUE>> :> "none")
+     @@ (<<FALSE, FALSE, TRUE, FALSE>> :> "none"
+         @@ <<FALSE, FALSE, TRUE, TRUE>> :> "none"))
+    @@ ((<<FALSE, TRUE, FALSE, FALSE>> :> "none"
+         @@ <<FALSE, TRUE, FALSE, TRUE>> :> "none")
+        @@ (<<FALSE, TRUE, TRUE, FALSE>> :> "none"
+            @@ <<FALSE, TRUE, TRUE, TRUE>> :> "none")))
+   @@ (((<<TRUE, FALSE, FALSE, FALSE>> :> "none"
+         @@ <<TRUE, FALSE, FALSE, TRUE>> :> "none")
+        @@ (<<TRUE, FALSE, TRUE, FALSE>> :> "none"
+            @@ <<TRUE, FALSE, TRUE, TRUE>> :> "none"))
+       @@ ((<<TRUE, TRUE, FALSE, FALSE>> :> "none"
+            @@ <<TRUE, TRUE, FALSE, TRUE>> :> "claim")
+           @@ (<<TRUE, TRUE, TRUE, FALSE>> :> "activity"
+               @@ <<TRUE, TRUE, TRUE, TRUE>> :> "activity"))))
+
+reportedProgress(request_scoped, read_completed, has_activity, has_claim) ==
+  reportedProgress_table[<<request_scoped, read_completed, has_activity, has_claim>>]
+
 ====

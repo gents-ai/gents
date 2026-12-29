@@ -47,6 +47,7 @@ pub use enrollment_approval::{
 pub use enrollment_authority::{EnrollmentAuthorityLookupError, EnrollmentAuthorizationLookup};
 #[cfg(feature = "embedded-node")]
 pub(crate) use enrollment_gate::client_access_gate;
+#[cfg(feature = "embedded-node")]
 pub use enrollment_gate::enrollment_decision_gate;
 #[cfg(all(test, feature = "vera"))]
 pub(crate) use enrollment_grant::NativeTuples;
@@ -95,10 +96,9 @@ pub use tenant::{
     agent_dispatch_tenant_active, create_tenant, enroll_managed_tenant_agent_member,
     enroll_tenant_member, enroll_tenant_member_receipt, ensure_default_tenant,
     grant_shared_backend_to_actor, grant_shared_backend_to_tenant, is_node_tier_actor,
-    is_tenant_active, observe_tenant_mailbox_candidates, reactivate_tenant, resolve_actor_tenants,
-    resolve_agent_tenant_binding, resolve_agent_tier, revoke_tenant_member,
-    revoke_tenant_member_receipt, suspend_tenant, AgentTenantTier, ManagedAgentEnrollment,
-    TenantEnrollmentReceipt,
+    is_tenant_active, reactivate_tenant, resolve_actor_tenants, resolve_agent_tenant_binding,
+    resolve_agent_tier, revoke_tenant_member, revoke_tenant_member_receipt, suspend_tenant,
+    AgentTenantTier, ManagedAgentEnrollment, TenantEnrollmentReceipt,
 };
 pub use tenant::{
     decide_nac_suspension, derived_tenant_enrollment_tuples, CreatedTenant, NacSuspensionOutcome,

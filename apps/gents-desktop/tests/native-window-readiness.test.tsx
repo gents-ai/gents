@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useNativeWindowReadiness } from "../src/hooks/useNativeWindowReadiness";
+import { useNativeWindowReadiness } from "@/hooks/useNativeWindowReadiness";
 
 const native = vi.hoisted(() => ({
   mac: true,
@@ -9,7 +11,7 @@ const native = vi.hoisted(() => ({
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: native.invoke }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => native }));
-vi.mock("../src/lib/shellPlatform", () => ({ isMacTauriShell: () => native.mac }));
+vi.mock("@/lib/shellPlatform", () => ({ isMacTauriShell: () => native.mac }));
 
 describe("native window onboarding gate", () => {
   beforeEach(() => {
@@ -42,4 +44,11 @@ describe("native window onboarding gate", () => {
     renderHook(() => useNativeWindowReadiness(true));
     expect(native.invoke).not.toHaveBeenCalled();
   });
+});
+
+it("lets the main window snap to half of a 1440pt display", () => {
+  const conf = JSON.parse(
+    readFileSync(join(__dirname, "../src-tauri/tauri.conf.json"), "utf8"),
+  ) as { app: { windows: { minWidth: number }[] } };
+  expect(conf.app.windows[0]!.minWidth).toBeLessThanOrEqual(720);
 });

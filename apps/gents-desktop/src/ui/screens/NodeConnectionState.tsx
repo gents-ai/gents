@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Spinner } from "@gents/ui/components/spinner";
 import { cn } from "@gents/ui/lib/utils";
-import { connectionLine, type PageConnection } from "@/lib/nodeConnection";
+import { connectionLine, type PageConnection } from "@/ui/lib/nodeConnection";
 import { PairLocalNodeButton } from "./agent/LocalServer";
 
 export function ConnectionPlaceholder({

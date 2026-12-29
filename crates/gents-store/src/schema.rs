@@ -5,6 +5,8 @@ pub mod journal;
 
 #[cfg(all(test, feature = "embedded-node"))]
 mod pushdown_tests;
+#[cfg(all(test, feature = "embedded-node"))]
+mod write_condition_tests;
 
 #[cfg(feature = "embedded-node")]
 use anyhow::Result;
@@ -18,9 +20,8 @@ pub use gents_protocol::schemas::{
     COMPACTION_ENTRY as COMPACTION_ENTRY_SCHEMA,
     DATA_PLANE_PAIRING_DESIRED as DATA_PLANE_PAIRING_DESIRED_SCHEMA, GOAL as GOAL_SCHEMA,
     INFERENCE_BACKEND as INFERENCE_BACKEND_SCHEMA, INFERENCE_CALL as INFERENCE_CALL_SCHEMA,
-    INFERENCE_PROFILE as INFERENCE_PROFILE_SCHEMA, MAILBOX_ITEM as MAILBOX_ITEM_SCHEMA,
-    NODE as NODE_SCHEMA, NODE_RUNTIME as NODE_RUNTIME_SCHEMA,
-    OAUTH_CREDENTIAL as OAUTH_CREDENTIAL_SCHEMA,
+    INFERENCE_PROFILE as INFERENCE_PROFILE_SCHEMA, NODE as NODE_SCHEMA,
+    NODE_RUNTIME as NODE_RUNTIME_SCHEMA, OAUTH_CREDENTIAL as OAUTH_CREDENTIAL_SCHEMA,
     PEER_PAIRING_APPLIED as PEER_PAIRING_APPLIED_SCHEMA,
     PEER_PAIRING_DESIRED as PEER_PAIRING_DESIRED_SCHEMA,
     PROJECTION_ACP_BINDING as PROJECTION_ACP_BINDING_SCHEMA, PRUNE_ENTRY as PRUNE_ENTRY_SCHEMA,
@@ -105,18 +106,8 @@ mod legacy_backend_tests {
     async fn legacy_history_preflight_leaves_existing_document_untouched() -> anyhow::Result<()> {
         let node = Arc::new(crate::test_support::node_builder().build().await?);
         let access = crate::config_client::ConfigAccess::local(node.clone());
-        let unbound = gents_protocol::schemas::HomePolicyIds::node_store()
-            .render(gents_protocol::schemas::INFERENCE_BACKEND)
-            .replace(
-                &format!(
-                    " @policy(id: \"{}\", resource: \"secret_configuration\")",
-                    gents_protocol::schemas::HomePolicyIds::node_store()
-                        .id(gents_protocol::schemas::BuiltInPolicy::Household)
-                ),
-                "",
-            );
         access
-            .add_collection(&gents_protocol::schemas::HomePolicyIds::node_store().render(&unbound))
+            .add_collection(crate::test_support::UNBOUND_LEGACY_BACKEND_SCHEMA)
             .await?;
         access
             .write(
@@ -149,17 +140,7 @@ mod legacy_backend_tests {
     async fn unbound_legacy_schema_is_refused_even_when_no_rows_are_visible() -> anyhow::Result<()>
     {
         let node = crate::test_support::node_builder().build().await?;
-        let unbound = gents_protocol::schemas::HomePolicyIds::node_store()
-            .render(gents_protocol::schemas::INFERENCE_BACKEND)
-            .replace(
-                &format!(
-                    " @policy(id: \"{}\", resource: \"secret_configuration\")",
-                    gents_protocol::schemas::HomePolicyIds::node_store()
-                        .id(gents_protocol::schemas::BuiltInPolicy::Household)
-                ),
-                "",
-            );
-        node.add_collection(&gents_protocol::schemas::HomePolicyIds::node_store().render(&unbound))
+        node.add_collection(crate::test_support::UNBOUND_LEGACY_BACKEND_SCHEMA)
             .await?;
         let previous = node
             .get_collection(gents_protocol::schemas::INFERENCE_BACKEND_NAME)?

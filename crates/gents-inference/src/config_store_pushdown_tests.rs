@@ -289,7 +289,7 @@ async fn runtime_uses_follow_document_acp_as_the_lean_model_says() -> anyhow::Re
     let cases =
         nuclei::task::spawn_blocking(gents_lean_vocab::families::runtime_use_revocation::cases)
             .await;
-    assert_eq!(cases.len(), 16);
+    assert_eq!(cases.len(), 20);
     for case in cases {
         let input = &case.input;
         if input.revoke_node_reader {
@@ -310,7 +310,7 @@ async fn runtime_uses_follow_document_acp_as_the_lean_model_says() -> anyhow::Re
         let (collection, doc) = match input.runtime_use.as_str() {
             "oauth_credential" => ("OAuthCredential", &credential_doc),
             "backend" => ("InferenceBackendMetadata", &backend_doc),
-            "hop_cap" | "agent_creation" => ("Node", &node_doc),
+            "hop_cap" | "memory_chunking" | "agent_creation" => ("Node", &node_doc),
             other => panic!("unmodeled runtime use {other}"),
         };
         let hosting_read = single_doc_id(
@@ -348,6 +348,14 @@ async fn runtime_uses_follow_document_acp_as_the_lean_model_says() -> anyhow::Re
                     .await?
                     == Some(Some(1))
             }
+            "memory_chunking" => agent
+                .transact_readonly("test.runtime_use.memory_chunking", |txn| {
+                    Box::pin(async move {
+                        Ok::<_, anyhow::Error>(txn.runtime_memory_chunking(did).await?)
+                    })
+                })
+                .await?
+                .is_some(),
             _ => {
                 gents_store::identity::observe_agent_admission(&db.node, did, &user_did, &[])
                     .await?

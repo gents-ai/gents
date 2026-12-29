@@ -5,14 +5,13 @@ use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
 use crate::local::document_acp::DocumentAcp;
 
 use super::{
-    manages_client_journal, manages_file_images, manages_identity, manages_mailbox, node_context,
-    Catalog, SchemaError,
+    manages_client_journal, manages_file_images, manages_identity, node_context, Catalog,
+    SchemaError,
 };
 
 fn manages(policy: BuiltInPolicy, catalog: &Catalog<'_>) -> bool {
     match policy {
         BuiltInPolicy::Household => manages_identity(catalog),
-        BuiltInPolicy::Mailbox => manages_mailbox(catalog),
         BuiltInPolicy::ClientJournal => manages_client_journal(catalog),
         BuiltInPolicy::ToolFileChange => manages_file_images(catalog),
     }
@@ -20,7 +19,7 @@ fn manages(policy: BuiltInPolicy, catalog: &Catalog<'_>) -> bool {
 
 fn mismatch(policy: BuiltInPolicy) -> SchemaError {
     match policy {
-        BuiltInPolicy::Household | BuiltInPolicy::Mailbox | BuiltInPolicy::ClientJournal => {
+        BuiltInPolicy::Household | BuiltInPolicy::ClientJournal => {
             SchemaError::IdentityPolicyMismatch
         }
         BuiltInPolicy::ToolFileChange => SchemaError::FileImagePolicyMismatch,

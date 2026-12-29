@@ -1,7 +1,7 @@
 import { toast } from "sonner";
 import { Button } from "@gents/ui/components/button";
-import { useApp } from "@/app/AppContext";
-import { Group, Row } from "../agent/rows";
+import { useApp } from "@/ui/app/AppContext";
+import { Group, Row } from "@/ui/screens/agent/rows";
 
 export function DeveloperPanel() {
   const { actions, lifecycle } = useApp();

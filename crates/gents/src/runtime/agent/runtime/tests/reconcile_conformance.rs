@@ -2,6 +2,7 @@ use super::support::*;
 use crate::test_support::readiness::FailGenerationDefraWriter;
 use crate::test_support::running_runtime::{AgentRuntimeHome, BootedRuntime};
 use gents_inference::test_support::scripted_backend::{ScriptedBackend, Unscripted};
+use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_store::test_support::{read_when_changed, STALL_CEILING};
 use nuclei::sync::watch;
 use std::sync::Arc;
@@ -65,7 +66,7 @@ async fn apply_failed_keeps_previous_generation_on_real_runtime(
     pre_active_generation: u64,
 ) -> (u64, String) {
     let backend = ScriptedBackend::builder("default")
-        .unscripted(Unscripted::Refuse)
+        .unscripted(Unscripted::Reply)
         .start()
         .unwrap();
     let home = AgentRuntimeHome::start(
@@ -76,7 +77,22 @@ async fn apply_failed_keeps_previous_generation_on_real_runtime(
         gents_inference::backends::registry::HEALTHY_PROBE_STATUS,
     )
     .await;
+    let (unaffected, agent) = home
+        .add_agent_with_backend(
+            "unaffected-backend",
+            backend.endpoint(),
+            1,
+            serde_json::json!({"kind": "unauthenticated"}),
+            gents_inference::backends::registry::HEALTHY_PROBE_STATUS,
+        )
+        .await;
     let node = home.home.store.node.clone();
+    grant_held_agent_operations(
+        &node,
+        home.home.store.node_identity.as_ref(),
+        agent.as_ref(),
+    )
+    .await;
     let identity = home.home.store.node_identity.clone();
     let node_did = identity.did().to_owned();
     let agent = crate::Gents::from_default_agent_documents(
@@ -123,6 +139,35 @@ async fn apply_failed_keeps_previous_generation_on_real_runtime(
     .await;
     assert!(!failed_status.last_reconcile_error.is_empty());
     let readiness = fetch_node_readiness(node.as_ref(), &node_did).await;
+
+    let request_id = "after-rejected-generation";
+    home.submit_request(
+        &unaffected.agent_did,
+        request_id,
+        "rollback-session",
+        "hello",
+    )
+    .await;
+    let access = &home.home.user_access;
+    let (state, served_generation) = read_when_changed(
+        access,
+        "AgentRequest",
+        "a request after the rejected reload completes",
+        async || {
+            let (state, generation) = read_request_state_and_generation(access, request_id).await;
+            if RequestLifecycleState::is_terminal_str(state.as_deref()) {
+                Ok((state, generation))
+            } else {
+                Err(format!("state={state:?} generation={generation:?}"))
+            }
+        },
+    )
+    .await;
+    assert_eq!(
+        state.as_deref(),
+        Some(RequestLifecycleState::Completed.as_str())
+    );
+    assert_eq!(served_generation, Some(readiness.active_generation as i64));
 
     let _ = shutdown_tx.send(true);
     nuclei::time::timeout(STALL_CEILING, run)

@@ -137,7 +137,7 @@ pub struct StartupRecoveryLayerError {
 }
 
 /// Structured startup recovery report persisted on every startup and surfaced
-/// to operators and the XO when noteworthy.
+/// to operators when noteworthy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StartupRecoveryReport {
     pub node_did: String,
@@ -148,7 +148,6 @@ pub struct StartupRecoveryReport {
     pub previous_run_unclean: bool,
     pub recovered_any: bool,
     pub recovery_failed: bool,
-    pub notice_emitted: bool,
     pub counts: StartupRecoveryLayerCounts,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<StartupRecoveryLayerError>,
@@ -165,7 +164,7 @@ impl StartupRecoveryReport {
     }
 
     /// Lean `Recovery.CrashAwareness.decideStartupRecovery.emitNotice`:
-    /// emit an operator/XO notice iff the prior run ended uncleanly, recovery
+    /// surface an operator notice iff the prior run ended uncleanly, recovery
     /// repaired stuck work, or a recovery pass failed.
     pub const fn should_notify(&self) -> bool {
         self.previous_exit.is_unclean() || self.recovered_any || self.recovery_failed
@@ -177,7 +176,7 @@ impl StartupRecoveryReport {
         self.recovered_any || self.recovery_failed
     }
 
-    /// Concise single-line summary for operator status and XO notices.
+    /// Concise single-line summary for operator status and startup logs.
     pub fn format_summary(
         previous_exit: PreviousRunExit,
         previous_process_state: Option<NodeReadinessProcessState>,
@@ -422,7 +421,6 @@ mod tests {
                 previous_run_unclean: case.previous_exit.is_unclean(),
                 recovered_any: case.recovered_any,
                 recovery_failed: case.recovery_failed,
-                notice_emitted: false,
                 counts: StartupRecoveryLayerCounts::default(),
                 errors: Vec::new(),
                 summary: String::new(),
@@ -465,7 +463,6 @@ mod tests {
             previous_run_unclean: true,
             recovered_any: true,
             recovery_failed: false,
-            notice_emitted: true,
             counts,
             errors: Vec::new(),
             summary,

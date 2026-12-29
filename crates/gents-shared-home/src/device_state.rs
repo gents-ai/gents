@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use gents_store::config_client::ConfigAccess;
+use gents_store::config_client::{ConfigAccess, DEVICE_NODE_RELATIONS};
 use gents_store::local::document_acp::administration::{self, AdministerNext};
 use gents_store::local::document_acp::{
     embedded_vera, recorded_deployment, update_deployment, DocumentAcpError, HomeDevice,
@@ -788,12 +788,10 @@ async fn revoke_attempted_grant(
         .await
         .map_err(|source| DocumentAcpError::DeviceGrantsNotRevoked(Box::new(source)))?;
     let membership = std::iter::once(("AccountDeviceGroup", group, "member"));
-    let node_grants = document.as_deref().into_iter().flat_map(|id| {
-        [
-            ("Node", id, "transport_publisher"),
-            ("Node", id, "runtime_reader"),
-        ]
-    });
+    let node_grants = document
+        .as_deref()
+        .into_iter()
+        .flat_map(|id| DEVICE_NODE_RELATIONS.map(|relation| ("Node", id, relation)));
     for (collection, id, relation) in membership.chain(node_grants) {
         if owner
             .observe_actor_relationship(collection, id, relation, &grant.candidate)

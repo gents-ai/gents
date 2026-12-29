@@ -1,8 +1,8 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
-import { openAt } from "@/app/messagePlaces";
-import type { ChangedTurn } from "@/lib/turnChanges";
-import type { SessionScope } from "../../lib/recordedFiles";
+import { openAt } from "@/ui/app/messagePlaces";
+import type { ChangedTurn } from "@/ui/lib/turnChanges";
+import type { SessionScope } from "@/lib/recordedFiles";
 import { changesView, useLoadedTurns } from "./changes";
 import { Hint } from "./Hint";
 import { Age } from "./time";

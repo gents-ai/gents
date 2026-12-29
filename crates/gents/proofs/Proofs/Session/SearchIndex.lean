@@ -100,13 +100,24 @@ inductive CommitDecision where
   | retryFromFreshWatermark
   deriving DecidableEq, Repr
 
-/-- Decide how to finalize a prepared chunk batch inside the write transaction
+/-- Whether a session's active chunks were all cut with the size and overlap the
+    Node configures now. A chunk row records its own cut, so a changed setting
+    is read from the rows and needs no separate reindex marker. -/
+inductive CutCheck where
+  | current
+  | stale
+  deriving DecidableEq, Repr
+
+/-- Decision: coverage by a competing append only completes this pass if
+    its active chunks use the prepared cut. An old-cut append requires a
+    fresh snapshot even when it covers the whole sequence range.
+    Decide how to finalize a prepared chunk batch inside the write transaction
     after re-reading the durable `SessionSearchChunk` watermark. -/
-def decideCommit (check : WatermarkCheck) : CommitDecision :=
-  match check with
-  | .matchesSnapshot => .commitChunks
-  | .alreadyCovered => .dropCovered
-  | .advancedPartially => .retryFromFreshWatermark
+def decideCommit (check : WatermarkCheck) (cut : CutCheck) : CommitDecision :=
+  match check, cut with
+  | .matchesSnapshot, _ => .commitChunks
+  | .alreadyCovered, .current => .dropCovered
+  | _, _ => .retryFromFreshWatermark
 
 /-- Classify commit-time watermark observation from exact durable sequence numbers. -/
 def classifyWatermark (snapshotWatermark currentWatermark targetEndSeq : Nat) :
@@ -117,6 +128,56 @@ def classifyWatermark (snapshotWatermark currentWatermark targetEndSeq : Nat) :
     .alreadyCovered
   else
     .advancedPartially
+
+/-- Who wrote the session's messages: only this Node's requests, or at least
+    some of them the external importer. -/
+inductive SessionContents where
+  | native
+  | holdsImport
+  deriving DecidableEq, Repr
+
+/-- What to do with chunks already written, before their tail is considered. -/
+inductive RebuildDecision where
+  | keep
+  /-- Leave the old cut searchable until the active request settles. -/
+  | defer
+  /-- Cut every committed message again, superseding the old chunks in the
+      transaction that writes the new ones, so no search finds neither. -/
+  | rebuild
+  deriving DecidableEq, Repr
+
+/-- When a changed cut reaches chunks already written.
+
+    - The sweep rebuilds a native session once it is quiet.
+    - The importer writes one session over several transactions, so a background
+      rebuild of its session could collide with it; those wait for the
+      operator's explicit reindex.
+    - An explicit reindex rebuilds any stale session. -/
+def decideRebuild (cut : CutCheck) (activity : RequestActivity)
+    (trigger : TriggerKind) (contents : SessionContents) : RebuildDecision :=
+  match cut, trigger, contents, activity with
+  | .current, _, _, _ => .keep
+  | .stale, .explicitReindex, _, _ => .rebuild
+  | .stale, .background, .holdsImport, _ => .keep
+  | .stale, .background, .native, .active => .defer
+  | .stale, .background, .native, .quiet => .rebuild
+
+theorem current_cut_is_never_rebuilt (a : RequestActivity) (t : TriggerKind)
+    (c : SessionContents) : decideRebuild .current a t c = .keep := by
+  cases a <;> cases t <;> cases c <;> rfl
+
+theorem stale_native_cut_is_rebuilt_once_quiet (t : TriggerKind) :
+    decideRebuild .stale .quiet t .native = .rebuild := by
+  cases t <;> rfl
+
+theorem explicit_reindex_rebuilds_any_stale_cut (a : RequestActivity)
+    (c : SessionContents) :
+    decideRebuild .stale a .explicitReindex c = .rebuild := by
+  cases a <;> cases c <;> rfl
+
+theorem background_never_rebuilds_an_import (cut : CutCheck) (a : RequestActivity) :
+    decideRebuild cut a .background .holdsImport = .keep := by
+  cases cut <;> cases a <;> rfl
 
 theorem empty_backlog_always_skips (a : RequestActivity) (t : TriggerKind)
     (o : TailOwnership) : decideIndex .empty a t o = .skip := by
@@ -143,20 +204,135 @@ theorem explicit_reindex_flushes_any_backlog (b : Backlog) (hb : b ≠ .empty)
     decideIndex b a .explicitReindex o = .flush := by
   cases b <;> cases a <;> cases o <;> simp [decideIndex] at hb ⊢
 
-theorem commit_only_when_watermark_matches (c : WatermarkCheck) :
-    decideCommit c = .commitChunks ↔ c = .matchesSnapshot := by
-  cases c <;> simp [decideCommit]
+theorem commit_only_when_watermark_matches (c : WatermarkCheck) (cut : CutCheck) :
+    decideCommit c cut = .commitChunks ↔ c = .matchesSnapshot := by
+  cases c <;> cases cut <;> simp [decideCommit]
 
-/-- An append step `(w, t]` guarded by `decideCommit (classifyWatermark w cur t) = .commitChunks`
+/-- An append step `(w, t]` guarded by `decideCommit (classifyWatermark w cur t) cut = .commitChunks`
     strictly requires `cur = w`, so the new range starts immediately after the
     prior durable watermark with zero overlap and zero gap. -/
-theorem fenced_append_contiguous (w cur t : Nat)
-    (h : decideCommit (classifyWatermark w cur t) = .commitChunks) :
+theorem fenced_append_contiguous (w cur t : Nat) (cut : CutCheck)
+    (h : decideCommit (classifyWatermark w cur t) cut = .commitChunks) :
     cur = w := by
   unfold classifyWatermark at h
   split at h
   · rename_i heq
     exact beq_iff_eq.mp heq
-  · split at h <;> simp [decideCommit] at h
+  · split at h <;> cases cut <;> simp [decideCommit] at h
+
+theorem stale_coverage_retries : decideCommit .alreadyCovered .stale = .retryFromFreshWatermark := by
+  rfl
+
+/-- Decision: a forced import can replace the whole active cut only when
+    the external source covers every indexed turn. A continuation beyond
+    that source requires a full session reindex. -/
+def recutImport (cut : CutCheck) (coversIndexed : Bool) : Bool :=
+  cut == .stale && coversIndexed
+
+theorem partial_import_preserves_chunks (cut : CutCheck) :
+    recutImport cut false = false := by cases cut <;> rfl
+
+/-- What asks the sweep scheduler to consider a full sweep of every saved
+    session: an event that invalidates the incremental change feed, or the
+    idle tick. -/
+inductive SweepCause where
+  /-- Runtime startup, before any session was swept. -/
+  | startup
+  /-- The change feed overflowed: row changes were dropped outright. -/
+  | overflow
+  /-- The change feed closed: no further row changes arrive. -/
+  | feedClosed
+  /-- Access changed: rows the last sweep never saw may now be visible. -/
+  | accessChanged
+  /-- Node settings changed: chunks already written may be stale. -/
+  | settingsChanged
+  /-- An idle scheduler tick with no change event. -/
+  | tick
+  deriving DecidableEq, Repr
+
+/-- Whether an event owes a full sweep that has not run yet. -/
+inductive SweepOwed where
+  /-- Nothing owes a full sweep. -/
+  | settled
+  /-- An access change owed a full sweep; it waits out the quiet window. -/
+  | accessOwed
+  /-- A full sweep failed; it retries on the next tick. -/
+  | retryOwed
+  deriving DecidableEq, Repr
+
+/-- How long since the last full sweep finished, coarsely: under 5 minutes,
+    from 5 minutes, from 1 hour. -/
+inductive SweepAge where
+  | fresh
+  | pastQuiet
+  | pastSafety
+  deriving DecidableEq, Repr
+
+/-- Whether the scheduler runs a full sweep of every saved session now. -/
+inductive SweepDecision where
+  | runFull
+  | wait
+  deriving DecidableEq, Repr
+
+/-- Pure decision for whether a change event or idle tick runs a full sweep
+    of every saved session.
+
+    - Startup, a feed overflow and a closed feed run one immediately: the
+      incremental feed no longer names what changed.
+    - Changed Node settings run one immediately: they can make the chunks of
+      any session stale.
+    - An access change only owes a full sweep; it never runs one itself, so
+      any number of them before the window passes costs one sweep.
+    - A tick runs an owed access sweep once 5 minutes passed since the last
+      full sweep finished, retries a failed sweep at once, and runs the 1 hour
+      safety sweep even with nothing owed. -/
+def decideSweep (cause : SweepCause) (owed : SweepOwed) (age : SweepAge) :
+    SweepDecision :=
+  match cause with
+  | .startup | .overflow | .feedClosed | .settingsChanged => .runFull
+  | .accessChanged => .wait
+  | .tick =>
+      match owed with
+      | .retryOwed => .runFull
+      | .accessOwed =>
+          match age with
+          | .fresh => .wait
+          | .pastQuiet => .runFull
+          | .pastSafety => .runFull
+      | .settled =>
+          match age with
+          | .fresh => .wait
+          | .pastQuiet => .wait
+          | .pastSafety => .runFull
+
+/-- A feed that dropped or stopped delivering row changes runs a full sweep at
+    once, whatever else is owed or how recently one finished. -/
+theorem lost_updates_run_full_now (owed : SweepOwed) (age : SweepAge) :
+    decideSweep .overflow owed age = .runFull ∧
+      decideSweep .feedClosed owed age = .runFull :=
+  ⟨rfl, rfl⟩
+
+/-- A settings change recuts stale chunks without waiting for a tick. -/
+theorem settings_change_runs_full_now (owed : SweepOwed) (age : SweepAge) :
+    decideSweep .settingsChanged owed age = .runFull :=
+  rfl
+
+/-- An owed access sweep waits only inside the quiet window: every tick from
+    5 minutes after the last full sweep runs it. -/
+theorem owed_access_sweep_runs_once_past_the_window (age : SweepAge) :
+    decideSweep .tick .accessOwed age = .wait ↔ age = .fresh := by
+  cases age <;> simp [decideSweep]
+
+/-- An idle tick with nothing owed normally waits, and runs the safety sweep
+    only once an hour has passed. -/
+theorem idle_tick_runs_only_past_an_hour (age : SweepAge) :
+    decideSweep .tick .settled age = .wait ↔ age ≠ .pastSafety := by
+  cases age <;> simp [decideSweep]
+
+/-- A failed full sweep retries on the next tick, without waiting out the
+    quiet window again. -/
+theorem failed_sweep_retries_on_the_next_tick (age : SweepAge) :
+    decideSweep .tick .retryOwed age = .runFull := by
+  cases age <;> rfl
 
 end SessionSearchIndex

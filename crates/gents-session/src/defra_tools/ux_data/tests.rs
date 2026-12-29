@@ -4,6 +4,7 @@ use defra_node::Node as EmbeddedNode;
 use serde_json::{json, Value};
 
 use super::*;
+use crate::defra_tools::defra_write::{BoundedWriteParams, BoundedWriteTool};
 use gents_documents::apply_desired_state_plan;
 use gents_documents::{
     DesiredStateApplyDocument, DesiredStateApplyPlan, PageDocument, UxDataSurface,
@@ -585,7 +586,9 @@ async fn cached_operator_tools_recheck_current_source_and_roll_back() {
         .with_visible_surface_owner(fixture.node_did.clone());
     let write = BoundedWriteTool::new(fixture.access.clone(), write)
         .declared_by(Some("board".into()))
-        .with_visible_surface_owner(fixture.node_did.clone());
+        .with_data_scope(gents_documents::DatastoreSurfaceScope::VisibleCaller(
+            fixture.node_did.clone(),
+        ));
     let initial = query
         .call(
             BoundedQueryParams(Map::new()),

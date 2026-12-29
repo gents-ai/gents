@@ -6,13 +6,13 @@ import {
   type InferenceProfile,
   type ProviderAccountView,
 } from "@source-inc/gents-desktop-client";
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import { Badge } from "@gents/ui/components/badge";
 import { Button } from "@gents/ui/components/button";
 import { Switch } from "@gents/ui/components/switch";
 import { cn } from "@gents/ui/lib/utils";
-import { ProviderLogo } from "../ProviderLogo";
-import { StateDot, counted, type Tone } from "../NodeFacts";
+import { ProviderLogo } from "@/ui/screens/ProviderLogo";
+import { StateDot, counted, type Tone } from "@/ui/screens/NodeFacts";
 import { Summary } from "./AgentCard";
 import { healthy, SUBSCRIPTION } from "./inferenceKinds";
 import { backendAccount } from "./ProviderAccounts";

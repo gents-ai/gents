@@ -29,5 +29,4 @@ pub use session_message::{
     settle_rows_after_request_update, settle_running_session_message_rows_with_access,
 };
 
-use datetime_fields::agent_tool_call_datetime_update_fragment;
 use side_effects::existing_tool_completion_notification;

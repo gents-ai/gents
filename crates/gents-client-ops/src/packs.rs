@@ -8,8 +8,9 @@ use gents_store::config_client::ConfigAccess;
 use serde_json::Value;
 
 use crate::args::{
-    JobPromoteArgs, OutputFormat, PackAccountArgs, PackDriftArgs, PackInstallArgs, PackLoginArgs,
-    PackRemoveArgs, PackUpdateArgs, PackWireArgs, PluginBindArgs, PluginUnbindArgs, ScopeArgs,
+    JobPromoteArgs, JsonOutputFormat, PackAccountArgs, PackDriftArgs, PackInstallArgs,
+    PackLoginArgs, PackRemoveArgs, PackUpdateArgs, PackWireArgs, PluginBindArgs, PluginUnbindArgs,
+    ScopeArgs, TextJsonOutputFormat,
 };
 use crate::pack as command;
 
@@ -107,7 +108,7 @@ pub async fn install(home: PathBuf, change: PackInstall) -> Result<Value, PackCh
         bind_agents: Vec::new(),
         preview,
         scope: scope(home),
-        output: OutputFormat::Json,
+        output: JsonOutputFormat::Json,
         force_rebind_concrete_did: false,
         registry,
         drift: drift(edited),
@@ -204,7 +205,7 @@ pub async fn promote(
         name,
         agent,
         registry: None,
-        output: OutputFormat::Json,
+        output: TextJsonOutputFormat::Json,
     })
     .await
 }
@@ -242,6 +243,7 @@ pub async fn dynamic_workflows(home: PathBuf) -> Result<Value> {
             .expect("a group has a run");
         let agent_did = gents_session::session::origin::load_session(
             &access,
+            &latest.scope.node_did,
             &latest.session_id,
             latest.scope.requester_did.as_deref(),
         )
@@ -496,6 +498,33 @@ pub async fn ux_data_call(
     gents_session::defra_tools::ux_data::call(&access, request).await
 }
 
+pub use gents_session::defra_tools::pack_data::{PackDataError, PackDataResult};
+
+/// Execute one operation through the selected runtime's authenticated client
+/// endpoint. The caller owns the signing key. A cancelled or unconfirmed
+/// create must be reconciled before submitting another create.
+pub async fn data_call(
+    endpoint: gents_store::config_client::GraphqlEndpoint,
+    request: gents_protocol::operations::pack::DataCall,
+    cancel: &nuclei::sync::CancellationToken,
+) -> Result<PackDataResult, PackDataError> {
+    let node = endpoint
+        .runtime_node_did()
+        .ok_or_else(|| anyhow::anyhow!("select a runtime before calling pack data"))?
+        .to_owned();
+    endpoint
+        .held_client_signing_capability()
+        .map_err(anyhow::Error::from)?;
+    let (grant, args) = gents_pack::pack::PackDataGrant::split(node, request);
+    gents_session::defra_tools::pack_data::call(
+        ConfigAccess::Graphql(endpoint),
+        std::sync::Arc::new(grant),
+        args,
+        cancel,
+    )
+    .await
+}
+
 /// The surfaces and tools the Page document listed as `ux` may call on the
 /// agent `node_did`, as the node has them.
 pub async fn ux_data_surfaces(access: ConfigAccess, ux: String, node_did: String) -> Result<Value> {
@@ -505,6 +534,225 @@ pub async fn ux_data_surfaces(access: ConfigAccess, ux: String, node_did: String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[nuclei::test]
+    async fn signed_pack_data_calls_are_bound_to_the_installation() {
+        use gents_documents::test_support::SignedHome;
+        use gents_pack::pack::{DriftPolicy, PackIdentity};
+        use gents_protocol::operations::pack::{DataCall, DataOperation};
+        use serde_json::json;
+
+        let home = SignedHome::start("pack-data", Default::default()).await;
+        let node = home.node_did();
+        let access = &home.user_access;
+        home.store
+            .node
+            .add_collection("type PackNote { title: String }")
+            .await
+            .unwrap();
+        let pack = PackIdentity {
+            installation_doc_id: None,
+            agent_bindings: Default::default(),
+            coordinate: "acme/notes".into(),
+            version: "1.0.0".into(),
+            digest: gents_protocol::digest::sha256_digest(b"notes"),
+            collections: Vec::new(),
+            plugins: Vec::new(),
+            dependencies: Vec::new(),
+            explicit: true,
+        };
+        let mut config: gents_documents::PackConfig = serde_json::from_value(json!({
+            "pages": [{
+                "page_id": "notes", "node_did": node, "module": "export default {}",
+                "tags": ["gents:pack:acme/notes"],
+                "data": [{"surface": "notes", "tools": ["list_notes", "add_note"]}]
+            }],
+            "datastore_tool_surfaces": [{
+                "surface_id": "notes", "node_did": node,
+                "tags": ["gents:pack:acme/notes"],
+                "entries": {"entries": [
+                    {"kind": "query", "tool_name": "list_notes", "collection": "PackNote",
+                     "description": "List notes", "fields": ["title"]},
+                    {"tool_name": "add_note", "collection": "PackNote",
+                     "description": "Add a note", "fields": [{"name": "title", "required": true}]},
+                    {"tool_name": "private_note", "collection": "PackNote",
+                     "description": "Add a private note", "fields": [{"name": "title", "required": true}]}
+                ]}
+            }]
+        })).unwrap();
+        gents_pack::pack::install_pack_documents(
+            access,
+            node,
+            &pack,
+            &config,
+            DriftPolicy::Refuse,
+            &gents_inference::resolved::ProviderProfilePolicy,
+        )
+        .await
+        .unwrap();
+        let create = DataCall {
+            coordinate: pack.coordinate.clone(),
+            digest: pack.digest.clone(),
+            page_id: "notes".into(),
+            surface: "notes".into(),
+            tool: "add_note".into(),
+            operation: DataOperation::Create,
+            args: serde_json::from_value(json!({"title": "First"})).unwrap(),
+        };
+        let cancel = nuclei::sync::CancellationToken::new();
+        use gents_store::identity::NodeIdentity as _;
+        let endpoint = |user: &gents_store::identity::KeyIdentity| {
+            gents_store::config_client::runtime_endpoints::RuntimeEndpoints::new(
+                user.client_signing_capability().unwrap(),
+            )
+            .endpoint(node, home.store.graphql_endpoint())
+            .unwrap()
+        };
+        let caller = endpoint(&home.user);
+        let call = |request| data_call(caller.clone(), request, &cancel);
+        for refused in [
+            DataCall {
+                coordinate: "acme/other".into(),
+                ..create.clone()
+            },
+            DataCall {
+                digest: "stale".into(),
+                ..create.clone()
+            },
+            DataCall {
+                surface: "other".into(),
+                ..create.clone()
+            },
+            DataCall {
+                tool: "private_note".into(),
+                ..create.clone()
+            },
+            DataCall {
+                operation: DataOperation::Query,
+                ..create.clone()
+            },
+        ] {
+            assert!(matches!(
+                call(refused).await,
+                Err(PackDataError::Refused(_))
+            ));
+        }
+        let cancelled = nuclei::sync::CancellationToken::new();
+        cancelled.cancel();
+        assert!(matches!(
+            data_call(caller.clone(), create.clone(), &cancelled).await,
+            Err(PackDataError::Cancelled)
+        ));
+        let result = call(create.clone()).await.unwrap();
+        let PackDataResult::Created(output) = result else {
+            panic!("expected a create")
+        };
+        assert_eq!(output["document"]["title"], "First");
+        let doc = output["document_id"].as_str().unwrap();
+        let query = DataCall {
+            operation: DataOperation::Query,
+            tool: "list_notes".into(),
+            args: Default::default(),
+            ..create.clone()
+        };
+        let result = call(query.clone()).await.unwrap();
+        assert!(matches!(result, PackDataResult::Query(ref output) if output["count"] == 1));
+        let mut recover = query.clone();
+        recover.args.insert(
+            "field_page".into(),
+            json!({"doc_id": doc, "field": "title"}),
+        );
+        let recovered = call(recover).await.unwrap();
+        assert!(
+            matches!(recovered, PackDataResult::Query(ref output) if output["field_page"]["text"] == "First")
+        );
+        let stranger = gents_store::test_support::test_identity("pack-data-stranger");
+        let stranger_access = endpoint(&stranger);
+        let read = || data_call(stranger_access.clone(), query.clone(), &cancel);
+        assert!(read().await.is_err());
+        let did = identity::Did::new(stranger.did()).unwrap();
+        for permission in [
+            gents_store::config_client::NodePermission::CollectionGet,
+            gents_store::config_client::NodePermission::DocumentRead,
+        ] {
+            access
+                .grant_node_permission(&did, permission)
+                .await
+                .unwrap();
+        }
+        let docs = access
+            .execute(
+                "{ PackInstallation { _docID } Page { _docID } DatastoreToolSurface { _docID } }",
+            )
+            .await
+            .unwrap();
+        for name in ["PackInstallation", "Page", "DatastoreToolSurface"] {
+            let id = docs["data"][name][0]["_docID"].as_str().unwrap();
+            access
+                .add_actor_relationship(name, id, "reader", &did)
+                .await
+                .unwrap();
+        }
+        assert!(
+            matches!(read().await.unwrap(), PackDataResult::Query(ref output) if output["count"] == 1)
+        );
+        assert!(data_call(stranger_access.clone(), create.clone(), &cancel)
+            .await
+            .is_err());
+        let page_id = docs["data"]["Page"][0]["_docID"].as_str().unwrap();
+        access
+            .delete_actor_relationship("Page", page_id, "reader", &did)
+            .await
+            .unwrap();
+        assert!(read().await.is_err());
+        let mut second = create.clone();
+        second.args.insert("title".into(), json!("Second"));
+        let (lost, fired) = gents_store::config_client::ConfigApplyTxn::with_post_commit_receipt_loss_for_operation(
+            Some("tool.defra_write"), call(second),
+        ).await;
+        assert!(fired);
+        assert!(matches!(lost, Err(PackDataError::Unconfirmed)));
+        assert!(
+            matches!(call(query.clone()).await.unwrap(), PackDataResult::Query(ref output) if output["count"] == 2)
+        );
+        config.datastore_tool_surfaces[0].enabled = false;
+        let disabled = PackIdentity {
+            version: "1.1.0".into(),
+            digest: gents_protocol::digest::sha256_digest(b"notes-disabled"),
+            ..pack.clone()
+        };
+        gents_pack::pack::install_pack_documents(
+            access,
+            node,
+            &disabled,
+            &config,
+            DriftPolicy::Refuse,
+            &gents_inference::resolved::ProviderProfilePolicy,
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            call(query.clone()).await,
+            Err(PackDataError::Refused(_))
+        ));
+        assert!(call(DataCall {
+            digest: disabled.digest.clone(),
+            ..query.clone()
+        })
+        .await
+        .is_err());
+        gents_pack::pack::remove_pack(
+            access,
+            node,
+            &pack.coordinate,
+            DriftPolicy::Refuse,
+            &gents_inference::resolved::ProviderProfilePolicy,
+        )
+        .await
+        .unwrap();
+        assert!(matches!(call(query).await, Err(PackDataError::Refused(_))));
+        assert!(matches!(call(create).await, Err(PackDataError::Refused(_))));
+    }
 
     #[test]
     fn local_home_node_did_reads_the_initialized_home_identity() {

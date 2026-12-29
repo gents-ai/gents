@@ -28,9 +28,7 @@ use gents_protocol::transcript::present_message;
 use gents_shell::app::transcript::{clip, elapsed, ChatLine, Tool, ToolState};
 use gents_shell::app::UNAVAILABLE_REASON_COLUMNS;
 use gents_shell::sample::{Opens, RunState, Running, Tone};
-use gents_shell::source::{
-    Agent, Change, ChangeKind, Day, ItemSession, Readiness, Session, SessionState,
-};
+use gents_shell::source::{Agent, Change, ChangeKind, Day, Readiness, Session, SessionState};
 use rapidhash::{HashMapExt, RapidHashMap};
 use serde_json::Value;
 
@@ -87,26 +85,6 @@ pub(super) fn day(at: &str, today: NaiveDate) -> Day {
         Ok(date) if Some(date) == today.pred_opt() => Day::Yesterday,
         _ => Day::Older,
     }
-}
-
-/// Where `session` opens: the root session it was started from, on the root's agent, with
-/// `session` as the child when it is not the root. None when a session on the way is not in
-/// `store`, or the walk does not end.
-pub(super) fn placed(store: &ClientStore, session: &str) -> Option<ItemSession> {
-    let find = |id: &str| store.sessions.iter().find(|listed| listed.session_id == id);
-    let mut at = find(session)?;
-    for _ in 0..store.sessions.len() {
-        let parent = at.provenance.as_ref().and_then(|by| by.started_by.as_ref());
-        let Some(parent) = parent else {
-            return Some(ItemSession {
-                root: at.session_id.clone(),
-                agent: at.agent_did.clone(),
-                child: Some(session.to_string()).filter(|child| *child != at.session_id),
-            });
-        };
-        at = find(&parent.session_id)?;
-    }
-    None
 }
 
 /// The enabled agents, the default first and marked so, each with what its readiness `entries`

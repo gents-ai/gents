@@ -8,14 +8,14 @@ import {
   needsFirstRunSetup,
   projectFirstRunPhase,
   type FirstRunPhase,
-} from "../lib/firstRun";
+} from "@/ui/lib/firstRun";
 import { useApp } from "./AppContext";
-import { supportsLocalManagedServer } from "../../lib/shellPlatform";
+import { supportsLocalManagedServer } from "@/lib/shellPlatform";
 
 /** A client without a local init.json completes setup from its persisted
  * enrollment, independently of live route readiness after a restart, unless
  * this launch's repair retired a local node whose home is gone. */
-export function useFirstRun(generation: number, startupReady: boolean) {
+export function useFirstRun(startupReady: boolean) {
   const { stores } = useApp();
   const localRuntimeAllowed = supportsLocalManagedServer();
   const facts = useStore(
@@ -25,6 +25,7 @@ export function useFirstRun(generation: number, startupReady: boolean) {
       const initConfigStatus = snapshot?.bootstrap.initConfigStatus;
       const initNodeDid = snapshot?.bootstrap.initNodeDid;
       return {
+        generation: state.home.generation,
         hasSnapshot: snapshot !== null,
         initConfigStatus,
         needsSetup: snapshot !== null && needsFirstRunSetup(snapshot),
@@ -37,6 +38,8 @@ export function useFirstRun(generation: number, startupReady: boolean) {
       };
     }),
   );
+  const { generation } = facts;
+  const isCurrent = () => stores.client.getState().home.generation === generation;
   const [held, setHeld] = useState<{ generation: number; phase: FirstRunPhase }>({
     generation,
     phase: "unknown",
@@ -61,6 +64,11 @@ export function useFirstRun(generation: number, startupReady: boolean) {
     phase,
     initConfigStatus: facts.initConfigStatus,
     settled: phase !== "unknown",
-    finish: () => setHeld({ generation, phase: "done" }),
+    isCurrent,
+    finish: () => {
+      if (!isCurrent()) return false;
+      setHeld({ generation, phase: "done" });
+      return true;
+    },
   };
 }

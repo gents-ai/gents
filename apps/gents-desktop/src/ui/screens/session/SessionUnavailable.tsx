@@ -6,16 +6,16 @@ import {
 } from "@source-inc/gents-desktop-client";
 import { Button } from "@gents/ui/components/button";
 import { cn } from "@gents/ui/lib/utils";
-import { useApp, useView } from "@/app/AppContext";
-import { useSelectedNodeDid, useSessionLoad } from "@/hooks/useClient";
-import { toastFailure } from "@/lib/failure";
-import { connectionLine } from "@/lib/nodeConnection";
-import { href } from "@/lib/router";
-import { type FleetState, nodeOf } from "../../../hooks/fleetStore";
-import { nameOf, OPEN_ON_WAIT_MS, reachOf } from "../../../hooks/selectionReconcile";
-import { CopyButton } from "../Markdown";
-import { useFleet } from "../../hooks/useFleet";
-import { PairLocalNodeButton } from "../agent/LocalServer";
+import { useApp, useView } from "@/ui/app/AppContext";
+import { useSelectedNodeDid, useSessionLoad } from "@/ui/hooks/useClient";
+import { toastFailure } from "@/ui/lib/failure";
+import { connectionLine } from "@/ui/lib/nodeConnection";
+import { href } from "@/ui/lib/router";
+import { type FleetState, listedSession, nodeOf } from "@/hooks/fleetStore";
+import { nameOf, OPEN_ON_WAIT_MS, reachOf } from "@/hooks/selectionReconcile";
+import { CopyButton } from "@/ui/screens/Markdown";
+import { useFleet } from "@/ui/hooks/useFleet";
+import { PairLocalNodeButton } from "@/ui/screens/agent/LocalServer";
 
 export function useSessionAbsence(
   nothingLoaded: boolean,
@@ -28,11 +28,7 @@ export function useSessionAbsence(
       view.pendingTurn !== null ||
       view.sentTurns.some((turn) => turn.sessionId === sessionId),
   );
-  const listed = useFleet((fleet) =>
-    fleet.nodeKeys.some((key) =>
-      fleet.sessionsOf[key]?.some((session) => session.sessionId === sessionId),
-    ),
-  );
+  const listed = useFleet((fleet) => listedSession(fleet, nodeDid, sessionId) !== null);
   const unconnected = useFleet((fleet) => {
     const node = nodeOf(fleet, nodeDid);
     return node !== null && reachOf(node) === "unknown";
@@ -41,6 +37,7 @@ export function useSessionAbsence(
     nothingLoaded &&
     load.found === false &&
     load.sessionId === sessionId &&
+    load.nodeDid === nodeDid &&
     !justSent &&
     !listed;
   const waiting = absent && unconnected;

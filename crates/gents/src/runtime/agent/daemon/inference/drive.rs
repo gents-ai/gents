@@ -454,31 +454,24 @@ async fn finish_inference_stream(
             reasoning_effort,
             &model_name,
         );
-        match error.loop_verdict() {
-            Some((gents_loop::error::LoopVerdict::BackendUnavailable, _)) => {
+        match super::super::owned_work::classify_stream_error(&error) {
+            super::super::owned_work::OwnedWorkFailure::BackendUnavailable => {
                 return Ok(HandleRequestOutcome::BackendUnavailable(
                     anyhow::Error::new(error).context("agent stream failed"),
                 ));
             }
-            Some((gents_loop::error::LoopVerdict::ConfigurationUnavailable, _)) => {
+            super::super::owned_work::OwnedWorkFailure::ConfigurationUnavailable => {
                 return Ok(HandleRequestOutcome::ConfigurationUnavailable(
                     anyhow::Error::new(error).context("agent stream failed"),
                 ));
             }
-            _ if gents_store::config_client::is_transient_store_failure_in(&error) => {
+            super::super::owned_work::OwnedWorkFailure::TransientStore => {
                 return Ok(HandleRequestOutcome::StoreUnavailable(
                     anyhow::Error::new(error).context("agent stream failed"),
                 ));
             }
-            _ if error
-                .capture_refusal()
-                .is_some_and(gents_loop::completion_retry::capture_refusal_parks) =>
-            {
-                return Ok(HandleRequestOutcome::StoreUnavailable(
-                    anyhow::Error::new(error).context("agent stream failed"),
-                ));
-            }
-            _ => {}
+            super::super::owned_work::OwnedWorkFailure::GracefulShutdown
+            | super::super::owned_work::OwnedWorkFailure::Permanent => {}
         }
         return Ok(HandleRequestOutcome::FailedAfterResponse(anyhow!(
             error_reason

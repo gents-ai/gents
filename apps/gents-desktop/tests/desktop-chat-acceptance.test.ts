@@ -6,13 +6,13 @@ import {
   type ChatWorkflowState,
 } from "@source-inc/gents-desktop-chat";
 import { projectDeploymentOperationalState } from "@source-inc/gents-desktop-client";
-import { releaseOwnedSubmissionWorkflow } from "../src/hooks/chatStore";
-import { createChatActions } from "../src/hooks/chatActions";
+import { releaseOwnedSubmissionWorkflow } from "@/hooks/chatStore";
+import { createChatActions } from "@/hooks/chatActions";
 import type {
   ChatSendRequest,
   DesktopApiAdapter,
 } from "@source-inc/gents-desktop-client";
-import { selection } from "../src/hooks/selectionStore";
+import { selection } from "@/hooks/selectionStore";
 import { admittingProjection, historyOf, shellStores } from "./shell-fixture";
 import { deferred } from "./deferred";
 import { memorySendAttachments } from "./send-attachments-fixture";
@@ -23,7 +23,7 @@ function fixture(
   retry: (requestId: string) => Promise<unknown> = async () => null,
 ) {
   const stores = shellStores({
-    deployments: [{ nodeDid: "agent", sessions: [], mailboxItems: [] }],
+    deployments: [{ nodeDid: "agent", sessions: [] }],
     selection: { nodeDid: "agent", sessionId: "session" },
   });
   const store = stores.selection;
@@ -215,7 +215,6 @@ describe("canonical chat submission acceptance", () => {
     expect(f.store.getState().sessionId).toBe("session");
     expect(f.pendingTurn()).toBeNull();
     expect(f.getWorkflow()).toEqual({ kind: "ready" });
-    expect(f.store.getState().mailboxRoute).toBeNull();
     expect(f.reportFailure).not.toHaveBeenCalled();
     expect(f.sending).toEqual([true, false]);
   });

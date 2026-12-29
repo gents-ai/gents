@@ -3,9 +3,9 @@ import React, { Profiler } from "react";
 import ReactDOM from "react-dom/client";
 
 import "./launchParams";
-import App from "../../src/App";
-import { setTimingForTests } from "../../src/hooks/timing";
-import { setDirectoryDialogForTests } from "../../src/lib/nativeShell";
+import App from "@/App";
+import { setTimingForTests } from "@/hooks/timing";
+import { setDirectoryDialogForTests } from "@/lib/nativeShell";
 import { accessModeSeed } from "./accessModeHarness";
 import { createDesktopUiHarness } from "./desktopHarness";
 import { createLiveDesktopUiHarness } from "./liveBridgeHarness";
@@ -52,18 +52,6 @@ if (backend === "deterministic" && params.has("agentPage")) {
   };
 } else if (backend === "deterministic" && params.has("pluginWindowPacks")) {
   configurePluginWindowPacks(harness.adapter);
-}
-
-if (backend === "deterministic" && params.get("configApplyFailure") === "once") {
-  const apply = harness.adapter.applyConfigComponents;
-  let fail = true;
-  harness.adapter.applyConfigComponents = async (request) => {
-    if (fail) {
-      fail = false;
-      throw new Error("The agent could not save inference. Please retry.");
-    }
-    return apply(request);
-  };
 }
 
 if (backend === "deterministic" && params.get("scenario") === "notices") {

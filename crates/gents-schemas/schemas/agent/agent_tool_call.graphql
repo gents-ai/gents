@@ -6,8 +6,9 @@
 # agent_new/agent_message call is a background row: the request it causes
 # names this row through caused_by_parent_tool_call_doc_id, and that request's
 # terminal output terminalizes the row and notifies this session.
-type AgentToolCall @policy(id: "$household", resource: "children") {
-    tool_call_key: String @index(unique: true)
+type AgentToolCall @index(fields: ["tool_call_key", "_filed_underID"], unique: true) @governed(root: "gents") @policy(id: "$household", resource: "children") {
+    filed_under: AgentSession @immutable @policy(relation: "parent")
+    tool_call_key: String @index
     request_id: String @index @immutable
     request_doc_id: String @index @immutable
     session_id: String @index

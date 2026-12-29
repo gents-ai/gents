@@ -240,8 +240,8 @@ async fn plugin_child_reader_rejects_foreign_stable_identity_before_loading_argu
     let request_doc = escape_graphql_string(parent.request_doc_id().unwrap());
     let session_id = parent.session_id().to_owned();
     let node_did = parent.node_did().to_owned();
-    let access = ConfigAccess::local(node.clone());
-    let created = access.write("test.forged_plugin_child", &format!(
+    let access = parent.access().unwrap();
+    let created = access.write("test.forged_plugin_child", &gents_store::test_support::filed_rows_as(&access, &format!(
             r#"mutation {{ create_AgentToolCall(input: {{
                 tool_call_key: "forged-effect", tool_call_id: "forged-effect", tool_name: "fixture_effect",
                 request_doc_id: "{request_doc}", session_id: "{}", node_did: "{}",
@@ -250,7 +250,7 @@ async fn plugin_child_reader_rejects_foreign_stable_identity_before_loading_argu
             }}) {{ _docID }} }}"#,
             escape_graphql_string(&session_id), escape_graphql_string(&node_did), parent.message_sequence,
             escape_graphql_string(&parent.deadline_at.to_rfc3339()),
-        )).await.unwrap();
+        )).await).await.unwrap();
     let doc_id = gents_store::graphql::created_doc_id(&created, "AgentToolCall").unwrap();
     let error = load_tool_call_arguments(&access, &doc_id, &node_did, &session_id, None)
         .await

@@ -13,6 +13,7 @@ use nuclei::sync::watch;
 
 use gents_store::graphql::escape_graphql_string;
 
+pub mod backlog;
 mod scoped;
 
 pub const INTERRUPT_DRAIN_REASON: &str =
@@ -231,22 +232,28 @@ fn exact_request_filter(
     ))
 }
 
+/// The request `request_id` filed under the session `(node_did, session_id)`:
+/// another session may hold a request of the same logical ID.
 fn scoped_request_filter(
     request_id: &str,
     node_did: &str,
+    session_id: &str,
     requester_did: Option<&str>,
 ) -> Result<String> {
     anyhow::ensure!(
-        !request_id.trim().is_empty() && !node_did.trim().is_empty(),
-        "interrupt fetch requires logical request and node identity"
+        !request_id.trim().is_empty()
+            && !node_did.trim().is_empty()
+            && !session_id.trim().is_empty(),
+        "interrupt fetch requires logical request, node and session identity"
     );
     let logical = escape_graphql_string(request_id);
     let owner = escape_graphql_string(node_did);
     let requester = requester_did
         .map(|did| format!("\"{}\"", escape_graphql_string(did)))
         .unwrap_or_else(|| "null".into());
+    let filed = gents_protocol::session::filed_under_filter(node_did, session_id);
     Ok(format!(
-        "request_id:{{_eq:\"{logical}\"}},node_did:{{_eq:\"{owner}\"}},requester_did:{{_eq:{requester}}}"
+        "{filed},request_id:{{_eq:\"{logical}\"}},node_did:{{_eq:\"{owner}\"}},requester_did:{{_eq:{requester}}}"
     ))
 }
 
@@ -321,17 +328,10 @@ async fn interrupt_request_matching_in_txn(
             from
             @ (RequestLifecycleState::Pending | RequestLifecycleState::WorkspaceBindingPending),
         ) => {
-            let at = interrupt_pending_in_txn(
-                txn,
-                from,
-                physical,
-                node_did,
-                request_id,
-                "interrupted before claim",
+            let at = interrupt_before_claim_in_txn(
+                txn, from, physical, node_did, request_id, session_id,
             )
-            .await?
-            .context("pending request read by id was not interrupted")?;
-            crate::request::hooks::points::session_halt(txn, node_did, session_id).await?;
+            .await?;
             Ok(Ok(RequestInterrupt::InterruptedBeforeClaim { at }))
         }
         _ => {
@@ -368,6 +368,30 @@ async fn interrupt_request_matching_in_txn(
             }))
         }
     }
+}
+
+/// Interrupts a request this transaction read before claim, and stages its
+/// session's halt hook.
+async fn interrupt_before_claim_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    from: RequestLifecycleState,
+    doc_id: &str,
+    node_did: &str,
+    request_id: &str,
+    session_id: &str,
+) -> Result<String> {
+    let at = interrupt_pending_in_txn(
+        txn,
+        from,
+        doc_id,
+        node_did,
+        request_id,
+        "interrupted before claim",
+    )
+    .await?
+    .context("pending request read by id was not interrupted")?;
+    crate::request::hooks::points::session_halt(txn, node_did, session_id).await?;
+    Ok(at)
 }
 
 /// Moves a request no claim took, pending or waiting for its workspace, from
@@ -419,6 +443,7 @@ pub(crate) async fn interrupt_pending_in_txn(
     crate::request::hooks::points::request_terminal(
         txn,
         node_did,
+        doc_id,
         request_id,
         transition.to(),
         reason,
@@ -510,7 +535,8 @@ fn active_session_request_query(
     node_did: &str,
     requester_did: Option<&str>,
 ) -> String {
-    let scope = gents_protocol::session::session_scope_filter(node_did, session_id, requester_did);
+    let scope =
+        gents_protocol::session::filed_session_scope_filter(node_did, session_id, requester_did);
     format!(
         r#"{{AgentRequest(filter:{{{scope},purpose:{{_eq:"normal"}},lifecycle_state:{{_in:{claimed_or_processing}}}}},limit:2){{_docID request_id node_did requester_did session_id lifecycle_state}}}}"#,
         claimed_or_processing = RequestLifecycleState::unsettled_execution_graphql_list()

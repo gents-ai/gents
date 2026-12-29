@@ -14,6 +14,7 @@ use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 use gents_store::graphql::escape_graphql_string;
 
 mod catalog;
+pub mod data;
 mod declared_access;
 mod dependencies;
 mod documents;
@@ -1375,7 +1376,10 @@ impl gents_store::config_client::TransactionFailure for PackChangeError {
             Self::Edited { .. }
             | Self::Differing { .. }
             | Self::Grant(GrantError::Ungranted { .. } | GrantError::PrivilegedTools { .. })
-            | Self::Slots(super::SlotBindingError::Unbound { .. })
+            | Self::Slots(
+                super::SlotBindingError::Unbound { .. }
+                | super::SlotBindingError::IncompatiblePluginSlot { .. },
+            )
             | Self::PluginReference(_)
             | Self::Hosted(_)
             | Self::Refused { .. } => None,

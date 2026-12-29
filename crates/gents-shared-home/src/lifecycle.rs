@@ -56,16 +56,8 @@ where
         }
     }
 
-    fn restarts_fresh<'a>(
-        &'a self,
-        data: &'a Path,
-        own_node: &'a str,
-    ) -> futures::future::BoxFuture<'a, Result<bool>> {
-        let (data, own_node) = (data.to_owned(), own_node.to_owned());
-        nuclei::task::spawn_blocking(move || {
-            crate::reach::restarts_fresh_after_refusal(&data, &own_node)
-        })
-        .boxed()
+    fn restarts_fresh(&self, deployment: &Deployment, own_node: &str) -> bool {
+        crate::reach::restarts_fresh_after_refusal(deployment, own_node)
     }
 
     fn await_port<'a>(

@@ -189,8 +189,8 @@ mod tests {
 
     use super::*;
     use crate::pairing::tests::{
-        announced_address, assert_no_legacy_validator_secrets, verify_encrypted_publication,
-        Paired, POLICY,
+        announced_address, assert_no_legacy_validator_secrets, hybrid_link,
+        verify_encrypted_publication, Paired, POLICY,
     };
     use gents_store::config_client::ConfigAccess;
     use gents_store::local::document_acp::{
@@ -497,16 +497,7 @@ mod tests {
         found_on_node(
             &paired.active,
             "the former holder reconnects over hybrid transport",
-            async || {
-                let hosted = paired.active.embedded_vera()?;
-                let status = hosted.transport_status().await.ok()??;
-                (status.hybrid_signer
-                    && status.peers.iter().any(|peer| {
-                        Some(peer.peer.as_str()) == expected.holder.as_deref()
-                            && peer.connected == Some(vera_embedded::TransportSuite::Hybrid)
-                    }))
-                .then_some(())
-            },
+            async || hybrid_link(&paired.active, expected.holder.as_deref()?).await,
         )
         .await;
         for (node, role) in [

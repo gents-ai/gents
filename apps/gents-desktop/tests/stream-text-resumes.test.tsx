@@ -1,7 +1,7 @@
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { StreamText } from "@/screens/StreamText";
+import { StreamText } from "@/ui/screens/StreamText";
 
 const shown = "The reply streams in and the reader sees all of this part.";
 const more = `${shown} ${"Then it keeps going for a good while longer. ".repeat(8)}`;

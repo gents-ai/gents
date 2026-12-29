@@ -231,7 +231,7 @@ async fn client_admission_matches_the_lean_model() {
         let before = &input["before"];
         if !before["session"].is_null() {
             let mut setup = served.create(session_id, &format!("{session_id}-setup"), 3);
-            if before["session_parent"].is_null() {
+            if before["session_worker"].is_null() {
                 let setup = &setup;
                 served
                     .access

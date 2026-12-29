@@ -3,15 +3,15 @@ import type {
   InferenceProfile,
   ProviderAccountView,
 } from "@source-inc/gents-desktop-client";
-import type { NodeView } from "../../../hooks/fleetStore";
-import { href, type Route } from "@/lib/router";
+import type { NodeView } from "@/hooks/fleetStore";
+import { href, type Route } from "@/ui/lib/router";
 import { AreaRow, ChoiceRow, FactRow, RefRow, TextRow } from "./editors";
 import { profileBackend } from "./ProviderAccounts";
 import type { DraftState, Problems } from "./draft";
 import type { ProfileDraft } from "./profileDraft";
 import { packOrigin } from "./ListDetail";
 import { Group, NameLinks } from "./rows";
-import { Disclosure } from "../../components/Disclosure";
+import { Disclosure } from "@/ui/components/Disclosure";
 
 export function ProfileModel({
   deployment,
@@ -87,6 +87,7 @@ export function ProfileModel({
             return {
               value: b.backendId,
               label: info.label,
+              hint: info.hint,
               subtitle: info.subtitle,
               pack: packOrigin(b.tags),
             };

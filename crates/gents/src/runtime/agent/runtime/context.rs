@@ -23,6 +23,7 @@ pub(super) struct RuntimeContext {
     pub(super) hook_failure_policy: gents_toolcalls::call::hook::FailurePolicy,
     pub(super) rendered_request_capture_factory:
         Option<gents_inference::rendered_request::RenderedRequestCaptureFactory>,
+    pub(super) rendered_request_pin_cache: Arc<gents_inference::rendered_request::BlockPinCache>,
     pub(super) background_execution_registry: BackgroundExecutionRegistry,
     pub(super) inference_observations:
         gents_inference::inference_observation::InferenceObservationRegistry,
@@ -245,12 +246,11 @@ impl RuntimeContext {
         .await?;
         let capture_factory = match &self.rendered_request_capture_factory {
             Some(factory) => factory.clone(),
-            None => {
-                gents_inference::rendered_request::defra_rendered_request_capture_factory_for_agent(
-                    self.node.clone(),
-                    agent_config.agent_identity.as_ref(),
-                )?
-            }
+            None => gents_inference::rendered_request::defra_rendered_request_capture_factory_for_agent_with_cache(
+                self.node.clone(),
+                agent_config.agent_identity.as_ref(),
+                self.rendered_request_pin_cache.clone(),
+            )?,
         };
         let mut daemon = AgentDaemon::new(AgentDaemonInit {
             node: self.node.clone(),

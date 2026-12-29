@@ -227,8 +227,7 @@ impl Tool for CallToolTool {
                         )
                         .await
                     }
-                    McpTaskCreationAction::RunInBackground
-                    | McpTaskCreationAction::RunInBackgroundWithAttention => {
+                    McpTaskCreationAction::RunInBackground => {
                         let promotion = McpTaskPromotion {
                             service_id: args.service_id,
                             tool_name: args.tool_name,

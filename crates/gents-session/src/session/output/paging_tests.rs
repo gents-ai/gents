@@ -7,15 +7,26 @@ use gents_protocol::output::rows::{
 };
 use gents_protocol::output::*;
 use gents_store::config_client::ConfigAccess;
+use gents_store::test_support::{bare_session, filed_under};
+
+fn scope(node_did: &str) -> gents_protocol::output::rows::RequestOutputScope<'_> {
+    gents_protocol::output::rows::RequestOutputScope {
+        node_did,
+        session_id: "paged-canonical-session",
+        request_doc_id: "paged-canonical-request",
+    }
+}
 
 #[nuclei::test]
-async fn transaction_payload_reads_cross_pages_and_reject_conflicting_segments() {
+async fn payload_reads_cross_pages_and_heed_only_segments_filed_under_the_session() {
     let builder = nuclei::task::spawn_blocking(gents_store::test_support::node_builder).await;
     let node = Arc::new(builder.build().await.unwrap());
     gents_store::schema::ensure_runtime_schemas(&node)
         .await
         .unwrap();
     let did = node.node_identity_did().unwrap().to_owned();
+    let session = bare_session(&node, &did, "paged-canonical-session").await;
+    let other = bare_session(&node, &did, "other-session").await;
     let source = OutputSource::Authored {
         key: "paged-canonical".into(),
     };
@@ -45,7 +56,7 @@ async fn transaction_payload_reads_cross_pages_and_reject_conflicting_segments()
     };
     let (header_id, close_id) =
         ConfigAccess::transact_local_write(&node, None, "test.output.seed_pages", |txn| {
-            let segment = &segment;
+            let (segment, session) = (&segment, &session);
             Box::pin(async move {
                 let mut close_id = String::new();
                 for ordinal in 0..129 {
@@ -64,7 +75,7 @@ async fn transaction_payload_reads_cross_pages_and_reject_conflicting_segments()
                     let response = txn
                         .execute_with_variables(
                             CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-                            &output_segment_create_variables(&row)?,
+                            &filed_under(&output_segment_create_variables(&row)?["input"], session),
                         )
                         .await?;
                     close_id =
@@ -98,7 +109,10 @@ async fn transaction_payload_reads_cross_pages_and_reject_conflicting_segments()
                 let response = txn
                     .execute_with_variables(
                         CREATE_AGENT_MESSAGE_MUTATION,
-                        &transcript_message_create_variables(&header)?,
+                        &filed_under(
+                            &transcript_message_create_variables(&header)?["input"],
+                            session,
+                        ),
                     )
                     .await?;
                 Ok::<_, anyhow::Error>((
@@ -113,66 +127,62 @@ async fn transaction_payload_reads_cross_pages_and_reject_conflicting_segments()
         close_doc_id: close_id,
         stream: 0,
     };
-    ConfigAccess::transact_local_readonly(&node, None, "test.output.read_pages", |txn| {
-        let (header_id, reference, did, source) = (&header_id, &reference, &did, &source);
-        Box::pin(async move {
-            let (_, message) = load_canonical_message_in_txn(txn, header_id, did, None).await?;
-            assert_eq!(
-                message,
-                gents_protocol::message::Message::User {
-                    content: vec![gents_protocol::message::UserContent::Text(
-                        gents_protocol::message::Text {
-                            text: "x".repeat(129)
-                        }
-                    )]
-                }
-            );
-            let payload = load_canonical_payload_in_txn(
-                txn,
-                "paged-canonical-request",
-                did,
-                None,
-                reference,
-                source,
-            )
-            .await?;
-            assert_eq!(payload.text, "x".repeat(129));
-            Ok::<_, anyhow::Error>(())
+    let reads_its_own_pages = async || {
+        ConfigAccess::transact_local_readonly(&node, None, "test.output.read_pages", |txn| {
+            let (header_id, reference, did, source) = (&header_id, &reference, &did, &source);
+            Box::pin(async move {
+                let (_, message) = load_canonical_message_in_txn(txn, header_id, did, None).await?;
+                assert_eq!(
+                    message,
+                    gents_protocol::message::Message::User {
+                        content: vec![gents_protocol::message::UserContent::Text(
+                            gents_protocol::message::Text {
+                                text: "x".repeat(129)
+                            }
+                        )]
+                    }
+                );
+                let payload =
+                    load_canonical_payload_in_txn(txn, scope(did), None, reference, source).await?;
+                assert_eq!(payload.text, "x".repeat(129));
+                Ok::<_, anyhow::Error>(())
+            })
         })
-    })
-    .await
-    .unwrap();
-    ConfigAccess::transact_local_write(&node, None, "test.output.conflicting_segment", |txn| {
-        let mut conflict = segment.clone();
-        conflict.payload = "y".into();
-        Box::pin(async move {
-            txn.execute_with_variables(
-                CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-                &output_segment_create_variables(&conflict)?,
-            )
-            .await
-            .map(|_| ())
-            .map_err(anyhow::Error::from)
+        .await
+        .unwrap();
+    };
+    let conflict = async |filed: &str| {
+        ConfigAccess::transact_local_write(&node, None, "test.output.conflicting_segment", |txn| {
+            let mut conflict = segment.clone();
+            conflict.payload = "y".into();
+            Box::pin(async move {
+                txn.execute_with_variables(
+                    CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
+                    &filed_under(&output_segment_create_variables(&conflict)?["input"], filed),
+                )
+                .await
+                .map(|_| ())
+                .map_err(anyhow::Error::from)
+            })
         })
-    })
-    .await
-    .unwrap();
+        .await
+        .unwrap();
+    };
+    reads_its_own_pages().await;
+    conflict(&other).await;
+    reads_its_own_pages().await;
+    conflict(&session).await;
     ConfigAccess::transact_local_readonly(&node, None, "test.output.reject_conflict", |txn| {
         let (header_id, reference, did, source) = (&header_id, &reference, &did, &source);
         Box::pin(async move {
             assert!(load_canonical_message_in_txn(txn, header_id, did, None)
                 .await
                 .is_err());
-            assert!(load_canonical_payload_in_txn(
-                txn,
-                "paged-canonical-request",
-                did,
-                None,
-                reference,
-                source
-            )
-            .await
-            .is_err());
+            assert!(
+                load_canonical_payload_in_txn(txn, scope(did), None, reference, source)
+                    .await
+                    .is_err()
+            );
             Ok::<_, anyhow::Error>(())
         })
     })

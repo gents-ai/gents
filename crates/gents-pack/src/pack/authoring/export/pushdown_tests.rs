@@ -861,3 +861,55 @@ async fn an_mcp_service_exports_directly_and_by_reference_and_installs_cleanly()
         "http://127.0.0.1:43911/mcp"
     );
 }
+
+#[nuclei::test]
+async fn exported_pack_readme_has_configuration_and_usage_and_passes_pack_check() {
+    let signed_home = gents_documents::test_support::SignedHome::start(
+        "pack-export-readme-check",
+        Default::default(),
+    )
+    .await;
+    let _worker = gents_inference::test_support::default_agent(&signed_home).await;
+    let (origin, _user, access) = signed_home.into_parts();
+    let owner = origin.node_identity.did().to_owned();
+    apply(
+        &access,
+        vec![(
+            Collection::Skill,
+            json!({
+                "node_did": owner,
+                "skill_id": "triage",
+                "name": "triage",
+                "description": "Sort tickets",
+                "instructions": "# Triage\n\nSort tickets by urgency.\n"
+            }),
+        )],
+    )
+    .await;
+
+    let out = tempfile::tempdir().unwrap();
+    let report = export_pack(
+        &access,
+        &owner,
+        &out.path().join("triage_pack"),
+        "triage_pack",
+        "fixture",
+        None,
+        &ExportSelection {
+            documents: [(Collection::Skill, "triage".to_owned())].into(),
+            ..ExportSelection::default()
+        },
+    )
+    .await
+    .unwrap();
+    let readme = std::fs::read_to_string(report.dir.join("README.md")).unwrap();
+    assert!(
+        readme.contains("## Configuration") && readme.contains("## Usage"),
+        "exported README.md must include Configuration and Usage sections:\n{readme}"
+    );
+    assert!(
+        report.check.problems.is_empty(),
+        "exported pack must pass pack check out of the box: {:#?}",
+        report.check.problems
+    );
+}

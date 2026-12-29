@@ -3,10 +3,10 @@ use std::time::Duration;
 
 use chrono::Utc;
 use gents_protocol::operations::request::{
-    MessageSendBody, MessageSendInput, MessageSendRoute, ReissueDecision, ReissueKind,
-    ReissueParent, ReissueReceipt, RequestInterruptInput, RequestInterruptReceipt, RequestLookup,
-    RequestMatches, RequestOperationError, RequestReceipt, RequestRef, RequestReissueInput,
-    RequestWaitInput,
+    BacklogStopInput, BacklogStopReceipt, BacklogStopRefusal, MessageSendBody, MessageSendInput,
+    MessageSendRoute, ReissueDecision, ReissueKind, ReissueParent, ReissueReceipt,
+    RequestInterruptInput, RequestInterruptReceipt, RequestLookup, RequestMatches,
+    RequestOperationError, RequestReceipt, RequestRef, RequestReissueInput, RequestWaitInput,
 };
 use gents_protocol::request_admission::{
     AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose,
@@ -27,12 +27,14 @@ use gents_store::subscription_source::{subscribe_collections, ChangeSubscription
 use crate::request::lifecycle::{
     build_signed_client_request, client_request_key, held_client_request, queue_user_message_input,
     send_client_request, ClientRequestScope, ExecutionOrigin, RequestIdentity, RequestSigner,
-    RequestSpec, RetryLink, TriggerLineage,
+    RequestSpec, RetryLink,
 };
 use crate::session::CanonicalRequestOutput;
 
 #[cfg(test)]
 mod conformance;
+#[cfg(test)]
+mod filed_request_tests;
 mod follow;
 mod read;
 mod reissue;
@@ -281,7 +283,6 @@ where
         input: request_input,
         delivery,
         valid_until,
-        mailbox_item_id,
     } = body?;
     if !request_input.has_authored_input(&content) {
         return Err(RequestOperationError::ContentRequired);
@@ -313,25 +314,9 @@ where
     );
     let request_input = request_input.map_err(target::user_message_error)?;
     let agent_did = agent_did?;
-    let mailbox_item_id = target::nonblank(mailbox_item_id);
-    if let Some(item_id) = mailbox_item_id.as_deref() {
-        target::validate_mailbox_cause(
-            access,
-            item_id,
-            &requester,
-            &node_did,
-            &agent_did,
-            &session_id,
-        )
-        .await?;
-    }
     let create = build_signed_client_request(
         access,
         RequestSpec {
-            trigger_lineage: TriggerLineage {
-                source_doc_id: mailbox_item_id,
-                ..TriggerLineage::default()
-            },
             input: request_input,
             valid_until: valid_until.map(rfc3339),
             retry_key: Some(client_request_key(signer.did(), &request_id)),
@@ -810,6 +795,39 @@ pub async fn interrupt_at(
         }
         Err(SessionInterruptError::Store(error)) => Err(RequestOperationError::passthrough(error)),
     }
+}
+
+/// Stops up to `limit` of the selected pending automated requests. The
+/// requests alone record progress, so the same call continues after a cancel,
+/// a failure or a restart.
+pub async fn stop_backlog(
+    access: &ConfigAccess,
+    input: BacklogStopInput,
+) -> Result<BacklogStopReceipt, RequestOperationError> {
+    use crate::request::interrupt::backlog::{self, BacklogSelection};
+    let input = input.validate()?;
+    let node_did = target::required("node_did", &input.node_did)?;
+    let selection = BacklogSelection {
+        node_did,
+        trigger_id: input.trigger_id.as_deref(),
+        agent_did: input.agent_did.as_deref(),
+    };
+    let run = backlog::stop_backlog(access, selection, input.limit)
+        .await
+        .map_err(RequestOperationError::passthrough)?;
+    Ok(BacklogStopReceipt {
+        node_did: node_did.to_owned(),
+        stopped: run.stopped,
+        refused: run
+            .refused
+            .into_iter()
+            .map(|refused| BacklogStopRefusal {
+                request_doc_id: refused.request_doc_id,
+                reason: format!("{:#}", refused.error),
+            })
+            .collect(),
+        more: run.more,
+    })
 }
 
 #[cfg(test)]

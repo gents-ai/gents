@@ -6,17 +6,15 @@ const originalConsoleError = console.error.bind(console);
 
 afterEach(async () => {
   cleanup();
-  (await import("../src/ui/preferences")).resetPreferences();
-  (await import("../src/ui/app/listViews")).resetListViews();
-  (await import("../src/ui/app/mailboxSeen")).resetMailboxSeen();
+  (await import("@/ui/preferences")).resetPreferences();
+  (await import("@/ui/app/listViews")).resetListViews();
 });
 
 beforeAll(() => {
   console.error = (...args: unknown[]) => {
     if (
       typeof args[0] === "string" &&
-      (args[0].includes("Expected static flag was missing") ||
-        args[0].includes('Each child in a list should have a unique "key" prop.'))
+      args[0].includes("Expected static flag was missing")
     ) {
       return;
     }

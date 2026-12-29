@@ -45,6 +45,8 @@ pub enum ConfigClientError {
     HomeStatusUnauthenticated(gents_protocol::home_attestation::HomeStatusRefusal),
     #[error("this read adapter does not support GraphQL variables")]
     ReadVariablesUnsupported,
+    #[error("the configuration reader does not admit rows by their owner")]
+    ConfigurationReadUnsupported,
     #[error(transparent)]
     PackApproval(#[from] super::PackApprovalError),
     #[error(transparent)]
@@ -620,9 +622,19 @@ impl ConfigClientError {
                         &error.message,
                     )
             }),
+            Self::RelationshipStatus { status, body }
+            | Self::DocumentRelationshipStatus { status, body } => {
+                denied(*status)
+                    || (matches!(
+                        *status,
+                        net::http::StatusCode::BAD_REQUEST
+                            | net::http::StatusCode::UNPROCESSABLE_ENTITY
+                    ) && gents_protocol::database_error::is_relationship_access_refusal_message(
+                        body,
+                    ))
+            }
             Self::NodePermissionStatus { status, .. }
             | Self::HttpOperationStatus { status, .. }
-            | Self::RelationshipStatus { status, .. }
             | Self::SchemaStatus { status, .. }
             | Self::SchemaOperationStatus { status, .. }
             | Self::TxBeginStatus { status, .. }
@@ -1147,7 +1159,9 @@ pub(super) fn native_relationship_denied(error: &defra_node::Error) -> bool {
     };
     matches!(
         cause,
-        acp::Error::NotManager { .. } | acp::Error::NotOwner { .. }
+        acp::Error::NotManager { .. }
+            | acp::Error::NotOwner { .. }
+            | acp::Error::LinkNotAuthorized(_)
     )
 }
 

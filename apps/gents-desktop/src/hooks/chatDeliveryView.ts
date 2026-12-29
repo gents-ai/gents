@@ -15,7 +15,6 @@ export type DeliveryAffordances = {
   view: DeliveryView;
   retry: boolean;
   discard: boolean;
-  blocksComposer: boolean;
 };
 
 export function sendStatus(draft: ChatDraft, now: number): SendStatus {
@@ -50,37 +49,30 @@ export function resendRefused(draft: ChatDraft): boolean {
 /** The view and actions for one message, bound to Lean `view`. */
 export function deliveryAffordances(
   status: SendStatus,
-  mailbox: boolean,
   refused: boolean,
 ): DeliveryAffordances {
   switch (status) {
     case "pending":
-      return { view: "sending", retry: false, discard: false, blocksComposer: mailbox };
+      return { view: "sending", retry: false, discard: false };
     case "confirmed":
       return {
         view: "delivered",
         retry: false,
         discard: false,
-        blocksComposer: mailbox,
       };
     case "failed":
       return {
         view: "failed",
         retry: !refused,
         discard: true,
-        blocksComposer: mailbox,
       };
     case "discarded":
-      return { view: "hidden", retry: false, discard: false, blocksComposer: false };
+      return { view: "hidden", retry: false, discard: false };
   }
 }
 
-export function keptRow(
-  status: SendStatus,
-  mailbox: boolean,
-  observed: boolean,
-): KeptRow | null {
-  if (mailbox || observed) return null;
+export function keptRow(status: SendStatus, observed: boolean): KeptRow | null {
+  if (observed) return null;
   return status === "pending" ? "sending" : status === "failed" ? "failed" : null;
 }
 
@@ -90,7 +82,6 @@ export function drawnInTranscript(
   sessionId: string | null,
 ): boolean {
   return (
-    !draft.mailbox &&
     !draft.queued &&
     draft.nodeDid === nodeDid &&
     draft.selectedSessionId !== null &&
@@ -118,11 +109,7 @@ export function transcriptSends(
       !drawnInTranscript(draft, nodeDid, sessionId)
     )
       continue;
-    const row = keptRow(
-      sendStatus(draft, now),
-      draft.mailbox !== undefined,
-      observed(draft.requestId),
-    );
+    const row = keptRow(sendStatus(draft, now), observed(draft.requestId));
     if (row) sends.push({ draft, row });
   }
   return sends.sort(

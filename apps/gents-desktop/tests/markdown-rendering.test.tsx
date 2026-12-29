@@ -16,8 +16,8 @@ vi.mock("react-markdown", async (load) => {
   };
 });
 
-import { Markdown } from "../src/ui/screens/Markdown";
-import { StreamText } from "../src/ui/screens/StreamText";
+import { Markdown } from "@/ui/screens/Markdown";
+import { StreamText } from "@/ui/screens/StreamText";
 
 describe("Markdown render boundary", () => {
   it("does not parse unchanged content again", () => {

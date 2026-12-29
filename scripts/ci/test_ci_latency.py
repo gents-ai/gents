@@ -89,6 +89,16 @@ class LatencyPublisherTests(unittest.TestCase):
         self.assertIn("including queue time): 1/2", self.summary.read_text())
         self.assertIn("Appended 0", self.publish().stdout)
 
+    def test_inconsistent_and_overflowing_timings_do_not_displace_valid_samples(self):
+        self.artifact("a", "1", "test:desktop", 10**400)
+        self.artifact("b", "1", "test:desktop", 12)
+        self.artifact("c", "1", "test:desktop", 15)
+        path = self.samples / "b/latency.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "total_seconds": 0}))
+        self.publish()
+        row = json.loads(self.from_data_branch("show", "ci-latency-data:latency.jsonl"))
+        self.assertEqual(row["total_seconds"], 15)
+
     def test_empty_archive_can_publish_a_summary(self):
         self.publish()
         self.assertEqual(self.from_data_branch("show", "ci-latency-data:latency.jsonl"), "")

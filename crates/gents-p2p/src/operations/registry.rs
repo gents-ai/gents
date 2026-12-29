@@ -7,8 +7,8 @@ use gents_protocol::document_query::{
 };
 use gents_protocol::graphql::graphql_rows_from_response;
 use gents_protocol::operations::p2p::{
-    peer_online, RegisteredPeer, RegistryDeregistered, RegistryDeregistration, RegistryError,
-    RegistryRegistered, RegistryRegistration,
+    peer_online, peer_row_visible, RegisteredPeer, RegistryDeregistered, RegistryDeregistration,
+    RegistryError, RegistryRegistered, RegistryRegistration,
 };
 use gents_store::config_client::ConfigAccess;
 use serde_json::Value;
@@ -94,6 +94,18 @@ fn registered_peers(
             })
         })
         .collect();
+    let online_node_dids: BTreeSet<String> = peers
+        .iter()
+        .filter(|peer| peer.online)
+        .filter_map(|peer| peer.node_did.clone())
+        .collect();
+    peers.retain(|peer| {
+        let has_online_sibling = peer
+            .node_did
+            .as_deref()
+            .is_some_and(|did| online_node_dids.contains(did));
+        peer_row_visible(peer.online, has_online_sibling)
+    });
     peers.sort_by(|left, right| left.peer_id.cmp(&right.peer_id));
     peers
 }
@@ -130,7 +142,7 @@ pub async fn register_self(
         .ok_or(RegistryError::PeerIdUnknown)?
         .to_owned();
     let templates = offered_templates(&registration.templates)?;
-    if let Some(endpoint) = access.write_endpoint() {
+    if let Some(endpoint) = access.runtime_write_endpoint() {
         return gents_store::identity::register_p2p_peer_remote(endpoint, registration)
             .await
             .map_err(passthrough);
@@ -174,6 +186,16 @@ pub async fn register_self(
         .write("p2p.registry.register", &mutation)
         .await
         .map_err(passthrough)?;
+    let _ = access
+        .write_rendered(
+            "p2p.registry.retire_rotated_peers",
+            &Delete::matching(
+                Filter::eq(peer_registry::NODE_DID, &entry.node_did)
+                    .and(Filter::ne(peer_registry::PEER_ID, &entry.peer_id)),
+            )
+            .render(),
+        )
+        .await;
     Ok(RegistryRegistered {
         peer_id: entry.peer_id,
         node_did: entry.node_did,
@@ -212,7 +234,7 @@ async fn deregister_peer(
         .map(str::trim)
         .filter(|peer_id| !peer_id.is_empty())
         .ok_or(RegistryError::PeerIdUnknown)?;
-    if let Some(endpoint) = access.write_endpoint() {
+    if let Some(endpoint) = access.runtime_write_endpoint() {
         return gents_store::identity::deregister_p2p_peer_remote(
             endpoint,
             &RegistryDeregistration {
@@ -224,13 +246,15 @@ async fn deregister_peer(
         .map_err(passthrough);
     }
     let filter = match node_did {
-        Some(node_did) => {
-            Filter::eq(peer_registry::PEER_ID, peer_id).and(Filter::eq(peer_registry::NODE_DID, node_did))
-        }
+        Some(node_did) => Filter::eq(peer_registry::PEER_ID, peer_id)
+            .and(Filter::eq(peer_registry::NODE_DID, node_did)),
         None => Filter::eq(peer_registry::PEER_ID, peer_id),
     };
     let response = access
-        .write_rendered("p2p.registry.deregister", &Delete::matching(filter).render())
+        .write_rendered(
+            "p2p.registry.deregister",
+            &Delete::matching(filter).render(),
+        )
         .await
         .map_err(passthrough)?;
     let deleted = &response["data"]["delete_PeerRegistry"];
@@ -245,4 +269,42 @@ async fn deregister_peer(
         peer_id: peer_id.to_owned(),
         removed_count,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn rotated_offline_peer_row_is_hidden_when_same_node_has_online_row() {
+        let now = Utc::now();
+        let fresh = now.to_rfc3339_opts(SecondsFormat::Secs, true);
+        let stale = (now - chrono::Duration::hours(2)).to_rfc3339_opts(SecondsFormat::Secs, true);
+        let rows = vec![
+            json!({
+                "peer_id": "old-dead-peer",
+                "node_did": "did:key:studio1",
+                "status": "online",
+                "updated_at": stale,
+            }),
+            json!({
+                "peer_id": "new-live-peer",
+                "node_did": "did:key:studio1",
+                "status": "online",
+                "updated_at": fresh,
+            }),
+            json!({
+                "peer_id": "offline-only-peer",
+                "node_did": "did:key:offline-node",
+                "status": "offline",
+                "updated_at": stale,
+            }),
+        ];
+        let peers = registered_peers(rows, &BTreeSet::new(), now);
+        let peer_ids: Vec<&str> = peers.iter().map(|p| p.peer_id.as_str()).collect();
+        assert_eq!(peer_ids, vec!["new-live-peer", "offline-only-peer"]);
+        assert!(peers[0].online);
+        assert!(!peers[1].online);
+    }
 }
