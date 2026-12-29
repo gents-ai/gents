@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use identity::Did;
 use rapidhash::{RapidHashMap, RapidHashSet};
 use serde_json::Value;
@@ -25,6 +27,14 @@ pub struct ConfigurationRows<'a, 't> {
 
 fn text<'v>(row: &'v Value, field: &str) -> &'v str {
     row.get(field).and_then(Value::as_str).unwrap_or_default()
+}
+
+fn row_tenant_id<'v>(collection: &str, node_did: &str, row: &'v Value) -> Option<Cow<'v, str>> {
+    if collection == gents_protocol::schemas::EVENT_SOURCE_CURSOR_NAME {
+        return gents_protocol::event_delivery::EventConsumer::verified_cursor_scope(node_did, row)
+            .map(|(consumer, _)| Cow::Owned(consumer.tenant_id().unwrap_or_default().to_owned()));
+    }
+    Some(Cow::Borrowed(text(row, "tenant_id")))
 }
 
 fn rows<'v>(data: &'v Value, collection: &str) -> &'v [Value] {
@@ -103,9 +113,18 @@ impl<'a, 't> ConfigurationRows<'a, 't> {
         let mut contained = RapidHashSet::default();
         for row in rows(data, collection) {
             let doc_id = text(row, "_docID");
-            let tenant_id = text(row, "tenant_id");
+            let Some(tenant_id) = row_tenant_id(collection, self.node.as_str(), row) else {
+                tracing::warn!(
+                    collection,
+                    doc_id,
+                    node_state = ?self.node_state,
+                    "leaving out a configuration row with invalid scope metadata"
+                );
+                admitted.push(false);
+                continue;
+            };
             let tenant_doc = if self.node_state == NodeState::Resolved {
-                self.tenant_document(tenant_id).await?
+                self.tenant_document(&tenant_id).await?
             } else {
                 None
             };
@@ -127,7 +146,7 @@ impl<'a, 't> ConfigurationRows<'a, 't> {
                         && !matches!(subject, Subject::AgentCatalog | Subject::NodeRecord)
                 }) {
                     if self
-                        .is_agent(owner, tenant_id, tenant_doc.as_deref())
+                        .is_agent(owner, &tenant_id, tenant_doc.as_deref())
                         .await?
                     {
                         author = Author::Agent;
@@ -332,8 +351,9 @@ impl ConfigApplyTxn<'_> {
     /// `NodeState::Unresolved` / `NodeState::Pending` when the served Node
     /// document is absent, ambiguous, or lacks a registered owner.
     /// Each row must select `_docID`, `tenant_id` when its collection has one,
-    /// and `metadata_doc_id` for an observation. Returns the document IDs of
-    /// the contained rows.
+    /// `cursor_key`, `owner_did`, `consumer`, and `source_collection` for
+    /// `EventSourceCursor`, and `metadata_doc_id` for an observation. Returns
+    /// the document IDs of the contained rows.
     pub(in crate::config_client) async fn retain_served_configuration(
         &self,
         node_did: &str,
@@ -363,5 +383,255 @@ impl ConfigApplyTxn<'_> {
             contained.extend(admission.admit(collection, data).await?);
         }
         Ok(contained)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gents_protocol::event_delivery::EventConsumer;
+    use gents_protocol::schemas::EVENT_SOURCE_CURSOR_NAME;
+    use serde_json::json;
+
+    const TEST_NODE_DID: &str = "did:key:zNodeTest";
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum CursorConsumerScope {
+        Invalid,
+        Node,
+        Tenant,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum CursorScope {
+        Refused,
+        Node,
+        Tenant,
+    }
+
+    #[test]
+    fn event_source_cursor_scope_matches_the_lean_model() {
+        gents_lean_vocab::families::identity_configuration_admission_cursor_scope::replay::<
+            CursorConsumerScope,
+            CursorScope,
+        >(|input| {
+            let owner_did = if input.owner_matches_node {
+                TEST_NODE_DID
+            } else {
+                "did:key:zOtherNode"
+            };
+            let source_collection = if input.source_collection_non_empty {
+                "AlertItem"
+            } else {
+                ""
+            };
+            let (consumer_value, canonical_key) = match input.consumer {
+                CursorConsumerScope::Invalid => (
+                    json!({ "kind": "bogus", "trigger_id": "tenant-a::on-alert" }),
+                    "invalid-consumer-key".to_owned(),
+                ),
+                CursorConsumerScope::Node => {
+                    let consumer = EventConsumer::Trigger {
+                        trigger_id: "on-alert".into(),
+                    };
+                    let key = consumer.cursor_key(owner_did, source_collection);
+                    (json!(consumer), key)
+                }
+                CursorConsumerScope::Tenant => {
+                    let consumer = EventConsumer::Trigger {
+                        trigger_id: "tenant-a::on-alert".into(),
+                    };
+                    let key = consumer.cursor_key(owner_did, source_collection);
+                    (json!(consumer), key)
+                }
+            };
+            let cursor_key = if input.cursor_key_matches {
+                canonical_key
+            } else {
+                EventConsumer::Trigger {
+                    trigger_id: "tenant-b::mismatched".into(),
+                }
+                .cursor_key(TEST_NODE_DID, "AlertItem")
+            };
+            let row = json!({
+                "cursor_key": cursor_key,
+                "owner_did": owner_did,
+                "consumer": consumer_value,
+                "source_collection": source_collection,
+            });
+            match row_tenant_id(EVENT_SOURCE_CURSOR_NAME, TEST_NODE_DID, &row) {
+                None => CursorScope::Refused,
+                Some(tenant) if tenant.is_empty() => CursorScope::Node,
+                Some(_) => CursorScope::Tenant,
+            }
+        });
+    }
+
+    fn cursor_row(owner_did: &str, consumer: &EventConsumer, source_collection: &str) -> Value {
+        json!({
+            "cursor_key": consumer.cursor_key(owner_did, source_collection),
+            "owner_did": owner_did,
+            "consumer": consumer,
+            "source_collection": source_collection,
+        })
+    }
+
+    #[test]
+    fn row_tenant_id_reads_top_level_field_for_regular_collections() {
+        assert_eq!(
+            row_tenant_id(
+                "Trigger",
+                TEST_NODE_DID,
+                &json!({ "tenant_id": "tenant-a" })
+            ),
+            Some(Cow::Borrowed("tenant-a"))
+        );
+        assert_eq!(
+            row_tenant_id("Trigger", TEST_NODE_DID, &json!({ "tenant_id": "" })),
+            Some(Cow::Borrowed(""))
+        );
+        assert_eq!(
+            row_tenant_id("Trigger", TEST_NODE_DID, &json!({})),
+            Some(Cow::Borrowed(""))
+        );
+        assert_eq!(
+            row_tenant_id("Trigger", TEST_NODE_DID, &json!({ "tenant_id": 42 })),
+            Some(Cow::Borrowed(""))
+        );
+    }
+
+    #[test]
+    fn row_tenant_id_extracts_tenant_from_valid_event_source_cursor() {
+        let tenant_trigger = EventConsumer::Trigger {
+            trigger_id: "tenant-a::on-alert".into(),
+        };
+        let tenant_callback = EventConsumer::CallbackBinding {
+            binding_id: "tenant-b::on-alert-cb".into(),
+        };
+        let node_trigger = EventConsumer::Trigger {
+            trigger_id: "node-alert".into(),
+        };
+        let node_callback = EventConsumer::CallbackBinding {
+            binding_id: "node-cb".into(),
+        };
+
+        assert_eq!(
+            row_tenant_id(
+                EVENT_SOURCE_CURSOR_NAME,
+                TEST_NODE_DID,
+                &cursor_row(TEST_NODE_DID, &tenant_trigger, "AlertItem"),
+            ),
+            Some(Cow::Owned("tenant-a".into()))
+        );
+        assert_eq!(
+            row_tenant_id(
+                EVENT_SOURCE_CURSOR_NAME,
+                TEST_NODE_DID,
+                &cursor_row(TEST_NODE_DID, &tenant_callback, "AlertItem"),
+            ),
+            Some(Cow::Owned("tenant-b".into()))
+        );
+        assert_eq!(
+            row_tenant_id(
+                EVENT_SOURCE_CURSOR_NAME,
+                TEST_NODE_DID,
+                &cursor_row(TEST_NODE_DID, &node_trigger, "AlertItem"),
+            ),
+            Some(Cow::Owned(String::new()))
+        );
+        assert_eq!(
+            row_tenant_id(
+                EVENT_SOURCE_CURSOR_NAME,
+                TEST_NODE_DID,
+                &cursor_row(TEST_NODE_DID, &node_callback, "AlertItem"),
+            ),
+            Some(Cow::Owned(String::new()))
+        );
+    }
+
+    #[test]
+    fn row_tenant_id_refuses_invalid_or_mismatched_event_source_cursor() {
+        let tenant_a = EventConsumer::Trigger {
+            trigger_id: "tenant-a::decoy".into(),
+        };
+        let tenant_b = EventConsumer::Trigger {
+            trigger_id: "tenant-b::on-alert".into(),
+        };
+        let node_trigger = EventConsumer::Trigger {
+            trigger_id: "on-alert".into(),
+        };
+        let valid_key = tenant_a.cursor_key(TEST_NODE_DID, "AlertItem");
+
+        for row in [
+            json!({}),
+            json!({ "tenant_id": "tenant-a" }),
+            json!({
+                "cursor_key": valid_key,
+                "owner_did": TEST_NODE_DID,
+                "source_collection": "AlertItem",
+            }),
+            json!({
+                "cursor_key": valid_key,
+                "owner_did": TEST_NODE_DID,
+                "consumer": null,
+                "source_collection": "AlertItem",
+            }),
+            json!({
+                "cursor_key": valid_key,
+                "owner_did": TEST_NODE_DID,
+                "consumer": "tenant-a::decoy",
+                "source_collection": "AlertItem",
+            }),
+            json!({
+                "cursor_key": valid_key,
+                "owner_did": TEST_NODE_DID,
+                "consumer": { "kind": "unknown", "trigger_id": "tenant-a::decoy" },
+                "source_collection": "AlertItem",
+            }),
+            json!({
+                "cursor_key": valid_key,
+                "owner_did": TEST_NODE_DID,
+                "consumer": { "kind": "trigger", "trigger_id": "tenant-a::decoy", "extra": true },
+                "source_collection": "AlertItem",
+            }),
+            json!({
+                "cursor_key": node_trigger.cursor_key(TEST_NODE_DID, "AlertItem"),
+                "owner_did": TEST_NODE_DID,
+                "consumer": tenant_a,
+                "source_collection": "AlertItem",
+            }),
+            json!({
+                "cursor_key": tenant_b.cursor_key(TEST_NODE_DID, "AlertItem"),
+                "owner_did": TEST_NODE_DID,
+                "consumer": tenant_a,
+                "source_collection": "AlertItem",
+            }),
+            json!({
+                "cursor_key": tenant_a.cursor_key("did:key:zOtherNode", "AlertItem"),
+                "owner_did": "did:key:zOtherNode",
+                "consumer": tenant_a,
+                "source_collection": "AlertItem",
+            }),
+            json!({
+                "cursor_key": tenant_a.cursor_key(TEST_NODE_DID, "OtherCollection"),
+                "owner_did": TEST_NODE_DID,
+                "consumer": tenant_a,
+                "source_collection": "AlertItem",
+            }),
+            json!({
+                "cursor_key": tenant_a.cursor_key(TEST_NODE_DID, ""),
+                "owner_did": TEST_NODE_DID,
+                "consumer": tenant_a,
+                "source_collection": "",
+            }),
+        ] {
+            assert_eq!(
+                row_tenant_id(EVENT_SOURCE_CURSOR_NAME, TEST_NODE_DID, &row),
+                None,
+                "invalid or mismatched EventSourceCursor must be refused outright: {row}"
+            );
+        }
     }
 }

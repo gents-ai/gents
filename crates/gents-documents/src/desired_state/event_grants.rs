@@ -357,12 +357,13 @@ async fn rebind_cursor(
         return Ok(());
     }
     if let Some((agent, collection)) = old {
-        if let Some(cursor) =
-            crate::event_source_cursor::load_for_source(txn, owner, consumer, collection).await?
+        if let Some(cursor_doc_id) =
+            crate::event_source_cursor::admitted_doc_id_for_source(txn, owner, consumer, collection)
+                .await?
         {
             txn.request_owner_staged(
                 &gents_protocol::owner_staged::OwnerStagedChange::EventCursorWriter {
-                    cursor_doc_id: cursor.doc_id.clone(),
+                    cursor_doc_id,
                     agent_did: identity::Did::new(agent)?.to_string(),
                 },
                 false,
@@ -371,12 +372,13 @@ async fn rebind_cursor(
         }
     }
     if let Some((agent, collection)) = new {
-        if let Some(cursor) =
-            crate::event_source_cursor::load_for_source(txn, owner, consumer, collection).await?
+        if let Some(cursor_doc_id) =
+            crate::event_source_cursor::admitted_doc_id_for_source(txn, owner, consumer, collection)
+                .await?
         {
             txn.request_owner_staged(
                 &gents_protocol::owner_staged::OwnerStagedChange::EventCursorWriter {
-                    cursor_doc_id: cursor.doc_id.clone(),
+                    cursor_doc_id,
                     agent_did: identity::Did::new(agent)?.to_string(),
                 },
                 true,
