@@ -21,7 +21,8 @@ export default defineConfig({
     ],
     setupFiles: ["./tests/polyfills.ts", "./tests/setup.ts"],
     // Put back whatever a test spied on or stubbed before the next one runs,
-    // even when it failed before its own cleanup.
+    // even when it failed before its own cleanup. That includes the first test,
+    // so set them in a test or beforeEach, not at the top of a file.
     restoreMocks: true,
     unstubGlobals: true,
     unstubEnvs: true,

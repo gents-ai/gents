@@ -401,7 +401,7 @@ it("persists confirmation before acknowledgement and recovers a lost acknowledge
   const request = f.control.mock.calls[0][0];
   f.read.mockResolvedValue(applied(request));
   f.ack.mockImplementationOnce(async () => {
-    expect.soft(loadGoalDrafts().goalDrafts[0].result).toEqual(result(request));
+    expect.soft(loadGoalDrafts().goalDrafts[0]?.result).toEqual(result(request));
     throw new Error("Acknowledgement reply was lost");
   });
   await f.actions().recoverGoalChange(request.commandId!);
