@@ -131,9 +131,30 @@ nuclei::task_local! {
     static SUCCESSFUL_MUTATION_TRACE: Arc<std::sync::Mutex<Vec<Option<&'static str>>>>;
 }
 
+struct SigningConnectionReset {
+    after: usize,
+    count: AtomicUsize,
+}
+
+nuclei::task_local! {
+    static SIGNING_CONNECTION_RESET: Arc<SigningConnectionReset>;
+}
+
 pub(super) async fn after_successful_mutation_for_test(
     operation: Option<&'static str>,
 ) -> Result<()> {
+    if let Ok(reset) = SIGNING_CONNECTION_RESET.try_with(Arc::clone) {
+        if reset.count.fetch_add(1, Ordering::Relaxed) + 1 == reset.after {
+            return Err(ConfigClientError::ClientAgentSigning(Box::new(
+                super::super::client_signed_socket::ClientSignedTransportError::Session(
+                    db::stream::signing::ClientSigningError::Connection(
+                        "WebSocket protocol error: Connection reset without closing handshake"
+                            .to_owned(),
+                    ),
+                ),
+            )));
+        }
+    }
     let Ok(fault) = SUCCESSFUL_MUTATION_FAULT.try_with(Arc::clone) else {
         return Ok(());
     };
@@ -334,6 +355,25 @@ pub(super) async fn pause_embedded_finalization_for_test(boundary: EmbeddedFinal
 }
 
 impl ConfigApplyTxn<'_> {
+    /// Resets the signing connection of the `after`-th successful mutation of
+    /// `future`, once: the mutation is staged on the server and the client
+    /// sees the connection lost, as when a peer drops it mid-conversation.
+    pub async fn with_signing_connection_reset_after<F>(after: usize, future: F) -> F::Output
+    where
+        F: Future,
+    {
+        assert!(after > 0);
+        SIGNING_CONNECTION_RESET
+            .scope(
+                Arc::new(SigningConnectionReset {
+                    after,
+                    count: AtomicUsize::new(0),
+                }),
+                future,
+            )
+            .await
+    }
+
     pub async fn with_embedded_before_commit_pause<F>(
         reached: Arc<nuclei::sync::Notify>,
         release: Arc<nuclei::sync::Notify>,

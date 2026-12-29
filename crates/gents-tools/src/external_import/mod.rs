@@ -1,4 +1,6 @@
 pub mod adapters;
+#[cfg(test)]
+mod bulk_tests;
 pub mod chunking;
 mod env_apply;
 pub mod filter;

@@ -470,6 +470,49 @@ impl ConfigAccess {
         .await
     }
 
+    /// [`Self::transact_signed_conflict_rebuild`] for a unit of writes the
+    /// caller can repeat without effect: stable identities, and a callback
+    /// that skips what already exists. When an attempt is lost before it can
+    /// commit ([`ConfigClientError::is_lost_before_commit`]: the signing
+    /// connection reset, or the transaction's authorization expired before a
+    /// turn), the unit runs again on a fresh transaction, up to four attempts.
+    /// Any other failure, and any failure of the commit itself, is returned
+    /// unrepeated.
+    pub async fn transact_signed_replayable_unit<'a, T, E, F>(
+        &'a self,
+        operation: &'static str,
+        callback: F,
+    ) -> Result<T, E>
+    where
+        T: Send + 'a,
+        E: TransactionFailure + From<ConfigClientError> + Send + 'a,
+        F: for<'txn> Fn(&'txn ConfigApplyTxn<'a>) -> BoxFuture<'txn, Result<T, E>>
+            + Send
+            + Clone
+            + 'a,
+    {
+        const ATTEMPTS: u32 = 4;
+        const BACKOFF: std::time::Duration = std::time::Duration::from_millis(250);
+        let mut attempt = 1;
+        loop {
+            let result = self
+                .transact_signed_conflict_rebuild(operation, callback.clone())
+                .await;
+            match &result {
+                Err(error)
+                    if attempt < ATTEMPTS
+                        && error
+                            .config_client_error()
+                            .is_some_and(ConfigClientError::is_lost_before_commit) =>
+                {
+                    nuclei::time::sleep(BACKOFF * attempt).await;
+                    attempt += 1;
+                }
+                _ => return result,
+            }
+        }
+    }
+
     fn signed_conflict_rebuild_mode(&self) -> TransactionMode {
         match self.write_route() {
             WriteRoute::Http(endpoint)

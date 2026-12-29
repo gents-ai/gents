@@ -932,6 +932,32 @@ impl ConfigClientError {
         matches!(self.access(), Self::StorageFailure(_))
     }
 
+    /// Whether the attempt failed before it could commit, on the transaction's
+    /// own carrier: the signing connection was lost, or its authorization
+    /// expired before a turn ran. The transaction stays uncommitted, so a
+    /// unit whose writes are idempotent may run again on a fresh transaction.
+    pub fn is_lost_before_commit(&self) -> bool {
+        use gents_protocol::database_error::is_authorization_expired_message;
+
+        match self.access() {
+            Self::ClientAgentSigning(source) => matches!(
+                source.as_ref(),
+                super::client_signed_socket::ClientSignedTransportError::Session(
+                    db::stream::signing::ClientSigningError::Connection(_)
+                )
+            ),
+            Self::ClientAgentConnection(_) => true,
+            Self::RelationshipStatus { status, body }
+            | Self::DocumentRelationshipStatus { status, body } => {
+                *status == net::http::StatusCode::FORBIDDEN
+                    && is_authorization_expired_message(body)
+            }
+            other => other.database_failure().is_some_and(
+                gents_protocol::database_error::GraphqlFailure::is_authorization_expired,
+            ),
+        }
+    }
+
     /// A caller stopped waiting while the native operation stays owned by its
     /// worker, so the outcome of that operation is not yet known.
     pub(crate) fn native_operation_abandoned(&self) -> bool {
@@ -1437,6 +1463,43 @@ mod tests {
         assert_eq!(
             rich,
             "graphql returned errors: permission denied (code=PERMISSION_DENIED); invalid input (code=INVALID_INPUT, path=update_Shipment.status)"
+        );
+    }
+}
+
+#[cfg(test)]
+mod lost_before_commit_tests {
+    use super::ConfigClientError;
+    use gents_protocol::database_error::AUTHORIZATION_EXPIRED_BEFORE_TURN;
+
+    fn relationship(status: net::http::StatusCode, body: &str) -> ConfigClientError {
+        ConfigClientError::RelationshipStatus {
+            status,
+            body: body.to_owned(),
+        }
+    }
+
+    #[test]
+    fn only_attempts_that_never_reached_a_commit_are_lost() {
+        let reset = ConfigClientError::ClientAgentSigning(Box::new(
+            super::super::client_signed_socket::ClientSignedTransportError::Session(
+                db::stream::signing::ClientSigningError::Connection(
+                    "WebSocket protocol error: Connection reset without closing handshake"
+                        .to_owned(),
+                ),
+            ),
+        ));
+        assert!(reset.is_lost_before_commit());
+        let expired = format!("permission denied: {AUTHORIZATION_EXPIRED_BEFORE_TURN}");
+        assert!(relationship(net::http::StatusCode::FORBIDDEN, &expired).is_lost_before_commit());
+        assert!(!relationship(
+            net::http::StatusCode::FORBIDDEN,
+            "permission denied: no access"
+        )
+        .is_lost_before_commit());
+        assert!(
+            !relationship(net::http::StatusCode::INTERNAL_SERVER_ERROR, &expired)
+                .is_lost_before_commit()
         );
     }
 }

@@ -1,0 +1,242 @@
+use std::io::Write;
+
+use gents_session::test_support::AgentHome;
+use gents_store::config_client::{count_statements, ConfigApplyTxn, StatementCounts};
+use gents_store::identity::NodeIdentity as _;
+use serde_json::{json, Value};
+
+use super::types::ImportApplyReport;
+use super::{apply_import, ImportOptions, ImportRoots, ImportTarget};
+
+const TURNS: usize = 600;
+const ASSISTANT_TURNS: usize = TURNS / 2;
+const UNIT_TURNS_BOUND: usize = 3;
+
+struct Session {
+    dir: tempfile::TempDir,
+}
+
+impl Session {
+    fn new(turns: usize) -> anyhow::Result<Self> {
+        let dir = tempfile::tempdir()?;
+        let project = dir.path().join("projects/-bulk");
+        std::fs::create_dir_all(&project)?;
+        let mut file = std::io::BufWriter::new(std::fs::File::create(project.join("bulk.jsonl"))?);
+        for turn in 0..turns {
+            let message = if turn % 2 == 0 {
+                json!({"role": "user", "content": format!("Question {turn} about the import.")})
+            } else {
+                json!({
+                    "role": "assistant",
+                    "id": format!("msg-{turn}"),
+                    "model": "fixture",
+                    "content": format!("Answer {turn} about the import."),
+                    "usage": {"input_tokens": 120, "output_tokens": 30}
+                })
+            };
+            let line = json!({
+                "type": message["role"],
+                "message": message,
+                "sessionId": "bulk-session",
+                "uuid": format!("bulk-{turn}"),
+                "cwd": dir.path(),
+                "timestamp": format!("2026-12-01T12:{:02}:{:02}Z", turn / 60, turn % 60)
+            });
+            writeln!(file, "{line}")?;
+        }
+        file.flush()?;
+        Ok(Self { dir })
+    }
+
+    async fn import(&self, home: &AgentHome) -> anyhow::Result<ImportApplyReport> {
+        let roots = ImportRoots {
+            claude_dir: Some(self.dir.path().to_owned()),
+            ..Default::default()
+        };
+        let options = ImportOptions {
+            include_env: false,
+            include_tmp: true,
+            ..Default::default()
+        };
+        let target = ImportTarget {
+            node_did: home.home.node_did(),
+            agent_did: home.agent_did(),
+            requester_did: Some(home.home.user.did()),
+        };
+        Ok(apply_import(&home.home.user_access, &target, &roots, &options, None).await?)
+    }
+}
+
+async fn rows(home: &AgentHome, collection: &str, field: &str) -> anyhow::Result<Vec<Value>> {
+    let query = format!("query {{ {collection} {{ {field} }} }}");
+    let response = home
+        .home
+        .user_access
+        .execute_with_variables(&query, &json!({}))
+        .await?;
+    Ok(response["data"][collection]
+        .as_array()
+        .cloned()
+        .unwrap_or_default())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Stored {
+    sequences: Vec<u64>,
+    calls: usize,
+    chunk_hashes: Vec<String>,
+    cursors: Vec<(String, i64)>,
+}
+
+async fn stored(home: &AgentHome) -> anyhow::Result<Stored> {
+    let mut sequences: Vec<u64> = rows(home, "AgentMessage", "sequence")
+        .await?
+        .iter()
+        .map(|row| row["sequence"].as_u64().expect("sequence"))
+        .collect();
+    sequences.sort_unstable();
+    let mut chunk_hashes: Vec<String> = rows(home, "SessionSearchChunk", "content_hash")
+        .await?
+        .iter()
+        .map(|row| row["content_hash"].as_str().expect("hash").to_owned())
+        .collect();
+    chunk_hashes.sort_unstable();
+    let cursors = rows(home, "ExternalImportCursor", "status last_step_index")
+        .await?
+        .iter()
+        .map(|row| {
+            (
+                row["status"].as_str().expect("status").to_owned(),
+                row["last_step_index"].as_i64().expect("last step"),
+            )
+        })
+        .collect();
+    Ok(Stored {
+        sequences,
+        calls: rows(home, "InferenceCall", "_docID").await?.len(),
+        chunk_hashes,
+        cursors,
+    })
+}
+
+fn assert_complete(stored: &Stored) {
+    let expected: Vec<u64> = stored
+        .sequences
+        .first()
+        .map_or_else(Vec::new, |first| (*first..*first + TURNS as u64).collect());
+    assert_eq!(
+        stored.sequences, expected,
+        "every turn is written exactly once, in a contiguous run"
+    );
+    assert_eq!(stored.calls, ASSISTANT_TURNS);
+    assert!(!stored.chunk_hashes.is_empty());
+    let mut unique = stored.chunk_hashes.clone();
+    unique.dedup();
+    assert_eq!(unique, stored.chunk_hashes, "no chunk is written twice");
+    assert_eq!(stored.cursors.len(), 1);
+    assert_eq!(stored.cursors[0].0, "imported");
+}
+
+fn creating(counts: &StatementCounts, collection: &str) -> usize {
+    let needle = format!("create_{collection}(");
+    counts
+        .statements()
+        .filter(|(_, document)| document.contains(&needle))
+        .count()
+}
+
+#[nuclei::test]
+async fn bulk_import_writes_each_record_once_and_replays_empty() -> anyhow::Result<()> {
+    let home = AgentHome::start("bulk-import-records").await;
+    let session = Session::new(TURNS)?;
+
+    let first = session.import(&home).await?;
+    assert!(first.errors.is_empty(), "{:?}", first.errors);
+    assert_eq!(first.sessions_imported, 1);
+    assert_eq!(first.messages_written, TURNS);
+    assert_eq!(first.inference_calls_written, ASSISTANT_TURNS);
+    assert!(first.chunks_indexed > 0);
+    let written = stored(&home).await?;
+    assert_complete(&written);
+
+    let (replay, counts) = count_statements(session.import(&home)).await;
+    let replay = replay?;
+    assert!(replay.errors.is_empty(), "{:?}", replay.errors);
+    assert_eq!(replay.sessions_unchanged, 1);
+    assert_eq!(
+        (
+            replay.messages_written,
+            replay.inference_calls_written,
+            replay.chunks_indexed
+        ),
+        (0, 0, 0)
+    );
+    assert_eq!(counts.mutations(), 0, "a replay writes nothing");
+    assert_eq!(stored(&home).await?, written);
+    Ok(())
+}
+
+#[nuclei::test]
+async fn bulk_import_statements_per_session_do_not_grow_per_record() -> anyhow::Result<()> {
+    let home = AgentHome::start("bulk-import-statements").await;
+    let session = Session::new(TURNS)?;
+
+    let ((report, counts), signed_mutations) = ConfigApplyTxn::with_successful_mutation_failure_and_trace(
+        None,
+        count_statements(session.import(&home)),
+    )
+    .await;
+    let report = report?;
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    assert_eq!(report.messages_written, TURNS);
+    assert!(
+        signed_mutations.len() <= 12 * UNIT_TURNS_BOUND,
+        "{} signed mutations for {TURNS} turns",
+        signed_mutations.len()
+    );
+
+    let messages = creating(&counts, "AgentMessage");
+    let calls = creating(&counts, "InferenceCall");
+    let chunks = creating(&counts, "SessionSearchChunk");
+    assert!(
+        (2..=UNIT_TURNS_BOUND).contains(&messages),
+        "{TURNS} turns are a few bounded batches, not one statement each: {messages}"
+    );
+    assert!(
+        (1..=UNIT_TURNS_BOUND).contains(&calls),
+        "{calls} call batches"
+    );
+    assert!(
+        (1..=UNIT_TURNS_BOUND).contains(&chunks),
+        "{chunks} chunk batches"
+    );
+    assert!(
+        counts.mutations() <= 12 * UNIT_TURNS_BOUND,
+        "{} mutations",
+        counts.mutations()
+    );
+    assert!(
+        counts.total() < TURNS / 4,
+        "{} statements for {TURNS} turns",
+        counts.total()
+    );
+    Ok(())
+}
+
+#[nuclei::test]
+async fn signing_connection_reset_mid_session_is_retried_without_duplicates() -> anyhow::Result<()>
+{
+    let home = AgentHome::start("bulk-import-reset").await;
+    let session = Session::new(TURNS)?;
+
+    let report =
+        ConfigApplyTxn::with_signing_connection_reset_after(4, session.import(&home)).await?;
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    assert_eq!(report.messages_written, TURNS);
+    assert_eq!(report.inference_calls_written, ASSISTANT_TURNS);
+    assert_complete(&stored(&home).await?);
+
+    let replay = session.import(&home).await?;
+    assert_eq!(replay.messages_written, 0);
+    Ok(())
+}

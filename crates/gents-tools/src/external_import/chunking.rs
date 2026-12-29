@@ -3,7 +3,9 @@ use anyhow::{Context as _, Result};
 use gents_documents::memory_chunking::ChunkCut;
 use gents_protocol::document_query::{fields::session_search_chunk, Filter, Query, Selection};
 use gents_protocol::output::MessageRole;
-use gents_store::config_client::{ConfigAccess, ConfigApplyTxn, ResourceRelationship};
+use gents_store::config_client::{
+    ActorRelationship, ConfigAccess, ConfigApplyTxn, ResourceRelationship,
+};
 use gents_store::graphql::escape_graphql_string;
 use rapidhash::RapidHashSet;
 use serde::Serialize;
@@ -458,7 +460,7 @@ pub(crate) async fn supersede_chunk_docs(
         let batch_owned = batch.to_vec();
         let ts_owned = superseded_at.to_owned();
         access
-            .transact_signed_conflict_rebuild("external_import.supersede_chunks", |txn| {
+            .transact_signed_replayable_unit("external_import.supersede_chunks", |txn| {
                 let ids = batch_owned.clone();
                 let ts = ts_owned.clone();
                 Box::pin(async move { supersede_chunk_docs_in_txn(txn, &ids, &ts).await })
@@ -497,8 +499,6 @@ pub(crate) async fn write_session_chunks_in_txn(
     if chunks.is_empty() {
         return Ok(0);
     }
-    const CREATE_CHUNK_MUTATION: &str =
-        "mutation($input: SessionSearchChunkMutationInputArg!) { create_SessionSearchChunk(input: $input) { _docID } }";
     const CREATE_CHUNK_BATCH_MUTATION: &str =
         "mutation($input: [SessionSearchChunkMutationInputArg!]!) { create_SessionSearchChunk(input: $input) { _docID } }";
 
@@ -533,7 +533,6 @@ pub(crate) async fn write_session_chunks_in_txn(
     let doc_ids = txn
         .execute_client_signed_create_batch(
             CREATE_CHUNK_BATCH_MUTATION,
-            CREATE_CHUNK_MUTATION,
             inputs,
             gents_protocol::schemas::SESSION_SEARCH_CHUNK,
         )
@@ -552,10 +551,16 @@ pub(crate) async fn write_session_chunks_in_txn(
         .collect();
     txn.add_resource_relationships(&links).await?;
     let agent = identity::Did::new(scope.agent_did)?;
-    for doc_id in &doc_ids {
-        txn.add_actor_relationship("SessionSearchChunk", doc_id, "working_agent", &agent)
-            .await?;
-    }
+    let working: Vec<ActorRelationship<'_>> = doc_ids
+        .iter()
+        .map(|doc_id| ActorRelationship {
+            collection: "SessionSearchChunk",
+            doc_id,
+            relation: "working_agent",
+            actor: &agent,
+        })
+        .collect();
+    txn.add_actor_relationships(&working).await?;
     Ok(doc_ids.len())
 }
 
