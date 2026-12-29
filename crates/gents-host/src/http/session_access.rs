@@ -113,11 +113,12 @@ fn refusal(error: SessionOperationError) -> Response {
         | SessionOperationError::RequesterMissing { .. } => StatusCode::FORBIDDEN,
         SessionOperationError::Passthrough(_)
             if gents_store::config_client::access_error(&error)
-                .is_some_and(|error| error.is_permission_denied()) =>
+                .is_some_and(|error| error.is_permission_denied() || error.is_create_refused()) =>
         {
             StatusCode::FORBIDDEN
         }
         SessionOperationError::FieldRequired(_)
+        | SessionOperationError::InvalidDid { .. }
         | SessionOperationError::InvalidDocument { .. }
         | SessionOperationError::RevisionOutOfRange { .. }
         | SessionOperationError::ForkSourceBusy { .. }
@@ -135,3 +136,7 @@ fn refusal(error: SessionOperationError) -> Response {
     };
     failure(status, &error.to_string())
 }
+
+#[cfg(test)]
+#[path = "session_access_tests.rs"]
+mod tests;

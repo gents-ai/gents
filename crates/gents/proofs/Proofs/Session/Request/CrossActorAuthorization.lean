@@ -86,6 +86,7 @@ structure Observation where
   sessionUpdate : Bool
   sessionReply : Bool := false
   agentInvoke : Bool
+  requesterAgentInvoke : Bool := true
   requesterNodePermission : Bool
   transientFailure : Bool := false
   deriving Repr
@@ -112,8 +113,16 @@ def sessionAccess (observation : Observation) : Bool :=
 def agentAccess (observation : Observation) : Bool :=
   observation.agentInvoke && observation.requesterNodePermission
 
-def replyAccess (observation : Observation) : Bool :=
-  observation.sessionReply && observation.requesterNodePermission
+/-- A non-requester session `replier` may reply without holding Agent-wide
+`invoke` itself, provided the session's requester still holds Agent `invoke`.
+Decision: a session owner whose Agent `invoke` was revoked cannot bypass
+revocation either by replying to its own session or through a granted
+`replier`. -/
+def replyAccess (intent : Intent) (observation : Observation) : Bool :=
+  intent.author != intent.requester &&
+    observation.sessionReply &&
+    observation.requesterNodePermission &&
+    observation.requesterAgentInvoke
 
 def sessionMatches (intent : Intent) (named : NamedSession) : Bool :=
   named.agent == intent.selectedAgent && named.requester == intent.requester
@@ -144,7 +153,8 @@ def decideClaim (intent : Intent) (observation : Observation) : Decision :=
         | some agent =>
           if bound intent observation && owner == intent.author && sessionMatches intent named &&
               agentMatches intent agent &&
-              ((sessionAccess observation && agentAccess observation) || replyAccess observation) then
+              ((sessionAccess observation && agentAccess observation) ||
+                replyAccess intent observation) then
             .claimed
           else .denied
 
@@ -237,6 +247,7 @@ inductive Write where
   | revokeSessionUpdate | grantSessionUpdate
   | revokeSessionReply | grantSessionReply
   | revokeInvoke | grantInvoke
+  | revokeRequesterInvoke | grantRequesterInvoke
   | revokeNodePermission | grantNodePermission
   /-- An update to the Agent document that changes no fact the claim decides on. -/
   | touchAgent
@@ -249,6 +260,8 @@ def Write.apply (observation : Observation) : Write → Observation
   | .grantSessionReply => { observation with sessionReply := true }
   | .revokeInvoke => { observation with agentInvoke := false }
   | .grantInvoke => { observation with agentInvoke := true }
+  | .revokeRequesterInvoke => { observation with requesterAgentInvoke := false }
+  | .grantRequesterInvoke => { observation with requesterAgentInvoke := true }
   | .revokeNodePermission => { observation with requesterNodePermission := false }
   | .grantNodePermission => { observation with requesterNodePermission := true }
   | .touchAgent => observation
@@ -294,6 +307,25 @@ no claim proceeds for a signer without it. -/
 theorem missing_node_permission_cannot_claim (intent : Intent) (observation : Observation)
     (crossActor : (intent.author == intent.selectedAgent) = false)
     (revoked : observation.requesterNodePermission = false) :
+    decideClaim intent observation ≠ .claimed := by
+  unfold decideClaim
+  repeat' split
+  all_goals simp_all [sessionAccess, agentAccess, replyAccess]
+
+theorem owner_cannot_self_reply_without_agent_invoke (intent : Intent) (observation : Observation)
+    (crossActor : (intent.author == intent.selectedAgent) = false)
+    (sameRequester : intent.author = intent.requester)
+    (noInvoke : observation.agentInvoke = false) :
+    decideClaim intent observation ≠ .claimed := by
+  unfold decideClaim
+  repeat' split
+  all_goals simp_all [sessionAccess, agentAccess, replyAccess]
+
+theorem replier_cannot_claim_after_requester_invoke_revoked
+    (intent : Intent) (observation : Observation)
+    (crossActor : (intent.author == intent.selectedAgent) = false)
+    (noSignerInvoke : observation.agentInvoke = false)
+    (noRequesterInvoke : observation.requesterAgentInvoke = false) :
     decideClaim intent observation ≠ .claimed := by
   unfold decideClaim
   repeat' split
@@ -592,6 +624,17 @@ def cases : List Case :=
       observation := { collaboratorObservation with
         sessionUpdate := false, agentInvoke := false, sessionReply := true },
       race := [.revokeSessionReply, .grantSessionReply] }
+  , { name := "owner_self_reply_denied", intent := exampleIntent,
+      observation := { permittedObservation with
+        agentInvoke := false, sessionReply := true, requesterAgentInvoke := false } }
+  , { name := "replier_after_owner_invoke_revoked", intent := collaboratorIntent,
+      observation := { collaboratorObservation with
+        sessionUpdate := false, agentInvoke := false, sessionReply := true,
+        requesterAgentInvoke := false } }
+  , { name := "replier_owner_invoke_revoked_before_commit", intent := collaboratorIntent,
+      observation := { collaboratorObservation with
+        sessionUpdate := false, agentInvoke := false, sessionReply := true },
+      race := [.revokeRequesterInvoke] }
   , { name := "native_commit_conflict", race := [.touchAgent] }
   , { name := "denial_commit_conflict", observation := deniedObservation, race := [.touchAgent] }
   , { name := "denial_regrant_conflict", intent := collaboratorIntent,
@@ -626,6 +669,8 @@ def Write.wire : Write → String
   | .grantSessionReply => "grant_session_reply"
   | .revokeInvoke => "revoke_invoke"
   | .grantInvoke => "grant_invoke"
+  | .revokeRequesterInvoke => "revoke_requester_invoke"
+  | .grantRequesterInvoke => "grant_requester_invoke"
   | .revokeNodePermission => "revoke_node_permission"
   | .grantNodePermission => "grant_node_permission"
   | .touchAgent => "touch_agent"

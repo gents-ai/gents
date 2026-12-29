@@ -141,7 +141,7 @@ pub async fn list(
     };
     let mut query = Query::select(grant_selection());
     if let Some(doc_id) = session_doc_id.as_deref() {
-        query = query.filter(Filter::eq(fields::SESSION_DOC_ID, doc_id));
+        query = query.filter(Filter::eq(fields::FILED_UNDER_ID, doc_id));
     }
     let response = access.read(&query.render()).await.map_err(passthrough)?;
     let mut grants = decode_grants(&response)

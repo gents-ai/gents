@@ -12,6 +12,7 @@ use serde_json::{json, Map, Value};
 enum Actor {
     OtherAgent,
     SessionWriter,
+    Replier,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug, serde::Deserialize)]
@@ -29,6 +30,7 @@ enum Resource {
     GoalControls,
     SessionInterrupts,
     DeliveredRequests,
+    SessionAccessGrants,
 }
 
 impl Resource {
@@ -38,6 +40,7 @@ impl Resource {
             Self::GoalControls => "goal_controls",
             Self::SessionInterrupts => "session_interrupts",
             Self::DeliveredRequests => "delivered_requests",
+            Self::SessionAccessGrants => "session_access_grants",
         }
     }
 }
@@ -137,7 +140,7 @@ impl Scope {
                     agent.did().to_owned(),
                 )
             }
-            Actor::SessionWriter => {
+            Actor::SessionWriter | Actor::Replier => {
                 let key = key();
                 let did = key.did().parse().unwrap();
                 GrantSet::AgentBaseline
@@ -381,9 +384,34 @@ impl FiledScope {
         let scope = Scope::start(actor).await;
         let runtime = BootedRuntime::boot(&scope.home, DocumentRuntimeOptions::default()).await;
         let (request, _) = scope.turn("other", "r-other", "first").await;
+        let other = scope.session_doc("other").await;
+        let own = scope.own_session().await;
+        if actor == Actor::Replier {
+            let did: identity::Did = scope.did.parse().unwrap();
+            actor_in_txn(
+                &scope.home.home.user_access,
+                "Agent",
+                &scope.agent_doc,
+                "session_writer",
+                &did,
+                true,
+            )
+            .await
+            .unwrap();
+            actor_in_txn(
+                &scope.home.home.user_access,
+                "AgentSession",
+                &other,
+                "replier",
+                &did,
+                false,
+            )
+            .await
+            .unwrap();
+        }
         Self {
-            other: scope.session_doc("other").await,
-            own: scope.own_session().await,
+            other,
+            own,
             scope,
             runtime,
             request,
@@ -395,12 +423,14 @@ impl FiledScope {
 async fn session_rows_are_filed_as_the_lean_model_accepts_them() {
     let other_agent = FiledScope::start(Actor::OtherAgent).await;
     let session_writer = FiledScope::start(Actor::SessionWriter).await;
+    let replier = FiledScope::start(Actor::Replier).await;
     for case in
         gents_lean_vocab::families::session_filing_accepts::cases::<Filing, Resource, Actor>()
     {
         let home = match case.input.writer {
             Actor::OtherAgent => &other_agent,
             Actor::SessionWriter => &session_writer,
+            Actor::Replier => &replier,
         };
         let session = match case.input.filing {
             Filing::Nowhere | Filing::OwnSession => &home.own,
@@ -452,6 +482,7 @@ async fn session_rows_are_filed_as_the_lean_model_accepts_them() {
     }
     other_agent.runtime.shutdown().await.unwrap();
     session_writer.runtime.shutdown().await.unwrap();
+    replier.runtime.shutdown().await.unwrap();
 }
 
 async fn a_row_under_ones_own_session_is_not_relinked(actor: Actor) {

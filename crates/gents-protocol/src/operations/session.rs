@@ -362,6 +362,8 @@ impl std::fmt::Display for ResumeBlocker {
 pub enum SessionOperationError {
     #[error("{0} is required")]
     FieldRequired(&'static str),
+    #[error("{field} must be a valid DID, got {value:?}")]
+    InvalidDid { field: &'static str, value: String },
     #[error("this operation needs an authenticated client identity")]
     IdentityRequired,
     #[error("session {session_id} was not found on node {node_did} in this client's scope")]
@@ -455,6 +457,7 @@ impl SessionOperationError {
     pub fn code(&self) -> &'static str {
         match self {
             Self::FieldRequired(_) => "field_required",
+            Self::InvalidDid { .. } => "invalid_did",
             Self::IdentityRequired => "identity_required",
             Self::NotFound { .. } => "session_not_found",
             Self::Ambiguous { .. } => "session_ambiguous",
@@ -488,9 +491,11 @@ impl SessionOperationError {
                 resource: "session",
                 verb: "fork",
             },
-            Self::FieldRequired(_) | Self::RevisionOutOfRange { .. } => NextCall::ResourceHelp {
-                resource: "session",
-            },
+            Self::FieldRequired(_) | Self::InvalidDid { .. } | Self::RevisionOutOfRange { .. } => {
+                NextCall::ResourceHelp {
+                    resource: "session",
+                }
+            }
             Self::IdentityRequired
             | Self::ForkClientMismatch { .. }
             | Self::RemoteNodeUnsupported { .. } => NextCall::Inspect { resource: "node" },

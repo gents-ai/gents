@@ -503,9 +503,7 @@ async fn submit_session_request(
     create.session_doc_id = Some(target.session_doc.to_owned());
     create.agent_doc_id = Some(target.agent_doc.to_owned());
     crate::request::admission::sign_agent_request_create(identity, &mut create).await?;
-    crate::request::lifecycle::client::submit_client_request(access, &create)
-        .await
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    crate::request::lifecycle::client::submit_client_request(access, &create).await?;
     let escaped = escape_graphql_string(request_id);
     let response = access
         .execute(&format!(
@@ -522,6 +520,74 @@ async fn submit_session_request(
             .drive(crate::test_support::Stage::Admitted)
             .await,
     )
+}
+
+fn assert_access_denied(error: &anyhow::Error, context: &str) {
+    assert!(
+        gents_store::config_client::access_error(error.as_ref())
+            .is_some_and(|access| access.is_permission_denied() || access.is_create_refused()),
+        "{context}: expected typed permission or create-gate refusal, got {error:#}"
+    );
+}
+
+fn assert_submission_rejected(error: &anyhow::Error, context: &str) {
+    assert!(
+        matches!(
+            error.downcast_ref::<crate::request::lifecycle::client::ClientSubmissionError>(),
+            Some(crate::request::lifecycle::client::ClientSubmissionError::Rejected(_))
+        ),
+        "{context}: expected typed ClientSubmissionError::Rejected, got {error:#}"
+    );
+}
+
+async fn assert_raw_request_create_refused(
+    signed_home: &gents_documents::test_support::SignedHome,
+    binding: &gents_protocol::agent_identity::AgentIdentityBinding,
+    access: &ConfigAccess,
+    target: &DeliveryTarget<'_>,
+    request_id: &str,
+    context: &str,
+) {
+    let node_did = signed_home.node_did();
+    let requester_did = signed_home.user.did();
+    let agent_did = binding.agent_did.as_str();
+    let session_id = target.session_id;
+    let session_doc = target.session_doc;
+    let agent_doc = target.agent_doc;
+    let error = access
+        .transact_write("test.session_access.raw_request_denied", |txn| {
+            Box::pin(async move {
+                txn.execute_client_signed_create(
+                    "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
+                    &serde_json::json!({
+                        "input": {
+                            "_filed_underID": session_doc,
+                            "request_id": request_id,
+                            "purpose": "normal",
+                            "node_did": node_did,
+                            "requester_did": requester_did,
+                            "agent_did": agent_did,
+                            "session_id": session_id,
+                            "session_doc_id": session_doc,
+                            "agent_doc_id": agent_doc,
+                            "content": "ungranted delivery",
+                            "lifecycle_state": "pending",
+                            "execution_origin": "interactive",
+                            "retry_key": request_id,
+                            "created_at": "2026-12-01T00:00:00Z",
+                        }
+                    }),
+                    gents_protocol::schemas::AGENT_REQUEST,
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        error.is_permission_denied() || error.is_create_refused(),
+        "{context}: expected typed create-gate refusal, got {error:#}"
+    );
 }
 
 #[nuclei::test]
@@ -594,7 +660,6 @@ async fn session_repliers_can_deliver_requests_and_non_repliers_are_refused() {
     let reader_access = home.store.client_access(&reader);
     let outsider_access = home.store.client_access(&outsider);
 
-    // Node runtime_reader reads the Agent catalog, never sessions or Agent invoke.
     assert!(!session_visible(&replier_access, &session_doc).await);
     assert!(!session_visible(&outsider_access, &session_doc).await);
 
@@ -604,35 +669,50 @@ async fn session_repliers_can_deliver_requests_and_non_repliers_are_refused() {
         agent_doc: &agent_doc,
     };
 
-    // Before any grant, replier and outsider are refused natively by delivered_requests.create.
-    assert!(
-        submit_session_request(
-            &home,
-            &binding,
-            &replier,
-            &replier_access,
-            &target,
-            "replier-before-grant",
-        )
-        .await
-        .is_err(),
-        "ungranted user must be refused delivering a request"
-    );
-    assert!(
-        submit_session_request(
-            &home,
-            &binding,
-            &outsider,
-            &outsider_access,
-            &target,
-            "outsider-delivery",
-        )
-        .await
-        .is_err(),
-        "outsider must be refused delivering a request"
-    );
+    let error = submit_session_request(
+        &home,
+        &binding,
+        &replier,
+        &replier_access,
+        &target,
+        "replier-before-grant",
+    )
+    .await
+    .err()
+    .expect("ungranted user must be refused delivering a request");
+    assert_submission_rejected(&error, "ungranted user delivery");
+    assert_raw_request_create_refused(
+        &home,
+        &binding,
+        &replier_access,
+        &target,
+        "replier-before-grant-raw",
+        "ungranted user raw request create",
+    )
+    .await;
 
-    // A read-only session reader can observe the session but is refused delivering a request.
+    let error = submit_session_request(
+        &home,
+        &binding,
+        &outsider,
+        &outsider_access,
+        &target,
+        "outsider-delivery",
+    )
+    .await
+    .err()
+    .expect("outsider must be refused delivering a request");
+    assert_submission_rejected(&error, "outsider delivery");
+    assert_raw_request_create_refused(
+        &home,
+        &binding,
+        &outsider_access,
+        &target,
+        "outsider-delivery-raw",
+        "outsider raw request create",
+    )
+    .await;
+
     let reader_receipt = grant(
         &owner_local,
         &access_input(reference.clone(), reader.did(), SessionAccessRole::Reader),
@@ -642,21 +722,19 @@ async fn session_repliers_can_deliver_requests_and_non_repliers_are_refused() {
     assert!(reader_receipt.keeps_read);
     assert!(!reader_receipt.keeps_reply);
     assert!(session_visible(&reader_access, &session_doc).await);
-    assert!(
-        submit_session_request(
-            &home,
-            &binding,
-            &reader,
-            &reader_access,
-            &target,
-            "reader-delivery-refused",
-        )
-        .await
-        .is_err(),
-        "session reader must be refused delivering a request"
-    );
+    let error = submit_session_request(
+        &home,
+        &binding,
+        &reader,
+        &reader_access,
+        &target,
+        "reader-delivery-refused",
+    )
+    .await
+    .err()
+    .expect("session reader must be refused delivering a request");
+    assert_access_denied(&error, "session reader delivery");
 
-    // Grant replier without Agent-wide invoke: replier can deliver and have its request claimed.
     let replier_receipt = grant(
         &owner_local,
         &access_input(reference.clone(), replier.did(), SessionAccessRole::Replier),
@@ -703,12 +781,10 @@ async fn session_repliers_can_deliver_requests_and_non_repliers_are_refused() {
         TerminalizeResult::Won
     );
 
-    // Replier does NOT gain sessions.update (cannot file children under the session).
-    let child_attempt = replier_access
-        .transact_write("test.replier.child_denied", |txn| {
+    let interrupt_error = replier_access
+        .transact_write("test.replier.interrupt_denied", |txn| {
             let session_doc = &session_doc;
             let node_did = home.node_did();
-            let requester_did = home.user.did();
             Box::pin(async move {
                 txn.execute_client_signed_create(
                     "mutation($input: AgentSessionInterruptMutationInputArg!) { create_AgentSessionInterrupt(input: $input) { _docID } }",
@@ -718,8 +794,8 @@ async fn session_repliers_can_deliver_requests_and_non_repliers_are_refused() {
                             "session_doc_id": session_doc,
                             "session_id": session_id,
                             "node_did": node_did,
-                            "requester_did": requester_did,
                             "generation": 1,
+                            "interrupted_at": "2026-12-01T00:00:00Z",
                         }
                     }),
                     gents_protocol::schemas::AGENT_SESSION_INTERRUPT,
@@ -727,13 +803,47 @@ async fn session_repliers_can_deliver_requests_and_non_repliers_are_refused() {
                 .await
             })
         })
-        .await;
+        .await
+        .unwrap_err();
     assert!(
-        child_attempt.is_err(),
-        "replier must not be allowed to create session_interrupts"
+        interrupt_error.is_permission_denied() || interrupt_error.is_create_refused(),
+        "replier interrupt create failed for non-authorization reason: {interrupt_error:#}"
     );
 
-    // Revoking replier immediately blocks further request delivery.
+    let goal_control_error = replier_access
+        .transact_write("test.replier.goal_control_denied", |txn| {
+            let session_doc = &session_doc;
+            let node_did = home.node_did();
+            let agent_did = &binding.agent_did;
+            let replier_did = replier.did();
+            Box::pin(async move {
+                txn.execute_client_signed_create(
+                    "mutation($input: AgentSessionGoalControlMutationInputArg!) { create_AgentSessionGoalControl(input: $input) { _docID } }",
+                    &serde_json::json!({
+                        "input": {
+                            "_filed_underID": session_doc,
+                            "command_id": "replier-goal-cmd",
+                            "requester_did": replier_did,
+                            "requester_peer_id": "peer-replier",
+                            "node_did": node_did,
+                            "agent_did": agent_did,
+                            "session_id": session_id,
+                            "session_doc_id": session_doc,
+                            "intent_json": "{}",
+                        }
+                    }),
+                    gents_protocol::schemas::AGENT_SESSION_GOAL_CONTROL,
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        goal_control_error.is_permission_denied() || goal_control_error.is_create_refused(),
+        "replier goal_control create failed for non-authorization reason: {goal_control_error:#}"
+    );
+
     let revoked = revoke(
         &owner_local,
         &access_input(reference.clone(), replier.did(), SessionAccessRole::Replier),
@@ -742,21 +852,28 @@ async fn session_repliers_can_deliver_requests_and_non_repliers_are_refused() {
     .unwrap();
     assert!(!revoked.kept_read);
     assert!(!revoked.kept_reply);
-    assert!(
-        submit_session_request(
-            &home,
-            &binding,
-            &replier,
-            &replier_access,
-            &target,
-            "replier-after-revoke",
-        )
-        .await
-        .is_err(),
-        "revoked replier must be refused delivering a request"
-    );
+    let error = submit_session_request(
+        &home,
+        &binding,
+        &replier,
+        &replier_access,
+        &target,
+        "replier-after-revoke",
+    )
+    .await
+    .err()
+    .expect("revoked replier must be refused delivering a request");
+    assert_submission_rejected(&error, "revoked replier delivery");
+    assert_raw_request_create_refused(
+        &home,
+        &binding,
+        &replier_access,
+        &target,
+        "replier-after-revoke-raw",
+        "revoked replier raw request create",
+    )
+    .await;
 
-    // Re-granting replier restores request delivery and claim.
     let regranted = grant(
         &owner_local,
         &access_input(reference.clone(), replier.did(), SessionAccessRole::Replier),
@@ -778,6 +895,279 @@ async fn session_repliers_can_deliver_requests_and_non_repliers_are_refused() {
     assert_eq!(
         reaccepted.lifecycle.claim_with_identity().await.unwrap(),
         ClaimOutcome::Claimed
+    );
+
+    home.store.node.shutdown().await.unwrap();
+}
+
+#[nuclei::test]
+async fn session_access_grant_create_gate_blocks_squatting_and_hides_grants_from_runtime_reader() {
+    let directory = tempfile::tempdir().unwrap();
+    let home = gents_documents::test_support::SignedHome::start(
+        "session-access-create-gate",
+        crate::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let binding = gents_inference::test_support::default_agent(&home).await;
+    let session_id = "session-access-create-gate-session";
+    let seed = AgentRequestCreate::base(
+        RequestPurpose::Normal,
+        "session-access-create-gate-seed",
+        RequestScope::new(
+            home.node_did(),
+            home.user.did(),
+            &binding.agent_did,
+            session_id,
+        ),
+        "seed",
+        "interactive",
+        "2026-12-01T00:00:00Z",
+        AgentRequestAdmissionRecord::client(home.user.did()),
+    );
+    let (session_doc, _agent_doc) =
+        crate::request::lifecycle::client::reserve_client_targets(&home.user_access, &seed)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))
+            .unwrap();
+    let reference = SessionRef {
+        node_did: home.node_did().to_owned(),
+        session_id: session_id.to_owned(),
+        requester_did: Some(home.user.did().to_owned()),
+    };
+    let node_doc = home
+        .user_access
+        .execute("{ Node { _docID } }")
+        .await
+        .unwrap()["data"]["Node"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let owner_local = delegated_local_access(&home, &home.user).await;
+    let outsider =
+        KeyIdentity::load_or_create(directory.path().join("outsider.key"), None).unwrap();
+    let reader = KeyIdentity::load_or_create(directory.path().join("reader.key"), None).unwrap();
+    let replier = KeyIdentity::load_or_create(directory.path().join("replier.key"), None).unwrap();
+    let runtime_reader =
+        KeyIdentity::load_or_create(directory.path().join("runtime-reader.key"), None).unwrap();
+    for identity in [&outsider, &reader, &replier, &runtime_reader] {
+        grant_operator_user(
+            &home.store.node,
+            home.store.node_identity.as_ref(),
+            identity,
+        )
+        .await;
+    }
+    home.user_access
+        .add_actor_relationship(
+            "Node",
+            &node_doc,
+            "runtime_reader",
+            &runtime_reader.did().parse().unwrap(),
+        )
+        .await
+        .unwrap();
+
+    grant(
+        &owner_local,
+        &access_input(reference.clone(), reader.did(), SessionAccessRole::Reader),
+    )
+    .await
+    .unwrap();
+    grant(
+        &owner_local,
+        &access_input(reference.clone(), replier.did(), SessionAccessRole::Replier),
+    )
+    .await
+    .unwrap();
+
+    for (label, actor) in [
+        ("outsider", &outsider),
+        ("reader", &reader),
+        ("replier", &replier),
+        ("runtime_reader", &runtime_reader),
+    ] {
+        let access = home.store.client_access(actor);
+        for with_parent in [true, false] {
+            let mut input = serde_json::json!({
+                "session_doc_id": session_doc,
+                "node_did": home.node_did(),
+                "session_id": session_id,
+                "agent_did": binding.agent_did,
+                "subject_did": outsider.did(),
+                "role": "reader",
+                "granted_by_did": actor.did(),
+                "granted_at": "2026-12-01T00:00:00Z",
+            });
+            if with_parent {
+                input["_filed_underID"] = serde_json::json!(session_doc);
+            }
+            let error = access
+                .transact_write("test.session_access.squat_denied", |txn| {
+                    let input = &input;
+                    Box::pin(async move {
+                        txn.execute_client_signed_create(
+                            "mutation($input: SessionAccessGrantMutationInputArg!) { create_SessionAccessGrant(input: $input) { _docID } }",
+                            &serde_json::json!({ "input": input }),
+                            gents_protocol::schemas::SESSION_ACCESS_GRANT,
+                        )
+                        .await
+                    })
+                })
+                .await
+                .unwrap_err();
+            assert!(
+                error.is_permission_denied() || error.is_create_refused(),
+                "{label} (with_parent={with_parent}) failed for non-authorization reason: {error:#}"
+            );
+        }
+    }
+
+    let runtime_reader_access = home.store.client_access(&runtime_reader);
+    let runtime_grants = list(
+        &runtime_reader_access,
+        &SessionAccessListInput {
+            session: None,
+            include_revoked: true,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(runtime_grants.is_empty(), "{runtime_grants:?}");
+
+    home.store.node.shutdown().await.unwrap();
+}
+
+#[nuclei::test]
+async fn session_access_rejects_invalid_did_and_touches_exact_requester_scoped_session() {
+    let directory = tempfile::tempdir().unwrap();
+    let home = gents_documents::test_support::SignedHome::start(
+        "session-access-scoped-doc",
+        crate::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let binding = gents_inference::test_support::default_agent(&home).await;
+    let session_id = "shared-session-id";
+    let seed = AgentRequestCreate::base(
+        RequestPurpose::Normal,
+        "session-access-scoped-seed-1",
+        RequestScope::new(
+            home.node_did(),
+            home.user.did(),
+            &binding.agent_did,
+            session_id,
+        ),
+        "seed",
+        "interactive",
+        "2026-12-01T00:00:00Z",
+        AgentRequestAdmissionRecord::client(home.user.did()),
+    );
+    let (session_doc, _agent_doc) =
+        crate::request::lifecycle::client::reserve_client_targets(&home.user_access, &seed)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))
+            .unwrap();
+
+    let second_user =
+        KeyIdentity::load_or_create(directory.path().join("second-user.key"), None).unwrap();
+    let grantee = KeyIdentity::load_or_create(directory.path().join("grantee.key"), None).unwrap();
+    for identity in [&second_user, &grantee] {
+        grant_operator_user(
+            &home.store.node,
+            home.store.node_identity.as_ref(),
+            identity,
+        )
+        .await;
+    }
+
+    let reference = SessionRef {
+        node_did: home.node_did().to_owned(),
+        session_id: session_id.to_owned(),
+        requester_did: Some(home.user.did().to_owned()),
+    };
+    let owner_local = delegated_local_access(&home, &home.user).await;
+    let invalid_grant = grant(
+        &owner_local,
+        &access_input(reference.clone(), "not-a-did", SessionAccessRole::Reader),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(
+        invalid_grant,
+        SessionOperationError::InvalidDid {
+            field: "subject_did",
+            ..
+        }
+    ));
+    let invalid_revoke = revoke(
+        &owner_local,
+        &access_input(reference.clone(), "not-a-did", SessionAccessRole::Reader),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(
+        invalid_revoke,
+        SessionOperationError::InvalidDid {
+            field: "subject_did",
+            ..
+        }
+    ));
+
+    let wrong_requester = SessionRef {
+        node_did: home.node_did().to_owned(),
+        session_id: session_id.to_owned(),
+        requester_did: Some(second_user.did().to_owned()),
+    };
+    let mismatch = grant(
+        &owner_local,
+        &access_input(wrong_requester, grantee.did(), SessionAccessRole::Reader),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(mismatch, SessionOperationError::NotFound { .. }),
+        "expected NotFound for mismatched requester_did, got {mismatch:?}"
+    );
+
+    let granted = grant(
+        &owner_local,
+        &access_input(reference.clone(), grantee.did(), SessionAccessRole::Reader),
+    )
+    .await
+    .unwrap();
+    assert_eq!(granted.grant.session_doc_id, session_doc);
+    let after_grant = home
+        .user_access
+        .execute(&format!(
+            r#"{{ AgentSession(filter: {{_docID: {{_eq: "{}"}}}}) {{ observation }} }}"#,
+            escape_graphql_string(&session_doc)
+        ))
+        .await
+        .unwrap()["data"]["AgentSession"][0]["observation"]["last_activity_at"]
+        .as_str()
+        .expect("grant touches AgentSession observation")
+        .to_owned();
+
+    let revoked = revoke(
+        &owner_local,
+        &access_input(reference, grantee.did(), SessionAccessRole::Reader),
+    )
+    .await
+    .unwrap();
+    assert_eq!(revoked.session_doc_id, session_doc);
+    let after_revoke = home
+        .user_access
+        .execute(&format!(
+            r#"{{ AgentSession(filter: {{_docID: {{_eq: "{}"}}}}) {{ observation }} }}"#,
+            escape_graphql_string(&session_doc)
+        ))
+        .await
+        .unwrap()["data"]["AgentSession"][0]["observation"]["last_activity_at"]
+        .as_str()
+        .expect("revoke touches AgentSession observation")
+        .to_owned();
+    assert!(
+        after_revoke > after_grant,
+        "revoke must advance observation.last_activity_at on the physical _docID ({after_grant} -> {after_revoke})"
     );
 
     home.store.node.shutdown().await.unwrap();

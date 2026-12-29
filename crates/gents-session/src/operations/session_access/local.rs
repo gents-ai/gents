@@ -1,75 +1,32 @@
 use super::*;
 use chrono::Utc;
-use gents_protocol::document_query::fields::{
-    agent_session as session_fields, session_access_grant as grant_fields,
-};
+use gents_protocol::document_query::fields::session_access_grant as grant_fields;
 use gents_protocol::operations::session::SessionRef;
 use gents_store::config_client::{ConfigApplyTxn, TransactionFailure};
 use gents_store::graphql::{created_doc_id, escape_graphql_string, single_mutation_document};
 use serde_json::json;
-#[derive(Debug, Clone)]
-struct SessionTarget {
-    doc_id: String,
-    node_did: String,
-    session_id: String,
-    agent_did: String,
-}
 
 async fn load_session_in_txn(
     txn: &ConfigApplyTxn<'_>,
     doc_id: &str,
     reference: &SessionRef,
-) -> Result<SessionTarget> {
-    let mut filter = Filter::eq(session_fields::DOC_ID, doc_id)
-        .and(Filter::eq(session_fields::NODE_DID, &reference.node_did))
-        .and(Filter::eq(
-            session_fields::SESSION_ID,
-            &reference.session_id,
-        ));
-    if let Some(requester) = reference.requester_did.as_deref() {
-        filter = filter.and(Filter::eq(session_fields::REQUESTER_DID, requester));
-    }
-    let rendered = Query::select(
-        Selection::doc_id()
-            .field(session_fields::NODE_DID)
-            .field(session_fields::SESSION_ID)
-            .field(session_fields::AGENT_DID),
-    )
-    .filter(filter)
-    .limit(2)
-    .render();
-    let response = txn.run(&rendered).await?;
-    let response: query::QueryResponse = serde_json::from_value(response)?;
-    let rows = required_rows::<Value>(&response, "AgentSession")?;
-    let [row] = rows.as_slice() else {
-        anyhow::bail!("session access target was not found or was ambiguous");
-    };
-    let owner = gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
-        txn,
-        &reference.node_did,
-        &reference.session_id,
-    )
-    .await?
-    .context("session access target disappeared")?;
-    crate::session::touch_session_in_txn(txn, &owner, &Utc::now().to_rfc3339()).await?;
-    Ok(SessionTarget {
-        doc_id: row["_docID"]
-            .as_str()
-            .context("AgentSession omitted its document ID")?
-            .to_owned(),
-        node_did: row["node_did"]
-            .as_str()
-            .context("AgentSession omitted node_did")?
-            .to_owned(),
-        session_id: row["session_id"]
-            .as_str()
-            .context("AgentSession omitted session_id")?
-            .to_owned(),
-        agent_did: row["agent_did"]
-            .as_str()
-            .context("AgentSession omitted agent_did")?
-            .to_owned(),
-    })
+) -> Result<gents_protocol::session::SessionOwnerRow> {
+    let owner =
+        gents_store::config_client::agent_session::load_agent_session_by_doc_id_in_txn(txn, doc_id)
+            .await?
+            .context("session access target was not found")?;
+    let matches_requester = reference
+        .requester_did
+        .as_deref()
+        .is_none_or(|requester| owner.session.requester_did.as_deref() == Some(requester));
+    anyhow::ensure!(
+        owner.doc_id == doc_id
+            && owner.session.node_did == reference.node_did
+            && owner.session.session_id == reference.session_id
+            && matches_requester,
+        "session access target scope did not match the requested session"
+    );
+    Ok(owner)
 }
 
 async fn grants_in_txn(
@@ -78,7 +35,7 @@ async fn grants_in_txn(
     subject_did: Option<&str>,
     role: Option<SessionAccessRole>,
 ) -> Result<Vec<GrantRow>> {
-    let mut filter = Filter::eq(grant_fields::SESSION_DOC_ID, session_doc_id);
+    let mut filter = Filter::eq(grant_fields::FILED_UNDER_ID, session_doc_id);
     if let Some(subject) = subject_did {
         filter = filter.and(Filter::eq(grant_fields::SUBJECT_DID, subject));
     }
@@ -121,15 +78,14 @@ async fn grant_in_txn(
     reference: &SessionRef,
     subject_did: &str,
     role: SessionAccessRole,
-    publisher_node: Option<&str>,
 ) -> Result<SessionAccessReceipt> {
-    let session = load_session_in_txn(txn, session_doc_id, reference).await?;
+    let owner = load_session_in_txn(txn, session_doc_id, reference).await?;
     let subject = identity::Did::new(subject_did)?;
     let actor = txn
         .actor_did()
         .context("session access grant requires an authenticated actor")?
         .to_owned();
-    let existing = grants_in_txn(txn, &session.doc_id, Some(subject_did), Some(role)).await?;
+    let existing = grants_in_txn(txn, &owner.doc_id, Some(subject_did), Some(role)).await?;
     let grant = if let Some(row) = existing.into_iter().next() {
         if row.revoked_at.is_some() {
             set_grant_revoked_in_txn(txn, &row.doc_id, None, None).await?;
@@ -141,20 +97,17 @@ async fn grant_in_txn(
         })?
     } else {
         let now = Utc::now().to_rfc3339();
-        let mut input = json!({
-            "session_doc_id": session.doc_id,
-            "node_did": session.node_did,
-            "session_id": session.session_id,
-            "agent_did": session.agent_did,
+        let input = json!({
+            "_filed_underID": owner.doc_id,
+            "session_doc_id": owner.doc_id,
+            "node_did": owner.session.node_did,
+            "session_id": owner.session.session_id,
+            "agent_did": owner.session.agent_did,
             "subject_did": subject_did,
             "role": role.as_str(),
             "granted_by_did": actor,
             "granted_at": now,
-            "initial_reader_did": subject_did,
         });
-        if let Some(parent) = publisher_node {
-            input[gents_protocol::schemas::PUBLISHER_NODE_ID_FIELD] = json!(parent);
-        }
         let created = txn
             .execute_client_signed_create(
                 "mutation($input: SessionAccessGrantMutationInputArg!) { create_SessionAccessGrant(input: $input) { _docID } }",
@@ -163,19 +116,17 @@ async fn grant_in_txn(
             )
             .await?;
         let doc_id = created_doc_id(&created, COLLECTION)?;
-        txn.add_resource_relationship(COLLECTION, &doc_id, "session", "sessions", &session.doc_id)
-            .await?;
         txn.add_actor_relationship(COLLECTION, &doc_id, "reader", &subject)
             .await?;
-        let agent = identity::Did::new(&session.agent_did)?;
+        let agent = identity::Did::new(&owner.session.agent_did)?;
         txn.add_actor_relationship(COLLECTION, &doc_id, "reader", &agent)
             .await?;
         SessionAccessGrantView {
             doc_id,
-            session_doc_id: session.doc_id.clone(),
-            node_did: session.node_did.clone(),
-            session_id: session.session_id.clone(),
-            agent_did: session.agent_did.clone(),
+            session_doc_id: owner.doc_id.clone(),
+            node_did: owner.session.node_did.clone(),
+            session_id: owner.session.session_id.clone(),
+            agent_did: owner.session.agent_did.clone(),
             subject_did: subject_did.to_owned(),
             role,
             granted_by_did: actor,
@@ -184,11 +135,12 @@ async fn grant_in_txn(
             revoked_by_did: None,
         }
     };
-    txn.add_actor_relationship("AgentSession", &session.doc_id, role.as_str(), &subject)
+    txn.add_actor_relationship("AgentSession", &owner.doc_id, role.as_str(), &subject)
         .await?;
+    crate::session::touch_session_in_txn(txn, &owner, &Utc::now().to_rfc3339()).await?;
 
     let (keeps_read, keeps_reply) =
-        session_access_state_in_txn(txn, &session.doc_id, &subject).await?;
+        session_access_state_in_txn(txn, &owner.doc_id, &subject).await?;
     Ok(SessionAccessReceipt {
         grant,
         keeps_read,
@@ -236,12 +188,11 @@ pub async fn grant_local(
     if subject_did.is_empty() {
         return Err(SessionOperationError::FieldRequired("subject_did"));
     }
-    identity::Did::new(subject_did).map_err(passthrough)?;
+    identity::Did::new(subject_did).map_err(|_| SessionOperationError::InvalidDid {
+        field: "subject_did",
+        value: subject_did.to_owned(),
+    })?;
     let session_doc_id = session_doc_id(access, &input.session).await?;
-    let publisher_node = access
-        .transport_publisher_node()
-        .await
-        .map_err(passthrough)?;
     let reference = input.session.clone();
     let subject_did = subject_did.to_owned();
     let role = input.role;
@@ -251,18 +202,10 @@ pub async fn grant_local(
             let reference = &reference;
             let subject_did = &subject_did;
             let session_doc_id = &session_doc_id;
-            let publisher_node = publisher_node.as_deref();
             Box::pin(async move {
-                grant_in_txn(
-                    txn,
-                    session_doc_id,
-                    reference,
-                    subject_did,
-                    role,
-                    publisher_node,
-                )
-                .await
-                .map_err(ApplyError::Other)
+                grant_in_txn(txn, session_doc_id, reference, subject_did, role)
+                    .await
+                    .map_err(ApplyError::Other)
             })
         })
         .await
@@ -277,7 +220,11 @@ pub async fn revoke_local(
     if subject_did.is_empty() {
         return Err(SessionOperationError::FieldRequired("subject_did"));
     }
-    let subject = identity::Did::new(subject_did).map_err(passthrough)?;
+    let subject =
+        identity::Did::new(subject_did).map_err(|_| SessionOperationError::InvalidDid {
+            field: "subject_did",
+            value: subject_did.to_owned(),
+        })?;
     let session_doc_id = session_doc_id(access, &input.session).await?;
     let reference = input.session.clone();
     let subject_did = subject_did.to_owned();
@@ -290,29 +237,28 @@ pub async fn revoke_local(
             let subject_did = &subject_did;
             let session_doc_id = &session_doc_id;
             Box::pin(async move {
-                let session = load_session_in_txn(txn, session_doc_id, reference).await?;
+                let owner = load_session_in_txn(txn, session_doc_id, reference).await?;
                 let actor = txn
                     .actor_did()
                     .context("session access revocation requires an authenticated actor")?
                     .to_owned();
-                txn.delete_session_grant(&session.doc_id, role, subject)
+                txn.delete_session_grant(&owner.doc_id, role, subject)
                     .await?;
 
                 let now = Utc::now().to_rfc3339();
-                for row in
-                    grants_in_txn(txn, &session.doc_id, Some(subject_did), Some(role)).await?
-                {
+                for row in grants_in_txn(txn, &owner.doc_id, Some(subject_did), Some(role)).await? {
                     if row.revoked_at.is_none() {
                         set_grant_revoked_in_txn(txn, &row.doc_id, Some(&actor), Some(&now))
                             .await?;
                     }
                 }
+                crate::session::touch_session_in_txn(txn, &owner, &now).await?;
                 let (kept_read, kept_reply) =
-                    session_access_state_in_txn(txn, &session.doc_id, subject).await?;
+                    session_access_state_in_txn(txn, &owner.doc_id, subject).await?;
                 Ok::<_, ApplyError>(SessionAccessRevokeReceipt {
-                    session_doc_id: session.doc_id,
-                    node_did: session.node_did,
-                    session_id: session.session_id,
+                    session_doc_id: owner.doc_id,
+                    node_did: owner.session.node_did,
+                    session_id: owner.session.session_id,
                     subject_did: subject_did.to_owned(),
                     role,
                     kept_read,

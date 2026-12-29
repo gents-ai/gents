@@ -19,14 +19,12 @@ inductive Collection where
   | networkEnrollmentRouteReceipt
   | enrollmentRenewalIntent
   | enrollmentRenewalOffer
-  | sessionAccessGrant
   | other
   deriving DecidableEq, Repr
 
 inductive Resource where
   | discovery
   | enrollmentRecords
-  | sessionAccessGrants
   | other
   deriving DecidableEq, Repr
 
@@ -58,7 +56,6 @@ resource, whatever the binding. -/
 def householdAccess (collection : Collection) (resource : Resource) : Access :=
   match collection, resource with
   | .peerRegistry, .discovery => .everyone
-  | .sessionAccessGrant, .sessionAccessGrants => .addressedReceiver
   | collection, .enrollmentRecords =>
       if collection.enrollmentRecord then .addressedReceiver else .none
   | _, _ => .none

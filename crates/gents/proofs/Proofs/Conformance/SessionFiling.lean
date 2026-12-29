@@ -8,6 +8,7 @@ open Lean Identity.Household
 inductive Writer where
   | otherAgent
   | sessionWriter
+  | replier
   deriving ToJson
 
 inductive Filing where
@@ -21,6 +22,7 @@ inductive Resource where
   | goalControls
   | sessionInterrupts
   | deliveredRequests
+  | sessionAccessGrants
   deriving ToJson
 
 def Resource.policyName : Resource → String
@@ -28,6 +30,7 @@ def Resource.policyName : Resource → String
   | .goalControls => "goal_controls"
   | .sessionInterrupts => "session_interrupts"
   | .deliveredRequests => "delivered_requests"
+  | .sessionAccessGrants => "session_access_grants"
 
 structure Input where
   writer : Writer
@@ -38,22 +41,24 @@ structure Input where
 def Writer.actor : Writer → String
   | .otherAgent => "other"
   | .sessionWriter => "guest"
+  | .replier => "replier"
 
 def Writer.session : Writer → String
   | .otherAgent => "other-session"
   | .sessionWriter => "guest-session"
+  | .replier => "replier-session"
 
 /-- Whether a writer who holds a session of its own may create a row of each
 session-tier resource (`children`, `goal_controls`, `session_interrupts`,
-`delivered_requests`) under its own session, under another's session, or under
-none, over `sessionTierFixture`. A gated create without its relation is
-refused. -/
+`delivered_requests`, `session_access_grants`) under its own session, under
+another's session, or under none, over `sessionTierFixture`. A gated create
+without its relation is refused. -/
 @[conformance_family]
 def accepts : Family Input Bool where
-  inputs := [.otherAgent, .sessionWriter].flatMap fun writer =>
+  inputs := [.otherAgent, .sessionWriter, .replier].flatMap fun writer =>
     [.nowhere, .ownSession, .anothersSession].flatMap fun filing =>
-      [.children, .goalControls, .sessionInterrupts, .deliveredRequests].map fun resource =>
-        { writer, filing, resource }
+      [.children, .goalControls, .sessionInterrupts, .deliveredRequests, .sessionAccessGrants].map
+        fun resource => { writer, filing, resource }
   model := fun i =>
     let creates :=
       gatedCreateAllowed policy sessionTierFixture i.writer.actor i.resource.policyName "sessions"

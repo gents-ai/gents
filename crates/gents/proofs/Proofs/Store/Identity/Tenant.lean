@@ -339,10 +339,13 @@ def tenantPolicy : List ResourceDefinition :=
   , transportResource "discovery"
   , transportResource "scoped_discovery"
   , transportResource "enrollment_records"
-  , { transportResource "session_access_grants" with
-      relations := (transportResource "session_access_grants").relations ++ [⟨"session", ["sessions"], []⟩]
-      permissions := [permission "read" ["reader", "writer"] [("parent", "read"), ("session", "manage_access")],
-        permission "update" ["writer"] [("session", "manage_access")], permission "delete" ["writer"] []] }
+  , { name := "session_access_grants"
+      relations := [⟨"session", ["sessions"], []⟩, ⟨"reader", ["actor"], []⟩,
+        ⟨"writer", ["actor"], []⟩]
+      permissions := [permission "read" ["reader", "writer"] [("session", "manage_access")],
+        permission "update" ["writer"] [("session", "manage_access")],
+        permission "delete" ["writer"] []]
+      create := some ("session", "manage_access") }
   , { name := "command_task_runs"
       relations := [⟨"parent", ["nodes"], []⟩, ⟨"runtime_writer", ["actor"], []⟩]
       permissions :=
@@ -558,8 +561,8 @@ def tenantOwnedResources : List String :=
    "tenant_agents"]
 
 def tenantLineageResources : List String :=
-  ["source_files", "sessions", "delivered_requests", "request_retry_budgets", "goal_controls",
-   "goal_policies", "goal_receipts", "agent_children", "agent_memory",
+  ["source_files", "sessions", "session_access_grants", "delivered_requests", "request_retry_budgets",
+   "goal_controls", "goal_policies", "goal_receipts", "agent_children", "agent_memory",
    "agent_memory_facts", "workspaces", "workspace_children", "children",
    "session_interrupts"]
 
@@ -635,6 +638,11 @@ def resolveOwningTenant : Nat → State → String → String → Option TenantI
         match s.relations.find? (fun f =>
             f.resource == "source_receipts" && f.id == id && f.relation == "workspace") with
         | some ⟨_, _, _, .object wRes wId⟩ => resolveOwningTenant fuel s wRes wId
+        | _ => none
+      else if res == "session_access_grants" then
+        match s.relations.find? (fun f =>
+            f.resource == "session_access_grants" && f.id == id && f.relation == "session") with
+        | some ⟨_, _, _, .object sRes sId⟩ => resolveOwningTenant fuel s sRes sId
         | _ => none
       else if res == "delivered_requests" then
         match s.relations.find? (fun f =>
@@ -1956,7 +1964,9 @@ theorem tenant_creator_grants_no_node_admin :
 theorem every_tenant_child_resource_has_create_gate :
     (tenantOwnedResources ++ tenantLineageResources).all (fun r =>
       match (tenantPolicy.find? (·.name == r)).bind (·.create) with
-      | some (rel, _) => rel == "parent" || (r == "delivered_requests" && rel == "session")
+      | some (rel, _) =>
+          rel == "parent" ||
+          ((r == "delivered_requests" || r == "session_access_grants") && rel == "session")
       | _ => false) = true := by decide
 
 /-- **Complete Policy Create-Gate Audit (`every_parented_resource_has_create_gate`):**
@@ -1976,7 +1986,8 @@ theorem every_parented_resource_has_create_gate :
         | some (rel, _) => rel == "parent" || (defn.name == "delivered_requests" && rel == "session")
         | _ => false
       else
-        defn.name == "nodes" || defn.name == "device_groups") = true := by decide
+        defn.name == "nodes" || defn.name == "device_groups" ||
+        (defn.name == "session_access_grants" && defn.create == some ("session", "manage_access"))) = true := by decide
 
 theorem post_bootstrap_node_creation_refused (hostingNodeId : String) (s : State) (actor : DID)
     (nodeId parentRes parentId : String) :

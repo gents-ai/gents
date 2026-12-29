@@ -110,6 +110,24 @@ impl ClaimWorld {
                 .add_actor_relationship("Agent", &self.agent_doc, "session_writer", &signer)
                 .await
                 .unwrap(),
+            "revoke_requester_invoke" => owner
+                .delete_actor_relationship(
+                    "Agent",
+                    &self.agent_doc,
+                    "session_writer",
+                    &self.user.did().parse().unwrap(),
+                )
+                .await
+                .unwrap(),
+            "grant_requester_invoke" => owner
+                .add_actor_relationship(
+                    "Agent",
+                    &self.agent_doc,
+                    "session_writer",
+                    &self.user.did().parse().unwrap(),
+                )
+                .await
+                .unwrap(),
             "revoke_node_permission" => self
                 .admin
                 .revoke_node_permission(&signer, NodePermission::DocumentUpdate)
@@ -360,6 +378,16 @@ async fn signed_client_claim_uses_transaction_bound_intent_and_native_permission
             } else {
                 world.apply("grant_session_update").await;
             }
+        } else if !agent_signs && input.session_reply {
+            user_access
+                .add_actor_relationship(
+                    "AgentSession",
+                    &world.session_doc,
+                    "replier",
+                    &world.user.did().parse().unwrap(),
+                )
+                .await
+                .unwrap();
         }
         create.session_doc_id = Some(if input.named_session_matches {
             world.session_doc.clone()
@@ -368,7 +396,7 @@ async fn signed_client_claim_uses_transaction_bound_intent_and_native_permission
                 .await
                 .unwrap()
         });
-        // The sessions stand before the signer loses its right to open more.
+        // The sessions stand before the signer or requester loses its right to open more.
         if !agent_signs && !input.agent_invoke {
             owner_access
                 .add_actor_relationship("Agent", &world.agent_doc, "reader", &signer_did)
@@ -378,6 +406,18 @@ async fn signed_client_claim_uses_transaction_bound_intent_and_native_permission
                 .delete_actor_relationship("Agent", &world.agent_doc, "session_writer", &signer_did)
                 .await
                 .unwrap();
+        }
+        if !input.requester_agent_invoke && (agent_signs || world.signer_is_collaborator) {
+            owner_access
+                .add_actor_relationship(
+                    "Agent",
+                    &world.agent_doc,
+                    "reader",
+                    &world.user.did().parse().unwrap(),
+                )
+                .await
+                .unwrap();
+            world.apply("revoke_requester_invoke").await;
         }
         create.agent_doc_id = Some(if input.agent_row == "other" {
             let other = gents_store::identity::provision_agent_identity(runtime.as_ref()).unwrap();

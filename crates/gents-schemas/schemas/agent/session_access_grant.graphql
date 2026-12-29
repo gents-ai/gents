@@ -1,8 +1,9 @@
-# One explicit grant of `reader` or `replier` access to a session, carried on
-# the signed enrollment protocol so the receiving side can list who was granted
-# what. Native AgentSession ACP relationships remain the authorization source;
-# revocation records `revoked_at` while withdrawing the live relationship.
-type SessionAccessGrant @index(fields: ["session_doc_id", "subject_did", "role"], unique: true) @policy(id: "$household", resource: "session_access_grants") @branchable {
+# One explicit grant of `reader` or `replier` access to a session, filed under
+# the session and gated on `session->manage_access`. Native AgentSession ACP
+# relationships remain the authorization source; revocation records
+# `revoked_at` while withdrawing the live relationship.
+type SessionAccessGrant @index(fields: ["subject_did", "role", "_filed_underID"], unique: true) @governed(root: "gents") @policy(id: "$household", resource: "session_access_grants") {
+    filed_under: AgentSession @immutable @policy(relation: "session")
     session_doc_id: String @immutable
     node_did: String @index @immutable
     session_id: String @index @immutable
@@ -11,7 +12,6 @@ type SessionAccessGrant @index(fields: ["session_doc_id", "subject_did", "role"]
     role: String @index @immutable
     granted_by_did: String @immutable
     granted_at: DateTime @immutable
-    initial_reader_did: String @index @immutable
     revoked_at: DateTime
     revoked_by_did: String
 }

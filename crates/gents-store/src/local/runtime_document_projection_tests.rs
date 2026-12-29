@@ -14,7 +14,6 @@ enum Collection {
     NetworkEnrollmentRouteReceipt,
     EnrollmentRenewalIntent,
     EnrollmentRenewalOffer,
-    SessionAccessGrant,
     Other,
 }
 
@@ -23,7 +22,6 @@ enum Collection {
 enum Resource {
     Discovery,
     EnrollmentRecords,
-    SessionAccessGrants,
     Other,
 }
 
@@ -64,7 +62,6 @@ fn collection(collection: Collection) -> &'static str {
         Collection::EnrollmentRenewalOffer => {
             gents_protocol::schemas::ENROLLMENT_RENEWAL_OFFER_NAME
         }
-        Collection::SessionAccessGrant => gents_protocol::schemas::SESSION_ACCESS_GRANT_NAME,
         Collection::Other => gents_protocol::schemas::NODE_NAME,
     }
 }
@@ -73,7 +70,6 @@ fn resource(resource: Resource) -> &'static str {
     match resource {
         Resource::Discovery => "discovery",
         Resource::EnrollmentRecords => "enrollment_records",
-        Resource::SessionAccessGrants => "session_access_grants",
         Resource::Other => "nodes",
     }
 }

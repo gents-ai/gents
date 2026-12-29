@@ -622,9 +622,19 @@ impl ConfigClientError {
                         &error.message,
                     )
             }),
+            Self::RelationshipStatus { status, body }
+            | Self::DocumentRelationshipStatus { status, body } => {
+                denied(*status)
+                    || (matches!(
+                        *status,
+                        net::http::StatusCode::BAD_REQUEST
+                            | net::http::StatusCode::UNPROCESSABLE_ENTITY
+                    ) && gents_protocol::database_error::is_relationship_access_refusal_message(
+                        body,
+                    ))
+            }
             Self::NodePermissionStatus { status, .. }
             | Self::HttpOperationStatus { status, .. }
-            | Self::RelationshipStatus { status, .. }
             | Self::SchemaStatus { status, .. }
             | Self::SchemaOperationStatus { status, .. }
             | Self::TxBeginStatus { status, .. }

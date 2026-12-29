@@ -418,24 +418,31 @@ fn lockout_protected(permission: NodePermission) -> bool {
 }
 
 /// Lean `Tools.SessionCustody.relationChangeOffered`.
-fn relation_change_offered(collection: &str, revoke: bool) -> bool {
-    !(revoke
-        && gents_protocol::schemas::identity_policy_resource(collection)
-            == Some(gents_protocol::schemas::SESSION_POLICY_RESOURCE))
+fn relation_change_offered(collection: &str, relation: &str, revoke: bool) -> bool {
+    !(gents_protocol::schemas::identity_policy_resource(collection)
+        == Some(gents_protocol::schemas::SESSION_POLICY_RESOURCE)
+        && (revoke || matches!(relation, "reader" | "replier")))
 }
 
-/// The refusal of a relation removal on a session document, naming the check
-/// that shows the relation, which stays.
-fn session_relation_kept(
+/// The refusal of a session relation change offered to no managed Agent.
+fn session_relation_refused(
     subject: &::identity::Did,
     collection: &str,
     doc_id: &str,
     relation: &str,
+    revoke: bool,
 ) -> anyhow::Error {
-    guidance(
+    let message = if revoke {
         format!(
             "policy revoke refused for relation {relation} on {collection} document {doc_id}: an Agent never removes a relation of a session or deletes one, because a session's relations carry its User's access to the Agent's activity. The relation stays; a User who administers this Agent can withdraw it."
-        ),
+        )
+    } else {
+        format!(
+            "policy grant refused for relation {relation} on {collection} document {doc_id}: an Agent never grants per-session {relation} access on a session. A User who owns the session or administers this Agent manages session access."
+        )
+    };
+    guidance(
+        message,
         json!({"argv": [
             "policy", "check", "--subject", subject.as_str(), "--collection", collection,
             "--doc", doc_id, "--relation", relation,
@@ -1068,12 +1075,13 @@ impl ConfigCommandTool {
             relation,
         } = target
         {
-            if !relation_change_offered(collection, !grant) {
-                return Err(session_relation_kept(
+            if !relation_change_offered(collection, relation, !grant) {
+                return Err(session_relation_refused(
                     &call.subject,
                     collection,
                     doc_id,
                     relation,
+                    !grant,
                 ));
             }
         }
@@ -1240,9 +1248,11 @@ impl ConfigCommandTool {
         // whose relations no Agent removes (Lean `Tools.SessionCustody`).
         let how_to_proceed = if grant {
             match target {
-                PolicyTarget::Relation { collection, .. }
-                    if !relation_change_offered(collection, true) =>
-                {
+                PolicyTarget::Relation {
+                    collection,
+                    relation,
+                    ..
+                } if !relation_change_offered(collection, relation, true) => {
                     json!({
                         "to_withdraw": "a User who administers this Agent; an Agent never removes a relation of a session",
                     })
@@ -1347,7 +1357,7 @@ mod tests {
     #[test]
     fn session_custody_relation_change_matches_lean() {
         gents_lean_vocab::families::session_custody_relation_change::replay(|i| {
-            relation_change_offered(&i.collection, i.revoke)
+            relation_change_offered(&i.collection, &i.relation, i.revoke)
         });
     }
 

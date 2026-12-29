@@ -7,18 +7,21 @@ open Lean Tools.SessionCustody
 
 structure RelationChangeInput where
   collection : String
+  relation : String
   revoke : Bool
   deriving ToJson
 
 /-- The policy tool's relationship change on the session collection, the
 documents beneath a session, the Agent and Node documents and an application
-collection, as a grant and as a removal. -/
+collection, across session access roles and non-access relations, as a grant
+and as a removal. -/
 @[conformance_family]
 def relationChange : Family RelationChangeInput Bool where
   inputs := (["AgentSession", "AgentRequest", "AgentMessage", "AgentSessionGoalControl",
       "Agent", "Node", "Skill", "Shipment"].flatMap fun collection =>
-    [false, true].map fun revoke => { collection, revoke })
-  model := fun i => relationChangeOffered i.collection i.revoke
+    ["reader", "replier", "working_agent"].flatMap fun relation =>
+      [false, true].map fun revoke => { collection, relation, revoke })
+  model := fun i => relationChangeOffered i.collection i.relation i.revoke
 
 structure RemovalInput where
   delegatedUser : Bool

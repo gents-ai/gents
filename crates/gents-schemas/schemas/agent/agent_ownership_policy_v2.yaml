@@ -490,30 +490,21 @@ resources:
         expr: executor + administrator + parent->delete + tenant_parent->delete
   - name: session_access_grants
     relations:
-      - name: parent
-        types: [nodes]
-      - name: reader
-        types: [actor]
-      - name: reader_manager
-        types: [actor, device_groups->member]
-        manages: [reader]
-      - name: writer
-        types: [actor]
-      - name: local_publication
-        types: [actor]
-      - name: pending_parent
-        types: [actor]
       - name: session
         types: [sessions]
+      - name: reader
+        types: [actor]
+      - name: writer
+        types: [actor]
     permissions:
       - name: read
-        expr: reader + writer + parent->read + session->manage_access
+        expr: reader + writer + session->manage_access
       - name: update
         expr: writer + session->manage_access
       - name: delete
         expr: writer
     collection:
-      create: parent->transport_publisher
+      create: session->manage_access
   - name: sessions
     relations:
       - name: parent

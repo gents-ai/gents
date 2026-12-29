@@ -60,6 +60,7 @@ structure ClaimInput where
   sessionUpdate : Bool
   sessionReply : Bool
   agentInvoke : Bool
+  requesterAgentInvoke : Bool
   requesterNodePermission : Bool
   transientFailure : Bool
   before : List String
@@ -98,6 +99,7 @@ private def claimInput (c : Case) (scheduled steer : Bool) : ClaimInput :=
     agentRow := agentRowName c,
     sessionUpdate := o.sessionUpdate, sessionReply := o.sessionReply,
     agentInvoke := o.agentInvoke,
+    requesterAgentInvoke := o.requesterAgentInvoke,
     requesterNodePermission := o.requesterNodePermission,
     transientFailure := o.transientFailure,
     before := c.before.map Write.wire, race := c.race.map Write.wire,
