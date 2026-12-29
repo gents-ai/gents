@@ -166,7 +166,7 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
             "ok": true,
             "verb": "new",
             "usage": { "argv": ["new", "<agent>"], "options": { "prompt": "..." } },
-            "description": "Start an agent on a task in the background. Its answer arrives later as a message here, after any helpers it starts report. A completed turn can have an active Goal. Use sessions output with tool_call_doc_id for the full result. Returns session_id, request_id, and tool_call_id immediately; end your turn instead of polling. Kill the call with process cancel. For named background jobs or multi-helper fan-out workflows, use workflow (via script).",
+            "description": "Start an agent on a task in the background. Its answer arrives later as a message here, after any helpers it starts report. A completed turn can have an active Goal. Use sessions output with tool_call_doc_id for the full result. Returns session_id, request_id, and tool_call_id immediately; end your turn instead of polling. Kill the call with process cancel. When workflow (gents/dynamic_workflows) is enabled via script, use it for named background jobs or multi-helper fan-out.",
             "options": {
                 "agent": "Target agent name (may also be passed positionally as argv[1]).",
                 "prompt": "Text prompt to send (provide exactly one of prompt/message or task).",
@@ -899,7 +899,7 @@ mod tests {
                     new_help["description"]
                         .as_str()
                         .unwrap()
-                        .contains("workflow (via script)"),
+                        .contains("workflow (gents/dynamic_workflows)"),
                     "{new_help}"
                 );
             }

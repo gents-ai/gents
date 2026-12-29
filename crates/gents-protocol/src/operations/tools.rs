@@ -116,11 +116,22 @@ impl ToolsOperationError {
     }
 }
 
+/// Shared guidance pointing callers to `DatastoreToolSurface` for scoped
+/// `query`/`create`/`upsert`/`update` (not `delete`) tools when they do not
+/// hold operator-managed `datastore.write_collections`.
+pub fn datastore_tool_surface_write_hint(holds_tools: bool) -> &'static str {
+    if holds_tools {
+        "for scoped query/create/upsert/update tools without write_collections, create a DatastoreToolSurface (config [\"datastore\",\"create\"]) and attach its ID via Tools.datastore.datastore_tool_surface_ids"
+    } else {
+        "ask an operator or Engineer to configure a DatastoreToolSurface (Tools.datastore.datastore_tool_surface_ids) for scoped query/create/upsert/update tools"
+    }
+}
+
 fn format_grant_not_held(grants: &[String]) -> String {
     let datastore_hint = if grants.iter().any(|g| g == "datastore.write_collections") {
-        " For scoped query/create/upsert/update tools without holding write_collections, create a DatastoreToolSurface (config [\"datastore\",\"create\"]) and attach it via datastore.datastore_tool_surface_ids."
+        format!(" Or {}.", datastore_tool_surface_write_hint(true))
     } else {
-        ""
+        String::new()
     };
     format!(
         "operator-managed {} cannot be self-granted: the acting agent does not hold {}. Save Tools without it or ask the operator to grant it.{datastore_hint}",

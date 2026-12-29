@@ -1541,8 +1541,8 @@ mod pack_page_tests {
             "do not shell out to the `gents` CLI",
             "`~/.gents/` internals",
             "DatastoreToolSurface",
-            "`workflow` (via `script`)",
-            "probe/test rows",
+            "`workflow` (via `script`, when `gents/dynamic_workflows` is enabled)",
+            "probe or smoke-test rows",
         ] {
             assert!(
                 prompt.contains(phrase),

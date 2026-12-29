@@ -116,9 +116,12 @@ pub fn guard_tools_keep_grants(
     let unheld = candidate.unheld_by(&stored, held);
     if !unheld.is_empty() {
         let datastore_hint = if unheld.contains(&"datastore.write_collections") {
-            " For scoped query/create/upsert/update tools without holding write_collections, create a DatastoreToolSurface (config [\"datastore\",\"create\"]) and attach it via datastore.datastore_tool_surface_ids."
+            format!(
+                " Or {}.",
+                gents_protocol::operations::tools::datastore_tool_surface_write_hint(true)
+            )
         } else {
-            ""
+            String::new()
         };
         anyhow::bail!(
             "operator-managed {} cannot be self-granted; this agent does not hold {}. Select Tools without it or ask the operator to grant it.{datastore_hint}",

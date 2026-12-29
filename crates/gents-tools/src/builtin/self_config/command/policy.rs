@@ -684,6 +684,7 @@ impl ConfigCommandTool {
     }
 
     pub(super) async fn policy(&self, argv: &[String]) -> Result<String> {
+        self.ensure_resource("policy")?;
         let verb = argv.first().map(String::as_str).unwrap_or_default();
         if !VERBS.contains(&verb) {
             let valid = VERBS.join(", ");
@@ -707,7 +708,6 @@ impl ConfigCommandTool {
             };
             return Err(guidance(message, next_call));
         }
-        self.ensure_resource("policy")?;
         let parsed = ParsedArgs::parse(&argv[1..])?;
         ensure_options(&parsed, verb)?;
         if verb == "create" {

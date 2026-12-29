@@ -733,6 +733,11 @@ async fn schema_recovery_help_and_grant_are_independent_of_config() {
             && !unknown_inventory_msg.contains("no application collections are installed"),
         "{unknown_inventory_msg}"
     );
+    let truncated_msg = collection_not_found_message("Missing", Some((&["Alpha".to_owned()], 3)));
+    assert!(
+        truncated_msg.contains("Alpha") && truncated_msg.contains("(and 3 more)"),
+        "{truncated_msg}"
+    );
     let selection = ResolvedToolSelection {
         enable_self_config: true,
         self_config_categories: Some(vec!["automation".into()]),

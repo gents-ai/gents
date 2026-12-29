@@ -171,24 +171,31 @@ enum SchemaCommandError {
         collection: String,
         missing: Vec<gents_store::config_client::schema_gate::SchemaPermission>,
     },
-    #[error("{}", collection_not_found_message(.collection, .available.as_deref()))]
+    #[error("{}", collection_not_found_message(.collection, .available.as_ref().map(|(names, extra)| (names.as_slice(), *extra))))]
     CollectionNotFound {
         collection: String,
-        available: Option<Vec<String>>,
+        available: Option<(Vec<String>, usize)>,
     },
     #[error(fmt = gents_protocol::error_chain::held)]
     Other(#[from] anyhow::Error),
 }
 
-fn collection_not_found_message(collection: &str, available: Option<&[String]>) -> String {
+fn collection_not_found_message(collection: &str, available: Option<(&[String], usize)>) -> String {
     match available {
-        Some([]) => format!(
+        Some(([], _)) => format!(
             "collection {collection:?} not found; no application collections are installed yet. Use schema collection list (or options.scope = \"all\" to include runtime collections)"
         ),
-        Some(names) => format!(
-            "collection {collection:?} not found; available application collections: {}. Use schema collection list (or options.scope = \"all\" for runtime collections)",
-            names.join(", ")
-        ),
+        Some((names, extra)) => {
+            let suffix = if extra > 0 {
+                format!(" (and {extra} more)")
+            } else {
+                String::new()
+            };
+            format!(
+                "collection {collection:?} not found; available application collections: {}{suffix}. Use schema collection list (or options.scope = \"all\" for runtime collections)",
+                names.join(", ")
+            )
+        }
         None => format!(
             "collection {collection:?} not found; use schema collection list (or options.scope = \"all\" for runtime collections) to inspect installed collections"
         ),
@@ -196,12 +203,15 @@ fn collection_not_found_message(collection: &str, available: Option<&[String]>) 
 }
 
 async fn collection_not_found(access: &ConfigAccess, name: &str) -> SchemaCommandError {
+    const MAX_LISTED: usize = 20;
     let available = access.collection_names().await.ok().map(|names| {
-        names
+        let mut app: Vec<String> = names
             .into_iter()
             .filter(|n| !gents_store::schema::catalog::is_runtime_collection(n))
-            .take(20)
-            .collect()
+            .collect();
+        let extra = app.len().saturating_sub(MAX_LISTED);
+        app.truncate(MAX_LISTED);
+        (app, extra)
     });
     SchemaCommandError::CollectionNotFound {
         collection: name.to_owned(),

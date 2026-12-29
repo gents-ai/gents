@@ -27,15 +27,11 @@ const RUNNING_NEXT_HINT: &str =
     "end your turn — the reply is delivered automatically as a message when finished; do not sleep-poll";
 
 fn request_is_in_flight(request: Option<&Value>) -> bool {
-    let Some(state) = request
+    request
         .and_then(|req| req.get("lifecycle_state"))
         .and_then(Value::as_str)
-    else {
-        return false;
-    };
-    RequestLifecycleState::parse(state).map_or(matches!(state, "running" | "pending"), |parsed| {
-        !parsed.is_terminal()
-    })
+        .and_then(|state| RequestLifecycleState::parse(state).ok())
+        .is_some_and(|parsed| !parsed.is_terminal())
 }
 
 /// The one answer for a request id that cannot be read without a session:
@@ -274,9 +270,10 @@ async fn request_row_by_request_id(
         .context("decoding inspected request")
 }
 
-/// Whether `caller`'s session currently has an outstanding background
-/// `AgentToolCall` awaiting `request` — i.e. completion of `request` will
-/// actually wake `caller`'s session automatically.
+/// Whether `caller`'s session currently has an outstanding direct
+/// session-message (`agent`) background `AgentToolCall` awaiting `request` —
+/// i.e. completion of `request` will actually wake `caller`'s session
+/// automatically (excluding workflow plugin jobs, which wake the job driver).
 async fn caller_has_outstanding_background_call(
     txn: &ConfigApplyTxn<'_>,
     caller: &gents_protocol::row::AgentRequest,
@@ -289,17 +286,29 @@ async fn caller_has_outstanding_background_call(
     else {
         return Ok(false);
     };
-    let caller_scope = gents_protocol::session::filed_session_scope_filter(
-        &caller.node_did,
-        &caller.session_id,
-        caller.requester_did.as_deref(),
-    );
-    let response = txn
-        .execute(&format!(
-            "{{AgentToolCall(filter: {{{caller_scope}, _docID: {{_eq: {}}}, await_mode: {{_eq: \"background\"}}, lifecycle_state: {{_in: [\"pending\", \"running\"]}}}}, limit: 1) {{_docID}}}}",
-            quoted(tool_call_doc_id)
+    use gents_protocol::document_query::{
+        fields::agent_tool_call as fields, session_scope, Filter, Query, Selection,
+    };
+    let rendered = Query::select(Selection::<fields::Doc>::owned("_docID"))
+        .filter(session_scope(
+            &caller.node_did,
+            &caller.session_id,
+            caller.requester_did.as_deref(),
         ))
-        .await?;
+        .filter(Filter::eq(fields::DOC_ID, tool_call_doc_id))
+        .filter(Filter::eq(
+            fields::TOOL_NAME,
+            gents_protocol::tool_names::AGENT_TOOL_NAME,
+        ))
+        .filter(Filter::eq(fields::AWAIT_MODE, "background"))
+        .filter(Filter::is_null(fields::SPAWNED_BY_TOOL_CALL_DOC_ID))
+        .filter(Filter::any_of(
+            fields::LIFECYCLE_STATE,
+            ["pending", "running"],
+        ))
+        .limit(1)
+        .render();
+    let response = txn.run(&rendered).await?;
     Ok(!rows(&response, "AgentToolCall")?.is_empty())
 }
 
@@ -1081,17 +1090,23 @@ mod tests {
             "processing",
             "waitingForBackend",
             "resumingBackend",
-            "running",
         ] {
             assert!(
                 request_is_in_flight(Some(&json!({"lifecycle_state": state}))),
                 "expected in-flight for {state}"
             );
         }
-        for state in ["completed", "failed", "superseded", "dead", "interrupted"] {
+        for state in [
+            "completed",
+            "failed",
+            "superseded",
+            "dead",
+            "interrupted",
+            "running",
+        ] {
             assert!(
                 !request_is_in_flight(Some(&json!({"lifecycle_state": state}))),
-                "expected terminal for {state}"
+                "expected non-in-flight for {state}"
             );
         }
         assert!(!request_is_in_flight(None));
