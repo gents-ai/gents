@@ -1,0 +1,105 @@
+name: Install the test browsers
+description: >-
+  Install Playwright's browsers and the system packages they need, from a saved
+  copy where one exists. Run it after `npm ci`. A run reads the copies of its
+  own ref and of main, so test-browser-cache.yml keeps one on main for all.
+
+inputs:
+  browsers:
+    description: The browsers to install, separated by spaces.
+    required: true
+  save:
+    description: Whether to save a copy when there was none ('true' or 'false').
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    # A hosted runner is a fresh machine: install the browsers' system
+    # libraries as root. A self-hosted browser runner has them installed
+    # once by its operator (`npx playwright install-deps chromium webkit`)
+    # and keeps the browsers in its account's cache. On a hosted runner the
+    # apt download alone took 27 minutes from a slow Ubuntu mirror (run
+    # 44319819879), so the packages and the browsers are cached, keyed by
+    # the runner image, the Playwright version and the browsers asked for.
+    - name: Name the saved copy
+      id: browsers
+      shell: bash
+      env:
+        BROWSERS: ${{ inputs.browsers }}
+      run: |
+        version="$(jq -r '.packages["node_modules/playwright"].version' package-lock.json)"
+        echo "key=browsers-${ImageOS:-self}-${ImageVersion:-self}-playwright-${version}-${BROWSERS// /-}" >> "${GITHUB_OUTPUT}"
+
+    - name: Restore the browser packages and browsers
+      id: browser-cache
+      if: runner.environment == 'github-hosted'
+      uses: actions/cache/restore@v5.0.5
+      with:
+        path: |
+          ~/.cache/ms-playwright
+          ~/.cache/apt-browser-archives
+        key: ${{ steps.browsers.outputs.key }}
+
+    - name: Use the Ubuntu archive for browser system dependencies
+      if: runner.environment == 'github-hosted'
+      shell: bash
+      run: |
+        sudo python3 - <<'PYTHON'
+        from pathlib import Path
+
+        for path in Path('/etc/apt').rglob('*'):
+            if not path.is_file():
+                continue
+            if path.suffix not in {'.sources', '.list'} and path.name != 'apt-mirrors.txt':
+                continue
+            original = path.read_text(encoding='utf-8')
+            updated = original
+            for scheme in ('http', 'https'):
+                updated = updated.replace(
+                    f'{scheme}://azure.archive.ubuntu.com/ubuntu',
+                    'https://archive.ubuntu.com/ubuntu',
+                )
+            if updated != original:
+                path.write_text(updated, encoding='utf-8')
+                print(f'Using the Ubuntu archive in {path}')
+        PYTHON
+        # Downloaded packages go to the cached directory, and a stalled
+        # mirror fails a request instead of holding the step.
+        mkdir -p "${HOME}/.cache/apt-browser-archives/partial"
+        printf '%s\n' \
+          "Dir::Cache::Archives \"${HOME}/.cache/apt-browser-archives\";" \
+          'APT::Keep-Downloaded-Packages "true";' \
+          'Acquire::http::Timeout "30";' 'Acquire::https::Timeout "30";' 'Acquire::Retries "3";' \
+          | sudo tee /etc/apt/apt.conf.d/90browser-dependencies >/dev/null
+
+    # The system packages download in parallel (install-browser-deps.sh). The
+    # limits keep a slow install from spending the suite's time, and let what
+    # did arrive be saved.
+    - name: Install Playwright browsers
+      shell: bash
+      working-directory: apps/gents-desktop
+      env:
+        HOSTED: ${{ runner.environment == 'github-hosted' }}
+        BROWSERS: ${{ inputs.browsers }}
+      run: |
+        read -ra browsers <<< "${BROWSERS}"
+        if [[ "${HOSTED}" == true ]]; then
+          timeout 20m ../../.github/scripts/install-browser-deps.sh "${HOME}/.cache/apt-browser-archives" "${browsers[@]}"
+          # The cache saves as this user; apt may have written as root.
+          sudo chown -R "$(id -u):$(id -g)" "${HOME}/.cache/apt-browser-archives"
+        fi
+        timeout 10m npx playwright install "${browsers[@]}"
+
+    # Saved as soon as the install ends, even when it or a later step fails,
+    # so one runner's cold download warms the next run's.
+    - name: Save the browser packages and browsers
+      if: >-
+        always() && inputs.save == 'true' && runner.environment == 'github-hosted' &&
+        steps.browser-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5.0.5
+      with:
+        path: |
+          ~/.cache/ms-playwright
+          ~/.cache/apt-browser-archives
+        key: ${{ steps.browsers.outputs.key }}
