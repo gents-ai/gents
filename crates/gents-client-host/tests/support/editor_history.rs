@@ -1,6 +1,7 @@
 use super::{read_session, Attachment};
 use anyhow::{ensure, Context, Result};
 use gents_inference::test_support::scripted_backend::StreamResponse;
+use gents_loop::compaction::summary::{compaction_request_prompt, ContinuationCheckpoint};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_store::config_client::ConfigAccess;
 use serde_json::{json, Value};
@@ -149,12 +150,34 @@ impl Options {
     }
 }
 
+fn history_checkpoint() -> String {
+    serde_json::to_string(&ContinuationCheckpoint {
+        goal: "Answer each numbered history turn in order.".into(),
+        completed_work: vec!["Read the workspace instructions.".into()],
+        next_actions: vec!["Continue with the next numbered request.".into()],
+        ..Default::default()
+    })
+    .expect("serializing a fixture checkpoint")
+}
+
 pub fn reply(request: &Value, options: Options) -> Option<StreamResponse> {
     let message = request["messages"]
         .as_array()?
         .iter()
         .rev()
         .find(|message| message["role"] == "user")?;
+    let checkpoint = |text: &str| text.trim() == compaction_request_prompt();
+    if options.profile
+        && match &message["content"] {
+            Value::String(text) => checkpoint(text),
+            Value::Array(parts) => parts
+                .iter()
+                .any(|part| part["text"].as_str().is_some_and(checkpoint)),
+            _ => false,
+        }
+    {
+        return Some(StreamResponse::text(history_checkpoint()));
+    }
     let sequence = |text: &str| text.strip_prefix(INPUT_PREFIX)?.parse::<usize>().ok();
     let turn = match &message["content"] {
         Value::String(text) => sequence(text),
@@ -570,6 +593,27 @@ fn history_options_validate_explicit_qualification_scope() {
         panic!("history completion");
     };
     assert_eq!(response, StreamResponse::text("History reply 1000."));
+}
+
+#[test]
+fn history_profile_answers_compaction_separately_from_user_turns() {
+    let options = Options::parse(Some("1000"), Some("1")).unwrap();
+    let checkpoint = history_checkpoint();
+    gents_loop::compaction::summary::parse_fallback_checkpoint(&checkpoint).unwrap();
+    for content in [
+        json!(compaction_request_prompt()),
+        json!([{"type":"text","text":compaction_request_prompt()}]),
+    ] {
+        let request = json!({"messages":[
+            {"role":"user","content":"History fixture turn 985"},
+            {"role":"user","content":content}
+        ]});
+        assert_eq!(
+            reply(&request, options),
+            Some(StreamResponse::text(checkpoint.clone()))
+        );
+        assert!(reply(&request, Options::parse(None, None).unwrap()).is_none());
+    }
 }
 
 #[test]
