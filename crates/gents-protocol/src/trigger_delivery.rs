@@ -135,6 +135,16 @@ impl FireIdentity {
     }
 }
 
+/// Whether `session_id` is a `trigger-session:` derived from a tenant-scoped
+/// [`FireIdentity`], whose internal `"{tenant_id}::{logical_id}"` key must not
+/// be rendered into model-facing prompt text.
+pub fn session_id_carries_tenant_scope(session_id: &str) -> bool {
+    session_id
+        .strip_prefix("trigger-session:")
+        .and_then(FireIdentity::parse_fire_key)
+        .is_some_and(|identity| !identity.tenant_id().is_empty())
+}
+
 /// The fire key and task of a `TriggerFire` row, when the row is the fire
 /// `trigger` admitted for `request_id` into `session` on `node`: its key and
 /// request id must be the ones its identity derives.
@@ -420,5 +430,24 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn session_id_carries_tenant_scope_distinguishes_pooled_triggers() {
+        let tenant_scoped = FireIdentity {
+            owner_did: "did:key:zNode".into(),
+            trigger_id: scoped_automation_key("tenant-a", "weekly-digest"),
+            source_collection: "Schedule".into(),
+            source_doc_id: "occ-1".into(),
+        };
+        let node_tier = FireIdentity {
+            owner_did: "did:key:zNode".into(),
+            trigger_id: "weekly-digest".into(),
+            source_collection: "Schedule".into(),
+            source_doc_id: "occ-1".into(),
+        };
+        assert!(session_id_carries_tenant_scope(&tenant_scoped.session_id()));
+        assert!(!session_id_carries_tenant_scope(&node_tier.session_id()));
+        assert!(!session_id_carries_tenant_scope("sess-regular-123"));
     }
 }

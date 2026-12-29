@@ -29,8 +29,8 @@ const CORE_ENV_VARS: &[&str] = &[
 pub(crate) fn build_shell_env() -> RapidHashMap<String, String> {
     let mut env = build_shell_env_from_vars(std::env::vars());
     if let Some(path) = env.get("PATH").cloned() {
-        let home = env.get("HOME").map(std::path::PathBuf::from);
-        let candidates = default_user_tool_dirs(home.as_deref());
+        let user_dir = env.get("HOME").map(std::path::PathBuf::from);
+        let candidates = default_user_tool_dirs(user_dir.as_deref());
         env.insert(
             "PATH".to_string(),
             augment_path_with_existing_dirs(&path, &candidates),
@@ -39,7 +39,7 @@ pub(crate) fn build_shell_env() -> RapidHashMap<String, String> {
     env
 }
 
-fn default_user_tool_dirs(home: Option<&std::path::Path>) -> Vec<std::path::PathBuf> {
+fn default_user_tool_dirs(user_dir: Option<&std::path::Path>) -> Vec<std::path::PathBuf> {
     let mut dirs = Vec::new();
     #[cfg(target_os = "macos")]
     {
@@ -50,9 +50,9 @@ fn default_user_tool_dirs(home: Option<&std::path::Path>) -> Vec<std::path::Path
     {
         dirs.push(std::path::PathBuf::from("/usr/local/bin"));
     }
-    if let Some(home) = home {
-        dirs.push(home.join(".cargo/bin"));
-        dirs.push(home.join(".local/bin"));
+    if let Some(user_dir) = user_dir {
+        dirs.push(user_dir.join(".cargo/bin"));
+        dirs.push(user_dir.join(".local/bin"));
     }
     dirs
 }
