@@ -829,8 +829,9 @@ async fn ordered_bounded_reads_keep_filtering_above_unbounded_scans() {
         let page = gents_observe::observe::trace_export::trace_tool_selection_query(
             request_doc_id,
             session_id,
-            1,
-        );
+        )
+        .limit(1)
+        .render();
         let query = page.document.replacen(" {", " @explain {", 1);
         let plan = access
             .execute_with_variables(&query, &page.variables)
