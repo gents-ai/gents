@@ -4,18 +4,16 @@
   "ignorePatterns": ["**/dist/**", "**/gen/**"],
   "rules": {
     "react/rules-of-hooks": "error",
-    "react/exhaustive-deps": "warn",
-    "import/no-cycle": "warn",
+    "react/exhaustive-deps": "error",
+    "import/no-cycle": "error",
     "no-unused-vars": "error",
     "react/refs": "off",
     "react/set-state-in-effect": "off",
     "react/immutability": "off",
     "react/purity": "off",
-    "react/use-memo": "off",
     "react/incompatible-library": "off",
     "react/static-components": "off",
-    "react/preserve-manual-memoization": "off",
-    "react/globals": "off"
+    "react/preserve-manual-memoization": "off"
   },
   "overrides": [
     {
@@ -110,6 +108,7 @@
     {
       "files": ["apps/gents-desktop/tests/**"],
       "rules": {
+        "react/globals": "off",
         "no-restricted-imports": [
           "error",
           {

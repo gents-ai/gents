@@ -21,6 +21,7 @@ describe("filters typed into search", () => {
     ["is:blue", [], "is:blue"],
     ["https://is:running", [], "https://is:running"],
     ["this:failed", [], "this:failed"],
+    ["is:constructor", [], "is:constructor"],
   ])("reads %s", (query, filters, text) => {
     expect(readQuery(query)).toEqual({ filters, text });
   });
@@ -48,5 +49,6 @@ describe("filters typed into search", () => {
     expect(withFilter("agent:co", 'agent:"Code Reviewer"')).toBe(
       'agent:"Code Reviewer" ',
     );
+    expect(withFilter("analysis:", "is:")).toBe("analysis: is:");
   });
 });
