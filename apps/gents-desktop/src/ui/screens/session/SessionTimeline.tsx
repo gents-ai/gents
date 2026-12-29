@@ -11,8 +11,8 @@ import { cn } from "@gents/ui/lib/utils";
 
 import { openAt } from "@/ui/app/messagePlaces";
 import { messageAt, type OutlineMessage } from "@/ui/lib/sessionOutline";
+import { messageTime, useTimeFormat } from "@/ui/lib/times";
 import { MarkdownWords } from "@/ui/screens/Markdown";
-import { formatMessageTime } from "@source-inc/gents-desktop-ui";
 
 import { useReplies, type LoadRows } from "./useReplies";
 
@@ -54,6 +54,7 @@ export const SessionTimeline = memo(function SessionTimeline({
   reading: () => number | null;
   loadRows: LoadRows;
 }) {
+  useTimeFormat();
   const [at, setAt] = useState(Infinity);
   /* the number of the message pointed at, or reached with the arrows */
   const [shown, setShown] = useState<number | null>(null);
@@ -239,7 +240,7 @@ export const SessionTimeline = memo(function SessionTimeline({
                 </p>
               )}
               {message.sentAt && (
-                <p className="mt-1.5 text-xs">{formatMessageTime(message.sentAt)}</p>
+                <p className="mt-1.5 text-xs">{messageTime(message.sentAt)}</p>
               )}
             </div>
           </div>

@@ -4,7 +4,7 @@ import type {
   SessionReview,
 } from "@source-inc/gents-desktop-client";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { resetKeptFiles } from "@/ui/app/keptFiles";
 import { ReviewSurface } from "@/ui/screens/ReviewSurface";
 import { resetSessionReviews } from "@/hooks/sessionReview";
@@ -47,10 +47,7 @@ const REVIEW: SessionReview = {
   ],
 };
 
-beforeEach(() => {});
-
 afterEach(() => {
-  vi.unstubAllGlobals();
   resetKeptFiles();
   resetSessionReviews();
 });

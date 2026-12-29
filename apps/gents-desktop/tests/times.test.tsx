@@ -3,7 +3,7 @@ import { act } from "react";
 import { afterEach, expect, it } from "vitest";
 
 import { preferences, resetPreferences } from "@/ui/preferences";
-import { dateAndTime, setSystem24Hour, timeOfDay } from "@/ui/lib/times";
+import { dateAndTime, messageTime, setSystem24Hour, timeOfDay } from "@/ui/lib/times";
 import { TranscriptMarker } from "@/ui/screens/TranscriptMarker";
 
 const AT = new Date(2026, 0, 2, 15, 5);
@@ -20,6 +20,7 @@ it("writes times as chosen, everywhere they are written", () => {
   expect(timeOfDay(AT)).toBe("15:05");
   expect(timeOfDay(MIDNIGHT)).toMatch(/^0?0:05$/);
   expect(dateAndTime(AT, { dateStyle: "full", timeStyle: "short" })).toMatch(/15:05$/);
+  expect(messageTime(AT.toISOString())).toMatch(/15:05$/);
   preferences.setTimeFormat("12");
   expect(timeOfDay(AT)).toMatch(/^3:05\sp\.?m\.?$/i);
   expect(dateAndTime(AT)).toMatch(/3:05:00\sp\.?m\.?$/i);
