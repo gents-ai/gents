@@ -140,13 +140,37 @@ pub async fn record_trigger_command_run(
 }
 
 #[cfg(feature = "embedded-node")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TriggerCursor {
+    Active(Option<String>),
+    Disabled,
+}
+
+#[cfg(feature = "embedded-node")]
 pub async fn load_trigger_next_run_at_batch(
     node: &EmbeddedNode,
     scopes: &[(String, String)],
 ) -> Vec<Result<Option<String>>> {
+    load_trigger_cursors_batch(node, scopes)
+        .await
+        .into_iter()
+        .map(|entry| {
+            entry.map(|cursor| match cursor {
+                TriggerCursor::Active(next_run_at) => next_run_at,
+                TriggerCursor::Disabled => None,
+            })
+        })
+        .collect()
+}
+
+#[cfg(feature = "embedded-node")]
+pub async fn load_trigger_cursors_batch(
+    node: &EmbeddedNode,
+    scopes: &[(String, String)],
+) -> Vec<Result<TriggerCursor>> {
     let mut results = std::iter::repeat_with(|| None)
         .take(scopes.len())
-        .collect::<Vec<Option<Result<Option<String>>>>>();
+        .collect::<Vec<Option<Result<TriggerCursor>>>>();
 
     for (chunk_index, chunk) in scopes.chunks(TRIGGER_CURSOR_BATCH_SIZE).enumerate() {
         let chunk_start = chunk_index * TRIGGER_CURSOR_BATCH_SIZE;
@@ -170,7 +194,7 @@ pub async fn load_trigger_next_run_at_batch(
                 )
             };
             selections.push(format!(
-                r#"{alias}: Trigger(filter: {{ node_did: {{ _eq: "{}" }}, trigger_id: {{ _eq: "{}" }}{tenant_filter} }}, limit: 2) {{ next_run_at }}"#,
+                r#"{alias}: Trigger(filter: {{ node_did: {{ _eq: "{}" }}, trigger_id: {{ _eq: "{}" }}{tenant_filter} }}, limit: 2) {{ enabled next_run_at }}"#,
                 escape_graphql_string(node_did),
                 escape_graphql_string(raw_trigger_id),
             ));
@@ -252,11 +276,20 @@ pub async fn load_trigger_next_run_at_batch(
                     continue;
                 }
             }
-            results[result_index] = Some(Ok(rows
-                .and_then(|rows| rows.first())
-                .and_then(|row| row.get("next_run_at"))
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned)));
+            let cursor = match rows.and_then(|rows| rows.first()) {
+                Some(row)
+                    if row.get("enabled").and_then(serde_json::Value::as_bool) == Some(false) =>
+                {
+                    TriggerCursor::Disabled
+                }
+                Some(row) => TriggerCursor::Active(
+                    row.get("next_run_at")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned),
+                ),
+                None => TriggerCursor::Active(None),
+            };
+            results[result_index] = Some(Ok(cursor));
         }
     }
 
@@ -352,12 +385,63 @@ pub async fn update_trigger_runtime_fields(
     trigger_id: &str,
     updates: TriggerRuntimeUpdate,
 ) -> Result<()> {
+    apply_trigger_runtime_update(node, node_did, trigger_id, updates, None).await
+}
+
+/// Applies runtime fields for a one-shot schedule trigger that has fired or
+/// been deduplicated, atomically clearing `next_run_at` and setting
+/// `enabled = false` only if `next_run_at` still matches `expected_next_run_at`
+/// (preventing a stale callback from disarming an edited one-shot timestamp).
+#[cfg(feature = "embedded-node")]
+pub async fn disarm_one_shot_trigger_runtime_fields(
+    node: &std::sync::Arc<EmbeddedNode>,
+    node_did: &str,
+    trigger_id: &str,
+    expected_next_run_at: &str,
+    updates: TriggerRuntimeUpdate,
+) -> Result<()> {
+    apply_trigger_runtime_update(
+        node,
+        node_did,
+        trigger_id,
+        updates,
+        Some(expected_next_run_at),
+    )
+    .await
+}
+
+#[cfg(feature = "embedded-node")]
+fn same_rfc3339_instant(left: Option<&str>, right: &str) -> bool {
+    let Some(left) = left else {
+        return false;
+    };
+    if left == right {
+        return true;
+    }
+    match (
+        chrono::DateTime::parse_from_rfc3339(left),
+        chrono::DateTime::parse_from_rfc3339(right),
+    ) {
+        (Ok(a), Ok(b)) => a.with_timezone(&chrono::Utc) == b.with_timezone(&chrono::Utc),
+        _ => false,
+    }
+}
+
+#[cfg(feature = "embedded-node")]
+async fn apply_trigger_runtime_update(
+    node: &std::sync::Arc<EmbeddedNode>,
+    node_did: &str,
+    trigger_id: &str,
+    updates: TriggerRuntimeUpdate,
+    disarm_expected_next_run_at: Option<&str>,
+) -> Result<()> {
     use gents_protocol::document_query::{fields::trigger as fields, Query, Selection, Update};
     anyhow::ensure!(
         !node_did.is_empty(),
         "trigger observation owner is required"
     );
-    if updates.next_run_at.is_none()
+    if disarm_expected_next_run_at.is_none()
+        && updates.next_run_at.is_none()
         && updates.last_attempt_at.is_none()
         && updates.last_fired_source_doc_id.is_none()
         && updates.last_status.is_none()
@@ -380,11 +464,13 @@ pub async fn update_trigger_runtime_fields(
         "document.update_trigger_runtime",
         |txn| {
             let updates = updates.clone();
+            let disarm_expected = disarm_expected_next_run_at.map(str::to_owned);
             let filter = scoped_trigger_filter(node_did, trigger_id);
             Box::pin(async move {
                 let query = Query::select(
                     Selection::new()
                         .field(fields::ENABLED)
+                        .field(fields::NEXT_RUN_AT)
                         .field(fields::LAST_STATUS)
                         .field(fields::FIRE_COUNT),
                 )
@@ -410,6 +496,11 @@ pub async fn update_trigger_runtime_fields(
                     .get("enabled")
                     .and_then(serde_json::Value::as_bool)
                     .unwrap_or(true);
+                let current_next_run_at =
+                    row.get("next_run_at").and_then(serde_json::Value::as_str);
+                let should_disarm = disarm_expected
+                    .as_deref()
+                    .is_some_and(|expected| same_rfc3339_instant(current_next_run_at, expected));
                 let current_status = RuntimeStatus::from_wire(
                     row.get("last_status").and_then(serde_json::Value::as_str),
                 );
@@ -423,7 +514,8 @@ pub async fn update_trigger_runtime_fields(
                             ..Default::default()
                         },
                     };
-                if effective.next_run_at.is_none()
+                if !should_disarm
+                    && effective.next_run_at.is_none()
                     && effective.last_attempt_at.is_none()
                     && effective.last_fired_source_doc_id.is_none()
                     && effective.last_status.is_none()
@@ -435,6 +527,11 @@ pub async fn update_trigger_runtime_fields(
                 // Build the input with only the requested fields so apply-owned
                 // fields are never overwritten.
                 let mut input = trigger_runtime_input(&effective);
+                if should_disarm {
+                    input = input
+                        .set(fields::ENABLED, false)
+                        .set_null(fields::NEXT_RUN_AT);
+                }
                 if let Some(fire_count_delta) = effective.fire_count_delta {
                     let current_fire_count = row
                         .get("fire_count")

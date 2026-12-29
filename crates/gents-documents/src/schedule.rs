@@ -43,12 +43,42 @@ pub enum ScheduleCadence {
         #[cfg_attr(feature = "typescript", ts(optional = nullable))]
         missed_run_policy: Option<crate::schedule_cron::CronMissedRunPolicy>,
     },
+    Once {
+        at: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ScheduleObservation {
     pub trigger_id: String,
     pub next_run_at: Option<String>,
+}
+
+/// Parses a `ScheduleCadence::Once` timestamp in UTC, rounding any subsecond
+/// fraction up to the next whole second so whole-second `Trigger.next_run_at`
+/// cursors never fire earlier than the requested instant.
+pub fn parse_once_at(at: &str) -> anyhow::Result<chrono::DateTime<chrono::Utc>> {
+    let trimmed = at.trim();
+    anyhow::ensure!(
+        !trimmed.is_empty(),
+        "once schedule requires a non-empty RFC3339 at timestamp"
+    );
+    let parsed = chrono::DateTime::parse_from_rfc3339(trimmed)
+        .map_err(|error| {
+            anyhow::anyhow!(
+                "once schedule at must be a valid RFC3339 timestamp; got {at:?}: {error}"
+            )
+        })?
+        .with_timezone(&chrono::Utc);
+    if parsed.timestamp_subsec_nanos() == 0 {
+        return Ok(parsed);
+    }
+    let next_sec = parsed
+        .timestamp()
+        .checked_add(1)
+        .ok_or_else(|| anyhow::anyhow!("once schedule at timestamp overflows UTC range"))?;
+    chrono::DateTime::from_timestamp(next_sec, 0)
+        .ok_or_else(|| anyhow::anyhow!("once schedule at timestamp overflows UTC range"))
 }
 
 impl ScheduleCadence {
@@ -81,6 +111,10 @@ impl ScheduleCadence {
                         crate::schedule_cron::CronMissedRunPolicy::LatestOnly => "latest_only",
                     }),
                 )
+            }
+            Self::Once { at } => {
+                parse_once_at(at)?;
+                Ok(())
             }
         }
     }
