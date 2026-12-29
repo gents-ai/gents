@@ -116,7 +116,7 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
     (
         "crates/gents-session/src/operations/session_access/local.rs::grant_in_txn",
         1,
-        "CommonWrite(AgentSession): each grant or revocation touches the target session in load_session_in_txn before reading the grant set",
+        "CommonWrite(AgentSession): each grant or revocation loads the target session by _docID and touches it via touch_session_in_txn in the same transaction",
     ),
     (
         "crates/gents-session/src/request/lifecycle/backend_wait.rs::park_in_txn",

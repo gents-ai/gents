@@ -704,7 +704,7 @@ Household,sessions,agent,agents,revoke,reader,actor,yes,no,yes,yes,yes,yes
 Household,sessions,agent,agents,hold,replier,,no,no,no,no,no,no
 Household,sessions,agent,agents,grant,replier,actor,yes,no,yes,yes,yes,yes
 Household,sessions,agent,agents,revoke,replier,actor,yes,no,yes,yes,yes,yes
-Household,sessions,agent,agents,hold,working_agent,,no,no,no,no,no,no
+Household,sessions,agent,agents,hold,working_agent,,no,no,no,yes,no,yes
 Household,sessions,agent,agents,grant,working_agent,actor,no,no,no,yes,no,yes
 Household,sessions,agent,agents,revoke,working_agent,actor,no,no,no,yes,no,yes
 Household,sessions,agent,agents,hold,archive,,no,no,no,no,no,no

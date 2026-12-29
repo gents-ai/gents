@@ -692,6 +692,7 @@ def commitAgentSession (state : State) (sessionId agent agentId : String) (commi
     { state with
       objects := ⟨"sessions", sessionId, agent⟩ :: state.objects
       relations := ⟨"sessions", sessionId, "parent", .object "agents" agentId⟩ ::
+        ⟨"sessions", sessionId, "working_agent", .actor agent⟩ ::
         ⟨"sessions", sessionId, "reader_manager", .entitySet "agents" agentId "administrator"⟩ ::
         state.relations }
   else state
@@ -702,6 +703,7 @@ theorem aborted_agent_session_is_unchanged (state : State) (sessionId agent agen
 theorem committed_agent_session_has_parent (state : State) (sessionId agent agentId : String) :
     (commitAgentSession state sessionId agent agentId true).relations =
       ⟨"sessions", sessionId, "parent", .object "agents" agentId⟩ ::
+      ⟨"sessions", sessionId, "working_agent", .actor agent⟩ ::
       ⟨"sessions", sessionId, "reader_manager", .entitySet "agents" agentId "administrator"⟩ ::
       state.relations := by rfl
 

@@ -12,46 +12,35 @@ def sessionResource : String := "sessions"
 /-- Whether the policy tool performs a change of `relation` on a document of
 `collection`: a grant when `revoke` is false, a removal when it is true.
 
-Decision: a managed Agent never detaches a session it published from itself,
-never withdraws a relation that carries a User's access to it, never grants
-per-session `reader` or `replier` access on a session, and never deletes a
-session. Removing a session relation would hide the Agent's activity from the
-User it works for, and granting `reader` or `replier` from inside a managed
-Agent would let a prompt-injected Agent widen its own session access or allow
-an outsider to drive it through `sessions.reply`. The Agent is the native owner
-of a session it publishes (`Identity.DelegatedPublication.commit`,
+Decision: a managed Agent never changes any relation on a session document
+(neither granting nor revoking `reader`, `replier`, `working_agent`, `parent`
+or any other relation) and never deletes a session. Removing a session relation
+would hide the Agent's activity from the User it works for, and granting any
+session relation (`reader`, `replier`, `working_agent`, etc.) from inside a
+managed Agent would let a prompt-injected Agent widen its own session access or
+allow an outsider to drive it with full tools. The Agent is the native owner of
+a session it publishes (`Identity.DelegatedPublication.commit`,
 `Identity.Household.commitAgentSession`), and the native owner holds every
 permission on its document, so document ACP admits those changes. The tool
 surface therefore offers no operation that makes them: the policy tool refuses
-to remove any relation of a document whose policy resource is `sessions` and
-refuses to grant `reader` or `replier` on `sessions`, leaving every other
-change to native authorization. A session document is deleted by no
-Agent-reachable operation (the structure rule
+every grant and removal on a document whose policy resource is `sessions`,
+leaving every other document to native authorization. A session document is
+deleted by no Agent-reachable operation (the structure rule
 `agent_reachable_surfaces_never_detach_or_delete_a_session`). -/
-def relationChangeOffered (collection relation : String) (revoke : Bool) : Bool :=
-  !(networkProtocolResource collection == some sessionResource &&
-    (revoke || relation == "reader" || relation == "replier"))
+def relationChangeOffered (collection _relation : String) (_revoke : Bool) : Bool :=
+  networkProtocolResource collection != some sessionResource
 
-theorem no_session_relation_is_removed (collection relation : String)
+theorem no_session_relation_is_changed_by_agent (collection relation : String) (revoke : Bool)
     (session : networkProtocolResource collection = some sessionResource) :
-    relationChangeOffered collection relation true = false := by
-  simp [relationChangeOffered, session]
-
-theorem no_session_access_role_is_granted_by_agent (collection : String)
-    (session : networkProtocolResource collection = some sessionResource) :
-    relationChangeOffered collection "reader" false = false ∧
-      relationChangeOffered collection "replier" false = false := by
+    relationChangeOffered collection relation revoke = false := by
   simp [relationChangeOffered, session]
 
 theorem agent_session_relations_are_kept :
     relationChangeOffered "AgentSession" "reader" true = false ∧
       relationChangeOffered "AgentSession" "reader" false = false ∧
-      relationChangeOffered "AgentSession" "replier" false = false := by native_decide
-
-theorem other_grants_stay_with_native_authorization (collection relation : String)
-    (hReader : relation ≠ "reader") (hReplier : relation ≠ "replier") :
-    relationChangeOffered collection relation false = true := by
-  simp [relationChangeOffered, hReader, hReplier]
+      relationChangeOffered "AgentSession" "replier" false = false ∧
+      relationChangeOffered "AgentSession" "working_agent" false = false ∧
+      relationChangeOffered "AgentSession" "working_agent" true = false := by native_decide
 
 theorem other_documents_stay_with_native_authorization :
     relationChangeOffered "Agent" "reader" true = true ∧

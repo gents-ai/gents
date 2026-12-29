@@ -418,10 +418,9 @@ fn lockout_protected(permission: NodePermission) -> bool {
 }
 
 /// Lean `Tools.SessionCustody.relationChangeOffered`.
-fn relation_change_offered(collection: &str, relation: &str, revoke: bool) -> bool {
-    !(gents_protocol::schemas::identity_policy_resource(collection)
-        == Some(gents_protocol::schemas::SESSION_POLICY_RESOURCE)
-        && (revoke || matches!(relation, "reader" | "replier")))
+fn relation_change_offered(collection: &str, _relation: &str, _revoke: bool) -> bool {
+    gents_protocol::schemas::identity_policy_resource(collection)
+        != Some(gents_protocol::schemas::SESSION_POLICY_RESOURCE)
 }
 
 /// The refusal of a session relation change offered to no managed Agent.
@@ -438,7 +437,7 @@ fn session_relation_refused(
         )
     } else {
         format!(
-            "policy grant refused for relation {relation} on {collection} document {doc_id}: an Agent never grants per-session {relation} access on a session. A User who owns the session or administers this Agent manages session access."
+            "policy grant refused for relation {relation} on {collection} document {doc_id}: an Agent never changes a relation of a session. A User who owns the session or administers this Agent manages session access."
         )
     };
     guidance(
