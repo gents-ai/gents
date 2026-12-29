@@ -16,6 +16,7 @@ pub struct FileQuestion<'a> {
     pub addressee_did: &'a str,
     pub session_id: &'a str,
     pub request_id: &'a str,
+    pub request_doc_id: &'a str,
     pub title: &'a str,
     pub question: &'a Question,
     /// `None` for `ask`, where asking again returns the first question.
@@ -67,7 +68,15 @@ pub async fn file(
     anyhow::ensure!(!title.is_empty(), "title must not be empty");
     filing.question.validate()?;
     let question = serde_json::to_string(filing.question).context("serialize question")?;
-    let key = question_key(filing.request_id, title, &question, filing.occasion)?;
+    let key = question_key(
+        &asker,
+        filing.session_id,
+        filing.request_doc_id,
+        filing.request_id,
+        title,
+        &question,
+        filing.occasion,
+    )?;
     if let Some(row) = load_by_key(access, &key).await? {
         return Ok((Filing::AlreadyAsked, row));
     }
@@ -182,29 +191,36 @@ async fn withdraw_row(access: &ConfigAccess, asker: &str, row: &QuestionRow) -> 
     let Some(after) = withdrawn_from(&row.status) else {
         return Ok(Withdrawal::Closed);
     };
-    let mutation = {
-        use gents_protocol::document_query::{fields::question as fields, Filter, Input, Update};
-        Update::matching(
-            Filter::eq(fields::DOC_ID, &row.doc_id)
-                .and(Filter::eq(fields::STATUS, QuestionStatus::Open.as_str())),
-            Input::new()
-                .set(fields::STATUS, after.as_str())
-                .set(fields::UPDATED_AT, chrono::Utc::now().to_rfc3339()),
-        )
-        .render()
-    };
-    let response = access
-        .write_rendered("question.withdraw", &mutation)
-        .await?;
-    let changed = response
-        .pointer(&format!("/data/update_{QUESTION_NAME}"))
-        .and_then(Value::as_array)
-        .is_some_and(|rows| !rows.is_empty());
-    Ok(if changed {
-        Withdrawal::Withdrawn
-    } else {
-        Withdrawal::Closed
-    })
+    let doc_id = row.doc_id.as_str();
+    access
+        .transact_write("question.withdraw", |txn| {
+            Box::pin(async move {
+                let mutation = {
+                    use gents_protocol::document_query::{
+                        fields::question as fields, Filter, Input, Update,
+                    };
+                    Update::matching(
+                        Filter::eq(fields::DOC_ID, doc_id)
+                            .and(Filter::eq(fields::STATUS, QuestionStatus::Open.as_str())),
+                        Input::new()
+                            .set(fields::STATUS, after.as_str())
+                            .set(fields::UPDATED_AT, chrono::Utc::now().to_rfc3339()),
+                    )
+                    .render()
+                };
+                let response = txn.run(&mutation).await?;
+                let changed = response
+                    .pointer(&format!("/data/update_{QUESTION_NAME}"))
+                    .and_then(Value::as_array)
+                    .is_some_and(|rows| !rows.is_empty());
+                Ok::<_, anyhow::Error>(if changed {
+                    Withdrawal::Withdrawn
+                } else {
+                    Withdrawal::Closed
+                })
+            })
+        })
+        .await
 }
 
 fn question_selection(
@@ -227,6 +243,9 @@ fn scope_key_prefix(request_id: &str, scope: &str) -> String {
 }
 
 fn question_key(
+    asker_did: &str,
+    session_id: &str,
+    request_doc_id: &str,
     request_id: &str,
     title: &str,
     question: &str,
@@ -235,13 +254,24 @@ fn question_key(
     Ok(match occasion {
         None => format!(
             "{request_id}:question:{}",
-            short_digest(&serde_json::to_vec(&(title, question)).context("digest question")?)
+            short_digest(
+                &serde_json::to_vec(&(asker_did, session_id, request_doc_id, title, question))
+                    .context("digest question")?
+            )
         ),
         Some(Occasion { scope, ordinal }) => format!(
             "{}{}",
             scope_key_prefix(request_id, scope),
             short_digest(
-                &serde_json::to_vec(&(title, question, ordinal)).context("digest question")?
+                &serde_json::to_vec(&(
+                    asker_did,
+                    session_id,
+                    request_doc_id,
+                    title,
+                    question,
+                    ordinal,
+                ))
+                .context("digest question")?
             )
         ),
     })

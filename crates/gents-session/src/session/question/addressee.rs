@@ -108,7 +108,7 @@ pub(crate) async fn addressee(
         );
         return Ok(filing_recipient(Some(&admitted.signer_did), &[], None));
     }
-    let lineage = lineage(access, &request.request_doc_id).await?;
+    let (lineage, _) = lineage_with_claim(access, &request.request_doc_id).await?;
     let owner = match lineage_root(&lineage) {
         LineageRoot::AutomatedTrigger => {
             automated_trigger_owner(node, &request.node_did, &request.agent_did).await?
@@ -120,8 +120,8 @@ pub(crate) async fn addressee(
 
 /// Who a question asked on behalf of the stored request `request_doc_id` is
 /// for, outside a live tool request (a backgrounded MCP task asking for
-/// input): the request's admitted signer, or else as [`filing_recipient`]
-/// decides from its lineage.
+/// input): the request's admitted signer once its claim has committed, or else
+/// as [`filing_recipient`] decides from its lineage.
 pub async fn addressee_for_request_doc(
     node: &Arc<EmbeddedNode>,
     access: &ConfigAccess,
@@ -129,12 +129,12 @@ pub async fn addressee_for_request_doc(
     node_did: &str,
     agent_did: &str,
 ) -> Result<Option<String>> {
-    let lineage = lineage(access, request_doc_id).await?;
+    let (lineage, head_claimed) = lineage_with_claim(access, request_doc_id).await?;
     let claimed_signer = match lineage.first() {
         Some(Hop {
             admission: Admission::Client,
             signer,
-        }) if !signer.is_empty() => Some(signer.as_str()),
+        }) if head_claimed && !signer.is_empty() => Some(signer.as_str()),
         _ => None,
     };
     let owner = match (claimed_signer, lineage_root(&lineage)) {
@@ -165,12 +165,17 @@ pub(crate) async fn automated_trigger_owner(
 /// The filing request's admission, then each parent's while the request
 /// before it is a continuation: through its stored parent link, and only when
 /// its signed source request is that parent; a parent it does not name reads
-/// as `Other`.
-pub(crate) async fn lineage(access: &ConfigAccess, request_doc_id: &str) -> Result<Vec<Hop>> {
+/// as `Other`. Also reports whether the head request has been claimed.
+pub(crate) async fn lineage_with_claim(
+    access: &ConfigAccess,
+    request_doc_id: &str,
+) -> Result<(Vec<Hop>, bool)> {
     use gents_protocol::document_query::{
         fields::agent_request as fields, Filter, Query, Selection,
     };
+    use gents_protocol::request_lifecycle::RequestLifecycleState;
     let mut lineage = Vec::new();
+    let mut head_claimed = false;
     let mut seen = rapidhash::RapidHashSet::default();
     let mut next = Some((request_doc_id.to_owned(), None::<Option<String>>));
     while let Some((doc_id, named_source)) = next.take() {
@@ -180,6 +185,8 @@ pub(crate) async fn lineage(access: &ConfigAccess, request_doc_id: &str) -> Resu
         let query = Query::select(
             Selection::doc_id()
                 .field(fields::REQUEST_ID)
+                .field(fields::LIFECYCLE_STATE)
+                .field(fields::EXECUTION_GENERATION)
                 .field(fields::ADMISSION_KIND)
                 .field(fields::ADMISSION_SIGNER_DID)
                 .field(fields::RUNTIME_SOURCE_KIND)
@@ -195,6 +202,12 @@ pub(crate) async fn lineage(access: &ConfigAccess, request_doc_id: &str) -> Resu
         };
         let row: AgentRequestRow =
             serde_json::from_value(row.clone()).context("decode filing request lineage")?;
+        if lineage.is_empty() {
+            head_claimed = row.execution_generation.is_some()
+                && row
+                    .lifecycle_state
+                    .is_some_and(|state| state != RequestLifecycleState::Pending);
+        }
         let named = named_source.is_none_or(|source| source.as_deref() == Some(&row.request_id));
         let admission = match named {
             true => Admission::of(&row),
@@ -210,7 +223,7 @@ pub(crate) async fn lineage(access: &ConfigAccess, request_doc_id: &str) -> Resu
                 .map(|parent| (parent, Some(row.runtime_source_request_id.clone())));
         }
     }
-    Ok(lineage)
+    Ok((lineage, head_claimed))
 }
 
 /// The Node document's native owner, as the runtime reading its own Node

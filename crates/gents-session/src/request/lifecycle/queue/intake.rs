@@ -337,6 +337,8 @@ pub fn steering_compatible(
         }) && input.cwd == head.input.cwd
             && input.selected_skill_ids == head.input.selected_skill_ids
             && input.unrestricted_run == head.input.unrestricted_run
+            && input.withhold_ask == head.input.withhold_ask
+            && input.question_reply.is_none()
             && input.initial_title.is_none()
             && input.goal_continuation.is_none()
             && super::folding::same_goal_assignment(head, row)

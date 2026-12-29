@@ -20,29 +20,38 @@ them, so everyone the question was put to can read the answer that closed it.
 Holders added to the question after the claim are not copied. No one but the
 answer's owner changes it. A payload's DID alone is not proof of a recipient.
 
-Neither resource names a parent, so a question's access does not follow its
+`questions` names no parent, so a question's access does not follow its
 Node, its Agent or its session: the policy gives the Node's owner, a
-session's reader and the Agent's administrator nothing on it. -/
+session's reader/replier and the Agent's administrator nothing on it.
+`question_answers` binds `parent` to `questions` with create gate
+`parent->update` and inherits no permission from `parent`, so only the asking
+Agent (owner of the `Question`) can create an answer for it while keeping
+access strictly recipient-only. -/
 def resources : List Household.ResourceDefinition :=
   Household.policy.filter fun resource =>
     resource.name == "questions" || resource.name == "question_answers"
 
 theorem the_question_resources_name_only_a_recipient :
-    resources.map (fun resource => (resource.name, resource.relations.map (·.name),
-      resource.relations.all (fun relation => relation.types == ["actor"] &&
-        relation.manages.isEmpty),
+    (resources.map (fun resource => (resource.name, resource.relations.map (·.name),
+      resource.relations.all (fun relation =>
+        (relation.name == "recipient" && relation.types == ["actor"] && relation.manages.isEmpty) ||
+        (resource.name == "question_answers" && relation.name == "parent" &&
+          relation.types == ["questions"] && relation.manages.isEmpty)),
       resource.permissions.all (fun permission => permission.parents.isEmpty),
-      resource.create.isNone)) =
-      [("questions", ["recipient"], true, true, true),
-       ("question_answers", ["recipient"], true, true, true)] := by native_decide
+      resource.create)) ==
+      [("questions", ["recipient"], true, true, none),
+       ("question_answers", ["parent", "recipient"], true, true, some ("parent", "update"))]) = true := by
+  native_decide
 
-/-- No other resource of the policy names either resource, so holding a
-permission on a question or its answer reaches nothing else. -/
+/-- No resource outside `question_answers` names `questions`, and no resource
+at all names `question_answers`, so holding a permission on a question or its
+answer reaches nothing else. -/
 theorem the_question_resources_reach_nothing :
     Household.policy.all (fun resource => resource.relations.all fun relation =>
       relation.types.all fun type =>
-        !(type == "questions" || type.startsWith "questions->" ||
-          type == "question_answers" || type.startsWith "question_answers->")) = true := by
+        !(type == "question_answers" || type.startsWith "question_answers->" ||
+          (resource.name != "question_answers" &&
+            (type == "questions" || type.startsWith "questions->")))) = true := by
   native_decide
 
 /-- The Agent asked `user` and `partner` a question. -/
@@ -83,6 +92,12 @@ theorem asker_and_recipient_read_and_answer_the_question :
     onQuestion fixture "user" "answer" = true ∧ onQuestion fixture "partner" "answer" = true ∧
     onQuestion fixture "other" "read" = false ∧ onQuestion fixture "other" "answer" = false ∧
     onQuestion fixture "runtime" "answer" = false := by native_decide
+
+theorem only_the_asker_creates_an_answer :
+    Household.gatedCreateAllowed Household.policy asked "agent" "question_answers" "questions" "question" = true ∧
+    ["user", "partner", "other", "runtime"].all (fun actor =>
+      !Household.gatedCreateAllowed Household.policy asked actor "question_answers" "questions" "question") = true := by
+  native_decide
 
 theorem only_the_asker_here_writes_the_status :
     onQuestion fixture "agent" "update" = true ∧

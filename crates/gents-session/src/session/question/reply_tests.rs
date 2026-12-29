@@ -171,7 +171,7 @@ struct Sent<'a> {
 
 async fn signed(
     node: &EmbeddedNode,
-    signer: &KeyIdentity,
+    signer: &dyn gents_store::identity::NodeIdentity,
     id: &str,
     sent: Sent<'_>,
 ) -> AgentRequest {
@@ -271,7 +271,7 @@ async fn a_reply_is_claimed_as_the_model_says() {
         let question = file(
             &node,
             Filed {
-                asker: input.signer_is_asker.then(|| signer.did()),
+                asker: None,
                 session_id: if input.same_session {
                     SESSION
                 } else {
@@ -298,9 +298,15 @@ async fn a_reply_is_claimed_as_the_model_says() {
         } else {
             "Large, please".to_owned()
         };
+        let agent_key = fixture_agent(AGENT_NONCE);
+        let reply_signer: &dyn gents_store::identity::NodeIdentity = if input.signer_is_asker {
+            agent_key.as_ref()
+        } else {
+            &signer
+        };
         let request = signed(
             &node,
-            &signer,
+            reply_signer,
             &format!("reply-{index}"),
             Sent {
                 source,
@@ -327,8 +333,9 @@ async fn a_reply_is_claimed_as_the_model_says() {
                 };
                 Create::new(
                     Input::new()
+                        .set(fields::QUESTION_ID, &question.doc_id)
                         .set(fields::QUESTION_DOC_ID, &question.doc_id)
-                        .set(fields::ANSWERER_DID, signer.did())
+                        .set(fields::ANSWERER_DID, reply_signer.did())
                         .set(fields::ANSWER, "{}")
                         .set(fields::QUESTION_HASH, question_hash(&question.question))
                         .set(fields::REPLY_REQUEST_DOC_ID, &reply_doc)
@@ -384,12 +391,12 @@ async fn a_reply_is_claimed_as_the_model_says() {
 #[nuclei::test]
 async fn the_asker_is_refused_as_the_answerer_of_its_own_question() {
     let node = test_node().await;
-    let asker = person(&node).await;
-    let agent = fixture_agent(AGENT_NONCE).did().to_owned();
+    let asker = fixture_agent(AGENT_NONCE);
+    let agent = asker.did().to_owned();
     let question = file(
         &node,
         Filed {
-            asker: Some(asker.did()),
+            asker: None,
             session_id: SESSION,
             reply_agent_did: &agent,
             status: "open",
@@ -400,7 +407,7 @@ async fn the_asker_is_refused_as_the_answerer_of_its_own_question() {
     let response = small();
     let request = signed(
         &node,
-        &asker,
+        asker.as_ref(),
         "self-reply",
         Sent {
             source: Some(&question.doc_id),
@@ -644,5 +651,595 @@ async fn only_the_asker_writes_a_question_status() {
     assert_eq!(load(&node, &question.doc_id).await.status, "open");
     assert!(write(agent_access(&node), mark("withdrawn")).await.unwrap());
     assert_eq!(load(&node, &question.doc_id).await.status, "withdrawn");
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[nuclei::test]
+async fn tampering_withhold_ask_or_question_reply_breaks_receipt_signature() {
+    use gents_protocol::request_admission::{
+        AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose, RequestScope,
+    };
+    let signer = KeyIdentity::generate().unwrap();
+    let sign_row = |input: gents_protocol::request_input::RequestInput| {
+        let signer = &signer;
+        async move {
+            let mut create = AgentRequestCreate::base(
+                RequestPurpose::Normal,
+                "tamper-req",
+                RequestScope::new(fixture_root().did(), signer.did(), "did:key:agent", SESSION),
+                "Decision on Plan: Small (small)",
+                "interactive",
+                Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                AgentRequestAdmissionRecord::local_self(signer.did()),
+            );
+            create.input = input;
+            crate::request::admission::sign_agent_request_create(signer, &mut create)
+                .await
+                .unwrap();
+            let mut value = serde_json::to_value(&create).unwrap();
+            value.as_object_mut().unwrap().remove("admission");
+            value["_docID"] = json!("req-doc-tamper");
+            value["admission_kind"] = json!(create.admission.kind.as_str());
+            value["admission_signer_did"] = json!(create.admission.signer_did);
+            value["admission_signature"] =
+                json!(bs58::encode(create.admission.signature).into_string());
+            let row: gents_protocol::row::AgentRequestRow = serde_json::from_value(value).unwrap();
+            gents_store::identity::request_receipt::verify_request_receipt_signature(&row).unwrap();
+            row
+        }
+    };
+
+    let mut flipped_on = sign_row(gents_protocol::request_input::RequestInput::default()).await;
+    flipped_on.input.as_mut().unwrap().withhold_ask = true;
+    assert!(
+        gents_store::identity::request_receipt::verify_request_receipt_signature(&flipped_on)
+            .is_err()
+    );
+
+    let mut flipped_off = sign_row(gents_protocol::request_input::RequestInput {
+        withhold_ask: true,
+        ..Default::default()
+    })
+    .await;
+    flipped_off.input.as_mut().unwrap().withhold_ask = false;
+    assert!(
+        gents_store::identity::request_receipt::verify_request_receipt_signature(&flipped_off)
+            .is_err()
+    );
+
+    let reply = QuestionReply {
+        source_doc_id: "question-1".into(),
+        question_hash: "hash-1".into(),
+        answer: QuestionResponse {
+            option_ids: vec!["small".into()],
+            free_text: Some("note".into()),
+            skip: false,
+        },
+    };
+    let mut padded = sign_row(gents_protocol::request_input::RequestInput {
+        question_reply: Some(reply.clone()),
+        ..Default::default()
+    })
+    .await;
+    padded
+        .input
+        .as_mut()
+        .unwrap()
+        .question_reply
+        .as_mut()
+        .unwrap()
+        .answer
+        .free_text = Some(" note ".into());
+    assert!(
+        gents_store::identity::request_receipt::verify_request_receipt_signature(&padded).is_err()
+    );
+
+    let mut changed_option = sign_row(gents_protocol::request_input::RequestInput {
+        question_reply: Some(reply),
+        ..Default::default()
+    })
+    .await;
+    changed_option
+        .input
+        .as_mut()
+        .unwrap()
+        .question_reply
+        .as_mut()
+        .unwrap()
+        .answer
+        .option_ids = vec!["large".into()];
+    assert!(
+        gents_store::identity::request_receipt::verify_request_receipt_signature(&changed_option)
+            .is_err()
+    );
+}
+
+#[nuclei::test]
+async fn non_owner_cannot_squat_question_answer_under_an_open_question() {
+    let node = test_node().await;
+    let recipient = fixture_agent(&"e".repeat(64));
+    let bystander = fixture_agent(&"f".repeat(64));
+    for actor in [recipient.did(), bystander.did()] {
+        admit(&node, actor).await;
+    }
+    let agent = fixture_agent(AGENT_NONCE).did().to_owned();
+    let question = file(
+        &node,
+        Filed {
+            asker: None,
+            session_id: SESSION,
+            reply_agent_did: &agent,
+            status: "open",
+            recipients: &[recipient.did()],
+        },
+    )
+    .await;
+    let squat = |actor: &Arc<dyn gents_store::identity::NodeIdentity>| {
+        let node = node.clone();
+        let doc_id = question.doc_id.clone();
+        let hash = question_hash(&question.question);
+        let actor = actor.clone();
+        async move {
+            let access = ConfigAccess::local_managed_agent(
+                node,
+                identity::Did::new(actor.did()).unwrap(),
+                actor.as_ref(),
+            )
+            .unwrap();
+            let mutation = {
+                use gents_protocol::document_query::{
+                    fields::question_answer as fields, Create, Input, Selection,
+                };
+                Create::new(
+                    Input::new()
+                        .set(fields::QUESTION_ID, &doc_id)
+                        .set(fields::QUESTION_DOC_ID, &doc_id)
+                        .set(fields::ANSWERER_DID, actor.did())
+                        .set(fields::ANSWER, "{}")
+                        .set(fields::QUESTION_HASH, &hash)
+                        .set(fields::REPLY_REQUEST_DOC_ID, "squat-req")
+                        .set(fields::CREATED_AT, Utc::now().to_rfc3339()),
+                )
+                .returning(Selection::doc_id())
+                .render()
+            };
+            access
+                .transact_write("test.question.squat", |txn| {
+                    let mutation = &mutation;
+                    Box::pin(async move {
+                        txn.run_local_response(mutation).await?;
+                        Ok::<_, anyhow::Error>(())
+                    })
+                })
+                .await
+        }
+    };
+    for attacker in [&recipient, &bystander] {
+        let err = squat(attacker)
+            .await
+            .expect_err("non-owner must be refused by ACP create gate");
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains("not authorized") || msg.contains("permission") || msg.contains("denied"),
+            "expected ACP refusal, got: {msg}"
+        );
+    }
+    assert!(answers_as(&agent_access(&node), &question.doc_id)
+        .await
+        .is_empty());
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[nuclei::test]
+async fn session_reader_and_replier_cannot_read_question_or_squat_question_answer() {
+    use crate::test_support::{AgentHome, ClaimedRequest, Stage};
+    let home = AgentHome::start("question-replier-squat").await;
+    let claimed = ClaimedRequest::client_signed(&home.home, &home.binding)
+        .drive(Stage::Claimed)
+        .await;
+    let replier_binding =
+        gents_store::identity::provision_agent_identity(home.store.node_identity.as_ref()).unwrap();
+    let replier = gents_store::identity::resolve_agent_identity(
+        home.store.node_identity.as_ref(),
+        &replier_binding,
+    )
+    .unwrap();
+    let root = ConfigAccess::local_as(
+        home.store.node.clone(),
+        identity::Did::new(home.node_did()).unwrap(),
+    );
+    for permission in [
+        gents_store::config_client::NodePermission::DocumentRead,
+        gents_store::config_client::NodePermission::DocumentUpdate,
+        gents_store::config_client::NodePermission::CollectionGet,
+        gents_store::config_client::NodePermission::DacRelationAdd,
+    ] {
+        root.grant_node_permission(&identity::Did::new(replier.did()).unwrap(), permission)
+            .await
+            .unwrap();
+    }
+    let claimed_req = claimed.lifecycle.request();
+    let session_query = {
+        use gents_protocol::document_query::{
+            fields::agent_session as fields, Filter, Query, Selection,
+        };
+        Query::select(Selection::doc_id())
+            .filter(Filter::eq(fields::SESSION_ID, &claimed_req.session_id))
+            .limit(1)
+            .render()
+    };
+    let session_resp = home.user_access.read(&session_query).await.unwrap();
+    let session_doc_id = session_resp["data"]["AgentSession"][0]["_docID"]
+        .as_str()
+        .expect("claimed session has _docID")
+        .to_owned();
+    let replier_did = identity::Did::new(replier.did()).unwrap();
+    home.user_access
+        .transact_write("test.question.grant_session_replier", |txn| {
+            let session_doc_id = &session_doc_id;
+            let replier_did = &replier_did;
+            Box::pin(async move {
+                txn.add_actor_relationship("AgentSession", session_doc_id, "reader", replier_did)
+                    .await?;
+                txn.add_actor_relationship("AgentSession", session_doc_id, "replier", replier_did)
+                    .await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await
+        .unwrap();
+
+    let question = Question::from_payload(&question_text()).unwrap();
+    let (_, row) = super::file(
+        &home.agent_access,
+        super::FileQuestion {
+            node_did: home.node_did(),
+            addressee_did: home.user.did(),
+            session_id: &claimed_req.session_id,
+            request_id: &claimed_req.request_id,
+            request_doc_id: &claimed.doc_id,
+            title: "Plan",
+            question: &question,
+            occasion: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    let replier_access = ConfigAccess::local_managed_agent(
+        home.store.node.clone(),
+        replier_did.clone(),
+        replier.as_ref(),
+    )
+    .unwrap();
+    assert!(
+        super::tests::questions_as(&replier_access).await.is_empty(),
+        "session reader/replier must not inherit Question read access"
+    );
+
+    let squat_mutation = {
+        use gents_protocol::document_query::{
+            fields::question_answer as fields, Create, Input, Selection,
+        };
+        Create::new(
+            Input::new()
+                .set(fields::QUESTION_ID, &row.doc_id)
+                .set(fields::QUESTION_DOC_ID, &row.doc_id)
+                .set(fields::ANSWERER_DID, replier.did())
+                .set(fields::ANSWER, "{}")
+                .set(fields::QUESTION_HASH, question_hash(&row.question))
+                .set(fields::REPLY_REQUEST_DOC_ID, "replier-squat")
+                .set(fields::CREATED_AT, Utc::now().to_rfc3339()),
+        )
+        .returning(Selection::doc_id())
+        .render()
+    };
+    let err = replier_access
+        .transact_write("test.question.replier_squat", |txn| {
+            let squat_mutation = &squat_mutation;
+            Box::pin(async move {
+                txn.run_local_response(squat_mutation).await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await
+        .expect_err("session reader/replier must be refused by ACP create gate");
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("not authorized") || msg.contains("permission") || msg.contains("denied"),
+        "expected ACP refusal, got: {msg}"
+    );
+    assert!(answers_as(&home.agent_access, &row.doc_id).await.is_empty());
+    home.store
+        .node
+        .shutdown()
+        .await
+        .expect("shut down test node");
+}
+
+#[nuclei::test]
+async fn forged_question_authored_by_another_actor_is_refused_at_submit_and_claim() {
+    let node = test_node().await;
+    let forger = fixture_agent(&"1".repeat(64));
+    let victim = person(&node).await;
+    let root = ConfigAccess::local_as(
+        node.clone(),
+        identity::Did::new(fixture_root().did()).unwrap(),
+    );
+    for permission in [
+        gents_store::config_client::NodePermission::DocumentRead,
+        gents_store::config_client::NodePermission::DocumentUpdate,
+        gents_store::config_client::NodePermission::CollectionGet,
+        gents_store::config_client::NodePermission::DacRelationAdd,
+    ] {
+        root.grant_node_permission(&identity::Did::new(forger.did()).unwrap(), permission)
+            .await
+            .unwrap();
+    }
+    let forger_access = ConfigAccess::local_managed_agent(
+        node.clone(),
+        identity::Did::new(forger.did()).unwrap(),
+        forger.as_ref(),
+    )
+    .unwrap();
+    let agent = fixture_agent(AGENT_NONCE).did().to_owned();
+    let now = Utc::now().to_rfc3339();
+    let mutation = {
+        use gents_protocol::document_query::{fields::question as fields, Create, Input};
+        Create::new(
+            Input::new()
+                .set(fields::QUESTION_KEY, uuid::Uuid::new_v4().to_string())
+                .set(fields::NODE_DID, fixture_root().did())
+                .set(fields::ASKER_DID, &agent)
+                .set(fields::ADDRESSEE_DID, victim.did())
+                .set(fields::STATUS, "open")
+                .set(fields::TITLE, "Plan")
+                .set(fields::QUESTION, question_text())
+                .set(fields::SESSION_ID, SESSION)
+                .set(fields::REQUEST_ID, "forged-asking")
+                .set(fields::REPLY_AGENT_DID, &agent)
+                .set(fields::CREATED_AT, &now)
+                .set(fields::UPDATED_AT, &now),
+        )
+        .returning(gents_protocol::document_query::Selection::doc_id())
+        .render()
+    };
+    let victim_did = identity::Did::new(victim.did()).unwrap();
+    let agent_did = identity::Did::new(&agent).unwrap();
+    let forged_doc = forger_access
+        .transact_write("test.question.forge", |txn| {
+            let mutation = &mutation;
+            let victim_did = &victim_did;
+            let agent_did = &agent_did;
+            Box::pin(async move {
+                let value = txn.run(mutation).await?;
+                let doc = gents_store::graphql::created_doc_id(&value, QUESTION_NAME)?;
+                txn.add_actor_relationship(QUESTION_NAME, &doc, "recipient", victim_did)
+                    .await?;
+                txn.add_actor_relationship(QUESTION_NAME, &doc, "recipient", agent_did)
+                    .await?;
+                Ok::<_, anyhow::Error>(doc)
+            })
+        })
+        .await
+        .unwrap();
+    let forged = load(&node, &forged_doc).await;
+    let response = small();
+    let content = rendered(&forged, &response);
+    let input = gents_protocol::request_input::RequestInput {
+        question_reply: Some(reply_to(&forged, &response)),
+        ..Default::default()
+    };
+    let submit = check_submit(
+        &access_of(&node, victim.did()),
+        &forged.doc_id,
+        ReplyRoute {
+            node_did: fixture_root().did(),
+            agent_did: &agent,
+            session_id: SESSION,
+        },
+        &input,
+        &content,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        submit,
+        SubmitCheck::Refused(Refusal::Unrouted.describe().to_owned())
+    );
+    let request = signed(
+        &node,
+        &victim,
+        "forged-reply",
+        Sent {
+            source: Some(&forged.doc_id),
+            origin: "interactive",
+            content,
+            reply: Some(reply_to(&forged, &response)),
+            tamper: false,
+        },
+    )
+    .await;
+    let err = claim(&node, &request).await.unwrap_err();
+    assert!(
+        matches!(
+            err.downcast_ref::<crate::request::lifecycle::ClaimAdmissionError>(),
+            Some(crate::request::lifecycle::ClaimAdmissionError::Refused { owner: "question", subject, reason })
+                if subject == &forged.doc_id && reason == Refusal::Unrouted.describe()
+        ),
+        "{err:#}"
+    );
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[nuclei::test]
+async fn recipient_with_document_read_without_document_update_can_answer() {
+    let node = test_node().await;
+    let reader = KeyIdentity::generate().unwrap();
+    let context =
+        defra_core::RequestContext::default().with_identity(Some(fixture_root().did().to_owned()));
+    for permission in [
+        acp::nac::NodePermission::CollectionGet,
+        acp::nac::NodePermission::DocumentRead,
+    ] {
+        node.add_nac_actor_relationship_as(&context, permission.as_str(), reader.did())
+            .await
+            .unwrap();
+    }
+    let agent = fixture_agent(AGENT_NONCE).did().to_owned();
+    let question = file(
+        &node,
+        Filed {
+            asker: None,
+            session_id: SESSION,
+            reply_agent_did: &agent,
+            status: "open",
+            recipients: &[reader.did()],
+        },
+    )
+    .await;
+    let response = small();
+    let request = signed(
+        &node,
+        &reader,
+        "read-only-reply",
+        Sent {
+            source: Some(&question.doc_id),
+            origin: "interactive",
+            content: rendered(&question, &response),
+            reply: Some(reply_to(&question, &response)),
+            tamper: false,
+        },
+    )
+    .await;
+    claim(&node, &request).await.unwrap();
+    assert_eq!(load(&node, &question.doc_id).await.status, "answered");
+    let answers = answers_as(&access_of(&node, reader.did()), &question.doc_id).await;
+    assert_eq!(answers.len(), 1);
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[nuclei::test]
+async fn free_text_only_and_skip_replies_round_trip_through_defradb_and_claim() {
+    let node = test_node().await;
+    let addressee = person(&node).await;
+    let agent = fixture_agent(AGENT_NONCE).did().to_owned();
+    let file_custom = |payload: String| {
+        let node = &node;
+        let agent = &agent;
+        let recipient = addressee.did();
+        async move {
+            let now = Utc::now().to_rfc3339();
+            let mutation = {
+                use gents_protocol::document_query::{fields::question as fields, Create, Input};
+                Create::new(
+                    Input::new()
+                        .set(fields::QUESTION_KEY, uuid::Uuid::new_v4().to_string())
+                        .set(fields::NODE_DID, fixture_root().did())
+                        .set(fields::ASKER_DID, agent)
+                        .set(fields::ADDRESSEE_DID, recipient)
+                        .set(fields::STATUS, "open")
+                        .set(fields::TITLE, "Custom")
+                        .set(fields::QUESTION, payload)
+                        .set(fields::SESSION_ID, SESSION)
+                        .set(fields::REQUEST_ID, "asking")
+                        .set(fields::REPLY_AGENT_DID, agent)
+                        .set(fields::CREATED_AT, &now)
+                        .set(fields::UPDATED_AT, &now),
+                )
+                .returning(gents_protocol::document_query::Selection::doc_id())
+                .render()
+            };
+            let recipient_did = identity::Did::new(recipient).unwrap();
+            let doc = agent_access(node)
+                .transact_write("test.question.custom", |txn| {
+                    let mutation = &mutation;
+                    let recipient_did = &recipient_did;
+                    Box::pin(async move {
+                        let value = txn.run(mutation).await?;
+                        let doc = gents_store::graphql::created_doc_id(&value, QUESTION_NAME)?;
+                        txn.add_actor_relationship(QUESTION_NAME, &doc, "recipient", recipient_did)
+                            .await?;
+                        Ok::<_, anyhow::Error>(doc)
+                    })
+                })
+                .await
+                .unwrap();
+            load(node, &doc).await
+        }
+    };
+
+    let free_text_q = file_custom(
+        json!({
+            "prompt": "Provide deployment notes",
+            "options": [],
+            "allow_free_text": true,
+        })
+        .to_string(),
+    )
+    .await;
+    let free_text_resp = QuestionResponse {
+        option_ids: Vec::new(),
+        free_text: Some("Ship after tests".into()),
+        skip: false,
+    };
+    let free_text_req = signed(
+        &node,
+        &addressee,
+        "free-text-reply",
+        Sent {
+            source: Some(&free_text_q.doc_id),
+            origin: "interactive",
+            content: rendered(&free_text_q, &free_text_resp),
+            reply: Some(reply_to(&free_text_q, &free_text_resp)),
+            tamper: false,
+        },
+    )
+    .await;
+    claim(&node, &free_text_req).await.unwrap();
+    assert_eq!(load(&node, &free_text_q.doc_id).await.status, "answered");
+    let [ft_answer] = answers_as(&access_of(&node, addressee.did()), &free_text_q.doc_id)
+        .await
+        .try_into()
+        .unwrap();
+    let decoded_ft: QuestionResponse = serde_json::from_str(&ft_answer.answer).unwrap();
+    assert_eq!(decoded_ft, free_text_resp);
+
+    let skip_q = file_custom(
+        json!({
+            "prompt": "Optional preference",
+            "options": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}],
+            "optional": true,
+        })
+        .to_string(),
+    )
+    .await;
+    let skip_resp = QuestionResponse {
+        option_ids: Vec::new(),
+        free_text: None,
+        skip: true,
+    };
+    let skip_req = signed(
+        &node,
+        &addressee,
+        "skip-reply",
+        Sent {
+            source: Some(&skip_q.doc_id),
+            origin: "interactive",
+            content: rendered(&skip_q, &skip_resp),
+            reply: Some(reply_to(&skip_q, &skip_resp)),
+            tamper: false,
+        },
+    )
+    .await;
+    claim(&node, &skip_req).await.unwrap();
+    assert_eq!(load(&node, &skip_q.doc_id).await.status, "answered");
+    let [sk_answer] = answers_as(&access_of(&node, addressee.did()), &skip_q.doc_id)
+        .await
+        .try_into()
+        .unwrap();
+    let decoded_sk: QuestionResponse = serde_json::from_str(&sk_answer.answer).unwrap();
+    assert_eq!(decoded_sk, skip_resp);
+
     node.shutdown().await.expect("shut down test node");
 }

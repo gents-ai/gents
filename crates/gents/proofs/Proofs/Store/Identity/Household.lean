@@ -208,9 +208,13 @@ only `attest`, the receipt create gate. Their decisions and theorems are
 `Identity.SourceWorkspaceAccess`.
 
 `questions` and `question_answers` hold what an Agent asks a person and the
-answer that closes it. Neither names a parent: the asking Agent owns both, and
-a `recipient` relation on each document is the only other access. Their
-decisions and theorems are `Identity.QuestionAccess`. -/
+answer that closes it. `questions` names no parent, so session readers and
+repliers never inherit access to a question; `question_answers` binds `parent`
+to `questions` with create gate `parent->update`, so only the asking Agent
+(owner of the question) can create an answer for it and no other actor can
+squat an open question's answer slot. A `recipient` relation on each document
+is the only other access. Their decisions and theorems are
+`Identity.QuestionAccess`. -/
 def policy : List ResourceDefinition :=
   [ { name := "nodes"
       relations := [⟨"administrator", ["actor"], ["administrator", "runtime_reader", "agent_manager", "tenant_creator"]⟩,
@@ -508,9 +512,10 @@ def policy : List ResourceDefinition :=
         permission "update" [] [], permission "answer" ["recipient"] [],
         permission "delete" [] []] }
   , { name := "question_answers"
-      relations := [⟨"recipient", ["actor"], []⟩]
+      relations := [⟨"parent", ["questions"], []⟩, ⟨"recipient", ["actor"], []⟩]
       permissions := [permission "read" ["recipient"] [],
-        permission "update" [] [], permission "delete" [] []] } ]
+        permission "update" [] [], permission "delete" [] []]
+      create := some ("parent", "update") } ]
 
 /-- Why each resource without a create gate has none. `readTier`: the
 runtime takes a row by its recorded owner, never by the parent it names
@@ -549,7 +554,7 @@ def ungated : List (String × Ungated) :=
    ("pairing_observations", .open), ("workspace_roots", .open),
    ("workspaces", .open),
    ("workspace_children", .open), ("source_workspaces", .open),
-   ("questions", .parentless), ("question_answers", .parentless)]
+   ("questions", .parentless)]
 
 /-- The resources of the policies kept beside `policy`: the client journal and
 the retained file images. -/

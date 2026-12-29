@@ -497,5 +497,46 @@ async fn a_turn_withholding_ask_offers_no_ask_tool_to_the_provider() {
         "withhold_ask turn must not offer ask: {:?}",
         tool_names(&bodies[1])
     );
+    let system_text = |body: &serde_json::Value| {
+        if let Some(instructions) = body["instructions"].as_str() {
+            return instructions.to_owned();
+        }
+        if let Some(system) = body["system"].as_str() {
+            return system.to_owned();
+        }
+        body["messages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|msg| matches!(msg["role"].as_str(), Some("system" | "developer")))
+            .map(|msg| {
+                if let Some(text) = msg["content"].as_str() {
+                    text.to_owned()
+                } else if let Some(parts) = msg["content"].as_array() {
+                    parts
+                        .iter()
+                        .filter_map(|part| part["text"].as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                } else {
+                    msg["content"].to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let open_preamble = system_text(&bodies[0]);
+    let withheld_preamble = system_text(&bodies[1]);
+    assert!(
+        open_preamble.contains("You have access to these tools:") && open_preamble.contains("ask"),
+        "normal turn preamble must advertise ask: {open_preamble} (body: {})",
+        bodies[0]
+    );
+    assert!(
+        !withheld_preamble.contains("You have access to these tools: ask.")
+            && !withheld_preamble.contains(", ask.")
+            && !withheld_preamble.contains(", ask,"),
+        "withhold_ask turn preamble must omit ask: {withheld_preamble}"
+    );
     runtime.shutdown().await;
 }

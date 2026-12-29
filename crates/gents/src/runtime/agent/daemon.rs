@@ -140,7 +140,6 @@ pub(super) struct AgentDaemon {
     account_hops: u32,
     compaction_provider_family: Option<String>,
     model: Arc<dyn DynProviderModel>,
-    preamble: String,
     loop_tools: Arc<Vec<Box<dyn gents_loop::tool::ToolDyn>>>,
     prompt_builder: LayeredPromptBuilder,
     compactor: Arc<dyn ReductionEngine>,

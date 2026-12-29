@@ -219,7 +219,12 @@ impl RequestToolRebinding {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Staged {
             rebound: ReboundTools {
                 tools: bound_tools,
-                preamble: Some(tools.preamble),
+                preamble: Some(
+                    tools
+                        .prompt_builder
+                        .preamble_for_request(self.request.withhold_ask)
+                        .to_owned(),
+                ),
                 configuration_guard: None,
             },
             bindings: HookToolBindings {

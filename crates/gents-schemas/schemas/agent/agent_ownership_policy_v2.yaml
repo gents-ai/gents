@@ -778,6 +778,8 @@ resources:
       - name: delete
   - name: question_answers
     relations:
+      - name: parent
+        types: [questions]
       - name: recipient
         types: [actor]
     permissions:
@@ -785,3 +787,5 @@ resources:
         expr: recipient
       - name: update
       - name: delete
+    collection:
+      create: parent->update

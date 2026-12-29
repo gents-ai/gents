@@ -142,38 +142,48 @@ to. -/
 inductive AskDecision where
   | file
   | noRequest
+  | withheld
   | blankTitle
   | invalidQuestion
   | notTheAsker
   deriving DecidableEq, Repr
 
-/-- Decision: `ask` files a question only inside an admitted request, under a
-title that is not blank, for a valid question, and only when the tool writes
-as the Agent that request runs. The first check that fails names the refusal.
-A question filed outside a request has no session to be answered in, and one
-filed under another identity names an asker that did not ask. -/
-def askDecision (admitted titleBlank questionValid asAsker : Bool) : AskDecision :=
+/-- Decision: `ask` files a question only inside an admitted request, when ask
+is not withheld for that request, under a title that is not blank, for a valid
+question, and only when the tool writes as the Agent that request runs. The
+first check that fails names the refusal. A question filed outside a request
+has no session to be answered in, and one filed under another identity names an
+asker that did not ask. -/
+def askDecision (admitted withheld titleBlank questionValid asAsker : Bool) : AskDecision :=
   if !admitted then .noRequest
+  else if withheld then .withheld
   else if titleBlank then .blankTitle
   else if !questionValid then .invalidQuestion
   else if !asAsker then .notTheAsker
   else .file
 
-theorem ask_needs_an_admitted_request (titleBlank questionValid asAsker : Bool) :
-    askDecision false titleBlank questionValid asAsker = .noRequest := by
+theorem ask_needs_an_admitted_request (withheld titleBlank questionValid asAsker : Bool) :
+    askDecision false withheld titleBlank questionValid asAsker = .noRequest := by
+  rfl
+
+theorem withheld_ask_is_refused (titleBlank questionValid asAsker : Bool) :
+    askDecision true true titleBlank questionValid asAsker = .withheld := by
   rfl
 
 theorem a_blank_title_is_never_asked (questionValid asAsker : Bool) :
-    askDecision true true questionValid asAsker = .blankTitle := by
+    askDecision true false true questionValid asAsker = .blankTitle := by
   rfl
 
-theorem only_the_asking_agent_asks (admitted titleBlank questionValid : Bool) :
-    askDecision admitted titleBlank questionValid false ≠ .file := by
-  cases admitted <;> cases titleBlank <;> cases questionValid <;> decide
+theorem only_the_asking_agent_asks (admitted withheld titleBlank questionValid : Bool) :
+    askDecision admitted withheld titleBlank questionValid false ≠ .file := by
+  cases admitted <;> cases withheld <;> cases titleBlank <;> cases questionValid <;> decide
 
-theorem ask_files_only_when_every_check_holds (admitted titleBlank questionValid asAsker : Bool) :
-    askDecision admitted titleBlank questionValid asAsker = .file ↔
-      admitted = true ∧ titleBlank = false ∧ questionValid = true ∧ asAsker = true := by
-  cases admitted <;> cases titleBlank <;> cases questionValid <;> cases asAsker <;> decide
+theorem ask_files_only_when_every_check_holds
+    (admitted withheld titleBlank questionValid asAsker : Bool) :
+    askDecision admitted withheld titleBlank questionValid asAsker = .file ↔
+      admitted = true ∧ withheld = false ∧ titleBlank = false ∧
+        questionValid = true ∧ asAsker = true := by
+  cases admitted <;> cases withheld <;> cases titleBlank <;> cases questionValid <;>
+    cases asAsker <;> decide
 
 end Question

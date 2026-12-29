@@ -77,11 +77,12 @@ fn asked(node_did: &str, asker_did: &str, recipient_did: &str) -> Rendered {
     .render()
 }
 
-fn answered(recipient_did: &str) -> Rendered {
+fn answered(question_doc_id: &str, recipient_did: &str) -> Rendered {
     use fields::question_answer as field;
     Create::new(
         Input::new()
-            .set(field::QUESTION_DOC_ID, "p2p-question")
+            .set(field::QUESTION_ID, question_doc_id)
+            .set(field::QUESTION_DOC_ID, question_doc_id)
             .set(field::ANSWERER_DID, recipient_did)
             .set(field::ANSWER, r#"{"option_ids":["small"]}"#)
             .set(field::QUESTION_HASH, "hash")
@@ -126,19 +127,22 @@ async fn recipient_access_and_unrelated_exact_peer_pull(collection: &'static str
         agent.as_ref(),
     )
     .unwrap();
-    let mutation = if collection == QUESTION_NAME {
-        asked(source_key.did(), agent.did(), recipient.did())
-    } else {
-        answered(recipient.did())
-    };
+    let ask_mutation = asked(source_key.did(), agent.did(), recipient.did());
     let recipient_did: identity::Did = recipient.did().parse().unwrap();
     let doc_id = access
         .transact_write("test.question.p2p", |txn| {
-            let mutation = &mutation;
+            let ask_mutation = &ask_mutation;
             let recipient_did = &recipient_did;
             Box::pin(async move {
-                let value = txn.run(mutation).await?;
-                let doc = gents_store::graphql::created_doc_id(&value, collection)?;
+                let value = txn.run(ask_mutation).await?;
+                let question_doc = gents_store::graphql::created_doc_id(&value, QUESTION_NAME)?;
+                let doc = if collection == QUESTION_NAME {
+                    question_doc
+                } else {
+                    let answer_mutation = answered(&question_doc, recipient_did.as_str());
+                    let answer_value = txn.run(&answer_mutation).await?;
+                    gents_store::graphql::created_doc_id(&answer_value, QUESTION_ANSWER_NAME)?
+                };
                 txn.add_actor_relationship(collection, &doc, "recipient", recipient_did)
                     .await?;
                 Ok::<_, anyhow::Error>(doc)

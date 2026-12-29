@@ -189,6 +189,11 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "UniqueIndex(PruneEntry(prune_key)): the entry is created under its unique key; the ordered message and compaction reads only bound and validate the range it covers",
     ),
     (
+        "crates/gents-session/src/session/question/reply.rs::claim_reply_in_txn",
+        1,
+        "UniqueIndex(QuestionAnswer(_questionID)): at most one answer exists per Question under the unique parent binding, and every answer transition writes the Question from open to answered",
+    ),
+    (
         "crates/gents-session/src/session/fork.rs::copy_fork_inventory",
         1,
         "Idempotent(the fork copies the inventory it read as a snapshot of the source session; a row the source gains later belongs to the source only)",

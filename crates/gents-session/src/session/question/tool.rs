@@ -27,6 +27,7 @@ pub enum AskToolError {
 pub(crate) enum AskDecision {
     File,
     NoRequest,
+    Withheld,
     BlankTitle,
     InvalidQuestion,
     NotTheAsker,
@@ -34,17 +35,21 @@ pub(crate) enum AskDecision {
 
 pub(crate) const NO_REQUEST: &str =
     "ask needs an admitted request; it cannot run outside a session";
+pub(crate) const WITHHELD: &str = "ask is withheld for this request";
 pub(crate) const BLANK_TITLE: &str = "title must not be empty";
 pub(crate) const NOT_THE_ASKER: &str = "ask runs as the asking Agent";
 
 pub(crate) fn ask_decision(
     admitted: bool,
+    withheld: bool,
     title_blank: bool,
     question_valid: bool,
     as_asker: bool,
 ) -> AskDecision {
     if !admitted {
         AskDecision::NoRequest
+    } else if withheld {
+        AskDecision::Withheld
     } else if title_blank {
         AskDecision::BlankTitle
     } else if !question_valid {
@@ -86,6 +91,7 @@ impl AskTool {
         let request = match (
             ask_decision(
                 request.is_some(),
+                request.is_some_and(|request| request.withhold_ask),
                 title.is_empty(),
                 invalid.is_none(),
                 as_asker,
@@ -94,6 +100,7 @@ impl AskTool {
             invalid,
         ) {
             (AskDecision::File, Some(request), _) => request,
+            (AskDecision::Withheld, ..) => return Err(AskToolError::Refused(WITHHELD.into())),
             (AskDecision::InvalidQuestion, _, Some(error)) => {
                 return Err(AskToolError::Refused(error.to_string()))
             }
@@ -115,6 +122,7 @@ impl AskTool {
                 addressee_did: &addressee,
                 session_id: &request.session_id,
                 request_id: &request.request_id,
+                request_doc_id: &request.request_doc_id,
                 title: &title,
                 question: &params.question,
                 occasion: None,
@@ -217,6 +225,7 @@ mod conformance {
         gents_lean_vocab::families::question_ask_decision::replay(|case| {
             ask_decision(
                 case.admitted,
+                case.withheld,
                 case.title_blank,
                 case.question_valid,
                 case.as_asker,

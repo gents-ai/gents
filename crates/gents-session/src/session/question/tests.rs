@@ -9,7 +9,7 @@ use gents_store::identity::NodeIdentity as _;
 use gents_store::test_support::{fixture_agent, fixture_agent_access, fixture_root};
 use serde_json::{json, Value};
 
-use super::tool::{BLANK_TITLE, NOT_THE_ASKER, NO_ADDRESSEE, NO_REQUEST};
+use super::tool::{BLANK_TITLE, NOT_THE_ASKER, NO_ADDRESSEE, NO_REQUEST, WITHHELD};
 use super::{AskParams, AskTool, AskToolError};
 
 pub(crate) const AGENT_NONCE: &str =
@@ -245,6 +245,7 @@ fn filing<'a>(
         addressee_did: addressee,
         session_id: "ask-session",
         request_id: "ask-request",
+        request_doc_id: "ask-request-doc",
         title,
         question,
         occasion: None,
@@ -285,6 +286,7 @@ async fn a_question_filed_for_a_stored_request_reaches_its_signer() {
         addressee_did: &addressee,
         session_id: "mcp-session",
         request_id: "mcp-request",
+        request_doc_id: &claimed.doc_id,
         title: "wrasse/deploy_release: input required",
         question: &question,
         occasion: Some(super::Occasion {
@@ -432,4 +434,70 @@ async fn withdrawing_one_scope_leaves_a_sibling_with_the_same_title_open() {
         0
     );
     node.shutdown().await.expect("shut down test node");
+}
+
+#[nuclei::test]
+async fn ask_refuses_when_withheld() {
+    let node = test_node().await;
+    let tool = AskTool::new(node.clone(), agent_access(&node));
+    let mut request = client_request(&person(&node).await);
+    request.withhold_ask = true;
+    let error = tool
+        .call_with_request(choice(), &ToolCallEnvelope::default(), &request)
+        .await
+        .unwrap_err();
+    assert_refused(&error, WITHHELD);
+    assert!(questions_as(&agent_access(&node)).await.is_empty());
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[nuclei::test]
+async fn question_key_scopes_by_session_and_request_doc() {
+    let node = test_node().await;
+    let asker = agent_access(&node);
+    let signer = person(&node).await;
+    let question = free_text("Approve the deploy?");
+    let first = super::FileQuestion {
+        session_id: "session-a",
+        request_id: "shared-client-id",
+        request_doc_id: "req-doc-a",
+        ..filing(&signer, "Approval", &question)
+    };
+    let second = super::FileQuestion {
+        session_id: "session-b",
+        request_id: "shared-client-id",
+        request_doc_id: "req-doc-b",
+        ..filing(&signer, "Approval", &question)
+    };
+    let (outcome_a, row_a) = super::file(&asker, first).await.unwrap();
+    let (outcome_b, row_b) = super::file(&asker, second).await.unwrap();
+    assert_eq!(outcome_a, super::Filing::Asked);
+    assert_eq!(outcome_b, super::Filing::Asked);
+    assert_ne!(row_a.doc_id, row_b.doc_id);
+    assert_ne!(row_a.question_key, row_b.question_key);
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[nuclei::test]
+async fn addressee_for_request_doc_returns_none_for_unclaimed_client_request() {
+    use crate::test_support::{AgentHome, ClaimedRequest, Stage};
+    let home = AgentHome::start("question-unclaimed-request-doc").await;
+    let admitted = ClaimedRequest::client_signed(&home.home, &home.binding)
+        .drive(Stage::Admitted)
+        .await;
+    let addressee = super::addressee_for_request_doc(
+        &home.store.node,
+        &home.agent_access,
+        &admitted.doc_id,
+        home.node_did(),
+        home.agent_did(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(addressee, None);
+    home.store
+        .node
+        .shutdown()
+        .await
+        .expect("shut down test node");
 }
