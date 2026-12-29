@@ -82,9 +82,9 @@ pub(super) fn extract_allow_drop(argv: &[String]) -> Result<(BTreeSet<String>, V
             let value = argv
                 .get(index)
                 .filter(|value| !value.starts_with("--"))
-                .context("--allow-drop requires a Tools group name")?;
+                .context("allow_drop requires a Tools group name")?;
             let names: Vec<String> = if value.starts_with('[') {
-                serde_json::from_str(value).context("allow-drop must name Tools groups")?
+                serde_json::from_str(value).context("allow_drop must name Tools groups")?
             } else {
                 value
                     .split(',')
@@ -96,7 +96,7 @@ pub(super) fn extract_allow_drop(argv: &[String]) -> Result<(BTreeSet<String>, V
                     SelfConfigTarget::Tools
                         .writable_fields()
                         .contains(&name.as_str()),
-                    "allow-drop names unknown Tools group {name:?}; see [\"help\",\"tools\"]"
+                    "allow_drop names unknown Tools group {name:?}; see [\"help\",\"tools\"]"
                 );
                 groups.insert(name);
             }

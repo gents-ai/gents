@@ -48,7 +48,7 @@ impl ConfigCommandTool {
                 let (allow_drop, rest) = extract_allow_drop(&rest)?;
                 anyhow::ensure!(
                     allow_drop.is_empty() || target == SelfConfigTarget::Tools,
-                    "allow-drop applies only to tools; see [\"help\",\"tools\"]"
+                    "allow_drop applies only to tools; see [\"help\",\"tools\"]"
                 );
                 let (shared_ack, rest) = extract_shared(&rest)?;
                 anyhow::ensure!(

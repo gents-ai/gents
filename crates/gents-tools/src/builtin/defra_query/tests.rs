@@ -652,6 +652,36 @@ async fn wildcard_mixed_with_fields_is_rejected_with_hint() {
             .as_array()
             .is_some_and(|f| !f.is_empty()));
     }
+
+    for bad_value in [json!(null), json!("*")] {
+        let err = DefraQueryTool::call_query(
+            &tool,
+            QueryParams {
+                argv: vec!["find".to_string()],
+                collection: Some("AgentRequest".to_string()),
+                options: serde_json::from_value(json!({"fields": bad_value})).unwrap(),
+            },
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("null or bare wildcard options.fields must fail with guided recovery");
+        let parsed: serde_json::Value = serde_json::from_str(&err.to_string()).unwrap();
+        assert_eq!(
+            parsed["recovery"],
+            json!({"tool": "db", "args": {"argv": ["query", "fields"], "options": {"collection": "AgentRequest"}}}),
+            "bad_value={bad_value}: {parsed}"
+        );
+        let replayed = Tool::call(
+            &DbTool::for_query(tool.clone()),
+            serde_json::from_value(parsed["recovery"]["args"].clone()).unwrap(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("null/wildcard recovery call must replay cleanly");
+        let discovered: serde_json::Value = serde_json::from_str(&replayed).unwrap();
+        assert_eq!(discovered["collection"], "AgentRequest");
+        assert_eq!(discovered["discovery"], true);
+    }
 }
 
 #[nuclei::test]

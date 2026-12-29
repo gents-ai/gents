@@ -468,6 +468,108 @@ async fn transcript_search_reconstructs_canonical_text_and_pages_hits() {
     assert_eq!(tail_one["older_to_sequence"], json!(1), "{tail_one}");
     assert!(tail_one["next_cursor"].is_null(), "{tail_one}");
 
+    let tail_int = call(
+        &tool,
+        json!({"argv":["transcript","work"],"options":{"tail":1}}),
+    )
+    .await;
+    assert_eq!(tail_int["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(tail_int["messages"][0]["sequence"], 2, "{tail_int}");
+    assert_eq!(tail_int["has_older"], json!(true), "{tail_int}");
+    assert_eq!(tail_int["older_to_sequence"], json!(1), "{tail_int}");
+
+    let tail_int_with_explicit_limit = call(
+        &tool,
+        json!({"argv":["transcript","work"],"options":{"tail":10,"limit":1}}),
+    )
+    .await;
+    assert_eq!(
+        tail_int_with_explicit_limit["messages"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1,
+        "explicit limit takes precedence over integer tail: {tail_int_with_explicit_limit}"
+    );
+    assert_eq!(tail_int_with_explicit_limit["messages"][0]["sequence"], 2);
+
+    let tail_int_all = call(
+        &tool,
+        json!({"argv":["transcript","work"],"options":{"tail":10}}),
+    )
+    .await;
+    let int_seqs: Vec<u64> = tail_int_all["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|msg| msg["sequence"].as_u64().unwrap())
+        .collect();
+    assert_eq!(int_seqs, vec![1, 2], "{tail_int_all}");
+
+    for bad_tail in [json!(0), json!(-2), json!("5"), json!(1.5)] {
+        let bad_tail_err = Tool::call(
+            &tool,
+            serde_json::from_value(json!({
+                "argv": ["transcript", "work"],
+                "options": {"tail": bad_tail}
+            }))
+            .unwrap(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(
+            bad_tail_err.contains("tail must be a boolean or a positive integer"),
+            "bad_tail={bad_tail}: {bad_tail_err}"
+        );
+    }
+
+    for lifecycle_verb in ["close", "stop", "archive", "end", "cancel", "resume"] {
+        let lifecycle_err = Tool::call(
+            &tool,
+            serde_json::from_value(json!({"argv": [lifecycle_verb, "work"]})).unwrap(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(
+            lifecycle_err.contains("read-only") && lifecycle_err.contains("agent stop"),
+            "verb={lifecycle_verb}: {lifecycle_err}"
+        );
+    }
+
+    let unknown_help_err = Tool::call(
+        &tool,
+        serde_json::from_value(json!({"argv": ["help", "bogus"]})).unwrap(),
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(
+        unknown_help_err.contains("unknown help topic")
+            && unknown_help_err.contains("transcript")
+            && unknown_help_err.contains("output"),
+        "{unknown_help_err}"
+    );
+
+    let transcript_help = call(&tool, json!({"argv": ["help", "transcript"]})).await;
+    assert!(
+        transcript_help["help"]
+            .as_str()
+            .unwrap()
+            .contains("positive integer N"),
+        "{transcript_help}"
+    );
+    let def = Tool::definition(&tool, String::new()).await;
+    assert!(
+        def.description.contains("tail: true|N"),
+        "{}",
+        def.description
+    );
+
     let tail_all = call(
         &tool,
         json!({"argv":["transcript","work"],"options":{"limit":6,"tail":true}}),

@@ -675,6 +675,65 @@ fn root_max_turns_requires_print_and_rejects_zero() {
 }
 
 #[test]
+fn p2p_network_register_uses_network_id_flag_and_rejects_blank() {
+    let register_network_id = |extra: &[&str]| {
+        let mut argv = vec!["gents", "runtime", "p2p", "network", "register"];
+        argv.extend_from_slice(extra);
+        let cli = Cli::try_parse_from(argv).expect("p2p network register should parse");
+        match cli.command {
+            Some(Command::Runtime {
+                command:
+                    RuntimeCommand::P2p {
+                        command:
+                            P2pCommand::Network {
+                                command: P2pNetworkCommand::Register(args),
+                            },
+                    },
+            }) => args.network_id,
+            _ => panic!("expected `runtime p2p network register`"),
+        }
+    };
+
+    assert_eq!(register_network_id(&[]), None);
+    assert_eq!(
+        register_network_id(&["--network-id", " lab "]).as_deref(),
+        Some("lab")
+    );
+
+    let legacy = Cli::try_parse_from([
+        "gents",
+        "runtime",
+        "p2p",
+        "network",
+        "register",
+        "--network",
+        "lab",
+    ])
+    .err()
+    .expect("legacy --network flag must be rejected");
+    assert_eq!(legacy.kind(), ErrorKind::UnknownArgument);
+
+    for blank in ["", "   "] {
+        let err = Cli::try_parse_from([
+            "gents",
+            "runtime",
+            "p2p",
+            "network",
+            "register",
+            "--network-id",
+            blank,
+        ])
+        .err()
+        .expect("blank network id must be rejected");
+        assert_eq!(err.kind(), ErrorKind::ValueValidation, "{blank:?}");
+        assert!(
+            err.to_string().contains("network id cannot be blank"),
+            "{err}"
+        );
+    }
+}
+
+#[test]
 fn root_version_flags_display_package_version() {
     for flag in ["--version", "-V"] {
         let error = Cli::try_parse_from(["gents", flag])
