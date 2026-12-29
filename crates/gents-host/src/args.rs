@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use clap::ValueEnum;
 use gents_service::args::{P2pTransportArg, ToolCeilingArg};
 
-fn parse_network_id(value: &str) -> Result<String, String> {
+pub fn parse_network_id(value: &str) -> Result<String, String> {
     let value = value.trim();
     if value.is_empty() {
         return Err("network id cannot be blank".to_string());
