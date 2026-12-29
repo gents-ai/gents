@@ -51,6 +51,8 @@ test("chat width and code wrapping, once chosen, change the session's column", a
   const oneLine = (await line.boundingBox())!.height;
 
   await page.getByRole("link", { name: "Settings" }).first().click();
+  /* the side panel shows while the pointer is over the rail */
+  await page.mouse.move(900, 600);
   await page.getByRole("link", { name: "Appearance" }).click();
   await page.getByRole("combobox", { name: "Chat width" }).click();
   await page.getByRole("option", { name: "Wide" }).click();
