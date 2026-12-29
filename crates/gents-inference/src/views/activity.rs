@@ -57,6 +57,7 @@ enum CallFilter {
         request_id: String,
     },
     SessionTargets(String),
+    RecentSessionTargets(String),
 }
 
 pub struct InferenceCalls {
@@ -135,6 +136,15 @@ impl InferenceCalls {
         self
     }
 
+    /// Bounded descending read of the most recent inference target history for
+    /// a tip transcript window so live desktop snapshots never scan a session's
+    /// full historical inference log.
+    pub fn recent_session_targets(mut self, session_id: impl Into<String>, limit: u64) -> Self {
+        self.filter = CallFilter::RecentSessionTargets(session_id.into());
+        self.limit = Some(limit);
+        self
+    }
+
     pub fn call_id(mut self, call_id: impl Into<String>) -> Self {
         self.call_id = Some(call_id.into());
         self
@@ -171,7 +181,10 @@ impl View for InferenceCalls {
             .field(inference_call::PROVIDER_LIMIT_RESETS_AT)
             .field(inference_call::QUEUED_AT)
             .field(inference_call::STARTED_AT);
-        if !matches!(self.filter, CallFilter::SessionTargets(_)) {
+        if !matches!(
+            self.filter,
+            CallFilter::SessionTargets(_) | CallFilter::RecentSessionTargets(_)
+        ) {
             selection = selection
                 .field(inference_call::AGENT_DID)
                 .field(inference_call::SESSION_ID)
@@ -264,6 +277,13 @@ impl View for InferenceCalls {
                 .order_by(inference_call::QUEUED_AT, Direction::Asc)
                 .order_by(inference_call::CALL_SEQ, Direction::Asc)
                 .order_by(inference_call::CALL_ID, Direction::Asc),
+            CallFilter::RecentSessionTargets(session_id) => query
+                .filter(Filter::eq(inference_call::SESSION_ID, session_id))
+                .filter(filed_under_session(&self.node_did, session_id))
+                .filter(Filter::eq(inference_call::CALL_KIND, "inference"))
+                .order_by(inference_call::QUEUED_AT, Direction::Desc)
+                .order_by(inference_call::CALL_SEQ, Direction::Desc)
+                .order_by(inference_call::CALL_ID, Direction::Desc),
         };
         if let Some(call_id) = &self.call_id {
             query = query.filter(Filter::eq(inference_call::CALL_ID, call_id));

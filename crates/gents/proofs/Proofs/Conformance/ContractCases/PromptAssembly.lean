@@ -1582,6 +1582,17 @@ def promptAssemblyReasoningSuffixCases : List PromptAssemblyReasoningSuffixCase 
     { tag := checkpointTag turn,
       evidence := change { (checkpointEvidence turn value).evidence with
         captured := some (replayCaseAssemble .claudeMessages context prior) } }
+  let recoveredNonReplayable : PromptAssembly.ClaudeMap.TaggedReplayRow :=
+    { source := some (checkpointTag 6), physicalHeader := some "header",
+      blockIndices := [0, 2],
+      blocks := [.text (utf8Bytes "partial"),
+        .reasoning none [.encrypted (utf8Bytes "opaque")]] }
+  let recoveredNonReplayableEvidence : PromptAssemblyClaudeCheckpointResolution :=
+    { tag := checkpointTag 6,
+      evidence := PromptAssembly.ClaudeMap.ResolvedReplayEvidence.mk .recoveredProvider
+        (PromptAssembly.ClaudeMap.originalReasoningWitness recoveredNonReplayable)
+        claude .claudeMessages "header" false
+        (some (replayCaseAssemble .claudeMessages context [first])) }
   [ reasoningSuffixCase "recovered-stopped-block-with-original-index" context claude .claudeMessages
       [recovered] [recoveredEvidence]
   , reasoningSuffixCase "recovered-stopped-reasoning-only" context claude .claudeMessages
@@ -1632,6 +1643,13 @@ def promptAssemblyReasoningSuffixCases : List PromptAssemblyReasoningSuffixCase 
       [first, second, third]
       [accepted 1 "first" [], accepted 2 "second" [first] ({ · with physicalHeader := "other" }),
        accepted 3 "third" [first, second]]
+  , reasoningSuffixCase "openai-wire-skips-claude-only-reasoning-evidence" context
+      { family := "openai", endpoint := "responses" } .responses
+      [first] [accepted 1 "first" []]
+  , reasoningSuffixCase "recovered-post-gap-non-replayable-reasoning-keeps-preceding-valid-turn"
+      context claude .claudeMessages
+      [first, recoveredNonReplayable]
+      [accepted 1 "first" [], recoveredNonReplayableEvidence]
   ] ++ replayScenarios.flatMap (·.cases)
 
 structure PromptAssemblyReplayShapeCase where

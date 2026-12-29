@@ -218,7 +218,7 @@ pub async fn recover_workspace_binding_pending_requests(
         )
         .await
         {
-            Ok(()) => recovered += 1,
+            Ok(bound) => recovered += usize::from(bound),
             Err(error) => tracing::warn!(
                 request_id = %request.request_id,
                 request_doc_id = %request_doc_id,

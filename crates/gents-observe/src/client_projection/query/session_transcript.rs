@@ -856,7 +856,7 @@ async fn load_session_transcript_window_with_access(
     tool_view.direction = direction;
     let node_did = node_did.context("session read requires a node DID")?;
     let started = std::time::Instant::now();
-    let mut reads = window::WindowReads::new(node_did, session_id);
+    let mut reads = window::WindowReads::new(node_did, session_id, window == TranscriptWindow::Tip);
     if window == TranscriptWindow::Tip && tool_call_query_limit < max_tool_limit {
         reads.probe_tip(access, &message_view, limit).await?;
         // A compact tip already bounds tools by sequence, or has no deferred

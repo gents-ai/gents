@@ -97,6 +97,15 @@ struct Cursor {
     hit_sequence: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     indexed_offset: Option<usize>,
+    /// Set when paginating into literal scan after indexed search exhausted its
+    /// native supplement budget, so imported sessions already searched by
+    /// BM25/vector are skipped rather than duplicated.
+    #[serde(default, skip_serializing_if = "is_false")]
+    native_only: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -439,6 +448,8 @@ async fn execute(
             if !indexed.hits.is_empty() {
                 let mut lexical_hits: Vec<(Value, Option<String>)> = Vec::new();
                 let mut dense_only_hits: Vec<(Value, Option<String>)> = Vec::new();
+                let mut indexed_lexical_ranges: rapidhash::RapidHashMap<String, Vec<(i64, i64)>> =
+                    rapidhash::RapidHashMap::default();
                 for chunk_hit in indexed.hits {
                     let Some(session_row) =
                         authorized_filtered_session(txn, agent, &filter, &chunk_hit.session_id)
@@ -451,6 +462,12 @@ async fn execute(
                         .and_then(Value::as_str)
                         .map(str::to_owned);
                     let has_bm25 = chunk_hit.bm25_rank.is_some();
+                    if has_bm25 {
+                        indexed_lexical_ranges
+                            .entry(chunk_hit.session_id.clone())
+                            .or_default()
+                            .push((chunk_hit.turn_start, chunk_hit.turn_end));
+                    }
                     let mut hit = json!({
                         "session_id": chunk_hit.session_id,
                         "title": session_row.pointer("/title/text").and_then(Value::as_str),
@@ -475,10 +492,17 @@ async fn execute(
                         dense_only_hits.push((hit, session_requester));
                     }
                 }
+                const MAX_NATIVE_SUPPLEMENT_SESSIONS: usize = 32;
                 let native_target = needed.saturating_add(1);
                 let mut native_hits: Vec<(Value, Option<String>)> = Vec::new();
+                let mut native_sessions_scanned = 0usize;
                 let mut scan_cursor = None;
+                let mut native_scan_truncated = false;
                 'native_scan: loop {
+                    if native_sessions_scanned >= MAX_NATIVE_SUPPLEMENT_SESSIONS {
+                        native_scan_truncated = true;
+                        break;
+                    }
                     let page = txn
                         .read_view(&page_view(agent, &filter, scan_cursor.as_ref())?)
                         .await?;
@@ -486,10 +510,12 @@ async fn execute(
                         break;
                     }
                     let exhausted = page.len() < 100;
-                    for row in page {
+                    let page_len = page.len();
+                    for (idx, row) in page.into_iter().enumerate() {
                         let position = Cursor {
                             hit_sequence: None,
                             indexed_offset: None,
+                            native_only: true,
                             created_at: row.session.created_at.clone(),
                             session_id: row.session.session_id.clone(),
                         };
@@ -501,17 +527,23 @@ async fn execute(
                         if !matches_text(&row_val, filter.text.as_deref()) {
                             continue;
                         }
+                        native_sessions_scanned += 1;
+                        let session_id = row_val
+                            .get("session_id")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default();
+                        let covered_ranges =
+                            indexed_lexical_ranges.get(session_id).map(Vec::as_slice);
                         let row_requester = row_val
                             .get("requester_did")
                             .and_then(Value::as_str)
                             .map(str::to_owned);
                         let session_hits = search_session(
                             txn,
-                            agent,
-                            requester,
                             &row_val,
                             needle,
                             None,
+                            covered_ranges,
                             native_target.saturating_sub(native_hits.len()),
                         )
                         .await?;
@@ -520,6 +552,12 @@ async fn execute(
                             if native_hits.len() == native_target {
                                 break 'native_scan;
                             }
+                        }
+                        if native_sessions_scanned >= MAX_NATIVE_SUPPLEMENT_SESSIONS {
+                            if idx + 1 < page_len || !exhausted {
+                                native_scan_truncated = true;
+                            }
+                            break 'native_scan;
                         }
                     }
                     if exhausted {
@@ -546,7 +584,13 @@ async fn execute(
                             session_id: String::new(),
                             hit_sequence: None,
                             indexed_offset: Some(next_offset),
+                            native_only: false,
                         })?)
+                    } else if native_scan_truncated {
+                        scan_cursor
+                            .as_ref()
+                            .map(serde_json::to_string)
+                            .transpose()?
                     } else {
                         None
                     };
@@ -557,18 +601,29 @@ async fn execute(
                     }));
                 }
                 if resume_indexed_offset.is_some() {
+                    let next_cursor = if native_scan_truncated {
+                        scan_cursor
+                            .as_ref()
+                            .map(serde_json::to_string)
+                            .transpose()?
+                    } else {
+                        None
+                    };
                     return Ok(json!({
                         "hits": [],
-                        "next_cursor": null,
+                        "next_cursor": next_cursor,
                         "search_kind": indexed.ranking,
                     }));
                 }
             }
         }
     }
+    const MAX_LITERAL_SCAN_SESSIONS: usize = 64;
     let mut selected = Vec::new();
     let mut hits: Vec<(Value, Option<String>)> = Vec::new();
     let mut count = 0usize;
+    let mut literal_sessions_scanned = 0usize;
+    let native_only_continuation = cursor.as_ref().is_some_and(|c| c.native_only);
     let mut scan_cursor = cursor;
     let mut last_selected = None;
     let mut last_hit = None;
@@ -580,10 +635,12 @@ async fn execute(
             break;
         }
         let exhausted = page.len() < 100;
-        for row in page {
+        let page_len = page.len();
+        for (idx, row) in page.into_iter().enumerate() {
             let position = Cursor {
                 hit_sequence: None,
                 indexed_offset: None,
+                native_only: native_only_continuation,
                 created_at: row.session.created_at.clone(),
                 session_id: row.session.session_id.clone(),
             };
@@ -593,21 +650,24 @@ async fn execute(
                 .filter(|cursor| cursor.session_id == position.session_id)
                 .and_then(|cursor| cursor.hit_sequence);
             scan_cursor = Some(position.clone());
+            if native_only_continuation && row.pointer("/provenance/external_import").is_some() {
+                continue;
+            }
             if !matches_text(&row, filter.text.as_deref()) {
                 continue;
             }
             if let Some(needle) = needle {
+                literal_sessions_scanned += 1;
                 let row_requester = row
                     .get("requester_did")
                     .and_then(Value::as_str)
                     .map(str::to_owned);
                 let session_hits = search_session(
                     txn,
-                    agent,
-                    requester,
                     &row,
                     needle,
                     resume_sequence,
+                    None,
                     limit.saturating_add(1).saturating_sub(hits.len()),
                 )
                 .await?;
@@ -625,6 +685,15 @@ async fn execute(
                         hit_sequence: Some(sequence),
                         ..position.clone()
                     });
+                }
+                let more_sessions = idx + 1 < page_len || !exhausted;
+                if literal_sessions_scanned >= MAX_LITERAL_SCAN_SESSIONS && more_sessions {
+                    let enriched =
+                        super::retrieval::enrich_search_hits(txn, agent, hits, args.oneline)
+                            .await?;
+                    return Ok(
+                        json!({"hits":enriched,"next_cursor":serde_json::to_string(&position)?,"search_kind":"literal_scan"}),
+                    );
                 }
             } else {
                 count += 1;
@@ -1259,11 +1328,10 @@ async fn transcript_tool_results(
 
 async fn search_session(
     txn: &ConfigApplyTxn<'_>,
-    _agent: &str,
-    _requester: Option<&str>,
     session: &Value,
     needle: &str,
     resume_sequence: Option<i64>,
+    skip_ranges: Option<&[(i64, i64)]>,
     remaining: usize,
 ) -> Result<Vec<(i64, Value)>> {
     let id = session["session_id"]
@@ -1274,7 +1342,7 @@ async fn search_session(
         .context("session node DID missing")?;
     let requester = session["requester_did"].as_str();
     let mut hits = Vec::new();
-    if resume_sequence.is_none() && matches_text(session, Some(needle)) {
+    if resume_sequence.is_none() && skip_ranges.is_none() && matches_text(session, Some(needle)) {
         hits.push((-1, json!({"session_id":id,"session_doc_id":session["_docID"],"title":session["title"]["text"],"source":"metadata"})));
     }
     let mut reader = TxnCanonicalReader::new(txn, agent, requester);
@@ -1300,6 +1368,15 @@ async fn search_session(
                 .as_i64()
                 .context("message has no sequence")?;
             after = Some(sequence);
+            // Filter sequences already covered by BM25 chunks BEFORE counting
+            // against `remaining`, so covered hits never starve unindexed tail hits.
+            if skip_ranges.is_some_and(|ranges| {
+                ranges
+                    .iter()
+                    .any(|&(start, end)| sequence >= start && sequence <= end)
+            }) {
+                continue;
+            }
             let (header, message) = reader.load_message(header_id).await?;
             let text = gents_protocol::transcript::present_message(&message).body_markdown;
             if let Some(position) = text.to_lowercase().find(&needle_lower) {

@@ -540,24 +540,27 @@ async fn load_request_activity_in_txn(
     node_did: &str,
     session_id: &str,
 ) -> anyhow::Result<RequestActivity> {
+    let active_states = RequestLifecycleState::ALL
+        .iter()
+        .copied()
+        .filter(|state| !state.is_terminal())
+        .map(RequestLifecycleState::as_str);
     let rendered = Query::select(Selection::owned("lifecycle_state"))
         .filter(Filter::all([
             Filter::eq(agent_request::NODE_DID, node_did),
             Filter::eq(agent_request::SESSION_ID, session_id),
             gents_protocol::document_query::filed_under_session(node_did, session_id),
+            Filter::any_of(agent_request::LIFECYCLE_STATE, active_states),
         ]))
+        .limit(1)
         .render();
     let response = txn
         .execute_with_variables(&rendered.document, &rendered.variables)
         .await?;
-    let rows = response
+    let has_active = response
         .pointer("/data/AgentRequest")
         .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let has_active = rows.iter().any(|row| {
-        !RequestLifecycleState::is_terminal_str(row.get("lifecycle_state").and_then(Value::as_str))
-    });
+        .is_some_and(|rows| !rows.is_empty());
     Ok(if has_active {
         RequestActivity::Active
     } else {

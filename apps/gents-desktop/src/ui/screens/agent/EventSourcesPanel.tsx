@@ -165,7 +165,10 @@ export function EventSourceEditor({
               }
             : null,
           workspace_authority: (next.workspaceAuthority || null) as
-            "readOnly" | "readWrite" | "integrate" | null,
+            | "readOnly"
+            | "readWrite"
+            | "integrate"
+            | null,
           tags: next.tags.length ? next.tags : null,
         },
       });

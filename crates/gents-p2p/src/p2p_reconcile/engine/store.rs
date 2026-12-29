@@ -248,6 +248,7 @@ impl GraphqlPairingStateStore {
                 let current = super::super::overlay_binding::CurrentAuthorization {
                     network_id: network_id.to_owned(),
                     member_did: entry.endpoint.node_did.clone(),
+                    member_peer: entry.endpoint.peer_id.clone(),
                     sequence: entry.endpoint.authorization_sequence,
                 };
                 match self.runtime_access() {

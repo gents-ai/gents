@@ -486,6 +486,19 @@ impl ManagedProcess {
             self.child.mark_finished(true);
         }
     }
+
+    pub fn process_identity(&self) -> Option<super::ownership::ProcessIdentity> {
+        #[cfg(unix)]
+        {
+            self.child
+                .pgid()
+                .and_then(super::ownership::ProcessIdentity::of_waitable_child)
+        }
+        #[cfg(not(unix))]
+        {
+            None
+        }
+    }
 }
 
 #[cfg(unix)]

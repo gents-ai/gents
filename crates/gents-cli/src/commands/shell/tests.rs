@@ -4463,11 +4463,12 @@ fn mailbox_answer(query: &str, items: &[Value]) -> Option<Value> {
     if !query.contains("{ MailboxItem(") {
         return None;
     }
-    let rows: Vec<&Value> = match query.split_once(r#"_docID: {_eq: ""#) {
-        Some((_, rest)) => {
-            let id = rest.split('"').next().unwrap();
-            items.iter().filter(|item| item["_docID"] == id).collect()
-        }
+    let doc_id = query
+        .split_once(r#"docID: [""#)
+        .or_else(|| query.split_once(r#"_docID: {_eq: ""#))
+        .map(|(_, rest)| rest.split('"').next().unwrap());
+    let rows: Vec<&Value> = match doc_id {
+        Some(id) => items.iter().filter(|item| item["_docID"] == id).collect(),
         None => {
             let mut open: Vec<_> = items
                 .iter()

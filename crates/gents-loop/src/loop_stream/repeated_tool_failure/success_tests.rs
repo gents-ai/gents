@@ -73,3 +73,40 @@ fn repeated_failure_suppression_directs_model_to_inspect_error_and_help() {
         "unexpected suppression diagnostic: {text}"
     );
 }
+
+#[test]
+fn repeated_raw_json_command_timeout_strips_volatile_fields_and_suppresses() {
+    let mut guard = RepeatedToolProgress::new(2);
+    let args = r#"{"command":"sleep 300","raw_json":true}"#;
+    let first = ToolOutcome::CommandTimedOut {
+        text: serde_json::json!({
+            "stdout": "tick\n",
+            "stderr": "",
+            "metadata": {
+                "exit_code": null,
+                "timed_out": true,
+                "duration_ms": 120001,
+                "hint": "try background: true"
+            }
+        })
+        .to_string(),
+    };
+    let second = ToolOutcome::CommandTimedOut {
+        text: serde_json::json!({
+            "stdout": "tick\n",
+            "stderr": "",
+            "metadata": {
+                "exit_code": null,
+                "timed_out": true,
+                "duration_ms": 120049,
+                "hint": "different hint"
+            }
+        })
+        .to_string(),
+    };
+    assert_eq!(guard.decide("bash", args), RepeatDecision::Dispatch);
+    guard.record_dispatched("bash", args, &first, true);
+    assert_eq!(guard.decide("bash", args), RepeatDecision::Dispatch);
+    guard.record_dispatched("bash", args, &second, true);
+    assert_eq!(guard.decide("bash", args), RepeatDecision::Suppress);
+}

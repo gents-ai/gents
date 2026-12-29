@@ -15,6 +15,7 @@ pub struct OAuthProbeContext<'a> {
 #[error("{context}: {source:#}")]
 pub(crate) struct OAuthProbeError {
     context: String,
+    pub(super) credential_id: Option<String>,
     #[source]
     pub(super) source: crate::auth::credential::OAuthCredentialError,
 }
@@ -31,6 +32,7 @@ pub(crate) async fn oauth_credential_for_probe(
                 "resolving OAuth credential for backend {}",
                 backend.backend_id
             ),
+            credential_id: None,
             source: anyhow::anyhow!("backend kind has no OAuth provider").into(),
         })?;
     if let Some(broker) = crate::auth::credential::node_oauth_broker(&context.node) {
@@ -74,6 +76,7 @@ pub(crate) async fn oauth_credential_for_probe(
                     "resolving brokered OAuth credential for backend {} provider {provider}",
                     backend.backend_id
                 ),
+                credential_id: None,
                 source,
             }
         };
@@ -92,6 +95,7 @@ pub(crate) async fn oauth_credential_for_probe(
                         "resolving brokered OAuth pool for backend {} provider {provider}",
                         backend.backend_id
                     ),
+                    credential_id: None,
                     source: crate::auth::credential::OAuthCredentialAuthError {
                         problem: crate::auth::credential::OAuthAuthProblem::Missing,
                         message: format!(
@@ -145,8 +149,10 @@ pub(crate) async fn oauth_credential_for_probe(
             "resolving OAuth credential for backend {} provider {provider}",
             backend.backend_id
         ),
+        credential_id: None,
         source,
     })?;
+    let credential_id = credential.credential_id.clone();
     credential.access_token =
         bearer
             .current_bearer_typed()
@@ -156,6 +162,7 @@ pub(crate) async fn oauth_credential_for_probe(
                     "resolving current bearer for backend {} provider {provider}",
                     backend.backend_id
                 ),
+                credential_id: Some(credential_id),
                 source,
             })?;
     tracing::debug!(

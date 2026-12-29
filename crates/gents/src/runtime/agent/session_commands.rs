@@ -270,7 +270,7 @@ pub(crate) async fn run_session_command_reconciler_observing<S, T>(
     cancel: CancellationToken,
     mut changes: S,
     mut ticks: T,
-    agents: Option<
+    mut agents: Option<
         nuclei::sync::watch::Receiver<
             Arc<gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot>,
         >,
@@ -295,6 +295,7 @@ where
         goal_sources.insert(collection.collection_id, source);
     }
     let mut subscription_open = true;
+    let mut agents_open = agents.is_some();
     let mut deferred: RapidHashMap<(CommandKind, String, Option<String>), DateTime<Utc>> =
         RapidHashMap::new();
     let mut ids = Vec::new();
@@ -488,6 +489,20 @@ where
                 goal_sweep_owed = true;
                 ids.append(&mut failed);
                 Some(if subscription_open && !full_sweep_owed { Sweep::Unanswered } else { Sweep::Unverified })
+            }
+            changed = async {
+                match agents.as_mut() {
+                    Some(rx) => rx.changed().await.is_ok(),
+                    None => std::future::pending().await,
+                }
+            }, if agents_open => {
+                if changed {
+                    goal_sweep_owed = true;
+                    Some(Sweep::Unverified)
+                } else {
+                    agents_open = false;
+                    None
+                }
             }
             _ = nuclei::time::sleep(retry.unwrap_or_default()), if retry.is_some() => {
                 let now = Utc::now();

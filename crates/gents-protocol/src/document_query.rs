@@ -948,25 +948,41 @@ impl<C> gents_schemas::FieldSelection<C> for Selection<C> {
     }
 }
 
-/// A top-level `_docID: {_in: [...]}` naming at least one document (alone or
-/// as one member of an `_and`), split from the rest of the filter. An empty
-/// list stays in the filter, where it matches no document; as the `docID`
-/// argument it would name none and so read every document.
+/// A top-level `_docID: {_in: [...]}` naming at least one document or
+/// `_docID: {_eq: "..."}` naming a non-empty document (alone or as one member
+/// of an `_and`), split from the rest of the filter. An empty list or empty id
+/// stays in the filter, where it matches no document; as the `docID` argument
+/// it would name none and so read every document.
 fn split_doc_ids(expr: &Expr) -> Option<(Value, Option<Expr>)> {
-    let is_doc_ids = |expr: &Expr| {
-        matches!(expr, Expr::Compare { field: "_docID", operator: "_in", value, .. }
-            if value.as_array().is_some_and(|ids| !ids.is_empty()))
+    let extract_doc_ids = |expr: &Expr| -> Option<Value> {
+        match expr {
+            Expr::Compare {
+                field: "_docID",
+                operator: "_in",
+                value,
+                ..
+            } if value.as_array().is_some_and(|ids| !ids.is_empty()) => Some(value.clone()),
+            Expr::Compare {
+                field: "_docID",
+                operator: "_eq",
+                value: Value::String(id),
+                ..
+            } if !id.is_empty() => Some(Value::Array(vec![Value::String(id.clone())])),
+            _ => None,
+        }
     };
+    if let Some(ids) = extract_doc_ids(expr) {
+        return Some((ids, None));
+    }
     match expr {
-        Expr::Compare { value, .. } if is_doc_ids(expr) => Some((value.clone(), None)),
         Expr::Group {
             operator: "_and",
             members,
         } => {
-            let index = members.iter().position(is_doc_ids)?;
-            let Expr::Compare { value, .. } = &members[index] else {
-                return None;
-            };
+            let (index, ids) = members
+                .iter()
+                .enumerate()
+                .find_map(|(i, member)| extract_doc_ids(member).map(|ids| (i, ids)))?;
             let rest = members
                 .iter()
                 .enumerate()
@@ -981,7 +997,7 @@ fn split_doc_ids(expr: &Expr) -> Option<(Value, Option<Expr>)> {
                     members: rest,
                 }),
             };
-            Some((value.clone(), rest))
+            Some((ids, rest))
         }
         _ => None,
     }
@@ -1905,6 +1921,24 @@ mod tests {
             "query($v0: [ID!], $v1: String) { AgentRequest(docID: $v0, filter: {node_did: {_eq: $v1}}) { _docID } }"
         );
         assert_eq!(with_rest.variables, json!({"v0": ["a", "b"], "v1": "node"}));
+
+        let single_eq = Query::select(Selection::doc_id())
+            .filter(Filter::eq(request::DOC_ID, "a"))
+            .render();
+        assert_eq!(
+            single_eq.document,
+            "query($v0: [ID!]) { AgentRequest(docID: $v0) { _docID } }"
+        );
+        assert_eq!(single_eq.variables, json!({"v0": ["a"]}));
+
+        let single_any_of = Query::select(Selection::doc_id())
+            .filter(Filter::any_of(request::DOC_ID, ["a"]))
+            .render();
+        assert_eq!(
+            single_any_of.document,
+            "query($v0: [ID!]) { AgentRequest(docID: $v0) { _docID } }"
+        );
+        assert_eq!(single_any_of.variables, json!({"v0": ["a"]}));
     }
 
     /// An empty set names no document: it stays a filter that matches none,

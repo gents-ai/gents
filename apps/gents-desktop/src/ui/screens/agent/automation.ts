@@ -77,7 +77,8 @@ export const lastRunFailed = (t: Pick<TriggerView, "lastStatus">) =>
   t.lastStatus === "error" || t.lastStatus === "failed";
 
 export type Readiness =
-  { ok: true; note: string | null } | { ok: false; reason: string };
+  | { ok: true; note: string | null }
+  | { ok: false; reason: string };
 
 export function triggerReadiness(deployment: NodeView, t: TriggerView): Readiness {
   const cfg = t.config;

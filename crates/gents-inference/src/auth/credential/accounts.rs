@@ -372,6 +372,23 @@ pub async fn remove_account_in_txn(
     Ok(())
 }
 
+/// Lean `AccountListing.accountStatus`.
+pub fn account_status(
+    enabled: bool,
+    probe_credentials_required: bool,
+    probe_subscription_not_entitled: bool,
+) -> &'static str {
+    if !enabled {
+        "disabled"
+    } else if probe_credentials_required {
+        "credentials_required"
+    } else if probe_subscription_not_entitled {
+        "subscription_not_entitled"
+    } else {
+        "enabled"
+    }
+}
+
 #[cfg(test)]
 mod listing_tests {
     use super::*;
@@ -404,6 +421,18 @@ mod listing_tests {
                     .collect(),
                 identity: summary.identity(),
             }
+        });
+    }
+
+    #[test]
+    fn account_listing_status_follows_the_lean_model() {
+        gents_lean_vocab::families::account_listing_contracts_status::replay(|input| {
+            account_status(
+                input.enabled,
+                input.probe_credentials_required,
+                input.probe_subscription_not_entitled,
+            )
+            .to_owned()
         });
     }
 

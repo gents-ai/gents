@@ -1376,7 +1376,10 @@ impl gents_store::config_client::TransactionFailure for PackChangeError {
             Self::Edited { .. }
             | Self::Differing { .. }
             | Self::Grant(GrantError::Ungranted { .. } | GrantError::PrivilegedTools { .. })
-            | Self::Slots(super::SlotBindingError::Unbound { .. })
+            | Self::Slots(
+                super::SlotBindingError::Unbound { .. }
+                | super::SlotBindingError::IncompatiblePluginSlot { .. },
+            )
             | Self::PluginReference(_)
             | Self::Hosted(_)
             | Self::Refused { .. } => None,

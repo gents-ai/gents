@@ -308,6 +308,20 @@ async fn expired_execution_recovers_one_goal_successor_that_reopens_existing_wor
         request_row(&access, &parent.doc_id).await.lifecycle_state,
         Some(RequestLifecycleState::Failed)
     );
+    let refused = gents_session::workspace::resolve_request_workspace_overlay_with_identity(
+        &node,
+        agent.as_ref(),
+        &parent,
+        owner.execution_generation().unwrap(),
+        false,
+        Some(dir.path()),
+    )
+    .await
+    .expect_err("an ended request is given no workspace");
+    assert!(
+        gents_session::request::lifecycle::ExecutionOwnershipLost::occurs_in(&refused),
+        "{refused:#}"
+    );
     let recovered_output = output_segment_snapshot(&access, &parent.doc_id).await;
     assert!(recovered_output
         .to_string()

@@ -13,6 +13,20 @@ use gents_store::config_client::ConfigAccess;
 
 pub(crate) use gents_documents::pack_origin::PackInferenceProfileOption;
 
+fn compatible_profiles_suffix(compatible: &[String]) -> String {
+    let supported = crate::plugin::model_binding::PLUGIN_SLOT_SUPPORTED_PROVIDERS.join(", ");
+    if compatible.is_empty() {
+        format!(
+            " (no compatible profiles found on this node; plugin model slots support {supported} backends)"
+        )
+    } else {
+        format!(
+            " (compatible profiles on this node: {}; supported backends: {supported})",
+            compatible.join(", ")
+        )
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum SlotBindingError {
     /// More than one profile could serve these required slots, so the person installing picks:
@@ -26,11 +40,41 @@ pub enum SlotBindingError {
         slots: Vec<String>,
         profiles: Vec<PackInferenceProfileOption>,
     },
+    /// A requested profile cannot serve a plugin model slot (unsupported
+    /// backend wire/provider or unavailable profile/backend).
+    #[error(
+        "profile {profile_id:?} cannot serve plugin slot {slot:?}: {reason}{}",
+        compatible_profiles_suffix(.compatible_profiles)
+    )]
+    IncompatiblePluginSlot {
+        slot: String,
+        profile_id: String,
+        reason: String,
+        compatible_profiles: Vec<String>,
+    },
     #[error(fmt = gents_protocol::error_chain::held)]
     Other(#[from] anyhow::Error),
 }
 
 impl SlotBindingError {
+    pub fn incompatible_plugin_slot<'a>(
+        error: &'a (dyn std::error::Error + 'static),
+    ) -> Option<(&'a str, &'a str, &'a [String])> {
+        match gents_protocol::error_chain::find_source::<Self>(error) {
+            Some(Self::IncompatiblePluginSlot {
+                slot,
+                profile_id,
+                compatible_profiles,
+                ..
+            }) => Some((
+                slot.as_str(),
+                profile_id.as_str(),
+                compatible_profiles.as_slice(),
+            )),
+            _ => None,
+        }
+    }
+
     /// `Other` erases to its own error, as `PackChangeError::into_anyhow` says why.
     pub fn into_anyhow(self) -> anyhow::Error {
         match self {
@@ -207,6 +251,58 @@ pub async fn preview_pack_inference_bindings(
         .await
 }
 
+async fn validate_plugin_model_slots(
+    access: &ConfigAccess,
+    manifest: &PackManifest,
+    node_did: &str,
+    preview: &PackInferenceBindingPreview,
+) -> Result<(), SlotBindingError> {
+    use crate::plugin::model_binding::{AccessModels, ModelBinding};
+    let models = AccessModels(access);
+    for slot in manifest
+        .metadata
+        .plugins
+        .iter()
+        .filter_map(|plugin| plugin.model_slot.as_ref())
+    {
+        if let Some(profile_id) = preview.bindings.get(slot) {
+            if let Err(error) = models
+                .validate_binding(&ModelBinding {
+                    node_did: node_did.to_owned(),
+                    profile_id: profile_id.clone(),
+                })
+                .await
+            {
+                if gents_store::config_client::access_error(error.as_ref()).is_some()
+                    || gents_store::config_client::is_transient_store_failure_in(error.as_ref())
+                {
+                    return Err(SlotBindingError::Other(error));
+                }
+                let mut compatible_profiles = Vec::new();
+                for profile in preview.profiles.iter().filter(|profile| profile.usable) {
+                    if models
+                        .validate_binding(&ModelBinding {
+                            node_did: node_did.to_owned(),
+                            profile_id: profile.profile_id.clone(),
+                        })
+                        .await
+                        .is_ok()
+                    {
+                        compatible_profiles.push(profile.profile_id.clone());
+                    }
+                }
+                return Err(SlotBindingError::IncompatiblePluginSlot {
+                    slot: slot.clone(),
+                    profile_id: profile_id.clone(),
+                    reason: gents_protocol::error_chain::ErrorChain(error.as_ref()).to_string(),
+                    compatible_profiles,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) async fn preview_pack_inference_bindings_with_node_binding(
     access: &ConfigAccess,
     manifest: &PackManifest,
@@ -222,26 +318,7 @@ pub(crate) async fn preview_pack_inference_bindings_with_node_binding(
         node_binding,
     )
     .await?;
-    use crate::plugin::model_binding::{AccessModels, ModelBinding};
-    let models = AccessModels(access);
-    for slot in manifest
-        .metadata
-        .plugins
-        .iter()
-        .filter_map(|plugin| plugin.model_slot.as_ref())
-    {
-        if let Some(profile_id) = requested.get(slot) {
-            models
-                .validate_binding(&ModelBinding {
-                    node_did: node_did.to_owned(),
-                    profile_id: profile_id.clone(),
-                })
-                .await
-                .with_context(|| {
-                    format!("profile {profile_id:?} cannot serve plugin slot {slot:?}")
-                })?;
-        }
-    }
+    validate_plugin_model_slots(access, manifest, node_did, &preview).await?;
     let required = preview
         .slots
         .iter()
@@ -269,6 +346,7 @@ pub(crate) async fn preview_pack_inference_bindings_with_node_binding(
         let slot = required[0].name.clone();
         preview.bindings.insert(slot, usable[0].profile_id.clone());
         preview.automatic = true;
+        validate_plugin_model_slots(access, manifest, node_did, &preview).await?;
         return Ok(preview);
     }
     let missing = required

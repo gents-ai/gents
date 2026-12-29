@@ -162,35 +162,35 @@
     "read": {
       "path": "crates/gents-session/src/request/lifecycle/claim.rs",
       "collection": "AgentMessage",
-      "arguments": "filter: { $GENTS_scope$, request_doc_id: { _ne: null }, message_key: { _ge: \"$GENTS_key_ge$\", _lt: \"$GENTS_key_lt$\" }$GENTS_seek$ }, order: [{ _docID: ASC }], limit: $GENTS_limit$"
+      "arguments": "filter: { $GENTS_scope$, request_doc_id: { _ne: null }, message_key: { _ge: \"$GENTS_key_ge$\", _lt: \"$GENTS_key_lt$\" }$GENTS_seek$ }, order: [{ sequence: ASC }], limit: $GENTS_limit$"
     },
     "bindings": [
       {
         "scope": "@session",
         "key_ge": "background-completion-notification:",
         "key_lt": "background-completion-notification;",
-        "seek": "",
+        "seek": ", sequence: { _le: 10 }",
         "limit": "65"
       },
       {
         "scope": "@session",
         "key_ge": "background-completion-notification:",
         "key_lt": "background-completion-notification;",
-        "seek": ", _docID: { _nin: [\"probe\"] }",
+        "seek": ", sequence: { _gt: 1, _le: 10 }",
         "limit": "65"
       },
       {
         "scope": "@session-absent",
         "key_ge": "background-completion-notification:",
         "key_lt": "background-completion-notification;",
-        "seek": "",
+        "seek": ", sequence: { _le: 10 }",
         "limit": "65"
       },
       {
         "scope": "@session-absent",
         "key_ge": "background-completion-notification:",
         "key_lt": "background-completion-notification;",
-        "seek": ", _docID: { _nin: [\"probe\"] }",
+        "seek": ", sequence: { _gt: 1, _le: 10 }",
         "limit": "65"
       }
     ]
@@ -777,61 +777,61 @@
     "bindings": [
       {
         "collection": "AgentMessage",
-        "filter": "node_did: { _eq: \"probe\" }, agent_did: { _eq: \"probe\" }, creator_did: { _eq: \"probe\" }, parent_linked: { _eq: false }",
+        "filter": "parent_linked: { _eq: false }",
         "seek": "",
         "limit": "65"
       },
       {
         "collection": "AgentMessage",
-        "filter": "node_did: { _eq: \"probe\" }, agent_did: { _eq: \"probe\" }, creator_did: { _eq: \"probe\" }, parent_linked: { _eq: false }",
+        "filter": "parent_linked: { _eq: false }",
         "seek": ", _docID: { _nin: [\"probe\"] }",
         "limit": "65"
       },
       {
         "collection": "AgentOutputSegment",
-        "filter": "node_did: { _eq: \"probe\" }, agent_did: { _eq: \"probe\" }, creator_did: { _eq: \"probe\" }, parent_linked: { _eq: false }",
+        "filter": "parent_linked: { _eq: false }",
         "seek": "",
         "limit": "65"
       },
       {
         "collection": "AgentOutputSegment",
-        "filter": "node_did: { _eq: \"probe\" }, agent_did: { _eq: \"probe\" }, creator_did: { _eq: \"probe\" }, parent_linked: { _eq: false }",
+        "filter": "parent_linked: { _eq: false }",
         "seek": ", _docID: { _nin: [\"probe\"] }",
         "limit": "65"
       },
       {
         "collection": "AgentToolCall",
-        "filter": "node_did: { _eq: \"probe\" }, agent_did: { _eq: \"probe\" }, creator_did: { _eq: \"probe\" }, parent_linked: { _eq: false }",
+        "filter": "parent_linked: { _eq: false }",
         "seek": "",
         "limit": "65"
       },
       {
         "collection": "AgentToolCall",
-        "filter": "node_did: { _eq: \"probe\" }, agent_did: { _eq: \"probe\" }, creator_did: { _eq: \"probe\" }, parent_linked: { _eq: false }",
+        "filter": "parent_linked: { _eq: false }",
         "seek": ", _docID: { _nin: [\"probe\"] }",
         "limit": "65"
       },
       {
         "collection": "Goal",
-        "filter": "node_did: { _eq: \"probe\" }, agent_did: { _eq: \"probe\" }, creator_did: { _eq: \"probe\" }, parent_linked: { _eq: false }",
+        "filter": "parent_linked: { _eq: false }",
         "seek": "",
         "limit": "65"
       },
       {
         "collection": "Goal",
-        "filter": "node_did: { _eq: \"probe\" }, agent_did: { _eq: \"probe\" }, creator_did: { _eq: \"probe\" }, parent_linked: { _eq: false }",
+        "filter": "parent_linked: { _eq: false }",
         "seek": ", _docID: { _nin: [\"probe\"] }",
         "limit": "65"
       },
       {
         "collection": "GoalCreationClaim",
-        "filter": "node_did: { _eq: \"probe\" }, agent_did: { _eq: \"probe\" }, creator_did: { _eq: \"probe\" }, parent_linked: { _eq: false }",
+        "filter": "parent_linked: { _eq: false }",
         "seek": "",
         "limit": "65"
       },
       {
         "collection": "GoalCreationClaim",
-        "filter": "node_did: { _eq: \"probe\" }, agent_did: { _eq: \"probe\" }, creator_did: { _eq: \"probe\" }, parent_linked: { _eq: false }",
+        "filter": "parent_linked: { _eq: false }",
         "seek": ", _docID: { _nin: [\"probe\"] }",
         "limit": "65"
       }

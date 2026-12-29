@@ -20,6 +20,13 @@ pub enum ToolOutcome {
         denial: Option<CommandPolicyDenial>,
         text: String,
     },
+    /// A per-command foreground timeout whose partial stdout/stderr was
+    /// captured before termination. Persisted as `timedOut` / `deadline`
+    /// while returning the captured output to the model so the request
+    /// continues.
+    CommandTimedOut {
+        text: String,
+    },
     TimedOut {
         deadline_at: Option<DateTime<Utc>>,
     },
@@ -82,6 +89,7 @@ impl ToolOutcome {
                 denial: None,
                 text,
             },
+            Err(ToolError::CommandTimedOut { text }) => Self::CommandTimedOut { text },
             Err(ToolError::ToolCallError(error)) => Self::from_tool_call_error(&error.to_string()),
         }
     }
@@ -112,7 +120,9 @@ impl ToolOutcome {
 
     pub fn model_facing_text(&self) -> &str {
         match self {
-            Self::Completed(text) | Self::Failed { text, .. } => text,
+            Self::Completed(text) | Self::Failed { text, .. } | Self::CommandTimedOut { text } => {
+                text
+            }
             Self::TimedOut { .. } | Self::Cancelled => "",
         }
     }
@@ -129,7 +139,7 @@ fn classify_error_text(err: &str) -> FailureClass {
         FailureClass::External
     } else if err.contains("invalid argument") || err.contains("parse") {
         FailureClass::ArgumentInvalid
-    } else if err.contains("unavailable") || err.contains("not found") {
+    } else if err.contains("unavailable") {
         FailureClass::ServiceUnavailable
     } else if err.contains("transport") || err.contains("connection") {
         FailureClass::Transport
