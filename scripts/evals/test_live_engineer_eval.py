@@ -269,7 +269,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
     def drive(self, *arguments, **environment):
         env = dict(os.environ, GENTS_CI_LIVE_MODEL_BASE_URL=self.url, GENTS_CI_LIVE_MODEL_NAME=MODEL,
                    RECORD=str(self.record), ENDPOINT_FOR_LOG=self.url, PYTHON=sys.executable, LIVE_EVAL_POLL_SECS="0.1",
-                   GENTS_EVAL_SUITES_DIR=str(self.suites))
+                   GENTS_EVAL_SUITES_DIR=str(self.suites), GITHUB_SHA="abc")
         env.update(environment)
         env = {key: value for key, value in env.items() if value is not None}
         script = self.root / "repo/scripts/evals/live_engineer_eval.py"
