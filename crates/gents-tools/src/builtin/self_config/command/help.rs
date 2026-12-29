@@ -816,9 +816,9 @@ pub(super) fn page(resource: &str) -> Option<Page> {
             what: match resource { "task" => "work performed by an agent.", "trigger" => "routes an event source or schedule to a task.", "schedule" => "a timer that starts work.", _ => "watches collection changes." },
             commands: match resource { "task" => &["task run TASK_ID  options: args (JSON object bound as args.*), session-id, continue-session; fires it once now and returns the queued request. A manual run has no doc.*: to exercise a task whose template reads doc.*, write a document its trigger's source watches"], "trigger" => &["trigger explain ID  options.source-doc (default: last attempted document); read-only trace from source document to request"], _ => &[] }, notes: match resource {
                 "task" => "Check agent list first and pass options.agent explicitly on create (omitting it defaults to you; agent_did is protected and immutable). Updates keep the saved owner; create a separate Task and Trigger for another agent. A before hook's skip_exit_codes (1–255) skips execution, runs cleanup, and completes if cleanup succeeds. A reply can finish a task; writing another input refires it. Stored outputs/outcomes: help automation.",
-                "trigger" => "Create the source and Task first. The Task sets the agent; updating cannot change it (create a separate Trigger for another owner). concurrency controls overlap; session_id_template sets the destination independently (must use the Task’s agent; omit for a new session per fire; set create_session to create per rendered key). Disables itself after max_fires_per_hour admitted fires (default 1000), recording last_status/last_error. Disable first if looping; trigger explain traces missed fires. See help automation.",
-                "event-source" => "Link via Trigger+Task (help automation). Group: group.correlation_value|count|docs|complete. Filter: _eq, _neq, _gt, _geq, _lt, _leq, _in, _nin, _like, _nlike, _ilike, _nilike; compose with _and, _or, _not.",
-                _ => "A source alone starts no work: create a Task, then a Trigger linking them. Workflow: help automation. Retries deduplicate by due occurrence.",
+                "trigger" => "Create the source and Task first. The Task sets the agent; updating cannot change it (create a separate Trigger for another owner). concurrency controls overlap; session_id_template sets the destination independently (must use the Task’s agent; omit for a new session per fire; set create_session to create per rendered key). To deliver into the session you are in, pass options.session = \"current\" on create or update instead of copying its ID. Disables itself after max_fires_per_hour admitted fires (default 1000), recording last_status/last_error. Disable first if looping; trigger explain traces missed fires. See help automation.",
+                "schedule" => "A source alone starts no work: create a Task, then a Trigger linking them. Workflow: help automation. Retries deduplicate by due occurrence. cadence is interval, cron or once. For a reminder or wake-up, use {kind: \"once\", at: \"<RFC 3339 UTC>\"}: it fires once after at is reached and then disarms itself, so no sleeping script or polling loop is needed. Create the Trigger with options.session = \"current\" to be woken in the session you are in.",
+                _ => "Link via Trigger+Task (help automation). Group: group.correlation_value|count|docs|complete. Filter: _eq, _neq, _gt, _geq, _lt, _leq, _in, _nin, _like, _nlike, _ilike, _nilike; compose with _and, _or, _not.",
             }, next: "get the saved document and verify its references.",
         },
         "batch" => Page { what: "run ordered config calls in one tool call.", commands: &["batch  options.operations: [{argv, target_id?, set?, clear?, options?}, ...]"], notes: "1–64 calls, at most 128 KiB; no nested batches. Each call uses its usual grants and validation and commits separately. Stops at the first failure, returns each attempted result, and leaves earlier changes committed. Fix the failed call and resume there; do not repeat successful creates. Use cleanup for atomic multi-document deletion.", next: "inspect each result; references must exist when its call runs." },
@@ -1124,6 +1124,23 @@ pub fn recipes(resource: &str) -> Vec<(&'static str, Vec<Step>)> {
                 ),
                 (
                     json!({"argv":["trigger","create"],"target_id":"review-on-create","set":{"task_id":"review","source":{"kind":"event","event_source_id":"handoff-created"}}}),
+                    None,
+                ),
+            ],
+        )],
+        "schedule" => vec![(
+            "remind this session once",
+            vec![
+                (
+                    json!({"argv":["schedule","create"],"target_id":"standup-at-nine","set":{"cadence":{"kind":"once","at":"2030-01-01T09:00:00Z"}}}),
+                    None,
+                ),
+                (
+                    json!({"argv":["task","create"],"target_id":"standup-reminder","set":{"prompt_template":"Reminder: post the standup notes."}}),
+                    None,
+                ),
+                (
+                    json!({"argv":["trigger","create"],"target_id":"standup-reminder-once","set":{"task_id":"standup-reminder","source":{"kind":"schedule","schedule_id":"standup-at-nine"}},"options":{"session":"current"}}),
                     None,
                 ),
             ],
@@ -1458,8 +1475,9 @@ fn verb_rule(resource: &str) -> &'static str {
     match resource {
         "tools" => "A group in set replaces that whole group: read tools get first. Own Tools apply on your next top-level tool call (not mid-script).",
         "task" => "options.agent chooses the owner on create (default: you); it cannot change later.",
-        "trigger" => "Create the source and the Task first; the Task decides who handles the event.",
-        "event-source" | "schedule" => "A source alone starts no work: add a Task and a Trigger linking them.",
+        "trigger" => "Create the source and Task first. The Task sets the agent. options.session = \"current\" targets this session.",
+        "schedule" => "A source alone starts no work: add a Task and a Trigger linking them. {kind: \"once\", at: \"<RFC 3339 UTC>\"} fires once after at, then disarms itself.",
+        "event-source" => "A source alone starts no work: add a Task and a Trigger linking them.",
         "agent" => "set.system_prompt replaces the selected Context's prompt; set.enabled false disables the agent. The default agent stays enabled and an agent cannot disable itself.",
         "datastore" => "Named surface entries are create, upsert, update or query (key_fields: strings). Raw access: {\"argv\":[\"tools\",\"update\",\"--help\",\"datastore\"]}. Surface tools activate on your next top-level tool call (exit script).",
         _ => "",

@@ -2177,6 +2177,8 @@ async fn help_pages_stay_within_their_size_ceilings() {
         (json!(["task", "create", "--help"]), 1_550),
         (json!(["help", "trigger"]), 1_250),
         (json!(["trigger", "create", "--help"]), 1_350),
+        (json!(["help", "schedule"]), 1_300),
+        (json!(["schedule", "create", "--help"]), 700),
         (json!(["help", "event-source"]), 650),
         (json!(["event-source", "create", "--help"]), 900),
         (json!(["help", "agent"]), 2_450),
@@ -2210,6 +2212,24 @@ async fn help_pages_stay_within_their_size_ceilings() {
         text(&tools, json!({"argv":["help","tools","host"]})).await,
         host
     );
+    let schedule = text(&tools, json!({"argv":["help","schedule"]})).await;
+    assert!(
+        schedule.contains(r#"{kind: "once", at: "<RFC 3339 UTC>"}"#)
+            && schedule.contains("disarms itself")
+            && schedule.contains(r#""options":{"session":"current"}"#),
+        "{schedule}"
+    );
+    assert_eq!(
+        text(&tools, json!({"argv":["help","reminder"]})).await,
+        schedule
+    );
+    for argv in [
+        json!(["help", "trigger"]),
+        json!(["trigger", "create", "--help"]),
+    ] {
+        let page = text(&tools, json!({"argv":argv})).await;
+        assert!(page.contains(r#"options.session = "current""#), "{page}");
+    }
     let verb = text(&tools, json!({"argv":["task","create","--help"]})).await;
     let page = text(&tools, json!({"argv":["help","task"]})).await;
     assert!(verb.contains("prompt_template") && !page.contains("rendered per invocation"));

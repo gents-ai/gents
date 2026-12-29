@@ -156,6 +156,7 @@ import Proofs.Documents.DocumentOperations
 import Proofs.Documents.VoiceDictionary
 import Proofs.Documents.VoiceProfile
 import Proofs.Tools.SelfConfig.ToolsSave
+import Proofs.Tools.SelfConfig.TriggerDestination
 import Proofs.Tools.EditMatch
 import Proofs.Automation.EventDelivery
 import Proofs.Conformance.EventDelivery
