@@ -404,4 +404,43 @@ def receipts : Family ReceiptInput Bool where
     fun (replay, changed, terminal) => { replay, changed, terminal }
   model := fun i => receiptAccepted i.replay i.changed i.terminal
 
+private def effectWakeNotification (id sequence : Nat) (key : String) : MessageEnvelope :=
+  { header :=
+      { id, session := 1, request := some 800, origin := none
+        refs := [⟨603, 0⟩], outcome := .complete, role := .user
+        publication := .toolDelivery 601 }
+    key, sequence, nativeId := none
+    blocks := [.text ⟨⟨603, 0⟩, .composed [.literal [91], .range 0 1, .literal [93]]⟩]
+    createdAt := 5 }
+
+private def effectForegroundReply : MessageEnvelope :=
+  { header :=
+      { id := 720, session := 1, request := some 10, origin := none
+        refs := [⟨603, 0⟩], outcome := .complete, role := .user
+        publication := .toolDelivery 601 }
+    key := "tool-result-601", sequence := 1, nativeId := none
+    blocks := [.toolResult 601 "plugin-effect:600:1" none
+      [.text ⟨⟨603, 0⟩, .composed [.literal [91], .range 0 1, .literal [93]]⟩]]
+    createdAt := 5 }
+
+private def effectWakeTrace : Option Bool := do
+  let receipted ← (ToolDelivery.publishPluginReceipt backgroundRunning 601 receipt).toOption
+  let closed := closeChild receipted .complete
+  let notice := effectWakeNotification 710 1 "tool-notification-601"
+  let binding := ToolDelivery.Cases.wakeBinding notice
+  let delivered ← (ToolDelivery.publishWakeNotification closed 601 binding notice).toOption
+  let replayed ← (ToolDelivery.publishWakeNotification delivered 601 binding notice).toOption
+  let duplicate := effectWakeNotification 711 2 "tool-notification-601-dup"
+  let duplicateBlocked :=
+    !succeeds (ToolDelivery.publishWakeNotification delivered 601
+      (ToolDelivery.Cases.wakeBinding duplicate) duplicate)
+  let foregroundBlocked :=
+    !succeeds (ToolDelivery.publishWakeNotification completedChild 601 binding notice)
+  let replyBlocked :=
+    !succeeds (ToolDelivery.publishToolDelivery closed 601 effectForegroundReply)
+  pure (replayed == delivered && duplicateBlocked && foregroundBlocked && replyBlocked)
+
+theorem background_plugin_effect_wake_notification_regressions :
+    effectWakeTrace = some true := by native_decide
+
 end Conformance.PluginEffects

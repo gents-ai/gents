@@ -363,7 +363,6 @@ def wakeBindingValid (world : World) (tool : OwnedTool)
 
 def wakeNotificationHeaderValid (world : World) (tool : OwnedTool)
     (binding : WakeDocumentBinding) (message : MessageEnvelope) : Bool :=
-  (match tool.provenance with | .pluginEffect _ _ => false | _ => true) &&
   wakeBindingValid world tool binding message &&
     tool.context.awaitMode == .background &&
     message.header.publication == .toolDelivery tool.document &&
@@ -427,9 +426,8 @@ def notificationReady (world : World) (tool : OwnedTool) : Bool :=
         | some row => row.state == tool.context.state &&
             decide (tool.document ∉ world.transcript.inFlight)
         | none => false
-    | .spawnedBackground _ =>
+    | .spawnedBackground _ | .pluginEffect _ _ =>
         (transcriptToolByDocument? world tool.document).isNone
-    | .pluginEffect _ _ => false
 
 def freshDeliveryTranscript? (world : World) (tool : OwnedTool)
     (message : MessageEnvelope) : Option Transcript.TranscriptState :=
