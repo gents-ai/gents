@@ -1,14 +1,14 @@
 /-!
 Pure decision guarding terminal-shell approval shortcut keypresses (`1`/`2`/`3`/`Enter`)
-against same-batch prompt preemption or reveal before redraw.
+against same-batch prompt preemption, reveal, or unrendered panels before redraw.
 
 In the terminal event loop (`gents-shell::terminal::run_loop`), queued runtime
 updates and queued terminal events are drained in one pass before the next frame
-is drawn. Without binding each approval keypress to the prompt identity last
-rendered on screen, a session approval arriving over a rendered global approval
-(or a rendered session approval clearing to reveal a global approval behind it)
-would cause a keypress intended for the previously visible prompt to authorize a
-different tool call the operator never saw.
+is drawn. `draw::paint_frame` returns the exact set of approval prompt identities
+whose choice rows were rendered on screen, and `run_loop` tracks `last_drawn`
+(the immediately preceding frame) so any non-inert terminal input arriving during
+a render is evaluated against `last_drawn` rather than the in-flight frame or an
+older stale frame (`tla/ApprovalKeyGuard.tla`).
 -/
 
 namespace ClientShell.ApprovalKeyGuard

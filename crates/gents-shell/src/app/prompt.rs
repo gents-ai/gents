@@ -4,15 +4,13 @@ use ratatui::layout::Rect;
 
 use super::bang::SHELL_PLACEHOLDER;
 use super::changes::diff_rows;
-use super::layers::LayerKind;
 use super::markdown::Look;
 use super::picks::DiffRead;
 use super::transcript::{clip, elapsed, ChatLine, MarkedRows, Tab, ToolState};
 use super::{App, Pane};
 use crate::draw::panel::{self, Panel};
 use crate::draw::spinner::{self, ELAPSED_AFTER, FILL_EVERY, SPIN_EVERY};
-use crate::layout::{layout, Right, Screen};
-use crate::sample::{RunState, Running, Tone, View};
+use crate::sample::{RunState, Running, Tone};
 use crate::source::{Answer, ApprovalChoice, Connection, Intent, Prompt};
 
 /// The second choice of an approval whose answer is never remembered: it keeps its place, so 3
@@ -312,42 +310,17 @@ impl App {
         self.clipboard.take()
     }
 
-    /// Records every approval prompt identity whose choices were drawn on
-    /// screen within `area` (Lean `ClientShell.ApprovalKeyGuard`).
-    pub fn note_rendered_prompts_for(&mut self, area: Rect) {
-        self.rendered_prompts.clear();
-        let Screen::Shell(panes) = layout(area.width, area.height, self.wanted()) else {
-            return;
-        };
-        if self.layers.is_empty() && self.panel_area(panes.agent).is_some() {
-            if let Some(prompt) = self.active_prompts().first() {
-                self.rendered_prompts.push(prompt.item.clone());
-            }
-        }
-        let sidebar_visible = match self.layers.last() {
-            None => matches!(panes.right, Right::Sidebar(_)) && !self.expanded_open(),
-            Some(top) => top.kind == LayerKind::Sidebar,
-        };
-        if sidebar_visible
-            && self.view == View::Subagent
-            && self.tabs[self.active].prompts.is_empty()
-        {
-            if let Some(prompt) = self
-                .subagent
-                .as_ref()
-                .and_then(|shown| shown.prompts.first())
-            {
-                if !self.rendered_prompts.iter().any(|id| id == &prompt.item) {
-                    self.rendered_prompts.push(prompt.item.clone());
-                }
-            }
-        }
+    /// Records the exact approval prompt identities whose choice rows were
+    /// rendered on screen (Lean `ClientShell.ApprovalKeyGuard`).
+    pub fn set_rendered_prompts(&mut self, prompts: Vec<String>) {
+        self.rendered_prompts = prompts;
     }
 
-    /// Records every approval prompt identity drawn at `self.size`
-    /// (Lean `ClientShell.ApprovalKeyGuard`).
+    /// Renders `self` at `self.size` through `draw::paint_frame` and records
+    /// the approval prompt identities whose choice rows were drawn.
     pub fn note_rendered_prompt(&mut self) {
-        self.note_rendered_prompts_for(Rect::new(0, 0, self.size.0, self.size.1));
+        let drawn = crate::draw::rendered_prompts(self);
+        self.set_rendered_prompts(drawn);
     }
 
     fn prompt_render_match(&self) -> PromptRenderMatch {
@@ -873,5 +846,38 @@ mod tests {
             sent(&intended),
             [approve("global-a", ApprovalChoice::Allow)]
         );
+    }
+
+    #[test]
+    fn tiny_height_with_unrendered_choices_drops_keypress_until_redrawn() {
+        let (mut app, intended) = connected(Regular, 120, crate::layout::MIN_H);
+        app.tabs[0].session = Some("s1".to_string());
+        app.tabs[0].lines = numbered(3);
+        // Six-line draft keeps the message box tall so the unfocused approval panel
+        // above it has no room to draw choice rows.
+        app.tabs[0].input.set("1\n2\n3\n4\n5\n6");
+        app.focus = Pane::Agent;
+        app.apply(Update::Prompts {
+            session: "s1".to_string(),
+            prompts: vec![approval("a1", Some(COVERS), false)],
+        });
+        assert_eq!(
+            app.focus,
+            Pane::Agent,
+            "draft keeps focus in the message box"
+        );
+        app.note_rendered_prompt();
+        // Switch focus to the panel without redrawing yet: choices were not drawn,
+        // so pressing 1 must drop until the focused panel is redrawn.
+        app.focus = Pane::Panel;
+        press(&mut app, "1");
+        assert!(
+            sent(&intended).is_empty(),
+            "prompt whose choice rows did not fit on screen must drop keypresses"
+        );
+        // Focused panel takes the box area, giving choices room to draw.
+        app.note_rendered_prompt();
+        press(&mut app, "1");
+        assert_eq!(sent(&intended), [approve("a1", ApprovalChoice::Allow)]);
     }
 }

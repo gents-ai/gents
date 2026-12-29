@@ -30,7 +30,7 @@ const RUNNING_HINT_MIN_W: u16 = 64;
 /// The key that selects the running rows from the message box, named in the strip's corner.
 const SELECT_RUNNING: &str = "ctrl-↑ select";
 
-pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
+pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) -> Option<String> {
     header(app, Rect::new(area.x + 2, area.y, area.width - 4, 1), buf);
 
     let tab = &app.tabs[app.active];
@@ -62,9 +62,12 @@ pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     }
     running_rows(app, tab, area, buf);
     let typing = app.focus == Pane::Panel && app.ctx() == KeyCtx::Input;
+    let mut drawn_prompt = None;
     if let Some((shown, rect)) = app.panel_area(area) {
         let focused = app.focus == Pane::Panel && app.ctx() != KeyCtx::SearchLine && !typing;
-        panel::draw(buf, rect, &shown, focused);
+        if panel::draw(buf, rect, &shown, focused) {
+            drawn_prompt = app.active_prompts().first().map(|p| p.item.clone());
+        }
         if let Some(selection) = app
             .selection
             .filter(|selection| selection.surface == SelectionSurface::Panel)
@@ -78,6 +81,7 @@ pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     if let Some(selected) = app.slash {
         slash_list(app, selected, area, buf);
     }
+    drawn_prompt
 }
 
 fn opening(app: &App, tab: &Tab, since: Instant, rows: Rect, buf: &mut Buffer) {

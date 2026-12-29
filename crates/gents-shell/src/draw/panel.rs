@@ -340,7 +340,7 @@ pub(crate) fn choice_at(area: Rect, panel: &Panel, y: u16) -> Option<usize> {
 /// shows the body from `scroll`, with a row saying how much more is cut below, then cuts the blank
 /// rows. A body with no room for a line beside that row hides whole, and the row under the title
 /// says so where the body has none.
-pub(crate) fn draw(buf: &mut Buffer, area: Rect, panel: &Panel, focused: bool) {
+pub(crate) fn draw(buf: &mut Buffer, area: Rect, panel: &Panel, focused: bool) -> bool {
     Clear.render(area, buf);
     let inner = block(buf, area, theme::FIELD, focused);
     let layout = layout(area, panel);
@@ -378,7 +378,9 @@ pub(crate) fn draw(buf: &mut Buffer, area: Rect, panel: &Panel, focused: bool) {
     }
     let chosen = Style::new().fg(theme::BRAND).add_modifier(Modifier::BOLD);
     let mut seen = None;
+    let mut drew_choices = false;
     for ((at, row), y) in rows.choices.iter().zip(layout.top..inner.bottom()) {
+        drew_choices = true;
         let first = seen != Some(*at);
         seen = Some(*at);
         match focused && first && *at == panel.selected {
@@ -391,6 +393,7 @@ pub(crate) fn draw(buf: &mut Buffer, area: Rect, panel: &Panel, focused: bool) {
             buf.set_stringn(x, y, about, room - layout.column, subtle);
         }
     }
+    drew_choices
 }
 
 #[cfg(test)]
