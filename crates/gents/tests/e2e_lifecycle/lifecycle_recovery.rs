@@ -247,7 +247,11 @@ async fn failed_background_wake_sweep_follows_the_lean_redrive_model() {
             )
             .await;
 
-        if case.input.usage_limit_standing {
+        if case.input.session_exists && case.input.usage_limit_standing {
+            let session_doc = actors
+                .session_doc(session_id)
+                .await
+                .expect("the wake request's session");
             let profile_resp = access
                 .execute(&format!(
                     r#"{{ InferenceProfile(filter: {{ node_did: {{ _eq: "{}" }}, profile_id: {{ _eq: "{}:inference" }} }}) {{ backend_id model_name }} }}"#,
@@ -265,6 +269,7 @@ async fn failed_background_wake_sweep_follows_the_lean_redrive_model() {
             let resets_at = (chrono::Utc::now() + chrono::Duration::hours(24)).to_rfc3339();
             let queued_at = terminalized_at.to_rfc3339();
             let input = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
+                "_filed_underID": session_doc,
                 "call_id": "usage-limited-wake-call",
                 "node_did": node_did,
                 "request_id": "failed-isolated-backoff-wake",
