@@ -119,16 +119,31 @@ async fn live_startup_lease_expiry_converges_inference_rows_through_periodic_reg
             0
         );
         let registry = gents_toolcalls::call::hook::background_executions::BackgroundExecutionRegistry::default();
-        let live =
-            gents_toolcalls::call::periodic_recovery::run_periodic_recovery_sweeps_with_identities(
-                &db.node,
-                db.node_identity.did(),
-                std::slice::from_ref(&agent),
-                &registry,
-                &gents_observe::goal::session_message::SessionGoals,
-            )
-            .await
-            .expect("live periodic recovery");
+        let run_split_lanes = || async {
+            let mut runs = Vec::new();
+            if let Some(lease_run) =
+                gents_toolcalls::call::periodic_recovery::run_request_lease_recovery_sweep_with_identities(
+                    &db.node,
+                    db.node_identity.did(),
+                    std::slice::from_ref(&agent),
+                )
+                .await
+            {
+                runs.push(lease_run);
+            }
+            runs.extend(
+                gents_toolcalls::call::periodic_recovery::run_periodic_sibling_recovery_sweeps_with_identities(
+                    &db.node,
+                    db.node_identity.did(),
+                    std::slice::from_ref(&agent),
+                    &registry,
+                    &gents_observe::goal::session_message::SessionGoals,
+                )
+                .await,
+            );
+            runs
+        };
+        let live = run_split_lanes().await;
         assert!(
             live.iter().all(|run| run.is_noop()),
             "live lease must preserve both rows: {live:?}"
@@ -153,16 +168,7 @@ async fn live_startup_lease_expiry_converges_inference_rows_through_periodic_reg
                 json!({"execution_lease_expires_at": RECOVERY_CREATED_AT}),
             )
             .await;
-        let repaired =
-            gents_toolcalls::call::periodic_recovery::run_periodic_recovery_sweeps_with_identities(
-                &db.node,
-                db.node_identity.did(),
-                std::slice::from_ref(&agent),
-                &registry,
-                &gents_observe::goal::session_message::SessionGoals,
-            )
-            .await
-            .expect("expired periodic recovery");
+        let repaired = run_split_lanes().await;
         assert!(
             repaired.iter().any(|run| !run.is_noop()),
             "expired pair requires recovery"
@@ -182,16 +188,7 @@ async fn live_startup_lease_expiry_converges_inference_rows_through_periodic_reg
         assert!(!gents_inference::admission::call_state_holds_backend_slot(
             &call.call_state
         ));
-        let second =
-            gents_toolcalls::call::periodic_recovery::run_periodic_recovery_sweeps_with_identities(
-                &db.node,
-                db.node_identity.did(),
-                std::slice::from_ref(&agent),
-                &registry,
-                &gents_observe::goal::session_message::SessionGoals,
-            )
-            .await
-            .expect("second periodic recovery");
+        let second = run_split_lanes().await;
         assert!(
             second.iter().all(|run| run.is_noop()),
             "recovery must be idempotent: {second:?}"
