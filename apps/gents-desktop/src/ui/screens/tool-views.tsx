@@ -24,6 +24,7 @@ import {
   lineCount,
   toolSummary,
 } from "./tool-summary";
+import { useTimeFormat } from "@/ui/lib/times";
 
 const pretty = (value: string) => {
   try {
@@ -44,6 +45,7 @@ export function ToolSummary({
   className?: string;
   withIcon?: boolean;
 }) {
+  useTimeFormat();
   const s = toolSummary(tool);
   const kind = withIcon && SAID_BY_ICON.has(s.kind) ? "" : s.kind;
   return (

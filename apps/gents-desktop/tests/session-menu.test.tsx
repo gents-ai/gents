@@ -28,14 +28,6 @@ vi.mock("@/ui/screens/Markdown", () => ({
 vi.mock("@/ui/screens/BehaviorPicker", () => ({ AgentPicker: () => null }));
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { error: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
-vi.stubGlobal(
-  "IntersectionObserver",
-  class {
-    observe() {}
-    disconnect() {}
-  },
-);
-
 const NODE = deployment.nodeDid;
 
 const summary = (overrides: Partial<SessionSummary>): SessionSummary => ({

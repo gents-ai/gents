@@ -84,6 +84,7 @@ import type {
   SessionArchiveRequest,
   SessionArchiveReceipt,
   SessionLiveDeltaView,
+  SessionOutlineView,
   SessionRowsView,
   SessionRowsWindow,
   TriggerDeleteRequest,
@@ -314,6 +315,12 @@ export type DesktopApiAdapter = {
     window: SessionRowsWindow;
     limit?: number;
   }) => Promise<SessionRowsView | null>;
+  /** Every message the person sent in a session, by number, without the rows
+   *  between them. */
+  fetchSessionOutline?: (request: {
+    sessionId: string;
+    nodeDid?: string | null;
+  }) => Promise<SessionOutlineView | null>;
   /** The file versions one native file tool call recorded before and after
    *  its edit; null when the call recorded none or the client is not running. */
   fetchToolFileChanges?: (request: {

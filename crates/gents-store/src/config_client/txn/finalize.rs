@@ -36,6 +36,28 @@ pub(super) struct CommitFailure {
 }
 
 impl ConfigApplyTxn<'_> {
+    #[cfg(feature = "embedded-node")]
+    pub(super) fn record_access_change<'c>(&self, collections: impl IntoIterator<Item = &'c str>) {
+        let mut change = self
+            .access_change
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for collection in collections {
+            change.record(collection);
+        }
+    }
+
+    #[cfg(feature = "embedded-node")]
+    fn publish_access_change(&self, node: &std::sync::Arc<defra_node::Node>) {
+        let change = std::mem::take(
+            &mut *self
+                .access_change
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        crate::subscription_source::publish_access_change(node, &change);
+    }
+
     pub(super) async fn commit_inner(&mut self) -> std::result::Result<(), CommitFailure> {
         match &self.backend {
             TxnBackend::Http { endpoint, .. } if endpoint.pack_replay.is_some() => endpoint
@@ -144,12 +166,7 @@ impl ConfigApplyTxn<'_> {
                 record_slow_native_phase(self.operation, "commit", elapsed);
                 match result {
                     Err(_) => {
-                        if self
-                            .changed_relationships
-                            .load(std::sync::atomic::Ordering::Acquire)
-                        {
-                            crate::subscription_source::bump_local_auth_rev(node);
-                        }
+                        self.publish_access_change(node);
                         Err(CommitFailure {
                             error: embedded_phase_timeout(
                                 "commit",
@@ -160,12 +177,7 @@ impl ConfigApplyTxn<'_> {
                         })
                     }
                     Ok(Ok(())) => {
-                        if self
-                            .changed_relationships
-                            .load(std::sync::atomic::Ordering::Acquire)
-                        {
-                            crate::subscription_source::bump_local_auth_rev(node);
-                        }
+                        self.publish_access_change(node);
                         #[cfg(any(test, feature = "test-fixtures"))]
                         if post_commit_receipt_loss_for_test(self.operation) {
                             return Err(CommitFailure {

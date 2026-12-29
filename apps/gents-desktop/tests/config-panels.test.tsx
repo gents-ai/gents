@@ -653,6 +653,39 @@ describe("configuration panels", () => {
       },
     );
 
+    it("directs Codex recovery to desktop when OpenAI offers only API keys", async () => {
+      const { api, app } = harness();
+      api.getInferenceSetupCatalog.mockResolvedValue(openAiCatalog);
+      const blocked = {
+        ...deployment,
+        inferenceBackends: [
+          {
+            ...deployment.inferenceBackends[0]!,
+            providerKind: "ChatGptCodex" as const,
+          },
+        ],
+        nodeReadiness: {
+          ...deployment.nodeReadiness,
+          source: { state: "current" as const },
+          activeGeneration: 4,
+          routerGeneration: 4,
+          agents: [
+            {
+              state: "unavailable" as const,
+              agentDid: deployment.agents[0]!.agentDid,
+              reason: "credentials_required" as const,
+            },
+          ],
+        },
+      };
+      renderIn(app, <InferencePanel deployment={blocked} />);
+      const recovery = screen.getByTestId("inference-account-recovery");
+      expect(
+        await within(recovery).findByText(/Sign in from the desktop app/),
+      ).toBeVisible();
+      expect(recovery).not.toHaveTextContent("reconnect");
+    });
+
     it("never borrows another account for a backend in the list", async () => {
       const { api, app } = harness();
       api.listProviderAccounts.mockResolvedValue([
@@ -798,6 +831,27 @@ describe("configuration panels", () => {
           />,
         );
         expect(await screen.findByText("Signed in · finish setup")).toBeVisible();
+      });
+
+      it("offers API-key setup when a saved Codex sign-in is unavailable here", async () => {
+        const { api, app } = harness();
+        api.getInferenceSetupCatalog.mockResolvedValue(openAiCatalog);
+        api.listProviderAccounts.mockResolvedValue([
+          account("chatgpt-codex", null, "Main"),
+        ]);
+        renderIn(
+          app,
+          <InferencePanel
+            deployment={{
+              ...rowsDeployment,
+              inferenceBackends: [],
+              inferenceProfiles: [],
+            }}
+          />,
+        );
+        expect(await screen.findByText("OpenAI")).toBeVisible();
+        expect(screen.getByText("Not set up")).toBeVisible();
+        expect(screen.queryByText("Signed in · finish setup")).toBeNull();
       });
 
       it("clears another agent's accounts and ignores its late response", async () => {
@@ -3217,6 +3271,7 @@ describe("configuration panels", () => {
     await user.click(await screen.findByRole("menuitem", { name: /Delete/ }));
     const dialog = screen.getByRole("alertdialog");
     const button = within(dialog).getByRole("button", { name: /^Delete / });
+    await waitFor(() => expect(within(dialog).getByRole("textbox")).toHaveFocus());
     expect(button).toBeDisabled();
     await user.type(within(dialog).getByRole("textbox"), name);
     await user.click(button);
@@ -3224,6 +3279,30 @@ describe("configuration panels", () => {
       taskId: deployment.tasks[0]!.taskId,
       nodeDid: deployment.nodeDid,
     });
+  });
+
+  it("deletes nothing when a delete is cancelled after its name was typed", async () => {
+    const { api, app } = harness();
+    const user = userEvent.setup();
+    renderIn(
+      app,
+      <AgentsPanel
+        deployment={{
+          ...deployment,
+          node: { ...deployment.node, defaultAgentDid: null },
+          agentTargets: [],
+          tasks: [],
+        }}
+        agentDid="ops"
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Delete agent" }));
+    const dialog = screen.getByRole("alertdialog");
+    await user.type(within(dialog).getByRole("textbox"), "Ops");
+    expect(within(dialog).getByRole("button", { name: "Delete agent" })).toBeEnabled();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(api.deleteAgentConfig).not.toHaveBeenCalled();
   });
 
   describe("routes every destructive panel action through its typed delete command", () => {

@@ -64,13 +64,22 @@ import { type WorkerActions } from "@/ui/screens/WorkerActions";
 import { useSessionProvenance, useWorkers } from "@/ui/screens/workers";
 import { ProviderRecovery } from "./ProviderRecovery";
 import { OpenSessionComposer } from "./OpenSessionComposer";
+import { SessionTimeline } from "./SessionTimeline";
+import { useSessionOutline } from "./useSessionOutline";
 import { openAt } from "@/ui/app/messagePlaces";
+import { useMediaQuery } from "@/ui/lib/media";
 
 export function OpenSession() {
   const phase = useView((view) => view.shellProjection.workflow.kind);
   const {
     stores,
-    actions: { interruptRequest, stopTurn, renameSession, loadSessionContextDetails },
+    actions: {
+      interruptRequest,
+      stopTurn,
+      renameSession,
+      loadSessionContextDetails,
+      loadSessionRows,
+    },
   } = useApp();
   const inFlight = useTurnInFlight();
   const selectedNodeDid = useSelectedNodeDid();
@@ -139,6 +148,13 @@ export function OpenSession() {
   /* the transcript owns the scroll position; the composer needs its foot */
   const [owner, setOwner] = useState<TranscriptOwner>(NO_OWNER);
   const { atBottom, toBottom, settle } = owner;
+  /* the gutter the ticks stand in is this wide from here up */
+  const roomForTicks = useMediaQuery("(min-width: 640px)");
+  const [sent, addSent] = useSessionOutline(
+    session?.nodeDid,
+    session?.sessionId,
+    roomForTicks,
+  );
   const anchorSentTurn = useSentTurnPlacement() === "anchor";
   const sentTurn = useSentTurnKey(selectedSessionId, session?.latestRequestId ?? null);
   /* once the full header scrolls out, a condensed one sticks to the top */
@@ -224,8 +240,20 @@ export function OpenSession() {
         />
         <div ref={columnRef} className="min-h-0 flex-1">
           <TranscriptScrollViewport>
+            {session && roomForTicks && (
+              <SessionTimeline
+                key={session.sessionId}
+                sessionId={session.sessionId}
+                nodeDid={session.nodeDid}
+                messages={sent}
+                scroller={scroller}
+                reading={owner.reading}
+                loadRows={loadSessionRows}
+              />
+            )}
             <div
               data-transcript-content
+              data-chat-column
               className={cn(
                 "mx-auto flex min-h-full w-full max-w-page flex-col px-page-gutter pt-4",
                 parentWork.hasSenders && "sm:pr-14",
@@ -402,6 +430,7 @@ export function OpenSession() {
                 sentTurn={sentTurn}
                 anchorSentTurn={anchorSentTurn}
                 onOwner={setOwner}
+                onSent={addSent}
                 workers={workers}
                 parentWork={parentWork}
                 workerActions={workerActions}
@@ -437,6 +466,7 @@ const NO_OWNER: TranscriptOwner = {
   atBottom: true,
   toBottom: () => {},
   settle: () => {},
+  reading: () => Infinity,
 };
 
 function SelectedTranscript(

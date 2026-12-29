@@ -10,6 +10,7 @@ import {
 import { useChosenKeys } from "@/ui/commands/keys";
 import { currentRoute, navigate } from "@/ui/lib/router";
 import { COMMAND_GROUPS, fixedKeys } from "./fixedKeys";
+import { useSendKey } from "@/ui/preferences";
 import { useHomeDid, useSelectedNodeDid } from "@/ui/hooks/useClient";
 import { ArrowLeft, ArrowRight, BellDot, History, PanelLeft } from "lucide-react";
 import { sidebar } from "@/ui/app/sidebarChange";
@@ -225,6 +226,7 @@ export function Shortcuts() {
     run: () => setOpen((o) => !o),
   });
   const commands = useCommands();
+  const sendKey = useSendKey();
   useChosenKeys();
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -246,7 +248,7 @@ export function Shortcuts() {
               rows={rowsOf(commands.filter((c) => c.group === group))}
             />
           ))}
-          {fixedKeys().map(({ title, rows }) => (
+          {fixedKeys(sendKey).map(({ title, rows }) => (
             <KeyRows
               key={title}
               title={title}

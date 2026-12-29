@@ -485,7 +485,7 @@ describe("the search palette", () => {
     const juno = screen
       .getAllByRole("option")
       .find((o) => o.textContent?.includes("Juno"));
-    expect(juno?.querySelector(`img[src="${avatarSrc("12")}"]`)).not.toBeNull();
+    expect(juno!.querySelector(`img[src="${avatarSrc("12")}"]`)).not.toBeNull();
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Search" }), {
       key: "Escape",
     });

@@ -62,9 +62,21 @@ def trial_counts(rows, planned, label, *, contained):
             passes += grade == "pass"
         if grade == "fail":
             failures.append({"trial_index": index, **{field: row[field] for field in (
-                "score_bp", "failed_verdicts", "failed_tool_calls", "unmet", "stages"
+                "score_bp", "failed_verdicts", "failed_tool_calls", "unmet", "stages",
+                "tokens", "tool_calls", "model_turns", "timings"
             ) if field in row}})
     return (finished, passes), sorted(failures, key=lambda failure: failure["trial_index"])
+
+
+def graded_usage(rows):
+    """Sum observed counts across graded trials, preserving independent coverage by field."""
+    tokens = [row.get("tokens") or {} for row in rows]
+    return {
+        "input_tokens": suites.total_counts(token.get("input") for token in tokens),
+        "output_tokens": suites.total_counts(token.get("output") for token in tokens),
+        "tool_calls": suites.total_counts(row.get("tool_calls") for row in rows),
+        "model_turns": suites.total_counts(row.get("model_turns") for row in rows),
+    }
 
 
 def evidence_rows(report, field):
@@ -114,6 +126,7 @@ def check(expected, reports, configuration, trials, minimum):
         raise ValueError("release evidence requires a recorded nonnegative seed_base")
     observed = {}
     failures = {}
+    graded = {suite: [] for suite in expected}
     for report in reports:
         for field, required in configuration.items():
             if report.get(field) != required or type(report.get(field)) is not type(required):
@@ -140,6 +153,7 @@ def check(expected, reports, configuration, trials, minimum):
                 raise ValueError(f"case counts do not match retained trial evidence: {label}")
             validate_trial_seeds(rows, seed_base, label)
             observed[key] = (planned, finished, passes)
+            graded[key[0]].extend(row for row in rows if row.get("class") in ("pass", "fail"))
             if failed:
                 failures[key] = failed
         if contained:
@@ -161,6 +175,7 @@ def check(expected, reports, configuration, trials, minimum):
             status = "passes"
         rows[suite] = {"status": status, "passes": passes, "graded": finished,
                        "required_trials": planned,
+                       "graded_usage": graded_usage(graded[suite]) if finished else None,
                        "missing_cases": [key[1:] for key in missing],
                        "incomplete_cases": [key[1:] for key in incomplete]}
     return {"configuration": configuration, "trials_per_case": trials, "minimum_pass_rate": str(minimum),

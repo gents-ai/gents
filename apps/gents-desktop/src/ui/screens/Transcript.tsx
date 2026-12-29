@@ -1,3 +1,4 @@
+import { dateAndTime, timeOfDay, useTimeFormat } from "@/ui/lib/times";
 import {
   ContextReduction,
   TurnTargetItem,
@@ -34,10 +35,10 @@ import { Badge } from "@gents/ui/components/badge";
 import { Button } from "@gents/ui/components/button";
 import { cn } from "@gents/ui/lib/utils";
 import { AssistantMessage, UserMessage } from "@gents/ui/conversation";
-import { formatMessageTime } from "@source-inc/gents-desktop-ui";
 import { failureText, stopSourceText } from "@/lib/reasonText";
 import { Notice } from "@/ui/components/Notice";
 import { SentText } from "./SkillChips";
+import { outlineOf, sameOutline, type OutlineMessage } from "@/ui/lib/sessionOutline";
 import { writtenText } from "@/ui/lib/skillLines";
 import { useTranscriptList, type ReaderPlace } from "@/ui/lib/transcriptList";
 import { FindBar } from "./session/FindBar";
@@ -218,18 +219,35 @@ function keptSendItem({ draft }: TranscriptSend): RenderedTimelineItem {
    what led up to it */
 const PLACE_OFFSET = 96;
 
+/* the time a message was sent, with its date when that isn't today */
+function messageTime(at: string) {
+  const time = timeOfDay(at, { hour: "2-digit", minute: "2-digit" });
+  const date = new Date(at);
+  return date.toDateString() === new Date().toDateString()
+    ? time
+    : `${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${time}`;
+}
+
 /* when a message was sent, beside its actions: the time, with the date
    when it isn't today, and the full date and time on hover, with how long
    its turn worked; a long turn says that beside the time too */
-function sentAt(at: string | null | undefined, worked?: number, model?: string) {
-  const label = formatMessageTime(at);
-  if (!label) return undefined;
-  const full = new Date(at!).toLocaleString();
+function SentAt({
+  at,
+  worked,
+  model,
+}: {
+  at: string;
+  worked?: number;
+  model?: string;
+}) {
+  useTimeFormat();
+  const label = messageTime(at);
+  const full = dateAndTime(at);
   const took = worked === undefined ? null : `Worked for ${duration(worked)}`;
   return (
     <>
       <Hint label={[full, took, model].filter(Boolean).join(" · ")}>
-        <time dateTime={at!} aria-label={model ? `${label} · ${model}` : undefined}>
+        <time dateTime={at} aria-label={model ? `${label} · ${model}` : undefined}>
           {label}
         </time>
       </Hint>
@@ -237,6 +255,11 @@ function sentAt(at: string | null | undefined, worked?: number, model?: string) 
     </>
   );
 }
+
+const sentAt = (at: string | null | undefined, worked?: number, model?: string) =>
+  at && !Number.isNaN(Date.parse(at)) ? (
+    <SentAt at={at} worked={worked} model={model} />
+  ) : undefined;
 
 function OwnInput({
   item,
@@ -429,6 +452,7 @@ function StoppedNotice({
   cause: DerivedCancelCauseView | null;
   stoppedBeforeRunning: boolean;
 }) {
+  useTimeFormat();
   const headline =
     cause?.cause === "userCancelled"
       ? "You stopped this response."
@@ -457,7 +481,7 @@ function StoppedNotice({
             {at && !Number.isNaN(at.getTime()) && (
               <>
                 <dt>at</dt>
-                <dd>{at.toLocaleTimeString()}</dd>
+                <dd>{timeOfDay(at, { timeStyle: "medium" })}</dd>
               </>
             )}
             {cause.evidence.map((line) => (
@@ -690,11 +714,14 @@ function useSentCopy(
 const LINGER_MS = 3_000;
 
 /* the scroll owner's face toward the composer: whether the foot is in view,
-   the way back to it, and a nudge when the composer's room changes */
+   the way back to it, and a nudge when the composer's room changes; and
+   toward the timeline: the number of the message at the top of the view,
+   Infinity at the foot, null while the view is on its way */
 export type TranscriptOwner = {
   atBottom: boolean;
   toBottom: () => void;
   settle: () => void;
+  reading: () => number | null;
 };
 
 const EMPTY_ITEMS: RenderedTimelineItem[] = [];
@@ -756,6 +783,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   sentTurn = null,
   anchorSentTurn = false,
   onOwner,
+  onSent,
   readOnly = false,
 }: {
   inFlight: boolean;
@@ -769,6 +797,8 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   anchorSentTurn?: boolean;
   /* the session screen's composer reads the foot and the way back to it */
   onOwner?: (owner: TranscriptOwner) => void;
+  /* the person's messages among the rows drawn, told when they change */
+  onSent?: (sessionId: string, messages: readonly OutlineMessage[]) => void;
   /** render a read-only transcript (e.g. an eval trial tab) without mutating
       chat draft/draw state or binding the main session's Cmd+F find bar */
   readOnly?: boolean;
@@ -1220,8 +1250,10 @@ export const TranscriptPanel = memo(function TranscriptPanel({
             : entry.members.some((member) => member.key === asked.itemKey),
         )
       : undefined;
+    /* a message older than the rows read is not the first of them */
+    const reached = rows.olderBefore === null || asked.sequence >= rows.olderBefore;
     const byMessage =
-      !asked.itemKey || read
+      (!asked.itemKey && reached) || read
         ? entries.find(
             (entry) => (entrySequence(entry, sequences) ?? -1) >= asked.sequence,
           )
@@ -1304,9 +1336,32 @@ export const TranscriptPanel = memo(function TranscriptPanel({
     sentSeen.current = sentTurn;
     if (!joined && sentTurn) reset();
   }, [joined, sentTurn, reset]);
+  const readingNow = useRef<() => number | null>(() => Infinity);
   useEffect(() => {
-    onOwner?.({ atBottom: atBottom && joined, toBottom: toNewest, settle });
-  }, [onOwner, atBottom, joined, toNewest, settle]);
+    readingNow.current = () => {
+      const at = place();
+      if (at) return entrySequence(entries[indexOf.get(at.key) ?? -1], sequences);
+      return scroller?.dataset.following === "true" ? Infinity : null;
+    };
+  });
+  const reading = useCallback(() => readingNow.current(), []);
+  useEffect(() => {
+    onOwner?.({ atBottom: atBottom && joined, toBottom: toNewest, settle, reading });
+  }, [onOwner, atBottom, joined, toNewest, settle, reading]);
+
+  const told = useRef<{ sessionId: string | null; messages: OutlineMessage[] }>({
+    sessionId: null,
+    messages: [],
+  });
+  useEffect(() => {
+    if (!onSent || !sessionKey) return;
+    const messages = outlineOf(rows.items);
+    const before = told.current;
+    if (before.sessionId === sessionKey && sameOutline(before.messages, messages))
+      return;
+    told.current = { sessionId: sessionKey, messages };
+    onSent(sessionKey, messages);
+  }, [onSent, sessionKey, rows.items]);
 
   const retry = async () => {
     const requestId = session?.latestRequestId;

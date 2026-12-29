@@ -50,6 +50,7 @@ import { useNow } from "@/ui/lib/clock";
 import { duration } from "@/ui/lib/duration";
 import { groupTook, runningSince } from "@/ui/lib/turnWorked";
 import { Hint } from "./Hint";
+import { useTimeFormat } from "@/ui/lib/times";
 
 function Step({
   tool,
@@ -63,6 +64,7 @@ function Step({
   /* just opened from elsewhere, such as the Background pane */
   shown?: boolean;
 }) {
+  useTimeFormat();
   if (isWorkerStep(tool) && tool.reconstruction.state === "ready")
     return <WorkerStep tool={tool} workers={workers} />;
   const job = !!(tool.jobProgress || tool.jobState);

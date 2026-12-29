@@ -24,13 +24,6 @@ import { deployment } from "./config-panel-wiring/fixtures";
 
 beforeEach(() => {
   shell.folders = true;
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
 });
 
 afterEach(cleanup);

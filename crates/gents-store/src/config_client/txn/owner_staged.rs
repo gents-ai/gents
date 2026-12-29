@@ -736,8 +736,7 @@ impl ConfigApplyTxn<'_> {
             .await?
             .map_err(native_relationship_error)?;
         }
-        self.changed_relationships
-            .store(true, std::sync::atomic::Ordering::Release);
+        self.record_access_change(["EventSourceCursor"]);
         Ok(EventCursorSeedOutcome::Staged {
             doc_id,
             after: seed.after.clone(),

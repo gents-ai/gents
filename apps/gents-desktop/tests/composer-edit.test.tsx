@@ -30,15 +30,7 @@ vi.mock("@/ui/screens/Markdown", () => ({
   Markdown: ({ children }: { children: string }) => <div>{children}</div>,
 }));
 vi.mock("@/ui/screens/BehaviorPicker", () => ({ AgentPicker: () => null }));
-beforeEach(() => {
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
-});
+beforeEach(() => {});
 
 const NODE = deployment.nodeDid;
 const entry = (id: string, group: string | null = "same"): PendingQueueEntryView => ({

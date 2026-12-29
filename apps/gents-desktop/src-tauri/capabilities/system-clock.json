@@ -1,0 +1,7 @@
+{
+  "identifier": "system-clock",
+  "description": "The app's views write times of day with the clock chosen in System Settings.",
+  "windows": ["main", "gents-view-*", "gents-plugin-*"],
+  "platforms": ["macOS"],
+  "permissions": ["system-clock"]
+}

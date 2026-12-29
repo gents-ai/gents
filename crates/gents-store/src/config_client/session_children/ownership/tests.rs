@@ -329,11 +329,21 @@ async fn targeted_publication_links_multiple_collections_and_ignores_untargeted_
         SessionChildTarget::tool_call(&tool_call),
         SessionChildTarget::goal(&goal),
     ];
+    use crate::subscription_source::{access_changed, current_auth_rev, subscribe_collections};
+    let mut messages = subscribe_collections(&node, ["AgentMessage"]).unwrap();
+    let mut interrupts = subscribe_collections(&node, ["AgentSessionInterrupt"]).unwrap();
+    let rev = current_auth_rev(&node);
     let published =
         publish_session_children_with_access(&access, runtime.did(), &actor, "targeted", &targets)
             .await
             .unwrap();
     assert_eq!(published, 4);
+    assert_eq!(current_auth_rev(&node), rev + 1);
+    assert!(access_changed(&messages.try_recv().unwrap()));
+    assert!(
+        interrupts.try_recv().is_err(),
+        "linking session children woke a watcher of another collection"
+    );
 
     assert_eq!(
         publish_session_children_with_access(&access, runtime.did(), &actor, "targeted", &targets,)

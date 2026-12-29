@@ -102,6 +102,25 @@ function readsFor(
 }
 
 describe("createSessionReads", () => {
+  it("lists the messages sent in a session, or nothing where the node can't", async () => {
+    const sent = [{ sequence: 1, text: "Hi", selectedSkillIds: [], timestamp: null }];
+    const fetchSessionOutline = vi
+      .fn()
+      .mockResolvedValueOnce({ unreadable: null, messages: sent })
+      .mockResolvedValueOnce({ unreadable: "older format", messages: [] })
+      .mockResolvedValueOnce(null);
+    const reads = readsFor({ fetchSessionOutline } as unknown as DesktopApiAdapter);
+    expect(await reads.readSentMessages("did:key:test", "other")).toBe(sent);
+    expect(fetchSessionOutline).toHaveBeenCalledWith({
+      nodeDid: "did:key:test",
+      sessionId: "other",
+    });
+    expect(await reads.readSentMessages("did:key:test", "other")).toBeNull();
+    expect(await reads.readSentMessages("did:key:test", "other")).toBeNull();
+    const older = readsFor({} as unknown as DesktopApiAdapter);
+    expect(await older.readSentMessages("did:key:test", "other")).toBeNull();
+  });
+
   it("clears the selected session on an explicit history permission denial", async () => {
     const tip = session(["k1"], {
       totalItems: 1,

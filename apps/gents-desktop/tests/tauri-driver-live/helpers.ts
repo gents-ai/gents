@@ -8,12 +8,12 @@ import type {
 } from "@source-inc/gents-desktop-client";
 
 export const describeLive =
-  process.env.GENTS_TAURI_LIVE === "1" ? describe.sequential : describe.skip;
+  process.env.GENTS_TAURI_LIVE === "1" ? describe : describe.skip;
 
 export const describeRealInferenceLive =
   process.env.GENTS_TAURI_LIVE === "1" &&
   process.env.GENTS_TAURI_LIVE_REQUIRE_REAL_INFERENCE === "1"
-    ? describe.sequential
+    ? describe
     : describe.skip;
 
 export const FIRST_PROMPT =

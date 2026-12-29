@@ -54,18 +54,6 @@ if (backend === "deterministic" && params.has("agentPage")) {
   configurePluginWindowPacks(harness.adapter);
 }
 
-if (backend === "deterministic" && params.get("configApplyFailure") === "once") {
-  const apply = harness.adapter.applyConfigComponents;
-  let fail = true;
-  harness.adapter.applyConfigComponents = async (request) => {
-    if (fail) {
-      fail = false;
-      throw new Error("The agent could not save inference. Please retry.");
-    }
-    return apply(request);
-  };
-}
-
 if (backend === "deterministic" && params.get("scenario") === "notices") {
   /* a usage limit with no account to move to, as the runtime reports it, and
      one with accounts to move to; the provider catalog can't be read */

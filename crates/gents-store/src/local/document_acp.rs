@@ -69,14 +69,10 @@ pub trait SharedHomeLifecycle: Send + Sync {
         ask: ListenAsk,
     ) -> Option<std::net::SocketAddr>;
 
-    /// After a start that asked for the kept port was refused its listener:
-    /// whether the open starts its node once more on a port the system picks
-    /// (`HomeReach.restartsFresh`).
-    fn restarts_fresh<'a>(
-        &'a self,
-        data: &'a Path,
-        own_node: &'a str,
-    ) -> futures::future::BoxFuture<'a, Result<bool>>;
+    /// After a start of the home `deployment` describes asked for the kept
+    /// port and was refused its listener: whether its node starts once more on
+    /// a port the system picks (`HomeReach.restartsFresh`).
+    fn restarts_fresh(&self, deployment: &Deployment, own_node: &str) -> bool;
 
     /// Before the node of a shared home starts: wait for its kept port when
     /// another program holds it and other devices dial it.
@@ -1761,7 +1757,7 @@ enum Open<'a> {
     /// A paired device's new home, from the record the pairing gives it and
     /// the device key it carries, which the home keeps once its node runs.
     #[cfg(feature = "vera")]
-    Paired(&'a Deployment, Box<vera_embedded::DeviceKey>),
+    Paired(&'a Deployment, Box<vera_embedded::DeviceKey>, ListenAsk),
     #[cfg_attr(not(feature = "vera"), expect(dead_code))]
     Preflight(ListenAsk),
     #[cfg_attr(not(feature = "vera"), expect(dead_code))]
@@ -1807,23 +1803,23 @@ pub(crate) async fn configure_fresh_with_bulletin(
     apply(builder, data, key, open, requested, node, None).await
 }
 
-/// The builder of a paired device's new home at `data`, whose record will
-/// be `deployment` and whose device key is `device`.
+/// The builder of the new home of the device `paired` describes at `data`,
+/// whose node asks for the port `listen` names.
 #[cfg(feature = "vera")]
 pub(crate) async fn configure_paired(
     builder: defra_node::NodeBuilder,
     data: &Path,
     key: &StoreKey,
     node: &Arc<dyn NodeIdentity>,
-    deployment: &Deployment,
-    device: vera_embedded::DeviceKey,
+    paired: &super::backend_protection::PairedDeployment,
     hooks: &dyn SharedHomeLifecycle,
+    listen: ListenAsk,
 ) -> Result<defra_node::NodeBuilder> {
     apply(
         builder,
         data,
         key,
-        Open::Paired(deployment, Box::new(device)),
+        Open::Paired(&paired.deployment, Box::new(paired.device.clone()), listen),
         DocumentAcp::Vera,
         node,
         Some(hooks),
@@ -2031,12 +2027,12 @@ fn vera_config(
     let mut given = None;
     let shared_sealed_bulletin = matches!(open, Open::Fresh(_, true));
     let ask = match open {
-        Open::Preflight(ask) | Open::Serve(ask) => ask,
+        Open::Paired(_, _, ask) | Open::Preflight(ask) | Open::Serve(ask) => ask,
         _ => ListenAsk::Kept,
     };
     let (connection, held, kept, devices) = match open {
         Open::Fresh(connection, _) => (connection, None, None, Vec::new()),
-        Open::Paired(deployment, device) => {
+        Open::Paired(deployment, device, _) => {
             given = Some(device);
             (
                 &deployment.connection,

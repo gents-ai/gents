@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use serde::{Deserialize, Serialize};
 
 /// Minimum committed unindexed messages before a live active session flushes a
@@ -168,6 +170,80 @@ pub fn classify_backlog(
     }
 }
 
+/// Quiet window since a full sweep finished before an owed access sweep runs.
+pub const SWEEP_QUIET_WINDOW: Duration = Duration::from_secs(5 * 60);
+
+/// Safety window after which a tick runs a full sweep with nothing owed.
+pub const SWEEP_SAFETY_WINDOW: Duration = Duration::from_secs(60 * 60);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SweepCause {
+    Startup,
+    Overflow,
+    FeedClosed,
+    AccessChanged,
+    SettingsChanged,
+    Tick,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SweepOwed {
+    Settled,
+    AccessOwed,
+    RetryOwed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SweepAge {
+    Fresh,
+    PastQuiet,
+    PastSafety,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SweepDecision {
+    RunFull,
+    Wait,
+}
+
+/// Owner of `SessionSearchIndex.decideSweep` (`Proofs/Session/SearchIndex.lean`).
+pub fn decide_sweep(cause: SweepCause, owed: SweepOwed, age: SweepAge) -> SweepDecision {
+    match cause {
+        SweepCause::Startup
+        | SweepCause::Overflow
+        | SweepCause::FeedClosed
+        | SweepCause::SettingsChanged => SweepDecision::RunFull,
+        SweepCause::AccessChanged => SweepDecision::Wait,
+        SweepCause::Tick => match owed {
+            SweepOwed::RetryOwed => SweepDecision::RunFull,
+            SweepOwed::AccessOwed => match age {
+                SweepAge::Fresh => SweepDecision::Wait,
+                SweepAge::PastQuiet | SweepAge::PastSafety => SweepDecision::RunFull,
+            },
+            SweepOwed::Settled => match age {
+                SweepAge::Fresh | SweepAge::PastQuiet => SweepDecision::Wait,
+                SweepAge::PastSafety => SweepDecision::RunFull,
+            },
+        },
+    }
+}
+
+/// Reads the elapsed time since the last full sweep finished as the coarse age
+/// `decide_sweep` takes.
+pub fn classify_sweep_age(elapsed: Duration) -> SweepAge {
+    if elapsed >= SWEEP_SAFETY_WINDOW {
+        SweepAge::PastSafety
+    } else if elapsed >= SWEEP_QUIET_WINDOW {
+        SweepAge::PastQuiet
+    } else {
+        SweepAge::Fresh
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,6 +270,40 @@ mod tests {
             |input: &fam::Input<CutCheck, RequestActivity, SessionContents, TriggerKind>| {
                 decide_rebuild(input.cut, input.activity, input.trigger, input.contents)
             },
+        );
+    }
+
+    #[test]
+    fn decide_sweep_matches_lean_model() {
+        use gents_lean_vocab::families::session_search_index_decide_sweep as fam;
+        fam::replay(|input: &fam::Input<SweepAge, SweepCause, SweepOwed>| {
+            decide_sweep(input.cause, input.owed, input.age)
+        });
+    }
+
+    #[test]
+    fn sweep_age_boundaries_match_the_windows() {
+        assert_eq!(classify_sweep_age(Duration::ZERO), SweepAge::Fresh);
+        assert_eq!(
+            classify_sweep_age(SWEEP_QUIET_WINDOW - Duration::from_secs(1)),
+            SweepAge::Fresh
+        );
+        assert_eq!(classify_sweep_age(SWEEP_QUIET_WINDOW), SweepAge::PastQuiet);
+        assert_eq!(
+            classify_sweep_age(SWEEP_SAFETY_WINDOW - Duration::from_secs(1)),
+            SweepAge::PastQuiet
+        );
+        assert_eq!(
+            classify_sweep_age(SWEEP_SAFETY_WINDOW),
+            SweepAge::PastSafety
+        );
+        assert_eq!(
+            decide_sweep(
+                SweepCause::Tick,
+                SweepOwed::Settled,
+                classify_sweep_age(SWEEP_SAFETY_WINDOW)
+            ),
+            SweepDecision::RunFull
         );
     }
 

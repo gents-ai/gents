@@ -4,6 +4,8 @@ mod attention;
 mod browser;
 #[cfg(desktop)]
 mod focus;
+#[cfg(target_os = "macos")]
+mod keep_awake;
 #[cfg(desktop)]
 mod links;
 #[cfg(target_os = "macos")]
@@ -19,6 +21,8 @@ mod reveal;
 mod run_on_startup;
 #[cfg(target_os = "macos")]
 mod swipe;
+#[cfg(target_os = "macos")]
+mod system_clock;
 #[cfg(desktop)]
 mod tray;
 #[cfg(desktop)]
@@ -135,6 +139,8 @@ pub fn run() {
                 app.path().app_config_dir()?.join("show-in-menu-bar"),
             ));
             #[cfg(target_os = "macos")]
+            app.manage(keep_awake::KeepAwake::default());
+            #[cfg(target_os = "macos")]
             notifications::setup(app);
             #[cfg(desktop)]
             let main_opens = {
@@ -198,6 +204,8 @@ pub fn run() {
         tray::desktop_set_menu_bar_status,
         menu_bar::desktop_menu_bar_shown,
         menu_bar::desktop_set_menu_bar_shown,
+        keep_awake::desktop_keep_awake,
+        system_clock::desktop_24_hour_clock,
         focus::desktop_app_in_front,
         browser::browser_open,
         browser::browser_select,
@@ -238,8 +246,18 @@ pub fn run() {
         product_telemetry::product_telemetry_status,
         product_telemetry::product_telemetry_set_enabled
     ]);
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_web_content_process_terminate(|view| {
+        if view.label() == "main" {
+            keep_awake::let_go(view.app_handle());
+        }
+    });
     #[cfg(desktop)]
     let builder = builder.on_window_event(|window, event| {
+        #[cfg(target_os = "macos")]
+        if matches!(event, tauri::WindowEvent::Destroyed) && window.label() == "main" {
+            keep_awake::let_go(window.app_handle());
+        }
         #[cfg(target_os = "macos")]
         if matches!(event, tauri::WindowEvent::Focused(true)) {
             focus::focused(window.app_handle(), window.label());
