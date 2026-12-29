@@ -7,12 +7,7 @@ inductive MatchCardinality where
   | multiple
   deriving DecidableEq, Repr
 
-/-- Decision for one selected `AgentToolCall` row against its request's loaded
-canonical timeline. Every validly selected call must match one exact canonical
-row on the same physical request; absence is always an error so scope or
-integrity defects are never silently dropped. That invariant holds on a running
-request only when the canonical timeline is loaded strictly after selecting
-`AgentToolCall` rows (modeled in `tla/TraceExportReadOrder.tla`). -/
+/-- Outcome of resolving one selected `AgentToolCall` row against its canonical timeline. -/
 inductive LookupDecision where
   | emit
   | requestIdentityConflict
@@ -20,6 +15,12 @@ inductive LookupDecision where
   | duplicateInTimeline
   deriving DecidableEq, Repr
 
+/-- Decides whether one selected `AgentToolCall` row can be emitted from its request's
+loaded canonical timeline. Every validly selected call must match one exact canonical
+row on the same physical request; absence is always an error so scope or integrity
+defects are never silently dropped. That invariant holds on a running request only when
+the canonical timeline is loaded strictly after selecting `AgentToolCall` rows
+(modeled in `tla/TraceExportReadOrder.tla`). -/
 def decideLookup
     (requestDocMatches : Bool)
     (matchesInTimeline : MatchCardinality) : LookupDecision :=

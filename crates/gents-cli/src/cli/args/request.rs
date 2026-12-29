@@ -157,10 +157,10 @@ pub(crate) struct RequestStopBacklogArgs {
     #[arg(
         long,
         value_enum,
-        default_value_t = OutputFormat::Text,
+        default_value_t = TextJsonOutputFormat::Text,
         help = "Output format; use json for scripts"
     )]
-    pub(crate) output: OutputFormat,
+    pub(crate) output: TextJsonOutputFormat,
 }
 
 #[derive(clap::Args)]

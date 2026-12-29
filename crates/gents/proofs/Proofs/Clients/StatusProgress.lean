@@ -1,22 +1,24 @@
 namespace StatusProgress
 
 /-- A completed activity read covers both tool and inference observations in the request's
-own scope. An absent scope or interrupted read can leave a usable claim timestamp without
-establishing whether newer activity exists. -/
+own scope. An absent scope or interrupted read fails to establish whether newer activity
+exists, so progress cannot be reported as observed. -/
 def activityObserved (requestScoped : Bool) (readCompleted : Bool) : Bool :=
   requestScoped && readCompleted
 
-/-- Which timestamp stands for a processing request's `last_progress_at` and
-`last_progress_age_ms`. When activity was not observed, neither `claimed_at` nor an
-incomplete read may stand in: both progress fields are omitted (`none`), while
-`claimed_at` stays its own field. When activity was observed and there is none yet,
-`claimed_at` stands for the start if present. -/
+/-- Source of a processing request's reported progress timestamp. -/
 inductive ProgressSource where
   | none
   | claim
   | activity
   deriving DecidableEq, Repr
 
+/-- Decides which timestamp stands for a processing request's `last_progress_at` and
+`last_progress_age_ms`. When activity was not observed, neither `claimed_at` nor an
+incomplete read may stand in: both progress fields are omitted (`none`), while
+`claimed_at` stays its own field. When activity was observed, recorded activity takes
+precedence over `claimed_at`; if none exists yet, `claimed_at` stands for the start
+when present. -/
 def reportedProgress
     (requestScoped : Bool)
     (readCompleted : Bool)

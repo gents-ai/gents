@@ -6,15 +6,14 @@
 \* timeline. Selecting before loading the timeline guarantees every valid
 \* selected call is present in the timeline, while any out-of-scope or corrupt
 \* call that is never in the canonical timeline still fails the export.
-EXTENDS FiniteSets, LeanDecision_Observe_TraceExport
+EXTENDS LeanDecision_Observe_TraceExport
 
-CONSTANT SelectBeforeTimeline
+CONSTANT SelectBeforeTimeline, EnforceAbsentRejection
 
 VARIABLES validCalls, hasCorruptCall, selected, timeline, phase, outcome, emitted
 
 vars == <<validCalls, hasCorruptCall, selected, timeline, phase, outcome, emitted>>
 
-AllCalls == {1, 2, 3}
 CorruptCall == 3
 
 Init == /\ validCalls = {1}
@@ -45,14 +44,19 @@ LoadTimeline ==
 DecisionFor(c) ==
   decideLookup(TRUE, IF c \in timeline THEN "one" ELSE "zero")
 
+FailingCall(c) ==
+  IF EnforceAbsentRejection
+  THEN DecisionFor(c) # "emit"
+  ELSE DecisionFor(c) \notin {"emit", "absent_from_timeline"}
+
 Join ==
   /\ phase = "ready_to_join"
   /\ phase' = "done"
-  /\ IF \E c \in selected : DecisionFor(c) # "emit"
+  /\ IF \E c \in selected : FailingCall(c)
      THEN /\ outcome' = "error"
           /\ emitted' = {}
      ELSE /\ outcome' = "ok"
-          /\ emitted' = selected
+          /\ emitted' = {c \in selected : DecisionFor(c) = "emit"}
   /\ UNCHANGED <<validCalls, hasCorruptCall, selected, timeline>>
 
 Next == StartSecondCall \/ SelectTools \/ LoadTimeline \/ Join

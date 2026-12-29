@@ -1503,10 +1503,24 @@ fn assert_unavailable_progress(body: &Value) {
     let request = body
         .pointer("/liveness/requests/0")
         .expect("liveness request row");
-    assert_eq!(request["progress_observation"], json!("unavailable"));
-    assert!(request["last_progress_at"].is_null(), "{request}");
-    assert!(request["last_progress_age_ms"].is_null(), "{request}");
-    assert!(request["claimed_at"].is_string(), "{request}");
+    assert_eq!(
+        request.get("progress_observation"),
+        Some(&json!("unavailable"))
+    );
+    assert_eq!(
+        request.get("last_progress_at"),
+        Some(&Value::Null),
+        "{request}"
+    );
+    assert_eq!(
+        request.get("last_progress_age_ms"),
+        Some(&Value::Null),
+        "{request}"
+    );
+    assert!(
+        request.get("claimed_at").and_then(Value::as_str).is_some(),
+        "{request}"
+    );
 }
 
 #[nuclei::test]

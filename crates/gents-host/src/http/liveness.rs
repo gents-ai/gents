@@ -188,8 +188,8 @@ pub(crate) fn compute_request_liveness_summary(
                     })
                 })
                 .filter_map(LivenessActivityRow::latest_at)
-                .chain(claimed_at)
-                .max(),
+                .max()
+                .or(claimed_at),
             ProgressObservation::Unavailable => None,
         };
         let last_progress_age_ms = progress_at.map(|progress| millis_between(progress, now).max(0));
@@ -269,49 +269,62 @@ mod tests {
             Activity,
         }
 
-        let claim_at = now() - chrono::Duration::seconds(120);
-        let activity_at = now() - chrono::Duration::seconds(15);
-        gents_lean_vocab::families::status_progress_reported_progress::replay::<ProgressSource>(
-            |inputs| {
-                let mut row = request("req-1", -120, 600);
-                if !inputs.request_scoped {
-                    row.doc_id = None;
-                }
-                if !inputs.has_claim {
-                    row.claimed_at = None;
-                }
-                let activity = LivenessActivity {
-                    rows: if inputs.has_activity {
-                        vec![tool_activity("req-1", -20, Some(-15))]
-                    } else {
-                        Vec::new()
-                    },
-                    completed: if inputs.read_completed {
-                        [("doc-req-1", "did:test:local")].into_iter().collect()
-                    } else {
-                        RapidHashSet::default()
-                    },
-                };
-                let snapshot = compute_request_liveness_summary(
-                    now(),
-                    "did:test:local",
-                    &[row],
-                    Vec::new(),
-                    activity,
-                );
-                let req = &snapshot.requests[0];
-                match (req.last_progress_at, req.last_progress_age_ms) {
-                    (None, None) => ProgressSource::None,
-                    (Some(at), Some(age)) if at == claim_at && age == 120_000 => {
-                        ProgressSource::Claim
+        let reference_now = now();
+        for (claim_offset_secs, activity_start_secs, activity_end_secs) in
+            [(-120, -20, -15), (-10, -30, -25)]
+        {
+            let claim_at = reference_now + chrono::Duration::seconds(claim_offset_secs);
+            let activity_at = reference_now + chrono::Duration::seconds(activity_end_secs);
+            let expected_claim_age = millis_between(claim_at, reference_now).max(0);
+            let expected_activity_age = millis_between(activity_at, reference_now).max(0);
+            gents_lean_vocab::families::status_progress_reported_progress::replay::<ProgressSource>(
+                |inputs| {
+                    let mut row = request("req-1", claim_offset_secs, 600);
+                    if !inputs.request_scoped {
+                        row.doc_id = None;
                     }
-                    (Some(at), Some(age)) if at == activity_at && age == 15_000 => {
-                        ProgressSource::Activity
+                    if !inputs.has_claim {
+                        row.claimed_at = None;
                     }
-                    other => panic!("unexpected reported progress {other:?} for {inputs:?}"),
-                }
-            },
-        );
+                    let activity = LivenessActivity {
+                        rows: if inputs.has_activity {
+                            vec![tool_activity(
+                                "req-1",
+                                activity_start_secs,
+                                Some(activity_end_secs),
+                            )]
+                        } else {
+                            Vec::new()
+                        },
+                        completed: if inputs.read_completed {
+                            [("doc-req-1", "did:test:local")].into_iter().collect()
+                        } else {
+                            RapidHashSet::default()
+                        },
+                    };
+                    let snapshot = compute_request_liveness_summary(
+                        reference_now,
+                        "did:test:local",
+                        &[row],
+                        Vec::new(),
+                        activity,
+                    );
+                    let req = &snapshot.requests[0];
+                    match (req.last_progress_at, req.last_progress_age_ms) {
+                        (None, None) => ProgressSource::None,
+                        (Some(at), Some(age)) if at == claim_at && age == expected_claim_age => {
+                            ProgressSource::Claim
+                        }
+                        (Some(at), Some(age))
+                            if at == activity_at && age == expected_activity_age =>
+                        {
+                            ProgressSource::Activity
+                        }
+                        other => panic!("unexpected reported progress {other:?} for {inputs:?}"),
+                    }
+                },
+            );
+        }
     }
 
     fn now() -> chrono::DateTime<chrono::Utc> {

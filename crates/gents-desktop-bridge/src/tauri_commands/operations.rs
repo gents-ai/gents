@@ -152,13 +152,19 @@ mod background_tool_query_tests {
         })).unwrap();
         assert_eq!(view.requests[0].last_progress_age_ms, None);
         assert_eq!(
-            view.requests[0].progress_observation.as_deref(),
-            Some("unavailable")
+            view.requests[0].progress_observation,
+            Some(crate::types::ProgressObservationView::Unavailable)
         );
         assert_eq!(view.active_native_executors[0].pid, 42);
         let product = serde_json::to_value(view).unwrap();
-        assert!(product["requests"][0]["lastProgressAgeMs"].is_null());
-        assert_eq!(product["requests"][0]["progressObservation"], "unavailable");
+        assert_eq!(
+            product["requests"][0].get("lastProgressAgeMs"),
+            Some(&serde_json::Value::Null)
+        );
+        assert_eq!(
+            product["requests"][0].get("progressObservation"),
+            Some(&serde_json::json!("unavailable"))
+        );
         assert_eq!(product["activeNativeExecutors"][0]["toolName"], "Bash");
         assert!(product.get("active_native_executors").is_none());
     }

@@ -61,6 +61,7 @@ Next == Publish \/ Open \/ ReadTool \/ ReadInference \/ Complete \/ Interrupted 
 Spec == Init /\ [][Next]_vars
 
 ObservedMeansComplete == observed => scoped /\ phase = "complete" /\ toolRead /\ inferenceRead
-PublishedToolReported == answered /\ observed /\ snapshotHasTool => reportedTool
+PublishedToolReported ==
+  answered /\ observed /\ snapshotHasTool => (reportedTool /\ reportedSource = "activity")
 UnobservedNeverReportsClaim == answered /\ ~observed => reportedSource = "none"
 ====
