@@ -627,22 +627,32 @@ mod tests {
             Some("processing")
         );
 
-        // Stop the renewal tasks deterministically before expiring the leases so
-        // closure must happen on a subsequent periodic tick while the sibling
-        // sweep stays blocked.
+        // Record the pending interrupt while leases are live and renewed so the
+        // periodic sweep cannot settle the request first. Then stop renewals and
+        // keep the lifecycles alive until both requests settle so
+        // `RequestLifecycle::drop` does not spawn a competing relinquishment.
+        let interrupt_result =
+            gents_session::request::interrupt::interrupt_request_by_doc_id_with_access(
+                &home.user_access,
+                &interrupted_doc_id,
+                home.node_did(),
+                Some(home.user.did()),
+            )
+            .await
+            .expect("record pending interrupt on processing request");
+        assert!(
+            matches!(
+                interrupt_result,
+                gents_session::request::interrupt::RequestInterrupt::Interrupted {
+                    already: false,
+                    ..
+                }
+            ),
+            "expected pending interrupt on live processing request, got {interrupt_result:?}"
+        );
+
         plain.lifecycle.stop_renewal_for_test().await;
         interrupted.lifecycle.stop_renewal_for_test().await;
-        drop(plain);
-        drop(interrupted);
-
-        gents_session::request::interrupt::interrupt_request_by_doc_id_with_access(
-            &home.user_access,
-            &interrupted_doc_id,
-            home.node_did(),
-            Some(home.user.did()),
-        )
-        .await
-        .expect("record pending interrupt on processing request");
         expire_lease(&home.agent_access, &plain_doc_id).await;
         expire_lease(&home.agent_access, &interrupted_doc_id).await;
 
