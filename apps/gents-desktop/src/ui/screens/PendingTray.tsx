@@ -52,8 +52,9 @@ import {
   type QueueSteer,
 } from "@source-inc/gents-desktop-client";
 import { Hint } from "./Hint";
+import { NO_NEXT, type NextMessage } from "@/hooks/nextMessages";
 import { steerAction } from "@/hooks/turnControl";
-import { pendingInputs } from "./pendingInputs";
+import { nextTurns, pendingInputs } from "./pendingInputs";
 import { SentText } from "./SkillChips";
 import { useComposerEdit } from "./session/composerEdit";
 import { AutomatedInput } from "./TranscriptInputs";
@@ -99,7 +100,14 @@ export function useSessionQueue() {
 /** The selected session's tray, reading its own queue, with a message just
     sent behind a running turn shown from the moment it is sent, until the
     queue lists it. */
-export function SelectedPendingTray({ stopping = false }: { stopping?: boolean } = {}) {
+export function SelectedPendingTray({
+  stopping = false,
+  next = NO_NEXT,
+}: {
+  stopping?: boolean;
+  /** messages waiting for the one on its way, behind the queue */
+  next?: readonly NextMessage[];
+} = {}) {
   const { pending, queue, onEdit, onSteer } = useSessionQueue();
   const { actions } = useApp();
   const sent = useView((v) => v.sentTurns);
@@ -114,13 +122,16 @@ export function SelectedPendingTray({ stopping = false }: { stopping?: boolean }
   const queued = useMemo(
     () =>
       pending
-        ? pendingInputs(
-            pending,
-            published,
-            localQueued && local?.sessionId === pending.sessionId ? local : null,
-          )
+        ? [
+            ...pendingInputs(
+              pending,
+              published,
+              localQueued && local?.sessionId === pending.sessionId ? local : null,
+            ),
+            ...nextTurns(next),
+          ]
         : NO_TURNS,
-    [pending, published, localQueued, local],
+    [pending, published, localQueued, local, next],
   );
   if (!pending?.sessionId) return null;
   const { nodeDid, sessionId, latestRequestId, latestRequestDocId } = pending;

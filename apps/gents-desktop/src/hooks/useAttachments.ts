@@ -14,7 +14,7 @@ import type {
 } from "@source-inc/gents-desktop-client";
 import { useApp, useView } from "@/ui/app/AppContext";
 import { inNativeShell, listenFileDrop, pickFiles } from "@/lib/nativeShell";
-import { writeAttachments, type DraftAttachment } from "./draftStore";
+import { updateAttachment, writeAttachments, type DraftAttachment } from "./draftStore";
 
 const EMPTY: DraftAttachment[] = [];
 /** The raw-file cap matches the encoded attachment protocol limit before reading it into memory. */
@@ -112,26 +112,12 @@ export function useAttachmentDraft(
                 ? await api.readAttachment(file)
                 : await fromFile(file);
             const preview = previewOf(content);
-            if (
-              !(drafts.getState().attachments[key] ?? EMPTY).some((a) => a.id === id)
-            ) {
-              if (preview) URL.revokeObjectURL(preview);
-              return;
-            }
-            writeAttachments(drafts, key, (current) =>
-              current.map((a) => (a.id === id ? { ...a, content, preview } : a)),
-            );
+            if (!updateAttachment(drafts, id, { content, preview }) && preview)
+              URL.revokeObjectURL(preview);
           } catch (error) {
-            writeAttachments(drafts, key, (current) =>
-              current.map((a) =>
-                a.id === id
-                  ? {
-                      ...a,
-                      error: error instanceof Error ? error.message : String(error),
-                    }
-                  : a,
-              ),
-            );
+            updateAttachment(drafts, id, {
+              error: error instanceof Error ? error.message : String(error),
+            });
           }
         })();
       }
