@@ -135,8 +135,8 @@ pub enum CollectionPolicyError {
 }
 
 /// Whether `reference` names a built-in runtime policy placeholder (`$household`,
-/// `$client_journal`, `$tool_file_change`) or any pinned built-in runtime policy
-/// ID (hex compared case-insensitively).
+/// `$client_journal`, `$tool_file_change`) or any pinned built-in
+/// runtime policy ID (hex compared case-insensitively).
 pub fn is_built_in_policy_ref(reference: &str) -> bool {
     let trimmed = reference.trim();
     for policy in BuiltInPolicy::ALL {
@@ -163,6 +163,14 @@ pub struct DeclaredPackPolicy {
     pub yaml: String,
     pub expected_id: String,
     pub resources: BTreeSet<String>,
+}
+
+/// Parsed and validated schema SDL after resolving declared pack policy placeholders.
+#[derive(Debug)]
+pub struct ValidatedPackSdl {
+    pub sdl: String,
+    pub parsed: Vec<schema::CollectionVersion>,
+    pub referenced_policies: BTreeSet<String>,
 }
 
 /// Validated set of application policies declared by one pack.
@@ -351,15 +359,54 @@ impl DeclaredPackPolicies {
         replace_policy_placeholders(sdl, &replacements)
     }
 
+    /// Parses `raw_sdl`, validates every `@policy(...)` directive against this
+    /// set of declared policies, renders `$<policy_name>` placeholders into
+    /// their deterministic policy IDs for the target home, and returns the
+    /// rendered SDL, parsed collections, and referenced policy names.
+    pub fn validate_and_render_parsed(
+        &self,
+        label: &str,
+        raw_sdl: &str,
+    ) -> Result<ValidatedPackSdl> {
+        let raw_parsed =
+            query::parse_sdl(raw_sdl).with_context(|| format!("parsing schema SDL {label:?}"))?;
+        let referenced_policies = self.validate_collections(label, &raw_parsed)?;
+        if self.is_empty() {
+            return Ok(ValidatedPackSdl {
+                sdl: raw_sdl.to_owned(),
+                parsed: raw_parsed,
+                referenced_policies,
+            });
+        }
+        let sdl = self.render_sdl(raw_sdl);
+        let parsed = query::parse_sdl(&sdl)
+            .with_context(|| format!("parsing rendered schema SDL {label:?}"))?;
+        Ok(ValidatedPackSdl {
+            sdl,
+            parsed,
+            referenced_policies,
+        })
+    }
+
+    /// Parses `raw_sdl`, validates every `@policy(...)` directive against this
+    /// set of declared policies, and renders `$<policy_name>` placeholders into
+    /// their deterministic policy IDs for the target home.
+    pub fn validate_and_render_sdl(&self, label: &str, raw_sdl: &str) -> Result<String> {
+        self.validate_and_render_parsed(label, raw_sdl)
+            .map(|validated| validated.sdl)
+    }
+
     /// Registers every policy in `referenced` (or all declared policies if `None`)
     /// through `ConfigAccess::ensure_document_policy` and verifies each returned ID
-    /// matches its deterministic predicted ID.
+    /// matches its deterministic predicted ID, returning the registered `name -> id`
+    /// mapping.
     pub async fn register(
         &self,
         access: &ConfigAccess,
         pack: &str,
         referenced: Option<&BTreeSet<String>>,
-    ) -> Result<()> {
+    ) -> Result<BTreeMap<String, String>> {
+        let mut registered_policies = BTreeMap::new();
         for (name, policy) in &self.by_name {
             if referenced.is_some_and(|set| !set.contains(name)) {
                 continue;
@@ -377,8 +424,9 @@ impl DeclaredPackPolicies {
                 }
                 .into());
             }
+            registered_policies.insert(name.clone(), registered);
         }
-        Ok(())
+        Ok(registered_policies)
     }
 }
 
@@ -615,5 +663,33 @@ type PackNote @policy(id: "$PackNotes", resource: "$PackNotes") {
         }
         assert!(!is_built_in_policy_ref("$PackNotes"));
         assert!(!is_built_in_policy_ref("deadbeef"));
+    }
+
+    #[test]
+    fn validate_and_render_sdl_resolves_declared_policy_and_rejects_undeclared() {
+        let policies = DeclaredPackPolicies {
+            by_name: BTreeMap::from([(
+                "PackNotes".to_owned(),
+                DeclaredPackPolicy {
+                    name: "PackNotes".to_owned(),
+                    yaml: String::new(),
+                    expected_id: "deadbeef0123".to_owned(),
+                    resources: BTreeSet::from(["notes".to_owned()]),
+                },
+            )]),
+        };
+        let valid_sdl =
+            r#"type PackNote @policy(id: "$PackNotes", resource: "notes") { body: String }"#;
+        let rendered = policies
+            .validate_and_render_sdl("notes.graphql", valid_sdl)
+            .unwrap();
+        assert!(rendered.contains(r#"@policy(id: "deadbeef0123", resource: "notes")"#));
+
+        let undeclared_sdl =
+            r#"type PackNote @policy(id: "$Missing", resource: "notes") { body: String }"#;
+        let err = policies
+            .validate_and_render_sdl("notes.graphql", undeclared_sdl)
+            .unwrap_err();
+        assert!(err.to_string().contains("undeclared policy"), "{err:#}");
     }
 }

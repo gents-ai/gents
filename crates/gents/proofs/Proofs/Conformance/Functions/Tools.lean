@@ -134,7 +134,7 @@ namespace ToolPolicy.PluginServiceLifecycle
 
 deriving instance Lean.ToJson for
   RuntimePhase, CachedEntry, PrepareAction, InstalledState, ReconcileAction,
-  PublishAction, StateDirDisposition, ControlRecycleAction
+  PublishAction, StateDirDisposition, ControlRecycleAction, StaleRunDirAction
 
 attribute [conformance_function]
   prepareDecision
@@ -142,6 +142,20 @@ attribute [conformance_function]
   publishDecision
   stateDirDisposition
   controlRecycleDecision
+  staleRunDirAction
+
+structure DiagnosticRetentionInput where
+  newestFirst : List Nat
+  deriving Lean.ToJson
+
+@[conformance_family]
+def retainedDiagnosticRunDirsCases : Conformance.Family DiagnosticRetentionInput (List Nat) where
+  inputs := [
+    { newestFirst := [] },
+    { newestFirst := [1, 2, 3, 4] },
+    { newestFirst := [10, 9, 8, 7, 6, 5] },
+  ]
+  model := fun i => retainedDiagnosticRunDirs i.newestFirst
 
 end ToolPolicy.PluginServiceLifecycle
 

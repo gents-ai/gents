@@ -50,10 +50,7 @@ structure Host (Core Q Doc Val Op : Type) where
   allowed : Acp Doc
 
 /-- Why a lifecycle transaction did not commit. A plugin's refusal reaches the
-caller as the plugin's name and reason, as data. The request owner's error
-enum names a feature today (`ClaimAdmissionError::MailboxReplyRejected`,
-`session/mailbox/reply.rs`); for this contract to suffice core must carry
-`refused` generically and drop that variant. -/
+caller as the plugin's name and reason, as data. -/
 inductive Refusal where
   | core
   | refused (plugin reason : String)

@@ -20,7 +20,7 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
     "paths": {
-      "@/*": ["./src/ui/*"],
+      "@/*": ["./src/*"],
       "@gents/ux-sdk": ["./src/ui/sdk/index.ts"]
     }
   },

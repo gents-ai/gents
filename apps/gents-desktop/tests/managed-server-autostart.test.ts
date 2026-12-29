@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   projectStartupPhaseAfterSnapshot,
   shouldAutoStartDesktopClient,
-} from "../src/lib/loadingStatus";
-import { restoreManagedServer } from "../src/hooks/managedServerLifecycle";
+} from "@/lib/loadingStatus";
+import { restoreManagedServer } from "@/hooks/managedServerLifecycle";
 import type { DesktopApiAdapter } from "@source-inc/gents-desktop-client";
 
 function apiWithManagedServer(

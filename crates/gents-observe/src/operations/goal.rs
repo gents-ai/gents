@@ -633,6 +633,7 @@ pub async fn apply_set_in_txn(
     crate::triggers::engine::durable::publish_goal_outcomes(
         txn,
         &updated.node_did,
+        &updated.session_id,
         &updated.goal_id,
         &updated.status,
         &now_string,
@@ -658,8 +659,24 @@ pub async fn set_in_txn(
         Err(refusal) => return Ok(Err(refusal)),
     };
     let outcome = if actor == GoalActor::WorkingAgent && input.target() == GoalTarget::Block {
-        let policy =
-            crate::goal::stop_policy::load_goal_stop_policy_in_txn(txn, &goal.doc_id).await?;
+        let Some(session) =
+            gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
+                txn, node_did, session_id,
+            )
+            .await?
+        else {
+            return Ok(Err(GoalOperationError::SessionMissing(
+                session_id.to_owned(),
+            )));
+        };
+        let agent_doc_id =
+            crate::goal::stop_policy::agent_doc_id_in_txn(txn, &session.session.agent_did).await?;
+        let policy = crate::goal::stop_policy::load_goal_stop_policy_in_txn(
+            txn,
+            &agent_doc_id,
+            &goal.doc_id,
+        )
+        .await?;
         let record: crate::goal::progress::ProgressRecord = goal
             .progress_record
             .as_deref()
@@ -745,14 +762,19 @@ pub async fn set_stop_policy(
                 else {
                     return Ok(Err(GoalOperationError::NoGoal(session_id.to_owned())));
                 };
-                let stored =
-                    crate::goal::stop_policy::load_goal_stop_policy_in_txn(txn, &goal.doc_id)
+                let agent_doc_id =
+                    crate::goal::stop_policy::agent_doc_id_in_txn(txn, &session.session.agent_did)
                         .await?;
+                let stored = crate::goal::stop_policy::load_goal_stop_policy_in_txn(
+                    txn,
+                    &agent_doc_id,
+                    &goal.doc_id,
+                )
+                .await?;
                 let policy = match input.apply(&stored) {
                     Ok(policy) => policy,
                     Err(refusal) => return Ok(Err(refusal)),
                 };
-                let agent_doc_id = agent_doc_id_in_txn(txn, &session.session.agent_did).await?;
                 crate::goal::stop_policy::write_goal_stop_policy_in_txn(
                     txn,
                     &crate::goal::stop_policy::PolicyTarget {
@@ -771,28 +793,6 @@ pub async fn set_stop_policy(
         })
         .await
         .map_err(passthrough)?
-}
-
-/// The Agent document by its unique `agent_did`, so the read is fenced by the
-/// database.
-async fn agent_doc_id_in_txn(txn: &ConfigApplyTxn<'_>, agent_did: &str) -> anyhow::Result<String> {
-    use gents_protocol::document_query::{fields::agent as fields, Filter, Query, Selection};
-    let rendered = Query::select(Selection::doc_id())
-        .filter(Filter::eq(fields::AGENT_DID, agent_did))
-        .limit(2)
-        .render();
-    let response = txn.run(&rendered).await?;
-    let rows = response["data"]["Agent"]
-        .as_array()
-        .ok_or_else(|| anyhow::anyhow!("Agent lookup omitted its result"))?;
-    let [agent] = rows.as_slice() else {
-        anyhow::bail!("a Goal's stop policy requires one visible Agent document");
-    };
-    agent["_docID"]
-        .as_str()
-        .filter(|id| !id.is_empty())
-        .map(str::to_owned)
-        .ok_or_else(|| anyhow::anyhow!("the Agent has no physical document ID"))
 }
 
 /// Sets the Goal the working Agent's calling request is assigned, as that

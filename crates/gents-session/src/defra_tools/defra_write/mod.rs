@@ -20,24 +20,19 @@ pub fn field_literal(schema: &str, value: &Value) -> Result<String> {
 
 const PLACEHOLDER_TOOL_NAME: &str = "defra_write";
 
-#[derive(Debug)]
-pub struct DefraWriteError(anyhow::Error);
-
-impl std::fmt::Display for DefraWriteError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:#}", self.0)
-    }
+#[derive(Debug, thiserror::Error)]
+pub enum DefraWriteError {
+    #[error("{0:#}")]
+    Failed(#[from] anyhow::Error),
+    #[error("{0:#}")]
+    Unconfirmed(#[source] anyhow::Error),
 }
 
-impl std::error::Error for DefraWriteError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(self.0.root_cause())
-    }
-}
-
-impl From<anyhow::Error> for DefraWriteError {
-    fn from(error: anyhow::Error) -> Self {
-        Self(error)
+impl DefraWriteError {
+    pub(super) fn inner(&self) -> &anyhow::Error {
+        match self {
+            Self::Failed(error) | Self::Unconfirmed(error) => error,
+        }
     }
 }
 
@@ -234,8 +229,8 @@ impl BoundedWriteTool {
         self
     }
 
-    pub(crate) fn with_visible_surface_owner(mut self, owner: String) -> Self {
-        self.surface_scope = Some(gents_documents::DatastoreSurfaceScope::VisibleCaller(owner));
+    pub(crate) fn with_data_scope(mut self, scope: gents_documents::DatastoreSurfaceScope) -> Self {
+        self.surface_scope = Some(scope);
         self
     }
 
@@ -261,11 +256,6 @@ impl BoundedWriteTool {
     }
 
     fn ensure_declaration(&self) -> Result<()> {
-        if self.decl.collection == gents_protocol::row::MAILBOX_COLLECTION {
-            bail!(
-                "MailboxItem requires the dedicated stamped mailbox tool and cannot use BoundedWriteTool"
-            );
-        }
         self.decl
             .validate()
             .map_err(|error| anyhow!("invalid bounded write tool declaration: {error}"))
@@ -615,7 +605,7 @@ impl gents_loop::tool::Tool for BoundedWriteTool {
 
         let (doc_id, document, updated) = if self.client_schema.is_some() {
             self.access
-                .transact_signed_conflict_rebuild("tool.defra_write", |txn| {
+                .transact_signed_conflict_rebuild_with_finality("tool.defra_write", |txn| {
                     let create = &create;
                     let input = &input;
                     let selection = &selection;
@@ -627,7 +617,14 @@ impl gents_loop::tool::Tool for BoundedWriteTool {
                     })
                 })
                 .await
-                .map_err(|error| explain_write_error(collection, error))?
+                .map_err(|failure| {
+                    let error = explain_write_error(collection, failure.error);
+                    if failure.unconfirmed {
+                        DefraWriteError::Unconfirmed(error)
+                    } else {
+                        DefraWriteError::Failed(error)
+                    }
+                })?
         } else if self.surface_scope.is_some() || key_filter.is_some() {
             self.access
                 .transact_write("tool.defra_write", |txn| {
@@ -661,6 +658,10 @@ impl gents_loop::tool::Tool for BoundedWriteTool {
             order.insert(0, "written");
         }
         Ok(crate::session::output_render::render(&output, &order)?)
+    }
+
+    fn into_dyn_error(error: Self::Error) -> gents_loop::tool::ToolError {
+        crate::defra_tools::into_datastore_tool_error(error, DefraWriteError::inner)
     }
 }
 

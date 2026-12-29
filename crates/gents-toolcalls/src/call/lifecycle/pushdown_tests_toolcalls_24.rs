@@ -217,7 +217,11 @@ async fn committed_output_reconstructs_completed_and_stopped_results() {
             ToolOutcome::Completed(_) => {
                 assert!(text.contains("exit_code: 4"), "{text}");
                 if name == "cli-crlf-head" {
-                    assert!(text.contains("\r\n\n[Showing lines 1-"), "CRLF head kept");
+                    assert!(
+                        text.contains("\r\n\n[Output omitted: "),
+                        "CRLF head kept: {text}"
+                    );
+                    assert!(text.contains("line 2999\r\n"), "CRLF tail kept: {text}");
                 }
                 tool.complete_with_presentation(&text, Some(presentation))
                     .await

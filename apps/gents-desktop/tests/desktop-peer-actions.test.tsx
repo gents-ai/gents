@@ -6,9 +6,9 @@ import type {
   DesktopApiAdapter,
   DesktopClientSnapshot,
 } from "@source-inc/gents-desktop-client";
-import { createPeerActions } from "../src/hooks/peerActions";
-import { createSelectionActions } from "../src/hooks/selectionActions";
-import { useSelection } from "../src/hooks/selectionStore";
+import { createPeerActions } from "@/hooks/peerActions";
+import { createSelectionActions } from "@/hooks/selectionActions";
+import { useSelection } from "@/hooks/selectionStore";
 import { shellStores } from "./shell-fixture";
 import { deferred } from "./deferred";
 

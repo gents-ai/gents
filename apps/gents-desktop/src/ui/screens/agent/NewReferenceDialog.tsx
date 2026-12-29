@@ -1,5 +1,5 @@
 /* No default collection: AgentRequest events could trigger the task itself. */
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import { useState } from "react";
 import type { EventSource, Schedule } from "@source-inc/gents-desktop-client";
 import { Button } from "@gents/ui/components/button";
@@ -24,8 +24,8 @@ import { Textarea } from "@gents/ui/components/textarea";
 import { cadenceInWords, eventInWords } from "./automation";
 import { newId, validateCronSchedule } from "./draft";
 import { PRESETS, TZ, type Task } from "./NewAutomationDialog";
-import { defaultAgentOf } from "@/lib/agents";
-import { errorText } from "../../../lib/errorText";
+import { defaultAgentOf } from "@/ui/lib/agents";
+import { errorText } from "@/lib/errorText";
 
 export type NewReference =
   | { kind: "task"; document: Task }
@@ -213,7 +213,7 @@ export function NewReferenceDialog({
                 <Input
                   id="new-ref-collection"
                   className="font-mono"
-                  placeholder="MailboxItem"
+                  placeholder="ReleaseNote"
                   value={collection}
                   onChange={(e) => setCollection(e.target.value)}
                 />

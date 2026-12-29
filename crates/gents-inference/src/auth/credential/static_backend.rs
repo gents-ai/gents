@@ -18,7 +18,7 @@ pub(crate) async fn resolve_backend_credential(
 ) -> Result<BackendCredential, BackendCredentialError> {
     let access = super::rows::runtime_credential_access(node, node_did)
         .map_err(BackendCredentialError::Read)?;
-    let credential = backend_credential_in_txn(&access, credential_id).await?;
+    let credential = backend_credential_in_txn(&access, node_did, credential_id).await?;
     if !credential.matches_binding(node_did, provider, endpoint, version) {
         return Err(BackendCredentialError::BindingMismatch);
     }

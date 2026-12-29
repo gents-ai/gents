@@ -9,7 +9,7 @@ import {
   drawnRows,
   noRows,
   type HeldRows,
-} from "../src/ui/lib/transcriptRows";
+} from "@/ui/lib/transcriptRows";
 
 const user = (sequence: number): RenderedTimelineItem =>
   ({

@@ -16,7 +16,7 @@ import {
   DropdownMenuTrigger,
 } from "@gents/ui/components/dropdown-menu";
 import { cn } from "@gents/ui/lib/utils";
-import { shortFolder, type ChangedFile } from "@/lib/turnChanges";
+import { shortFolder, type ChangedFile } from "@/ui/lib/turnChanges";
 import { toggleFileList, useFileListOpen } from "./changes";
 import { Hint } from "./Hint";
 import { FileCounts, FileLabel, fileName } from "./TurnChanges";

@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import type { PackEditedChoice } from "@source-inc/gents-desktop-client";
-import { useApp } from "@/app/AppContext";
-import { refreshRuntimePackUxPlugins } from "@/contrib/runtime-door";
-import { errorText } from "../../../lib/errorText";
-import type { PackReviewRequest } from "@/lib/packReview";
-import type { NodeView } from "../../../hooks/fleetStore";
-import { forgetSetAsideReview } from "../packs/preview";
-import { shortName } from "../packs/model";
-import { refusalOf } from "../packs/review";
+import { useApp } from "@/ui/app/AppContext";
+import { refreshRuntimePackUxPlugins } from "@/ui/contrib/runtime-door";
+import { errorText } from "@/lib/errorText";
+import type { PackReviewRequest } from "@/ui/lib/packReview";
+import type { NodeView } from "@/hooks/fleetStore";
+import { forgetSetAsideReview } from "@/ui/screens/packs/preview";
+import { shortName } from "@/ui/screens/packs/model";
+import { refusalOf } from "@/ui/screens/packs/review";
 import {
   editedQuestion,
   failedWithDetails,
@@ -18,7 +18,8 @@ import {
   stillSelected,
   takenOut,
   type PackUse,
-} from "../packs/removal";
+} from "@/ui/screens/packs/removal";
+import { toastFailure } from "@/ui/lib/failure";
 
 /** What the person chose in an install's review. */
 export type PackInstallChoice = {
@@ -59,7 +60,7 @@ export function usePackActions(refresh: () => Promise<void>) {
     try {
       await refreshRuntimePackUxPlugins(pack);
     } catch (error) {
-      toast.error(`Couldn't refresh pack pages: ${errorText(error)}`);
+      toastFailure("refresh pack pages", error);
     }
   }
 
@@ -112,14 +113,14 @@ export function usePackActions(refresh: () => Promise<void>) {
           updated.push(pack);
           toast.success(`Updated ${pack}`);
         } catch (error) {
-          toast.error(errorText(error));
+          toastFailure(`update ${pack}`, error);
         }
       }
       if (updated.length === 0) return;
       await refresh();
       for (const pack of updated) void refreshPages(pack);
     } catch (error) {
-      toast.error(errorText(error));
+      toastFailure("update the packs", error);
     } finally {
       setBusy(null);
     }
@@ -216,7 +217,7 @@ export function usePackActions(refresh: () => Promise<void>) {
       const refused = refusedRemoval(pack, text, node);
       if (refused || out.length > 0)
         failedWithDetails(saying(refused ?? `Couldn't remove ${name}.`), text);
-      else toast.error(text);
+      else toastFailure(`remove ${name}`, error);
       return false;
     } finally {
       setBusy(null);

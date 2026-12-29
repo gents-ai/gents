@@ -232,17 +232,17 @@ fn wiring_script_hides_default_hidden_builtins_and_web_crawl_and_keeps_operator_
             {"plugin": "gents/script", "tool_calls": true}
         ]}
     }));
-    let surface_tools = vec!["mailbox".to_owned()];
+    let surface_tools = vec!["custom_surface".to_owned()];
     after.list_hidden_after_wiring_with_surface_tools(&before, &surface_tools, &surface_tools);
     assert_eq!(
         after.hidden_tool_names,
-        vec!["web_crawl", "config", "db", "sessions", "memory", "mailbox"]
+        vec!["web_crawl", "config", "db", "sessions", "memory"]
     );
 
     let mut operator_showed_db_and_config = after.clone();
     operator_showed_db_and_config
         .hidden_tool_names
-        .retain(|name| name != "db" && name != "config" && name != "mailbox");
+        .retain(|name| name != "db" && name != "config");
     let mut after_rewire = operator_showed_db_and_config.clone();
     after_rewire.list_hidden_after_wiring_with_surface_tools(
         &operator_showed_db_and_config,

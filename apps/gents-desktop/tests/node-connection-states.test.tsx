@@ -3,16 +3,15 @@ import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
-import { NavNodes } from "../src/ui/app/NavNodes";
-import { resetListViews } from "../src/ui/app/listViews";
-import { useNodeConfigReadOnly } from "../src/ui/hooks/useClient";
-import { pageConnection } from "../src/ui/lib/nodeConnection";
-import { AutomationsScreen } from "../src/ui/screens/AutomationsScreen";
-import { MailboxScreen } from "../src/ui/screens/MailboxScreen";
-import { STALE_NOTICE_AFTER_MS } from "../src/ui/screens/NodeConnectionState";
-import { SessionsScreen } from "../src/ui/screens/SessionsScreen";
-import { AgentsPanel } from "../src/ui/screens/agent/BehaviorsPanel";
-import type { NodeView } from "../src/hooks/fleetStore";
+import { NavNodes } from "@/ui/app/NavNodes";
+import { resetListViews } from "@/ui/app/listViews";
+import { useNodeConfigReadOnly } from "@/ui/hooks/useClient";
+import { pageConnection } from "@/ui/lib/nodeConnection";
+import { AutomationsScreen } from "@/ui/screens/AutomationsScreen";
+import { STALE_NOTICE_AFTER_MS } from "@/ui/screens/NodeConnectionState";
+import { SessionsScreen } from "@/ui/screens/SessionsScreen";
+import { AgentsPanel } from "@/ui/screens/agent/BehaviorsPanel";
+import type { NodeView } from "@/hooks/fleetStore";
 import { node, renderIn, testApp, withApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 
@@ -58,33 +57,6 @@ const forge = (runtimeConnection: string, withData: boolean) =>
     triggers: withData ? deployment.triggers : [],
     tasks: withData ? deployment.tasks : [],
     sessions: withData ? [session] : [],
-    mailboxItems: withData
-      ? [
-          {
-            itemId: "item-1",
-            itemKey: "key-1",
-            requesterDid: "did:key:person",
-            nodeDid: FORGE,
-            status: "open",
-            kind: "finished",
-            action: "ack",
-            title: "Refactor landed",
-            summary: null,
-            payload: null,
-            sourceKind: "session",
-            sourceId: "s1",
-            sessionId: "s1",
-            requestId: null,
-            causeDocId: null,
-            targetNodeDid: FORGE,
-            targetAgentDid: "default",
-            expectedCollection: null,
-            parentItemId: null,
-            deadlineAt: null,
-            createdAt: new Date().toISOString(),
-          },
-        ]
-      : [],
   });
 
 const appOn = (deployments: unknown[]) =>
@@ -130,7 +102,7 @@ describe("a node's connection", () => {
     renderIn(
       appOn([node(), forge(connection, false)]),
       <TooltipProvider>
-        <NavNodes route={{ name: "mailbox" }} current={deployment.nodeDid} />
+        <NavNodes route={{ name: "sessions" }} current={deployment.nodeDid} />
       </TooltipProvider>,
     );
     expect(
@@ -192,10 +164,6 @@ const states = (
 
 describe("the Sessions page", () => {
   states(() => <SessionsScreen />, "No sessions yet", "Greeting");
-});
-
-describe("the Mailbox", () => {
-  states(() => <MailboxScreen />, "Nothing needs your attention", "Refactor landed");
 });
 
 describe("the Automations page", () => {

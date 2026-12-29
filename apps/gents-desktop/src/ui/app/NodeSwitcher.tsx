@@ -12,7 +12,7 @@ import {
   SheetDescription,
   SheetTitle,
 } from "@gents/ui/components/sheet";
-import { useMediaQuery } from "@/lib/media";
+import { useMediaQuery } from "@/ui/lib/media";
 import { useShallow } from "zustand/react/shallow";
 import { Button } from "@gents/ui/components/button";
 import {
@@ -26,20 +26,20 @@ import {
   DropdownMenuTrigger,
 } from "@gents/ui/components/dropdown-menu";
 import { cn } from "@gents/ui/lib/utils";
-import { useApp } from "@/app/AppContext";
-import { useFleet } from "@/hooks/useFleet";
-import { useHomeDid } from "@/hooks/useClient";
-import { isLocalNode } from "@/lib/firstRun";
-import { currentRoute, navigate, reviewNavigation, type Route } from "@/lib/router";
-import { useAriaKeys, useKeysHint } from "@/commands/commands";
-import { Hint } from "@/screens/Hint";
-import { fleetNodes } from "@/lib/scope";
-import { shownNodes, useHidden } from "@/lib/hidden";
+import { useApp } from "@/ui/app/AppContext";
+import { useFleet } from "@/ui/hooks/useFleet";
+import { useHomeDid } from "@/ui/hooks/useClient";
+import { isLocalNode } from "@/ui/lib/firstRun";
+import { currentRoute, navigate, reviewNavigation, type Route } from "@/ui/lib/router";
+import { useAriaKeys, useKeysHint } from "@/ui/commands/commands";
+import { Hint } from "@/ui/screens/Hint";
+import { fleetNodes } from "@/ui/lib/scope";
+import { shownNodes, useHidden } from "@/ui/lib/hidden";
 import {
   projectRuntimeConnectionStatus,
   runtimeConnectionBlocksAdmission,
 } from "@source-inc/gents-desktop-client";
-import { NodeAvatar, nodeAvatarOf } from "@/screens/AgentAvatar";
+import { NodeAvatar, nodeAvatarOf } from "@/ui/screens/AgentAvatar";
 import { NodeActivity } from "./NodeActivity";
 
 /** Where switching to `nodeDid` leads from `route`: the same page on the

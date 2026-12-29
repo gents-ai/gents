@@ -8,7 +8,10 @@ use gents_protocol::message::{
 use gents_protocol::output::rows::{
     decode_transcript_message_row, TranscriptMessageRow, AGENT_MESSAGE_FIELDS,
 };
-use gents_protocol::session::{decode_session_row, AgentSession, AGENT_SESSION_FIELDS};
+use gents_protocol::session::{
+    decode_session_row, filed_under_named_session, AgentSession, AGENT_SESSION_FIELDS,
+    FILED_UNDER_SELECTION,
+};
 use gents_session::session::TxnCanonicalReader;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 use gents_store::graphql::escape_graphql_string;
@@ -364,13 +367,13 @@ async fn load_native_request_meta(
     for chunk in session_ids.chunks(SESSION_BATCH_SIZE) {
         let id_list = graphql_string_list_literal(chunk);
         let query = format!(
-            r#"{{ AgentRequest(filter: {{ node_did: {{ _eq: "{escaped_node}" }}, session_id: {{ _in: {id_list} }} }}) {{ request_id session_id executed_model_name executed_reasoning_effort }} }}"#
+            r#"{{ AgentRequest(filter: {{ node_did: {{ _eq: "{escaped_node}" }}, session_id: {{ _in: {id_list} }} }}) {{ request_id {FILED_UNDER_SELECTION} executed_model_name executed_reasoning_effort }} }}"#
         );
         let response = txn.execute(&query).await?;
         let Ok(rows) = extract_rows(&response, "AgentRequest") else {
             continue;
         };
-        for row in rows {
+        for row in rows.iter().filter(|row| filed_under_named_session(row)) {
             let Some(session_id) = row.get("session_id").and_then(Value::as_str) else {
                 continue;
             };
@@ -508,15 +511,10 @@ async fn load_session_canonical_messages(
     session_id: &str,
     requester_did: Option<&str>,
 ) -> Result<Vec<Message>> {
-    let requester_clause = match requester_did {
-        Some(did) => format!(r#""{}""#, escape_graphql_string(did)),
-        None => "null".to_owned(),
-    };
-    let query = format!(
-        r#"{{ AgentMessage(filter: {{ node_did: {{ _eq: "{}" }}, session_id: {{ _eq: "{}" }}, requester_did: {{ _eq: {requester_clause} }} }}) {{ {AGENT_MESSAGE_FIELDS} }} }}"#,
-        escape_graphql_string(node_did),
-        escape_graphql_string(session_id),
-    );
+    let scope =
+        gents_protocol::session::filed_session_scope_filter(node_did, session_id, requester_did);
+    let query =
+        format!(r#"{{ AgentMessage(filter: {{ {scope} }}) {{ {AGENT_MESSAGE_FIELDS} }} }}"#);
     let response = txn.execute(&query).await?;
     let raw_rows = extract_rows(&response, "AgentMessage")?;
     let mut headers: Vec<TranscriptMessageRow> = raw_rows

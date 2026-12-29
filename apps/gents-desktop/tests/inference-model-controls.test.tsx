@@ -5,7 +5,7 @@ import {
   InferenceModelControls,
   recommendedInferenceSettings,
   validateInferenceSettings,
-} from "../src/ui/screens/inference/InferenceModelControls";
+} from "@/ui/screens/inference/InferenceModelControls";
 
 const recommendation: InferenceModelRecommendation = {
   defaultsVersion: "fixture",

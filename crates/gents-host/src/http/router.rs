@@ -18,6 +18,7 @@ use crate::http::prometheus::{p2p::P2pMetricsSnapshot, StoreSizeCache};
 use crate::http::version::version_response;
 use accounts::{
     account_usage_read_handler, enrollment_decision_handler, enrollment_pending_handler,
+    enrollment_request_handler,
 };
 use gents_service::state::P2pAdmissionState;
 use metrics::{healthz_handler, metrics_handler};
@@ -356,6 +357,7 @@ pub fn runtime_contract_router(
         )
         .route("/enrollment/decisions", post(enrollment_decision_handler))
         .route("/enrollment/pending", post(enrollment_pending_handler))
+        .route("/enrollment/request", post(enrollment_request_handler))
         .route("/accounts/usage/read", post(account_usage_read_handler))
         .route(
             gents_observe::client_inference::INFERENCE_SETTINGS_PATH,

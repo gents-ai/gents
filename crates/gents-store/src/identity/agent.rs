@@ -47,17 +47,18 @@ pub enum AgentProvisionError {
 #[cfg(feature = "embedded-node")]
 const MANAGE_AGENTS: &str = "manage_agents";
 
-/// Whether `actor` holds `tenants#manage_agents` on an active `Tenant` of `node_did`,
-/// returning the first matching active `tenant_id` (if any).
+/// Whether `actor` holds `tenants#manage_agents` on an active `Tenant` filed under
+/// the Node `node_doc_id`, returning the first matching active `tenant_id` (if any).
 #[cfg(feature = "embedded-node")]
 async fn actor_active_tenant_catalog_in_txn(
     txn: &crate::config_client::ConfigApplyTxn<'_>,
-    node_did: &str,
+    (node_doc_id, node_did): (&str, &str),
     actor: &identity::Did,
 ) -> std::result::Result<Option<String>, crate::config_client::ConfigClientError> {
     use crate::config_client::NodePermission;
     let tenants_query = format!(
-        r#"{{ Tenant(filter: {{ node_did: {{ _eq: "{}" }} }}) {{ _docID tenant_id }} }}"#,
+        r#"{{ Tenant(filter: {{ _nodeID: {{ _eq: "{}" }}, node_did: {{ _eq: "{}" }} }}) {{ _docID tenant_id }} }}"#,
+        crate::graphql::escape_graphql_string(node_doc_id),
         crate::graphql::escape_graphql_string(node_did),
     );
     let tenants_resp = txn.execute(&tenants_query).await?;
@@ -66,7 +67,8 @@ async fn actor_active_tenant_catalog_in_txn(
         return Ok(None);
     }
     let regs_query = format!(
-        r#"{{ TenantRegistration(filter: {{ node_did: {{ _eq: "{}" }}, status: {{ _eq: "active" }} }}) {{ tenant_id }} }}"#,
+        r#"{{ TenantRegistration(filter: {{ _nodeID: {{ _eq: "{}" }}, node_did: {{ _eq: "{}" }}, status: {{ _eq: "active" }} }}) {{ tenant_id }} }}"#,
+        crate::graphql::escape_graphql_string(node_doc_id),
         crate::graphql::escape_graphql_string(node_did),
     );
     let regs_resp = txn.execute(&regs_query).await?;
@@ -161,9 +163,10 @@ pub async fn provision_agent_identity_authorized(
                 if node_allowed {
                     return Ok(Some(true));
                 }
-                let tenant_allowed = actor_active_tenant_catalog_in_txn(txn, node_did, caller)
-                    .await?
-                    .is_some();
+                let tenant_allowed =
+                    actor_active_tenant_catalog_in_txn(txn, (doc_id, node_did), caller)
+                        .await?
+                        .is_some();
                 Ok(Some(tenant_allowed))
             })
         })
@@ -232,31 +235,33 @@ pub async fn observe_agent_admission(
                         "Node",
                     )
                     .await?;
-                let node_catalog = match query::rows(&nodes, "Node") {
-                    [row] => match row["_docID"].as_str() {
-                        Some(doc_id) => allowed(
-                            txn.observe_document_access(
-                                actor,
-                                "Node",
-                                &[doc_id.to_owned()],
-                                defra_node::DocumentAccessMode::Named {
-                                    permission: MANAGE_AGENTS.to_owned(),
-                                    node_permission: NodePermission::DocumentUpdate,
-                                },
-                            )
-                            .await?,
-                        )
-                        .first()
-                        .copied()
-                        .unwrap_or(false),
-                        None => false,
-                    },
-                    _ => false,
+                let node_doc = match query::rows(&nodes, "Node") {
+                    [row] => row["_docID"].as_str(),
+                    _ => None,
                 };
-                let tenant_catalog_id = if node_catalog {
-                    None
-                } else {
-                    actor_active_tenant_catalog_in_txn(txn, node_did, actor).await?
+                let node_catalog = match node_doc {
+                    Some(doc_id) => allowed(
+                        txn.observe_document_access(
+                            actor,
+                            "Node",
+                            &[doc_id.to_owned()],
+                            defra_node::DocumentAccessMode::Named {
+                                permission: MANAGE_AGENTS.to_owned(),
+                                node_permission: NodePermission::DocumentUpdate,
+                            },
+                        )
+                        .await?,
+                    )
+                    .first()
+                    .copied()
+                    .unwrap_or(false),
+                    None => false,
+                };
+                let tenant_catalog_id = match node_doc {
+                    Some(doc_id) if !node_catalog => {
+                        actor_active_tenant_catalog_in_txn(txn, (doc_id, node_did), actor).await?
+                    }
+                    _ => None,
                 };
                 let catalog = node_catalog || tenant_catalog_id.is_some();
                 let mut configures = Vec::new();
@@ -326,12 +331,14 @@ pub async fn observe_agent_admission(
                         .to_owned()
                 };
                 let selection_query = format!(
-                    r#"{{ DefaultAgentSelection(filter: {{ node_did: {{ _eq: "{}" }}, tenant_id: {{ _eq: "{}" }} }}, limit: 1) {{ {} }} }}"#,
+                    r#"{{ DefaultAgentSelection(filter: {{ node_did: {{ _eq: "{}" }}, tenant_id: {{ _eq: "{}" }} }}, limit: 1) {{ _docID tenant_id {} }} }}"#,
                     crate::graphql::escape_graphql_string(node_did),
                     crate::graphql::escape_graphql_string(&selection_tenant),
                     default_fields::DEFAULT_AGENT_DID.name(),
                 );
-                let selection = txn.execute(&selection_query).await?;
+                let selection = txn
+                    .execute_configuration(node_did, &selection_query, &["DefaultAgentSelection"])
+                    .await?;
                 let default_agent_did = query::rows(&selection, "DefaultAgentSelection")
                     .first()
                     .and_then(|row| query::get(row, default_fields::DEFAULT_AGENT_DID))

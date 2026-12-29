@@ -1,4 +1,4 @@
-import { useExclusivePopover } from "@/hooks/useExclusivePopover";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
 import {
   Activity,
   Check,
@@ -24,9 +24,9 @@ import {
   type SessionFilter,
   type SessionSource,
   type SessionState,
-} from "@/lib/session-filter";
-import { nodeKeyOf } from "../../hooks/fleetStore";
-import { useFleet } from "@/hooks/useFleet";
+} from "@/ui/lib/session-filter";
+import { nodeKeyOf } from "@/hooks/fleetStore";
+import { useFleet } from "@/ui/hooks/useFleet";
 import { agentName, didTail, isShared, sharedNames } from "./behavior";
 import { Button } from "@gents/ui/components/button";
 import {
@@ -52,16 +52,8 @@ import {
   SheetTrigger,
 } from "@gents/ui/components/sheet";
 import { cn } from "@gents/ui/lib/utils";
-import { useMediaQuery } from "@/lib/media";
+import { useMediaQuery } from "@/ui/lib/media";
 import { AgentInitials } from "./parts";
-
-export const matchesView = (
-  c: SessionSummary,
-  f: SessionFilter,
-  query: string | null,
-) =>
-  passes(c, f) &&
-  (!query || (c.title ?? "").toLowerCase().includes(query.toLowerCase()));
 
 export type Option<V extends string> = {
   value: V;
@@ -164,7 +156,7 @@ export function Axis<V extends string>({
               onCheckedChange={() => toggle(v)}
               closeOnClick={false}
             >
-              <Icon className={cn("size-4 shrink-0", tint)} />
+              <Icon className={tint} />
               <span className="min-w-0 flex-1 truncate">{text}</span>
               {(counts[v] ?? 0) > 0 && (
                 <span className="text-xs tabular-nums text-muted-foreground">
@@ -261,7 +253,7 @@ function AgentAxis({
             if (id === ANY)
               return (
                 <ComboboxItem key={id} value={id}>
-                  <Play className="size-4 shrink-0" />
+                  <Play />
                   <span className="min-w-0 flex-1 truncate">Any agent</span>
                   <span className="text-xs tabular-nums text-muted-foreground">
                     {agents.reduce((n, b) => n + b.count, 0)}

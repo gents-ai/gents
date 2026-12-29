@@ -14,7 +14,7 @@ use crate::request_lifecycle::RequestLifecycleState;
 mod agent_request;
 pub use agent_request::{
     normalize_optional_string, validate_agent_request, AgentRequest, AgentRequestRowError,
-    ExecutedInferenceBinding, ExecutedInferenceSettings, AGENT_REQUEST_FIELDS,
+    ExecutedInferenceBinding, ExecutedInferenceSettings, FiledSession, AGENT_REQUEST_FIELDS,
 };
 
 pub use crate::node_readiness::{
@@ -123,6 +123,8 @@ pub struct AgentRequestRow {
     pub session_id: Option<String>,
     #[serde(default)]
     pub session_doc_id: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub filed_under: Option<FiledSession>,
     #[serde(default)]
     pub agent_doc_id: Option<String>,
     #[serde(default)]
@@ -271,54 +273,6 @@ impl AgentRequestRow {
         self.lifecycle_state
             .is_some_and(RequestLifecycleState::is_claimable)
     }
-}
-
-pub const MAILBOX_COLLECTION: &str = "MailboxItem";
-
-/// Replicated envelope for human attention. Clients render this row without
-/// hydrating the referenced transcript or domain document.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct MailboxItemRow {
-    #[serde(rename = "_docID")]
-    pub doc_id: String,
-    pub item_key: String,
-    pub requester_did: String,
-    pub node_did: String,
-    pub status: String,
-    #[serde(default)]
-    pub answer_scope: Option<String>,
-    pub kind: String,
-    pub action: String,
-    pub title: String,
-    #[serde(default)]
-    pub summary: Option<String>,
-    #[serde(default)]
-    pub payload: Option<String>,
-    pub source_kind: String,
-    pub source_id: String,
-    #[serde(default)]
-    pub session_id: Option<String>,
-    #[serde(default)]
-    pub request_id: Option<String>,
-    #[serde(default)]
-    pub cause_doc_id: Option<String>,
-    pub target_node_did: String,
-    pub target_agent_did: String,
-    #[serde(default)]
-    pub expected_collection: Option<String>,
-    #[serde(default)]
-    pub parent_item_id: Option<String>,
-    #[serde(default)]
-    pub deadline_at: Option<String>,
-    pub created_at: String,
-    #[serde(default)]
-    pub updated_at: Option<String>,
-    #[serde(default)]
-    pub resolved_at: Option<String>,
-    #[serde(default)]
-    pub resolved_doc_id: Option<String>,
-    #[serde(default)]
-    pub responded_by: Option<String>,
 }
 
 // AgentMessage has no row type: `output::TranscriptMessage` is the single

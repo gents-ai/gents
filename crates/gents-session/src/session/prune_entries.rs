@@ -703,7 +703,8 @@ pub async fn save_prune_entry_with_access(
                                 fields::prune_entry as fields, Create, Input,
                             };
                             let mutation_input = Input::new()
-                                .set(fields::PRUNE_KEY, &key)
+                                .set(fields::FILED_UNDER_ID, &session_doc_id)
+.set(fields::PRUNE_KEY, &key)
                                 .set(fields::SESSION_ID, session_id)
                                 .set(fields::NODE_DID, node_did)
                                 .set(fields::REQUEST_ID, request_id)

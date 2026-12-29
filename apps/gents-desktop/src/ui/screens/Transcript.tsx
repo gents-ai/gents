@@ -9,9 +9,9 @@ import {
   TranscriptSendFailure,
   useTranscriptSends,
 } from "./session/ChatDeliveryFeedback";
-import { chatDraftRequest } from "../../hooks/chatDrafts";
-import { drawnInTranscript, type TranscriptSend } from "../../hooks/chatDeliveryView";
-import { splitSkillLines } from "@/lib/skillLines";
+import { chatDraftRequest } from "@/hooks/chatDrafts";
+import { drawnInTranscript, type TranscriptSend } from "@/hooks/chatDeliveryView";
+import { splitSkillLines } from "@/ui/lib/skillLines";
 import {
   Fragment,
   createContext,
@@ -35,14 +35,14 @@ import { Button } from "@gents/ui/components/button";
 import { cn } from "@gents/ui/lib/utils";
 import { AssistantMessage, UserMessage } from "@gents/ui/conversation";
 import { formatMessageTime } from "@source-inc/gents-desktop-ui";
-import { failureText, stopSourceText } from "../../lib/reasonText";
-import { Notice } from "../components/Notice";
+import { failureText, stopSourceText } from "@/lib/reasonText";
+import { Notice } from "@/ui/components/Notice";
 import { SentText } from "./SkillChips";
-import { writtenText } from "@/lib/skillLines";
-import { useTranscriptList, type ReaderPlace } from "@/lib/transcriptList";
+import { writtenText } from "@/ui/lib/skillLines";
+import { useTranscriptList, type ReaderPlace } from "@/ui/lib/transcriptList";
 import { FindBar } from "./session/FindBar";
-import { useHeldRows } from "@/lib/useHeldRows";
-import { sequenceOf } from "@/lib/transcriptRows";
+import { useHeldRows } from "@/ui/lib/useHeldRows";
+import { sequenceOf } from "@/ui/lib/transcriptRows";
 import {
   Collapsible,
   CollapsibleContent,
@@ -53,7 +53,6 @@ import { ActivityLine } from "./Thinking";
 import { CreditsRequiredNotice } from "./session/CreditsRequiredNotice";
 import { activityStatus } from "./activity-status";
 import { AgentInitials } from "./parts";
-import { AnswerText } from "./AnswerText";
 import { Markdown } from "./Markdown";
 import { StreamText } from "./StreamText";
 import {
@@ -95,23 +94,23 @@ import {
   groupTranscript,
   type TranscriptEntry,
 } from "./transcript-groups";
-import { copyText } from "@/lib/clipboard";
-import type { SessionScope } from "../../lib/recordedFiles";
+import { copyText } from "@/ui/lib/clipboard";
+import type { SessionScope } from "@/lib/recordedFiles";
 import {
   changedTurns,
   sameChangedFiles,
   turnChanges,
   type ChangedFile,
-} from "@/lib/turnChanges";
-import { duration } from "@/lib/duration";
-import { LONG_TURN_MS, turnsWorked } from "@/lib/turnWorked";
+} from "@/ui/lib/turnChanges";
+import { duration } from "@/ui/lib/duration";
+import { LONG_TURN_MS, turnsWorked } from "@/ui/lib/turnWorked";
 import { changesView } from "./changes";
 import { TurnChanges } from "./TurnChanges";
-import { toastFailure } from "@/lib/failure";
-import { sessionViews } from "@/app/sessionViews";
-import { messagePlaces, usePlaceRequest } from "@/app/messagePlaces";
-import { createHeightLearner, guessHeight, type RowShape } from "@/lib/rowHeights";
-import { useApp, useView } from "@/app/AppContext";
+import { toastFailure } from "@/ui/lib/failure";
+import { sessionViews } from "@/ui/app/sessionViews";
+import { messagePlaces, usePlaceRequest } from "@/ui/app/messagePlaces";
+import { createHeightLearner, guessHeight, type RowShape } from "@/ui/lib/rowHeights";
+import { useApp, useView } from "@/ui/app/AppContext";
 import {
   ActivityGroup,
   GroupStateContext,
@@ -270,18 +269,7 @@ function OwnInput({
         )
       ) : (
         <UserInputWithState
-          content={
-            bare ? (
-              <AttachmentsOnly item={item} />
-            ) : item.questionReply ? (
-              <AnswerText
-                reply={item.questionReply}
-                fallback={<InputText item={item} />}
-              />
-            ) : (
-              <InputText item={item} />
-            )
-          }
+          content={bare ? <AttachmentsOnly item={item} /> : <InputText item={item} />}
           state={state}
           actions={
             unavailableOf(item) || bare
@@ -1265,6 +1253,10 @@ export const TranscriptPanel = memo(function TranscriptPanel({
 
   /* the reader's place, kept as they read; at the foot there is none */
   const { place } = list;
+  const placeLookup = useRef({ entries, indexOf, sequences });
+  useLayoutEffect(() => {
+    placeLookup.current = { entries, indexOf, sequences };
+  });
   useEffect(() => {
     if (!selected || !scroller || !sessionKey) return;
     let timer = 0;
@@ -1273,6 +1265,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
       timer = window.setTimeout(() => {
         timer = 0;
         const at = place();
+        const { entries, indexOf, sequences } = placeLookup.current;
         const entry = at ? entries[indexOf.get(at.key) ?? -1] : undefined;
         sessionViews.setPlace(
           sessionKey,
@@ -1285,7 +1278,17 @@ export const TranscriptPanel = memo(function TranscriptPanel({
       scroller.removeEventListener("scroll", remember);
       window.clearTimeout(timer);
     };
-  }, [selected, scroller, sessionKey, place, entries, indexOf, sequences]);
+  }, [selected, scroller, sessionKey, place]);
+
+  const findOlder = useMemo(
+    () => ({
+      more: rows.olderBefore !== null,
+      loading: rows.loading === "older",
+      load: rows.loadOlder,
+      messages: messagesRead,
+    }),
+    [rows.olderBefore, rows.loading, rows.loadOlder, messagesRead],
+  );
 
   /* sending, or going back to the foot, returns to the newest page */
   const { atBottom, toBottom, settle } = list;
@@ -1353,12 +1356,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
           keyOf={entryKey}
           goTo={list.goTo}
           opener={groupState}
-          older={{
-            more: rows.olderBefore !== null,
-            loading: rows.loading === "older",
-            load: rows.loadOlder,
-            messages: messagesRead,
-          }}
+          older={findOlder}
         />
       )}
       {rows.olderBefore !== null && (

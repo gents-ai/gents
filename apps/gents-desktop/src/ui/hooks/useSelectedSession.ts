@@ -12,8 +12,8 @@ import {
   useSessionValue,
   type SessionFacts,
   type SessionState,
-} from "../../hooks/sessionStore";
-import { useApp } from "../app/AppContext";
+} from "@/hooks/sessionStore";
+import { useApp } from "@/ui/app/AppContext";
 
 export function selectedIn(
   state: SessionState,

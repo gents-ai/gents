@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { DockTabs } from "@/app/Dock";
-import { clearSurfaces, registerSurface } from "@/app/surfaces";
-import { workspace } from "@/app/workspace";
+import { DockTabs } from "@/ui/app/Dock";
+import { clearSurfaces, registerSurface } from "@/ui/app/surfaces";
+import { workspace } from "@/ui/app/workspace";
 import { testApp, withApp } from "./app-fixture";
 
 const Nothing = () => null;

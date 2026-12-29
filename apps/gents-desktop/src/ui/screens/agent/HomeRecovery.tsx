@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@gents/ui/components/button";
-import { useApp } from "@/app/AppContext";
-import { errorMessage } from "../sharing/parts";
+import { useApp } from "@/ui/app/AppContext";
+import { errorMessage } from "@/ui/screens/sharing/parts";
 
 type Step = "idle" | "confirming" | "recovering" | "recovered";
 

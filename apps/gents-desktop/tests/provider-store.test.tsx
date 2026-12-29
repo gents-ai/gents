@@ -6,7 +6,7 @@ import type {
   ProviderAccountView,
 } from "@source-inc/gents-desktop-client";
 
-import { useAccounts } from "../src/ui/hooks/useProviders";
+import { useAccounts } from "@/ui/hooks/useProviders";
 import { publishSnapshot, testApp, withApp } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 

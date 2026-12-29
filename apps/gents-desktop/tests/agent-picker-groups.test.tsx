@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AgentPicker } from "../src/ui/screens/BehaviorPicker";
+import { AgentPicker } from "@/ui/screens/BehaviorPicker";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 import { node, renderIn, testApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";

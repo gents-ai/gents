@@ -115,13 +115,25 @@ fn generated_backend_probe_schedule_cases_match_runtime_selection() {
     gents_lean_vocab::families::backend_probe_schedule_select::replay(
         |input: &wire::SelectInput| {
             let mut schedule = ProbeSchedule::default();
-            schedule.select(
+            let empty_providers = RapidHashSet::default();
+            let empty_health = RapidHashMap::default();
+            let now = Utc::now();
+            let base = Duration::from_secs(60);
+            schedule.select_for_cycle(
                 &input.known.iter().map(configuration).collect::<Vec<_>>(),
                 true,
+                &empty_providers,
+                &empty_health,
+                now,
+                base,
             );
-            let selected = schedule.select(
+            let selected = schedule.select_for_cycle(
                 &input.current.iter().map(configuration).collect::<Vec<_>>(),
                 input.periodic,
+                &empty_providers,
+                &empty_health,
+                now,
+                base,
             );
             let mut due = selected
                 .iter()
@@ -184,10 +196,35 @@ fn backend_fields_refine_the_modeled_probe_revision() {
                 other => panic!("unknown modeled backend field {other:?}"),
             }
             let mut schedule = ProbeSchedule::default();
-            schedule.select(std::slice::from_ref(&base), true);
-            let mut selected = schedule.select(std::slice::from_ref(&changed), false);
+            let empty_providers = RapidHashSet::default();
+            let empty_health = RapidHashMap::default();
+            let now = Utc::now();
+            let base_interval = Duration::from_secs(60);
+            schedule.select_for_cycle(
+                std::slice::from_ref(&base),
+                true,
+                &empty_providers,
+                &empty_health,
+                now,
+                base_interval,
+            );
+            let mut selected = schedule.select_for_cycle(
+                std::slice::from_ref(&changed),
+                false,
+                &empty_providers,
+                &empty_health,
+                now,
+                base_interval,
+            );
             if input.repeated {
-                selected = schedule.select(std::slice::from_ref(&changed), false);
+                selected = schedule.select_for_cycle(
+                    std::slice::from_ref(&changed),
+                    false,
+                    &empty_providers,
+                    &empty_health,
+                    now,
+                    base_interval,
+                );
             }
             let mut due = selected
                 .iter()
@@ -200,6 +237,168 @@ fn backend_fields_refine_the_modeled_probe_revision() {
             due.sort_unstable();
             due
         },
+    );
+}
+
+#[test]
+fn recovery_probe_schedule_follows_the_lean_model() {
+    use gents_lean_vocab::families::backend_probe_schedule_recovery_select as wire;
+
+    wire::replay(|input: &wire::RecoverySelectInput| {
+        let mut oauth = backend("backend-0", "https://api.anthropic.com".into());
+        oauth.provider_kind = crate::backends::provider::BackendProviderKind::ClaudeCliSubscription;
+        oauth.auth = gents_documents::BackendAuth::NodeOAuth { account_ref: None };
+        oauth.enabled = input.enabled;
+
+        let mut schedule = ProbeSchedule::default();
+        let now = Utc::now();
+        let base = Duration::from_secs(60);
+        let empty_providers = RapidHashSet::default();
+        let empty_health = RapidHashMap::default();
+        if input.known_present && input.enabled {
+            schedule.select_for_cycle(
+                std::slice::from_ref(&oauth),
+                false,
+                &empty_providers,
+                &empty_health,
+                now,
+                base,
+            );
+        }
+        let mut health = RapidHashMap::default();
+        if input.needs_recovery {
+            let elapsed = if input.recovery_backoff_due {
+                chrono::Duration::minutes(10)
+            } else {
+                chrono::Duration::seconds(30)
+            };
+            health.insert(
+                oauth.backend_id.clone(),
+                BackendHealthSnapshot {
+                    backend_id: oauth.backend_id.clone(),
+                    state: BackendHealthState::CredentialsRequired,
+                    failure_count: 1,
+                    last_probe_at: now - elapsed,
+                    last_error: Some("refresh token revoked".into()),
+                    configuration_fingerprint: None,
+                    credential_id: None,
+                },
+            );
+        }
+        let mut changed_providers = RapidHashSet::default();
+        if input.credentials_changed {
+            changed_providers.insert(crate::auth::claude::CLAUDE_OAUTH_PROVIDER.to_owned());
+        }
+        let selected = schedule.select_for_cycle(
+            std::slice::from_ref(&oauth),
+            input.periodic,
+            &changed_providers,
+            &health,
+            now,
+            base,
+        );
+        selected.contains("backend-0")
+    });
+}
+
+#[test]
+fn credentials_required_backend_backs_off_until_interval_or_credential_change() {
+    let mut oauth = backend("claude-max", "https://api.anthropic.com".into());
+    oauth.provider_kind = crate::backends::provider::BackendProviderKind::ClaudeCliSubscription;
+    oauth.auth = gents_documents::BackendAuth::NodeOAuth { account_ref: None };
+
+    let mut schedule = ProbeSchedule::default();
+    let now = Utc::now();
+    let base = Duration::from_secs(60);
+    let empty_providers = RapidHashSet::default();
+    let mut health = RapidHashMap::default();
+    health.insert(
+        oauth.backend_id.clone(),
+        BackendHealthSnapshot {
+            backend_id: oauth.backend_id.clone(),
+            state: BackendHealthState::CredentialsRequired,
+            failure_count: 1,
+            last_probe_at: now - chrono::Duration::seconds(60),
+            last_error: Some("refresh token revoked".into()),
+            configuration_fingerprint: None,
+            credential_id: None,
+        },
+    );
+
+    // Seed schedule so backend is known.
+    let _ = schedule.select_for_cycle(
+        std::slice::from_ref(&oauth),
+        false,
+        &empty_providers,
+        &health,
+        now,
+        base,
+    );
+
+    // 1 minute later on a periodic tick: skipped (< 5 minute backoff).
+    let skipped = schedule.select_for_cycle(
+        std::slice::from_ref(&oauth),
+        true,
+        &empty_providers,
+        &health,
+        now,
+        base,
+    );
+    assert!(
+        skipped.is_empty(),
+        "credentials_required must skip 1/min periodic tick"
+    );
+
+    // Unrelated provider credential change does not wake Claude.
+    let mut other_provider = RapidHashSet::default();
+    other_provider.insert(crate::clients::chatgpt_codex::CHATGPT_CODEX_PROVIDER.to_owned());
+    let unrelated = schedule.select_for_cycle(
+        std::slice::from_ref(&oauth),
+        false,
+        &other_provider,
+        &health,
+        now,
+        base,
+    );
+    assert!(unrelated.is_empty());
+
+    // Matching provider credential change wakes immediately.
+    let mut claude_provider = RapidHashSet::default();
+    claude_provider.insert(crate::auth::claude::CLAUDE_OAUTH_PROVIDER.to_owned());
+    let cred_wake = schedule.select_for_cycle(
+        std::slice::from_ref(&oauth),
+        false,
+        &claude_provider,
+        &health,
+        now,
+        base,
+    );
+    assert!(cred_wake.contains("claude-max"));
+
+    // Once backoff elapses (5 minutes for failure_count=1), periodic tick re-probes.
+    let later = now + chrono::Duration::minutes(5);
+    let backoff_due = schedule.select_for_cycle(
+        std::slice::from_ref(&oauth),
+        true,
+        &empty_providers,
+        &health,
+        later,
+        base,
+    );
+    assert!(backoff_due.contains("claude-max"));
+
+    // Backoff progresses exponentially and caps at 1 hour.
+    assert_eq!(
+        super::probe::recovery_backoff_interval(base, 1),
+        Duration::from_secs(300)
+    );
+    assert_eq!(
+        super::probe::recovery_backoff_interval(base, 2),
+        Duration::from_secs(600)
+    );
+    assert_eq!(
+        super::probe::recovery_backoff_interval(base, 10),
+        Duration::from_secs(3600)
     );
 }
 
@@ -250,4 +449,32 @@ fn assert_modeled_probe(
     let (state, count) = step_backend(model, probe_event(event), threshold_k);
     assert_eq!(current.state, state);
     assert_eq!(current.failure_count, count);
+}
+
+#[test]
+fn probe_configuration_fingerprint_is_deterministic_across_processes() {
+    let mut b = backend("claude-max", "https://api.anthropic.com".into());
+    b.provider_kind = crate::backends::provider::BackendProviderKind::ClaudeCliSubscription;
+    b.auth = gents_documents::BackendAuth::NodeOAuth {
+        account_ref: Some("primary".into()),
+    };
+    let first = probe_configuration_fingerprint(&b);
+    let second = probe_configuration_fingerprint(&b);
+    assert_eq!(first, second);
+    assert!(first.starts_with("sha256:probe-v1:"));
+    assert_eq!(first.len(), "sha256:probe-v1:".len() + 64);
+    assert!(probe_matches_backend(
+        &b,
+        &serde_json::json!({ "configuration_fingerprint": first })
+    ));
+
+    // Changing a probe-relevant field changes the deterministic fingerprint.
+    let mut edited = b.clone();
+    edited.auth = gents_documents::BackendAuth::NodeOAuth {
+        account_ref: Some("secondary".into()),
+    };
+    assert!(!probe_matches_backend(
+        &edited,
+        &serde_json::json!({ "configuration_fingerprint": second })
+    ));
 }

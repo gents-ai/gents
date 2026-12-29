@@ -156,7 +156,11 @@ impl Parent {
             .access()
             .write(
                 "test.read_by_request_id.request",
-                &create.graphql_mutation().unwrap(),
+                &gents_store::test_support::filed_rows_as(
+                    &self.access(),
+                    &create.graphql_mutation().unwrap(),
+                )
+                .await,
             )
             .await
             .unwrap();
@@ -275,11 +279,27 @@ async fn request_ids_that_cannot_be_read_alone_share_one_answer() {
     parent
         .own_request("own-session-request", &parent.session, None)
         .await;
-    // A request whose session is not messageable: no session row exists for
-    // it, so the send-target checks refuse it.
+    // A request whose session is not messageable: its session row is gone,
+    // so the send-target checks refuse it.
     parent
         .own_request("orphan-request", "orphan-session", None)
         .await;
+    parent
+        .home
+        .user_access
+        .transact_write("test.read_by_request_id.orphan_session", |txn| {
+            Box::pin(async move {
+                let held = txn
+                    .execute(
+                        r#"{ AgentSession(filter: { session_id: { _eq: "orphan-session" } }) { _docID } }"#,
+                    )
+                    .await?;
+                let session = held["data"]["AgentSession"][0]["_docID"].as_str().unwrap();
+                txn.delete_session_for_native_fixture(session).await
+            })
+        })
+        .await
+        .unwrap();
 
     let unknown = parent.read(json!({"request_id": "no-such-request"})).await;
     assert_eq!(unknown["ok"], false, "{unknown}");

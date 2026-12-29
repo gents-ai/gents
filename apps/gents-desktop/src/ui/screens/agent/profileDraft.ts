@@ -1,6 +1,6 @@
 import type { InferenceProfile } from "@source-inc/gents-desktop-client";
 
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import {
   optionalInteger,
   optionalNumber,

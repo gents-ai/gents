@@ -17,12 +17,12 @@ const toast = vi.hoisted(() =>
 );
 vi.mock("sonner", () => ({ toast }));
 
-import { trayServerFor } from "../src/hooks/useManagedServerTrayControls";
+import { trayServerFor } from "@/hooks/useManagedServerTrayControls";
 import {
   installManagedServerTrayListeners,
   MANAGED_SERVER_TRAY_START_EVENT,
-} from "../src/lib/managedServerTray";
-import { LocalServer, RunNodeButton } from "../src/ui/screens/agent/LocalServer";
+} from "@/lib/managedServerTray";
+import { LocalServer, RunNodeButton } from "@/ui/screens/agent/LocalServer";
 
 const base: ManagedServerStatus = {
   state: "running",

@@ -534,16 +534,16 @@ async fn explicit_binding(
     else {
         return Ok(None);
     };
-    let response = access
-        .execute(&format!(
-            r#"{{ Agent(filter: {{node_did: {{_eq: "{}"}}, agent_did: {{_eq: "{}"}}}}) {{ agent_did creation_nonce tags }} }}"#,
-            gents_store::graphql::escape_graphql_string(owner),
-            gents_store::graphql::escape_graphql_string(&agent_did),
-        ))
-        .await?;
-    let agent = response["data"]["Agent"]
-        .as_array()
-        .and_then(|agents| agents.first())
+    let (_, agent) = access
+        .transact_readonly("pack.agent_binding.read", |txn| {
+            Box::pin(gents_documents::read_desired_state_record_in_txn(
+                txn,
+                gents_store::collection::Collection::Agent,
+                owner,
+                &agent_did,
+            ))
+        })
+        .await?
         .with_context(|| {
             format!("{variable} binds agent slot {slot:?} to {agent_did}, which is not an Agent of this node the installer can read; omit the variable to have the pack make its own agent")
         })?;

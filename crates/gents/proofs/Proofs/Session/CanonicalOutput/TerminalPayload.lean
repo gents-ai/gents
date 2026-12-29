@@ -8,8 +8,8 @@ inductive TerminalPayloadError where
   | reconstruction (error : MessageError)
   deriving DecidableEq, Repr
 
-/-- The common exact-answer boundary for UI, agent-request completion and mailbox
-delivery. A terminal lifecycle alone does not make a selected message available.
+/-- The common exact-answer boundary for UI and agent-request completion.
+A terminal lifecycle alone does not make a selected message available.
 Explicit NoMessage is distinct from an unresolved selection or incomplete replica.
 The caller's existing request/ACP owner supplies terminal lifecycle and scope. -/
 def resolveTerminalPayload (messages : List MessageEnvelope) (records : List Segment)

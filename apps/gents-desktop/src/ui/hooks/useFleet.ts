@@ -2,10 +2,10 @@ import { useStore } from "zustand";
 
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 
-import { nodeKeyOf, sessionKeyOf, type FleetState } from "../../hooks/fleetStore";
-import { useApp } from "../app/AppContext";
-import { isLive } from "../lib/live";
-import { liftedStates, type StartedCounts } from "../lib/session-rows";
+import { nodeKeyOf, sessionKeyOf, type FleetState } from "@/hooks/fleetStore";
+import { useApp } from "@/ui/app/AppContext";
+import { isLive } from "@/ui/lib/live";
+import { liftedStates, type StartedCounts } from "@/ui/lib/session-rows";
 
 export const NO_SESSIONS: readonly SessionSummary[] = [];
 const NO_KEYS: ReadonlySet<string> = new Set();
@@ -52,16 +52,12 @@ export function startedUnderId(
   return session ? startedUnder(state, session) : NONE_STARTED;
 }
 
-/** What a node has going on: its running sessions and its open mailbox
-    items, as the Nodes page, the node switcher and the nav count them. */
-export function activityOf(
-  state: Pick<FleetState, "sessionsOf" | "mailboxOf">,
-  nodeDid: string,
-) {
+/** What a node has going on: its running sessions, as the Nodes page,
+    the node switcher and the nav count them. */
+export function activityOf(state: Pick<FleetState, "sessionsOf">, nodeDid: string) {
   const key = nodeKeyOf({ nodeDid });
   return {
     running: (state.sessionsOf[key] ?? NO_SESSIONS).filter((c) => isLive(c.turnState))
       .length,
-    waiting: (state.mailboxOf[key] ?? []).filter((m) => m.status === "open").length,
   };
 }

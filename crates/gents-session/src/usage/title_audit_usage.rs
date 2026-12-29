@@ -259,13 +259,14 @@ pub async fn load_session_goal_usage(
 ) -> UsageResult<gents_protocol::session_token_usage::SessionTokenUsage> {
     let rendered = {
         use gents_protocol::document_query::{
-            fields::agent_request as fields, Filter, Query, Selection,
+            fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
         };
         Query::select(Selection::owned(
             gents_protocol::request_admission::SIGNED_REQUEST_RECEIPT_FIELDS,
         ))
         .filter(Filter::eq(fields::NODE_DID, node_did))
         .filter(Filter::eq(fields::SESSION_ID, session_id))
+        .filter(filed_under_session(node_did, session_id))
         .filter(Filter::any_of(fields::PURPOSE, ["normal", "access-review"]))
         .render()
     };
@@ -320,11 +321,18 @@ pub async fn session_goal_usage_from_rows(
             request.request_id.clone(),
         );
     }
+    if requests.is_empty() {
+        return project_goal_catalog(&request_ids, Vec::new());
+    }
+    let session = one_session(&requests)?;
     let request_docs = request_ids.keys().collect::<Vec<_>>();
     let mut calls = Vec::new();
     for docs in request_docs.chunks(GOAL_USAGE_REQUEST_BATCH) {
         let query = Query::select(Selection::owned(CALL_USAGE_FIELDS))
             .filter(Filter::eq(inference_call::NODE_DID, node_did))
+            .filter(gents_protocol::document_query::filed_under_session(
+                node_did, session,
+            ))
             .filter(Filter::any_of(
                 inference_call::REQUEST_DOC_ID,
                 docs.iter().copied(),
@@ -338,6 +346,16 @@ pub async fn session_goal_usage_from_rows(
         calls.extend(decode_calls_for_node(raw_calls, node_did)?);
     }
     project_goal_catalog(&request_ids, calls)
+}
+
+/// The one session a usage read's requests belong to.
+fn one_session<'a>(requests: &[&'a AgentRequestRow]) -> UsageResult<&'a str> {
+    let mut sessions = requests.iter().map(|request| request.session_id.as_deref());
+    let session = nonempty(sessions.next().flatten(), "goal request session")?;
+    if sessions.any(|other| other != Some(session)) {
+        return Err(anyhow::anyhow!("goal usage requests span sessions").into());
+    }
+    Ok(session)
 }
 
 /// The named core read of a session's charged token total (Lean
@@ -453,9 +471,10 @@ async fn load_parent_catalog(
     }
     gents_store::identity::request_receipt::verify_request_receipt_signature(parent)?;
 
+    let filed = gents_protocol::session::filed_under_filter(agent, session);
     let response = access.execute_read(
         &format!(
-            r#"{{ AgentRequest(filter: {{ caused_by_parent_request_doc_id: {{ _eq: "{parent_doc}" }}, purpose: {{ _in: ["title-audit", "access-review"] }} }}) {{ {} }} }}"#,
+            r#"{{ AgentRequest(filter: {{ {filed}, caused_by_parent_request_doc_id: {{ _eq: "{parent_doc}" }}, purpose: {{ _in: ["title-audit", "access-review"] }} }}) {{ {} }} }}"#,
             gents_protocol::request_admission::SIGNED_REQUEST_FIELDS
         ),
     )
@@ -483,7 +502,7 @@ async fn load_parent_catalog(
         .join(", ");
     let response = access.execute_read(
         &format!(
-            r#"{{ InferenceCall(filter: {{ request_doc_id: {{ _in: [{docs}] }} }}) {{ {CALL_USAGE_FIELDS} }} }}"#
+            r#"{{ InferenceCall(filter: {{ request_doc_id: {{ _in: [{docs}] }}, {filed} }}) {{ {CALL_USAGE_FIELDS} }} }}"#
         ),
     )
     .await?;
@@ -534,7 +553,9 @@ mod tests {
                 .transact_write("test.goal_usage.requests", |txn| {
                     let mutation = &mutation;
                     Box::pin(async move {
-                        let response = txn.execute(mutation).await?;
+                        let mutation =
+                            gents_store::test_support::filed_rows_in_txn(txn, mutation).await;
+                        let response = txn.execute(&mutation).await?;
                         gents_store::graphql::mutation_documents(&response, "create_AgentRequest")?
                             .context("fixture requests were not created")?
                             .iter()
@@ -666,7 +687,9 @@ mod tests {
             .transact_write("test.title_usage.write", |txn| {
                 let mutation = &mutation;
                 Box::pin(async move {
-                    let response = txn.execute(mutation).await?;
+                    let response = txn
+                        .execute(&gents_store::test_support::filed_rows_in_txn(txn, mutation).await)
+                        .await?;
                     let collection = if mutation.contains("create_AgentRequest") {
                         "AgentRequest"
                     } else {
@@ -685,7 +708,9 @@ mod tests {
     /// sees: the catalog reads calls by their request documents, not by who
     /// may read them.
     async fn write_call(node: &std::sync::Arc<defra_node::Node>, mutation: &str) -> String {
-        let response = node.execute(mutation).await;
+        let response = node
+            .execute(&gents_store::test_support::filed_rows(node, mutation).await)
+            .await;
         assert!(
             !response.has_errors(),
             "call row write failed: {:?}",

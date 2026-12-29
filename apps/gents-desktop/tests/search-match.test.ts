@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchScore, queryWords } from "../src/ui/lib/search";
+import { matchScore, queryWords } from "@/ui/lib/search";
 
 const score = (query: string, text: string) =>
   matchScore(queryWords(query), text.toLowerCase());

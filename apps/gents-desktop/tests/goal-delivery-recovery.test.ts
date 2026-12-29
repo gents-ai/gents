@@ -8,11 +8,11 @@ import type {
   SessionGoalState,
   SessionGoalView,
 } from "@source-inc/gents-desktop-client";
-import { createChatActions } from "../src/hooks/chatActions";
-import { createChatStore } from "../src/hooks/chatStore";
-import { loadGoalDrafts } from "../src/hooks/goalDrafts";
-import { selection } from "../src/hooks/selectionStore";
-import { writeSessionGoalRead } from "../src/hooks/sessionStore";
+import { createChatActions } from "@/hooks/chatActions";
+import { createChatStore } from "@/hooks/chatStore";
+import { loadGoalDrafts } from "@/hooks/goalDrafts";
+import { selection } from "@/hooks/selectionStore";
+import { writeSessionGoalRead } from "@/hooks/sessionStore";
 import { admittingProjection, shellStores } from "./shell-fixture";
 import { appliedGoalResult as result } from "./goal-delivery-fixture";
 import { memorySendAttachments } from "./send-attachments-fixture";
@@ -71,7 +71,6 @@ function fixture(
         node: { nodeDid: "node", defaultAgentDid: "agent" },
         agents: [],
         sessions: [],
-        mailboxItems: [],
       },
     ],
     selection: { nodeDid: "node", sessionId },

@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 
 use crate::support::accepted_turn::boot_prepared_accepted_turn;
 use crate::support::live_inference::request_terminal_rows;
-use crate::support::signed_mailbox::{prepare_signed_mailbox_turn, SignedMailboxTurn};
+use crate::support::signed_turn::{prepare_signed_turn, SignedTurn};
 use crate::support::trial_store;
 use gents_inference::test_support::scripted_backend::{StreamChunk, StreamResponse};
 
@@ -54,7 +54,7 @@ async fn configure(tools: &[Box<dyn gents_loop::tool::ToolDyn>], call: Value) ->
 /// The Engineer, holding the Node administration init gives the default
 /// Agent, creates two helper agents and an agent target for each: `writer`
 /// runs, `helper` it disables.
-async fn seed_agent_targets(db: &gents_store::test_support::TestStore, turn: &SignedMailboxTurn) {
+async fn seed_agent_targets(db: &gents_store::test_support::TestStore, turn: &SignedTurn) {
     let node_did = turn.node_did.clone();
     let engineer = turn.agent.did().to_owned();
     turn.client
@@ -142,7 +142,7 @@ async fn an_agent_calls_a_tool_it_granted_itself_in_the_same_request() {
             "agents": {"enabled": true, "target_ids": ["writer-target", "helper-target"]},
         },
     });
-    let (prepared, turn) = prepare_signed_mailbox_turn(
+    let (prepared, turn) = prepare_signed_turn(
         &db,
         BACKEND_ID,
         MODEL,

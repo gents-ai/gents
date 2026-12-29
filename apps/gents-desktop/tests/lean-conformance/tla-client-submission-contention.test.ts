@@ -1,9 +1,9 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { ChatSendRequest, ChatSendResult } from "@source-inc/gents-desktop-client";
-import { CHAT_SEND_DEADLINE_MS } from "../../src/hooks/chatDelivery";
-import { createChatStore } from "../../src/hooks/chatStore";
-import { loadChatDrafts } from "../../src/hooks/chatDrafts";
-import { deliveryAffordances, sendStatus } from "../../src/hooks/chatDeliveryView";
+import { CHAT_SEND_DEADLINE_MS } from "@/hooks/chatDelivery";
+import { createChatStore } from "@/hooks/chatStore";
+import { loadChatDrafts } from "@/hooks/chatDrafts";
+import { deliveryAffordances, sendStatus } from "@/hooks/chatDeliveryView";
 import { goalDeliveryStorage } from "../goal-delivery-storage";
 import { acceptedChat, chatDeliveryFixture } from "../chat-delivery-fixture";
 import { deferred } from "../deferred";
@@ -49,7 +49,6 @@ it.each([
                 attachments: [],
                 delivery: null,
                 cwd: null,
-                causedBySourceDocId: null,
               },
               "session",
               false,
@@ -84,7 +83,7 @@ it.each([
     expect(JSON.parse(draft.requestJson)).toEqual(send.mock.calls[0][0]);
     if (trace.expect === "violates FailedOffersRetry") {
       expect(status).toBe("failed");
-      expect(deliveryAffordances(status, false, false).retry).toBe(true);
+      expect(deliveryAffordances(status, false).retry).toBe(true);
     } else {
       expect(trace.expect).toBe("violates CreatedOnce");
       expect(committed).toBe(trace.constants.MaxSends);

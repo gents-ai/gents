@@ -30,6 +30,7 @@ fn goal_row(node: &str, agent: &str, goal: &wire::Goal<String>) -> Row {
             "goal_id": goal_id(goal.goal),
             "session_id": SESSION,
             "session_doc_id": SESSION_DOC,
+            FILED_UNDER_ID: SESSION_DOC,
             "node_did": node,
             "agent_did": agent,
             "objective": "finish the resumed work",
@@ -146,6 +147,7 @@ async fn request_rows(identity: &KeyIdentity, case: &wire::GoalResumeInput<Strin
         }
         let mut value = serde_json::to_value(row).unwrap();
         value["_docID"] = doc(request.id).into();
+        value[FILED_UNDER_ID] = SESSION_DOC.into();
         rows.push(Row {
             doc: DocRef::new("AgentRequest", doc(request.id)),
             revision: 1,

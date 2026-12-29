@@ -264,11 +264,6 @@ pub static ORDINARY_INDEXES: &[OrdinaryIndex<'static>] = &[
         ],
     },
     OrdinaryIndex {
-        collection: gents_protocol::schemas::MAILBOX_ITEM_NAME,
-        name: "MailboxItem_node_status_item_key",
-        fields: &[asc("node_did"), asc("status"), asc("item_key")],
-    },
-    OrdinaryIndex {
         collection: gents_protocol::schemas::RENDERED_REQUEST_NAME,
         name: "RenderedRequest_request_node_session_turn_attempt",
         fields: &[
@@ -278,11 +273,6 @@ pub static ORDINARY_INDEXES: &[OrdinaryIndex<'static>] = &[
             asc("turn_index"),
             asc("attempt"),
         ],
-    },
-    OrdinaryIndex {
-        collection: gents_protocol::schemas::RENDERED_REQUEST_BLOCK_NAME,
-        name: "RenderedRequestBlock_content_key_session_doc_id",
-        fields: &[asc("content_key"), asc("session_doc_id")],
     },
     OrdinaryIndex {
         collection: gents_protocol::schemas::AGENT_TOOL_CONTROL_CLAIM_NAME,

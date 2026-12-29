@@ -4,7 +4,8 @@
 # durable. Integrity comes from the DefraDB field commit CID for
 # `request_json`. Capture payloads are manifests of RenderedRequestBlock
 # references. The session parent grants native document access.
-type RenderedRequest @policy(id: "$household", resource: "children") @index(fields: ["node_did", "requester_did", "session_id", "source", "capture_scope", "created_at"]) @index(fields: ["session_doc_id", "capture_key"], unique: true) {
+type RenderedRequest @governed(root: "gents") @policy(id: "$household", resource: "children") @index(fields: ["node_did", "requester_did", "session_id", "source", "capture_scope", "created_at"]) @index(fields: ["capture_key", "_filed_underID"], unique: true) {
+    filed_under: AgentSession @immutable @policy(relation: "parent")
     # sha256 over the canonical (node_did, session_id, request_scope,
     # turn_index, attempt) tuple. Unique within the physical session: exactly
     # one capture per provider attempt; reuse with a different request is an integrity

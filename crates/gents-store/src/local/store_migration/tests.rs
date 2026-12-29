@@ -302,12 +302,13 @@ async fn fresh_1_0_store_writes_typed_manifest_and_refuses_incompatible_homes_by
     }
 
     // 2. Older lineage marker + older manifest refused as older, byte-identical.
+    let older_marker = format!("{MARKER_PREFIX}{}", LINEAGE_VERSION - 1);
     let mut older_manifest = manifest.clone();
     older_manifest.lineage = LINEAGE_VERSION - 1;
     write_manifest(&fixture.data, &older_manifest)?;
     fs::rename(
         fixture.data.join(PROVENANCE_MARKER),
-        fixture.data.join(".gents-private-backend-v4"),
+        fixture.data.join(&older_marker),
     )?;
     assert_refused_byte_identical(
         &fixture.home,
@@ -327,7 +328,7 @@ async fn fresh_1_0_store_writes_typed_manifest_and_refuses_incompatible_homes_by
     )
     .await?;
     fs::rename(
-        fixture.data.join(".gents-private-backend-v4"),
+        fixture.data.join(&older_marker),
         fixture.data.join(PROVENANCE_MARKER),
     )?;
     // A pre-v3 manifest carrying removed v2 policy fields at the current lineage
@@ -341,7 +342,7 @@ async fn fresh_1_0_store_writes_typed_manifest_and_refuses_incompatible_homes_by
             "document_acp": "local",
             "policy_ids": {
                 "household": manifest.policy_ids.household,
-                "mailbox": "legacy-mailbox-policy",
+                "legacy_policy": "legacy-removed-policy",
                 "client_journal": manifest.policy_ids.client_journal,
                 "tool_file_change": manifest.policy_ids.tool_file_change,
             },
@@ -358,9 +359,10 @@ async fn fresh_1_0_store_writes_typed_manifest_and_refuses_incompatible_homes_by
     fs::write(manifest_path(&fixture.data), &original_manifest_bytes)?;
 
     // 3. Newer lineage marker refused as ForeignVersion (never offered for deletion).
+    let newer_marker = format!("{MARKER_PREFIX}{}", LINEAGE_VERSION + 1);
     fs::rename(
         fixture.data.join(PROVENANCE_MARKER),
-        fixture.data.join(".gents-private-backend-v6"),
+        fixture.data.join(&newer_marker),
     )?;
     assert_refused_byte_identical(
         &fixture.home,
@@ -370,7 +372,7 @@ async fn fresh_1_0_store_writes_typed_manifest_and_refuses_incompatible_homes_by
     )
     .await?;
     fs::rename(
-        fixture.data.join(".gents-private-backend-v6"),
+        fixture.data.join(&newer_marker),
         fixture.data.join(PROVENANCE_MARKER),
     )?;
 

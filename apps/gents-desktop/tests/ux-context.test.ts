@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { resolveDirective } from "@/contrib/directives";
-import { emitUxEvent, listenerCount } from "@/contrib/events";
+import { resolveDirective } from "@/ui/contrib/directives";
+import { emitUxEvent, listenerCount } from "@/ui/contrib/events";
 import {
   createUxContext,
   installUxHost,
@@ -9,14 +9,14 @@ import {
   UndeclaredContributionError,
   type UxCaller,
   type UxHost,
-} from "@/contrib/plugin";
-import { registry } from "@/contrib/registry";
+} from "@/ui/contrib/plugin";
+import { registry } from "@/ui/contrib/registry";
 import {
   AGENT_SECTIONS_AREA,
   NAV_AREA,
   SESSION_HEADER_ACTIONS_AREA,
   TRANSCRIPT_DIRECTIVE_AREA,
-} from "@/contrib/types";
+} from "@/ui/contrib/types";
 
 function fakeHost(): UxHost & {
   sent: string[];

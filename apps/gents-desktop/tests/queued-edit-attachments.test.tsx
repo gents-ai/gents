@@ -1,8 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { SentAttachments } from "../src/ui/screens/session/attachments";
+import { SentAttachments } from "@/ui/screens/session/attachments";
 
-vi.mock("../src/hooks/useAttachments", () => ({
+vi.mock("@/hooks/useAttachments", () => ({
   useSentAttachmentPreviews: () => ({
     root: { current: null },
     previews: {},

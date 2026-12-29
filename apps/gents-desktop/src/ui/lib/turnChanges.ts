@@ -2,7 +2,7 @@ import type {
   RenderedTimelineItem,
   RenderedToolCallView,
 } from "@source-inc/gents-desktop-client";
-import type { TranscriptEntry } from "@/screens/transcript-groups";
+import type { TranscriptEntry } from "@/ui/screens/transcript-groups";
 import { splitSkillLines } from "./skillLines";
 
 /** One applied edit by a native file tool: where its recorded before and

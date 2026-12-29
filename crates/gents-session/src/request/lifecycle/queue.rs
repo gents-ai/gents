@@ -40,7 +40,9 @@ pub use atomic_inputs::persist_background_completion_with_message_waking_with_ac
 #[cfg(feature = "embedded-node")]
 use atomic_inputs::steering_transaction_attempt;
 #[cfg(feature = "embedded-node")]
-pub use atomic_inputs::{BackgroundCompletionNotification, ToolNotificationPublication};
+pub use atomic_inputs::{
+    BackgroundCompletionNotification, SequenceExhausted, ToolNotificationPublication,
+};
 pub use coalescing::parent_agent_did;
 pub use coalescing::supersede_pending_mutation;
 use coalescing::{queue_row_to_enqueued_request, row_matches_coalesced_source_and_key};

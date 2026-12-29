@@ -18,9 +18,9 @@ use gents_shell::draw::theme::Theme;
 use gents_shell::keys::KeySet;
 use gents_shell::sample::{MenuId, Opens, RunState, Running, Tone, View};
 use gents_shell::source::{
-    Answer as PromptAnswer, Change, ChangeKind, Connection, Day, Doc, EditedChoice, Ending,
-    FormError, FormRef, FormValues, Input, Intent, ItemSession, Job, JobEnd, MailboxEntry, MenuAct,
-    MenuRow, PackAct, Prefs, Prompt, Readiness, Session, Skill, Update,
+    Change, ChangeKind, Connection, Doc, EditedChoice, Ending, FormError, FormRef, FormValues,
+    Input, Intent, Job, JobEnd, MenuAct, MenuRow, PackAct, Prefs, Readiness, Session, Skill,
+    Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 use gents_store::graphql::escape_graphql_string;
@@ -57,6 +57,15 @@ pub(super) fn did(name: &str) -> String {
     gents_host::test_support::fixture_agent_named(name).agent_did
 }
 
+/// The key of the fixture's Agent named `name`.
+fn agent_identity(name: &str) -> Arc<dyn gents_store::identity::NodeIdentity> {
+    gents_store::identity::resolve_agent_identity(
+        &gents_session::test_support::lineage_fixtures::fixture_signer(),
+        &gents_host::test_support::fixture_agent_named(name),
+    )
+    .unwrap()
+}
+
 pub(super) async fn within<F>(future: F) -> F::Output
 where
     F: std::future::Future,
@@ -64,18 +73,6 @@ where
     nuclei::time::timeout(WAIT, future)
         .await
         .expect("the shell should have answered by now")
-}
-
-async fn requests_once_written(access: &ConfigAccess, query: &str) -> Vec<Value> {
-    let rows = gents_store::test_support::rows_when(access, "AgentRequest", query, |data| {
-        data["AgentRequest"]
-            .as_array()
-            .is_some_and(|rows| !rows.is_empty())
-    })
-    .await;
-    let requests = rows["AgentRequest"].as_array().unwrap();
-    assert_eq!(requests.len(), 1, "{query}: {requests:?}");
-    requests.clone()
 }
 
 pub(super) fn line(text: &str, tone: Tone, item: &str) -> ChatLine {
@@ -303,7 +300,12 @@ impl ChatNode {
         let answered = match request.trim_start().starts_with("mutation") {
             true => {
                 let written = access.transact_write("test.chat_node", |txn| {
-                    Box::pin(async move { txn.execute(request).await })
+                    Box::pin(async move {
+                        txn.execute(
+                            &gents_store::test_support::filed_rows_in_txn(txn, request).await,
+                        )
+                        .await
+                    })
                 });
                 written.await
             }
@@ -319,7 +321,22 @@ impl ChatNode {
             .access()
             .transact_write("test.chat_node.create", |txn| {
                 let (mutation, variables) = (mutation, &variables);
-                Box::pin(async move { txn.execute_with_variables(mutation, variables).await })
+                Box::pin(async move {
+                    let mut variables = variables.clone();
+                    if let Some(input) = variables.get_mut("input") {
+                        *input = gents_store::test_support::filed_input_in_txn(
+                            txn,
+                            collection,
+                            input.take(),
+                        )
+                        .await;
+                    }
+                    txn.execute_with_variables(
+                        &gents_store::test_support::filed_rows_in_txn(txn, mutation).await,
+                        &variables,
+                    )
+                    .await
+                })
             })
             .await
             .unwrap();
@@ -404,11 +421,27 @@ impl ChatNode {
     ) -> AgentRequestRow {
         let at = self.next_at();
         let agent = did("a");
+        let requester = self.opened_by(session).await;
         self.run(&format!(
-            r#"mutation {{ create_AgentRequest(input: {{ request_id: "{id}", purpose: "normal", node_did: "{OWNER}", requester_did: "{OWNER}", agent_did: "{agent}", session_id: "{session}", {fields}, lifecycle_state: "{state}", interrupt_generation: 0, execution_generation: "g-{id}", execution_lease_secs: 300, execution_lease_expires_at: "2126-01-01T00:00:00Z", created_at: "{at}" }}) {{ _docID }} }}"#
+            r#"mutation {{ create_AgentRequest(input: {{ request_id: "{id}", purpose: "normal", node_did: "{OWNER}", requester_did: "{requester}", agent_did: "{agent}", session_id: "{session}", {fields}, lifecycle_state: "{state}", interrupt_generation: 0, execution_generation: "g-{id}", execution_lease_secs: 300, execution_lease_expires_at: "2126-01-01T00:00:00Z", created_at: "{at}" }}) {{ _docID }} }}"#
         ))
         .await;
         self.request_row(id).await
+    }
+
+    /// Who opened `session`, which its requests come from; the runtime when no such session is
+    /// written yet.
+    async fn opened_by(&self, session: &str) -> String {
+        let session = escape_graphql_string(session);
+        let rows = self
+            .run(&format!(
+                r#"{{ AgentSession(filter: {{ session_id: {{ _eq: "{session}" }} }}) {{ requester_did }} }}"#
+            ))
+            .await;
+        rows["AgentSession"][0]["requester_did"]
+            .as_str()
+            .unwrap_or(OWNER)
+            .to_string()
     }
 
     pub(super) async fn request_row(&self, id: &str) -> AgentRequestRow {
@@ -574,22 +607,19 @@ impl ChatNode {
     }
 
     /// `agent`'s session `child`, started by `request` of its parent as `agent_new` starts one:
-    /// its opening request names the parent's, and its receipt is the runtime's.
+    /// its opening request names the parent's, and the parent's Agent signs its receipt.
     pub(super) async fn child(&self, request: &AgentRequestRow, child: &str, agent: &str) {
         use gents_protocol::session::{
             SessionCreationCause, SessionCreationReceipt, SessionCreationStarter,
             SessionProvenance, SessionReference,
         };
-        use gents_store::identity::NodeIdentity as _;
         let parent = request.doc_id.clone().unwrap();
         // `agent_new` records the call that started it beside the request.
         let caused = format!(
             r#"caused_by_parent_request_doc_id: "{}", caused_by_parent_tool_call_doc_id: "fixture-call", content: "{child} job""#,
             escape_graphql_string(&parent)
         );
-        let id = format!("{child}-r1");
-        let opening = self.request_with(child, &id, "completed", &caused).await;
-        let opened = opening.doc_id.clone().unwrap();
+        let starter = agent_identity("a");
         let source = SessionReference {
             node_did: OWNER.to_string(),
             session_id: request.session_id.clone().unwrap(),
@@ -598,10 +628,10 @@ impl ChatNode {
         let mut session =
             gents_session::test_support::lineage_fixtures::fixture_session(OWNER, child);
         session.agent_did = did(agent);
+        session.requester_did = Some(starter.did().to_string());
         session.created_at = self.next_at();
         let mut provenance = SessionProvenance {
             parent_request_doc_id: Some(parent.clone()),
-            opening_request_doc_id: Some(opened.clone()),
             started_by: Some(source.clone()),
             ..Default::default()
         };
@@ -613,6 +643,10 @@ impl ChatNode {
         let doc = self
             .create(mutation, json!({ "input": input }), "AgentSession")
             .await;
+        let id = format!("{child}-r1");
+        let opening = self.request_with(child, &id, "completed", &caused).await;
+        let opened = opening.doc_id.clone().unwrap();
+        provenance.opening_request_doc_id = Some(opened.clone());
         let mut receipt = SessionCreationReceipt {
             node_did: OWNER.to_string(),
             session_id: child.to_string(),
@@ -628,8 +662,7 @@ impl ChatNode {
             }),
             signature: Vec::new(),
         };
-        let signer = gents_session::test_support::lineage_fixtures::fixture_signer();
-        receipt.signature = signer.sign(&receipt.signing_payload()).await.unwrap();
+        receipt.signature = starter.sign(&receipt.signing_payload()).await.unwrap();
         provenance.creation_receipt = Some(receipt);
         let input = json!({ "provenance": provenance });
         let input = gents_protocol::graphql::graphql_input_literal(&input).unwrap();
@@ -811,17 +844,6 @@ impl FakeGraphql {
         queries.iter().filter(|query| query.contains(text)).count()
     }
 
-    /// Ends the chat's subscription to `collection` at its bearer's expiry, as the runtime
-    /// does, so the shell subscribes again.
-    fn chat_expired(&self, collection: &str) {
-        let document = change_subscription(collection, Some(OWNER));
-        let event = "event: gents-end\ndata: {\"reason\":\"expired\"}\n\n";
-        let streams = self.shared.streams.lock().unwrap();
-        for (_, stream) in streams.iter().filter(|(query, _)| *query == document) {
-            stream.send(Ok(Bytes::from(event))).unwrap();
-        }
-    }
-
     /// Holds every scripted answer until `hold(false)`, as a slow node would.
     fn hold(&self, held: bool) {
         self.shared.held.send_replace(held);
@@ -853,10 +875,6 @@ fn is_chat(document: &str) -> bool {
     source::CHAT
         .iter()
         .any(|collection| document == change_subscription(collection, Some(OWNER)))
-}
-
-fn is_work(document: &str) -> bool {
-    document == source::WATCHED || document == source::MAILBOX_WATCHED
 }
 
 async fn serve(State(shared): State<Arc<Shared>>, request: axum::extract::Request) -> Response {
@@ -1036,7 +1054,7 @@ impl Shell {
         })
     }
 
-    /// Reads `Agents`, `Ready`, the first session list and mailbox, then the first jobs and
+    /// Reads `Agents`, `Ready`, the first session list, then the first jobs and
     /// background calls.
     async fn ready(&self) -> Vec<Session> {
         let sessions = self.opened().await;
@@ -1059,7 +1077,7 @@ impl Shell {
         }
     }
 
-    /// Reads `Agents`, `Ready`, the first session list and the first mailbox.
+    /// Reads `Agents`, `Ready` and the first session list.
     async fn opened(&self) -> Vec<Session> {
         self.opened_as(&[&did("a"), &did("b")]).await
     }
@@ -1080,8 +1098,6 @@ impl Shell {
         let Update::Sessions(sessions) = update else {
             panic!("{update:?}");
         };
-        let update = self.next().await;
-        assert!(matches!(update, Update::Mailbox(_)), "{update:?}");
         sessions
     }
 
@@ -1662,7 +1678,7 @@ async fn with_no_agent_or_prompt_the_shell_opens_as_before() {
         })
         .await;
 
-    assert_eq!(applied.len(), 6, "{applied:?}");
+    assert_eq!(applied.len(), 5, "{applied:?}");
     assert_eq!(shell.quiet().await, None, "nothing else was queued");
     assert_eq!(app.tabs[0].agent_id, did("a"));
     assert_eq!(app.notice, None);
@@ -1844,6 +1860,7 @@ async fn record(
     use gents_protocol::file_changes::{
         FileChangeImages, FileImage, FilePermissions, ToolFileChanges, FILE_CHANGES_VERSION,
     };
+    use gents_store::identity::NodeIdentity as _;
     let image = |text: Option<&str>| match text {
         None => FileImage::Missing,
         Some(text) => FileImage::File {
@@ -1877,7 +1894,31 @@ async fn record(
         "requester_did": request.requester_did, "file_changes": changes,
     }});
     let mutation = "mutation($input: ToolFileChangeMutationInputArg!) { create_ToolFileChange(input: $input) { _docID } }";
-    node.create(mutation, input, "ToolFileChange").await;
+    // Only the session's Agent records what its tools changed.
+    let agent = agent_identity("a");
+    let actor: ::identity::Did = agent.did().parse().unwrap();
+    gents_store::identity::GrantSet::AgentBaseline
+        .grant(
+            &ConfigAccess::local_as(node._node.clone(), OWNER.parse().unwrap()),
+            &actor,
+        )
+        .await
+        .unwrap();
+    ConfigAccess::local_managed_agent(node._node.clone(), actor, agent.as_ref())
+        .unwrap()
+        .transact_write("test.chat_node.edit", |txn| {
+            let input = &input;
+            Box::pin(async move {
+                let created = txn.execute_with_variables(mutation, input).await?;
+                let doc = gents_store::graphql::created_doc_id(&created, "ToolFileChange")?;
+                let reader = test_user().did().parse()?;
+                txn.add_actor_relationship("ToolFileChange", &doc, "reader", &reader)
+                    .await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await
+        .unwrap();
 }
 
 #[nuclei::test]
@@ -2259,7 +2300,14 @@ async fn a_source_told_to_watch_a_request_tells_its_end() {
 
     let fresh = open_shell(node.work());
     fresh.ready().await;
+    for (session, read) in [("elsewhere", 0), ("s1", 1)] {
+        let watched = [(sent.request_id.clone(), session.to_string())];
+        let access = node.access();
+        let rows = source::unended_requests(&access, OWNER, watched.into_iter().collect()).await;
+        assert_eq!(rows.unwrap().len(), read, "{session}");
+    }
     fresh.intend(Intent::Watch {
+        session: "s1".to_string(),
         requests: vec![sent.request_id.clone()],
     });
     let ended = Update::Ended {
@@ -3297,7 +3345,19 @@ async fn a_recall_reads_back_the_images_its_request_holds() {
     shell
         .until(|update| matches!(update, Update::Turn { .. }))
         .await;
-    shell.intend(Intent::ReadSentImages { tab: 1, request });
+    let read_from = |session: &str| Intent::ReadSentImages {
+        tab: 1,
+        session: session.into(),
+        request: request.clone(),
+    };
+    shell.intend(read_from("elsewhere"));
+    let read = shell
+        .until(|update| matches!(update, Update::SentImages { .. }))
+        .await;
+    assert!(
+        matches!(read.last(), Some(Update::SentImages { images: Ok(images), .. }) if images.is_empty())
+    );
+    shell.intend(read_from("with-image"));
     let read = shell
         .until(|update| matches!(update, Update::SentImages { .. }))
         .await;
@@ -3791,6 +3851,7 @@ fn job_row(session: &str, call: &str) -> Value {
         "request_id": "r1",
         "request_doc_id": "bae-r1",
         "node_did": "did:key:z6MkNode",
+        "filed_under": { "node_did": "did:key:z6MkNode", "session_id": session },
         "requester_did": null,
         "lifecycle_state": "running",
         "started_at": "2026-11-05T12:00:00Z",
@@ -3848,7 +3909,9 @@ fn background_row(tool: &str, state: &str) -> Value {
         "lifecycle_state": state,
         "await_mode": "background",
         "started_at": null,
+        "node_did": "did:key:z6MkNode",
         "session_id": "s1",
+        "filed_under": { "node_did": "did:key:z6MkNode", "session_id": "s1" },
     })
 }
 
@@ -4016,22 +4079,6 @@ async fn first_send_rereads(shell: &Shell, session: &str) -> Vec<Update> {
     assert!(
         work_first || chat_first,
         "not only the two rereads: {read:?}"
-    );
-    read
-}
-
-/// Reads exactly the reread a session opening asks for and one update `wanted` matches, which
-/// lands before or after it: the reread tells its updates together.
-async fn reread_and<F>(shell: &Shell, wanted: F) -> Vec<Update>
-where
-    F: Fn(&Update) -> bool,
-{
-    let read = take(shell, 4).await;
-    let after = wanted(&read[0]) && is_reread(&read[1..], 1);
-    let before = is_reread(&read[..3], 1) && wanted(&read[3]);
-    assert!(
-        after || before,
-        "not only the reread and one more: {read:?}"
     );
     read
 }
@@ -4319,539 +4366,6 @@ async fn a_slow_reread_holds_back_no_chat() {
     assert!(matches!(update, Update::Background { .. }), "{update:?}");
 }
 
-/// An open mailbox item on `session` for node `node`, created `at` minutes past noon.
-pub(super) fn mailbox_item(
-    id: &str,
-    session: &str,
-    kind: &str,
-    action: &str,
-    node: &str,
-    at: u32,
-) -> Value {
-    json!({
-        "_docID": id,
-        "item_key": format!("key:{id}"),
-        "requester_did": OWNER,
-        "node_did": OWNER,
-        "status": "open",
-        "kind": kind,
-        "action": action,
-        "title": format!("{id} title"),
-        "summary": null,
-        "payload": null,
-        "source_kind": "runtime",
-        "source_id": "request-doc",
-        "session_id": session,
-        "request_id": null,
-        "cause_doc_id": null,
-        "target_node_did": node,
-        "target_agent_did": "a",
-        "expected_collection": null,
-        "parent_item_id": null,
-        "deadline_at": null,
-        "created_at": format!("2026-11-05T12:{at:02}:00Z"),
-        "updated_at": null,
-        "resolved_at": null,
-        "resolved_doc_id": null,
-    })
-}
-
-/// Answers the open-mailbox list with the open `items`, newest first as the node orders them,
-/// each `_docID` read with its item. The node answers every other query.
-fn mailbox_answer(query: &str, items: &[Value]) -> Option<Value> {
-    if !query.contains("{ MailboxItem(") {
-        return None;
-    }
-    let rows: Vec<&Value> = match query.split_once(r#"_docID: {_eq: ""#) {
-        Some((_, rest)) => {
-            let id = rest.split('"').next().unwrap();
-            items.iter().filter(|item| item["_docID"] == id).collect()
-        }
-        None => {
-            let mut open: Vec<_> = items
-                .iter()
-                .filter(|item| item["status"] == "open")
-                .collect();
-            open.sort_by_key(|item| {
-                std::cmp::Reverse(item["created_at"].as_str().unwrap().to_string())
-            });
-            open
-        }
-    };
-    Some(json!({ "data": { "MailboxItem": rows } }))
-}
-
-fn asked(id: &str, kind: &str, answer: PromptAnswer) -> Prompt {
-    Prompt {
-        item: id.to_string(),
-        kind: kind.to_string(),
-        title: format!("{id} title"),
-        summary: None,
-        answer,
-        dismissable: true,
-    }
-}
-
-fn prompts(session: &str, prompts: Vec<Prompt>) -> Update {
-    Update::Prompts {
-        session: session.to_string(),
-        prompts,
-    }
-}
-
-fn is_prompts(update: &Update) -> bool {
-    matches!(update, Update::Prompts { .. })
-}
-
-const MAILBOX_LIST: &str = r#"MailboxItem(filter: { status: { _eq: "open" } },"#;
-
-/// The chat node, with the mailbox `graphql` answers.
-async fn with_mailbox<G>(graphql: G) -> FakeGraphql
-where
-    G: Fn(&str) -> Option<Value> + Send + Sync + 'static,
-{
-    FakeGraphql::start(ChatNode::new().await, graphql).await
-}
-
-fn is_mailbox(update: &Update) -> bool {
-    matches!(update, Update::Mailbox(_))
-}
-
-/// `prompt` as the list shows it: asked of agent `a`, filed long before today.
-fn listed(prompt: Prompt, opens: Option<ItemSession>) -> MailboxEntry {
-    MailboxEntry {
-        prompt,
-        agent: "a".to_string(),
-        day: Day::Older,
-        when: "Nov 5".to_string(),
-        opens,
-    }
-}
-
-#[nuclei::test]
-async fn the_mailbox_lists_this_nodes_open_items_with_no_session_open() {
-    let node = ChatNode::new().await;
-    spawned(&node, &[("c1", "completed")]).await;
-    let mut notice = mailbox_item("i3", "s1", "finished", "ack", OWNER, 3);
-    notice["session_id"] = Value::Null;
-    let items = [
-        mailbox_item("i4", "s1", "ask", "ack", "did:key:zOther", 4),
-        notice,
-        mailbox_item("i2", "c1", "ask", "start_request", OWNER, 2),
-        mailbox_item("i1", "s1", "gate", "ack", OWNER, 1),
-    ];
-    let fake = FakeGraphql::start(node, move |query| mailbox_answer(query, &items)).await;
-    let shell = open_shell(fake.work());
-
-    let read = shell.until(is_mailbox).await;
-
-    let s1 = ItemSession {
-        root: "s1".to_string(),
-        agent: did("a"),
-        child: None,
-    };
-    let c1 = ItemSession {
-        child: Some("c1".to_string()),
-        ..s1.clone()
-    };
-    let gate = asked("i1", "gate", PromptAnswer::Ack);
-    let list = vec![
-        listed(gate.clone(), Some(s1)),
-        listed(asked("i2", "ask", PromptAnswer::Reply), Some(c1)),
-        listed(asked("i3", "finished", PromptAnswer::Ack), None),
-    ];
-    assert_eq!(read.last(), Some(&Update::Mailbox(list)));
-    open(&shell, "s1");
-    let read = shell.until(is_prompts).await;
-    assert_eq!(
-        read.last(),
-        Some(&prompts("s1", vec![gate])),
-        "the list and the prompts agree"
-    );
-}
-
-#[nuclei::test]
-async fn an_item_of_any_kind_lists_and_dismisses_with_no_session_open() {
-    use gents_documents::mailbox_write_decl::{MailboxAction, MailboxKind};
-    let (node, work, _home) = served_settings().await;
-    let shell = shell_on_served(&node, work.clone()).await;
-
-    let item = filed(
-        &node,
-        &work,
-        "i1 title",
-        MailboxKind::Finished,
-        MailboxAction::Ack,
-    )
-    .await;
-
-    let read = shell.until(is_mailbox).await;
-    let Some(Update::Mailbox(list)) = read.last() else {
-        unreachable!()
-    };
-    let shown: Vec<_> = list
-        .iter()
-        .map(|entry| {
-            let prompt = &entry.prompt;
-            (prompt.item.as_str(), prompt.kind.as_str(), &prompt.answer)
-        })
-        .collect();
-    assert_eq!(shown, [(item.as_str(), "finished", &PromptAnswer::Ack)]);
-    shell.intend(Intent::Dismiss { item: item.clone() });
-    let read = shell.until(is_mailbox).await;
-    assert_eq!(read.last(), Some(&Update::Mailbox(Vec::new())));
-    shell.close().await;
-    node.shutdown().await.expect("node shutdown");
-}
-
-#[nuclei::test]
-async fn a_subagents_item_opens_its_parent_once_its_session_is_known() {
-    let node = ChatNode::new().await;
-    let request = spawned(&node, &[]).await;
-    let fake = FakeGraphql::start(node, |query| {
-        mailbox_answer(
-            query,
-            &[mailbox_item("i1", "c1", "ask", "start_request", OWNER, 1)],
-        )
-    })
-    .await;
-    let shell = open_shell(fake.work());
-    let unplaced = listed(asked("i1", "ask", PromptAnswer::Reply), None);
-    let read = shell.until(is_mailbox).await;
-    assert_eq!(read.last(), Some(&Update::Mailbox(vec![unplaced.clone()])));
-
-    fake.node.child(&request, "c1", "researcher").await;
-    fake.chat_changed("AgentSession");
-
-    let placed = ItemSession {
-        root: "s1".to_string(),
-        agent: did("a"),
-        child: Some("c1".to_string()),
-    };
-    let read = shell.until(is_mailbox).await;
-    let entry = MailboxEntry {
-        opens: Some(placed),
-        ..unplaced
-    };
-    assert_eq!(read.last(), Some(&Update::Mailbox(vec![entry])));
-}
-
-#[nuclei::test]
-async fn an_open_session_shows_its_ask_and_gate_items_oldest_first() {
-    let items = [
-        mailbox_item("i5", "s1", "ask", "ack", "did:key:zOther", 5),
-        mailbox_item("i4", "s1", "finished", "ack", OWNER, 4),
-        mailbox_item("i3", "s2", "ask", "ack", OWNER, 3),
-        mailbox_item("i2", "s1", "gate", "ack", OWNER, 2),
-        mailbox_item("i1", "s1", "ask", "start_request", OWNER, 1),
-    ];
-    let fake = with_mailbox(move |query| mailbox_answer(query, &items)).await;
-    let shell = open_shell(fake.work());
-    shell.ready().await;
-
-    open(&shell, "s1");
-
-    let read = shell.until(is_prompts).await;
-    let shown = vec![
-        asked("i1", "ask", PromptAnswer::Reply),
-        asked("i2", "gate", PromptAnswer::Ack),
-    ];
-    assert_eq!(read.last(), Some(&prompts("s1", shown)));
-}
-
-/// An item answered or closed elsewhere while the tab shows it: opening the tab again shows
-/// the prompts as they are now, not as they were.
-#[nuclei::test]
-async fn reopening_an_open_tab_clears_a_prompt_answered_elsewhere() {
-    let closed = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let elsewhere = closed.clone();
-    let fake = with_mailbox(move |query| {
-        let mut item = mailbox_item("p1", "s1", "gate", "ack", OWNER, 1);
-        if elsewhere.load(std::sync::atomic::Ordering::SeqCst) {
-            item["status"] = json!("acted");
-        }
-        mailbox_answer(query, &[item])
-    })
-    .await;
-    let shell = open_shell(fake.work());
-    let (mut app, _intended) = connected_app();
-    app.tabs[0].session = Some("s1".to_string());
-    let ready = |update: &Update| matches!(update, Update::Background { .. });
-    shell.apply_through(&mut app, ready).await;
-    open(&shell, "s1");
-    let mut read = opening(&shell, "s1").await;
-    read.extend(reread_and(&shell, is_prompts).await);
-    for update in read {
-        app.apply(update);
-    }
-    assert_eq!(app.tabs[0].prompts.len(), 1);
-    closed.store(true, std::sync::atomic::Ordering::SeqCst);
-
-    open(&shell, "s1");
-    let opened_rows =
-        |update: &Update| matches!(update, Update::Running { session, .. } if session == "s1");
-    shell.apply_through(&mut app, opened_rows).await;
-    fake.posted(MAILBOX_LIST, 3).await;
-
-    assert!(app.tabs[0].prompts.is_empty(), "{:?}", app.tabs[0].prompts);
-}
-
-/// A subagent's question lands on its own session, which the parent tab does not show, so the
-/// parent's row for it says so.
-#[nuclei::test]
-async fn a_subagent_waiting_on_a_question_says_so_in_its_parents_row() {
-    let node = ChatNode::new().await;
-    spawned(&node, &[("c1", "completed")]).await;
-    let fake = FakeGraphql::start(node, |query| {
-        let asked = mailbox_item("i1", "c1", "ask", "start_request", OWNER, 1);
-        mailbox_answer(query, &[asked])
-    })
-    .await;
-    let shell = open_shell(fake.work());
-    shell.ready().await;
-
-    open(&shell, "s1");
-
-    let waits = |update: &Update| matches!(update, Update::Running { rows, .. } if rows.iter().any(|row| row.state == RunState::Waiting));
-    let read = shell.until(waits).await;
-    let waiting = row("c1", "waiting for you", RunState::Waiting);
-    assert_eq!(read.last(), Some(&rows("s1", vec![waiting])));
-}
-
-#[nuclei::test]
-async fn dismissing_sends_the_mailbox_dismiss_and_shows_the_rest() {
-    use gents_documents::mailbox_write_decl::{MailboxAction, MailboxKind};
-    let (node, work, _home) = served_settings().await;
-    let gate = filed(
-        &node,
-        &work,
-        "i1 title",
-        MailboxKind::Gate,
-        MailboxAction::Ack,
-    )
-    .await;
-    let ask = MailboxAction::StartRequest;
-    let question = filed(&node, &work, "i2 title", MailboxKind::Ask, ask).await;
-    let access = work.access();
-    let shell = shell_on_served(&node, work).await;
-    open(&shell, "s1");
-    opening(&shell, "s1").await;
-    let read = reread_and(&shell, is_prompts).await;
-    let titled = |prompt: Prompt, item: &str, title: &str| Prompt {
-        item: item.to_string(),
-        title: title.to_string(),
-        ..prompt
-    };
-    let gated = titled(asked("i1", "gate", PromptAnswer::Ack), &gate, "i1 title");
-    let asking = asked("i2", "ask", PromptAnswer::Reply);
-    let asking = titled(asking, &question, "i2 title");
-    let shown: Vec<_> = read.iter().filter(|update| is_prompts(update)).collect();
-    assert_eq!(shown, [&prompts("s1", vec![gated, asking.clone()])]);
-
-    shell.intend(Intent::Dismiss { item: gate.clone() });
-
-    let read = shell.until(is_prompts).await;
-    assert_eq!(read, [prompts("s1", vec![asking])], "no notice: {read:?}");
-    let stored = gents_session::operations::mailbox::get(&access, &gate).await;
-    assert_eq!(stored.unwrap().status, "dismissed");
-    shell.close().await;
-    node.shutdown().await.expect("node shutdown");
-}
-
-/// An item closed elsewhere while the mailbox feed is quiet: the refused reply rereads, so the
-/// tab is not left answering a prompt that is gone.
-#[nuclei::test]
-async fn a_reply_to_a_closed_item_is_a_notice_in_the_owners_words() {
-    let closed = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let elsewhere = closed.clone();
-    let fake = with_mailbox(move |query| {
-        let mut item = mailbox_item("i1", "s1", "ask", "start_request", OWNER, 1);
-        item["target_agent_did"] = json!(did("a"));
-        if elsewhere.load(std::sync::atomic::Ordering::SeqCst) {
-            item["status"] = json!("acted");
-        }
-        mailbox_answer(query, &[item])
-    })
-    .await;
-    let shell = open_shell(fake.work());
-    shell.ready().await;
-    open(&shell, "s1");
-    opening(&shell, "s1").await;
-    let read = reread_and(&shell, is_prompts).await;
-    let question = vec![asked("i1", "ask", PromptAnswer::Reply)];
-    let shown: Vec<_> = read.iter().filter(|update| is_prompts(update)).collect();
-    assert_eq!(shown, [&prompts("s1", question)]);
-    closed.store(true, std::sync::atomic::Ordering::SeqCst);
-
-    shell.intend(Intent::Reply {
-        item: "i1".to_string(),
-        text: "ship it".to_string(),
-        picks: Vec::new(),
-    });
-
-    let closed = Update::Notice(
-        "MailboxItem is no longer open\nNext: gents automation mailbox list".to_string(),
-    );
-    assert_eq!(
-        shell.until(is_prompts).await,
-        [closed, prompts("s1", Vec::new())]
-    );
-}
-
-/// A reply is a request in the item's session, caused by the item, which the session's feed
-/// shows like any other request.
-#[nuclei::test]
-async fn a_reply_is_a_request_caused_by_its_item() {
-    use gents_documents::mailbox_write_decl::{MailboxAction, MailboxKind};
-    let (node, work, _home) = served_settings().await;
-    let ask = MailboxAction::StartRequest;
-    let question = filed(&node, &work, "i1 title", MailboxKind::Ask, ask).await;
-    let access = work.access();
-    let shell = shell_on_served(&node, work).await;
-    open(&shell, "s1");
-    shell.until(is_prompts).await;
-
-    shell.intend(Intent::Reply {
-        item: question.clone(),
-        text: "ship it".to_string(),
-        picks: Vec::new(),
-    });
-
-    let query = r#"{ AgentRequest(filter: { session_id: { _eq: "s1" } }) { content caused_by_source_doc_id } }"#;
-    let requests = requests_once_written(&access, query).await;
-    assert_eq!(
-        requests,
-        [json!({ "content": "ship it", "caused_by_source_doc_id": question })]
-    );
-    let updates = shell.updates.clone();
-    shell.close().await;
-    for input in updates.lock().unwrap().try_iter() {
-        if let Input::Runtime(Update::Notice(notice)) = input {
-            panic!("shell refused the reply: {notice}");
-        }
-    }
-    assert_eq!(
-        access.execute(query).await.unwrap()["data"]["AgentRequest"],
-        json!(requests)
-    );
-    node.shutdown().await.expect("node shutdown");
-}
-
-/// A reply the runtime refuses after it was sent is told in the runtime's words.
-#[nuclei::test]
-async fn a_refused_reply_is_a_notice_in_the_runtimes_words() {
-    use gents_documents::mailbox_write_decl::{MailboxAction, MailboxKind};
-    let (node, work, _home) = served_settings().await;
-    let ask = MailboxAction::StartRequest;
-    let question = filed(&node, &work, "i1 title", MailboxKind::Ask, ask).await;
-    let access = work.access();
-    let shell = shell_on_served(&node, work).await;
-    open(&shell, "s1");
-    shell.until(is_prompts).await;
-
-    shell.intend(Intent::Reply {
-        item: question.clone(),
-        text: "ship it".to_string(),
-        picks: Vec::new(),
-    });
-    let sent = format!(
-        r#"{{ AgentRequest(filter: {{ caused_by_source_doc_id: {{ _eq: "{question}" }} }}) {{ _docID lifecycle_state }} }}"#
-    );
-    let requests = requests_once_written(&access, &sent).await;
-    let doc = requests[0]["_docID"].as_str().unwrap().to_string();
-    let reason =
-        format!("mailbox reply {question} rejected: mailbox reply recipient permission denied");
-    let refused = format!(
-        r#"mutation {{ update_AgentRequest(docID: "{doc}", input: {{ lifecycle_state: "failed", failure_reason: "{reason}" }}) {{ _docID }} }}"#
-    );
-    // Standing in for the runtime's lifecycle, which writes as the request's agent.
-    let runtime = engineer(&node);
-    let refused = refused.as_str();
-    let written = runtime.transact_write("test.reject_admission", |txn| {
-        Box::pin(async move { txn.execute(refused).await })
-    });
-    written.await.unwrap();
-    let read = access.execute(&sent).await.unwrap();
-    assert_eq!(read["data"]["AgentRequest"][0]["lifecycle_state"], "failed");
-
-    let told = shell
-        .until(|update| matches!(update, Update::Notice(_)))
-        .await;
-    let refused = format!("your answer to \"i1 title\" failed: {reason}");
-    assert_eq!(told.last(), Some(&Update::Notice(refused)));
-    shell.close().await;
-    node.shutdown().await.expect("node shutdown");
-}
-
-/// The requests' feed replays nothing, so a reply refused while it renews is read once it is
-/// live again.
-#[nuclei::test]
-async fn a_reply_refused_while_its_feed_renews_is_still_told() {
-    use gents_store::identity::NodeIdentity as _;
-    let refused: Arc<Mutex<Option<String>>> = Arc::default();
-    let failed = refused.clone();
-    let fake = with_mailbox(move |query| {
-        let replies = "{_docIDrequest_idlifecycle_statefailure_reason}";
-        if without_whitespace(query).contains(replies) {
-            let doc = failed.lock().unwrap().clone()?;
-            let row = json!({ "_docID": doc, "request_id": "r1", "lifecycle_state": "failed", "failure_reason": "denied" });
-            return Some(json!({ "data": { "AgentRequest": [row] } }));
-        }
-        let mut item = mailbox_item("i1", "s1", "ask", "start_request", OWNER, 1);
-        item["target_agent_did"] = json!(did("a"));
-        item["requester_did"] = json!(test_user().did());
-        mailbox_answer(query, &[item])
-    })
-    .await;
-    let shell = open_shell(fake.work());
-    shell.ready().await;
-    open(&shell, "s1");
-    opening(&shell, "s1").await;
-    shell.intend(Intent::Reply {
-        item: "i1".to_string(),
-        text: "ship it".to_string(),
-        picks: Vec::new(),
-    });
-    let sent = r#"{ AgentRequest(filter: { caused_by_source_doc_id: { _eq: "i1" } }) { _docID } }"#;
-    let requests = requests_once_written(&fake.node.access(), sent).await;
-    let doc = requests[0]["_docID"].as_str().unwrap();
-    *refused.lock().unwrap() = Some(doc.to_string());
-
-    fake.chat_expired("AgentRequest");
-    let requests = change_subscription("AgentRequest", Some(OWNER));
-    fake.posted(&requests, 2).await;
-
-    let told = shell
-        .until(|update| matches!(update, Update::Notice(_)))
-        .await;
-    let refused = "your answer to \"i1 title\" failed: denied".to_string();
-    assert_eq!(told.last(), Some(&Update::Notice(refused)));
-}
-
-/// The node replays nothing, so an ended subscription is told, and the next turn subscribes
-/// again and rereads.
-#[nuclei::test]
-async fn an_ended_mailbox_subscription_is_told_and_the_next_turn_subscribes_again() {
-    let fake = with_mailbox(|query| mailbox_answer(query, &[])).await;
-    let shell = open_shell(fake.work());
-    shell.ready().await;
-    open(&shell, "s1");
-    fake.posted(MAILBOX_LIST, 2).await;
-
-    fake.end_streams(is_work);
-
-    let not_live = |update: &Update| matches!(update, Update::Notice(notice) if notice.starts_with("prompts are not live"));
-    shell.until(not_live).await;
-    turn_changed(&fake);
-    fake.posted(MAILBOX_LIST, 3).await;
-    let watched = fake
-        .queries()
-        .iter()
-        .filter(|query| *query == source::MAILBOX_WATCHED)
-        .count();
-    assert_eq!(watched, 2, "{:?}", fake.queries());
-}
-
 fn is_menu(update: &Update) -> bool {
     matches!(update, Update::Menu { .. })
 }
@@ -4867,54 +4381,6 @@ async fn a_menu_without_work_says_why() {
 
     assert_eq!(tasks, Err("no runtime recorded".to_string()));
     assert_eq!(installed, Ok(Vec::new()));
-}
-
-/// One open item of `kind` and `action` in session `s1` of the served node, titled `title`,
-/// filed by its agent `engineer` for `work`'s User, as the runtime files one. Returns its id.
-async fn filed(
-    node: &Arc<defra_node::Node>,
-    work: &Work,
-    title: &str,
-    kind: gents_documents::mailbox_write_decl::MailboxKind,
-    action: gents_documents::mailbox_write_decl::MailboxAction,
-) -> String {
-    use gents_session::session::mailbox::{
-        FileMailboxItemArgs, MailboxSourceKind, MailboxStampContext,
-    };
-    let context = MailboxStampContext {
-        requester_did: work.access().actor_did().unwrap(),
-        node_did: OWNER.to_string(),
-        agent_did: did("engineer"),
-        session_id: Some("s1".to_string()),
-    };
-    let args = FileMailboxItemArgs {
-        kind,
-        action,
-        title: title.to_string(),
-        summary: None,
-        payload: None,
-        source_kind: MailboxSourceKind::Session,
-        source_id: "s1".to_string(),
-        session_id: Some("s1".to_string()),
-        request_id: None,
-        cause_doc_id: None,
-        expected_collection: None,
-        parent_item_id: None,
-        deadline_at: None,
-        answer_scope: gents_session::session::mailbox::MailboxAnswerScope::RequesterOnly,
-    };
-    let access = engineer(node);
-    // The runtime projects an Agent's baseline from its live document; no runtime runs here.
-    let runtime = ::identity::Did::new(OWNER).unwrap();
-    let runtime = gents_store::config_client::ConfigAccess::local_as(node.clone(), runtime);
-    let baseline = gents_store::identity::GrantSet::AgentBaseline;
-    let agent_did = ::identity::Did::new(access.actor_did().unwrap()).unwrap();
-    baseline.grant(&runtime, &agent_did).await.unwrap();
-    let close = gents_session::session::mailbox::MAILBOX_CLOSE_COLLECTIONS;
-    let item = gents_session::session::mailbox::stamp_create_with_access(
-        node, &access, &context, args, close,
-    );
-    item.await.unwrap().doc_id
 }
 
 /// The served node's agent `engineer`, writing as the runtime writes for it.
@@ -4994,7 +4460,7 @@ async fn an_agents_inference_call_reads_as_the_clis_user() {
             Box::pin(async move {
                 txn.execute_with_variables(
                     "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                    &json!({ "input": request }),
+                    &json!({ "input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!(request)).await}),
                 )
                 .await
             })
@@ -5014,7 +4480,7 @@ async fn an_agents_inference_call_reads_as_the_clis_user() {
             let created = txn
                 .execute_with_variables(
                     "mutation($input: InferenceCallMutationInputArg!) { create_InferenceCall(input: $input) { _docID } }",
-                    &json!({ "input": call }),
+                    &gents_store::test_support::filed_under(&call, session),
                 )
                 .await?;
             let call = gents_protocol::graphql::extract_mutation_doc_id(&created, "InferenceCall")?;
@@ -5088,33 +4554,6 @@ async fn an_act_notices_and_rereads_its_menu() {
     );
     shell.close().await;
     node.shutdown().await.expect("node shutdown");
-}
-
-#[nuclei::test]
-async fn a_refused_dismiss_notices_the_owners_words_and_writes_nothing() {
-    let fake = with_mailbox(|query| {
-        let mut question = mailbox_item("i1", "s1", "ask", "start_request", OWNER, 1);
-        question["payload"] = json!(r#"{"version":2}"#);
-        mailbox_answer(query, &[question])
-    })
-    .await;
-    let shell = open_shell(fake.work());
-    shell.ready().await;
-
-    shell.intend(Intent::Dismiss { item: "i1".into() });
-
-    let is_notice = |update: &Update| matches!(update, Update::Notice(_));
-    let told = shell.until(is_notice).await;
-    let Some(Update::Notice(why)) = told.last() else {
-        unreachable!()
-    };
-    let owners = "reply to this question through its original item";
-    assert!(why.starts_with(owners), "{why}");
-    let wrote = fake
-        .queries()
-        .iter()
-        .any(|query| query.contains("update_MailboxItem"));
-    assert!(!wrote, "{:?}", fake.queries());
 }
 
 fn read_tree() -> Intent {
@@ -7105,6 +6544,7 @@ async fn asked_to_edit(
     let shown =
         |update: &Update| matches!(update, Update::Prompts { prompts, .. } if !prompts.is_empty());
     shell.apply_through(&mut app, shown).await;
+    app.note_rendered_prompt();
     (node, shell, app, intended, home, id, asking)
 }
 
@@ -7137,14 +6577,6 @@ async fn check_edit_choice(set: KeySet, key: char, allowed: bool) {
         "{:#?}",
         app.conversation_rows(120)
     );
-    let mailbox = |update: &Update| matches!(update, Update::Mailbox(list) if !list.is_empty());
-    if app.mailbox.is_empty() {
-        shell.apply_through(&mut app, mailbox).await;
-    }
-    assert!(app.mailbox[0].needs_you());
-    let opens = app.mailbox[0].opens.as_ref().expect("its session");
-    assert_eq!(opens.root, "s1");
-
     app.focus = gents_shell::app::Pane::Panel;
     press(&mut app, '2');
     assert_eq!(

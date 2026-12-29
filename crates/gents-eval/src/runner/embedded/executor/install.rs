@@ -821,6 +821,8 @@ async fn install_session_fixture(
             let (agent_doc, _) = gents_documents::read_desired_state_record_in_txn(
                 txn, Collection::Agent, &session.node_did, &session.agent_did,
             ).await?.context("fixture session agent is unavailable")?;
+            let mut input = input.clone();
+            input["_agentID"] = agent_doc.clone().into();
             let response = txn.execute_client_signed_create(
                 "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
                 &json!({"input": input}), gents_protocol::schemas::AGENT_SESSION,

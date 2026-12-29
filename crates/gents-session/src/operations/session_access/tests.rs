@@ -471,3 +471,314 @@ async fn receipts_account_for_native_acp_read_access() {
 
     home.store.node.shutdown().await.unwrap();
 }
+
+struct DeliveryTarget<'a> {
+    session_id: &'a str,
+    session_doc: &'a str,
+    agent_doc: &'a str,
+}
+
+async fn submit_session_request(
+    signed_home: &gents_documents::test_support::SignedHome,
+    binding: &gents_protocol::agent_identity::AgentIdentityBinding,
+    identity: &KeyIdentity,
+    access: &ConfigAccess,
+    target: &DeliveryTarget<'_>,
+    request_id: &str,
+) -> anyhow::Result<crate::test_support::ClaimedRequest> {
+    let mut create = AgentRequestCreate::base(
+        RequestPurpose::Normal,
+        request_id,
+        RequestScope::new(
+            signed_home.node_did(),
+            signed_home.user.did(),
+            &binding.agent_did,
+            target.session_id,
+        ),
+        "Follow-up in shared session",
+        "interactive",
+        "2026-12-01T00:00:00Z",
+        AgentRequestAdmissionRecord::client(identity.did()),
+    );
+    create.session_doc_id = Some(target.session_doc.to_owned());
+    create.agent_doc_id = Some(target.agent_doc.to_owned());
+    crate::request::admission::sign_agent_request_create(identity, &mut create).await?;
+    crate::request::lifecycle::client::submit_client_request(access, &create)
+        .await
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    let escaped = escape_graphql_string(request_id);
+    let response = access
+        .execute(&format!(
+            r#"{{ AgentRequest(filter: {{request_id: {{_eq: "{escaped}"}}}}) {{ _docID }} }}"#
+        ))
+        .await
+        .unwrap();
+    let doc_id = response["data"]["AgentRequest"][0]["_docID"]
+        .as_str()
+        .expect("submitted request has a document ID")
+        .to_owned();
+    Ok(
+        crate::test_support::ClaimedRequest::existing(signed_home, binding, &doc_id)
+            .drive(crate::test_support::Stage::Admitted)
+            .await,
+    )
+}
+
+#[nuclei::test]
+async fn session_repliers_can_deliver_requests_and_non_repliers_are_refused() {
+    use crate::request::lifecycle::{ClaimOutcome, RequestTerminalOutcome, TerminalizeResult};
+
+    let directory = tempfile::tempdir().unwrap();
+    let home = gents_documents::test_support::SignedHome::start(
+        "session-repliers-deliver",
+        crate::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let binding = gents_inference::test_support::default_agent(&home).await;
+    let session_id = "session-replier-delivery";
+    let seed = AgentRequestCreate::base(
+        RequestPurpose::Normal,
+        "session-replier-delivery-seed",
+        RequestScope::new(
+            home.node_did(),
+            home.user.did(),
+            &binding.agent_did,
+            session_id,
+        ),
+        "seed",
+        "interactive",
+        "2026-12-01T00:00:00Z",
+        AgentRequestAdmissionRecord::client(home.user.did()),
+    );
+    let (session_doc, agent_doc) =
+        crate::request::lifecycle::client::reserve_client_targets(&home.user_access, &seed)
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))
+            .unwrap();
+    let reference = SessionRef {
+        node_did: home.node_did().to_owned(),
+        session_id: session_id.to_owned(),
+        requester_did: Some(home.user.did().to_owned()),
+    };
+    let node_doc = home
+        .user_access
+        .execute("{ Node { _docID } }")
+        .await
+        .unwrap()["data"]["Node"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let replier = KeyIdentity::load_or_create(directory.path().join("replier.key"), None).unwrap();
+    let reader = KeyIdentity::load_or_create(directory.path().join("reader.key"), None).unwrap();
+    let outsider =
+        KeyIdentity::load_or_create(directory.path().join("outsider.key"), None).unwrap();
+    for identity in [&replier, &reader, &outsider] {
+        grant_operator_user(
+            &home.store.node,
+            home.store.node_identity.as_ref(),
+            identity,
+        )
+        .await;
+        home.user_access
+            .add_actor_relationship(
+                "Node",
+                &node_doc,
+                "runtime_reader",
+                &identity.did().parse().unwrap(),
+            )
+            .await
+            .unwrap();
+    }
+    let owner_local = delegated_local_access(&home, &home.user).await;
+    let replier_access = home.store.client_access(&replier);
+    let reader_access = home.store.client_access(&reader);
+    let outsider_access = home.store.client_access(&outsider);
+
+    // Node runtime_reader reads the Agent catalog, never sessions or Agent invoke.
+    assert!(!session_visible(&replier_access, &session_doc).await);
+    assert!(!session_visible(&outsider_access, &session_doc).await);
+
+    let target = DeliveryTarget {
+        session_id,
+        session_doc: &session_doc,
+        agent_doc: &agent_doc,
+    };
+
+    // Before any grant, replier and outsider are refused natively by delivered_requests.create.
+    assert!(
+        submit_session_request(
+            &home,
+            &binding,
+            &replier,
+            &replier_access,
+            &target,
+            "replier-before-grant",
+        )
+        .await
+        .is_err(),
+        "ungranted user must be refused delivering a request"
+    );
+    assert!(
+        submit_session_request(
+            &home,
+            &binding,
+            &outsider,
+            &outsider_access,
+            &target,
+            "outsider-delivery",
+        )
+        .await
+        .is_err(),
+        "outsider must be refused delivering a request"
+    );
+
+    // A read-only session reader can observe the session but is refused delivering a request.
+    let reader_receipt = grant(
+        &owner_local,
+        &access_input(reference.clone(), reader.did(), SessionAccessRole::Reader),
+    )
+    .await
+    .unwrap();
+    assert!(reader_receipt.keeps_read);
+    assert!(!reader_receipt.keeps_reply);
+    assert!(session_visible(&reader_access, &session_doc).await);
+    assert!(
+        submit_session_request(
+            &home,
+            &binding,
+            &reader,
+            &reader_access,
+            &target,
+            "reader-delivery-refused",
+        )
+        .await
+        .is_err(),
+        "session reader must be refused delivering a request"
+    );
+
+    // Grant replier without Agent-wide invoke: replier can deliver and have its request claimed.
+    let replier_receipt = grant(
+        &owner_local,
+        &access_input(reference.clone(), replier.did(), SessionAccessRole::Replier),
+    )
+    .await
+    .unwrap();
+    assert!(replier_receipt.keeps_read);
+    assert!(replier_receipt.keeps_reply);
+    let mut accepted = submit_session_request(
+        &home,
+        &binding,
+        &replier,
+        &replier_access,
+        &target,
+        "replier-delivery-accepted",
+    )
+    .await
+    .expect("session replier must be admitted to deliver a request without Agent invoke");
+    assert_eq!(
+        accepted.lifecycle.claim_with_identity().await.unwrap(),
+        ClaimOutcome::Claimed
+    );
+    let stream = crate::request::streaming::DefraStreamWriter::new_for_lifecycle(
+        home.store.node.clone(),
+        &accepted.lifecycle,
+        std::time::Duration::ZERO,
+    )
+    .unwrap();
+    accepted
+        .lifecycle
+        .begin_owned_execution(&stream)
+        .await
+        .unwrap();
+    assert_eq!(
+        accepted
+            .lifecycle
+            .terminalize_owned(
+                RequestTerminalOutcome::Completed,
+                gents_protocol::output::TerminalOutput::NoMessage,
+                None,
+            )
+            .await
+            .unwrap(),
+        TerminalizeResult::Won
+    );
+
+    // Replier does NOT gain sessions.update (cannot file children under the session).
+    let child_attempt = replier_access
+        .transact_write("test.replier.child_denied", |txn| {
+            let session_doc = &session_doc;
+            let node_did = home.node_did();
+            let requester_did = home.user.did();
+            Box::pin(async move {
+                txn.execute_client_signed_create(
+                    "mutation($input: AgentSessionInterruptMutationInputArg!) { create_AgentSessionInterrupt(input: $input) { _docID } }",
+                    &serde_json::json!({
+                        "input": {
+                            "_filed_underID": session_doc,
+                            "session_doc_id": session_doc,
+                            "session_id": session_id,
+                            "node_did": node_did,
+                            "requester_did": requester_did,
+                            "generation": 1,
+                        }
+                    }),
+                    gents_protocol::schemas::AGENT_SESSION_INTERRUPT,
+                )
+                .await
+            })
+        })
+        .await;
+    assert!(
+        child_attempt.is_err(),
+        "replier must not be allowed to create session_interrupts"
+    );
+
+    // Revoking replier immediately blocks further request delivery.
+    let revoked = revoke(
+        &owner_local,
+        &access_input(reference.clone(), replier.did(), SessionAccessRole::Replier),
+    )
+    .await
+    .unwrap();
+    assert!(!revoked.kept_read);
+    assert!(!revoked.kept_reply);
+    assert!(
+        submit_session_request(
+            &home,
+            &binding,
+            &replier,
+            &replier_access,
+            &target,
+            "replier-after-revoke",
+        )
+        .await
+        .is_err(),
+        "revoked replier must be refused delivering a request"
+    );
+
+    // Re-granting replier restores request delivery and claim.
+    let regranted = grant(
+        &owner_local,
+        &access_input(reference.clone(), replier.did(), SessionAccessRole::Replier),
+    )
+    .await
+    .unwrap();
+    assert!(regranted.keeps_read);
+    assert!(regranted.keeps_reply);
+    let mut reaccepted = submit_session_request(
+        &home,
+        &binding,
+        &replier,
+        &replier_access,
+        &target,
+        "replier-after-regrant",
+    )
+    .await
+    .expect("re-granted replier must be admitted to deliver a request");
+    assert_eq!(
+        reaccepted.lifecycle.claim_with_identity().await.unwrap(),
+        ClaimOutcome::Claimed
+    );
+
+    home.store.node.shutdown().await.unwrap();
+}

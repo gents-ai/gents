@@ -266,10 +266,6 @@ fn export_all(dir: &Path) -> Result<(), String> {
         SubmissionWithdrawRequest,
         SubmissionWithdrawal,
         PendingQueueEntryView,
-        MailboxItemRequest,
-        MailboxItemObservationRequest,
-        MailboxItemObservation,
-        gents_protocol::mailbox_question::MailboxQuestion,
         SessionForkBeforeRequest,
         SessionForkResult,
         SessionRenameRequest,
@@ -369,7 +365,6 @@ fn export_all(dir: &Path) -> Result<(), String> {
         SessionRowsView,
         SessionRowsWindow,
         MessageView,
-        QuestionReplyView,
         ToolCallView,
         SessionContextDetailsRequest,
         gents_session::usage::SessionContextDetails,
@@ -899,17 +894,6 @@ fn eval_capture_types_preserve_native_wire_tags() {
 #[test]
 fn canonical_config_requests_preserve_compact_authoring_and_auth_wire_tags() {
     let dir = tempfile::tempdir().expect("generated directory");
-    gents_documents::mailbox_write_decl::MailboxNotificationPolicy::export_all_to(dir.path())
-        .expect("notification export");
-    let notification = std::fs::read_to_string(dir.path().join("NotificationIdentity.ts")).unwrap();
-    assert!(
-        notification.contains("\"mode\": \"event\""),
-        "{notification}"
-    );
-    assert!(
-        notification.contains("\"mode\": \"condition\""),
-        "{notification}"
-    );
     BackendSaveRequest::export_all_to(dir.path()).expect("backend export");
     ToolsSaveRequest::export_all_to(dir.path()).expect("tools export");
     ToolServiceSaveRequest::export_all_to(dir.path()).expect("service export");

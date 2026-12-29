@@ -1,14 +1,6 @@
-import {
-  Inbox,
-  LayoutGrid,
-  ListTree,
-  Package,
-  Play,
-  Plus,
-  Settings,
-} from "lucide-react";
-import { navigate } from "@/lib/router";
-import { flag } from "@/preferences";
+import { LayoutGrid, ListTree, Package, Play, Plus, Settings } from "lucide-react";
+import { navigate } from "@/ui/lib/router";
+import { flag } from "@/ui/preferences";
 import { registerCommand } from "./commands";
 
 /* The pages every window can go to. Registered once, on load, so tooltips
@@ -37,15 +29,9 @@ registerCommand({
   title: "Go to automations",
   group: "Pages",
   icon: Play,
+  flag: "automations",
   when: () => flag("automations"),
   run: () => navigate({ name: "automations" }),
-});
-registerCommand({
-  id: "page.mailbox",
-  title: "Go to mailbox",
-  group: "Pages",
-  icon: Inbox,
-  run: () => navigate({ name: "mailbox" }),
 });
 registerCommand({
   id: "page.packs",

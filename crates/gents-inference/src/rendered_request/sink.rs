@@ -79,6 +79,14 @@ impl DefraRenderedRequestSink {
         node: Arc<EmbeddedNode>,
         identity: &dyn gents_store::identity::NodeIdentity,
     ) -> Result<Self> {
+        Self::new_managed_with_cache(node, identity, Arc::default())
+    }
+
+    pub fn new_managed_with_cache(
+        node: Arc<EmbeddedNode>,
+        identity: &dyn gents_store::identity::NodeIdentity,
+        block_pins: Arc<BlockPinCache>,
+    ) -> Result<Self> {
         let signer = identity
             .managed_agent_signer()
             .context("rendered request capture requires a managed Agent signer")?;
@@ -89,7 +97,7 @@ impl DefraRenderedRequestSink {
         Ok(Self {
             node,
             agent_signer: Some(signer),
-            block_pins: Arc::default(),
+            block_pins,
         })
     }
 
@@ -143,7 +151,7 @@ impl DefraRenderedRequestSink {
                             .field(fields::REQUEST_JSON)
                             .field(fields::PROVENANCE_JSON),
                     )
-                    .filter(Filter::eq(fields::SESSION_DOC_ID, session_doc_id.as_str()))
+                    .filter(Filter::eq(fields::FILED_UNDER_ID, session_doc_id.as_str()))
                     .filter(Filter::eq(fields::CAPTURE_KEY, capture_key))
                     .limit(2)
                     .render();
@@ -194,6 +202,7 @@ impl DefraRenderedRequestSink {
             };
             Create::new(
                 Input::new()
+                    .set(fields::FILED_UNDER_ID, session_doc_id)
                     .set(fields::CAPTURE_KEY, &rendered.capture_key)
                     .set(fields::REQUEST_DOC_ID, &rendered.request_doc_id)
                     .set(fields::REQUEST_COMMIT_CID, &rendered.request_commit_cid)
@@ -260,13 +269,16 @@ impl DefraRenderedRequestSink {
 
     async fn persist_inference_call_context_accounting_in_txn(
         txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+        rendered: &RenderedCompletionRequest,
         call_id: &str,
         accounting_json: &str,
     ) -> Result<()> {
         let call_id = escape_graphql_string(call_id);
+        let filed_under =
+            gents_protocol::session::filed_under_filter(&rendered.node_did, &rendered.session_id);
         let query = format!(
             r#"query {{
-                InferenceCall(filter: {{ call_id: {{ _eq: "{call_id}" }} }}, limit: 2) {{
+                InferenceCall(filter: {{ call_id: {{ _eq: "{call_id}" }}, {filed_under} }}, limit: 2) {{
                     _docID
                     context_accounting_json
                 }}
@@ -308,8 +320,7 @@ impl DefraRenderedRequestSink {
         let mutation = format!(
             r#"mutation {{
                 update_InferenceCall(
-                    docID: "{doc_id}",
-                    filter: {{ call_id: {{ _eq: "{call_id}" }} }},
+                    filter: {{ _docID: {{ _eq: "{doc_id}" }}, call_id: {{ _eq: "{call_id}" }}, {filed_under} }},
                     input: {{
                         context_accounting_json: "{accounting_json}"
                     }}
@@ -412,6 +423,7 @@ impl DefraRenderedRequestSink {
                     if let Some((call_id, accounting_json)) = context_accounting {
                         Self::persist_inference_call_context_accounting_in_txn(
                             txn,
+                            rendered,
                             call_id,
                             accounting_json,
                         )
@@ -447,6 +459,7 @@ impl DefraRenderedRequestSink {
                         .transact_write("rendered_request.reconcile_context_accounting", |txn| {
                             Box::pin(Self::persist_inference_call_context_accounting_in_txn(
                                 txn,
+                                &rendered,
                                 call_id,
                                 accounting_json,
                             ))
@@ -596,11 +609,18 @@ struct BlockPin {
 /// Committed pins, so a follow-up capture reads commits only for the blocks it
 /// adds. A stored block's `payload` field commit never changes.
 #[derive(Default)]
-struct BlockPinCache {
-    sessions: std::sync::Mutex<RapidHashMap<String, RapidHashMap<String, BlockPin>>>,
+pub struct BlockPinCache {
+    state: std::sync::Mutex<BlockPinCacheState>,
+}
+
+#[derive(Default)]
+struct BlockPinCacheState {
+    next_seq: u64,
+    sessions: RapidHashMap<String, RapidHashMap<String, (u64, BlockPin)>>,
 }
 
 const PIN_CACHE_MAX_PINS: usize = 8192;
+const PIN_CACHE_TRIM_TARGET: usize = (PIN_CACHE_MAX_PINS * 3) / 4;
 
 impl BlockPinCache {
     fn take(
@@ -608,47 +628,59 @@ impl BlockPinCache {
         session_doc_id: &str,
         blocks: &[&super::encoding::ChunkedBlock],
     ) -> std::collections::BTreeMap<String, BlockPin> {
-        let sessions = self.lock();
-        let Some(session) = sessions.get(session_doc_id) else {
-            return std::collections::BTreeMap::new();
-        };
-        blocks
-            .iter()
-            .filter_map(|block| {
-                session
-                    .get(&block.content_key)
-                    .map(|pin| (block.content_key.clone(), pin.clone()))
-            })
-            .collect()
+        let mut state = self.lock();
+        let mut next_seq = state.next_seq;
+        let mut found = std::collections::BTreeMap::new();
+        if let Some(session) = state.sessions.get_mut(session_doc_id) {
+            for block in blocks {
+                if let Some((seq, pin)) = session.get_mut(&block.content_key) {
+                    next_seq = next_seq.wrapping_add(1);
+                    *seq = next_seq;
+                    found.insert(block.content_key.clone(), pin.clone());
+                }
+            }
+        }
+        state.next_seq = next_seq;
+        found
     }
 
     fn record(&self, session_doc_id: &str, pins: std::collections::BTreeMap<String, BlockPin>) {
-        let mut sessions = self.lock();
-        sessions
-            .entry(session_doc_id.to_owned())
-            .or_default()
-            .extend(pins);
-        while sessions.values().map(RapidHashMap::len).sum::<usize>() > PIN_CACHE_MAX_PINS {
-            let victim = sessions
-                .keys()
-                .find(|session| session.as_str() != session_doc_id)
-                .cloned();
-            match victim {
-                Some(victim) => {
-                    sessions.remove(&victim);
+        let mut state = self.lock();
+        let mut next_seq = state.next_seq;
+        {
+            let entry = state.sessions.entry(session_doc_id.to_owned()).or_default();
+            for (key, pin) in pins {
+                next_seq = next_seq.wrapping_add(1);
+                entry.insert(key, (next_seq, pin));
+            }
+        }
+        state.next_seq = next_seq;
+        let total: usize = state.sessions.values().map(RapidHashMap::len).sum();
+        if total > PIN_CACHE_MAX_PINS {
+            // Global LRU eviction across all sessions avoids hash-order
+            // whole-session wipes and ping-ponging between concurrent active
+            // sessions.
+            let mut by_age: Vec<(u64, String, String)> = Vec::with_capacity(total);
+            for (session, entries) in &state.sessions {
+                for (key, (seq, _)) in entries {
+                    by_age.push((*seq, session.clone(), key.clone()));
                 }
-                None => {
-                    sessions.remove(session_doc_id);
-                    break;
+            }
+            by_age.sort_unstable_by_key(|(seq, _, _)| *seq);
+            let evict = total.saturating_sub(PIN_CACHE_TRIM_TARGET);
+            for (_, session, key) in by_age.into_iter().take(evict) {
+                if let Some(entries) = state.sessions.get_mut(&session) {
+                    entries.remove(&key);
+                    if entries.is_empty() {
+                        state.sessions.remove(&session);
+                    }
                 }
             }
         }
     }
 
-    fn lock(
-        &self,
-    ) -> std::sync::MutexGuard<'_, RapidHashMap<String, RapidHashMap<String, BlockPin>>> {
-        self.sessions
+    fn lock(&self) -> std::sync::MutexGuard<'_, BlockPinCacheState> {
+        self.state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -681,11 +713,10 @@ pub(crate) struct StoredBlockRow {
     pub(crate) content_key: String,
 }
 
-/// Exact-match composite lookup for a single `(session_doc_id, content_key)`
-/// block. Exact equality on both fields plans `ExactMatch` on both fresh
-/// `(content_key, session_doc_id)` and migrated `(session_doc_id, content_key)`
-/// unique indexes without falling back to a session-wide `PrefixScan` when
-/// Sagax selects by shape or `_in` ties at `ESTIMATE_CAP`.
+/// Exact-match composite lookup for a single block filed under a session.
+/// Exact equality on both fields plans `ExactMatch` on the unique index
+/// `(content_key, _filed_underID)` without falling back to a session-wide
+/// `PrefixScan` when Sagax selects by shape or `_in` ties at `ESTIMATE_CAP`.
 pub(crate) struct StoredBlockByKey<'a> {
     session_doc_id: &'a str,
     content_key: &'a str,
@@ -701,7 +732,7 @@ impl gents_protocol::views::View for StoredBlockByKey<'_> {
         };
         Query::select(Selection::doc_id().field(fields::CONTENT_KEY))
             .filter(Filter::eq(fields::CONTENT_KEY, self.content_key))
-            .filter(Filter::eq(fields::SESSION_DOC_ID, self.session_doc_id))
+            .filter(Filter::eq(fields::FILED_UNDER_ID, self.session_doc_id))
             .limit(2)
     }
 }
@@ -777,6 +808,7 @@ async fn create_blocks_in_txn(
                     "capture block bytes must be valid UTF-8; chunk boundaries land on character boundaries",
                 )?;
                 Ok(serde_json::json!({
+                    "_filed_underID": scope.session_doc_id,
                     "session_doc_id": scope.session_doc_id,
                     "agent_did": scope.agent_did,
                     "content_key": block.content_key,
@@ -834,6 +866,63 @@ async fn create_blocks_in_txn(
     Ok(created)
 }
 
+const CACHED_BLOCK_VERIFY_BATCH: usize = 64;
+
+#[derive(Debug, Clone, serde::Deserialize)]
+struct VerifiedBlockRow {
+    #[serde(rename = "_docID")]
+    doc_id: String,
+    content_key: String,
+    session_doc_id: String,
+}
+
+/// Verifies cached block pins directly by primary key (`docIDs`) so repeat
+/// captures in a session avoid filtered secondary-index scans over blocks that
+/// are already pinned. Any missing or mismatched document falls back to the
+/// uncached exact-match lookup.
+async fn verify_cached_block_doc_ids_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    scope: &BlockScope,
+    cached: &std::collections::BTreeMap<String, BlockPin>,
+) -> Result<std::collections::BTreeMap<String, String>> {
+    let mut verified = std::collections::BTreeMap::new();
+    if cached.is_empty() {
+        return Ok(verified);
+    }
+    let expected_by_doc: RapidHashMap<&str, &str> = cached
+        .iter()
+        .map(|(key, pin)| (pin.doc_id.as_str(), key.as_str()))
+        .collect();
+    let doc_ids: Vec<&str> = expected_by_doc.keys().copied().collect();
+    for chunk in doc_ids.chunks(CACHED_BLOCK_VERIFY_BATCH) {
+        let escaped = chunk
+            .iter()
+            .map(|id| format!(r#""{}""#, escape_graphql_string(id)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let response = txn
+            .execute(&format!(
+                r#"{{ {RENDERED_REQUEST_BLOCK_COLLECTION}(docIDs: [{escaped}]) {{ _docID content_key session_doc_id }} }}"#
+            ))
+            .await?;
+        let rows = response
+            .get("data")
+            .and_then(|data| data.get(RENDERED_REQUEST_BLOCK_COLLECTION))
+            .and_then(Value::as_array)
+            .context("cached capture block verification omitted rows")?;
+        for row in rows {
+            let row: VerifiedBlockRow = serde_json::from_value(row.clone())
+                .context("decoding cached capture block verification row")?;
+            if row.session_doc_id == scope.session_doc_id
+                && expected_by_doc.get(row.doc_id.as_str()) == Some(&row.content_key.as_str())
+            {
+                verified.insert(row.content_key, row.doc_id);
+            }
+        }
+    }
+    Ok(verified)
+}
+
 async fn pin_blocks_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     scope: &BlockScope,
@@ -843,13 +932,16 @@ async fn pin_blocks_in_txn(
     let cached = cache
         .map(|cache| cache.take(&scope.session_doc_id, blocks))
         .unwrap_or_default();
-    // Existence is read every time so a lost block still refuses the capture;
-    // only the commit lookup is skipped for cached blocks.
-    let keys = blocks
+    // Existence is still verified in this transaction so a lost block is never
+    // silently referenced, but cached blocks verify by direct `docIDs` lookup
+    // instead of repeating filtered secondary-index scans on every turn.
+    let mut doc_ids = verify_cached_block_doc_ids_in_txn(txn, scope, &cached).await?;
+    let uncached_keys = blocks
         .iter()
         .map(|block| block.content_key.as_str())
+        .filter(|key| !doc_ids.contains_key(*key))
         .collect::<Vec<_>>();
-    let mut doc_ids = stored_block_doc_ids_in_txn(txn, scope, &keys).await?;
+    doc_ids.extend(stored_block_doc_ids_in_txn(txn, scope, &uncached_keys).await?);
     let created = blocks
         .iter()
         .copied()
@@ -991,9 +1083,17 @@ pub fn defra_rendered_request_capture_factory_for_agent(
     node: Arc<EmbeddedNode>,
     identity: &dyn gents_store::identity::NodeIdentity,
 ) -> Result<RenderedRequestCaptureFactory> {
-    Ok(capture_factory(DefraRenderedRequestSink::new_managed(
-        node, identity,
-    )?))
+    defra_rendered_request_capture_factory_for_agent_with_cache(node, identity, Arc::default())
+}
+
+pub fn defra_rendered_request_capture_factory_for_agent_with_cache(
+    node: Arc<EmbeddedNode>,
+    identity: &dyn gents_store::identity::NodeIdentity,
+    block_pins: Arc<BlockPinCache>,
+) -> Result<RenderedRequestCaptureFactory> {
+    Ok(capture_factory(
+        DefraRenderedRequestSink::new_managed_with_cache(node, identity, block_pins)?,
+    ))
 }
 
 /// Fixture factory for a claimed request whose lifecycle holds the Agent's

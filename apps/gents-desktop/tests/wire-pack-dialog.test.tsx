@@ -1,9 +1,6 @@
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import {
-  refusedWhileRunning,
-  WirePackDialog,
-} from "../src/ui/screens/agent/WirePackDialog";
+import { refusedWhileRunning, WirePackDialog } from "@/ui/screens/agent/WirePackDialog";
 import { renderIn, testApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 

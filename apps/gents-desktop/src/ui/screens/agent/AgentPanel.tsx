@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import type { NodeView } from "../../../hooks/fleetStore";
-import { isLocalNode } from "@/lib/firstRun";
+import type { NodeView } from "@/hooks/fleetStore";
+import { isLocalNode } from "@/ui/lib/firstRun";
 import { DraftActions, NumberRow, RefRow, TagsRow, TextRow } from "./editors";
 import { useDraft } from "./draft";
 import { Fact, focusField, Group, PathFact, Row, Unfold } from "./rows";
@@ -10,10 +10,15 @@ import { AgentCard } from "./AgentCard";
 import { CONNECTION_GROUP, ConnectionGroup } from "./ConnectionGroup";
 import { saveDefault } from "./BehaviorsPanel";
 import { packOrigin } from "./ListDetail";
-import { useApp } from "@/app/AppContext";
-import { settleAvatar } from "@/lib/avatarRoll";
-import { useBootstrap, useNodeConfigReadOnly, useNodeReach } from "@/hooks/useClient";
-import { href } from "@/lib/router";
+import { useApp } from "@/ui/app/AppContext";
+import { settleAvatar } from "@/ui/lib/avatarRoll";
+import {
+  useBootstrap,
+  useNodeConfigReadOnly,
+  useNodeReach,
+} from "@/ui/hooks/useClient";
+import { href } from "@/ui/lib/router";
+import { tagsInUse } from "./tags";
 
 export function AgentPanel({
   deployment,
@@ -40,9 +45,8 @@ export function AgentPanel({
   const agents = deployment.agents.map((b) => ({
     value: b.agentDid,
     pack: packOrigin(b.tags),
-    label: b.enabled
-      ? b.displayName
-      : `${b.displayName} · disabled, enabled when saved as default`,
+    label: b.displayName,
+    hint: b.enabled ? undefined : "disabled, enabled when saved as default",
   }));
   /* the name and tags show in the header; their fields open under it */
   const [naming, setNaming] = useState(false);
@@ -66,6 +70,7 @@ export function AgentPanel({
           enabled: next.enabled,
           max_request_hop:
             next.maxRequestHop.trim() === "" ? null : Number(next.maxRequestHop),
+          memory_chunking: deployment.nodeConfig?.memory_chunking ?? null,
           created_at: agent.createdAt,
           created_by: agent.createdBy,
           tags: next.tags.length ? next.tags : null,
@@ -136,6 +141,7 @@ export function AgentPanel({
                 description="Optional discovery labels."
                 value={d.draft.tags}
                 onChange={(v) => d.set("tags", v)}
+                suggestions={tagsInUse(deployment)}
               />
             </Group>
           </Unfold>

@@ -2,20 +2,15 @@ use std::path::Path;
 use std::sync::Arc;
 
 use chrono::Utc;
-use gents_documents::mailbox_write_decl::{MailboxAction, MailboxKind};
 use gents_protocol::startup_recovery::{
     write_startup_recovery_report, PriorRunObservation, StartupRecoveryLayerCounts,
     StartupRecoveryLayerError, StartupRecoveryReport,
 };
-use gents_session::session::mailbox::{
-    resolve_node_owner, stamp_condition_with_access, FileMailboxItemArgs, MailboxAnswerScope,
-    MailboxSourceKind, MailboxStampContext,
-};
 
 /// Runs startup recovery, persists a structured [`StartupRecoveryReport`] on
-/// every startup, and emits a single operator/XO mailbox notice iff the prior
-/// run ended uncleanly, recovery repaired stuck work, or a recovery pass
-/// failed (Lean `Recovery.CrashAwareness.decideStartupRecovery`).
+/// every startup, and logs an operator warning iff the prior run ended
+/// uncleanly, recovery repaired stuck work, or a recovery pass failed
+/// (Lean `Recovery.CrashAwareness.decideStartupRecovery`).
 pub(super) async fn run_and_record_recovery(
     node: &Arc<defra_node::Node>,
     node_did: &str,
@@ -25,13 +20,17 @@ pub(super) async fn run_and_record_recovery(
     prior_run: PriorRunObservation,
     home_dir: Option<&Path>,
 ) -> StartupRecoveryReport {
+    let recovery_started = std::time::Instant::now();
     // The inference-call sweep is parent-gated and must run after request repair.
+    let sweeps_started = std::time::Instant::now();
     let outcome =
         crate::runtime::startup_recovery::run_startup_recovery_with_executions_and_identities(
             node, node_did, identities, executions,
         )
         .await;
+    let sweeps_elapsed_ms = u64::try_from(sweeps_started.elapsed().as_millis()).unwrap_or(u64::MAX);
 
+    let per_agent_started = std::time::Instant::now();
     let mut counts = StartupRecoveryLayerCounts::default();
     let mut errors = Vec::new();
     for identity in identities {
@@ -119,7 +118,21 @@ pub(super) async fn run_and_record_recovery(
         }
     }
 
-    let mut report = build_recovery_report(node_did, outcome, prior_run, counts, errors);
+    let per_agent_elapsed_ms =
+        u64::try_from(per_agent_started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let report = build_recovery_report(node_did, outcome, prior_run, counts, errors);
+    tracing::info!(
+        stage = "recovery_breakdown",
+        node_did = %node_did,
+        agents = identities.len(),
+        sweeps_elapsed_ms,
+        per_agent_elapsed_ms,
+        total_elapsed_ms =
+            u64::try_from(recovery_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        recovered_total = report.counts.total_recovered(),
+        recovery_errors = report.errors.len(),
+        "startup recovery breakdown completed"
+    );
     let decision = report.decision();
 
     if decision.emit_notice {
@@ -132,30 +145,6 @@ pub(super) async fn run_and_record_recovery(
             summary = %report.summary,
             "startup recovery detected unclean exit or repaired stuck work"
         );
-        match emit_xo_startup_recovery_notice(
-            node,
-            node_did,
-            default_agent_did,
-            identities,
-            &report,
-        )
-        .await
-        {
-            Ok(true) => report.notice_emitted = true,
-            Ok(false) => {
-                tracing::debug!(
-                    node_did = %node_did,
-                    "skipping XO startup recovery mailbox notice because no owner or agent signing identity was available"
-                );
-            }
-            Err(error) => {
-                tracing::warn!(
-                    node_did = %node_did,
-                    error = %format!("{error:#}"),
-                    "failed to file XO startup recovery mailbox notice"
-                );
-            }
-        }
     } else {
         tracing::debug!(
             node_did = %node_did,
@@ -394,78 +383,10 @@ fn build_recovery_report(
         previous_run_unclean,
         recovered_any,
         recovery_failed,
-        notice_emitted: false,
         counts,
         errors,
         summary,
     }
-}
-
-async fn emit_xo_startup_recovery_notice(
-    node: &Arc<defra_node::Node>,
-    node_did: &str,
-    default_agent_did: &str,
-    identities: &[Arc<dyn gents_store::identity::NodeIdentity>],
-    report: &StartupRecoveryReport,
-) -> anyhow::Result<bool> {
-    let Some(owner_did) = resolve_node_owner(node, node_did).await? else {
-        return Ok(false);
-    };
-    let Some(agent_identity) = identities
-        .iter()
-        .find(|identity| {
-            identity.did() == default_agent_did && identity.managed_agent_signer().is_some()
-        })
-        .or_else(|| {
-            identities
-                .iter()
-                .filter(|identity| identity.managed_agent_signer().is_some())
-                .min_by_key(|identity| identity.did())
-        })
-    else {
-        return Ok(false);
-    };
-    let agent_did = agent_identity.did();
-    let actor = identity::Did::new(agent_did)?;
-    let access = gents_store::config_client::ConfigAccess::local_managed_agent(
-        node.clone(),
-        actor,
-        agent_identity.as_ref(),
-    )?;
-    let context = MailboxStampContext {
-        requester_did: owner_did,
-        node_did: node_did.to_owned(),
-        agent_did: agent_did.to_owned(),
-        session_id: None,
-    };
-    let title = if report.recovery_failed {
-        "Startup recovery encountered errors"
-    } else if report.previous_run_unclean {
-        "Previous runtime exited uncleanly"
-    } else {
-        "Startup recovery repaired stuck work"
-    };
-    let mut notice_report = report.clone();
-    notice_report.notice_emitted = true;
-    let source_id = format!("startup-recovery:{node_did}:{agent_did}");
-    let args = FileMailboxItemArgs {
-        kind: MailboxKind::Flag,
-        action: MailboxAction::Ack,
-        title: title.to_owned(),
-        summary: Some(notice_report.summary.clone()),
-        payload: serde_json::to_string(&notice_report).ok(),
-        source_kind: MailboxSourceKind::Runtime,
-        source_id: source_id.clone(),
-        session_id: None,
-        request_id: None,
-        cause_doc_id: None,
-        expected_collection: None,
-        parent_item_id: None,
-        deadline_at: None,
-        answer_scope: MailboxAnswerScope::RequesterOnly,
-    };
-    stamp_condition_with_access(node, &access, &context, args, source_id).await?;
-    Ok(true)
 }
 
 #[cfg(test)]
@@ -635,23 +556,9 @@ mod tests {
         (db, agent_identity, owner_access)
     }
 
-    async fn fetch_mailbox_items(
-        owner_access: &gents_store::config_client::ConfigAccess,
-    ) -> Vec<serde_json::Value> {
-        let response = owner_access
-            .execute("{ MailboxItem { _docID source_kind source_id kind status title payload } }")
-            .await
-            .unwrap();
-        gents_protocol::graphql::graphql_rows_from_response(&response, "MailboxItem")
-    }
-
-    async fn count_mailbox_items(owner_access: &gents_store::config_client::ConfigAccess) -> usize {
-        fetch_mailbox_items(owner_access).await.len()
-    }
-
     #[nuclei::test]
     async fn clean_shutdown_restart_persists_report_and_emits_no_notice() {
-        let (db, agent_identity, owner_access) = setup_recovery_store().await;
+        let (db, agent_identity, _owner_access) = setup_recovery_store().await;
         let node = db.node.clone();
         let node_did = db.node_identity.did().to_owned();
         let home = tempfile::tempdir().unwrap();
@@ -709,8 +616,7 @@ mod tests {
         assert!(!report.previous_run_unclean);
         assert!(!report.recovered_any);
         assert!(!report.recovery_failed, "errors: {:?}", report.errors);
-        assert!(!report.notice_emitted);
-        assert_eq!(count_mailbox_items(&owner_access).await, 0);
+        assert!(!report.should_notify());
 
         let persisted = read_startup_recovery_report(home.path())
             .unwrap()
@@ -721,8 +627,8 @@ mod tests {
     }
 
     #[nuclei::test]
-    async fn unclean_prior_ready_state_persists_report_and_emits_single_xo_notice() {
-        let (db, agent_identity, owner_access) = setup_recovery_store().await;
+    async fn unclean_prior_ready_state_persists_report_and_records_unclean_exit() {
+        let (db, agent_identity, _owner_access) = setup_recovery_store().await;
         let node = db.node.clone();
         let node_did = db.node_identity.did().to_owned();
         let home = tempfile::tempdir().unwrap();
@@ -765,36 +671,13 @@ mod tests {
 
         assert!(report.previous_run_unclean);
         assert!(!report.recovery_failed, "errors: {:?}", report.errors);
-        assert!(report.notice_emitted);
-        let items = fetch_mailbox_items(&owner_access).await;
-        assert_eq!(items.len(), 1);
-        let notice_payload: StartupRecoveryReport =
-            serde_json::from_str(items[0]["payload"].as_str().unwrap()).unwrap();
-        assert!(notice_payload.notice_emitted);
-        assert_eq!(notice_payload, report);
+        assert!(report.should_notify());
 
         let persisted = read_startup_recovery_report(home.path())
             .unwrap()
             .expect("startup recovery report must be persisted on unclean startup");
         assert_eq!(persisted, report);
 
-        // A second unclean restart while the notice is still open updates the
-        // condition-keyed mailbox item in place rather than duplicating it.
-        let second = run_and_record_recovery(
-            &node,
-            &node_did,
-            agent_identity.did(),
-            std::slice::from_ref(&agent_identity),
-            &executions,
-            prior,
-            Some(home.path()),
-        )
-        .await;
-        assert!(second.notice_emitted);
-        assert_eq!(count_mailbox_items(&owner_access).await, 1);
-
-        // Escalating from an unclean startup notice to a failed-sweep startup
-        // notice must still update the single open mailbox item in place.
         let bad_agent: Arc<dyn gents_store::identity::NodeIdentity> =
             Arc::new(gents_store::identity::KeyIdentity::generate().unwrap());
         let failed = run_and_record_recovery(
@@ -808,18 +691,12 @@ mod tests {
         )
         .await;
         assert!(failed.recovery_failed);
-        assert!(failed.notice_emitted);
-        let items = fetch_mailbox_items(&owner_access).await;
-        assert_eq!(items.len(), 1);
-        assert_eq!(
-            items[0]["title"].as_str(),
-            Some("Startup recovery encountered errors")
-        );
-        let failed_payload: StartupRecoveryReport =
-            serde_json::from_str(items[0]["payload"].as_str().unwrap()).unwrap();
-        assert!(failed_payload.recovery_failed);
-        assert!(failed_payload.notice_emitted);
-        assert_eq!(failed_payload, failed);
+        assert!(failed.should_notify());
+
+        let persisted_failed = read_startup_recovery_report(home.path())
+            .unwrap()
+            .expect("failed startup recovery report must be persisted");
+        assert_eq!(persisted_failed, failed);
 
         node.shutdown().await.unwrap();
     }

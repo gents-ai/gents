@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { useExclusivePopover } from "../src/ui/hooks/useExclusivePopover";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
 
 describe("exclusive shell popovers", () => {
   it("keeps the replacement closed while a completed popup is still mounted", () => {

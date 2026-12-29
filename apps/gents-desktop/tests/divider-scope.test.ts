@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { useDivider } from "../src/ui/lib/divider";
+import { useDivider } from "@/ui/lib/divider";
 
 const base = {
   key: "divider-scope-test",

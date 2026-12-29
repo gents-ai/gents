@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { DynamicWorkflow } from "@source-inc/gents-desktop-client";
 
-import { PromoteWorkflowDialog } from "../src/ui/screens/PromoteWorkflowDialog";
+import { PromoteWorkflowDialog } from "@/ui/screens/PromoteWorkflowDialog";
 import { renderIn, testApp } from "./app-fixture";
 
 const SELECTOR = "session-1:call-1";

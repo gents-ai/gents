@@ -8,29 +8,32 @@ import {
 } from "@gents/ui/components/dropdown-menu";
 import { Input } from "@gents/ui/components/input";
 import { Spinner } from "@gents/ui/components/spinner";
-import { toast } from "sonner";
 import type {
   InstalledPack,
   PackPluginSlot,
   PackSlotProfile,
   PackWireSources,
 } from "@source-inc/gents-desktop-client";
-import { useApp } from "@/app/AppContext";
-import { useWorkingNode } from "@/hooks/useClient";
-import { defaultAgentOf } from "@/lib/agents";
-import type { NodeView } from "../../../hooks/fleetStore";
+import { useApp } from "@/ui/app/AppContext";
+import { useWorkingNode } from "@/ui/hooks/useClient";
+import { defaultAgentOf } from "@/ui/lib/agents";
+import type { NodeView } from "@/hooks/fleetStore";
 import { ChoiceRow } from "./editors";
 import { Group, Row } from "./rows";
 import { WirePackDialog, type WirePackDialogProps } from "./WirePackDialog";
 import { RegistryPack } from "./RegistryPack";
-import { errorText } from "../../../lib/errorText";
-import { href } from "@/lib/router";
+import { href } from "@/ui/lib/router";
 import { packContents } from "./packContents";
 import { usePackActions } from "./usePackActions";
-import { PackInstallReview } from "../packs/PackInstallReview";
+import { PackInstallReview } from "@/ui/screens/packs/PackInstallReview";
 import { useRegistrySearch } from "./useRegistrySearch";
-import { usePackInventory } from "../packs/usePackInventory";
-import type { InstalledPackList } from "../packs/model";
+import { toastFailure } from "@/ui/lib/failure";
+import { usePackInventory } from "@/ui/screens/packs/usePackInventory";
+import {
+  readRegistryAccount,
+  useRegistryAccount,
+  type InstalledPackList,
+} from "@/ui/screens/packs/model";
 
 const NO_SOURCES: PackWireSources = { plugins: [], target_packs: [] };
 
@@ -58,7 +61,7 @@ function LocalPacksPanel({
   const { actions } = useApp();
   const working = useWorkingNode();
   const installed = listing.packs;
-  const [account, setAccount] = useState<string | null>(null);
+  const account = useRegistryAccount();
   /* the registry pack whose page is open under its line */
   const [opened, setOpened] = useState<string | null>(null);
   const [token, setToken] = useState("");
@@ -77,20 +80,15 @@ function LocalPacksPanel({
       setProfiles(report.profiles.filter((profile) => profile.usable));
     } catch (error) {
       setSlots([]);
-      toast.error(errorText(error));
+      toastFailure("read the packs’ plugins", error);
     }
     try {
       setSources(await actions.listPackWireSources());
     } catch (error) {
       setSources(NO_SOURCES);
-      toast.error(errorText(error));
+      toastFailure("read what the packs can connect to", error);
     }
-    try {
-      const me = await actions.readPackAccount();
-      setAccount(me.account.username);
-    } catch {
-      setAccount(null);
-    }
+    await readRegistryAccount(actions, true);
   }, [actions]);
 
   useEffect(() => {
@@ -119,7 +117,7 @@ function LocalPacksPanel({
       await actions.bindPackPlugin(plugin, profile || null);
       await refresh();
     } catch (error) {
-      toast.error(errorText(error));
+      toastFailure("set the plugin’s model", error);
     } finally {
       setBusy(null);
     }
@@ -132,7 +130,7 @@ function LocalPacksPanel({
       setToken("");
       await refresh();
     } catch (error) {
-      toast.error(errorText(error));
+      toastFailure("sign in", error);
     } finally {
       setBusy(null);
     }
@@ -141,7 +139,7 @@ function LocalPacksPanel({
   async function signOut() {
     await actions
       .signOutOfPackRegistry()
-      .catch((error) => toast.error(errorText(error)));
+      .catch((error) => toastFailure("sign out", error));
     await refresh();
   }
 

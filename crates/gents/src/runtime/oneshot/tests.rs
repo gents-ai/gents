@@ -320,7 +320,6 @@ async fn oneshot_configured_output_gate_requires_real_write_and_respects_trigger
         Arc::make_mut(&mut behavior.agent).stream_liveness_timeout = Duration::from_secs(60);
         Arc::make_mut(&mut behavior.agent).deadline_duration = Duration::from_secs(120);
         let declaration = WriteToolDecl {
-            notification: None,
             tool_name: "write_oneshot_result".into(),
             collection: "OneshotOutput".into(),
             description: "Persist the required one-shot output.".into(),

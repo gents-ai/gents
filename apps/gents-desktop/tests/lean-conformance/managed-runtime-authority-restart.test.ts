@@ -5,7 +5,7 @@ import {
   authorityRestartPlan,
   type AuthorityRestartObservation,
   type AuthorityRestartPlan,
-} from "../../src/ui/lib/managedRuntimeAuthority";
+} from "@/ui/lib/managedRuntimeAuthority";
 import { runLeanGeneratorJson } from "./leanGenerator";
 
 type Case = AuthorityRestartObservation & { plan: AuthorityRestartPlan };

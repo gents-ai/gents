@@ -2,17 +2,17 @@ import { describe, expect, it } from "vitest";
 
 import type { DesktopSessionSnapshot } from "@source-inc/gents-desktop-client";
 
-import { createChatStore } from "../src/hooks/chatStore";
-import { createClientStore } from "../src/hooks/clientStore";
-import { createFleetStore } from "../src/hooks/fleetStore";
-import { createSelectionStore } from "../src/hooks/selectionStore";
-import { createSessionStore, writeSession } from "../src/hooks/sessionStore";
+import { createChatStore } from "@/hooks/chatStore";
+import { createClientStore } from "@/hooks/clientStore";
+import { createFleetStore } from "@/hooks/fleetStore";
+import { createSelectionStore } from "@/hooks/selectionStore";
+import { createSessionStore, writeSession } from "@/hooks/sessionStore";
 import {
   projectShell,
   projectionInputsOf,
   type ShellStores,
-} from "../src/hooks/shellProjection";
-import { createShellView } from "../src/hooks/shellView";
+} from "@/hooks/shellProjection";
+import { createShellView } from "@/hooks/shellView";
 import { shellStores } from "./shell-fixture";
 
 describe("the shell projection from the stores", () => {

@@ -5,9 +5,9 @@ use gents_store::graphql::{created_doc_id, escape_graphql_string};
 use gents_store::identity::{
     actor_holds_shared_backend_use, actor_tenant_active, agent_dispatch_tenant_active,
     create_tenant, enroll_tenant_member, enroll_tenant_member_receipt, ensure_default_tenant,
-    grant_shared_backend_to_tenant, observe_tenant_mailbox_candidates, reactivate_tenant,
-    resolve_agent_tier, revoke_tenant_member_receipt, suspend_tenant, KeyIdentity, NodeIdentity,
-    TenantRole, UserEnrollmentRole, TENANT_ENGINEER_NAC_PERMISSIONS,
+    grant_shared_backend_to_tenant, reactivate_tenant, resolve_agent_tier,
+    revoke_tenant_member_receipt, suspend_tenant, KeyIdentity, NodeIdentity, TenantRole,
+    UserEnrollmentRole, TENANT_ENGINEER_NAC_PERMISSIONS,
 };
 use gents_store::node_extension::Extensions;
 use gents_store::subscription_source::{current_auth_rev, UpdateSubscriptionSource};
@@ -223,29 +223,31 @@ async fn multi_tenant_access_isolation_matches_lean_against_real_defradb() {
             .expect("Node docID")
             .to_owned()
     };
-    let node_secret_created = runtime_access
-        .write(
-            "test.mt.node_secret",
-            &format!(
-                r#"mutation {{ create_BackendCredential(input: {{ node_did: "{}", credential_id: "node-secret-1" }}) {{ _docID }} }}"#,
-                escape_graphql_string(&node_did)
-            ),
-        )
+    // Another administrator stores it: whoever stores a secret owns the row.
+    let secret_admin: KeyIdentity = test_identity("mt-iso-secret-admin");
+    let secret_admin_did = identity::Did::new(secret_admin.did()).unwrap();
+    node_admin_access
+        .add_actor_relationship("Node", &node_doc, "administrator", &secret_admin_did)
         .await
-        .expect("create node-secret-1");
-    let node_secret_doc =
-        created_doc_id(&node_secret_created, "BackendCredential").expect("node-secret-1 docID");
-    runtime_access
-        .add_resource_relationship(
-            "BackendCredential",
-            &node_secret_doc,
-            "parent",
-            "nodes",
-            &node_doc,
-        )
+        .expect("grant secret admin");
+    gents_store::identity::GrantSet::AgentBaseline
+        .grant(&runtime_access, &secret_admin_did)
         .await
-        .expect("link node-secret-1 parent");
-    runtime_access
+        .expect("grant secret admin NAC");
+    let secret_admin_access = home.store.client_access(&secret_admin);
+    let node_secret_doc = create_signed_doc(
+        &secret_admin_access,
+        "test.mt.node_secret",
+        "BackendCredential",
+        gents_protocol::schemas::BACKEND_CREDENTIAL,
+        serde_json::json!({
+            "_nodeID": &node_doc,
+            "node_did": &node_did,
+            "credential_id": "node-secret-1",
+        }),
+    )
+    .await;
+    secret_admin_access
         .add_actor_relationship(
             "BackendCredential",
             &node_secret_doc,
@@ -260,7 +262,8 @@ async fn multi_tenant_access_isolation_matches_lean_against_real_defradb() {
         .write(
             "test.mt.pack_secret_a",
             &format!(
-                r#"mutation {{ create_PackSecret(input: {{ secret_id: "secret-a", node_did: "{}", tenant_id: "tenant-a", pack_coordinate: "demo/pack", updated_at: "2026-12-11T00:00:00Z" }}) {{ _docID }} }}"#,
+                r#"mutation {{ create_PackSecret(input: {{ _owning_tenantID: "{}", secret_id: "secret-a", node_did: "{}", tenant_id: "tenant-a", pack_coordinate: "demo/pack", updated_at: "2026-12-11T00:00:00Z" }}) {{ _docID }} }}"#,
+                escape_graphql_string(&tenant_a.tenant_doc_id),
                 escape_graphql_string(&node_did)
             ),
         )
@@ -268,16 +271,6 @@ async fn multi_tenant_access_isolation_matches_lean_against_real_defradb() {
         .expect("create secret-a");
     let tenant_secret_doc =
         created_doc_id(&tenant_secret_created, "PackSecret").expect("secret-a docID");
-    runtime_access
-        .add_resource_relationship(
-            "PackSecret",
-            &tenant_secret_doc,
-            "parent",
-            "tenants",
-            &tenant_a.tenant_doc_id,
-        )
-        .await
-        .expect("link secret-a parent");
     runtime_access
         .add_actor_relationship(
             "PackSecret",
@@ -295,6 +288,7 @@ async fn multi_tenant_access_isolation_matches_lean_against_real_defradb() {
         "InferenceBackendMetadata",
         gents_protocol::schemas::INFERENCE_BACKEND_METADATA,
         serde_json::json!({
+            "_nodeID": &node_doc,
             "node_did": &node_did,
             "backend_id": "backend-1",
             "name": "shared",
@@ -305,16 +299,6 @@ async fn multi_tenant_access_isolation_matches_lean_against_real_defradb() {
         }),
     )
     .await;
-    node_admin_access
-        .add_resource_relationship(
-            "InferenceBackendMetadata",
-            &backend_doc,
-            "parent",
-            "nodes",
-            &node_doc,
-        )
-        .await
-        .expect("link backend-1 parent");
     grant_shared_backend_to_tenant(node_admin_access, &backend_doc, &tenant_a.tenant_doc_id)
         .await
         .expect("grant shared backend to tenant-a");
@@ -350,6 +334,7 @@ async fn multi_tenant_access_isolation_matches_lean_against_real_defradb() {
         "AgentSession",
         gents_protocol::schemas::AGENT_SESSION,
         serde_json::json!({
+            "_agentID": &spec_agent_doc,
             "node_did": &node_did,
             "session_id": "sess-spec",
             "requester_did": user_a.did(),
@@ -561,13 +546,10 @@ async fn multi_tenant_enrollment_lifecycle_matches_lean_against_real_defradb() {
 /// End-to-end two-tenant runtime invariants on one live `SignedHome`:
 /// 1. Local ACP relationship write bumps `LocalAuthRevision` and wakes
 ///    `ChangeSubscription` immediately (`resync_required == true`, zero sleep).
-/// 2. `observe_tenant_mailbox_candidates` + `resolve_tenant_mailbox_recipient`
-///    routes Tenant B automated triggers ONLY to Tenant B's recipient (never
-///    Tenant A or `node_owner`) and fails closed when Tenant B is suspended.
-/// 3. `agent_dispatch_tenant_active` allows active tenant agents and immediately
+/// 2. `agent_dispatch_tenant_active` allows active tenant agents and immediately
 ///    blocks suspended tenant agents (preventing cached-credential dispatch).
 #[nuclei::test]
-async fn two_tenant_local_auth_rev_wake_mailbox_and_dispatch_suspension() {
+async fn two_tenant_local_auth_rev_wake_and_dispatch_suspension() {
     let home = SignedHome::start("mt-e2e-runtime", Extensions::none()).await;
     let node_did = home.node_did().to_owned();
     let runtime_access = home.node_access();
@@ -632,33 +614,7 @@ async fn two_tenant_local_auth_rev_wake_mailbox_and_dispatch_suspension() {
         "Local ACP wakeup must set resync_required so EventSource re-probes suppressed docs"
     );
 
-    // 2. Tenant B mailbox recipient resolution routes to Tenant B's designated
-    //    `tenants#mailbox_recipient`, never Tenant A or node_owner!
-    user_b_access
-        .add_actor_relationship(
-            "Tenant",
-            &tenant_b.tenant_doc_id,
-            "mailbox_recipient",
-            &identity::Did::new(recipient_b.did()).unwrap(),
-        )
-        .await
-        .expect("designate recipient-b on tenant-b");
-    let (active, designated, owners) =
-        observe_tenant_mailbox_candidates(&home.store.node, &node_did, "tenant-b", &user_b_access)
-            .await
-            .expect("observe tenant-b mailbox candidates");
-    assert!(active);
-    let resolved = gents_session::session::mailbox::resolve_tenant_mailbox_recipient(
-        active,
-        &designated,
-        &owners,
-        None,
-    );
-    assert_eq!(resolved.as_deref(), Some(recipient_b.did()));
-    assert_ne!(resolved.as_deref(), Some(user_a.did()));
-    assert_ne!(resolved.as_deref(), Some(home.user.did()));
-
-    // 3. Tenant B Agent dispatch gate (`agent_dispatch_tenant_active`): active -> true,
+    // 2. Tenant B Agent dispatch gate (`agent_dispatch_tenant_active`): active -> true,
     //    suspended -> false immediately!
     let agent_b_doc = create_signed_doc(
         &user_b_access,
@@ -732,11 +688,6 @@ async fn two_tenant_local_auth_rev_wake_mailbox_and_dispatch_suspension() {
             .expect("check suspended agent-b"),
         "suspended tenant-b agent must be blocked from inference/trigger dispatch"
     );
-    let (active_after, _, _) =
-        observe_tenant_mailbox_candidates(&home.store.node, &node_did, "tenant-b", &runtime_access)
-            .await
-            .expect("observe suspended tenant-b mailbox candidates");
-    assert!(!active_after, "suspended tenant-b mailbox must fail closed");
     // Tenant A remains completely unaffected!
     assert!(
         actor_tenant_active(&home.store.node, &node_did, user_a.did(), Some("tenant-a"))
@@ -2414,7 +2365,6 @@ async fn tenant_datastore_tool_surface_executes_create_and_query_tools_end_to_en
             fill: None,
         }],
         key_fields: None,
-        notification: None,
         output_obligation: None,
     };
     let query_decl = QueryToolDecl {

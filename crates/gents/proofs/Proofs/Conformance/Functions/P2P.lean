@@ -7,6 +7,7 @@ deriving instance Lean.ToJson for RegistryRefusal, RegistryRecovery
 
 attribute [conformance_function]
   peerOnline
+  peerRowVisible
   pairingReplicating
   pairingSubscribed
   pairingConnected

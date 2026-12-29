@@ -163,7 +163,12 @@ async fn load(txn: &ConfigApplyTxn<'_>, key: &str) -> Result<Option<Stored>, Rec
         "{{ CertifiedAssignmentState(filter: {{scope_key: {{_eq: \"{}\"}}}}, limit: 2) {{ _docID term height block_hash timestamp assigned }} }}",
         crate::graphql::escape_graphql_string(key)
     );
-    let response = txn.execute_for_decision(&query, &json!({})).await?;
+    let mut response = txn.execute_for_decision(&query, &json!({})).await?;
+    #[cfg(feature = "embedded-node")]
+    if let Some(node_did) = txn.local_node().and_then(|node| node.node_identity_did()) {
+        txn.retain_served_configuration(node_did, &mut response, &["CertifiedAssignmentState"])
+            .await?;
+    }
     let rows = state_rows(&response)?;
     if rows.is_empty() {
         return Ok(None);

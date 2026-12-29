@@ -11,22 +11,22 @@ import {
   loadRuntimeUxPlugin,
   retireRuntimeUxPlugin,
   unsupportedImports,
-} from "@/contrib/loader";
-import { installUxHost, type UxHost } from "@/contrib/plugin";
+} from "@/ui/contrib/loader";
+import { installUxHost, type UxHost } from "@/ui/contrib/plugin";
 import {
   resetUxPluginStore,
   setUxPluginEnabled,
   uxPluginRecords,
-} from "@/contrib/plugins-store";
-import { registry } from "@/contrib/registry";
+} from "@/ui/contrib/plugins-store";
+import { registry } from "@/ui/contrib/registry";
 import {
   AGENT_SECTIONS_AREA,
   NAV_AREA,
   PLUGIN_PAGE_AREA,
   SESSION_HEADER_ACTIONS_AREA,
   TRANSCRIPT_DIRECTIVE_AREA,
-} from "@/contrib/types";
-import { ALLOWED_SPECIFIERS, resetSdkImportMap } from "@/sdk/runtime";
+} from "@/ui/contrib/types";
+import { ALLOWED_SPECIFIERS, resetSdkImportMap } from "@/ui/sdk/runtime";
 import { fireEvent, render } from "@testing-library/react";
 import { createElement, Fragment } from "react";
 
@@ -169,7 +169,7 @@ describe("example plugins", () => {
     /* the nav row opens the plugin's own page, never the agent's configuration */
     const nav = registry.getArea(NAV_AREA).find((c) => c.id === "board:nav");
     const to = (nav!.data as { to: (ctx: unknown) => unknown }).to;
-    expect(to({ mailboxCount: 0, selectedNodeDid: null })).toEqual({
+    expect(to({ selectedNodeDid: null })).toEqual({
       name: "plugin",
       pluginId: "board",
     });

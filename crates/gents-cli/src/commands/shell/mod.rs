@@ -11,7 +11,7 @@ mod prefs;
 mod queue;
 mod sections;
 mod setup;
-mod sharing;
+pub(crate) mod sharing;
 mod source;
 mod tree;
 mod usage;

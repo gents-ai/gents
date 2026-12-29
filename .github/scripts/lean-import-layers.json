@@ -176,10 +176,6 @@
       "rust_owner": "gents-automation",
       "reason": "Goal instance of the hook contract"
     },
-    "Proofs.Automation.Hooks.Mailbox": {
-      "rust_owner": "gents-automation",
-      "reason": "Mailbox instance of the hook contract"
-    },
     "Proofs.Automation.Hooks.QueueScope": {
       "rust_owner": "gents-automation",
       "reason": "composes the Goal task instance"

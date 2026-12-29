@@ -2,7 +2,7 @@ use super::*;
 use gents_observe::triggers::engine::durable;
 use gents_protocol::trigger_delivery::{FireIdentity, TriggerFire};
 use gents_store::test_support::{
-    fixture_agent, fixture_agent_access, fixture_agent_did, fixture_root, FIXTURE_AGENT_NONCE,
+    fixture_agent, fixture_agent_access, fixture_root, FIXTURE_AGENT_NONCE,
 };
 use serde::Deserialize;
 
@@ -81,23 +81,70 @@ fn receipt(fire: &Fire, index: usize) -> TriggerFire {
     }
 }
 
-fn request_mutation(receipt: &TriggerFire) -> String {
-    request_mutation_as(receipt, &spy_test_agent().agent_did)
+async fn build_fire_request(
+    fire: &TriggerFire,
+    agent: &dyn gents_store::identity::NodeIdentity,
+) -> anyhow::Result<gents_protocol::request_admission::AgentRequestCreate> {
+    let spec = gents_session::request::lifecycle::materialize::pending_agent_request_spec(
+        gents_session::request::lifecycle::materialize::PendingAgentRequest {
+            node_did: &fire.identity.owner_did,
+            agent_did: agent.did(),
+            content: "contract task",
+            execution_origin: gents_session::request::lifecycle::ExecutionOrigin::Interactive,
+            trigger_lineage: gents_session::request::lifecycle::TriggerLineage {
+                trigger_id: Some(fire.identity.logical_trigger_id().to_owned()),
+                trigger_kind: Some("schedule".into()),
+                source_doc_id: None,
+                correlation: None,
+                trigger_context: None,
+            },
+            conversation_title: None,
+            workspace_lineage: None,
+            requester_did: None,
+            trigger_doc_id: Some("trigger-doc-contract"),
+        },
+        &fire.request_id,
+        &fire.session_id,
+        Some(&fire.fire_key),
+    )?;
+    gents_session::request::lifecycle::materialize::build_signed_request(
+        spec,
+        gents_session::request::lifecycle::materialize::RequestSigner::Identity(agent),
+    )
+    .await
 }
 
-fn request_mutation_as(receipt: &TriggerFire, agent_did: &str) -> String {
-    format!(
-        r#"mutation {{ create_AgentRequest(input: {{
-        request_id: "{}", node_did: "{}", session_id: "{}",
-        agent_did: "{}", content: "contract task", purpose: "normal", lifecycle_state: "pending",
-        created_at: "{}"
-    }}) {{ _docID }} }}"#,
-        escape_graphql_string(&receipt.request_id),
-        escape_graphql_string(&receipt.identity.owner_did),
-        escape_graphql_string(&receipt.session_id),
-        escape_graphql_string(agent_did),
-        escape_graphql_string(&receipt.created_at)
-    )
+/// Admits a fire through production `durable::stage_task_delivery_in_txn`,
+/// optionally advancing the admitted request / receipt to a post-admission
+/// fixture state when seeding crash-boundary preconditions.
+async fn admit_fire_through_production(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    fire: &TriggerFire,
+    create: &gents_protocol::request_admission::AgentRequestCreate,
+    post_lifecycle_state: Option<&str>,
+) -> anyhow::Result<durable::TaskDeliveryAdmission> {
+    let mut admit_fire = fire.clone();
+    admit_fire.goal_assignment_applied = false;
+    let admitted =
+        durable::stage_task_delivery_in_txn(txn, &admit_fire, true, true, create).await?;
+    if !admitted.duplicate {
+        if let Some(state) = post_lifecycle_state.filter(|state| *state != "pending") {
+            txn.execute(&format!(
+                "mutation {{ update_AgentRequest(filter: {{ _docID: {{ _eq: \"{}\" }} }}, input: {{ lifecycle_state: \"{}\" }}) {{ _docID }} }}",
+                escape_graphql_string(&admitted.request.doc_id),
+                escape_graphql_string(state),
+            ))
+            .await?;
+        }
+        if fire.goal_assignment_applied {
+            txn.execute(&format!(
+                "mutation {{ update_TriggerFire(filter: {{ fire_key: {{ _eq: \"{}\" }} }}, input: {{ goal_assignment_applied: true }}) {{ _docID }} }}",
+                escape_graphql_string(&fire.fire_key),
+            ))
+            .await?;
+        }
+    }
+    Ok(admitted)
 }
 
 #[test]
@@ -233,16 +280,17 @@ async fn generated_latest_delivery_admission_preserves_rejected_and_replayed_wor
                 let owner = &owner;
                 let agent_did = &agent_did;
                 Box::pin(async move {
-                    durable::stage_fire_receipt(txn, fire).await?;
-                    txn.execute_with_variables(
-                        "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                        &serde_json::json!({"input": {
+                    let request = gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!({
                             "request_id": fire.request_id, "node_did": owner,
                             "requester_did": owner, "session_id": fire.session_id,
                             "agent_did": agent_did, "purpose": "normal", "content": "prior work",
                             "lifecycle_state": pending_state.as_str(), "caused_by_trigger_id": fire.identity.trigger_id,
                             "caused_by_trigger_kind": "schedule", "created_at": fire.created_at
-                        }}),
+                        })).await;
+                    durable::stage_fire_receipt(txn, fire).await?;
+                    txn.execute_with_variables(
+                        "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
+                        &serde_json::json!({"input": request}),
                     ).await?;
                     Ok::<_, anyhow::Error>(())
                 })
@@ -326,13 +374,29 @@ async fn generated_latest_delivery_admission_preserves_rejected_and_replayed_wor
 #[nuclei::test]
 async fn generated_fire_transactions_are_atomic_and_owner_scoped() {
     for case in gents_lean_vocab::families::trigger_delivery_fire_admission::cases() {
-        let node_db = gents_store::test_support::TestStore::start(
+        let node_db = gents_store::test_support::TestStore::start_as(
             "generated-fire-transactions-are-atomic-a",
+            gents_store::identity::NodeIdentity::did(&fixture_root()),
             gents_observe::lifecycle_hooks::composition(),
         )
         .await;
         let node = node_db.node.clone();
         let pre: State = gents_lean_vocab::family::recode(&case.input.pre);
+        let f: Fire = gents_lean_vocab::family::recode(&case.input.fire);
+        let owners: std::collections::BTreeSet<String> = pre
+            .requests
+            .iter()
+            .map(|request| request.fire.identity.owner_did.clone())
+            .chain(std::iter::once(f.identity.owner_did.clone()))
+            .collect();
+        let mut owner_agents = rapidhash::RapidHashMap::default();
+        for (idx, owner) in owners.iter().enumerate() {
+            let nonce = format!("{:064x}", idx + 1);
+            crate::triggers::callback::seed_test_agent_with_nonce(&node, owner, &nonce).await;
+            let agent = fixture_agent(&nonce);
+            let access = fixture_agent_access(&node, &nonce);
+            owner_agents.insert(owner.clone(), (agent, access));
+        }
         for (index, request) in pre.requests.iter().enumerate() {
             let fire = receipt(&request.fire, index);
             let lifecycle = if request.terminal {
@@ -342,41 +406,37 @@ async fn generated_fire_transactions_are_atomic_and_owner_scoped() {
             } else {
                 "pending"
             };
-            let mutation = request_mutation(&fire).replace(
-                "lifecycle_state: \"pending\"",
-                &format!("lifecycle_state: \"{lifecycle}\""),
-            );
-            gents_store::config_client::ConfigAccess::transact_local_write(
-                &node,
-                None,
-                "test.seed_fire",
-                |txn| Box::pin(async { durable::stage_fire_request(txn, &fire, &mutation).await }),
-            )
-            .await
-            .unwrap();
+            let (agent, access) = &owner_agents[&fire.identity.owner_did];
+            let create = build_fire_request(&fire, agent.as_ref()).await.unwrap();
+            access
+                .transact_write("test.seed_fire", |txn| {
+                    let (fire, create) = (&fire, &create);
+                    Box::pin(async move {
+                        admit_fire_through_production(txn, fire, create, Some(lifecycle)).await
+                    })
+                })
+                .await
+                .unwrap();
         }
-        let f: Fire = gents_lean_vocab::family::recode(&case.input.fire);
         let fire = receipt(&f, pre.requests.len());
-        let mutation = request_mutation(&fire);
         let commit = case.input.commit;
-        let result = gents_store::config_client::ConfigAccess::transact_local_write(
-            &node,
-            None,
-            "test.fire_crash_boundary",
-            |txn| {
-                Box::pin(async {
-                    durable::stage_fire_request(txn, &fire, &mutation).await?;
+        let (agent, access) = &owner_agents[&fire.identity.owner_did];
+        let create = build_fire_request(&fire, agent.as_ref()).await.unwrap();
+        let result = access
+            .transact_write("test.fire_crash_boundary", |txn| {
+                let (fire, create) = (&fire, &create);
+                Box::pin(async move {
+                    durable::stage_task_delivery_in_txn(txn, fire, true, true, create).await?;
                     anyhow::ensure!(commit, "injected pre-commit crash");
                     Ok(())
                 })
-            },
-        )
-        .await;
-        let post = observed_delivery_state(
-            &gents_store::config_client::ConfigAccess::local(node.clone()),
-            FireIdentity::clone,
-        )
-        .await;
+            })
+            .await;
+        let observer = gents_store::config_client::ConfigAccess::local_as(
+            node.clone(),
+            identity::Did::new(node.node_identity_did().unwrap()).unwrap(),
+        );
+        let post = observed_delivery_state(&observer, FireIdentity::clone).await;
         case.check(
             gents_lean_vocab::families::trigger_delivery_fire_admission::AdmissionOutput {
                 source_allowed: gents_documents::event_trigger::outcome_source_allowed(
@@ -496,7 +556,9 @@ async fn restart_outcome_recovery_matches_modeled_crash_boundaries() {
             task_id: "recovery-task".into(),
             request_id: identity.request_id(),
             session_id: session.clone(),
-            goal_id: request.fire.goal_backed.then(|| "recovery-goal".into()),
+            goal_id: request.fire.goal_backed.then(|| {
+                gents_protocol::goal::deterministic_goal_id(&identity.owner_did, &session)
+            }),
             goal_objective: request.fire.goal_backed.then(|| "finish assignment".into()),
             goal_token_budget: None,
             goal_max_infrastructure_retries: None,
@@ -530,58 +592,34 @@ async fn restart_outcome_recovery_matches_modeled_crash_boundaries() {
         let agent = fixture_agent(FIXTURE_AGENT_NONCE);
         let terminal = request.terminal;
         let state = if terminal { "completed" } else { "pending" };
-        let agent_did = fixture_agent_did(FIXTURE_AGENT_NONCE);
-        let create_request = |request_id: &str, created_at: &str| {
-            format!(
-                r#"mutation {{create_AgentRequest(input: {{
-                request_id: "{}", node_did: "{}", session_id: "{}", agent_did: "{}",
-                purpose: "normal", lifecycle_state: "{state}", created_at: "{}"
-            }}) {{_docID}} }}"#,
-                escape_graphql_string(request_id),
-                escape_graphql_string(&fire.identity.owner_did),
-                escape_graphql_string(&session),
-                escape_graphql_string(&agent_did),
-                escape_graphql_string(created_at),
-            )
-        };
-        let request_mutation = create_request(&fire.request_id, "2026-01-01T00:00:00Z");
-        let replacement_mutation = create_request("recovery-replacement", "2026-01-01T00:00:01Z");
         let goal_status = pre.goals.first().map(|goal| goal.status.clone());
         let replaced = request.assignment_replaced;
         let published = !pre.outcomes.is_empty();
         let access = fixture_agent_access(&node, FIXTURE_AGENT_NONCE);
-        access
+        let create = build_fire_request(&fire, agent.as_ref()).await.unwrap();
+        let session_doc = access
             .transact_write("test.seed_terminal_outcome_boundary", |txn| {
-                let (fire, request_mutation, goal_status) =
-                    (&fire, &request_mutation, &goal_status);
+                let (fire, create, goal_status) = (&fire, &create, &goal_status);
                 Box::pin(async move {
-                    gents_session::test_support::stage_agent_owned_session_in_txn(txn, &fire.identity.owner_did, &fire.session_id, None, "2026-01-01T00:00:00Z")
-                    .await?;
-                    durable::stage_fire_request(txn, fire, request_mutation).await?;
+                    let admitted =
+                        admit_fire_through_production(txn, fire, create, Some(state)).await?;
+                    let session_doc = gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
+                        txn,
+                        &fire.identity.owner_did,
+                        &fire.session_id,
+                    )
+                    .await?
+                    .expect("admitted session")
+                    .doc_id;
                     if goal_status.is_some() || replaced {
-                        let response = txn
-                            .execute(&format!(
-                                "{{AgentRequest(filter: {{request_id: {{_eq: \"{}\"}}}}) {{_docID}}}}",
-                                escape_graphql_string(&fire.request_id)
-                            ))
-                            .await?;
-                        let root = response["data"]["AgentRequest"][0]["_docID"]
-                            .as_str()
-                            .unwrap();
-                        let session = txn
-                            .execute(&format!(
-                                "{{AgentSession(filter: {{session_id: {{_eq: \"{}\"}}}}) {{_docID}}}}",
-                                escape_graphql_string(&fire.session_id)
-                            ))
-                            .await?;
                         txn.execute_with_variables(
                             "mutation($input: GoalMutationInputArg!) {create_Goal(input: $input) {_docID}}",
                             &serde_json::json!({"input": {
                                 "goal_id": fire.goal_id, "node_did": fire.identity.owner_did,
                                 "session_id": fire.session_id, "objective": "finish assignment",
-                                "session_doc_id": session["data"]["AgentSession"][0]["_docID"],
+                                "_filed_underID": session_doc, "session_doc_id": session_doc,
                                 "status": goal_status.as_deref().unwrap_or("active"),
-                                "assignment_root_request_doc_id": root,
+                                "assignment_root_request_doc_id": admitted.request.doc_id,
                             }}),
                         )
                         .await?;
@@ -601,19 +639,65 @@ async fn restart_outcome_recovery_matches_modeled_crash_boundaries() {
                         )
                         .await?;
                     }
-                    Ok::<_, anyhow::Error>(())
+                    Ok::<_, anyhow::Error>(session_doc)
                 })
             })
             .await
             .unwrap();
         if replaced {
+            let replacement_spec =
+                gents_session::request::lifecycle::materialize::pending_agent_request_spec(
+                    gents_session::request::lifecycle::materialize::PendingAgentRequest {
+                        node_did: &fire.identity.owner_did,
+                        agent_did: agent.did(),
+                        content: "contract task replacement",
+                        execution_origin:
+                            gents_session::request::lifecycle::ExecutionOrigin::Interactive,
+                        trigger_lineage: gents_session::request::lifecycle::TriggerLineage {
+                            trigger_id: None,
+                            trigger_kind: None,
+                            source_doc_id: None,
+                            correlation: None,
+                            trigger_context: None,
+                        },
+                        conversation_title: None,
+                        workspace_lineage: None,
+                        requester_did: None,
+                        trigger_doc_id: None,
+                    },
+                    "recovery-replacement",
+                    &fire.session_id,
+                    None,
+                )
+                .unwrap();
+            let replacement_create =
+                gents_session::request::lifecycle::materialize::build_signed_request(
+                    replacement_spec,
+                    gents_session::request::lifecycle::materialize::RequestSigner::Identity(
+                        agent.as_ref(),
+                    ),
+                )
+                .await
+                .unwrap();
+            let _ = &session_doc;
             access
                 .transact_write("test.seed_replaced_assignment", |txn| {
-                    let (fire, replacement_mutation) = (&fire, &replacement_mutation);
+                    let (fire, replacement_create) = (&fire, &replacement_create);
                     Box::pin(async move {
-                        let created = txn.execute(replacement_mutation).await?;
                         let replacement =
-                            gents_store::graphql::created_doc_id(&created, "AgentRequest")?;
+                            gents_session::request::lifecycle::runtime_publication::publish(
+                                txn,
+                                replacement_create,
+                            )
+                            .await?;
+                        if state != "pending" {
+                            txn.execute(&format!(
+                                "mutation {{ update_AgentRequest(filter: {{ _docID: {{ _eq: \"{}\" }} }}, input: {{ lifecycle_state: \"{}\" }}) {{ _docID }} }}",
+                                escape_graphql_string(&replacement),
+                                escape_graphql_string(state),
+                            ))
+                            .await?;
+                        }
                         txn.execute(&format!(
                             "mutation {{update_Goal(filter: {{session_id: {{_eq: \"{}\"}}}}, input: {{assignment_root_request_doc_id: \"{}\"}}) {{_docID}}}}",
                             escape_graphql_string(&fire.session_id),
@@ -735,21 +819,15 @@ async fn generated_terminal_outcome_action_traces_use_native_owners() {
             match action {
                 OutcomeAction::Admit { fire } => {
                     let receipt = receipt(&fire, index);
-                    let mutation = request_mutation_as(&receipt, agent.did());
+                    let create = build_fire_request(&receipt, agent.as_ref()).await.unwrap();
                     access
                         .transact_write("test.outcome_trace_admit", |txn| {
-                            let receipt = &receipt;
-                            let mutation = &mutation;
+                            let (receipt, create) = (&receipt, &create);
                             Box::pin(async move {
-                                gents_session::test_support::stage_agent_owned_session_in_txn(
-                                    txn,
-                                    &receipt.identity.owner_did,
-                                    &receipt.session_id,
-                                    None,
-                                    &receipt.created_at,
+                                durable::stage_task_delivery_in_txn(
+                                    txn, receipt, true, true, create,
                                 )
-                                .await?;
-                                durable::stage_fire_request(txn, receipt, mutation).await
+                                .await
                             })
                         })
                         .await
@@ -1085,13 +1163,15 @@ async fn generated_arrival_checkpoints_preserve_committed_delivery_across_crashe
         let pre: State = gents_lean_vocab::family::recode(&input.pre);
         for (index, request) in pre.requests.iter().enumerate() {
             let receipt = receipt(&adapt_fire(request.fire.clone()), index);
-            let mutation = request_mutation_as(&receipt, &binding.agent_did);
+            let create = build_fire_request(&receipt, selected.as_ref())
+                .await
+                .unwrap();
             agent
                 .transact_write("test.prior_arrival_admission", |txn| {
-                    let receipt = &receipt;
-                    let mutation = &mutation;
+                    let (receipt, create) = (&receipt, &create);
                     Box::pin(async move {
-                        durable::stage_fire_request(txn, receipt, mutation).await?;
+                        durable::stage_task_delivery_in_txn(txn, receipt, true, true, create)
+                            .await?;
                         Ok::<_, anyhow::Error>(())
                     })
                 })
@@ -1103,13 +1183,15 @@ async fn generated_arrival_checkpoints_preserve_committed_delivery_across_crashe
                 &adapt_fire(gents_lean_vocab::family::recode(&input.fire)),
                 pre.requests.len(),
             );
-            let mutation = request_mutation_as(&receipt, &binding.agent_did);
+            let create = build_fire_request(&receipt, selected.as_ref())
+                .await
+                .unwrap();
             let admitted: anyhow::Result<()> = agent
                 .transact_write("test.arrival_admission_crash", |txn| {
-                    let receipt = &receipt;
-                    let mutation = &mutation;
+                    let (receipt, create) = (&receipt, &create);
                     Box::pin(async move {
-                        durable::stage_fire_request(txn, receipt, mutation).await?;
+                        durable::stage_task_delivery_in_txn(txn, receipt, true, true, create)
+                            .await?;
                         anyhow::ensure!(commit, "injected crash before receipt/request commit");
                         Ok(())
                     })
@@ -1622,14 +1704,20 @@ async fn budget_fixture(
     .unwrap();
     let trigger_doc = apply_user_config(&client, &config, "handoff").await;
     let agent = agent_access(&db.node, &behavior);
-    let snapshot = snapshot_with_agent_and_schedules(behavior, RapidHashMap::new());
-    let (_tx, rx) = watch::channel(snapshot);
-    let materializer = ProductionMaterializer::new(db.node.clone(), rx);
     let task = ResolvedTask {
         task_id: "budget-task".into(),
         agent_did,
         ..resolved_task("work")
     };
+    let snapshot = snapshot_with_agent_and_schedules(
+        behavior,
+        RapidHashMap::from_iter([(
+            "handoff".to_owned(),
+            resolved_schedule("handoff", task.clone()),
+        )]),
+    );
+    let (_tx, rx) = watch::channel(snapshot);
+    let materializer = ProductionMaterializer::new(db.node.clone(), rx);
     (db, client, agent, materializer, task, owner, trigger_doc)
 }
 
@@ -1663,13 +1751,143 @@ fn budget_fire(owner: &str, document: &str, created_at: String) -> TriggerFire {
 
 const BUDGET_NOW: &str = "2030-01-01T12:00:00Z";
 
-async fn seed_receipt(agent: &gents_store::config_client::ConfigAccess, fire: &TriggerFire) {
+async fn seed_receipt(
+    agent: &gents_store::config_client::ConfigAccess,
+    fire: &TriggerFire,
+) -> bool {
     agent
         .transact_write("test.budget_receipt", |txn| {
-            Box::pin(async { durable::stage_fire_receipt(txn, fire).await })
+            Box::pin(async {
+                gents_session::test_support::stage_agent_owned_session_in_txn(
+                    txn,
+                    &fire.identity.owner_did,
+                    &fire.session_id,
+                    None,
+                    &fire.created_at,
+                )
+                .await?;
+                durable::stage_fire_receipt(txn, fire).await
+            })
+        })
+        .await
+        .unwrap()
+}
+
+async fn file_foreign_receipt(
+    client: &gents_store::config_client::ConfigAccess,
+    owner: &str,
+    agent_did: &str,
+    fire: &TriggerFire,
+) {
+    let mut receipt = serde_json::to_value(fire).unwrap();
+    receipt["actor_did"] = agent_did.into();
+    receipt["fire_sequence"] = 0.into();
+    let kind = ("TriggerFire", gents_protocol::schemas::TRIGGER_FIRE);
+    gents_session::test_support::file_row(client, owner, "elsewhere", agent_did, kind, receipt)
+        .await;
+}
+
+/// A receipt admits a fire only for the actor who filed it, and a number it
+/// holds in another actor's name is skipped rather than reused.
+#[nuclei::test]
+async fn a_receipt_another_actor_filed_admits_no_fire() {
+    let (_db, client, agent, _materializer, task, owner, _trigger) =
+        budget_fixture("receipt-of-another-actor").await;
+    let fire = budget_fire(&owner, "doc", BUDGET_NOW.to_owned());
+    file_foreign_receipt(&client, &owner, &task.agent_did, &fire).await;
+
+    assert!(seed_receipt(&agent, &fire).await);
+    assert!(!seed_receipt(&agent, &fire).await);
+}
+
+/// Another actor's receipt and requests naming a fire, its Trigger and its
+/// Agent neither recover the fire, gate it, count as it nor stop it.
+#[nuclei::test]
+async fn rows_another_actor_filed_leave_a_fire_alone() {
+    let (_db, client, agent, materializer, task, owner, trigger_doc) =
+        budget_fixture("rows-of-another-actor").await;
+    let agent_did = task.agent_did.as_str();
+    let fire = budget_fire(&owner, "doc", BUDGET_NOW.to_owned());
+    let goal_fire =
+        gents_observe::goal::task_goal_fire_identity(&owner, &task.task_id, &fire.fire_key);
+    file_foreign_receipt(&client, &owner, agent_did, &fire).await;
+    for (request_id, retry_key, state) in [
+        (&fire.request_id, &fire.fire_key, "completed"),
+        (&goal_fire.request_id, &goal_fire.retry_key, "processing"),
+    ] {
+        let request = serde_json::json!({
+            "request_id": request_id, "retry_key": retry_key, "purpose": "normal",
+            "node_did": owner, "agent_did": agent_did, "session_id": fire.session_id,
+            "content": "foreign", "lifecycle_state": state, "created_at": BUDGET_NOW,
+            "caused_by_trigger_id": "handoff", "caused_by_trigger_kind": "schedule",
+        });
+        let kind = ("AgentRequest", gents_protocol::schemas::AGENT_REQUEST);
+        gents_session::test_support::file_row(
+            &client,
+            &owner,
+            "elsewhere",
+            agent_did,
+            kind,
+            request,
+        )
+        .await;
+    }
+    let seen = agent
+        .execute(r#"{ AgentRequest(filter: {caused_by_trigger_id: {_eq: "handoff"}}) { _docID } TriggerFire { _docID } }"#)
+        .await
+        .unwrap();
+    assert_eq!(seen["data"]["AgentRequest"].as_array().unwrap().len(), 2);
+    assert_eq!(seen["data"]["TriggerFire"].as_array().unwrap().len(), 1);
+
+    let recover = || materializer.recover_admitted_fire(&fire.identity, &task);
+    assert_eq!(recover().await.unwrap(), None);
+    assert_eq!(
+        materializer
+            .recover_goal_task_fire(&task, &fire.fire_key)
+            .await
+            .unwrap(),
+        None
+    );
+    assert!(!materializer
+        .has_materialized_group_request(&owner, "handoff", &fire.fire_key)
+        .await
+        .unwrap());
+    assert!(!materializer
+        .has_active_runtime_request_for_trigger(&owner, "handoff", None)
+        .await
+        .unwrap());
+
+    let prepared = durable::PreparedFire {
+        receipt: fire.clone(),
+        target_existing: false,
+        create_session: false,
+        replace_prior: true,
+        event_source_generation: None,
+        max_fires_per_hour: 5,
+    };
+    let admitted = materializer
+        .materialize(FireMaterialization {
+            task: &task,
+            trigger_id: Some("handoff"),
+            trigger_kind: TriggerKind::Schedule,
+            trigger_doc_id: Some(&trigger_doc),
+            source_doc_id: None,
+            correlation: None,
+            trigger_context: None,
+            rendered_prompt: "work",
+            rendered_goal_objective: None,
+            durable_fire_key: &fire.fire_key,
+            delivery: Some(&prepared),
+            prepared_ids: None,
         })
         .await
         .unwrap();
+    assert_eq!(admitted, fire.request_id);
+    assert_eq!(recover().await.unwrap(), Some(fire.request_id.clone()));
+    assert!(materializer
+        .has_active_runtime_request_for_trigger(&owner, "handoff", None)
+        .await
+        .unwrap());
 }
 
 #[nuclei::test]

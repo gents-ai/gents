@@ -17,14 +17,14 @@ import { refreshSoon, staleTip } from "./turnControl";
 import { sessionKeyOf, shareUnchanged } from "./fleetStore";
 import { acceptsAsyncResult } from "./observationOrdering";
 import { createContextDetailsCache } from "./sessionContextDetails";
-import { isMobileTauriShell } from "../lib/shellPlatform";
+import { isMobileTauriShell } from "@/lib/shellPlatform";
 import { timingConfig } from "./timing";
 import { mobilePreviewQueue } from "./mobilePreviewQueue";
 import {
   mergeSessionTipSnapshot,
   sessionGoalReadOf,
 } from "@source-inc/gents-desktop-client";
-import { selectionMatches, type SessionLoadState } from "../lib/loadingStatus";
+import { selectionMatches, type SessionLoadState } from "@/lib/loadingStatus";
 import type { SelectionStore } from "./selectionStore";
 import {
   IDLE_LOAD,

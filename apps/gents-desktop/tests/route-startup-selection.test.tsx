@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { useFollowRoute } from "../src/ui/hooks/useFollowRoute";
+import { useFollowRoute } from "@/ui/hooks/useFollowRoute";
 import { node, renderIn, testApp } from "./app-fixture";
 
 const session = (nodeDid: string, sessionId: string, agentDid = "default") => ({

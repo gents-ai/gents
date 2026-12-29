@@ -306,7 +306,7 @@ mod tests {
                     deadline_expired: true,
                     deadline_age_ms: Some(60_000),
                     last_progress_at: None,
-                    last_progress_age_ms: 300_000,
+                    last_progress_age_ms: None,
                     progress_observation: crate::http::liveness::ProgressObservation::Unavailable,
                     request_hop: 0,
                     caused_by_parent_request_id: None,

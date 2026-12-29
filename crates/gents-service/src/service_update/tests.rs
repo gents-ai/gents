@@ -513,6 +513,203 @@ fn cold_backup_omits_transient_plugin_workers_without_touching_other_state() {
     assert!(!restored.join("run-worker").exists());
 }
 
+#[cfg(unix)]
+#[test]
+fn cold_backup_omits_ephemeral_artifact_directories_without_touching_persistent_state() {
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join("data");
+    let pack_installs = home.path().join("pack-installs/core");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("retained"), b"store").unwrap();
+    std::fs::create_dir_all(&pack_installs).unwrap();
+    std::fs::write(pack_installs.join("pack.json"), b"{}").unwrap();
+    for excluded in gents_store::local::home::COLD_BACKUP_EXCLUDED_ENTRIES {
+        let dir = home.path().join(excluded);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("artifact.bin"), b"ephemeral").unwrap();
+    }
+
+    let inventory = files::backup_inventory(home.path()).unwrap();
+    for excluded in gents_store::local::home::COLD_BACKUP_EXCLUDED_ENTRIES {
+        assert!(
+            !inventory.contains(&home.path().join(excluded)),
+            "backup_inventory must exclude {excluded}"
+        );
+    }
+    assert!(inventory.contains(&data));
+    assert!(inventory.contains(&home.path().join("pack-installs")));
+
+    let plan = fixture_plan(home.path());
+    let directory = operation_dir(home.path(), plan.id);
+    let _store = gents_store::local::home::lock_home_store(home.path()).unwrap();
+    files::cold_backup(&plan, &directory).unwrap();
+    let backup = directory.join("backup");
+    assert_eq!(
+        std::fs::read(backup.join("data/retained")).unwrap(),
+        b"store"
+    );
+    assert_eq!(
+        std::fs::read(backup.join("pack-installs/core/pack.json")).unwrap(),
+        b"{}"
+    );
+    for excluded in gents_store::local::home::COLD_BACKUP_EXCLUDED_ENTRIES {
+        assert!(
+            !backup.join(excluded).exists(),
+            "cold backup must omit {excluded}"
+        );
+        assert!(
+            home.path().join(excluded).join("artifact.bin").is_file(),
+            "live {excluded} must remain untouched"
+        );
+    }
+}
+
+#[nuclei::test]
+async fn same_build_reconfiguration_transitions_from_released_to_installed_without_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut receipt = Receipt {
+        operation_id: uuid::Uuid::new_v4(),
+        node_did: "node".into(),
+        phase: Phase::Released,
+        message: String::new(),
+        updated_at: String::new(),
+        directory: dir.path().into(),
+    };
+    files::write_json(&dir.path().join("receipt.json"), &receipt).unwrap();
+    assert!(
+        receipt
+            .transition(Action::Install(true), "binary install without backup")
+            .await
+            .is_err(),
+        "binary install must still require a cold backup"
+    );
+    receipt
+        .transition(
+            Action::InstallSameBuild(true),
+            "same-build settings installed",
+        )
+        .await
+        .unwrap();
+    assert_eq!(receipt.phase, Phase::Installed);
+}
+
+#[test]
+fn prune_finished_updates_removes_old_terminal_dirs_while_preserving_in_use_and_active() {
+    let root = tempfile::tempdir().unwrap();
+    let now = chrono::Utc::now();
+    let make_op = |phase: Phase, age_secs: i64| -> PathBuf {
+        let id = uuid::Uuid::new_v4();
+        let dir = root.path().join(id.to_string());
+        std::fs::create_dir_all(dir.join("backup")).unwrap();
+        let stamp = (now - chrono::Duration::seconds(age_secs)).to_rfc3339();
+        let receipt = Receipt {
+            operation_id: id,
+            node_did: "node".into(),
+            phase,
+            message: String::new(),
+            updated_at: stamp,
+            directory: dir.clone(),
+        };
+        files::write_json(&dir.join("receipt.json"), &receipt).unwrap();
+        std::fs::write(dir.join("plan.json"), b"{\"version\":1}").unwrap();
+        std::fs::write(dir.join("gents"), b"bin").unwrap();
+        let mtime =
+            std::time::SystemTime::now() - std::time::Duration::from_secs(age_secs.max(0) as u64);
+        let times = std::fs::FileTimes::new().set_modified(mtime);
+        std::fs::File::open(&dir).unwrap().set_times(times).unwrap();
+        dir
+    };
+    let oldest_in_use = make_op(Phase::Healthy, 500);
+    let old_failed = make_op(Phase::Failed, 400);
+    let old_healthy = make_op(Phase::Healthy, 300);
+    // Pre-acceptance Registered past grace -> abandonedUnlocked -> marked Failed & pruned.
+    let abandoned_pre_acceptance = make_op(Phase::Registered, 3 * 24 * 3600);
+    std::fs::write(abandoned_pre_acceptance.join("helper-ready.json"), b"{}").unwrap();
+    // Resumable post-acceptance Released even if old -> stays Active -> NEVER pruned!
+    let resumable_released = make_op(Phase::Released, 3 * 24 * 3600);
+    let active = make_op(Phase::Installed, 200);
+    let recent_a = make_op(Phase::Healthy, 100);
+    let recent_b = make_op(Phase::Healthy, 50);
+
+    // Fail closed when installed_program is None OR NotFound: nothing is pruned.
+    assert_eq!(
+        prune_finished_updates(root.path(), Some(&recent_b), None).unwrap(),
+        0
+    );
+    assert_eq!(
+        prune_finished_updates(
+            root.path(),
+            Some(&recent_b),
+            Some(&root.path().join("does-not-exist"))
+        )
+        .unwrap(),
+        0
+    );
+    assert!(old_failed.join("backup").is_dir());
+
+    let pruned = prune_finished_updates(
+        root.path(),
+        Some(&recent_b),
+        Some(&oldest_in_use.join("gents")),
+    )
+    .unwrap();
+    assert_eq!(pruned, 3);
+    assert!(
+        oldest_in_use.join("backup").is_dir() && oldest_in_use.join("gents").is_file(),
+        "in_use update dir payloads must be kept"
+    );
+    assert!(
+        active.join("backup").is_dir() && active.join("gents").is_file(),
+        "active unfinished update dir must be kept"
+    );
+    assert!(
+        resumable_released.join("backup").is_dir() && resumable_released.join("gents").is_file(),
+        "resumable post-acceptance update dir must NEVER be pruned"
+    );
+    assert!(
+        recent_a.join("backup").is_dir(),
+        "newest finished dirs within limit kept"
+    );
+    assert!(
+        recent_b.join("backup").is_dir(),
+        "current update dir must be kept"
+    );
+    for dir in [&old_failed, &old_healthy, &abandoned_pre_acceptance] {
+        assert!(
+            !dir.join("backup").exists(),
+            "heavy backup payload must be pruned"
+        );
+        assert!(
+            !dir.join("gents").exists(),
+            "staged binary payload must be pruned"
+        );
+        assert!(
+            dir.join("receipt.json").is_file() && dir.join("plan.json").is_file(),
+            "plan.json and receipt.json must survive pruning for CLI idempotency"
+        );
+    }
+    assert!(
+        !abandoned_pre_acceptance.join("helper-ready.json").exists(),
+        "helper-ready.json must be removed on pruned pre-acceptance op"
+    );
+    assert_eq!(
+        files::read_json::<Receipt>(&abandoned_pre_acceptance.join("receipt.json"))
+            .unwrap()
+            .phase,
+        Phase::Failed,
+        "pruned expired pre-acceptance op must be transitioned to Failed under receipt.lock"
+    );
+
+    // Consecutive sweeps must be idempotent and never wipe recent_a / recent_b
+    // even though pruning updated directory mtimes on pruned dirs.
+    assert_eq!(
+        prune_finished_updates(root.path(), None, Some(&oldest_in_use.join("gents"))).unwrap(),
+        0
+    );
+    assert!(recent_a.join("backup").is_dir());
+    assert!(recent_b.join("backup").is_dir());
+}
+
 #[test]
 fn unavailable_peer_status_cannot_report_a_healthy_isolated_node() {
     assert!(!execute::peers_reconnected(

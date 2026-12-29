@@ -5,11 +5,11 @@ import type {
   DesktopSessionSnapshot,
 } from "@source-inc/gents-desktop-client";
 
-import { CHAT_SEND_DEADLINE_MS } from "../src/hooks/chatDelivery";
-import { chat } from "../src/hooks/chatStore";
-import { createDesktopApp } from "../src/hooks/desktopApp";
-import { writeSession } from "../src/hooks/sessionStore";
-import { projectShell, projectionInputsOf } from "../src/hooks/shellProjection";
+import { CHAT_SEND_DEADLINE_MS } from "@/hooks/chatDelivery";
+import { chat } from "@/hooks/chatStore";
+import { createDesktopApp } from "@/hooks/desktopApp";
+import { writeSession } from "@/hooks/sessionStore";
+import { projectShell, projectionInputsOf } from "@/hooks/shellProjection";
 
 const NODE = "did:key:node";
 

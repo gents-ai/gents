@@ -10,8 +10,23 @@ import {
   REDUCED_MOTION_QUERY,
   type ReduceMotionPreference,
 } from "./motion";
+import {
+  applyContrast,
+  MORE_CONTRAST_QUERY,
+  type ContrastPreference,
+} from "./contrast";
 import { stepZoom, ZOOM_STEPS, type ZoomAction } from "./lib/zoom";
+import {
+  applyCodeSize,
+  CODE_SIZES,
+  DEFAULT_CODE_SIZE,
+  DEFAULT_CODE_THEMES,
+  restoreCodeThemes,
+  type CodeSize,
+  type CodeThemes,
+} from "./lib/codeAppearance";
 import type { NotifyKind } from "./lib/notify/events";
+import { restoreKeys, setChosenKeys, type KeyChoices } from "./commands/keys";
 import { NOTIFY_MINIMUMS, type NotifyMinimum } from "./lib/notify/length";
 
 export type NavMode = "hover" | "expanded" | "collapsed";
@@ -33,9 +48,16 @@ export type SentTurnPlacement = "follow" | "anchor";
     at its next safe step, or it waits for the turn to finish. */
 export type FollowUp = "steer" | "queue";
 
+/** How often each key tip was shown, or that its key has been used. */
+export type TipsSeen = Readonly<Record<string, number | "used">>;
+
 export type Preferences = {
   theme: ThemePreference;
+  contrast: ContrastPreference;
   reduceMotion: ReduceMotionPreference;
+  /** the colors files and changes are drawn in */
+  codeThemes: CodeThemes;
+  codeSize: CodeSize;
   nav: NavMode;
   /** the rail and sidebar put away entirely on a wide window, whatever
       `nav` is; the phone's menu is unaffected */
@@ -77,27 +99,27 @@ export type Preferences = {
   starterPacksDismissed: string[];
   /** local nodes whose things to try were shown and closed, by node DID */
   thingsToTrySeen: string[];
+  /** whether New session shows a key worth knowing */
+  keyTips: boolean;
+  /** the tips met on this device, by command id */
+  keyTipsSeen: TipsSeen;
+  /** the keys changed on this device, by command id */
+  keys: KeyChoices;
 };
 
 /** The side nav's items and sections in the order chosen, and which are
     shown. An entry absent from `order` keeps its place after the ordered
     ones of its group; one absent from `shown` takes its default. Ids are
     the nav's item and section ids, and a plugin's row is kept under its
-    contribution id. `recent` is how many recent sessions are listed, and
-    `listed` how many items each mailbox section lists, by section id. */
+    contribution id. `recent` is how many recent sessions are listed. */
 export type NavLayout = {
   order: string[];
   shown: Record<string, boolean>;
   recent?: RecentCount;
-  listed?: Record<string, ListedCount>;
 };
 
 export const RECENT_COUNTS = [5, 8, 12] as const;
 export type RecentCount = (typeof RECENT_COUNTS)[number];
-
-/** fewer than Recent's: these are things to act on, not to browse */
-export const LISTED_COUNTS = [3, 5, 8] as const;
-export type ListedCount = (typeof LISTED_COUNTS)[number];
 
 export const DEFAULT_NAV_LAYOUT: NavLayout = { order: [], shown: {} };
 
@@ -106,8 +128,6 @@ const NAV_MODES: readonly string[] = ["hover", "expanded", "collapsed"];
 const NOTIFY_ALL: Record<NotifyKind, boolean> = {
   finished: true,
   failed: true,
-  question: true,
-  mailbox: true,
 };
 
 function restoreNotify(
@@ -126,7 +146,10 @@ function restoreNotify(
 
 const initial = (): Preferences => ({
   theme: "system",
+  contrast: "system",
   reduceMotion: "system",
+  codeThemes: DEFAULT_CODE_THEMES,
+  codeSize: DEFAULT_CODE_SIZE,
   nav: "hover",
   navHidden: false,
   navCollapsed: "hover",
@@ -146,6 +169,9 @@ const initial = (): Preferences => ({
   pluginNotify: [],
   starterPacksDismissed: [],
   thingsToTrySeen: [],
+  keyTips: true,
+  keyTipsSeen: {},
+  keys: {},
 });
 
 /* only flags this build knows survive, so an unknown id is dropped on the
@@ -171,16 +197,10 @@ function restoreNavLayout(stored: unknown, defaults: NavLayout): NavLayout {
   const recent = (RECENT_COUNTS as readonly unknown[]).includes(saved.recent)
     ? (saved.recent as RecentCount)
     : undefined;
-  const listed: Record<string, ListedCount> = {};
-  if (typeof saved.listed === "object" && saved.listed !== null)
-    for (const [id, value] of Object.entries(saved.listed))
-      if ((LISTED_COUNTS as readonly unknown[]).includes(value))
-        listed[id] = value as ListedCount;
   return {
     order: Array.isArray(saved.order) ? storedStrings(saved.order) : defaults.order,
     shown,
     ...(recent ? { recent } : {}),
-    ...(Object.keys(listed).length > 0 ? { listed } : {}),
   };
 }
 
@@ -197,10 +217,18 @@ export function restorePreferences(
       saved.theme === "system" || saved.theme === "light" || saved.theme === "dark"
         ? saved.theme
         : defaults.theme,
+    contrast:
+      saved.contrast === "system" || saved.contrast === "more"
+        ? saved.contrast
+        : defaults.contrast,
     reduceMotion:
       saved.reduceMotion === "system" || saved.reduceMotion === "always"
         ? saved.reduceMotion
         : defaults.reduceMotion,
+    codeThemes: restoreCodeThemes(saved.codeThemes, defaults.codeThemes),
+    codeSize: (CODE_SIZES as readonly unknown[]).includes(saved.codeSize)
+      ? (saved.codeSize as CodeSize)
+      : defaults.codeSize,
     nav:
       typeof saved.nav === "string" && NAV_MODES.includes(saved.nav)
         ? (saved.nav as NavMode)
@@ -259,6 +287,13 @@ export function restorePreferences(
     thingsToTrySeen: Array.isArray(saved.thingsToTrySeen)
       ? storedStrings(saved.thingsToTrySeen)
       : defaults.thingsToTrySeen,
+    keyTips: typeof saved.keyTips === "boolean" ? saved.keyTips : defaults.keyTips,
+    keyTipsSeen: Object.fromEntries(
+      Object.entries(saved.keyTipsSeen ?? {}).filter(
+        ([, times]) => times === "used" || (Number.isInteger(times) && +times > 0),
+      ),
+    ),
+    keys: restoreKeys(saved.keys ?? defaults.keys),
   };
 }
 
@@ -271,6 +306,12 @@ const store = createStore<Preferences>()(
   }),
 );
 
+/* the commands answer to the keys chosen, here and in another window */
+setChosenKeys(store.getState().keys);
+store.subscribe((next, prev) => {
+  if (next.keys !== prev.keys) setChosenKeys(next.keys);
+});
+
 const navChoice = (nav: NavMode): Partial<Preferences> =>
   nav === "expanded" ? { nav } : { nav, navCollapsed: nav };
 
@@ -279,9 +320,20 @@ export const preferences = {
     store.setState({ theme });
     applyTheme(theme);
   },
+  setContrast(contrast: ContrastPreference) {
+    store.setState({ contrast });
+    applyContrast(contrast);
+  },
   setReduceMotion(reduceMotion: ReduceMotionPreference) {
     store.setState({ reduceMotion });
     applyReducedMotion(reduceMotion);
+  },
+  setCodeThemes(changed: Partial<CodeThemes>) {
+    store.setState(({ codeThemes }) => ({ codeThemes: { ...codeThemes, ...changed } }));
+  },
+  setCodeSize(codeSize: CodeSize) {
+    store.setState({ codeSize });
+    applyCodeSize(codeSize);
   },
   /** a mode chosen; open on hover or icons only is also what the sidebar
       collapses back to from now on */
@@ -311,6 +363,20 @@ export const preferences = {
   },
   setFollowUp(followUp: FollowUp) {
     store.setState({ followUp });
+  },
+  /** turned on again, tips start over, but for the keys already used */
+  setKeyTips(keyTips: boolean) {
+    const seen = Object.entries(store.getState().keyTipsSeen);
+    store.setState({
+      keyTips,
+      keyTipsSeen: Object.fromEntries(
+        seen.filter(([, times]) => !keyTips || times === "used"),
+      ),
+    });
+  },
+  keyTipsSeen: () => store.getState().keyTipsSeen,
+  setKeyTipsSeen(keyTipsSeen: TipsSeen) {
+    store.setState({ keyTipsSeen });
   },
   /** pins at the end, or at `at`, where an undone unpin puts it back */
   setPinned(sessionKey: string, pinned: boolean, at?: number) {
@@ -376,6 +442,10 @@ export const preferences = {
       thingsToTrySeen: toggled(store.getState().thingsToTrySeen, nodeDid, true),
     });
   },
+  /** the keys changed on this device, all of them */
+  setKeys(keys: KeyChoices) {
+    store.setState({ keys });
+  },
   setPluginNotify(key: string, kind: string, on: boolean) {
     store.setState({
       pluginNotify: toggled(
@@ -414,9 +484,11 @@ export function followOtherWindows() {
 }
 
 export function applyChosenAppearance() {
-  const { theme, reduceMotion } = store.getState();
+  const { theme, contrast, reduceMotion, codeSize } = store.getState();
   applyTheme(theme);
+  applyContrast(contrast);
   applyReducedMotion(reduceMotion);
+  applyCodeSize(codeSize);
 }
 
 export function usePreferences<T>(select: (preferences: Preferences) => T): T {
@@ -431,6 +503,9 @@ if (typeof matchMedia === "function") {
     system.setState({ theme: systemTheme() });
     if (store.getState().theme === "system") applyTheme("system");
   });
+  matchMedia(MORE_CONTRAST_QUERY).addEventListener("change", () =>
+    applyContrast(store.getState().contrast),
+  );
   matchMedia(REDUCED_MOTION_QUERY).addEventListener("change", () =>
     applyReducedMotion(store.getState().reduceMotion),
   );

@@ -238,15 +238,15 @@ theorem literal_query_filter_always_applies (f : Field) (lit : f.fill = .literal
 namespace Update
 
 /-- A declaration is well-formed when the collection is allowed for update
-(never protected, managed, or `MailboxItem`), every declared field satisfies
+(never protected or managed), every declared field satisfies
 `fieldWellFormed` and has a distinct name, any declared keys are distinct and
 never `_docID` or `_signer`, and at least one declared field is writable (not a
 lookup key). -/
-def wellFormedDeclaration (collection : String) (managed mailbox : Bool)
+def wellFormedDeclaration (collection : String) (managed : Bool)
     (fields : List Field) (keys : List String) : Bool :=
   let collectionAllowed :=
     !Documents.DatastoreProtection.writeDeclarationRefused
-      (protectedCollections.contains collection) managed mailbox && !mailbox
+      (protectedCollections.contains collection) managed
   let fieldNames := fields.map (·.name)
   let validFields :=
     !fields.isEmpty &&
@@ -340,7 +340,7 @@ def call (collection : String) (fields : List Field) (keys : List String)
     (supplied : List String) (request : Request) (matchCount : MatchCount)
     (acpAllowsUpdate : Bool) : Outcome :=
   if !DatastoreWrite.wellFormed collection then .refusedProtected
-  else if !wellFormedDeclaration collection false false fields keys then .refusedInvalid
+  else if !wellFormedDeclaration collection false fields keys then .refusedInvalid
   else if fields.any (fun f => f.fill != .caller && supplied.contains f.name) then
     .refusedRuntimeFilled
   else if !noUndeclaredArgs fields keys supplied then .refusedInvalid
@@ -368,7 +368,7 @@ theorem call_eq_updated_iff (collection : String) (fields : List Field)
     (acpAllowsUpdate : Bool) :
     call collection fields keys supplied request matchCount acpAllowsUpdate = .updated ↔
       DatastoreWrite.wellFormed collection = true ∧
-      wellFormedDeclaration collection false false fields keys = true ∧
+      wellFormedDeclaration collection false fields keys = true ∧
       fields.any (fun f => f.fill != .caller && supplied.contains f.name) = false ∧
       noUndeclaredArgs fields keys supplied = true ∧
       targetSupplied fields keys supplied = true ∧
@@ -380,7 +380,7 @@ theorem call_eq_updated_iff (collection : String) (fields : List Field)
   unfold call
   cases DatastoreWrite.wellFormed collection <;>
     simp only [Bool.not_false, Bool.not_true, ↓reduceIte, Bool.false_eq_true, true_and, false_and, reduceCtorEq]
-  cases wellFormedDeclaration collection false false fields keys <;>
+  cases wellFormedDeclaration collection false fields keys <;>
     simp only [Bool.not_false, Bool.not_true, ↓reduceIte, Bool.false_eq_true, true_and, false_and, reduceCtorEq]
   cases fields.any (fun f => f.fill != .caller && supplied.contains f.name) <;>
     simp only [↓reduceIte, Bool.false_eq_true, Bool.true_eq_false, true_and, false_and, reduceCtorEq]
@@ -396,11 +396,11 @@ theorem call_eq_updated_iff (collection : String) (fields : List Field)
     simp only [↓reduceIte, Bool.false_eq_true, Bool.true_eq_false, true_and, false_and, reduceCtorEq]
   cases matchCount <;> cases acpAllowsUpdate <;> simp
 
-theorem rejects_protected_collection (collection : String) (managed mailbox : Bool)
+theorem rejects_protected_collection (collection : String) (managed : Bool)
     (fields : List Field) (keys supplied : List String) (request : Request)
     (matchCount : MatchCount) (acpAllowsUpdate : Bool)
     (guarded : protectedCollections.contains collection = true) :
-    wellFormedDeclaration collection managed mailbox fields keys = false ∧
+    wellFormedDeclaration collection managed fields keys = false ∧
       call collection fields keys supplied request matchCount acpAllowsUpdate = .refusedProtected := by
   refine ⟨?_, ?_⟩
   · simp only [wellFormedDeclaration, Documents.DatastoreProtection.writeDeclarationRefused,

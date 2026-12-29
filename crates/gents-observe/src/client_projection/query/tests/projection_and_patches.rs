@@ -31,7 +31,9 @@ async fn pending_edit_request_patch_reads_only_selected_and_replacement_document
     let response = access
         .write(
             "test.pending_edit_request_patch",
-            r#"mutation {
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                r#"mutation {
                 retired: create_AgentRequest(input: {
                     request_id: "edit-retired",
                     purpose: "normal",
@@ -69,6 +71,8 @@ async fn pending_edit_request_patch_reads_only_selected_and_replacement_document
                     created_at: "2026-09-01T00:00:02Z"
                 }) { _docID }
             }"#,
+            )
+            .await,
         )
         .await
         .expect("seed edit and unrelated requests");
@@ -172,7 +176,9 @@ async fn fetch_doc_patch_returns_only_matching_rows() {
             created_at: "2026-05-07T00:00:01Z"
         }) { _docID }
     }"#;
-    let response = node.execute(mutation).await;
+    let response = node
+        .execute(&gents_store::test_support::filed_rows(&node, mutation).await)
+        .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
 
     let doc_ids: Vec<String> = response
@@ -226,7 +232,17 @@ async fn observer_snapshot_excludes_transcript_while_context_read_stays_authorit
         .expect("schemas");
     let response = node
         .execute(
-            r#"mutation {
+            r#"mutation { create_Agent(input: {
+                node_did: "did:test:selected", agent_did: "did:test:selected", creation_nonce: "selected", inference_profile_id: "fixture"
+            }) { _docID } }"#,
+        )
+        .await;
+    assert!(!response.has_errors(), "{:?}", response.errors);
+    let response = node
+        .execute(
+            &gents_store::test_support::filed_rows(
+                &node,
+                r#"mutation {
                 root: create_Node(input: {
                     node_did: "did:test:selected",
                     display_name: "selected",
@@ -250,6 +266,7 @@ async fn observer_snapshot_excludes_transcript_while_context_read_stays_authorit
                 tool: create_AgentToolCall(input: {
                     tool_call_key: "resident:tool:1",
                     session_id: "resident",
+                    node_did: "did:test:selected",
                     message_sequence: 1,
                     tool_name: "read"
                 }) { _docID }
@@ -267,6 +284,8 @@ async fn observer_snapshot_excludes_transcript_while_context_read_stays_authorit
                     created_at: "2026-08-26T00:00:01Z"
                 }) { _docID }
             }"#,
+            )
+            .await,
         )
         .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
@@ -318,80 +337,6 @@ async fn observer_snapshot_excludes_transcript_while_context_read_stays_authorit
         "resident:compaction:1"
     );
     assert_eq!(compaction_metadata[0].compacted_through_sequence, Some(1));
-}
-
-#[nuclei::test]
-async fn fetch_doc_patch_hydrates_mailbox_live_updates() {
-    let node = Arc::new(
-        gents_store::test_support::node_builder()
-            .build()
-            .await
-            .expect("node"),
-    );
-    ensure_runtime_schemas(node.as_ref())
-        .await
-        .expect("schemas");
-
-    // The client lists only items filed for its reader
-    // (`Identity.MailboxAccess.clientItems`).
-    let reader = node.node_identity_did().expect("fixture reader identity");
-    let response = node
-        .execute(&format!(
-            r#"mutation {{
-                create_MailboxItem(input: {{
-                    item_key: "session:wait-live:ask:1",
-                    requester_did: "{}",
-                    node_did: "did:test:agent",
-                    status: "open",
-                    kind: "ask",
-                    action: "start_request",
-                    title: "Live item",
-                    source_kind: "session",
-                    source_id: "wait-live",
-                    target_node_did: "did:test:agent",
-                    target_agent_did: "operator",
-                    created_at: "2026-08-25T00:00:00Z",
-                    updated_at: "2026-08-25T00:00:00Z"
-                }}) {{ _docID }}
-            }}"#,
-            gents_protocol::graphql::escape_graphql_string(reader)
-        ))
-        .await;
-    assert!(!response.has_errors(), "{:?}", response.errors);
-    let lookup = node
-        .execute(
-            r#"query {
-                MailboxItem(filter: { item_key: { _eq: "session:wait-live:ask:1" } }) {
-                    _docID
-                }
-            }"#,
-        )
-        .await;
-    assert!(!lookup.has_errors(), "{:?}", lookup.errors);
-    let doc_id = lookup
-        .data
-        .as_ref()
-        .and_then(|data| data.get("MailboxItem"))
-        .and_then(Value::as_array)
-        .and_then(|rows| rows.first())
-        .and_then(|row| row.get("_docID"))
-        .and_then(Value::as_str)
-        .expect("mailbox doc id");
-
-    let patch = fetch_doc_patch(
-        &gents_store::config_client::ConfigAccess::local_as(
-            node.clone(),
-            identity::Did::new(reader).expect("fixture DID"),
-        ),
-        "did:test:agent",
-        MAILBOX_ITEM_NAME,
-        &[doc_id],
-    )
-    .await
-    .expect("mailbox patch");
-    assert_eq!(patch.store.mailbox_items.len(), 1);
-    assert_eq!(patch.store.mailbox_items[0].title, "Live item");
-    assert!(supports_doc_patch_collection(MAILBOX_ITEM_NAME));
 }
 
 #[nuclei::test]
@@ -457,7 +402,9 @@ async fn load_chat_patch_reads_only_the_selected_local_session() {
             created_at: "2026-07-24T00:00:00Z"
         }) { _docID }
     }"#;
-    let response = node.execute(mutation).await;
+    let response = node
+        .execute(&gents_store::test_support::filed_rows(&node, mutation).await)
+        .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
 
     let selected_doc_id = response.data.as_ref().expect("mutation data")["first_request"][0]
@@ -703,10 +650,20 @@ async fn absent_session_is_empty_even_when_a_request_is_visible() {
     );
     let response = node
         .execute(
-            r#"mutation { create_AgentRequest(input: {
+            &gents_store::test_support::filed_rows(
+                &node,
+                r#"mutation { create_AgentRequest(input: {
         request_id: "request", purpose: "normal", node_did: "node", agent_did: "agent",
         session_id: "missing", content: "hello", lifecycle_state: "pending", created_at: "now"
     }) { _docID } }"#,
+            )
+            .await,
+        )
+        .await;
+    assert!(!response.has_errors(), "{:?}", response.errors);
+    let response = node
+        .execute(
+            r#"mutation { delete_AgentSession(filter: { session_id: { _eq: "missing" } }) { _docID } }"#,
         )
         .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
@@ -739,7 +696,9 @@ async fn load_chat_patch_uses_the_canonical_nullable_session_requester() {
     );
     let response = node
         .execute(
-            r#"mutation {
+            &gents_store::test_support::filed_rows(
+                &node,
+                r#"mutation {
                 session: create_AgentSession(input: {
                     session_id: "sess-public",
                     node_did: "did:test:agent",
@@ -759,6 +718,8 @@ async fn load_chat_patch_uses_the_canonical_nullable_session_requester() {
                     created_at: "2026-07-24T00:00:00Z"
                 }) { _docID }
             }"#,
+            )
+            .await,
         )
         .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
@@ -802,7 +763,9 @@ async fn title_request_patch_preserves_existence_without_public_projection() {
     access
         .write(
             "test.title_request_patch",
-            r#"mutation {
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                r#"mutation {
                 normal: create_AgentRequest(input: {
                     request_id: "patch-normal",
                     caused_by_parent_tool_call_doc_id: "parent-tool-physical",
@@ -827,6 +790,8 @@ async fn title_request_patch_preserves_existence_without_public_projection() {
                     created_at: "2026-07-24T00:00:01Z"
                 }) { _docID }
             }"#,
+            )
+            .await,
         )
         .await
         .expect("seed title and normal request rows");

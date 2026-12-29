@@ -11,20 +11,16 @@
 import { SquareArrowOutUpRight } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@gents/ui/components/button";
-import { useUxPluginRecords } from "@/contrib/plugins-store";
-import { PluginPagePane } from "@/contrib/react/plugin-page";
-import { useApp } from "@/app/AppContext";
-import { switchToNode } from "@/app/NodeSwitcher";
-import { PaneBar } from "@/app/PaneBar";
-import { useHomeDid, useSelectedNodeDid } from "@/hooks/useClient";
-import { errorText } from "../../lib/errorText";
-import {
-  closePluginWindow,
-  inNativeShell,
-  openPluginWindow,
-} from "../../lib/nativeShell";
-import { usePluginWindowOpen } from "@/app/pluginWindow";
-import { isMobileTauriShell } from "../../lib/shellPlatform";
+import { useUxPluginRecords } from "@/ui/contrib/plugins-store";
+import { PluginPagePane } from "@/ui/contrib/react/plugin-page";
+import { useApp } from "@/ui/app/AppContext";
+import { switchToNode } from "@/ui/app/NodeSwitcher";
+import { PaneBar } from "@/ui/app/PaneBar";
+import { useHomeDid, useSelectedNodeDid } from "@/ui/hooks/useClient";
+import { errorText } from "@/lib/errorText";
+import { closePluginWindow, inNativeShell, openPluginWindow } from "@/lib/nativeShell";
+import { usePluginWindowOpen } from "@/ui/app/pluginWindow";
+import { isMobileTauriShell } from "@/lib/shellPlatform";
 import { Hint } from "./Hint";
 
 /** `windowed`: the page fills a window of its own, so it offers no other */

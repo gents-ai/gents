@@ -4,14 +4,14 @@ import {
   BridgeInvokeError,
   type SessionRowsView,
 } from "@source-inc/gents-desktop-client";
-import { writeSession } from "../src/hooks/sessionStore";
-import { useHeldRows } from "../src/ui/lib/useHeldRows";
-import { messagePlaces, openAt } from "../src/ui/app/messagePlaces";
-import { resetSessionViews, sessionViews } from "../src/ui/app/sessionViews";
-import { useSelectedSession } from "../src/ui/hooks/useSelectedSession";
-import { TranscriptPanel } from "../src/ui/screens/Transcript";
-import { NO_PARENT } from "../src/ui/screens/parentWork";
-import { NO_WORKERS } from "../src/ui/screens/workers";
+import { writeSession } from "@/hooks/sessionStore";
+import { useHeldRows } from "@/ui/lib/useHeldRows";
+import { messagePlaces, openAt } from "@/ui/app/messagePlaces";
+import { resetSessionViews, sessionViews } from "@/ui/app/sessionViews";
+import { useSelectedSession } from "@/ui/hooks/useSelectedSession";
+import { TranscriptPanel } from "@/ui/screens/Transcript";
+import { NO_PARENT } from "@/ui/screens/parentWork";
+import { NO_WORKERS } from "@/ui/screens/workers";
 import { node, publish, renderRouted, testApp } from "./app-fixture";
 import { deferred } from "./deferred";
 import { assistantMessage, sessionSnapshot } from "./timeline-fixture";

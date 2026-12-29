@@ -129,24 +129,38 @@ impl BackendCredential {
     }
 }
 
+/// The credential filed under the Node of `node_did`. A credential ID is unique
+/// only within one Node, so a row filed elsewhere under the same ID is not read.
 pub async fn backend_credential_in_txn(
     reader: &dyn gents_store::config_client::ConfigRead,
+    node_did: &str,
     credential_id: &str,
 ) -> Result<BackendCredential, BackendCredentialError> {
+    let node = gents_store::graphql::escape_graphql_string(node_did);
     let id = gents_store::graphql::escape_graphql_string(credential_id);
     let query = format!(
-        r#"{{ BackendCredential(filter: {{credential_id: {{_eq: "{id}"}}}}, limit: 2) {{ credential_id node_did provider_kind endpoint version secret }} }}"#
+        r#"{{ Node(filter: {{node_did: {{_eq: "{node}"}}}}) {{ _docID }} BackendCredential(filter: {{credential_id: {{_eq: "{id}"}}}}) {{ _nodeID credential_id node_did provider_kind endpoint version secret }} }}"#
     );
     let response = reader
         .execute_read(&query)
         .await
         .map_err(|error| BackendCredentialError::Read(error.into()))?;
-    let rows = gents_protocol::graphql::graphql_rows_from_response(&response, "BackendCredential");
-    if rows.len() != 1 {
+    let nodes = gents_protocol::graphql::graphql_rows_from_response(&response, "Node");
+    let node_doc = nodes
+        .first()
+        .and_then(|row| row["_docID"].as_str())
+        .ok_or(BackendCredentialError::MissingOrAmbiguous)?;
+    let mut rows =
+        gents_protocol::graphql::graphql_rows_from_response(&response, "BackendCredential");
+    rows.retain(|row| row["_nodeID"].as_str() == Some(node_doc));
+    let [row] = rows.as_mut_slice() else {
         return Err(BackendCredentialError::MissingOrAmbiguous);
+    };
+    if let Some(fields) = row.as_object_mut() {
+        fields.remove("_nodeID");
     }
     let credential: BackendCredential =
-        serde_json::from_value(rows[0].clone()).map_err(|_| BackendCredentialError::Invalid)?;
+        serde_json::from_value(row.take()).map_err(|_| BackendCredentialError::Invalid)?;
     if credential.credential_id != credential_id {
         return Err(BackendCredentialError::BindingMismatch);
     }
@@ -167,9 +181,11 @@ pub async fn put_backend_credential_in_txn(
     {
         return Err(BackendCredentialError::InvalidRotation.into());
     }
+    let node_doc = crate::registered_node_doc_in_txn(txn, &credential.node_did).await?;
+    let node = gents_store::graphql::escape_graphql_string(&node_doc);
     let id = gents_store::graphql::escape_graphql_string(&credential.credential_id);
     let query = format!(
-        r#"{{ BackendCredential(filter: {{credential_id: {{_eq: "{id}"}}}}, limit: 2) {{ _docID node_did version }} }}"#
+        r#"{{ BackendCredential(filter: {{_nodeID: {{_eq: "{node}"}}, credential_id: {{_eq: "{id}"}}}}, limit: 2) {{ _docID node_did version }} }}"#
     );
     let response = txn.execute(&query).await?;
     let rows = gents_protocol::graphql::graphql_rows_from_response(&response, "BackendCredential");
@@ -210,6 +226,7 @@ pub async fn put_backend_credential_in_txn(
         }
         Ok(changed)
     } else {
+        input["_nodeID"] = serde_json::Value::String(node_doc);
         let response = txn.execute_client_signed_create(
             "mutation($input: BackendCredentialMutationInputArg!) { create_BackendCredential(input: $input) { _docID } }",
             &serde_json::json!({"input": input}), gents_protocol::schemas::BACKEND_CREDENTIAL,
@@ -355,7 +372,7 @@ mod tests {
             &owner
                 .write(
                     "test.credential.backend",
-                    &format!("mutation {{create_InferenceBackendMetadata(input:{{node_did:\"{node_did}\",backend_id:\"backend\",name:\"backend\",provider_kind:\"OpenAiCompatible\",endpoint:\"http://localhost:8000/v1\",auth_kind:\"unauthenticated\"}}){{_docID}}}}"),
+                    &format!("mutation {{create_InferenceBackendMetadata(input:{{_nodeID:\"{node_doc}\",node_did:\"{node_did}\",backend_id:\"backend\",name:\"backend\",provider_kind:\"OpenAiCompatible\",endpoint:\"http://localhost:8000/v1\",auth_kind:\"unauthenticated\"}}){{_docID}}}}"),
                 )
                 .await?,
             "InferenceBackendMetadata",
@@ -364,32 +381,14 @@ mod tests {
             &owner
                 .write(
                     "test.credential.secret",
-                    &format!("mutation {{create_BackendCredential(input:{{node_did:\"{node_did}\",credential_id:\"credential\"}}){{_docID}}}}"),
+                    &format!("mutation {{create_BackendCredential(input:{{_nodeID:\"{node_doc}\",node_did:\"{node_did}\",credential_id:\"credential\"}}){{_docID}}}}"),
                 )
                 .await?,
             "BackendCredential",
         )?;
         let agent_did = identity::Did::new(agent.did())?;
         owner
-            .add_resource_relationship(
-                "InferenceBackendMetadata",
-                &backend,
-                "parent",
-                "nodes",
-                &node_doc,
-            )
-            .await?;
-        owner
             .add_actor_relationship("InferenceBackendMetadata", &backend, "reader", &agent_did)
-            .await?;
-        owner
-            .add_resource_relationship(
-                "BackendCredential",
-                &credential,
-                "parent",
-                "nodes",
-                &node_doc,
-            )
             .await?;
         owner
             .add_actor_relationship(

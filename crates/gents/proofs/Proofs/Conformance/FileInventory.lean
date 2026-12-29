@@ -51,7 +51,7 @@ theorem direct_reader_cases_pinned :
       match directSnapshot source.model actor admission with
       | .ok _ => true
       | .error _ => false) =
-    [true, false, false, false, false, false, true] := by native_decide
+    [true, false, false, false, false, true, true] := by native_decide
 
 deriving instance Lean.ToJson for Order.Window
 

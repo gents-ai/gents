@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { FLAGS } from "../src/ui/lib/flags";
+import { FLAGS } from "@/ui/lib/flags";
 import {
   flag,
   followOtherWindows,
@@ -10,7 +10,7 @@ import {
   restorePreferences,
   useFlag,
   type Preferences,
-} from "../src/ui/preferences";
+} from "@/ui/preferences";
 import { withFlags } from "./app-fixture";
 
 const FLAG = "sharing";
@@ -79,7 +79,10 @@ describe("reading a flag", () => {
 describe("flags read back from storage", () => {
   const defaults: Preferences = {
     theme: "light",
+    contrast: "system",
     reduceMotion: "system",
+    codeThemes: { light: "pierre-light", dark: "pierre-dark" },
+    codeSize: 12,
     nav: "hover",
     navHidden: false,
     navCollapsed: "hover",
@@ -93,12 +96,15 @@ describe("flags read back from storage", () => {
     openOn: null,
     hiddenNodes: [],
     hiddenAgents: [],
-    notify: { finished: true, failed: true, question: true, mailbox: true },
+    notify: { finished: true, failed: true },
     notifyMinSeconds: 0,
     notifyOffered: false,
     pluginNotify: [],
     starterPacksDismissed: [],
     thingsToTrySeen: [],
+    keyTips: true,
+    keyTipsSeen: {},
+    keys: {},
   };
 
   it("takes the defaults from preferences saved before there were flags", () => {

@@ -180,16 +180,18 @@ async fn create_signed_fixture_request(
         .as_str()
         .context("fixture session missing")?
         .to_owned();
+    let mutation = create
+        .graphql_mutation_selecting(gents_protocol::row::AGENT_REQUEST_FIELDS)
+        .map_err(anyhow::Error::msg)?;
+    let mutation = gents_store::test_support::filed_rows_as(access, &mutation).await;
     let response = access
         .transact_write("test.native_execution.create_signed_request", |txn| {
-            let mutation = create
-                .graphql_mutation_selecting(gents_protocol::row::AGENT_REQUEST_FIELDS)
-                .map_err(anyhow::Error::msg);
+            let mutation = &mutation;
             let actor = &actor;
             let agent_doc = &agent_doc;
             let session_doc = &session_doc;
             Box::pin(async move {
-                let response = txn.execute_local_response(&mutation?).await?;
+                let response = txn.execute_local_response(mutation).await?;
                 let request =
                     gents_session::request::watcher::agent_request_from_mutation_response(
                         &response,
@@ -376,7 +378,9 @@ impl NativeCanonicalExecution {
         &self,
         segment: &gents_protocol::output::OutputSegment,
     ) -> Result<String> {
-        let variables = gents_protocol::output::rows::output_segment_create_variables(segment)?;
+        let mut variables = gents_protocol::output::rows::output_segment_create_variables(segment)?;
+        variables["input"][gents_protocol::session::FILED_UNDER_ID] =
+            self.session_doc_id.clone().into();
         self.access
             .transact_write("test.native_execution.replicate_segment", |txn| {
                 let variables = &variables;

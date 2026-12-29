@@ -6,7 +6,7 @@
    text travels in the connect message, and the bootstrap mints an in-frame
    blob for it. A srcdoc frame inherits the shell's policy as well as its
    own; the bootstrap passes the shell's by hash, the blob by scheme. */
-import bootstrap from "../sandbox/bootstrap.js?raw";
+import bootstrap from "@/ui/sandbox/bootstrap.js?raw";
 
 export const RUNTIME_JS_URL = "/ux-sandbox/runtime.js";
 export const RUNTIME_CSS_URL = "/ux-sandbox/runtime.css";

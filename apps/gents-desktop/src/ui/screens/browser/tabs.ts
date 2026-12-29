@@ -10,7 +10,7 @@ import {
   browserSelect,
   inNativeShell,
   listenToWindow,
-} from "../../../lib/nativeShell";
+} from "@/lib/nativeShell";
 import { keyEventOf, type HandedKey } from "./handedKeys";
 import { nextSeq } from "./order";
 

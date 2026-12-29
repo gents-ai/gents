@@ -3,8 +3,8 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, afterAll, describe, expect, it, vi } from "vitest";
 import { renderIn, testApp } from "./app-fixture";
-import { ToolsPanel } from "../src/ui/screens/agent/ToolsPanel";
-import { ContextsPanel } from "../src/ui/screens/agent/ContextsPanel";
+import { ToolsPanel } from "@/ui/screens/agent/ToolsPanel";
+import { ContextsPanel } from "@/ui/screens/agent/ContextsPanel";
 import { deployment } from "./config-panel-wiring/fixtures";
 const originalPointerEvent = window.PointerEvent;
 beforeAll(() => {

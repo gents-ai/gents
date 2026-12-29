@@ -69,7 +69,7 @@ pub async fn load_session_review(
     for (scope, agent_did) in scopes {
         let (calls, unsettled) = load_calls(access, &scope).await?;
         working |= unsettled;
-        let changes = load_changes(access, &scope).await?;
+        let changes = load_changes(access, &scope, &calls).await?;
         unreadable_edits += calls
             .iter()
             .filter(|(doc_id, call)| {
@@ -211,25 +211,46 @@ async fn load_calls(
     Ok((calls, unsettled))
 }
 
+/// What the scope's Agent recorded for `calls`.
 async fn load_changes(
     access: &ConfigAccess,
     scope: &SessionScope,
+    calls: &BTreeMap<String, Call>,
 ) -> Result<BTreeMap<String, Vec<FileChangeMetadata>>> {
     use fields::tool_file_inventory as inventory;
+    let query = Query::select(
+        Selection::doc_id()
+            .field(inventory::TOOL_CALL_DOC_ID)
+            .field(inventory::CHANGES),
+    )
+    .filter(session_scope(
+        &scope.node_did,
+        &scope.session_id,
+        scope.requester_did.as_deref(),
+    ))
+    .render();
     let response = access
-        .read(
-            &Query::select(
-                Selection::doc_id()
-                    .field(inventory::TOOL_CALL_DOC_ID)
-                    .field(inventory::CHANGES),
-            )
-            .filter(session_scope(
-                &scope.node_did,
-                &scope.session_id,
-                scope.requester_did.as_deref(),
-            ))
-            .render(),
-        )
+        .transact_readonly("session_review.changes", |txn| {
+            let query = &query;
+            Box::pin(async move {
+                let mut response = txn.run(query).await?;
+                if let Some(rows) = response["data"]["ToolFileInventory"].as_array_mut() {
+                    rows.retain(|row| {
+                        row["tool_call_doc_id"]
+                            .as_str()
+                            .is_some_and(|call| calls.contains_key(call))
+                    });
+                }
+                gents_session::file_contents::retain_captured_rows_in_txn(
+                    txn,
+                    scope,
+                    &mut response,
+                    "ToolFileInventory",
+                )
+                .await?;
+                Ok::<_, anyhow::Error>(response)
+            })
+        })
         .await?;
     let mut changes = BTreeMap::<String, Vec<FileChangeMetadata>>::new();
     for row in rows(&response, "ToolFileInventory") {
@@ -307,15 +328,21 @@ mod tests {
             )
         };
         let response = node
-            .execute(&format!(
-                "mutation {{ done: {} running: {} }}",
-                call(
-                    "done",
-                    "completed",
-                    r#", completed_at: "2026-07-29T00:00:01Z""#
-                ),
-                call("running", "running", ""),
-            ))
+            .execute(
+                &gents_store::test_support::filed_rows(
+                    &node,
+                    &format!(
+                        "mutation {{ done: {} running: {} }}",
+                        call(
+                            "done",
+                            "completed",
+                            r#", completed_at: "2026-07-29T00:00:01Z""#
+                        ),
+                        call("running", "running", ""),
+                    ),
+                )
+                .await,
+            )
             .await;
         assert!(!response.has_errors(), "{:?}", response.errors);
         let access = ConfigAccess::local_as(

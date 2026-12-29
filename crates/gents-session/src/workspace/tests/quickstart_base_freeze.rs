@@ -51,6 +51,7 @@ async fn quickstart_freezes_base_without_fabricating_requests_or_writer_receipts
         let node_result = txn.execute_client_signed_create("mutation($input: NodeMutationInputArg!) { create_Node(input:$input) {_docID} }",
             &serde_json::json!({"input":{"node_did":runtime.did()}}), gents_protocol::schemas::NODE).await?;
         let node_doc = gents_store::graphql::created_doc_id(&node_result, "Node")?;
+        txn.add_actor_relationship("Node", &node_doc, "runtime_reader", &runtime.did().parse()?).await?;
         let agent_result = txn.execute_client_signed_create("mutation($input: AgentMutationInputArg!) { create_Agent(input:$input) {_docID} }",
             &serde_json::json!({"input":{"node_did":runtime.did(),"agent_did":binding.agent_did,"creation_nonce":binding.creation_nonce,"enabled":true,"inference_profile_id":"profile"}}), gents_protocol::schemas::AGENT).await?;
         let agent_doc = gents_store::graphql::created_doc_id(&agent_result, "Agent")?;

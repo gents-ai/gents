@@ -3,7 +3,7 @@ import type { DesktopClientSnapshot } from "./generated/DesktopClientSnapshot.js
 import type { InferenceBackendView } from "./generated/InferenceBackendView.js";
 import type { SavedRuntimeView } from "./generated/SavedRuntimeView.js";
 
-type NodeView = Omit<DeploymentView, "sessions" | "mailboxItems">;
+type NodeView = Omit<DeploymentView, "sessions">;
 
 export function isLocalNode(
   deployment: Pick<NodeView, "nodeDid" | "local">,

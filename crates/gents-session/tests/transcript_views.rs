@@ -105,7 +105,12 @@ async fn transcript_views_match_model_on_served_node() -> anyhow::Result<()> {
             .write_with_variables(
                 "test.transcript_views.message",
                 CREATE_AGENT_MESSAGE_MUTATION,
-                &transcript_message_create_variables(&message)?,
+                &gents_store::test_support::filed_create_variables_as(
+                    &owner,
+                    CREATE_AGENT_MESSAGE_MUTATION,
+                    transcript_message_create_variables(&message)?,
+                )
+                .await,
             )
             .await?;
         let doc = gents_store::graphql::created_doc_id(&response, "AgentMessage")?;
@@ -149,7 +154,12 @@ async fn transcript_views_match_model_on_served_node() -> anyhow::Result<()> {
             .write_with_variables(
                 "test.transcript_views.segment",
                 CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-                &output_segment_create_variables(&segment)?,
+                &gents_store::test_support::filed_create_variables_as(
+                    &owner,
+                    CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
+                    output_segment_create_variables(&segment)?,
+                )
+                .await,
             )
             .await?;
         let doc = gents_store::graphql::created_doc_id(&response, "AgentOutputSegment")?;
@@ -158,10 +168,17 @@ async fn transcript_views_match_model_on_served_node() -> anyhow::Result<()> {
             .await?;
         segment_ids.push(doc);
     }
+    let session_doc =
+        gents_store::test_support::bare_session(&db.node, db.node_identity.did(), "view-session")
+            .await;
+    owner
+        .add_actor_relationship("AgentSession", &session_doc, "reader", &reader_did)
+        .await?;
     let tool = Create::new(
         Input::new()
             .set(tool::TOOL_CALL_KEY, "view-tool")
             .set(tool::NODE_DID, db.node_identity.did())
+            .set(tool::FILED_UNDER_ID, &session_doc)
             .set(tool::SESSION_ID, "view-session")
             .set(tool::REQUESTER_DID, reader.did())
             .set(tool::REQUEST_DOC_ID, "view-request")
@@ -172,6 +189,7 @@ async fn transcript_views_match_model_on_served_node() -> anyhow::Result<()> {
         Input::new()
             .set(compaction::COMPACTION_KEY, "view-compaction")
             .set(compaction::NODE_DID, db.node_identity.did())
+            .set(compaction::FILED_UNDER_ID, &session_doc)
             .set(compaction::SESSION_ID, "view-session")
             .set(compaction::REQUESTER_DID, reader.did())
             .set(compaction::REQUEST_DOC_ID, "view-request")
@@ -182,6 +200,7 @@ async fn transcript_views_match_model_on_served_node() -> anyhow::Result<()> {
         Input::new()
             .set(reduction::REDUCTION_KEY, "view-reduction")
             .set(reduction::NODE_DID, db.node_identity.did())
+            .set(reduction::FILED_UNDER_ID, &session_doc)
             .set(reduction::SESSION_ID, "view-session")
             .set(reduction::REQUESTER_DID, reader.did())
             .set(reduction::REQUEST_ID, "view-request-id")

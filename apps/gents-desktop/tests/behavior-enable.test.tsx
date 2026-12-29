@@ -2,7 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AgentsPanel } from "../src/ui/screens/agent/BehaviorsPanel";
+import { AgentsPanel } from "@/ui/screens/agent/BehaviorsPanel";
 import { deployment } from "./config-panel-wiring/fixtures";
 import { renderIn, testApp } from "./app-fixture";
 
@@ -51,7 +51,7 @@ describe("enabling an agent", () => {
       .setup()
       .click(screen.getAllByRole("switch", { name: "Ops is disabled" })[0]!);
     await waitFor(() =>
-      expect(toast).toHaveBeenCalledWith(`Couldn’t turn it on: ${refusal}`),
+      expect(toast).toHaveBeenCalledWith("Couldn’t turn it on.", refusal),
     );
     expect(toast).toHaveBeenCalledTimes(1);
   });

@@ -39,12 +39,17 @@ fn edit_batch_decisions_match_the_lean_model() {
     gents_lean_vocab::families::edit_batch_decide::replay::<String>(|input| {
         let edits: Vec<EditMatch> = input.edits.iter().map(edit_match).collect();
         match decide_batch(&input.doc, &edits) {
-            BatchOutcome::Applied { result } => BatchOutput {
+            BatchOutcome::Applied {
+                result,
+                skipped_noops,
+            } => BatchOutput {
                 applied: Some(result),
+                skipped_noops: skipped_noops.into_iter().map(|i| i as u64).collect(),
                 refusals: Vec::new(),
             },
             BatchOutcome::Refused { refusals } => BatchOutput {
                 applied: None,
+                skipped_noops: Vec::new(),
                 refusals: refusals.into_iter().map(refusal_case).collect(),
             },
         }

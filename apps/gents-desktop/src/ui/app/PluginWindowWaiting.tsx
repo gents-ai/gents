@@ -1,5 +1,5 @@
 import { AsciiLoader } from "@gents/ui/components/ascii-loader";
-import type { DesktopStartupPhase } from "../../lib/loadingStatus";
+import type { DesktopStartupPhase } from "@/lib/loadingStatus";
 
 const FAILED: readonly DesktopStartupPhase[] = [
   "managed-server-error",

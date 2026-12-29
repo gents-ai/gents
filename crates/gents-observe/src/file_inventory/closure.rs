@@ -531,7 +531,8 @@ fn retain_reference_extent<'a>(
         selected,
     )?;
     for row in segments.iter().copied().filter(|row| {
-        row.segment.request_doc_id == closing.segment.request_doc_id
+        row.segment.session_id == closing.segment.session_id
+            && row.segment.request_doc_id == closing.segment.request_doc_id
             && row.segment.source == closing.segment.source
             && (row.doc_id == closing.doc_id
                 || row.segment.ordinal.is_some_and(|ordinal| ordinal < *extent))

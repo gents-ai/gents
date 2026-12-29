@@ -1,7 +1,7 @@
 import { useRef, type ComponentProps, type ReactNode } from "react";
 import { ExternalLink } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
-import { href, type Route } from "@/lib/router";
+import { href, type Route } from "@/ui/lib/router";
 import {
   Sheet,
   SheetContent,

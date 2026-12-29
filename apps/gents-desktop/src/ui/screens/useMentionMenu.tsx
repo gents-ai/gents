@@ -11,9 +11,9 @@ import {
   type ComposerTriggerItem,
 } from "@gents/ui/conversation";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import { matchScore, queryWords } from "../lib/search";
-import { listedSession, nodeOf } from "../../hooks/fleetStore";
-import { useFleet } from "../hooks/useFleet";
+import { matchScore, queryWords } from "@/ui/lib/search";
+import { listedSession, nodeOf } from "@/hooks/fleetStore";
+import { useFleet } from "@/ui/hooks/useFleet";
 import { agentName } from "./behavior";
 import { when } from "./time";
 

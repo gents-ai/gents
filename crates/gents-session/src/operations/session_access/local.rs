@@ -1,6 +1,8 @@
 use super::*;
 use chrono::Utc;
-use gents_protocol::document_query::fields::agent_session as session_fields;
+use gents_protocol::document_query::fields::{
+    agent_session as session_fields, session_access_grant as grant_fields,
+};
 use gents_protocol::operations::session::SessionRef;
 use gents_store::config_client::{ConfigApplyTxn, TransactionFailure};
 use gents_store::graphql::{created_doc_id, escape_graphql_string, single_mutation_document};
@@ -76,12 +78,12 @@ async fn grants_in_txn(
     subject_did: Option<&str>,
     role: Option<SessionAccessRole>,
 ) -> Result<Vec<GrantRow>> {
-    let mut filter = Filter::eq(fields::SESSION_DOC_ID, session_doc_id);
+    let mut filter = Filter::eq(grant_fields::SESSION_DOC_ID, session_doc_id);
     if let Some(subject) = subject_did {
-        filter = filter.and(Filter::eq(fields::SUBJECT_DID, subject));
+        filter = filter.and(Filter::eq(grant_fields::SUBJECT_DID, subject));
     }
     if let Some(role) = role {
-        filter = filter.and(Filter::eq(fields::ROLE, role.as_str()));
+        filter = filter.and(Filter::eq(grant_fields::ROLE, role.as_str()));
     }
     let rendered = Query::select(grant_selection()).filter(filter).render();
     decode_grants(&txn.run(&rendered).await?)

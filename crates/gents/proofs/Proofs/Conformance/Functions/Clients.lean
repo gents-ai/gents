@@ -3,6 +3,7 @@ import Proofs.Clients.AuthoredOutbox
 import Proofs.Clients.McpAdapter
 import Proofs.Clients.PrintSignal
 import Proofs.Clients.RuntimeAccess
+import Proofs.Clients.ClientShell.ApprovalKeyGuard
 import Proofs.Clients.ClientShell.ChatReadiness
 import Proofs.Clients.ClientShell.ObservationOrdering
 import Proofs.Clients.ClientShell.OptimisticSend
@@ -24,6 +25,14 @@ namespace ClientShell.Settings
 attribute [conformance_function] adoptSavedProjection
 
 end ClientShell.Settings
+
+namespace ClientShell.ApprovalKeyGuard
+
+deriving instance Lean.ToJson for PromptRenderMatch, KeyDecision
+
+attribute [conformance_function] decideApprovalKey
+
+end ClientShell.ApprovalKeyGuard
 
 namespace ClientOptimisticSend
 

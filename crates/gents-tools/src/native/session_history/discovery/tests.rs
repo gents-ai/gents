@@ -2,7 +2,7 @@ use super::*;
 use gents_loop::tool::Tool;
 use gents_store::identity::{KeyIdentity, NodeIdentity};
 use gents_store::node_scope::ContextCalls as _;
-use gents_store::test_support::{pin_fixed_signing_identity, PIN_FIXED_DID};
+use gents_store::test_support::{filed_rows, pin_fixed_signing_identity, PIN_FIXED_DID};
 use std::sync::Arc;
 
 async fn seed(
@@ -13,7 +13,7 @@ async fn seed(
     title: &str,
     closed: bool,
 ) {
-    ConfigAccess::write_local(node, "test.sessions.discovery", &format!(r#"mutation {{create_AgentSession(input: {{node_did: {},requester_did: {},session_id: {},agent_did: "engineer",created_at: "2025-01-01T00:00:00Z",closed_at: {},title: {{text: {},source: "user"}},tags: ["release"]}}) {{_docID}}}}"#,quoted(agent),requester.map(quoted).unwrap_or_else(||"null".into()),quoted(id),if closed {quoted("2025-01-02T00:00:00Z")}else{"null".into()},quoted(title))).await.unwrap();
+    ConfigAccess::write_local(node, "test.sessions.discovery", &filed_rows(node, &format!(r#"mutation {{create_AgentSession(input: {{node_did: {},requester_did: {},session_id: {},agent_did: "engineer",created_at: "2025-01-01T00:00:00Z",closed_at: {},title: {{text: {},source: "user"}},tags: ["release"]}}) {{_docID}}}}"#,quoted(agent),requester.map(quoted).unwrap_or_else(||"null".into()),quoted(id),if closed {quoted("2025-01-02T00:00:00Z")}else{"null".into()},quoted(title))).await).await.unwrap();
 }
 
 async fn call(tool: &SessionHistoryTool, params: Value) -> Value {
@@ -73,6 +73,10 @@ resources:
                             .id(gents_protocol::schemas::BuiltInPolicy::Household)
                     ),
                     &format!("@policy(id: \"{policy}\", resource: \"sessions\")"),
+                )
+                .replace(
+                    "    agent: Agent @immutable @policy(relation: \"parent\")\n",
+                    "",
                 ),
         )
         .await
@@ -183,7 +187,11 @@ async fn discovery_counts_and_pages_canonical_sessions_without_requests() {
         ConfigAccess::write_local(
             &node,
             "test.sessions.scan_bound",
-            &format!("mutation {{create_AgentRequest(input: [{rows}]) {{_docID}}}}"),
+            &filed_rows(
+                &node,
+                &format!("mutation {{create_AgentRequest(input: [{rows}]) {{_docID}}}}"),
+            )
+            .await,
         )
         .await
         .unwrap();
@@ -312,6 +320,13 @@ async fn transcript_search_reconstructs_canonical_text_and_pages_hits() {
         },
     )
     .await;
+    ConfigAccess::write_local(
+        &node,
+        "test.sessions.removed",
+        r#"mutation { delete_AgentSession(filter: { session_id: { _eq: "foreign" } }) { _docID } }"#,
+    )
+    .await
+    .unwrap();
     let tool = SessionHistoryTool::new(
         node.clone(),
         owner.did(),
@@ -441,5 +456,153 @@ async fn transcript_search_reconstructs_canonical_text_and_pages_hits() {
     .await;
     assert_eq!(second["messages"][0]["sequence"], 2);
     assert!(second["next_cursor"].is_null());
+
+    let tail_one = call(
+        &tool,
+        json!({"argv":["transcript","work"],"options":{"limit":1,"tail":true}}),
+    )
+    .await;
+    assert_eq!(tail_one["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(tail_one["messages"][0]["sequence"], 2, "{tail_one}");
+    assert_eq!(tail_one["has_older"], json!(true), "{tail_one}");
+    assert_eq!(tail_one["older_to_sequence"], json!(1), "{tail_one}");
+    assert!(tail_one["next_cursor"].is_null(), "{tail_one}");
+
+    let tail_all = call(
+        &tool,
+        json!({"argv":["transcript","work"],"options":{"limit":6,"tail":true}}),
+    )
+    .await;
+    let seqs: Vec<u64> = tail_all["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|msg| msg["sequence"].as_u64().unwrap())
+        .collect();
+    assert_eq!(
+        seqs,
+        vec![1, 2],
+        "tail returns chronological order: {tail_all}"
+    );
+    assert!(tail_all.get("has_older").is_none(), "{tail_all}");
+
+    let tail_cursor_err = Tool::call(
+        &tool,
+        serde_json::from_value(json!({
+            "argv": ["transcript", "work"],
+            "options": {"tail": true, "cursor": first["next_cursor"]}
+        }))
+        .unwrap(),
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(
+        tail_cursor_err.contains("tail cannot be combined with cursor"),
+        "{tail_cursor_err}"
+    );
+
+    seed(&node, owner.did(), None, "long-tail", "Long Tail", false).await;
+    let oversized = "a".repeat(9_000);
+    for (sequence, text) in [(1, oversized.as_str()), (2, "newest reply")] {
+        gents_session::session::import_history_observation(
+            &node,
+            gents_session::session::HistoryObservation {
+                request_id: "long-tail-request",
+                session_id: "long-tail",
+                node_did: owner.did(),
+                requester_did: None,
+                text,
+                message_key_suffix: &format!("long-tail-{sequence}"),
+                sequence,
+                tool_call: None,
+            },
+        )
+        .await;
+    }
+    let long_tail = call(
+        &tool,
+        json!({"argv":["transcript","long-tail"],"options":{"limit":6,"tail":true}}),
+    )
+    .await;
+    let msgs = long_tail["messages"].as_array().unwrap();
+    assert_eq!(msgs.len(), 2, "{long_tail}");
+    assert_eq!(msgs[0]["sequence"], 1);
+    assert_eq!(msgs[0]["text_complete"], json!(false), "{long_tail}");
+    assert_eq!(msgs[1]["sequence"], 2);
+    assert_eq!(msgs[1]["text"], json!("newest reply"), "{long_tail}");
+    assert!(long_tail["next_cursor"].is_null(), "{long_tail}");
+
     node.shutdown().await.expect("shut down test node");
+}
+
+/// Another Agent that reads a session sees the children its Agent created,
+/// and no request the reader itself filed.
+#[nuclei::test]
+async fn a_granted_reader_sees_the_children_of_the_sessions_own_agent() {
+    use gents_session::test_support::{
+        file_row, no_lifecycle_plugins, AgentHome, ClaimedRequest, Stage,
+    };
+
+    let home = AgentHome::start_with("session-children", no_lifecycle_plugins()).await;
+    let parent = ClaimedRequest::client_signed(&home, &home.binding)
+        .ids("parent", "shared")
+        .drive(Stage::Executing)
+        .await;
+    let reader = home
+        .create_agent("Reader", &gents_documents::test_support::AdmitAllProfiles)
+        .await;
+    let reader_access = home.agent_access(&reader);
+    let reader_did: identity::Did = reader.agent_did.parse().unwrap();
+    let user = home.store.client_access(&home.user);
+    let session = user
+        .execute(r#"{ AgentSession(filter: { session_id: { _eq: "shared" } }) { _docID } }"#)
+        .await
+        .unwrap();
+    let session = session["data"]["AgentSession"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    user.add_actor_relationship("AgentSession", &session, "reader", &reader_did)
+        .await
+        .unwrap();
+    for (author, author_did, filed) in [
+        (&home.agent_access, home.agent_did(), "child"),
+        (&reader_access, reader.agent_did.as_str(), "unrelated"),
+    ] {
+        file_row(
+            author,
+            home.node_did(),
+            filed,
+            &reader.agent_did,
+            ("AgentRequest", gents_protocol::schemas::AGENT_REQUEST),
+            json!({
+                "purpose": "normal", "node_did": home.node_did(), "agent_did": author_did,
+                "requester_did": home.user.did(), "session_id": filed, "request_id": filed,
+                "retry_key": filed, "content": "work", "lifecycle_state": "completed",
+                "created_at": "2026-01-01T00:00:00Z",
+                "caused_by_parent_request_doc_id": parent.doc_id,
+            }),
+        )
+        .await;
+    }
+    for caller in [home.agent_did(), reader.agent_did.as_str()] {
+        let tool = SessionHistoryTool::new(
+            home.node.clone(),
+            home.node_did(),
+            caller.parse::<identity::Did>().unwrap(),
+        );
+        let found = call(
+            &tool,
+            json!({"argv":["get","shared"],"options":{"details":true}}),
+        )
+        .await;
+        assert_eq!(
+            found["details"]["child_session_ids"],
+            json!(["child"]),
+            "{caller}"
+        );
+    }
+    home.node.shutdown().await.expect("node shutdown");
 }

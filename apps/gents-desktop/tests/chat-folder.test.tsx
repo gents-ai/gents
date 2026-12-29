@@ -7,9 +7,9 @@ import {
   recentFolders,
   sessionFolder,
   withFolder,
-} from "../src/hooks/chatFolders";
+} from "@/hooks/chatFolders";
 import type { DesktopApiAdapter } from "@source-inc/gents-desktop-client";
-import { createChatActions } from "../src/hooks/chatActions";
+import { createChatActions } from "@/hooks/chatActions";
 import { admittingProjection, shellStores } from "./shell-fixture";
 import { memorySendAttachments } from "./send-attachments-fixture";
 
@@ -69,7 +69,6 @@ const ran = (local: boolean) =>
           { sessionId: "worked", nodeDid: "node", cwd: "/work/ran" },
           { sessionId: "unnamed", nodeDid: "node" },
         ],
-        mailboxItems: [],
       },
     ],
     selection: { nodeDid: "node", sessionId: "worked" },
@@ -129,7 +128,7 @@ describe("sending with a chat folder", () => {
   it("sends no folder to another computer's node, and keeps the pick for this one", async () => {
     const sendChatMessage = vi.fn(acceptedChatReply);
     const stores = shellStores({
-      deployments: [{ nodeDid: "far", local: false, sessions: [], mailboxItems: [] }],
+      deployments: [{ nodeDid: "far", local: false, sessions: [] }],
       selection: { nodeDid: "far" },
     });
     stores.chat.setState({ folders: { "": "/work/notes" } });
@@ -169,7 +168,7 @@ describe("sending with a chat folder", () => {
   it("sends the new chat's folder as cwd and hands it to the session the send created", async () => {
     const sendChatMessage = vi.fn(acceptedChatReply);
     const stores = shellStores({
-      deployments: [{ nodeDid: "agent", local: true, sessions: [], mailboxItems: [] }],
+      deployments: [{ nodeDid: "agent", local: true, sessions: [] }],
       selection: { nodeDid: "agent" },
     });
     const actions = createChatActions({

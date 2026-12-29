@@ -100,7 +100,9 @@ async fn insert_request(node: &Arc<EmbeddedNode>, create: &AgentRequestCreate) -
         .transact_write("test.title_admission.create_request", |txn| {
             let mutation = &mutation;
             Box::pin(async move {
-                let response = txn.execute(mutation).await?;
+                let response = txn
+                    .execute(&gents_store::test_support::filed_rows_in_txn(txn, mutation).await)
+                    .await?;
                 let doc = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
                 txn.add_actor_relationship(
                     "AgentRequest",

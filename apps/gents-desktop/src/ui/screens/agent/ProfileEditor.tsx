@@ -1,4 +1,4 @@
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import { useState } from "react";
 import { deleteBlocker } from "./dependents";
 import type {
@@ -7,10 +7,10 @@ import type {
 } from "@source-inc/gents-desktop-client";
 import { DraftActions, NumberRow, TagsRow } from "./editors";
 import { profileBackend } from "./ProviderAccounts";
-import { useAccounts, useSetupCatalog } from "@/hooks/useProviders";
+import { useAccounts, useSetupCatalog } from "@/ui/hooks/useProviders";
 import { BackendSheet } from "./BackendSheet";
 import type { InferenceBackendView } from "@source-inc/gents-desktop-client";
-import { SetupScreen } from "../setup/SetupScreen";
+import { SetupScreen } from "@/ui/screens/setup/SetupScreen";
 import { newId, useDraft } from "./draft";
 import {
   PROFILE_NUMBERS,
@@ -25,12 +25,13 @@ import {
   InferenceModelControls,
   recommendedInferenceSettings,
   type InferenceSettingsDraft,
-} from "../inference/InferenceModelControls";
-import { useApp } from "@/app/AppContext";
+} from "@/ui/screens/inference/InferenceModelControls";
+import { useApp } from "@/ui/app/AppContext";
 import { useModelRecommendation } from "./useModelRecommendation";
 import { ProfileExecution } from "./ProfileExecution";
 import { ProfileModel } from "./ProfileModel";
 import { settingsForDraft, writeProfileDraft } from "./profileSave";
+import { tagsInUse } from "./tags";
 
 export function newProfileDocument(
   deployment: NodeView,
@@ -310,6 +311,7 @@ export function ProfileEditor({
           label="Tags"
           value={d.draft.tags}
           onChange={(v) => d.set("tags", v)}
+          suggestions={tagsInUse(deployment)}
         />
       </Group>
       <DraftActions

@@ -62,7 +62,14 @@ pub async fn desktop_owned_session(
     db.agent_access
         .transact_write("test.desktop_parent", |txn| {
             let desktop_mutation = &desktop_mutation;
-            Box::pin(async move { Ok::<_, anyhow::Error>(txn.execute(desktop_mutation).await?) })
+            Box::pin(async move {
+                Ok::<_, anyhow::Error>(
+                    txn.execute(
+                        &gents_store::test_support::filed_rows_in_txn(txn, desktop_mutation).await,
+                    )
+                    .await?,
+                )
+            })
         })
         .await
         .unwrap();

@@ -9,8 +9,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@gents/ui/components/dropdown-menu";
-import type { NodeView } from "../../../hooks/fleetStore";
-import { href, type Route } from "@/lib/router";
+import type { NodeView } from "@/hooks/fleetStore";
+import { href, type Route } from "@/ui/lib/router";
 import { ChipsRow, MarkdownRow, RefRow } from "./editors";
 import { toolsInWords, toolsLabel } from "./automation";
 import { compactionInWords } from "./CompactionEditor";
@@ -18,7 +18,7 @@ import type { DraftState } from "./draft";
 import { packOrigin } from "./ListDetail";
 import { Group } from "./rows";
 import { rememberContextOrigin } from "./contextOrigin";
-import { useApp } from "@/app/AppContext";
+import { useApp } from "@/ui/app/AppContext";
 import {
   contextFields,
   DUPLICATE,
@@ -319,7 +319,8 @@ export function AgentContextFrame({
               error={errors.toolsId}
               items={deployment.tools.map((t) => ({
                 value: t.tools_id,
-                label: `${toolsLabel(deployment, t)} · ${toolsInWords(t)}`,
+                label: toolsLabel(deployment, t),
+                hint: toolsInWords(t),
                 pack: packOrigin(t.tags),
               }))}
               createLabel="New tools…"

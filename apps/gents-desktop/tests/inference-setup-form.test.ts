@@ -10,7 +10,7 @@ import {
   setupFormReducer,
   type SetupEvent,
   type SetupForm,
-} from "../src/ui/screens/setup/inferenceSetupForm";
+} from "@/ui/screens/setup/inferenceSetupForm";
 
 const run = (form: SetupForm, ...events: SetupEvent[]) =>
   events.reduce(setupFormReducer, form);

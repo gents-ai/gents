@@ -14,13 +14,13 @@ import {
   resetUxPluginStore,
   uxDecisions,
   uxPluginRecords,
-} from "../src/ui/contrib/plugins-store";
-import { registry } from "../src/ui/contrib/registry";
-import { PLUGIN_PAGE_AREA } from "../src/ui/contrib/types";
-import { parseRoute, pathFor } from "../src/ui/lib/router";
-import { resetPreferences } from "../src/ui/preferences";
-import { PacksScreen } from "../src/ui/screens/PacksScreen";
-import { openSearch, SearchPalette } from "../src/ui/screens/SearchPalette";
+} from "@/ui/contrib/plugins-store";
+import { registry } from "@/ui/contrib/registry";
+import { PLUGIN_PAGE_AREA } from "@/ui/contrib/types";
+import { parseRoute, pathFor } from "@/ui/lib/router";
+import { resetPreferences } from "@/ui/preferences";
+import { PacksScreen } from "@/ui/screens/PacksScreen";
+import { openSearch, SearchPalette } from "@/ui/screens/SearchPalette";
 import {
   byAttention,
   partLabel,
@@ -36,16 +36,16 @@ import {
   rememberPacksAuthor,
   showPublisher,
   publisherOf,
-} from "../src/ui/screens/packs/model";
-import { resetDefaultPacks } from "../src/ui/screens/packs/useDefaultPacks";
-import { bareOriginCount, packSettings } from "../src/ui/screens/agent/packContents";
+} from "@/ui/screens/packs/model";
+import { resetDefaultPacks } from "@/ui/screens/packs/useDefaultPacks";
+import { bareOriginCount, packSettings } from "@/ui/screens/agent/packContents";
 import { renderIn, testApp } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 import { deferred } from "./deferred";
 
 const windows = vi.hoisted(() => ({ can: false, opened: [] as string[] }));
-vi.mock("../src/ui/screens/PluginPageScreen", async (original) => ({
-  ...(await original<typeof import("../src/ui/screens/PluginPageScreen")>()),
+vi.mock("@/ui/screens/PluginPageScreen", async (original) => ({
+  ...(await original<typeof import("@/ui/screens/PluginPageScreen")>()),
   canOpenPageWindows: () => windows.can,
   openPageWindow: (pluginId: string) => void windows.opened.push(pluginId),
 }));
@@ -140,6 +140,17 @@ function show(item?: string, api: Record<string, unknown> = {}) {
   renderIn(app, <PacksScreen item={item} />);
   return app;
 }
+
+describe("with no packs installed", () => {
+  it("leads to the registry", async () => {
+    show(undefined, { listInstalledPacks: async () => ({ packs: [] }) });
+    const empty = await screen.findByRole("region", { name: "No packs installed yet" });
+    fireEvent.click(within(empty).getByRole("button", { name: "Browse the registry" }));
+    expect(
+      screen.getByRole("tab", { name: /Registry/ }).getAttribute("aria-selected"),
+    ).toBe("true");
+  });
+});
 
 describe("a pack's parts", () => {
   it("groups what a pack added by kind, its plugins' pages last", () => {
@@ -807,11 +818,11 @@ describe("the Packs page", () => {
   });
 
   it("lists a pack's versions without Install on a node it can't install on", async () => {
+    const installPack = vi.fn();
     const app = testApp({
       api: {
-        installPack: async () => {
-          throw new Error("not previewed in this test");
-        },
+        installPack,
+        listInstalledPacks: async () => ({ packs: [] }),
         packInfo: async () => ({
           latest: "1.1.0",
           versions: [{ version: "1.0.0" }, { version: "1.1.0" }],
@@ -823,10 +834,49 @@ describe("the Packs page", () => {
     const versions = await screen.findByRole("region", { name: "Versions" });
     expect(within(versions).getByText("1.0.0")).toBeInTheDocument();
     expect(within(versions).queryByRole("button")).toBeNull();
+    expect(await screen.findByText(/Not installed · 1.1.0/)).toBeInTheDocument();
+    expect(installPack).not.toHaveBeenCalled();
   });
 });
 
 describe("where Packs is reached", () => {
+  it("searches only the selected node's packs when switching between nodes", async () => {
+    const remoteDid = "did:key:remote";
+    const listInstalledPacks = vi.fn(async (did?: string) => ({
+      packs: [
+        {
+          ...research,
+          pack: did === remoteDid ? "demo/remote_docs" : "demo/local_docs",
+        },
+      ],
+    }));
+    const app = testApp({
+      api: { listInstalledPacks },
+      selection: { nodeDid: node.nodeDid },
+      snapshot: {
+        bootstrap,
+        client: { deployments: [node, { ...node, nodeDid: remoteDid, local: false }] },
+      },
+    });
+    renderIn(app, <SearchPalette />);
+    act(() => openSearch({ kind: "setting" }));
+    const input = screen.getByRole("combobox", { name: "Search" });
+    fireEvent.change(input, { target: { value: "local_docs" } });
+    expect(
+      await screen.findByRole("option", { name: /local_docs/ }),
+    ).toBeInTheDocument();
+    act(() => app.actions.selectNode(remoteDid));
+    expect(screen.queryByRole("option", { name: /local_docs/ })).toBeNull();
+    fireEvent.change(input, { target: { value: "remote_docs" } });
+    expect(
+      await screen.findByRole("option", { name: /remote_docs/ }),
+    ).toBeInTheDocument();
+    expect(listInstalledPacks).toHaveBeenCalledWith(remoteDid);
+    act(() => app.actions.selectNode(node.nodeDid));
+    expect(screen.queryByRole("option", { name: /remote_docs/ })).toBeNull();
+    expect(listInstalledPacks).toHaveBeenCalledTimes(2);
+  });
+
   it("has a route that reads back what it wrote", () => {
     for (const route of [
       { name: "packs" as const },

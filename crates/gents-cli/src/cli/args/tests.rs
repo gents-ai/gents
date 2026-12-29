@@ -120,7 +120,6 @@ fn grouped_commands_parse() {
         &["automation", "goal"],
         &["automation", "task"],
         &["automation", "job"],
-        &["automation", "mailbox"],
         &["accounts", "login", "codex"],
         &["accounts", "login", "grok"],
         &["accounts", "login", "claude"],
@@ -272,7 +271,6 @@ fn old_names_stop_working() {
         &["goal", "show"],
         &["task", "list"],
         &["job", "list"],
-        &["mailbox", "list"],
         &["tools", "explain"],
         &["mcp", "probe"],
         &["pack", "install"],
@@ -674,4 +672,177 @@ fn root_max_turns_requires_print_and_rejects_zero() {
         .expect("print with positive --max-turns parses");
     assert_eq!(cli.print.as_deref(), Some("hello"));
     assert_eq!(cli.max_turns, Some(5));
+}
+
+#[test]
+fn root_version_flags_display_package_version() {
+    for flag in ["--version", "-V"] {
+        let error = Cli::try_parse_from(["gents", flag])
+            .err()
+            .unwrap_or_else(|| panic!("{flag} should stop with DisplayVersion"));
+        assert_eq!(error.kind(), ErrorKind::DisplayVersion, "{flag}");
+        assert!(
+            error.to_string().contains(env!("CARGO_PKG_VERSION")),
+            "{flag}: {error}"
+        );
+    }
+}
+
+#[test]
+fn config_skill_subcommands_accept_home_without_graphql_or_node_did() {
+    for argv in [
+        &["gents", "config", "skill", "list", "--home", "/tmp/h"][..],
+        &[
+            "gents",
+            "config",
+            "skill",
+            "show",
+            "--home",
+            "/tmp/h",
+            "--skill-id",
+            "research",
+        ][..],
+        &[
+            "gents",
+            "config",
+            "skill",
+            "add",
+            "--home",
+            "/tmp/h",
+            "--skill-id",
+            "research",
+            "--instructions",
+            "cite sources",
+        ][..],
+        &[
+            "gents",
+            "config",
+            "skill",
+            "rm",
+            "--home",
+            "/tmp/h",
+            "--skill-id",
+            "research",
+        ][..],
+        &[
+            "gents",
+            "config",
+            "skill",
+            "enable",
+            "--home",
+            "/tmp/h",
+            "--skill-id",
+            "research",
+        ][..],
+        &[
+            "gents",
+            "config",
+            "skill",
+            "disable",
+            "--home",
+            "/tmp/h",
+            "--skill-id",
+            "research",
+        ][..],
+        &[
+            "gents",
+            "config",
+            "skill",
+            "import",
+            "--home",
+            "/tmp/h",
+            "/tmp/skills",
+        ][..],
+        &[
+            "gents", "config", "skill", "export", "--home", "/tmp/h", "/tmp/out",
+        ][..],
+    ] {
+        Cli::try_parse_from(argv).unwrap_or_else(|err| panic!("failed to parse {argv:?}: {err}"));
+    }
+}
+
+#[test]
+fn workspace_root_rm_accepts_path_id_and_positional() {
+    let by_path = Cli::try_parse_from([
+        "gents",
+        "config",
+        "workspace-root",
+        "rm",
+        "--path",
+        "/tmp/repo",
+    ])
+    .expect("--path parses");
+    assert!(matches!(
+        by_path.command,
+        Some(Command::Config {
+            command: ConfigCommand::WorkspaceRoot {
+                command: WorkspaceRootCommand::Rm(args)
+            }
+        }) if args.path == Some(PathBuf::from("/tmp/repo"))
+    ));
+    Cli::try_parse_from(["gents", "config", "workspace-root", "rm", "--id", "bae-123"])
+        .expect("--id parses");
+    Cli::try_parse_from(["gents", "config", "workspace-root", "rm", "/tmp/repo"])
+        .expect("positional parses");
+    assert!(
+        Cli::try_parse_from([
+            "gents",
+            "config",
+            "workspace-root",
+            "rm",
+            "--path",
+            "/tmp/repo",
+            "--id",
+            "bae-123",
+        ])
+        .is_err(),
+        "--path and --id must conflict"
+    );
+}
+
+#[test]
+fn runtime_client_access_commands_parse() {
+    for argv in [
+        &[
+            "gents",
+            "runtime",
+            "client-access",
+            "list",
+            "--home",
+            "/tmp/h",
+            "--output",
+            "json",
+        ][..],
+        &[
+            "gents",
+            "runtime",
+            "client-access",
+            "approve",
+            "req-1",
+            "--home",
+            "/tmp/h",
+            "--output",
+            "json",
+        ][..],
+        &[
+            "gents",
+            "runtime",
+            "client-access",
+            "deny",
+            "req-1",
+            "--home",
+            "/tmp/h",
+        ][..],
+        &[
+            "gents",
+            "runtime",
+            "client-access",
+            "revoke",
+            "did:key:z6MkDevice",
+            "--home",
+            "/tmp/h",
+        ][..],
+    ] {
+        Cli::try_parse_from(argv).unwrap_or_else(|err| panic!("failed to parse {argv:?}: {err}"));
+    }
 }

@@ -5,9 +5,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DynamicWorkflowSummary } from "@source-inc/gents-desktop-client";
 import type { JobView } from "@source-inc/gents-desktop-client/generated/JobView";
 
-import { sessionDraftKey } from "../src/hooks/shellView";
-import { href } from "../src/ui/lib/router";
-import { WorkflowsPanel } from "../src/ui/screens/agent/WorkflowsPanel";
+import { sessionDraftKey } from "@/hooks/shellView";
+import { href } from "@/ui/lib/router";
+import { WorkflowsPanel } from "@/ui/screens/agent/WorkflowsPanel";
 import { node, publish, renderIn, testApp } from "./app-fixture";
 import { harnessWorkflowRuns } from "./ui-harness/desktopHarness";
 

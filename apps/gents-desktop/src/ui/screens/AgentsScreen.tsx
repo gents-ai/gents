@@ -45,35 +45,36 @@ import { Input } from "@gents/ui/components/input";
 import { Spinner } from "@gents/ui/components/spinner";
 import { cn } from "@gents/ui/lib/utils";
 import { ScrollArea } from "@gents/ui/components/scroll-area";
-import { configIsRead, inferenceIsConfigured, isLocalNode } from "@/lib/firstRun";
-import { connectionLine } from "@/lib/nodeConnection";
-import { parseRuntimeInvite, type RuntimeInvitePreview } from "../../lib/runtimeInvite";
-import { href, replace, type Route } from "@/lib/router";
-import { RuntimeInviteReview } from "@/components/RuntimeInviteReview";
+import { configIsRead, inferenceIsConfigured, isLocalNode } from "@/ui/lib/firstRun";
+import { connectionLine } from "@/ui/lib/nodeConnection";
+import { parseRuntimeInvite, type RuntimeInvitePreview } from "@/lib/runtimeInvite";
+import { href, replace, type Route } from "@/ui/lib/router";
+import { RuntimeInviteReview } from "@/ui/components/RuntimeInviteReview";
 import { NodeAvatar, nodeAvatarOf } from "./AgentAvatar";
 import { NodeHoverCard } from "./HoverCards";
+import { SharedWith } from "./SharedWith";
 import { StateDot, statusTone } from "./NodeFacts";
-import { isWorkingNode } from "@/lib/nodes";
-import { toastFailure } from "@/lib/failure";
-import { useApp } from "@/app/AppContext";
+import { isWorkingNode } from "@/ui/lib/nodes";
+import { toastFailure } from "@/ui/lib/failure";
+import { useApp } from "@/ui/app/AppContext";
 import {
   useBootstrap,
   useAccessRequests,
   useHomeDid,
   useSelectedNode,
-} from "@/hooks/useClient";
-import { supportsLocalManagedServer } from "../../lib/shellPlatform";
+} from "@/ui/hooks/useClient";
+import { supportsLocalManagedServer } from "@/lib/shellPlatform";
 import { SetupScreen } from "./setup/SetupScreen";
-import { activityOf, useFleet } from "@/hooks/useFleet";
-import { fleetNodes } from "@/lib/scope";
-import { nodeOf, type NodeView } from "../../hooks/fleetStore";
+import { activityOf, useFleet } from "@/ui/hooks/useFleet";
+import { fleetNodes } from "@/ui/lib/scope";
+import { nodeOf, type NodeView } from "@/hooks/fleetStore";
 import { useShallow } from "zustand/react/shallow";
-import { errorText } from "../../lib/errorText";
-import { nodeOperation, runNodeOperation } from "../../hooks/nodeOperation";
-import { accessFailure, accessRequestRow } from "../../lib/accessStanding";
-import { useHidden } from "@/lib/hidden";
+import { errorText } from "@/lib/errorText";
+import { nodeOperation, runNodeOperation } from "@/hooks/nodeOperation";
+import { accessFailure, accessRequestRow } from "@/lib/accessStanding";
+import { useHidden } from "@/ui/lib/hidden";
 import { usePackGroups } from "./agent/ListDetail";
-import { preferences, useOpenOn } from "@/preferences";
+import { preferences, useOpenOn } from "@/ui/preferences";
 
 const SETUP_PLACE: Route = { name: "localNodeSetup" };
 const ADD_PLACE: Route = { name: "nodeAdd" };
@@ -215,6 +216,8 @@ export function AgentsScreen({
     };
     return <SetupScreen localOnly onCancel={close} onDone={close} />;
   }
+  /* on the way to that node's page */
+  if (setUpLocal && localNodeDid) return null;
 
   const groups = [
     {
@@ -605,9 +608,7 @@ const AgentRow = memo(function AgentRow({
   const configRead = useStore(stores.client, (state) =>
     state.snapshot ? configIsRead(state.snapshot, d.nodeDid) : false,
   );
-  const { running: live, waiting } = useFleet(
-    useShallow((s) => activityOf(s, d.nodeDid)),
-  );
+  const { running: live } = useFleet(useShallow((s) => activityOf(s, d.nodeDid)));
   const name = d.node.displayName ?? d.label;
   const connection = projectRuntimeConnectionStatus(d.runtimeConnection);
   const requesting = useStore(stores.client, (state) => {
@@ -682,6 +683,7 @@ const AgentRow = memo(function AgentRow({
           )}
         </span>
       </a>
+      {isWorkingNode(d, homeDid) && <SharedWith node={d} />}
       {needsSetup(d, configRead) && (
         <Button
           size="sm"
@@ -700,16 +702,6 @@ const AgentRow = memo(function AgentRow({
         >
           Setup needed
         </Button>
-      )}
-      {waiting > 0 && (
-        <a
-          href={href({ name: "mailbox", nodeDid: d.nodeDid })}
-
-          className="flex items-center gap-1.5 rounded-full px-2 py-1 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          title={`${waiting} item${waiting === 1 ? "" : "s"} need${waiting === 1 ? "s" : ""} your attention`}
-        >
-          <Inbox className="size-4" /> {waiting}
-        </a>
       )}
       {live > 0 && (
         <span

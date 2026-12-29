@@ -262,11 +262,20 @@ impl Expr {
         Self::Not(Box::new(self))
     }
 
+    /// The related document or JSON value this one condition is on.
+    fn nested(&self) -> Option<&'static str> {
+        match self {
+            Self::Nested { field, .. } => Some(field),
+            _ => None,
+        }
+    }
+
     #[inline(never)]
     fn session_scope(
         node_field: &'static str,
         session_field: &'static str,
         requester_field: &'static str,
+        filed_under: Option<&'static str>,
         node_did: &str,
         session_id: &str,
         requester_did: Option<&str>,
@@ -280,23 +289,47 @@ impl Expr {
             ),
             None => Self::null(requester_field, "_eq"),
         };
+        let mut members = vec![
+            Self::compare(
+                node_field,
+                "_eq",
+                kind::Str::GRAPHQL,
+                Value::String(node_did.to_owned()),
+            ),
+            Self::compare(
+                session_field,
+                "_eq",
+                kind::Str::GRAPHQL,
+                Value::String(session_id.to_owned()),
+            ),
+            requester,
+        ];
+        members.extend(filed_under.map(|field| Self::filed_under(field, node_did, session_id)));
         Self::Group {
             operator: "_and",
-            members: vec![
-                Self::compare(
-                    node_field,
-                    "_eq",
-                    kind::Str::GRAPHQL,
-                    Value::String(node_did.to_owned()),
-                ),
-                Self::compare(
-                    session_field,
-                    "_eq",
-                    kind::Str::GRAPHQL,
-                    Value::String(session_id.to_owned()),
-                ),
-                requester,
-            ],
+            members,
+        }
+    }
+
+    fn filed_under(field: &'static str, node_did: &str, session_id: &str) -> Self {
+        use gents_schemas::fields::agent_session as session;
+        let equals = |name, value: &str| {
+            Self::compare(
+                name,
+                "_eq",
+                kind::Str::GRAPHQL,
+                Value::String(value.to_owned()),
+            )
+        };
+        Self::Nested {
+            field,
+            inner: Box::new(Self::Group {
+                operator: "_and",
+                members: vec![
+                    equals(session::NODE_DID.name(), node_did),
+                    equals(session::SESSION_ID.name(), session_id),
+                ],
+            }),
         }
     }
 }
@@ -546,7 +579,9 @@ impl<C> Filter<C> {
 }
 
 /// The filter every session-owned collection shares: its node, session and
-/// requester. A null requester matches documents written without one.
+/// requester. A null requester matches documents written without one. A row
+/// counts only when the session it is filed under is that session, where its
+/// collection records one.
 #[inline(always)]
 pub fn session_scope<C>(node_did: &str, session_id: &str, requester_did: Option<&str>) -> Filter<C>
 where
@@ -556,10 +591,65 @@ where
         C::NODE_DID.name(),
         C::SESSION_ID.name(),
         C::REQUESTER_DID.name(),
+        C::FILED_UNDER,
         node_did,
         session_id,
         requester_did,
     ))
+}
+
+/// Rows filed under one session, whoever requested them.
+#[inline(always)]
+pub fn filed_under_session<C>(node_did: &str, session_id: &str) -> Filter<C>
+where
+    C: gents_schemas::FiledUnderSession,
+{
+    Filter::wrap(Expr::filed_under("filed_under", node_did, session_id))
+}
+
+/// [`filed_under_session`] for a reader who names no node.
+pub fn filed_under_session_id<C>(session_id: &str) -> Filter<C>
+where
+    C: gents_schemas::FiledUnderSession,
+{
+    Filter::wrap(Expr::Nested {
+        field: "filed_under",
+        inner: Box::new(Expr::compare(
+            gents_schemas::fields::agent_session::SESSION_ID.name(),
+            "_eq",
+            kind::Str::GRAPHQL,
+            Value::String(session_id.to_owned()),
+        )),
+    })
+}
+
+/// Rows filed under any of one node's sessions.
+pub fn filed_under_sessions<C, V, I>(node_did: &str, session_ids: I) -> Filter<C>
+where
+    C: gents_schemas::FiledUnderSession,
+    V: Scalar<kind::Str>,
+    I: IntoIterator<Item = V>,
+{
+    use gents_schemas::fields::agent_session as session;
+    Filter::wrap(Expr::Nested {
+        field: "filed_under",
+        inner: Box::new(Expr::Group {
+            operator: "_and",
+            members: vec![
+                Expr::compare(
+                    session::NODE_DID.name(),
+                    "_eq",
+                    kind::Str::GRAPHQL,
+                    Value::String(node_did.to_owned()),
+                ),
+                Expr::any_of(
+                    session::SESSION_ID.name(),
+                    kind::Str::GRAPHQL,
+                    session_ids.into_iter().map(Scalar::into_json).collect(),
+                ),
+            ],
+        }),
+    })
 }
 
 /// Variables accumulated while rendering one document.
@@ -613,25 +703,38 @@ fn render_expr(expr: &Expr, variables: &mut Variables, out: &mut String) {
             render_expr(inner, variables, out);
             out.push('}');
         }
-        Expr::Group { operator, members } if *operator == "_and" && distinct_leaves(members) => {
-            for (index, member) in members.iter().enumerate() {
+        Expr::Group {
+            operator: "_and",
+            members,
+        } => {
+            let mut required = Vec::with_capacity(members.len());
+            conjuncts(members, &mut required);
+            let (siblings, grouped) = if distinct_leaves(&required) {
+                (required, Vec::new())
+            } else {
+                let fields: Vec<_> = required.iter().filter_map(|expr| expr.nested()).collect();
+                required.into_iter().partition(|expr| {
+                    let named = expr.nested();
+                    named.is_some()
+                        && fields.iter().filter(|field| Some(**field) == named).count() == 1
+                })
+            };
+            for (index, member) in siblings.iter().enumerate() {
                 if index > 0 {
                     out.push_str(", ");
                 }
                 render_expr(member, variables, out);
             }
+            if grouped.is_empty() && !siblings.is_empty() {
+                return;
+            }
+            if !siblings.is_empty() {
+                out.push_str(", ");
+            }
+            render_group("_and", grouped.into_iter(), variables, out);
         }
         Expr::Group { operator, members } => {
-            write!(out, "{operator}: [").expect("write to string");
-            for (index, member) in members.iter().enumerate() {
-                if index > 0 {
-                    out.push_str(", ");
-                }
-                out.push('{');
-                render_expr(member, variables, out);
-                out.push('}');
-            }
-            out.push(']');
+            render_group(operator, members.iter(), variables, out);
         }
         Expr::Not(inner) => {
             out.push_str("_not: {");
@@ -641,10 +744,42 @@ fn render_expr(expr: &Expr, variables: &mut Variables, out: &mut String) {
     }
 }
 
+fn render_group<'a, I>(operator: &str, members: I, variables: &mut Variables, out: &mut String)
+where
+    I: Iterator<Item = &'a Expr>,
+{
+    write!(out, "{operator}: [").expect("write to string");
+    for (index, member) in members.enumerate() {
+        if index > 0 {
+            out.push_str(", ");
+        }
+        out.push('{');
+        render_expr(member, variables, out);
+        out.push('}');
+    }
+    out.push(']');
+}
+
+/// The conditions that must all hold, each once.
+fn conjuncts<'a>(members: &'a [Expr], required: &mut Vec<&'a Expr>) {
+    for member in members {
+        match member {
+            Expr::Group {
+                operator: "_and",
+                members,
+            } if !members.is_empty() => conjuncts(members, required),
+            expr if required.contains(&expr) => {}
+            expr => required.push(expr),
+        }
+    }
+}
+
 /// A conjunction of comparisons on distinct fields renders as sibling keys,
 /// the form DefraDB plans against a composite index; `_and` is kept for a
-/// field that appears twice and for nested groups.
-fn distinct_leaves(members: &[Expr]) -> bool {
+/// field that appears twice and for nested groups. A condition on a related
+/// document stays beside that `_and`: inside it DefraDB loads every related
+/// document before it filters.
+fn distinct_leaves(members: &[&Expr]) -> bool {
     let mut fields = Vec::with_capacity(members.len());
     for member in members {
         let field = match member {
@@ -756,6 +891,23 @@ impl<C> Selection<C> {
         Self::wrap(RawSelection::doc_id())
     }
 
+    /// The node and session of the session the row is filed under, which
+    /// `session::filed_under_named_session` compares with the row's own.
+    pub fn filed_session(self) -> Self
+    where
+        C: gents_schemas::FiledUnderSession,
+    {
+        use gents_schemas::fields::agent_session as session;
+        Self::wrap(
+            self.raw.nested(
+                "filed_under",
+                RawSelection::new()
+                    .field(session::NODE_DID.name())
+                    .field(session::SESSION_ID.name()),
+            ),
+        )
+    }
+
     /// A selection text an owner publishes as a constant, such as
     /// `AGENT_REQUEST_FIELDS`. It is never built from runtime values.
     #[inline(always)]
@@ -796,25 +948,41 @@ impl<C> gents_schemas::FieldSelection<C> for Selection<C> {
     }
 }
 
-/// A top-level `_docID: {_in: [...]}` naming at least one document (alone or
-/// as one member of an `_and`), split from the rest of the filter. An empty
-/// list stays in the filter, where it matches no document; as the `docID`
-/// argument it would name none and so read every document.
+/// A top-level `_docID: {_in: [...]}` naming at least one document or
+/// `_docID: {_eq: "..."}` naming a non-empty document (alone or as one member
+/// of an `_and`), split from the rest of the filter. An empty list or empty id
+/// stays in the filter, where it matches no document; as the `docID` argument
+/// it would name none and so read every document.
 fn split_doc_ids(expr: &Expr) -> Option<(Value, Option<Expr>)> {
-    let is_doc_ids = |expr: &Expr| {
-        matches!(expr, Expr::Compare { field: "_docID", operator: "_in", value, .. }
-            if value.as_array().is_some_and(|ids| !ids.is_empty()))
+    let extract_doc_ids = |expr: &Expr| -> Option<Value> {
+        match expr {
+            Expr::Compare {
+                field: "_docID",
+                operator: "_in",
+                value,
+                ..
+            } if value.as_array().is_some_and(|ids| !ids.is_empty()) => Some(value.clone()),
+            Expr::Compare {
+                field: "_docID",
+                operator: "_eq",
+                value: Value::String(id),
+                ..
+            } if !id.is_empty() => Some(Value::Array(vec![Value::String(id.clone())])),
+            _ => None,
+        }
     };
+    if let Some(ids) = extract_doc_ids(expr) {
+        return Some((ids, None));
+    }
     match expr {
-        Expr::Compare { value, .. } if is_doc_ids(expr) => Some((value.clone(), None)),
         Expr::Group {
             operator: "_and",
             members,
         } => {
-            let index = members.iter().position(is_doc_ids)?;
-            let Expr::Compare { value, .. } = &members[index] else {
-                return None;
-            };
+            let (index, ids) = members
+                .iter()
+                .enumerate()
+                .find_map(|(i, member)| extract_doc_ids(member).map(|ids| (i, ids)))?;
             let rest = members
                 .iter()
                 .enumerate()
@@ -829,7 +997,7 @@ fn split_doc_ids(expr: &Expr) -> Option<(Value, Option<Expr>)> {
                     members: rest,
                 }),
             };
-            Some((value.clone(), rest))
+            Some((ids, rest))
         }
         _ => None,
     }
@@ -1753,6 +1921,24 @@ mod tests {
             "query($v0: [ID!], $v1: String) { AgentRequest(docID: $v0, filter: {node_did: {_eq: $v1}}) { _docID } }"
         );
         assert_eq!(with_rest.variables, json!({"v0": ["a", "b"], "v1": "node"}));
+
+        let single_eq = Query::select(Selection::doc_id())
+            .filter(Filter::eq(request::DOC_ID, "a"))
+            .render();
+        assert_eq!(
+            single_eq.document,
+            "query($v0: [ID!]) { AgentRequest(docID: $v0) { _docID } }"
+        );
+        assert_eq!(single_eq.variables, json!({"v0": ["a"]}));
+
+        let single_any_of = Query::select(Selection::doc_id())
+            .filter(Filter::any_of(request::DOC_ID, ["a"]))
+            .render();
+        assert_eq!(
+            single_any_of.document,
+            "query($v0: [ID!]) { AgentRequest(docID: $v0) { _docID } }"
+        );
+        assert_eq!(single_any_of.variables, json!({"v0": ["a"]}));
     }
 
     /// An empty set names no document: it stays a filter that matches none,
@@ -1816,6 +2002,24 @@ mod tests {
     }
 
     #[test]
+    fn a_filed_session_stays_beside_an_explicit_conjunction() {
+        let rendered = Query::select(Selection::doc_id())
+            .filter(
+                Filter::eq(request::SESSION_ID, "s1").and(filed_under_session("did:node", "s1")),
+            )
+            .filter(Filter::any([
+                Filter::eq(request::REQUEST_ID, "a"),
+                Filter::is_null(request::REQUEST_ID),
+            ]))
+            .filter(filed_under_session("did:node", "s1"))
+            .render();
+        assert_eq!(
+            rendered.document,
+            "query($v0: String, $v1: String, $v2: String, $v3: String) { AgentRequest(filter: {filed_under: {node_did: {_eq: $v0}, session_id: {_eq: $v1}}, _and: [{session_id: {_eq: $v2}}, {_or: [{request_id: {_eq: $v3}}, {request_id: {_eq: null}}]}]}) { _docID } }"
+        );
+    }
+
+    #[test]
     fn session_scope_matches_the_string_fragment_it_replaces() {
         use gents_schemas::fields::agent_message as message;
         let scoped = Query::select(Selection::new().field(message::SEQUENCE))
@@ -1823,15 +2027,45 @@ mod tests {
             .render();
         assert_eq!(
             scoped.document,
-            "query($v0: String, $v1: String) { AgentMessage(filter: {node_did: {_eq: $v0}, session_id: {_eq: $v1}, requester_did: {_eq: null}}) { sequence } }"
+            "query($v0: String, $v1: String, $v2: String, $v3: String) { AgentMessage(filter: {node_did: {_eq: $v0}, session_id: {_eq: $v1}, requester_did: {_eq: null}, filed_under: {node_did: {_eq: $v2}, session_id: {_eq: $v3}}}) { sequence } }"
         );
         let requester = Query::<message::Doc>::select(Selection::doc_id())
             .filter(session_scope("did:node", "s1", Some("did:user")))
             .render();
         assert_eq!(
             requester.variables,
-            json!({"v0": "did:node", "v1": "s1", "v2": "did:user"})
+            json!({"v0": "did:node", "v1": "s1", "v2": "did:user", "v3": "did:node", "v4": "s1"})
         );
+    }
+
+    #[test]
+    fn a_conditional_write_sends_both_the_document_and_relation_filter() {
+        use gents_schemas::fields::agent_message as message;
+        let filter =
+            || filed_under_session("did:node", "s1").and(Filter::eq(message::MESSAGE_KEY, "key"));
+        let named = "docID: $v0, filter: {filed_under: {node_did: {_eq: $v1}, session_id: {_eq: $v2}}, message_key: {_eq: $v3}}";
+        let update = Update::<message::Doc>::doc("bae-1", Input::new().set(message::ROLE, "user"))
+            .filter(filter())
+            .render();
+        assert!(
+            update
+                .document
+                .contains(&format!("update_AgentMessage({named}, input: $v4)")),
+            "{}",
+            update.document
+        );
+        assert_eq!(update.variables["v0"], json!(["bae-1"]));
+        let delete = Delete::<message::Doc>::doc("bae-1")
+            .filter(filter())
+            .render();
+        assert!(
+            delete
+                .document
+                .contains(&format!("delete_AgentMessage({named})")),
+            "{}",
+            delete.document
+        );
+        assert_eq!(delete.variables["v0"], json!(["bae-1"]));
     }
 
     #[test]

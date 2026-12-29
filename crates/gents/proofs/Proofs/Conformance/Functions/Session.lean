@@ -11,6 +11,7 @@ import Proofs.Session.Enrollment.RequestInput
 import Proofs.Session.ManagedExec.Ownership
 import Proofs.Session.Operations
 import Proofs.Session.PromptAssembly.ClaudeCache
+import Proofs.Session.Request.BacklogStop
 import Proofs.Session.Request.PreclaimBoundary
 import Proofs.Session.Request.State
 import Proofs.Session.RequestExecutionLease.State
@@ -30,6 +31,14 @@ deriving instance Lean.ToJson for TtlObservation, PendingDisposition
 attribute [conformance_function] pendingDisposition watcherRefuses
 
 end RequestContext
+
+namespace RequestBacklog
+
+deriving instance Lean.ToJson for RefusedSession, StopStep
+
+attribute [conformance_function] refusedSession stopStep
+
+end RequestBacklog
 
 namespace AgentSession
 
@@ -114,9 +123,9 @@ end TranscriptInputOrigin
 namespace SessionSearchIndex
 
 deriving instance Lean.ToJson for Backlog, RequestActivity, TriggerKind, TailOwnership,
-  IndexDecision, WatermarkCheck, CommitDecision
+  IndexDecision, WatermarkCheck, CommitDecision, CutCheck, SessionContents, RebuildDecision
 
-attribute [conformance_function] decideIndex decideCommit
+attribute [conformance_function] decideIndex decideCommit decideRebuild recutImport
 
 end SessionSearchIndex
 
