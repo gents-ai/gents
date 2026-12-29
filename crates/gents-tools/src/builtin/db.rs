@@ -237,7 +237,7 @@ impl DbTool {
         }
         if domain == "mutate" {
             return format!(
-                "db {domain} is not granted on this agent; {field} is operator-managed and cannot be self-widened (ask an operator or an agent that already holds the collection)"
+                "db {domain} is not granted on this agent; {field} is operator-managed and cannot be self-widened to collections this agent does not already hold (for scoped query/create/upsert/update tools without write_collections, create a DatastoreToolSurface with config [\"datastore\",\"create\"] and attach its ID to Tools.datastore.datastore_tool_surface_ids, or ask an operator or an agent that already holds the collection)"
             );
         }
         if self.holds_tools {

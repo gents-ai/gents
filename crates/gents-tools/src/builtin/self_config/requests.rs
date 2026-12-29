@@ -308,7 +308,7 @@ where
                     None => r#"["tools","get"]"#.to_owned(),
                 };
                 bail!(
-                    "set replaces the whole top-level group, so this would drop existing settings from these Tools: {}. Read current Tools with {read_cmd}, merge every existing field you want to keep back into set, and retry — or to drop those fields intentionally pass options={{\"allow-drop\":{:?}}}",
+                    "set replaces the whole top-level group, so this would drop existing settings from these Tools: {}. Read current Tools with {read_cmd}, merge every existing field you want to keep back into set, and retry — or to drop those fields intentionally pass options={{\"allow_drop\":{:?}}}",
                     dropped.join(", "),
                     groups.join(",")
                 )

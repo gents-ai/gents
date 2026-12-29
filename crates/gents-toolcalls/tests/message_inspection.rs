@@ -162,6 +162,11 @@ async fn trigger_worker_inspection_reads_canonical_output_status_and_goal() {
         .unwrap();
     assert_eq!(status["request"]["request_id"], worker.request().request_id);
     assert_eq!(status["request"]["lifecycle_state"], "processing");
+    assert_eq!(
+        status["next"],
+        "end your turn — the reply is delivered automatically as a message when finished; do not sleep-poll",
+        "{status}"
+    );
     assert_eq!(status["request"]["causal_hop"], 0);
     // Status read adds only the read-start timestamp; the session's
     // Goal is exposed as-is.
@@ -240,6 +245,11 @@ async fn trigger_worker_inspection_reads_canonical_output_status_and_goal() {
     assert_eq!(last["messages"]["items"][0]["text"], "shard R3a verified");
     assert_eq!(last["request"]["request_id"], "read-worker-steering");
     assert_eq!(last["request"]["lifecycle_state"], "pending");
+    assert_eq!(
+        last["next"],
+        "end your turn — the reply is delivered automatically as a message when finished; do not sleep-poll",
+        "{last}"
+    );
     assert!(last["request"]["created_at"].is_string());
     // The last view carries messages only; it does not add status fields.
     assert!(last.get("observation_started_at").is_none());

@@ -23,6 +23,20 @@ use gents_store::graphql::escape_graphql_string;
 const TEXT_CHARS: usize = 8_000;
 pub const TOOL_PREVIEW_CHARS: usize = 240;
 const STATUS_LIMIT: usize = 20;
+const RUNNING_NEXT_HINT: &str =
+    "end your turn — the reply is delivered automatically as a message when finished; do not sleep-poll";
+
+fn request_is_in_flight(request: Option<&Value>) -> bool {
+    let Some(state) = request
+        .and_then(|req| req.get("lifecycle_state"))
+        .and_then(Value::as_str)
+    else {
+        return false;
+    };
+    RequestLifecycleState::parse(state).map_or(matches!(state, "running" | "pending"), |parsed| {
+        !parsed.is_terminal()
+    })
+}
 
 /// The one answer for a request id that cannot be read without a session:
 /// unknown, owned by another requester, belonging to the calling session, or
@@ -811,8 +825,16 @@ pub async fn agent_session_read(
                 (request, None, false)
             };
             let mut result = json!({"ok": true, "session_id": target.session_id, "stopped_at": session.stopped_at, "view": args.view, "request": request});
+            let mut in_flight = request_is_in_flight(result.get("request"));
             if args.view == ReadView::Status {
-                result["tools_in_flight"] = tools_in_flight(txn, &scope).await?;
+                let tools_running = tools_in_flight(txn, &scope).await?;
+                if tools_running["items"]
+                    .as_array()
+                    .is_some_and(|items| !items.is_empty())
+                {
+                    in_flight = true;
+                }
+                result["tools_in_flight"] = tools_running;
                 result["queued_steering"] = queued_steering(txn, &scope).await?;
                 result["goal"] = match goals.session_goal_in_txn(txn, &target.node_did, &target.session_id).await? {
                     Some(goal) => { let (objective, truncated) = bounded(&goal.objective, TOOL_PREVIEW_CHARS); json!({"goal_id": goal.goal_id, "status": goal.status, "objective": objective, "objective_truncated": truncated, "tokens_used": goal.tokens_used, "token_budget": goal.token_budget, "active_time_seconds": goal.active_time_seconds}) },
@@ -823,6 +845,9 @@ pub async fn agent_session_read(
                 result["messages"] = json!({"items": [], "next_cursor": null});
             } else {
                 result["messages"] = messages(txn, &target, &args, message_request_doc_id.as_deref()).await?;
+            }
+            if in_flight {
+                result["next"] = json!(RUNNING_NEXT_HINT);
             }
             Ok(result)
         })
@@ -1005,5 +1030,31 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("cursor belongs to another session"));
+    }
+
+    #[test]
+    fn request_in_flight_classification_matches_lifecycle_states() {
+        for state in [
+            "workspaceBindingPending",
+            "pending",
+            "claimed",
+            "processing",
+            "waitingForBackend",
+            "resumingBackend",
+            "running",
+        ] {
+            assert!(
+                request_is_in_flight(Some(&json!({"lifecycle_state": state}))),
+                "expected in-flight for {state}"
+            );
+        }
+        for state in ["completed", "failed", "superseded", "dead", "interrupted"] {
+            assert!(
+                !request_is_in_flight(Some(&json!({"lifecycle_state": state}))),
+                "expected terminal for {state}"
+            );
+        }
+        assert!(!request_is_in_flight(None));
+        assert!(!request_is_in_flight(Some(&Value::Null)));
     }
 }

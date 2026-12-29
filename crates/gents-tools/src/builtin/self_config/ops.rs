@@ -575,10 +575,21 @@ impl SelfConfigCore {
             })
             .await
             .map_err(|failure| match failure {
-                ApplyFailure::Other(error) => ApplyFailure::Other(error.context(format!(
-                    "committing {} self-config patch",
-                    request.target.collection_name()
-                ))),
+                ApplyFailure::Other(error) => {
+                    let msg = format!("{error:#}");
+                    let context = if request.target == SelfConfigTarget::Trigger
+                        && msg.contains("not document owner")
+                        && msg.contains("cannot create actor relationship")
+                    {
+                        "committing Trigger self-config patch (this Trigger references an EventSource or Task owned by another actor whose reader relationship this agent cannot grant; ask its owner to grant reader access, or create an EventSource you own with the same source_collection/filter and reference it instead)".to_owned()
+                    } else {
+                        format!(
+                            "committing {} self-config patch",
+                            request.target.collection_name()
+                        )
+                    };
+                    ApplyFailure::Other(error.context(context))
+                }
                 refused => refused,
             })?;
         if matches!(

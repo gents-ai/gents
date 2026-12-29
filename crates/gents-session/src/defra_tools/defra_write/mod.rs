@@ -772,7 +772,7 @@ pub fn write_grant_guidance(
     json!({
         "writable": false,
         "how": format!(
-            "Writes go through db mutate, which takes the exact collection names in your Tools' datastore.write_collections; {target_desc} is not granted there. datastore.write_collections is operator-managed and cannot be self-widened; ask the node's User (or an agent that already holds {target_desc} in datastore.write_collections) to add it to your Tools."
+            "Writes go through db mutate, which takes the exact collection names in your Tools' datastore.write_collections; {target_desc} is not granted there. datastore.write_collections is operator-managed and cannot be self-widened (an agent cannot grant, clone, or select entries it does not already hold); for scoped query/create/upsert/update tools without write_collections, create a DatastoreToolSurface (config [\"datastore\",\"create\"]) and attach it via Tools.datastore.datastore_tool_surface_ids, or ask the node's User (or an agent that already holds {target_desc} in datastore.write_collections) to add it to your Tools."
         ),
     })
 }

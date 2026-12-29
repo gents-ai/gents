@@ -819,7 +819,10 @@ fn write_grant_guidance_never_emits_self_widening_tools_update() {
         assert!(guidance.get("next_call").is_none(), "{guidance}");
         let how = guidance["how"].as_str().unwrap();
         assert!(
-            how.contains("datastore.write_collections") && how.contains("cannot be self-widened"),
+            how.contains("datastore.write_collections")
+                && how.contains("cannot be self-widened")
+                && how.contains("DatastoreToolSurface")
+                && how.contains("datastore_tool_surface_ids"),
             "{how}"
         );
     }

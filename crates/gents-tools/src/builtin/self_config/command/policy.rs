@@ -686,10 +686,26 @@ impl ConfigCommandTool {
     pub(super) async fn policy(&self, argv: &[String]) -> Result<String> {
         let verb = argv.first().map(String::as_str).unwrap_or_default();
         if !VERBS.contains(&verb) {
-            return Err(guidance(
-                format!("unknown policy verb {verb:?}; policy takes get, check, explain, grant, revoke or create"),
-                json!({"argv": ["policy", "--help"]}),
-            ));
+            let valid = VERBS.join(", ");
+            let (message, next_call) = match verb {
+                "preview" => (
+                    format!(
+                        "policy has no preview verb (policy changes apply directly); valid verbs: {valid}"
+                    ),
+                    json!({"argv": ["policy", "--help"]}),
+                ),
+                "list" => (
+                    format!(
+                        "policy has no list verb; use policy get (or db schema collection get NAME for collection @policy bindings). Valid verbs: {valid}"
+                    ),
+                    json!({"argv": ["policy", "get"]}),
+                ),
+                _ => (
+                    format!("unknown policy verb {verb:?}; valid verbs: {valid}"),
+                    json!({"argv": ["policy", "--help"]}),
+                ),
+            };
+            return Err(guidance(message, next_call));
         }
         self.ensure_resource("policy")?;
         let parsed = ParsedArgs::parse(&argv[1..])?;
@@ -883,12 +899,21 @@ impl ConfigCommandTool {
                     .list_document_relationships(collection, doc_id)
                     .await
                     .map_err(|error| {
-                        guidance(
+                        let lower = error.to_string().to_ascii_lowercase();
+                        let message = if lower.contains("no policy")
+                            || lower.contains("does not have a policy")
+                            || lower.contains("without a policy")
+                            || lower.contains("not protected")
+                        {
+                            format!(
+                                "cannot read the relationships of {collection} {doc_id}: {error}. Collection {collection:?} has no document policy attached, so its documents carry no ACP relationships. Use policy create to register a document policy and attach @policy when creating a collection with db schema collection create."
+                            )
+                        } else {
                             format!(
                                 "cannot read the relationships of {collection} {doc_id}: {error}"
-                            ),
-                            json!({"argv": ["policy", "get"]}),
-                        )
+                            )
+                        };
+                        guidance(message, json!({"argv": ["help", "policy"]}))
                     })?,
             ),
             (None, None) => None,
@@ -1792,6 +1817,66 @@ mod tests {
             assert!(
                 checked["answer"].as_str().unwrap().starts_with("no:"),
                 "{checked}"
+            );
+        }
+
+        // policy get on a collection with no policy must NOT loop back to policy get.
+        home.node_access()
+            .add_collection("type UnprotectedNote { body: String }")
+            .await
+            .unwrap();
+        let created_note = home
+            .agent_access
+            .write(
+                "test.policy.create_unprotected_note",
+                r#"mutation { create_UnprotectedNote(input: {body: "hi"}) { _docID } }"#,
+            )
+            .await
+            .unwrap();
+        let note_id =
+            gents_store::graphql::created_doc_id(&created_note, "UnprotectedNote").unwrap();
+        let no_policy_err = call(
+            engineer_tool.as_ref(),
+            json!({"argv": ["policy", "get", "--collection", "UnprotectedNote", "--doc", note_id.as_str()]}),
+        )
+        .await
+        .expect_err("policy get on collection without policy fails");
+        assert_eq!(
+            no_policy_err["recovery"]["next_call"],
+            json!({"argv": ["help", "policy"]}),
+            "policy get error must not loop back to policy get: {no_policy_err}"
+        );
+        assert_ne!(
+            no_policy_err["recovery"]["next_call"]["argv"][0],
+            json!("policy"),
+            "{no_policy_err}"
+        );
+        // Replaying the recovery call must succeed (plain help text or JSON).
+        let help_replay = engineer_tool
+            .call(
+                no_policy_err["recovery"]["next_call"].to_string(),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .expect("recovery help policy call must succeed");
+        assert!(help_replay.contains("policy"), "{help_replay}");
+
+        for (bad_verb, expected_fragment) in [
+            ("preview", "has no preview verb"),
+            ("list", "has no list verb"),
+            ("bogus", "unknown policy verb"),
+        ] {
+            let err = call(
+                engineer_tool.as_ref(),
+                json!({"argv": ["policy", bad_verb]}),
+            )
+            .await
+            .expect_err("unknown policy verb must fail");
+            let msg = err["error"].as_str().unwrap();
+            assert!(
+                msg.contains(expected_fragment)
+                    && msg.contains("get, check, explain, grant, revoke, create"),
+                "bad_verb={bad_verb}: {err}"
             );
         }
     }

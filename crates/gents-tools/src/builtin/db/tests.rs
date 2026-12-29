@@ -1148,3 +1148,26 @@ async fn bundled_help_strings_db_and_config_help_paths_resolve_cleanly() {
         .await
         .expect("shut down agent home node");
 }
+
+#[nuclei::test]
+async fn ungranted_db_mutate_mentions_datastore_tool_surface_route() {
+    let tool = DbTool::new();
+    let err = tool
+        .call(
+            serde_json::from_value(json!({
+                "argv": ["mutate", "create"],
+                "options": {"collection": "Note", "input": {"title": "a"}}
+            }))
+            .unwrap(),
+            &ToolCallEnvelope::default(),
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("cannot be self-widened")
+            && err.contains("DatastoreToolSurface")
+            && err.contains("datastore_tool_surface_ids"),
+        "{err}"
+    );
+}
