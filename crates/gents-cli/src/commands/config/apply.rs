@@ -103,7 +103,7 @@ pub(crate) async fn apply_bound_desired_manifest(
     let access_mode_ref = &access_mode;
     // The plan is derived from the snapshot it commits against: a confirmed
     // conflict re-reads the live configuration, re-plans and re-signs.
-    let _enrollment_gate = gents_store::identity::lock_client_access_gate_for_access(access).await;
+    let enrollment_gate = gents_store::identity::lock_client_access_gate_for_access(access).await;
     let (planned, applied, pruned, warnings) = access
         .transact_signed_conflict_rebuild("cli.config.apply", move |txn| {
             Box::pin(async move {
@@ -136,6 +136,7 @@ pub(crate) async fn apply_bound_desired_manifest(
         })
         .await
         .context("config apply transaction")?;
+    drop(enrollment_gate);
 
     if access.actor_did().is_some() {
         if let Some(engineer_did) =

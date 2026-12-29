@@ -1509,8 +1509,8 @@ theorem a_fresh_renewal_keeps_the_membership (provider : Option Nat) (wall renew
 
 /-! ### Restoration -/
 
-/-- Some receipt owes the restoration of `member`'s Node `administrator`
-relation (`takeOver`). -/
+/-- Some receipt owes restoration of a recorded relation for `member` after
+`takeOver`: Node `administrator` or Agent `session_writer`. -/
 def restorationOwed (s : State) (member : String) : Bool :=
   s.receipts.any (fun r => r.restore && r.member == member)
 
@@ -1531,7 +1531,7 @@ held, its removal is owed again or no live receipt accounts for it
 restoration, so a failed restore leaves it owed for the next pass. The receipts
 are the only evidence that the member should hold the relation: a restoration
 that outlived the enrollment it repairs would give a revoked member its
-administration back. Rust owner: `settle_owed_withdrawals`. -/
+access back. Rust owner: `settle_owed_withdrawals`. -/
 def restorationStep (owed held accountedFor : Bool) : RestorationStep :=
   if owed || held || !accountedFor then .close else .restore
 

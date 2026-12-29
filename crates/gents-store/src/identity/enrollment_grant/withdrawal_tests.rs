@@ -1004,6 +1004,44 @@ async fn a_denial_on_a_local_home_is_owed_until_the_owner_settles() -> anyhow::R
 
 #[cfg(feature = "vera")]
 #[nuclei::test]
+async fn vera_approval_preserves_independent_administration_and_refuses_its_loss(
+) -> anyhow::Result<()> {
+    let home = home(Provider::Vera).await?;
+    let owner = home.owner().await?;
+    let (_key, member) = enrolled_client().await?;
+    owner
+        .add_actor_relationship("Node", &home.node_doc, NODE_ADMINISTRATOR_RELATION, &member)
+        .await?;
+    home.approve("first", &member).await?;
+    home.revoke(Revocation::Request, "first", &member).await?;
+    assert!(home.administers(&member).await?);
+    assert_eq!(home.direct_permissions(&member).await?, 0);
+
+    home.approve("second", &member).await?;
+    owner
+        .delete_actor_relationship("Node", &home.node_doc, NODE_ADMINISTRATOR_RELATION, &member)
+        .await?;
+    let runtime = home.runtime()?;
+    let retry = grant_enrollment_authority(
+        &owner,
+        &runtime,
+        &runtime,
+        &home.node_doc,
+        "second",
+        &member,
+        &EnrollmentGrantTuple::of_level(&EnrollmentLevel::Operator),
+    )
+    .await;
+    assert!(matches!(
+        retry,
+        Err(EnrollmentGrantError::IndependentAccessLost { .. })
+    ));
+    assert!(!home.administers(&member).await?);
+    home.shutdown().await
+}
+
+#[cfg(feature = "vera")]
+#[nuclei::test]
 async fn a_denial_on_a_vera_home_is_owed_until_the_owner_settles() -> anyhow::Result<()> {
     let home = home(Provider::Vera).await?;
     verify_denial_owed_until_owner_settles(&home, Provider::Vera).await?;
