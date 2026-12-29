@@ -698,6 +698,9 @@ async fn exercise(root: &Path, journey: Journey) -> Result<()> {
         .and_then(|agents| agents.iter().find(|agent| agent["isDefault"] == true))
         .and_then(|agent| agent["agentDid"].as_str())
         .context("runtime default agent")?;
+    if journey.is_editor(scenario::GOALS) || journey.is_editor(scenario::GOAL_DELIVERY) {
+        editor_goal_recovery::enable_goal_updates(&access, node_did, agent_did).await?;
+    }
     if journey.is_editor(scenario::GOAL_DELIVERY) {
         client
             .call(id, "client_enroll_local", json!({"nodeHome":node_home}))
@@ -1116,6 +1119,7 @@ async fn exercise(root: &Path, journey: Journey) -> Result<()> {
             &provider,
             editor_steering::Context {
                 root,
+                agent_did,
                 node_did,
                 session,
                 original_doc_id: &original_doc_id,
@@ -1215,7 +1219,7 @@ async fn exercise(root: &Path, journey: Journey) -> Result<()> {
         }
     }
     if journey.is_editor(scenario::RELATED_WORK_FAILURE) {
-        editor_related_work::configure(&access, node_did, agent_did).await?;
+        editor_related_work::configure(&access, node_did, agent_did, &identity).await?;
         client
             .call(id, "client_enroll_local", json!({"nodeHome":node_home}))
             .await;
@@ -1317,7 +1321,7 @@ async fn exercise(root: &Path, journey: Journey) -> Result<()> {
             wait_goal(&mut client, &mut id, node_did, session, "budget_limited").await?;
         let evidence = editor_goal_recovery::verify(
             &access,
-            &provider,
+            agent_did,
             root,
             node_did,
             session,
