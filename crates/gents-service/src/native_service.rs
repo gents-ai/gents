@@ -2130,6 +2130,9 @@ fn preserve_launchd_arguments(
     if !args.iter().any(|arg| arg == SYSTEM_LOG_FLAG) {
         args.push(SYSTEM_LOG_FLAG.to_owned());
     }
+    if parse_launchd_invocation(&rendered)?.arguments == args {
+        return Ok(rendered);
+    }
     let mut value = plist::Value::from_reader_xml(std::io::Cursor::new(rendered.as_bytes()))
         .context("parsing rendered launchd property list")?;
     let dictionary = value
