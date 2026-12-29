@@ -162,10 +162,11 @@ async fn trigger_worker_inspection_reads_canonical_output_status_and_goal() {
         .unwrap();
     assert_eq!(status["request"]["request_id"], worker.request().request_id);
     assert_eq!(status["request"]["lifecycle_state"], "processing");
-    assert_eq!(
-        status["next"],
-        "end your turn — the reply is delivered automatically as a message when finished; do not sleep-poll",
-        "{status}"
+    // Trigger-started sessions have no outstanding background call in the
+    // caller's session, so agent read must NOT promise automatic reply delivery.
+    assert!(
+        status.get("next").is_none(),
+        "trigger-started session must not promise automatic delivery to caller: {status}"
     );
     assert_eq!(status["request"]["causal_hop"], 0);
     // Status read adds only the read-start timestamp; the session's
@@ -245,10 +246,9 @@ async fn trigger_worker_inspection_reads_canonical_output_status_and_goal() {
     assert_eq!(last["messages"]["items"][0]["text"], "shard R3a verified");
     assert_eq!(last["request"]["request_id"], "read-worker-steering");
     assert_eq!(last["request"]["lifecycle_state"], "pending");
-    assert_eq!(
-        last["next"],
-        "end your turn — the reply is delivered automatically as a message when finished; do not sleep-poll",
-        "{last}"
+    assert!(
+        last.get("next").is_none(),
+        "unlinked pending steering request must not promise automatic delivery: {last}"
     );
     assert!(last["request"]["created_at"].is_string());
     // The last view carries messages only; it does not add status fields.
@@ -794,6 +794,64 @@ async fn agent_session_read_with_request_id_returns_targeted_request_after_newer
     .unwrap();
     assert!(missing["request"].is_null());
     assert_eq!(missing["messages"]["items"], json!([]));
+
+    node.shutdown().await.expect("shut down test node");
+    std::fs::remove_dir_all(&message.admission.path).unwrap();
+}
+
+#[nuclei::test]
+async fn caller_spawned_background_read_includes_do_not_poll_next_hint() {
+    let (mut message, caller, caused) =
+        gents_toolcalls::call::lifecycle::admission_fixture::started(
+            "agent-read-next-hint",
+            gents_session::test_support::no_lifecycle_plugins(),
+        )
+        .await;
+    let node = message.admission.node.clone();
+    let tools = AgentToolConfig {
+        enabled: true,
+        targets: Vec::new(),
+    };
+    let read_running = agent_session_read(
+        &node,
+        &ReadWorkerGoal,
+        &caller,
+        &tools,
+        &AgentSessionReadArgs {
+            session_id: Some(caused.session_id.clone()),
+            view: ReadView::Last,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(read_running["request"]["request_id"], caused.request_id);
+    assert_eq!(read_running["request"]["lifecycle_state"], "pending");
+    assert_eq!(
+        read_running["next"],
+        "end your turn — the reply is delivered automatically as a message when finished; do not sleep-poll",
+        "{read_running}"
+    );
+
+    // Once the caller's background tool call is no longer running, omit `next`.
+    message.admission.tool.complete("done").await.unwrap();
+    let read_after_settled = agent_session_read(
+        &node,
+        &ReadWorkerGoal,
+        &caller,
+        &tools,
+        &AgentSessionReadArgs {
+            session_id: Some(caused.session_id.clone()),
+            view: ReadView::Last,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(
+        read_after_settled.get("next").is_none(),
+        "settled background call must omit next hint: {read_after_settled}"
+    );
 
     node.shutdown().await.expect("shut down test node");
     std::fs::remove_dir_all(&message.admission.path).unwrap();

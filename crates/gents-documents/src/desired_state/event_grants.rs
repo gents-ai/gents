@@ -471,7 +471,13 @@ pub(crate) async fn grant_changes(txn: &ConfigApplyTxn<'_>, captured: Capture) -
                     &identity::Did::new(&selected.agent)?,
                     true,
                 )
-                .await?;
+                .await
+                .with_context(|| {
+                    format!(
+                        "granting reader access on EventSource {source_id:?} to selected agent {} (if another actor owns {source_id:?}, ask its owner to grant reader access, or create an EventSource you own with the same source_collection/filter and reference it instead)",
+                        selected.agent
+                    )
+                })?;
             }
         }
     }

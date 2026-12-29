@@ -745,6 +745,7 @@ pub fn write_grant_guidance(
     datastore: Option<&gents_documents::DatastoreTools>,
     collections: &[String],
     effective_writable: bool,
+    holds_tools: bool,
 ) -> Value {
     let names = collections.join(", ");
     let target_desc = if collections.is_empty() {
@@ -769,10 +770,15 @@ pub fn write_grant_guidance(
             "how": format!("Your saved Tools already list {names} in datastore.write_collections, so db mutate was granted earlier in this script or is narrowed by the runtime policy for this request. If you updated Tools earlier in this script, return and call db mutate on your next top-level tool call (or inspect config [\"tools\",\"get\"])."),
         });
     }
+    let surface_route = if holds_tools {
+        "for scoped query/create/upsert/update tools without write_collections, create a DatastoreToolSurface (config [\"datastore\",\"create\"]) and attach it via Tools.datastore.datastore_tool_surface_ids, or "
+    } else {
+        "ask an operator or Engineer to configure a DatastoreToolSurface (datastore_tool_surface_ids) for scoped query/create/upsert/update tools, or "
+    };
     json!({
         "writable": false,
         "how": format!(
-            "Writes go through db mutate, which takes the exact collection names in your Tools' datastore.write_collections; {target_desc} is not granted there. datastore.write_collections is operator-managed and cannot be self-widened (an agent cannot grant, clone, or select entries it does not already hold); for scoped query/create/upsert/update tools without write_collections, create a DatastoreToolSurface (config [\"datastore\",\"create\"]) and attach it via Tools.datastore.datastore_tool_surface_ids, or ask the node's User (or an agent that already holds {target_desc} in datastore.write_collections) to add it to your Tools."
+            "Writes go through db mutate, which takes the exact collection names in your Tools' datastore.write_collections; {target_desc} is not granted there. datastore.write_collections is operator-managed and cannot be self-widened (an agent cannot grant, clone, or select entries it does not already hold); {surface_route}ask the node's User (or an agent that already holds {target_desc} in datastore.write_collections) to add it to your Tools."
         ),
     })
 }

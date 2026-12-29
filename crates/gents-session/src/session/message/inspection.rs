@@ -251,7 +251,7 @@ async fn request_row(
     scope: &str,
     doc_id: &str,
 ) -> Result<Option<AgentRequestRow>> {
-    let response = txn.execute(&format!("{{AgentRequest(filter: {{{scope}, _docID: {{_eq: {}}}}}, limit: 1) {{_docID request_id lifecycle_state failure_reason created_at claimed_at terminalized_at request_hop}}}}", quoted(doc_id))).await?;
+    let response = txn.execute(&format!("{{AgentRequest(filter: {{{scope}, _docID: {{_eq: {}}}}}, limit: 1) {{_docID request_id lifecycle_state failure_reason created_at claimed_at terminalized_at request_hop caused_by_parent_tool_call_doc_id}}}}", quoted(doc_id))).await?;
     rows(&response, "AgentRequest")?
         .into_iter()
         .next()
@@ -265,13 +265,42 @@ async fn request_row_by_request_id(
     filed_scope: &str,
     request_id: &str,
 ) -> Result<Option<AgentRequestRow>> {
-    let response = txn.execute(&format!("{{AgentRequest(filter: {{{filed_scope}, request_id: {{_eq: {}}}}}, limit: 1) {{_docID request_id lifecycle_state failure_reason created_at claimed_at terminalized_at request_hop}}}}", quoted(request_id))).await?;
+    let response = txn.execute(&format!("{{AgentRequest(filter: {{{filed_scope}, request_id: {{_eq: {}}}}}, limit: 1) {{_docID request_id lifecycle_state failure_reason created_at claimed_at terminalized_at request_hop caused_by_parent_tool_call_doc_id}}}}", quoted(request_id))).await?;
     rows(&response, "AgentRequest")?
         .into_iter()
         .next()
         .map(serde_json::from_value)
         .transpose()
         .context("decoding inspected request")
+}
+
+/// Whether `caller`'s session currently has an outstanding background
+/// `AgentToolCall` awaiting `request` — i.e. completion of `request` will
+/// actually wake `caller`'s session automatically.
+async fn caller_has_outstanding_background_call(
+    txn: &ConfigApplyTxn<'_>,
+    caller: &gents_protocol::row::AgentRequest,
+    request: Option<&AgentRequestRow>,
+) -> Result<bool> {
+    let Some(tool_call_doc_id) = request
+        .and_then(|row| row.caused_by_parent_tool_call_doc_id.as_deref())
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+    else {
+        return Ok(false);
+    };
+    let caller_scope = gents_protocol::session::filed_session_scope_filter(
+        &caller.node_did,
+        &caller.session_id,
+        caller.requester_did.as_deref(),
+    );
+    let response = txn
+        .execute(&format!(
+            "{{AgentToolCall(filter: {{{caller_scope}, _docID: {{_eq: {}}}, await_mode: {{_eq: \"background\"}}, lifecycle_state: {{_in: [\"pending\", \"running\"]}}}}, limit: 1) {{_docID}}}}",
+            quoted(tool_call_doc_id)
+        ))
+        .await?;
+    Ok(!rows(&response, "AgentToolCall")?.is_empty())
 }
 
 fn request_summary(row: &AgentRequestRow) -> Value {
@@ -800,14 +829,14 @@ pub async fn agent_session_read(
                 .as_deref()
                 .map(str::trim)
                 .filter(|id| !id.is_empty());
-            let (request, message_request_doc_id, request_missing) = if let Some(req_id) = requested_id {
+            let (request, inspected_row, message_request_doc_id, request_missing) = if let Some(req_id) = requested_id {
                 match request_row_by_request_id(txn, &scope, req_id).await? {
-                    Some(row) => (
-                        Some(request_summary(&row)),
-                        row.doc_id.clone(),
-                        false,
-                    ),
-                    None => (None, None, true),
+                    Some(row) => {
+                        let summary = request_summary(&row);
+                        let doc_id = row.doc_id.clone();
+                        (Some(summary), Some(row), doc_id, false)
+                    }
+                    None => (None, None, None, true),
                 }
             } else {
                 let unobserved = if active.is_none() {
@@ -818,11 +847,20 @@ pub async fn agent_session_read(
                 } else { None };
                 let latest = crate::session::load_latest_request_in_txn(txn, &target.node_did, &target.session_id, Some(target.requester_did.as_deref())).await?;
                 let doc_id = active.as_ref().and_then(|row| row.doc_id.as_deref()).or_else(|| latest.as_ref().map(|head| head.observed.request_doc_id.as_str()));
-                let request = match unobserved {
-                    Some(observed) => Some(json!({"request_id": observed.request_id, "lifecycle_state": observed.lifecycle_state, "available": false})),
-                    None => match doc_id { Some(id) => request_row(txn, &scope, id).await?.map(|row| request_summary(&row)), None => None },
+                let (request, inspected_row) = match unobserved {
+                    Some(observed) => (
+                        Some(json!({"request_id": observed.request_id, "lifecycle_state": observed.lifecycle_state, "available": false})),
+                        None,
+                    ),
+                    None => match doc_id {
+                        Some(id) => match request_row(txn, &scope, id).await? {
+                            Some(row) => (Some(request_summary(&row)), Some(row)),
+                            None => (None, None),
+                        },
+                        None => (None, None),
+                    },
                 };
-                (request, None, false)
+                (request, inspected_row, None, false)
             };
             let mut result = json!({"ok": true, "session_id": target.session_id, "stopped_at": session.stopped_at, "view": args.view, "request": request});
             let mut in_flight = request_is_in_flight(result.get("request"));
@@ -846,7 +884,9 @@ pub async fn agent_session_read(
             } else {
                 result["messages"] = messages(txn, &target, &args, message_request_doc_id.as_deref()).await?;
             }
-            if in_flight {
+            if in_flight
+                && caller_has_outstanding_background_call(txn, caller, inspected_row.as_ref()).await?
+            {
                 result["next"] = json!(RUNNING_NEXT_HINT);
             }
             Ok(result)

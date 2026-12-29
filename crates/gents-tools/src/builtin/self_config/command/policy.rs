@@ -899,21 +899,12 @@ impl ConfigCommandTool {
                     .list_document_relationships(collection, doc_id)
                     .await
                     .map_err(|error| {
-                        let lower = error.to_string().to_ascii_lowercase();
-                        let message = if lower.contains("no policy")
-                            || lower.contains("does not have a policy")
-                            || lower.contains("without a policy")
-                            || lower.contains("not protected")
-                        {
+                        guidance(
                             format!(
-                                "cannot read the relationships of {collection} {doc_id}: {error}. Collection {collection:?} has no document policy attached, so its documents carry no ACP relationships. Use policy create to register a document policy and attach @policy when creating a collection with db schema collection create."
-                            )
-                        } else {
-                            format!(
-                                "cannot read the relationships of {collection} {doc_id}: {error}"
-                            )
-                        };
-                        guidance(message, json!({"argv": ["help", "policy"]}))
+                                "cannot read the relationships of {collection} {doc_id}: {error}. If {collection:?} has no document policy attached, its documents carry no ACP relationships; otherwise only the document's owner or a relation manager lists them."
+                            ),
+                            json!({"argv": ["help", "policy"]}),
+                        )
                     })?,
             ),
             (None, None) => None,

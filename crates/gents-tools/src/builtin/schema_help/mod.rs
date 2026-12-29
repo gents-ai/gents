@@ -171,37 +171,38 @@ enum SchemaCommandError {
         collection: String,
         missing: Vec<gents_store::config_client::schema_gate::SchemaPermission>,
     },
-    #[error("{}", collection_not_found_message(.collection, .available))]
+    #[error("{}", collection_not_found_message(.collection, .available.as_deref()))]
     CollectionNotFound {
         collection: String,
-        available: Vec<String>,
+        available: Option<Vec<String>>,
     },
     #[error(fmt = gents_protocol::error_chain::held)]
     Other(#[from] anyhow::Error),
 }
 
-fn collection_not_found_message(collection: &str, available: &[String]) -> String {
-    if available.is_empty() {
-        format!(
+fn collection_not_found_message(collection: &str, available: Option<&[String]>) -> String {
+    match available {
+        Some([]) => format!(
             "collection {collection:?} not found; no application collections are installed yet. Use schema collection list (or options.scope = \"all\" to include runtime collections)"
-        )
-    } else {
-        format!(
+        ),
+        Some(names) => format!(
             "collection {collection:?} not found; available application collections: {}. Use schema collection list (or options.scope = \"all\" for runtime collections)",
-            available.join(", ")
-        )
+            names.join(", ")
+        ),
+        None => format!(
+            "collection {collection:?} not found; use schema collection list (or options.scope = \"all\" for runtime collections) to inspect installed collections"
+        ),
     }
 }
 
 async fn collection_not_found(access: &ConfigAccess, name: &str) -> SchemaCommandError {
-    let available = match access.collection_names().await {
-        Ok(names) => names
+    let available = access.collection_names().await.ok().map(|names| {
+        names
             .into_iter()
             .filter(|n| !gents_store::schema::catalog::is_runtime_collection(n))
             .take(20)
-            .collect(),
-        Err(_) => Vec::new(),
-    };
+            .collect()
+    });
     SchemaCommandError::CollectionNotFound {
         collection: name.to_owned(),
         available,
@@ -451,7 +452,7 @@ impl SchemaTool {
 
     /// How the calling agent writes to the collections it just created.
     async fn write_access(&self, collections: &[String]) -> Option<Value> {
-        let (agent_did, _holds_tools) = self.caller.as_ref()?;
+        let (agent_did, holds_tools) = self.caller.as_ref()?;
         let datastore = crate::builtin::defra_write::load_caller_datastore(
             &self.access,
             &self.node_did,
@@ -462,6 +463,7 @@ impl SchemaTool {
             datastore.as_ref(),
             collections,
             true,
+            *holds_tools,
         ))
     }
 

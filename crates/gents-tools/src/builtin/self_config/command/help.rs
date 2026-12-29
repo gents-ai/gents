@@ -939,16 +939,16 @@ pub(super) fn page(resource: &str) -> Option<Page> {
             next: "read back to confirm the targets are gone.",
         },
         "policy" => Page {
-            what: "node permissions, document relationships and permissions, and document access policies, acting as this agent. policy check answers document permissions for this agent only; to see another subject's access on a document, use policy get --collection C --doc D (or policy check with --relation for a direct relation). policy has no list or preview verb; use policy get, or db schema collection get NAME for collection @policy bindings.",
+            what: "node permissions, document relationships and permissions, and document access policies, acting as this agent. policy check answers document permissions for this agent only; to inspect another subject's direct relationships on a document (direct tuples only — not inherited, owner, or admin effective permissions), use policy get --collection C --doc D (or policy check with --relation). policy has no list or preview verb; use policy get, or db schema collection get NAME for collection @policy bindings.",
             commands: &[
-                "policy get  options: subject (self or an agent DID), collection and doc to list a document's direct relationships (use this to inspect another subject's document access)",
-                "policy check  options: subject, and permission NAME — e.g. node permissions (read-document, add-dac-policy, add-dac-relation), Node document permissions/relations (manage_agents, nodes#administrator), or application document permissions (read, update, delete) with --collection C --doc D (this agent only; for another subject use policy get --collection C --doc D or --relation)",
+                "policy get  options: subject (self or an agent DID), collection and doc to list a document's direct relationships only (does not evaluate owner, implied-relation, or admin effective permissions)",
+                "policy check  options: subject, and permission NAME — e.g. node permissions (read-document, add-dac-policy, add-dac-relation), Node document permissions/relations (manage_agents, nodes#administrator), or application document permissions (read, update, delete) with --collection C --doc D (this agent only; for another subject's direct relationships use policy get --collection C --doc D or --relation)",
                 "policy explain  same options as check; when denied, names the grant that would allow it",
                 "policy grant | revoke  same options as check; acts as this agent (no preview verb — applies directly)",
                 "policy create  options.definition: {name, resources: [{name, relations: [{name, types, manages?}], permissions: [{name, relations, parents?: [{relation, permission}]}]}]}",
             ],
             notes: "Tools decide which collections an agent may reach; a document @policy and policy grant enforce which documents each identity reads or changes across every tool. Before promising sharing limits, check `db` help `schema collections policy` and `p2p scope`, and verify every restriction with both an allowed and a denied identity.\nDelegation is held-bounded: you can grant or revoke only what you hold, never admin-class permissions (bypass-dac, NAC relation changes, enable/disable/purge) and never a wildcard subject. Reading another identity's node permissions needs NacStatus or admin. Subjects are DIDs; display names are not resolved. You can revoke what you can grant, except a relation of an AgentSession. Receipts give the answer, the access after the change, the call that undoes it, and assumptions.\ncreate: each resource declares read, update and delete; types are actor, a resource, or RESOURCE->RELATION; manages? (optional) lists co-relations of the same resource that can grant/revoke it, never permissions; owner (document creator) is implicit, never declare it or put \"owner\" in permissions[].relations.",
-            next: "policy get to see what you hold (or policy get --collection C --doc D for another subject's document access); policy check --permission NAME (e.g. read-document, add-dac-policy, manage_agents) to test one permission.",
+            next: "policy get to see what you hold (or policy get --collection C --doc D for direct document relationships); policy check --permission NAME (e.g. read-document, add-dac-policy, manage_agents) to test one permission.",
         },
         "page" => Page {
             what: "a desktop page held on this node: one ES module, optional CSS and datastore grants. Use compiled ESM for page create/update. Source pages, ux lint/preview and pack build compile TypeScript/JSX with oxc.",
@@ -1558,6 +1558,7 @@ mod pack_page_tests {
             policy
                 .what
                 .contains("policy check answers document permissions for this agent only")
+                && policy.what.contains("direct relationships")
                 && policy.what.contains("policy get --collection C --doc D"),
             "{}",
             policy.what

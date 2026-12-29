@@ -811,9 +811,9 @@ fn write_grant_guidance_never_emits_self_widening_tools_update() {
     let names = ["Board".to_owned()];
 
     for guidance in [
-        super::write_grant_guidance(Some(&group), &names, false),
-        super::write_grant_guidance(None, &names, false),
-        super::write_grant_guidance(Some(&group), &[], false),
+        super::write_grant_guidance(Some(&group), &names, false, true),
+        super::write_grant_guidance(None, &names, false, true),
+        super::write_grant_guidance(Some(&group), &[], false, true),
     ] {
         assert_eq!(guidance["writable"], false);
         assert!(guidance.get("next_call").is_none(), "{guidance}");
@@ -821,17 +821,25 @@ fn write_grant_guidance_never_emits_self_widening_tools_update() {
         assert!(
             how.contains("datastore.write_collections")
                 && how.contains("cannot be self-widened")
-                && how.contains("DatastoreToolSurface")
+                && how.contains("create a DatastoreToolSurface")
                 && how.contains("datastore_tool_surface_ids"),
             "{how}"
         );
     }
 
-    let granted = super::write_grant_guidance(Some(&group), &["Kept".to_owned()], true);
+    let without_tools = super::write_grant_guidance(Some(&group), &names, false, false);
+    let without_how = without_tools["how"].as_str().unwrap();
+    assert!(
+        without_how.contains("ask an operator or Engineer to configure a DatastoreToolSurface")
+            && !without_how.contains("create a DatastoreToolSurface"),
+        "{without_how}"
+    );
+
+    let granted = super::write_grant_guidance(Some(&group), &["Kept".to_owned()], true, true);
     assert_eq!(granted["writable"], true);
 
     let denied_despite_saved =
-        super::write_grant_guidance(Some(&group), &["Kept".to_owned()], false);
+        super::write_grant_guidance(Some(&group), &["Kept".to_owned()], false, true);
     assert_eq!(denied_despite_saved["writable"], false);
     assert!(denied_despite_saved.get("next_call").is_none());
 }
