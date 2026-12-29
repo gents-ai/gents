@@ -64,7 +64,7 @@ impl Tally {
         tools: bool,
     ) {
         for (field, test) in tests {
-            let actual = row.and_then(|row| field.resolve(|path| Some(lookup(row, path))));
+            let actual = row.and_then(|row| resolve_field(row, field, tools));
             let met = actual.as_ref().is_some_and(|actual| match test {
                 Test::Equals(expected)
                     if tools
@@ -91,6 +91,32 @@ impl Tally {
 
 pub(super) fn tests(expectations: Vec<Expectation>) -> Result<Vec<(FieldPath, Test)>, String> {
     expectations.into_iter().map(test).collect()
+}
+
+fn resolve_field(row: &Value, field: &FieldPath, tools: bool) -> Option<Value> {
+    if tools
+        && field.matches_fallback(
+            "datastore.defra_query_collections",
+            "datastore.enable_defra_query",
+        )
+    {
+        let collections = lookup(row, "datastore.defra_query_collections");
+        if collections.as_array().is_some_and(Vec::is_empty) {
+            let datastore = match lookup(row, "datastore") {
+                Value::String(text) => {
+                    serde_json::from_str::<gents_documents::DatastoreTools>(&text).ok()
+                }
+                Value::Null => None,
+                value => serde_json::from_value::<gents_documents::DatastoreTools>(value).ok(),
+            };
+            if datastore.as_ref().is_some_and(|datastore| {
+                gents_tools::surface::configured_defra_query_scope(Some(datastore)).is_deny_all()
+            }) {
+                return Some(lookup(row, "datastore.enable_defra_query"));
+            }
+        }
+    }
+    field.resolve(|path| Some(lookup(row, path)))
 }
 
 fn configured_categories_equal(actual: &Value, expected: &Value) -> bool {
@@ -140,5 +166,65 @@ mod tests {
         let mut generic = Tally::default();
         generic.expectations(None, "generic", Some(&row), &tests);
         assert_eq!(generic.categories["completeness"], (0, 2));
+    }
+
+    #[test]
+    fn only_tools_defra_query_empty_collections_uses_runtime_scope_semantics() {
+        let expectations: Vec<Expectation> = serde_json::from_value(json!([
+            {
+                "field": "datastore.defra_query_collections",
+                "fallback_field": "datastore.enable_defra_query",
+                "matches": r#"^(null|false|\["Note"\])$"#
+            }
+        ]))
+        .unwrap();
+        let tests = tests(expectations).unwrap();
+        for (row, expect_tools_met, expect_generic_met) in [
+            (
+                json!({"datastore": {"enable_defra_query": false, "defra_query_collections": []}}),
+                true,
+                false,
+            ),
+            (
+                json!({"datastore": {"enable_defra_query": null, "defra_query_collections": []}}),
+                true,
+                false,
+            ),
+            (
+                json!({"datastore": {"defra_query_collections": []}}),
+                true,
+                false,
+            ),
+            (
+                json!({"datastore": "{\"enable_defra_query\":false,\"defra_query_collections\":[]}"}),
+                true,
+                false,
+            ),
+            (
+                json!({"datastore": {"enable_defra_query": true, "defra_query_collections": []}}),
+                false,
+                false,
+            ),
+            (
+                json!({"datastore": {"enable_defra_query": "invalid", "defra_query_collections": []}}),
+                false,
+                false,
+            ),
+        ] {
+            let mut tools_tally = Tally::default();
+            tools_tally.tools_expectations(None, "agent tools", Some(&row), &tests);
+            assert_eq!(
+                tools_tally.categories["completeness"].0 == 1,
+                expect_tools_met,
+                "tools row={row}"
+            );
+            let mut generic_tally = Tally::default();
+            generic_tally.expectations(None, "generic", Some(&row), &tests);
+            assert_eq!(
+                generic_tally.categories["completeness"].0 == 1,
+                expect_generic_met,
+                "generic row={row}"
+            );
+        }
     }
 }
