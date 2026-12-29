@@ -435,6 +435,8 @@ fn background_completion_metrics_surface_pending_and_stranded_delivery() {
                 acknowledged_notifications: 7,
                 stranded_notifications: 2,
                 oldest_pending_age_seconds: Some(41),
+                omitted_settled_epochs: 0,
+                epoch_counts_by_state: std::collections::BTreeMap::new(),
                 epochs: vec![
                     gents_session::background_diagnostics::BackgroundCompletionEpochDiagnostic {
                         root_request_id: "wake-1".to_string(),
@@ -468,6 +470,39 @@ fn background_completion_metrics_surface_pending_and_stranded_delivery() {
     ));
     assert!(rendered.contains(
         r#"gents_background_completion_stranded_notifications{node_did="did:agent:amy"} 2"#
+    ));
+    assert!(rendered.contains(
+        r#"gents_background_completion_epochs{node_did="did:agent:amy",state="exhausted"} 1"#
+    ));
+}
+
+#[test]
+fn background_completion_metrics_use_full_epoch_counts_when_settled_truncated() {
+    let mut lines = Vec::new();
+    render_background_completion_metrics(
+        &mut lines,
+        "did:agent:amy",
+        Some(
+            &gents_session::background_diagnostics::BackgroundCompletionDiagnostics {
+                scanned_wakes: 26,
+                scanned_notifications: 26,
+                scan_truncated: false,
+                pending_notifications: 1,
+                acknowledged_notifications: 25,
+                stranded_notifications: 1,
+                oldest_pending_age_seconds: Some(12),
+                omitted_settled_epochs: 9,
+                epoch_counts_by_state: std::collections::BTreeMap::from([
+                    ("acknowledged".to_string(), 25),
+                    ("exhausted".to_string(), 1),
+                ]),
+                epochs: Vec::new(),
+            },
+        ),
+    );
+    let rendered = lines.join("\n");
+    assert!(rendered.contains(
+        r#"gents_background_completion_epochs{node_did="did:agent:amy",state="acknowledged"} 25"#
     ));
     assert!(rendered.contains(
         r#"gents_background_completion_epochs{node_did="did:agent:amy",state="exhausted"} 1"#

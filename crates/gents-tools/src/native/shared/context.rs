@@ -26,6 +26,7 @@ pub enum ToolError {
     Other(anyhow::Error),
     PolicyDenial(CommandPolicyDenial),
     ReportedFailure { class: FailureClass, text: String },
+    CommandTimedOut(String),
 }
 
 impl ToolError {
@@ -37,6 +38,10 @@ impl ToolError {
         Self::ReportedFailure { class, text }
     }
 
+    pub(crate) fn command_timed_out(text: String) -> Self {
+        Self::CommandTimedOut(text)
+    }
+
     pub(crate) fn into_dispatch_error(self) -> gents_loop::tool::ToolError {
         match self {
             Self::PolicyDenial(denial) => gents_loop::tool::ToolError::ReportedFailure {
@@ -46,6 +51,7 @@ impl ToolError {
             Self::ReportedFailure { class, text } => {
                 gents_loop::tool::ToolError::ReportedFailure { class, text }
             }
+            Self::CommandTimedOut(text) => gents_loop::tool::ToolError::CommandTimedOut { text },
             other => gents_loop::tool::ToolError::ToolCallError(Box::new(other)),
         }
     }
@@ -54,7 +60,7 @@ impl ToolError {
     pub(crate) fn command_policy_denial(&self) -> Option<&CommandPolicyDenial> {
         match self {
             Self::PolicyDenial(denial) => Some(denial),
-            Self::Other(_) | Self::ReportedFailure { .. } => None,
+            Self::Other(_) | Self::ReportedFailure { .. } | Self::CommandTimedOut(_) => None,
         }
     }
 }
@@ -64,7 +70,7 @@ impl std::fmt::Display for ToolError {
         match self {
             Self::Other(error) => write!(f, "{error:#}"),
             Self::PolicyDenial(denial) => write!(f, "{}", denial.tool_error_payload()),
-            Self::ReportedFailure { text, .. } => f.write_str(text),
+            Self::ReportedFailure { text, .. } | Self::CommandTimedOut(text) => f.write_str(text),
         }
     }
 }
@@ -73,7 +79,7 @@ impl std::error::Error for ToolError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Other(error) => Some(error.root_cause()),
-            Self::PolicyDenial(_) | Self::ReportedFailure { .. } => None,
+            Self::PolicyDenial(_) | Self::ReportedFailure { .. } | Self::CommandTimedOut(_) => None,
         }
     }
 }

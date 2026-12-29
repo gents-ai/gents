@@ -17,7 +17,10 @@ export type DesktopUpdateRefreshScope =
     phase's re-read, which continues its streak unless another request for
     the session joins it. */
 export type ProjectionRequest =
-  DesktopUpdateRefreshScope | "reread" | "selection" | "mobileForeground";
+  | DesktopUpdateRefreshScope
+  | "reread"
+  | "selection"
+  | "mobileForeground";
 
 /** How long an idle controller waits for more requests to join a read. */
 export const BURST_MS = 120;

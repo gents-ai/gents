@@ -13,6 +13,7 @@ fn binding_currency_follows_the_model() {
             .map(|revision| RevisionFact {
                 sequence: revision.sequence,
                 active: revision.active,
+                member_peer: revision.member_peer.clone(),
                 issued_at: instant(revision.issued_at),
                 expires_at: instant(revision.expires_at),
             })
@@ -20,11 +21,13 @@ fn binding_currency_follows_the_model() {
         let binding = OverlayBinding {
             network_id: case.input.binding.network.clone(),
             member_did: case.input.binding.member.clone(),
+            member_peer: case.input.binding.peer.clone(),
             sequence: case.input.binding.sequence,
         };
         let current = CurrentAuthorization {
             network_id: case.input.current.network.clone(),
             member_did: case.input.current.member.clone(),
+            member_peer: case.input.current.member_peer.clone(),
             sequence: case.input.current.sequence,
         };
         case.check(binding_is_current(&history, &binding, &current));

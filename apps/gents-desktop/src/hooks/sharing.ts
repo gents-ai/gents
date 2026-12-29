@@ -45,7 +45,11 @@ export type SharingMember = {
 };
 
 export type SharingDecisionKind =
-  "approved" | "denied" | "revoked" | "expired" | "left";
+  | "approved"
+  | "denied"
+  | "revoked"
+  | "expired"
+  | "left";
 
 /** one line of a node's sharing history */
 export type SharingDecision = {

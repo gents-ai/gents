@@ -1,0 +1,6 @@
+{
+  "printWidth": 88,
+  "trailingComma": "all",
+  "sortPackageJson": false,
+  "ignorePatterns": ["src-tauri"]
+}

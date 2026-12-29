@@ -3,7 +3,13 @@ import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-
 import type { Route } from "./router";
 
 export type SearchKind =
-  "attention" | "node" | "session" | "agent" | "automation" | "setting" | "action";
+  | "attention"
+  | "node"
+  | "session"
+  | "agent"
+  | "automation"
+  | "setting"
+  | "action";
 
 type Icon = ComponentType<{ className?: string }>;
 

@@ -14,7 +14,8 @@ import { chipSkills, withSkillLines } from "@/ui/lib/skillLines";
 export type SlashCommand = { id: "goal"; description: string; disabled?: boolean };
 
 export type SlashItem =
-  { kind: "command"; command: SlashCommand } | { kind: "skill"; skill: SkillView };
+  | { kind: "command"; command: SlashCommand }
+  | { kind: "skill"; skill: SkillView };
 
 type SlashRow = {
   key: string;

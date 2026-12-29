@@ -45,7 +45,7 @@ pub(super) async fn p2p_replicators_list(args: P2pAccessArgs) -> Result<()> {
             graphql.authorize(client.get(&url))
         })
         .await?;
-    let collection_names_by_id = load_collection_name_by_id(&client, &api_base).await;
+    let collection_names_by_id = load_collection_name_by_id(&graphql, &api_base).await;
     let replicators = p2p_replicator_rows(raw_replicators, &collection_names_by_id);
     let count = replicators.len();
     let home_dir = resolve_home_dir(args.home.as_deref());
