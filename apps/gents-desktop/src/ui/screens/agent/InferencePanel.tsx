@@ -31,7 +31,8 @@ import {
   useProviderUsage,
   useSetupCatalog,
 } from "@/ui/hooks/useProviders";
-import { healthy, KINDS, SUBSCRIPTION } from "./inferenceKinds";
+import { healthy, KINDS, offersSignIn, SUBSCRIPTION } from "./inferenceKinds";
+import { agentOf, backendOf } from "@/ui/lib/agents";
 import { UsageSummary, AllProviderLimits } from "./ProviderUsage";
 import {
   AccountDialogs,
@@ -97,6 +98,13 @@ export function InferencePanel({
   const catalog = useSetupCatalog();
   const providers = catalog.providers;
   const readiness = selectedNodeReadinessDecision(deployment, null);
+  const agent = agentOf(deployment, readiness.agentDid);
+  const backend = agent && backendOf(deployment, agent);
+  const subscription = SUBSCRIPTION[backend?.providerKind ?? ""];
+  const needsDesktop =
+    subscription &&
+    catalog.catalog &&
+    !providers.some((provider) => offersSignIn(provider, subscription));
   const accountRecovery =
     readiness.kind === "unavailable" &&
     (readiness.reason === "credentials_required" ||
@@ -190,7 +198,9 @@ export function InferencePanel({
           <p className="text-sm font-medium">{accountRecovery.label}</p>
           <p className="text-xs text-muted-foreground">
             {accountRecovery.reason === "credentials_required"
-              ? "Open the selected agent’s provider below and reconnect, or choose another configured account."
+              ? needsDesktop
+                ? "Sign in from the desktop app, or choose another configured account."
+                : "Open the selected agent’s provider below and reconnect, or choose another configured account."
               : accountRecovery.detail}
           </p>
         </div>
@@ -330,7 +340,7 @@ export function InferencePanel({
                 !account.pendingSave &&
                 Object.values(SUBSCRIPTION).some(
                   (subscription) =>
-                    subscription.providerId === p.id &&
+                    offersSignIn(p, subscription) &&
                     subscription.provider === account.provider,
                 ),
             )

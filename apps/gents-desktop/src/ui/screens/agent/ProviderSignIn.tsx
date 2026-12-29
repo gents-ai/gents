@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Button } from "@gents/ui/components/button";
 import { useSetupCatalog } from "@/ui/hooks/useProviders";
-import type { SUBSCRIPTION } from "./inferenceKinds";
+import { offersSignIn, type SUBSCRIPTION } from "./inferenceKinds";
 
 export function ProviderSignIn({
   subscription,
@@ -18,10 +18,8 @@ export function ProviderSignIn({
       </Button>
     );
   if (!catalog) return null;
-  const supported = catalog.providers.some(
-    (provider) =>
-      provider.id === subscription.providerId &&
-      provider.authMethods.includes(subscription.authMethod),
+  const supported = catalog.providers.some((provider) =>
+    offersSignIn(provider, subscription),
   );
   return supported ? (
     children
