@@ -1033,7 +1033,7 @@ end Conformance.TriggerDelivery
 
 namespace Triggers.FireBudget
 
-deriving instance Lean.ToJson for RuntimeStatus, RuntimeStatusAction
+deriving instance Lean.ToJson for RuntimeStatusAction
 
 attribute [conformance_function] runtimeStatusAction
 

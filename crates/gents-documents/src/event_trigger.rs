@@ -322,10 +322,9 @@ where
     (output, queries.load(std::sync::atomic::Ordering::Relaxed))
 }
 
-#[cfg(feature = "embedded-node")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum RuntimeStatus {
+pub enum TriggerRuntimeStatus {
     None,
     Fired,
     Duplicate,
@@ -335,9 +334,8 @@ enum RuntimeStatus {
     BudgetExhausted,
 }
 
-#[cfg(feature = "embedded-node")]
-impl RuntimeStatus {
-    fn from_wire(value: Option<&str>) -> Self {
+impl TriggerRuntimeStatus {
+    pub fn from_wire(value: Option<&str>) -> Self {
         match value {
             None | Some("") => Self::None,
             Some("fired") => Self::Fired,
@@ -362,20 +360,25 @@ enum RuntimeStatusAction {
 #[cfg(feature = "embedded-node")]
 fn runtime_status_action(
     enabled: bool,
-    current: RuntimeStatus,
-    incoming: RuntimeStatus,
+    current: TriggerRuntimeStatus,
+    incoming: TriggerRuntimeStatus,
 ) -> RuntimeStatusAction {
     if !enabled
-        && current == RuntimeStatus::BudgetExhausted
+        && current == TriggerRuntimeStatus::BudgetExhausted
         && !matches!(
             incoming,
-            RuntimeStatus::None | RuntimeStatus::BudgetExhausted
+            TriggerRuntimeStatus::None | TriggerRuntimeStatus::BudgetExhausted
         )
     {
         RuntimeStatusAction::PreserveBudgetStop
     } else {
         RuntimeStatusAction::Apply
     }
+}
+
+#[cfg(feature = "embedded-node")]
+fn one_shot_disarm_applies(enabled: bool, cursor_matches: bool) -> bool {
+    enabled && cursor_matches
 }
 
 #[cfg(feature = "embedded-node")]
@@ -498,13 +501,17 @@ async fn apply_trigger_runtime_update(
                     .unwrap_or(true);
                 let current_next_run_at =
                     row.get("next_run_at").and_then(serde_json::Value::as_str);
-                let should_disarm = disarm_expected
-                    .as_deref()
-                    .is_some_and(|expected| same_rfc3339_instant(current_next_run_at, expected));
-                let current_status = RuntimeStatus::from_wire(
+                let should_disarm = one_shot_disarm_applies(
+                    enabled,
+                    disarm_expected.as_deref().is_some_and(|expected| {
+                        same_rfc3339_instant(current_next_run_at, expected)
+                    }),
+                );
+                let current_status = TriggerRuntimeStatus::from_wire(
                     row.get("last_status").and_then(serde_json::Value::as_str),
                 );
-                let incoming_status = RuntimeStatus::from_wire(updates.last_status.as_deref());
+                let incoming_status =
+                    TriggerRuntimeStatus::from_wire(updates.last_status.as_deref());
                 let effective =
                     match runtime_status_action(enabled, current_status, incoming_status) {
                         RuntimeStatusAction::Apply => updates,
@@ -832,15 +839,15 @@ mod tests {
             fields::trigger as fields, Input, Query, Selection, Update,
         };
 
-        fn wire_status(status: RuntimeStatus) -> Option<&'static str> {
+        fn wire_status(status: TriggerRuntimeStatus) -> Option<&'static str> {
             match status {
-                RuntimeStatus::None => None,
-                RuntimeStatus::Fired => Some("fired"),
-                RuntimeStatus::Duplicate => Some("duplicate"),
-                RuntimeStatus::Skipped => Some("skipped"),
-                RuntimeStatus::Error => Some("error"),
-                RuntimeStatus::Unacknowledged => Some("unacknowledged"),
-                RuntimeStatus::BudgetExhausted => Some(crate::BUDGET_EXHAUSTED_STATUS),
+                TriggerRuntimeStatus::None => None,
+                TriggerRuntimeStatus::Fired => Some("fired"),
+                TriggerRuntimeStatus::Duplicate => Some("duplicate"),
+                TriggerRuntimeStatus::Skipped => Some("skipped"),
+                TriggerRuntimeStatus::Error => Some("error"),
+                TriggerRuntimeStatus::Unacknowledged => Some("unacknowledged"),
+                TriggerRuntimeStatus::BudgetExhausted => Some(crate::BUDGET_EXHAUSTED_STATUS),
             }
         }
 
@@ -879,7 +886,7 @@ mod tests {
         .await
         .expect("seed conformance Trigger");
 
-        let cases = family::cases::<RuntimeStatus, RuntimeStatusAction>();
+        let cases = family::cases::<RuntimeStatusAction, TriggerRuntimeStatus>();
         assert!(!cases.is_empty());
         for case in cases {
             let current_wire = wire_status(case.input.current);
@@ -971,6 +978,126 @@ mod tests {
                 RuntimeStatusAction::Apply
             };
             case.check(observed);
+        }
+    }
+
+    #[cfg(feature = "embedded-node")]
+    #[nuclei::test]
+    async fn one_shot_disarm_applies_conformance_matches_disarm_one_shot_trigger_runtime_fields() {
+        use gents_lean_vocab::families::schedule_cadence_one_shot_disarm_applies as family;
+        use gents_protocol::document_query::{
+            fields::trigger as fields, Input, Query, Selection, Update,
+        };
+
+        let db = gents_store::test_support::TestStore::start(
+            "one-shot-disarm-applies",
+            gents_store::node_extension::Extensions::none(),
+        )
+        .await;
+        let owner = db.node_identity.did().to_owned();
+        let trigger_id = "trigger-one-shot-disarm-conformance";
+        let expected_at = "2030-06-01T00:00:00Z";
+        let edited_at = "2030-06-02T00:00:00Z";
+        let seed = serde_json::json!({
+            "node_did": owner,
+            "trigger_id": trigger_id,
+            "task_id": "task-conformance",
+            "source": { "kind": "schedule", "schedule_id": "once-conformance" },
+            "enabled": true,
+            "concurrency": "serial",
+            "fire_count": 0,
+        });
+        gents_store::config_client::ConfigAccess::transact_local_write(
+            &db.node,
+            None,
+            "test.seed_one_shot_disarm_trigger",
+            |txn| {
+                let seed = &seed;
+                Box::pin(async move {
+                    txn.execute_with_variables(
+                        "mutation($input: TriggerMutationInputArg!) { create_Trigger(input: $input) { _docID } }",
+                        &serde_json::json!({ "input": seed }),
+                    )
+                    .await?;
+                    Ok::<_, anyhow::Error>(())
+                })
+            },
+        )
+        .await
+        .expect("seed one-shot Trigger");
+
+        let cases = family::cases();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let cursor = if case.input.cursor_matches {
+                expected_at
+            } else {
+                edited_at
+            };
+            let reset = Input::new()
+                .set(fields::ENABLED, case.input.enabled)
+                .set(fields::NEXT_RUN_AT, cursor)
+                .set_null(fields::LAST_STATUS)
+                .set(fields::FIRE_COUNT, 0i64);
+            let reset_mutation =
+                Update::matching(scoped_trigger_filter(&owner, trigger_id), reset).render();
+            gents_store::config_client::ConfigAccess::write_local_rendered(
+                &db.node,
+                "test.reset_one_shot_disarm_trigger",
+                &reset_mutation,
+            )
+            .await
+            .expect("reset one-shot Trigger");
+
+            disarm_one_shot_trigger_runtime_fields(
+                &db.node,
+                &owner,
+                trigger_id,
+                expected_at,
+                TriggerRuntimeUpdate {
+                    last_attempt_at: Some(expected_at.to_owned()),
+                    last_status: Some("fired".to_owned()),
+                    fire_count_delta: Some(1),
+                    ..Default::default()
+                },
+            )
+            .await
+            .expect("disarm_one_shot_trigger_runtime_fields succeeds");
+
+            let read_query = Query::select(
+                Selection::new()
+                    .field(fields::ENABLED)
+                    .field(fields::NEXT_RUN_AT),
+            )
+            .filter(scoped_trigger_filter(&owner, trigger_id))
+            .limit(2)
+            .render();
+            let row = gents_store::config_client::ConfigAccess::transact_local_write(
+                &db.node,
+                None,
+                "test.read_one_shot_disarm_trigger",
+                |txn| {
+                    let read_query = &read_query;
+                    Box::pin(async move {
+                        let response = txn.run(read_query).await?;
+                        let rows = response["data"]["Trigger"]
+                            .as_array()
+                            .cloned()
+                            .unwrap_or_default();
+                        anyhow::ensure!(rows.len() == 1, "expected one Trigger row: {rows:?}");
+                        Ok::<_, anyhow::Error>(rows[0].clone())
+                    })
+                },
+            )
+            .await
+            .expect("read one-shot Trigger row");
+
+            let disarmed = row["enabled"].as_bool() == Some(false) && row["next_run_at"].is_null();
+            if !disarmed {
+                assert_eq!(row["enabled"].as_bool(), Some(case.input.enabled));
+                assert_eq!(row["next_run_at"].as_str(), Some(cursor));
+            }
+            case.check(disarmed);
         }
     }
 }

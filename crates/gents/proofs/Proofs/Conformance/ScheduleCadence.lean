@@ -36,3 +36,11 @@ def advanceCursor : Family AdvanceInput (Option Nat) where
   model := fun i => advanceOption (i.cadence.step i.intervalSecs) i.due i.now
 
 end Conformance.ScheduleCadence
+
+namespace ScheduleCadence
+
+deriving instance Lean.ToJson for TriggerRuntimeStatus
+
+attribute [conformance_function] oneShotDisarmApplies
+
+end ScheduleCadence

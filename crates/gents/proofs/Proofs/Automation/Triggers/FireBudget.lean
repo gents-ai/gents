@@ -1,4 +1,5 @@
 import Proofs.Automation.EventDelivery.Durable
+import Proofs.Documents.ScheduleCadence
 import Proofs.Store.TransactionFence
 
 /-! Rolling fire budget. Admission counts the admitting actor's own receipts
@@ -645,16 +646,8 @@ theorem aggregate_actor_window_bound (receipts : List ActorReceipt) (actors : Li
       omega
 
 /-- Coarse classification of a Trigger's `last_status` for monotonic
-runtime-field updates. -/
-inductive RuntimeStatus where
-  | none
-  | fired
-  | duplicate
-  | skipped
-  | error
-  | unacknowledged
-  | budgetExhausted
-  deriving DecidableEq, Repr
+runtime-field updates, shared with `ScheduleCadence.TriggerRuntimeStatus`. -/
+abbrev RuntimeStatus := ScheduleCadence.TriggerRuntimeStatus
 
 /-- Whether `update_trigger_runtime_fields` applies an incoming status/error
 write or preserves a disabled Trigger's `budget_exhausted` stop. While

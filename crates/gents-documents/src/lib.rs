@@ -241,7 +241,7 @@ pub use event_trigger::{
     stop_trigger_for_budget, update_trigger_runtime_fields, TriggerCursor,
 };
 pub use event_trigger::{EventGroup, EventGroupCount, EventSource};
-pub use event_trigger::{TriggerRuntimeUpdate, TRIGGER_CURSOR_BATCH_SIZE};
+pub use event_trigger::{TriggerRuntimeStatus, TriggerRuntimeUpdate, TRIGGER_CURSOR_BATCH_SIZE};
 pub use schedule::{parse_once_at, Schedule, ScheduleCadence, ScheduleObservation};
 pub use task::{Task, TaskCommand, TaskHook, TaskHookPhase};
 pub use trigger::{

@@ -1,6 +1,7 @@
 import Proofs.Session.Request.CrossActorAuthorization
 import Proofs.Session.TranscriptInputOrigin
 import Proofs.Conformance.Family
+import Proofs.Conformance.ScheduleCadence
 import Proofs.Session.AgentSession
 import Proofs.Session.AttachmentStaging
 import Proofs.Session.Client.Types
@@ -67,7 +68,7 @@ end CommandPolicy
 
 namespace Enrollment
 
-deriving instance Lean.ToJson for TriggerSourceObservation, TriggerLastStatus
+deriving instance Lean.ToJson for TriggerSourceObservation
 
 attribute [conformance_function] unrestrictedRunAdmitted automatedTriggerAvailable
 

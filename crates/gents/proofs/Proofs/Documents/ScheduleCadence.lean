@@ -190,4 +190,35 @@ theorem firesOption_recurring_eq_fires (next : Nat → Nat) (policy : MissedRunP
     · rw [ih]
     · rw [ih]
 
+/-- Coarse classification of a Trigger's persisted `last_status` shared by
+monotonic runtime-field updates (`Triggers.FireBudget.runtimeStatusAction`) and
+request admission (`Enrollment.automatedTriggerAvailable`). -/
+inductive TriggerRuntimeStatus where
+  | none
+  | fired
+  | duplicate
+  | skipped
+  | error
+  | unacknowledged
+  | budgetExhausted
+  deriving DecidableEq, Repr
+
+/-- Whether `disarm_one_shot_trigger_runtime_fields` atomically disarms the
+Trigger (`enabled = false`, `next_run_at = null`).
+
+Decision: both an active Trigger (`enabled = true`) and a matching occurrence
+cursor (`next_run_at = expected`) are required. Requiring `enabled = true`
+ensures an operator disable that landed before the detached disarm task runs is
+never overwritten into a self-disarmed state (`next_run_at = null`), keeping
+request admission closed for the revoked fire. -/
+def oneShotDisarmApplies (enabled cursorMatches : Bool) : Bool :=
+  enabled && cursorMatches
+
+theorem disabled_trigger_is_not_disarmed (cursorMatches : Bool) :
+    oneShotDisarmApplies false cursorMatches = false := rfl
+
+theorem mismatched_cursor_is_not_disarmed (enabled : Bool) :
+    oneShotDisarmApplies enabled false = false := by
+  cases enabled <;> rfl
+
 end ScheduleCadence

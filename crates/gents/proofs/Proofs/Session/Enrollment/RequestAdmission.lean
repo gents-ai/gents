@@ -1,3 +1,4 @@
+import Proofs.Documents.ScheduleCadence
 import Proofs.P2P.Enrollment.Transition
 import Proofs.Session.Enrollment.RequestInput
 import Proofs.Session.Request.Executable
@@ -816,40 +817,22 @@ inductive TriggerSourceObservation where
   | scheduleMissing
   deriving DecidableEq, Repr
 
-/-- Coarse runtime status recorded on the `Trigger` document when automated
-trigger availability is checked at request admission. -/
-inductive TriggerLastStatus where
-  | none
-  | fired
-  | duplicate
-  | skipped
-  | error
-  | unacknowledged
-  | budgetExhausted
-  deriving DecidableEq, Repr
-
 /-- Whether an automated trigger's availability admits a pending request whose
 physical trigger document, node, and source kind still match.
 
-Decision: an enabled trigger is always available. A disabled trigger is denied
-except when it is a one-shot (`once`) schedule trigger that disarmed itself
-immediately after materializing its fire (`enabled = false`,
-`next_run_at = null`, `last_status ∈ {"fired", "duplicate"}`, and its
-referenced `Schedule` still exists with `cadence = once`). Because
-`ScheduleSource` disarms a one-shot trigger asynchronously right after
-materializing the `AgentRequest` and before request admission runs, denying
-that self-disarmed state would self-deny every one-shot schedule fire.
-
-An operator disabling an event trigger, a recurring (`interval`/`cron`)
-schedule trigger, a one-shot trigger before it fires or after a skip/error/
-budget-stop, a one-shot trigger whose `Schedule` was removed or changed away
-from `once`, or a re-armed one-shot trigger whose `next_run_at` cursor is still
-present is denied. -/
+Decision: an enabled trigger is always available. A disabled trigger is
+available only when it is a one-shot (`once`) schedule trigger that disarmed
+itself after materializing its fire (`next_run_at = null`,
+`last_status ∈ {"fired", "duplicate"}`, and its referenced `Schedule` still
+exists with `cadence = once`). Because `ScheduleSource` disarms a one-shot
+trigger asynchronously after materializing the `AgentRequest`, admission may
+observe either the still-enabled trigger or this self-disarmed state and must
+admit both. -/
 def automatedTriggerAvailable
     (enabled : Bool)
     (source : TriggerSourceObservation)
     (nextRunAtCleared : Bool)
-    (lastStatus : TriggerLastStatus) : Bool :=
+    (lastStatus : ScheduleCadence.TriggerRuntimeStatus) : Bool :=
   enabled ||
     (source == .scheduleOnce &&
       nextRunAtCleared &&
@@ -857,28 +840,28 @@ def automatedTriggerAvailable
 
 theorem enabled_automated_trigger_is_available
     (source : TriggerSourceObservation) (nextRunAtCleared : Bool)
-    (lastStatus : TriggerLastStatus) :
+    (lastStatus : ScheduleCadence.TriggerRuntimeStatus) :
     automatedTriggerAvailable true source nextRunAtCleared lastStatus = true := rfl
 
 theorem disabled_event_trigger_is_denied
-    (nextRunAtCleared : Bool) (lastStatus : TriggerLastStatus) :
+    (nextRunAtCleared : Bool) (lastStatus : ScheduleCadence.TriggerRuntimeStatus) :
     automatedTriggerAvailable false .event nextRunAtCleared lastStatus = false := rfl
 
 theorem disabled_recurring_schedule_trigger_is_denied
-    (nextRunAtCleared : Bool) (lastStatus : TriggerLastStatus) :
+    (nextRunAtCleared : Bool) (lastStatus : ScheduleCadence.TriggerRuntimeStatus) :
     automatedTriggerAvailable false .scheduleRecurring nextRunAtCleared lastStatus = false := rfl
 
 theorem disabled_missing_schedule_trigger_is_denied
-    (nextRunAtCleared : Bool) (lastStatus : TriggerLastStatus) :
+    (nextRunAtCleared : Bool) (lastStatus : ScheduleCadence.TriggerRuntimeStatus) :
     automatedTriggerAvailable false .scheduleMissing nextRunAtCleared lastStatus = false := rfl
 
 theorem disabled_once_trigger_with_cursor_is_denied
-    (lastStatus : TriggerLastStatus) :
+    (lastStatus : ScheduleCadence.TriggerRuntimeStatus) :
     automatedTriggerAvailable false .scheduleOnce false lastStatus = false := by
   cases lastStatus <;> rfl
 
 theorem disabled_once_trigger_without_fire_status_is_denied
-    (nextRunAtCleared : Bool) (lastStatus : TriggerLastStatus)
+    (nextRunAtCleared : Bool) (lastStatus : ScheduleCadence.TriggerRuntimeStatus)
     (hnotFired : lastStatus ≠ .fired) (hnotDup : lastStatus ≠ .duplicate) :
     automatedTriggerAvailable false .scheduleOnce nextRunAtCleared lastStatus = false := by
   cases lastStatus <;> simp_all [automatedTriggerAvailable]
@@ -887,5 +870,11 @@ theorem self_disarmed_once_trigger_is_available :
     automatedTriggerAvailable false .scheduleOnce true .fired = true ∧
       automatedTriggerAvailable false .scheduleOnce true .duplicate = true :=
   ⟨rfl, rfl⟩
+
+theorem operator_disable_before_disarm_denies_admission
+    (lastStatus : ScheduleCadence.TriggerRuntimeStatus) :
+    ScheduleCadence.oneShotDisarmApplies false true = false ∧
+      automatedTriggerAvailable false .scheduleOnce false lastStatus = false :=
+  ⟨rfl, disabled_once_trigger_with_cursor_is_denied lastStatus⟩
 
 end Enrollment

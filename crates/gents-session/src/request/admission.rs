@@ -1477,49 +1477,19 @@ enum TriggerSourceObservation {
 }
 
 #[cfg(feature = "embedded-node")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum TriggerLastStatus {
-    None,
-    Fired,
-    Duplicate,
-    Skipped,
-    Error,
-    Unacknowledged,
-    BudgetExhausted,
-}
-
-#[cfg(feature = "embedded-node")]
-impl TriggerLastStatus {
-    fn from_wire(value: Option<&str>) -> Self {
-        match value {
-            None | Some("") => Self::None,
-            Some("fired") => Self::Fired,
-            Some("duplicate") => Self::Duplicate,
-            Some("skipped") => Self::Skipped,
-            Some("error") => Self::Error,
-            Some("unacknowledged") => Self::Unacknowledged,
-            Some(value) if value == gents_documents::BUDGET_EXHAUSTED_STATUS => {
-                Self::BudgetExhausted
-            }
-            Some(_) => Self::Error,
-        }
-    }
-}
-
-#[cfg(feature = "embedded-node")]
 fn automated_trigger_available(
     enabled: bool,
     source: TriggerSourceObservation,
     next_run_at_cleared: bool,
-    last_status: TriggerLastStatus,
+    last_status: gents_documents::TriggerRuntimeStatus,
 ) -> bool {
     enabled
         || (source == TriggerSourceObservation::ScheduleOnce
             && next_run_at_cleared
             && matches!(
                 last_status,
-                TriggerLastStatus::Fired | TriggerLastStatus::Duplicate
+                gents_documents::TriggerRuntimeStatus::Fired
+                    | gents_documents::TriggerRuntimeStatus::Duplicate
             ))
 }
 
@@ -1549,11 +1519,15 @@ async fn observe_automated_trigger_source(
             } else {
                 Filter::eq(schedule_fields::TENANT_ID, tenant_id)
             };
-            let schedule_query = Query::select(Selection::doc_id().field(schedule_fields::CADENCE))
-                .filter(Filter::eq(schedule_fields::SCHEDULE_ID, schedule_id))
-                .filter(Filter::eq(schedule_fields::NODE_DID, node_did))
-                .filter(schedule_tenant_filter)
-                .render();
+            let schedule_query = Query::select(
+                Selection::doc_id()
+                    .field(schedule_fields::TENANT_ID)
+                    .field(schedule_fields::CADENCE),
+            )
+            .filter(Filter::eq(schedule_fields::SCHEDULE_ID, schedule_id))
+            .filter(Filter::eq(schedule_fields::NODE_DID, node_did))
+            .filter(schedule_tenant_filter)
+            .render();
             let schedules: Vec<ScheduleRow> = access
                 .run_configuration(node_did, &schedule_query, &["Schedule"])
                 .await
@@ -1666,7 +1640,7 @@ async fn verify_automated_trigger_source(
             .next_run_at
             .as_deref()
             .is_none_or(|value| value.trim().is_empty()),
-        TriggerLastStatus::from_wire(trigger.last_status.as_deref()),
+        gents_documents::TriggerRuntimeStatus::from_wire(trigger.last_status.as_deref()),
     );
     deny_if(
         identity_matches && available,
@@ -2574,19 +2548,20 @@ mod tests {
 
     #[nuclei::test]
     async fn automated_trigger_availability_conformance_matches_verify_automated_trigger_source() {
-        use super::{TriggerLastStatus, TriggerSourceObservation};
+        use super::TriggerSourceObservation;
+        use gents_documents::TriggerRuntimeStatus;
         use gents_lean_vocab::families::enrollment_automated_trigger_available as family;
         use gents_protocol::document_query::{fields::trigger as fields, Filter, Input, Update};
 
-        fn wire_status(status: TriggerLastStatus) -> Option<&'static str> {
+        fn wire_status(status: TriggerRuntimeStatus) -> Option<&'static str> {
             match status {
-                TriggerLastStatus::None => None,
-                TriggerLastStatus::Fired => Some("fired"),
-                TriggerLastStatus::Duplicate => Some("duplicate"),
-                TriggerLastStatus::Skipped => Some("skipped"),
-                TriggerLastStatus::Error => Some("error"),
-                TriggerLastStatus::Unacknowledged => Some("unacknowledged"),
-                TriggerLastStatus::BudgetExhausted => {
+                TriggerRuntimeStatus::None => None,
+                TriggerRuntimeStatus::Fired => Some("fired"),
+                TriggerRuntimeStatus::Duplicate => Some("duplicate"),
+                TriggerRuntimeStatus::Skipped => Some("skipped"),
+                TriggerRuntimeStatus::Error => Some("error"),
+                TriggerRuntimeStatus::Unacknowledged => Some("unacknowledged"),
+                TriggerRuntimeStatus::BudgetExhausted => {
                     Some(gents_documents::BUDGET_EXHAUSTED_STATUS)
                 }
             }
@@ -2654,7 +2629,7 @@ mod tests {
         let once_doc = doc_id_of("trig_once");
         let missing_doc = doc_id_of("trig_missing");
 
-        let cases = family::cases::<TriggerLastStatus, TriggerSourceObservation>();
+        let cases = family::cases::<TriggerRuntimeStatus, TriggerSourceObservation>();
         assert!(!cases.is_empty());
         for case in cases {
             let (kind, trigger_id, trigger_doc_id) = match case.input.source {
@@ -2701,6 +2676,169 @@ mod tests {
             case.check(observed);
         }
         node.shutdown().await.expect("shut down test node");
+    }
+
+    #[nuclei::test]
+    async fn tenant_manager_self_disarmed_once_trigger_is_admitted_and_operator_disable_is_denied()
+    {
+        use gents_protocol::document_query::{fields::trigger as fields, Filter, Input, Update};
+        use gents_store::identity::KeyIdentity;
+
+        async fn create_tenant_doc(
+            access: &gents_store::config_client::ConfigAccess,
+            collection: &str,
+            sdl: &str,
+            input: serde_json::Value,
+            relation: &str,
+            node: &identity::Did,
+        ) -> String {
+            access
+                .transact_write("test.tenant_once_admission", |txn| {
+                    let input = serde_json::json!({ "input": input });
+                    Box::pin(async move {
+                        let created = txn
+                            .execute_client_signed_create(
+                                &format!(
+                                    "mutation($input: {collection}MutationInputArg!) {{ create_{collection}(input: $input) {{ _docID }} }}"
+                                ),
+                                &input,
+                                sdl,
+                            )
+                            .await?;
+                        let document = gents_store::graphql::created_doc_id(&created, collection)?;
+                        txn.add_actor_relationship(collection, &document, relation, node)
+                            .await?;
+                        Ok::<_, anyhow::Error>(document)
+                    })
+                })
+                .await
+                .unwrap()
+        }
+
+        let home = crate::test_support::AgentHome::start("tenant-once-admission").await;
+        let node_did = home.node_identity.did().to_owned();
+        let node: identity::Did = node_did.parse().unwrap();
+        let key =
+            std::env::temp_dir().join(format!("tenant-once-manager-{}.key", uuid::Uuid::new_v4()));
+        let tenant_owner =
+            nuclei::task::spawn_blocking(|| KeyIdentity::load_or_create(key, None).unwrap()).await;
+        let tenant_id = "tenant-once";
+        gents_store::identity::tenant::create_tenant(
+            &home.user_access,
+            &home.node_access(),
+            &node_did,
+            tenant_id,
+            "Tenant Once",
+            tenant_owner.did(),
+            false,
+        )
+        .await
+        .unwrap();
+        let tenant_access = home.client_access(&tenant_owner);
+
+        create_tenant_doc(
+            &tenant_access,
+            "Task",
+            gents_protocol::schemas::TASK,
+            serde_json::json!({
+                "task_id": "tenant-task",
+                "node_did": node_did,
+                "tenant_id": tenant_id,
+                "agent_did": home.agent_did(),
+                "prompt_template": "recheck",
+                "enabled": true,
+            }),
+            "reader",
+            &node,
+        )
+        .await;
+        create_tenant_doc(
+            &tenant_access,
+            "Schedule",
+            gents_protocol::schemas::SCHEDULE,
+            serde_json::json!({
+                "schedule_id": "tenant-once-sched",
+                "node_did": node_did,
+                "tenant_id": tenant_id,
+                "cadence": { "kind": "once", "at": "2030-01-01T00:00:00Z" },
+            }),
+            "reader",
+            &node,
+        )
+        .await;
+        let trigger_doc_id = create_tenant_doc(
+            &tenant_access,
+            "Trigger",
+            gents_protocol::schemas::TRIGGER,
+            serde_json::json!({
+                "trigger_id": "tenant-once-trig",
+                "node_did": node_did,
+                "tenant_id": tenant_id,
+                "task_id": "tenant-task",
+                "source": { "kind": "schedule", "schedule_id": "tenant-once-sched" },
+                "enabled": true,
+                "next_run_at": "2030-01-01T00:00:00Z",
+                "concurrency": "serial",
+            }),
+            "writer",
+            &node,
+        )
+        .await;
+
+        let scoped_trigger_id =
+            gents_protocol::trigger_delivery::scoped_automation_key(tenant_id, "tenant-once-trig");
+        gents_documents::disarm_one_shot_trigger_runtime_fields(
+            &home.node,
+            &node_did,
+            &scoped_trigger_id,
+            "2030-01-01T00:00:00Z",
+            gents_documents::TriggerRuntimeUpdate {
+                last_attempt_at: Some("2030-01-01T00:00:00Z".to_owned()),
+                last_status: Some("fired".to_owned()),
+                fire_count_delta: Some(1),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+        super::verify_automated_trigger_source(
+            &home.node,
+            "schedule",
+            "tenant-once-trig",
+            Some(&trigger_doc_id),
+            home.agent_did(),
+            &node_did,
+        )
+        .await
+        .unwrap();
+
+        let operator_disabled = Update::matching(
+            Filter::eq(fields::DOC_ID, trigger_doc_id.as_str()),
+            Input::new()
+                .set(fields::ENABLED, false)
+                .set(fields::NEXT_RUN_AT, "2030-01-01T00:00:00Z")
+                .set(fields::LAST_STATUS, "fired"),
+        )
+        .render();
+        gents_store::config_client::ConfigAccess::write_local_rendered(
+            &home.node,
+            "test.tenant_once_operator_disabled",
+            &operator_disabled,
+        )
+        .await
+        .unwrap();
+
+        assert!(super::verify_automated_trigger_source(
+            &home.node,
+            "schedule",
+            "tenant-once-trig",
+            Some(&trigger_doc_id),
+            home.agent_did(),
+            &node_did,
+        )
+        .await
+        .is_err());
     }
 
     #[nuclei::test]

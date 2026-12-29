@@ -422,6 +422,187 @@ async fn a_schedule_fire_stage_fires_a_future_once_schedule_and_disarms_without_
 }
 
 #[nuclei::test]
+async fn make_once_schedule_due_refuses_shared_future_once_schedule_without_mutation() {
+    let dir = tempfile::tempdir().unwrap();
+    let (home, spec, _agent) = configured_trial(dir.path(), "shared-once-refusal").await;
+    let access = home.client_access(&spec.evaluator_did).unwrap();
+    let node_did = home.did().to_owned();
+    let future_at =
+        (Utc::now() + chrono::TimeDelta::hours(24)).to_rfc3339_opts(SecondsFormat::Secs, true);
+    let schedule_input = json!({
+        "input": {
+            "schedule_id": "shared-once",
+            "node_did": node_did,
+            "cadence": {"kind": "once", "at": future_at},
+        }
+    });
+    let trigger_a = json!({
+        "input": {
+            "trigger_id": "trigger-a",
+            "node_did": node_did,
+            "task_id": "task-1",
+            "source": {"kind": "schedule", "schedule_id": "shared-once"},
+            "enabled": true,
+            "concurrency": "serial",
+        }
+    });
+    let trigger_b = json!({
+        "input": {
+            "trigger_id": "trigger-b",
+            "node_did": node_did,
+            "task_id": "task-2",
+            "source": {"kind": "schedule", "schedule_id": "shared-once"},
+            "enabled": true,
+            "concurrency": "serial",
+        }
+    });
+    access
+        .transact_write("test.seed_shared_once", |txn| {
+            let schedule_input = &schedule_input;
+            let trigger_a = &trigger_a;
+            let trigger_b = &trigger_b;
+            Box::pin(async move {
+                txn.execute_client_signed_create(
+                    "mutation($input: ScheduleMutationInputArg!) { create_Schedule(input: $input) { _docID } }",
+                    schedule_input,
+                    gents_protocol::schemas::SCHEDULE,
+                )
+                .await?;
+                txn.execute_client_signed_create(
+                    "mutation($input: TriggerMutationInputArg!) { create_Trigger(input: $input) { _docID } }",
+                    trigger_a,
+                    gents_protocol::schemas::TRIGGER,
+                )
+                .await?;
+                txn.execute_client_signed_create(
+                    "mutation($input: TriggerMutationInputArg!) { create_Trigger(input: $input) { _docID } }",
+                    trigger_b,
+                    gents_protocol::schemas::TRIGGER,
+                )
+                .await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await
+        .unwrap();
+
+    let now = Utc::now();
+    let due_at = now.to_rfc3339_opts(SecondsFormat::Secs, true);
+    let error = make_once_schedule_due(
+        &access,
+        &node_did,
+        None,
+        "trigger-a",
+        "shared-once",
+        now,
+        &due_at,
+    )
+    .await
+    .expect_err("shared future once schedule must be refused");
+    assert!(
+        format!("{error:#}").contains("shared one-shot schedule"),
+        "{error:#}"
+    );
+
+    let read_schedule = Query::select(Selection::doc_id().field(fields::schedule::CADENCE))
+        .filter(
+            Filter::eq(fields::schedule::NODE_DID, node_did.as_str())
+                .and(Filter::eq(fields::schedule::SCHEDULE_ID, "shared-once")),
+        )
+        .render();
+    let after = access.read(&read_schedule).await.unwrap();
+    let schedule_rows = gents_protocol::document_query::rows(&after, "Schedule");
+    assert_eq!(schedule_rows.len(), 1);
+    assert_eq!(
+        schedule_rows[0]["cadence"],
+        json!({"kind": "once", "at": future_at})
+    );
+    close(home).await;
+}
+
+#[nuclei::test]
+async fn make_trigger_cursor_due_skips_disabled_and_already_due_triggers() {
+    let dir = tempfile::tempdir().unwrap();
+    let (home, spec, _agent) = configured_trial(dir.path(), "cursor-due-skip").await;
+    let access = home.client_access(&spec.evaluator_did).unwrap();
+    let node_did = home.did().to_owned();
+    let now = Utc::now();
+    let due_at = now.to_rfc3339_opts(SecondsFormat::Secs, true);
+    let future_at = (now + chrono::TimeDelta::hours(24)).to_rfc3339_opts(SecondsFormat::Secs, true);
+    let past_at = (now - chrono::TimeDelta::hours(1)).to_rfc3339_opts(SecondsFormat::Secs, true);
+    let disabled_trigger = json!({
+        "input": {
+            "trigger_id": "trig-disabled",
+            "node_did": node_did,
+            "task_id": "task-1",
+            "source": {"kind": "schedule", "schedule_id": "sched-1"},
+            "enabled": false,
+            "next_run_at": future_at,
+            "concurrency": "serial",
+        }
+    });
+    let already_due_trigger = json!({
+        "input": {
+            "trigger_id": "trig-due",
+            "node_did": node_did,
+            "task_id": "task-1",
+            "source": {"kind": "schedule", "schedule_id": "sched-1"},
+            "enabled": true,
+            "next_run_at": past_at,
+            "concurrency": "serial",
+        }
+    });
+    access
+        .transact_write("test.seed_cursor_due_skip", |txn| {
+            let disabled_trigger = &disabled_trigger;
+            let already_due_trigger = &already_due_trigger;
+            Box::pin(async move {
+                txn.execute_client_signed_create(
+                    "mutation($input: TriggerMutationInputArg!) { create_Trigger(input: $input) { _docID } }",
+                    disabled_trigger,
+                    gents_protocol::schemas::TRIGGER,
+                )
+                .await?;
+                txn.execute_client_signed_create(
+                    "mutation($input: TriggerMutationInputArg!) { create_Trigger(input: $input) { _docID } }",
+                    already_due_trigger,
+                    gents_protocol::schemas::TRIGGER,
+                )
+                .await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await
+        .unwrap();
+
+    make_trigger_cursor_due(&access, &node_did, "trig-disabled", now, &due_at)
+        .await
+        .unwrap();
+    make_trigger_cursor_due(&access, &node_did, "trig-due", now, &due_at)
+        .await
+        .unwrap();
+
+    let read_triggers = Query::select(
+        Selection::doc_id()
+            .field(fields::trigger::TRIGGER_ID)
+            .field(fields::trigger::NEXT_RUN_AT),
+    )
+    .filter(Filter::eq(fields::trigger::NODE_DID, node_did.as_str()))
+    .render();
+    let after = access.read(&read_triggers).await.unwrap();
+    let trigger_rows = gents_protocol::document_query::rows(&after, "Trigger");
+    let cursor_of = |id: &str| {
+        trigger_rows
+            .iter()
+            .find(|row| row["trigger_id"].as_str() == Some(id))
+            .and_then(|row| row["next_run_at"].as_str())
+    };
+    assert_eq!(cursor_of("trig-disabled"), Some(future_at.as_str()));
+    assert_eq!(cursor_of("trig-due"), Some(past_at.as_str()));
+    close(home).await;
+}
+
+#[nuclei::test]
 async fn a_harness_seed_with_nothing_configured_names_what_is_missing() {
     let dir = tempfile::tempdir().unwrap();
     let (home, spec, _agent) = configured_trial(dir.path(), "harness-unconfigured").await;
