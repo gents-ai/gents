@@ -7,6 +7,7 @@
     "react/exhaustive-deps": "error",
     "import/no-cycle": "error",
     "no-unused-vars": "error",
+    "no-alert": "error",
     "react/refs": "off",
     "react/set-state-in-effect": "off",
     "react/immutability": "off",
@@ -104,6 +105,10 @@
           }
         ]
       }
+    },
+    {
+      "files": ["apps/gents-desktop/src/lib/nativeShell.ts"],
+      "rules": { "no-alert": "off" }
     },
     {
       "files": ["apps/gents-desktop/tests/**"],
