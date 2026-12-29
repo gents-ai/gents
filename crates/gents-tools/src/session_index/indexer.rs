@@ -94,6 +94,7 @@ pub struct SessionIndexSummary {
     pub sessions_skipped: usize,
     pub chunks_written: usize,
     pub messages_indexed: usize,
+    pub failed_sessions: Vec<String>,
     pub errors: Vec<String>,
 }
 
@@ -213,6 +214,7 @@ async fn run_targets(
                 summary.sessions_skipped += 1;
             }
             Err(error) => {
+                summary.failed_sessions.push(target.session_id.clone());
                 summary
                     .errors
                     .push(format!("{}: {error}", target.session_id));

@@ -1,3 +1,4 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,7 +11,8 @@ use gents_protocol::document_query::{
 use gents_store::agent_identity_watch::AgentIdentityWatch;
 use gents_store::config_client::ConfigAccess;
 use gents_tools::session_index::{
-    index_sessions_by_ids, reindex_sessions, SessionIndexOptions, TriggerKind,
+    classify_sweep_age, decide_sweep, index_sessions_by_ids, reindex_sessions, SessionIndexOptions,
+    SweepCause, SweepDecision, SweepOwed, TriggerKind,
 };
 use nuclei::sync::CancellationToken;
 use rapidhash::RapidHashSet;
@@ -39,6 +41,11 @@ struct SessionSearchIndexer {
     cancel: CancellationToken,
     subscription: gents_store::subscription_source::ChangeSubscription,
     node_collection_ids: Vec<String>,
+    last_full_sweep: nuclei::time::Instant,
+    owed: SweepOwed,
+    failed_sessions: BTreeMap<String, BTreeSet<String>>,
+    failed_docs: BTreeMap<String, BTreeSet<String>>,
+    covered_agents: BTreeSet<String>,
 }
 
 impl SessionSearchIndexer {
@@ -65,11 +72,25 @@ impl SessionSearchIndexer {
             cancel,
             subscription,
             node_collection_ids,
+            last_full_sweep: nuclei::time::Instant::now(),
+            owed: SweepOwed::Settled,
+            failed_sessions: BTreeMap::new(),
+            failed_docs: BTreeMap::new(),
+            covered_agents: BTreeSet::new(),
         })
     }
 
     async fn run(&mut self) -> Result<()> {
-        self.sweep_all_agents().await;
+        match self.selected_agents() {
+            Ok(agents) => self.run_full_sweep(SweepCause::Startup, agents).await,
+            Err(error) => {
+                tracing::warn!(
+                    %error,
+                    "session search indexer cannot read Agent identities; next tick retries"
+                );
+                self.owed = SweepOwed::RetryOwed;
+            }
+        }
         let mut sweep_tick = nuclei::time::interval(PERIODIC_SWEEP_INTERVAL);
         sweep_tick.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
         sweep_tick.reset();
@@ -79,8 +100,33 @@ impl SessionSearchIndexer {
                 biased;
                 _ = self.cancel.cancelled() => return Ok(()),
                 _ = sweep_tick.tick() => {
-                    self.sweep_all_agents().await;
-                    sweep_tick.reset();
+                    let agents = match self.selected_agents() {
+                        Ok(agents) => agents,
+                        Err(error) => {
+                            tracing::warn!(
+                                %error,
+                                "session search indexer cannot read Agent identities; next tick retries"
+                            );
+                            self.owed = SweepOwed::RetryOwed;
+                            sweep_tick.reset();
+                            continue;
+                        }
+                    };
+                    let discovered = agents
+                        .iter()
+                        .any(|(actor, _)| !self.covered_agents.contains(&actor.to_string()));
+                    let owed = if discovered {
+                        SweepOwed::RetryOwed
+                    } else {
+                        self.owed
+                    };
+                    let age = classify_sweep_age(self.last_full_sweep.elapsed());
+                    if decide_sweep(SweepCause::Tick, owed, age) == SweepDecision::RunFull {
+                        self.run_full_sweep(SweepCause::Tick, agents).await;
+                        sweep_tick.reset();
+                    } else {
+                        self.retry_failed(agents).await;
+                    }
                     continue;
                 }
                 batch = self.subscription.recv() => {
@@ -92,14 +138,43 @@ impl SessionSearchIndexer {
             };
 
             if batch.resync_required {
-                if gents_store::subscription_source::overflowed(&batch) {
-                    tracing::warn!(
-                        updates = batch.updates,
-                        "session search indexer change capacity exceeded; running recovery sweep"
-                    );
+                let agents = match self.selected_agents() {
+                    Ok(agents) => agents,
+                    Err(error) => {
+                        tracing::warn!(
+                            %error,
+                            "session search indexer cannot read Agent identities; next tick retries"
+                        );
+                        self.owed = SweepOwed::RetryOwed;
+                        continue;
+                    }
+                };
+                let cause = if gents_store::subscription_source::access_changed(&batch) {
+                    SweepCause::AccessChanged
+                } else {
+                    SweepCause::Overflow
+                };
+                match decide_sweep(
+                    cause,
+                    self.owed,
+                    classify_sweep_age(self.last_full_sweep.elapsed()),
+                ) {
+                    SweepDecision::RunFull => {
+                        if cause == SweepCause::Overflow {
+                            tracing::warn!(
+                                updates = batch.updates,
+                                "session search indexer change capacity exceeded; running recovery sweep"
+                            );
+                        }
+                        self.run_full_sweep(cause, agents).await;
+                        sweep_tick.reset();
+                    }
+                    SweepDecision::Wait => {
+                        if self.owed != SweepOwed::RetryOwed {
+                            self.owed = SweepOwed::AccessOwed;
+                        }
+                    }
                 }
-                self.sweep_all_agents().await;
-                sweep_tick.reset();
                 continue;
             }
 
@@ -108,8 +183,23 @@ impl SessionSearchIndexer {
                 .iter()
                 .any(|change| self.node_collection_ids.contains(&change.collection_id))
             {
-                self.sweep_all_agents().await;
-                sweep_tick.reset();
+                match self.selected_agents() {
+                    Ok(agents) => {
+                        let cause = SweepCause::SettingsChanged;
+                        let age = classify_sweep_age(self.last_full_sweep.elapsed());
+                        if decide_sweep(cause, self.owed, age) == SweepDecision::RunFull {
+                            self.run_full_sweep(cause, agents).await;
+                            sweep_tick.reset();
+                        }
+                    }
+                    Err(error) => {
+                        tracing::warn!(
+                            %error,
+                            "session search indexer cannot read Agent identities; next tick retries"
+                        );
+                        self.owed = SweepOwed::RetryOwed;
+                    }
+                }
                 continue;
             }
 
@@ -129,71 +219,190 @@ impl SessionSearchIndexer {
         }
     }
 
-    async fn index_changed_docs(&self, doc_ids: &[String]) {
-        for (actor, access) in self.selected_agents() {
+    async fn index_changed_docs(&mut self, doc_ids: &[String]) {
+        let agents = match self.selected_agents() {
+            Ok(agents) => agents,
+            Err(error) => {
+                tracing::warn!(
+                    %error,
+                    "session search indexer cannot read Agent identities; next tick retries"
+                );
+                self.owed = SweepOwed::RetryOwed;
+                return;
+            }
+        };
+        for (actor, access) in agents {
             if self.cancel.is_cancelled() {
                 return;
             }
-            let session_ids = match resolve_session_ids(&access, doc_ids).await {
-                Ok(ids) => ids,
-                Err(error) => {
-                    tracing::warn!(
-                        agent_did = %actor,
-                        %error,
-                        "session search indexer failed to resolve changed doc IDs; periodic sweep retries"
-                    );
-                    continue;
-                }
-            };
-            if session_ids.is_empty() {
-                continue;
+            let key = actor.to_string();
+            self.index_doc_ids(&key, &access, doc_ids).await;
+        }
+    }
+
+    async fn index_doc_ids(&mut self, key: &str, access: &ConfigAccess, doc_ids: &[String]) {
+        let session_ids = match resolve_session_ids(access, doc_ids).await {
+            Ok(ids) => ids,
+            Err(error) => {
+                tracing::warn!(
+                    agent_did = %key,
+                    %error,
+                    "session search indexer failed to resolve changed doc IDs; next tick retries"
+                );
+                self.remember_docs(key, doc_ids);
+                return;
             }
-            match index_sessions_by_ids(
-                &access,
-                &self.local_did,
-                &session_ids,
-                TriggerKind::Background,
-            )
-            .await
-            {
-                Ok(summary) => {
-                    if summary.chunks_written > 0 || !summary.errors.is_empty() {
-                        tracing::debug!(
-                            agent_did = %actor,
-                            sessions_indexed = summary.sessions_indexed,
-                            sessions_deferred = summary.sessions_deferred,
-                            chunks_written = summary.chunks_written,
-                            errors = summary.errors.len(),
-                            "background session search index batch applied"
-                        );
-                    }
-                    for error in summary.errors {
-                        tracing::warn!(agent_did = %actor, %error, "background session indexing failed; periodic sweep retries");
-                    }
-                }
-                Err(error) => {
-                    tracing::warn!(
-                        agent_did = %actor,
-                        %error,
-                        "background session search index batch failed; periodic sweep retries"
+        };
+        if session_ids.is_empty() {
+            return;
+        }
+        let result = index_sessions_by_ids(
+            access,
+            &self.local_did,
+            &session_ids,
+            TriggerKind::Background,
+        )
+        .await;
+        match result {
+            Ok(summary) => {
+                if summary.chunks_written > 0 || !summary.errors.is_empty() {
+                    tracing::debug!(
+                        agent_did = %key,
+                        sessions_indexed = summary.sessions_indexed,
+                        sessions_deferred = summary.sessions_deferred,
+                        chunks_written = summary.chunks_written,
+                        errors = summary.errors.len(),
+                        "background session search index batch applied"
                     );
                 }
+                self.record_failures(key, summary.failed_sessions, summary.errors);
+            }
+            Err(error) => {
+                tracing::warn!(
+                    agent_did = %key,
+                    %error,
+                    "background session search index batch failed; next tick retries"
+                );
+                self.remember_docs(key, doc_ids);
             }
         }
     }
 
-    async fn sweep_all_agents(&self) {
+    fn remember_docs(&mut self, key: &str, doc_ids: &[String]) {
+        self.failed_docs
+            .entry(key.to_owned())
+            .or_default()
+            .extend(doc_ids.iter().cloned());
+    }
+
+    async fn retry_failed(&mut self, agents: Vec<(identity::Did, ConfigAccess)>) {
+        for (actor, access) in agents {
+            if self.cancel.is_cancelled() {
+                return;
+            }
+            let key = actor.to_string();
+            self.retry_failed_sessions(&key, &access).await;
+            let pending: Vec<String> = self
+                .failed_docs
+                .remove(&key)
+                .map(|pending| pending.into_iter().collect())
+                .unwrap_or_default();
+            if !pending.is_empty() {
+                self.index_doc_ids(&key, &access, &pending).await;
+            }
+        }
+    }
+
+    async fn retry_failed_sessions(&mut self, key: &str, access: &ConfigAccess) {
+        let Some(pending) = self.failed_sessions.remove(key) else {
+            return;
+        };
+        if pending.is_empty() {
+            return;
+        }
+        let session_ids: Vec<String> = pending.into_iter().collect();
+        let result = index_sessions_by_ids(
+            access,
+            &self.local_did,
+            &session_ids,
+            TriggerKind::Background,
+        )
+        .await;
+        match result {
+            Ok(summary) => {
+                if summary.chunks_written > 0 || !summary.errors.is_empty() {
+                    tracing::debug!(
+                        agent_did = %key,
+                        sessions_indexed = summary.sessions_indexed,
+                        chunks_written = summary.chunks_written,
+                        errors = summary.errors.len(),
+                        "session search index retry applied"
+                    );
+                }
+                self.record_failures(key, summary.failed_sessions, summary.errors);
+            }
+            Err(error) => {
+                tracing::warn!(
+                    agent_did = %key,
+                    %error,
+                    "session search index retry failed; next tick retries"
+                );
+                self.failed_sessions
+                    .entry(key.to_owned())
+                    .or_default()
+                    .extend(session_ids);
+            }
+        }
+    }
+
+    fn record_failures(&mut self, key: &str, failed_sessions: Vec<String>, errors: Vec<String>) {
+        for error in errors {
+            tracing::warn!(
+                agent_did = %key,
+                %error,
+                "session indexing error; next tick retries"
+            );
+        }
+        if !failed_sessions.is_empty() {
+            self.failed_sessions
+                .entry(key.to_owned())
+                .or_default()
+                .extend(failed_sessions);
+        }
+    }
+
+    async fn run_full_sweep(
+        &mut self,
+        cause: SweepCause,
+        agents: Vec<(identity::Did, ConfigAccess)>,
+    ) {
+        self.failed_sessions.clear();
+        self.failed_docs.clear();
+        self.covered_agents = agents.iter().map(|(actor, _)| actor.to_string()).collect();
+        let ok = self.sweep_all_agents(agents).await;
+        self.last_full_sweep = nuclei::time::Instant::now();
+        self.owed = if ok {
+            SweepOwed::Settled
+        } else {
+            SweepOwed::RetryOwed
+        };
+        tracing::debug!(?cause, "session search index sweep finished");
+    }
+
+    async fn sweep_all_agents(&mut self, agents: Vec<(identity::Did, ConfigAccess)>) -> bool {
+        let mut ok = true;
         let options = SessionIndexOptions {
             session_id: None,
             include_archived: false,
             include_imported: false,
             trigger: TriggerKind::Background,
         };
-        for (actor, access) in self.selected_agents() {
+        for (actor, access) in agents {
             if self.cancel.is_cancelled() {
-                return;
+                return false;
             }
-            match reindex_sessions(&access, &self.local_did, &options).await {
+            let result = reindex_sessions(&access, &self.local_did, &options).await;
+            match result {
                 Ok(summary) => {
                     if summary.chunks_written > 0 || !summary.errors.is_empty() {
                         tracing::debug!(
@@ -202,58 +411,55 @@ impl SessionSearchIndexer {
                             sessions_indexed = summary.sessions_indexed,
                             chunks_written = summary.chunks_written,
                             errors = summary.errors.len(),
-                            "periodic session search index sweep completed"
+                            "session search index sweep completed"
                         );
                     }
-                    for error in summary.errors {
-                        tracing::warn!(agent_did = %actor, %error, "periodic session indexing error; next sweep retries");
-                    }
+                    let key = actor.to_string();
+                    self.record_failures(&key, summary.failed_sessions, summary.errors);
                 }
                 Err(error) => {
+                    ok = false;
                     tracing::warn!(
                         agent_did = %actor,
                         %error,
-                        "periodic session search index sweep failed; next sweep retries"
+                        "session search index sweep failed; next tick retries"
                     );
                 }
             }
         }
+        ok
     }
 
-    fn selected_agents(&self) -> Vec<(identity::Did, ConfigAccess)> {
-        let identities = match self.agents.watcher_identities() {
-            Ok(identities) => identities,
-            Err(error) => {
-                tracing::warn!(%error, "session search indexer agent identities are inconsistent");
-                return Vec::new();
+    fn selected_agents(&self) -> Result<Vec<(identity::Did, ConfigAccess)>> {
+        let identities = self.agents.watcher_identities()?;
+        let mut selected = Vec::new();
+        for identity in identities {
+            let did = identity.did();
+            if did == self.local_did {
+                continue;
             }
-        };
-        identities
-            .into_iter()
-            .filter_map(|identity| {
-                let did = identity.did();
-                if did == self.local_did {
-                    return None;
+            let selected_agent = identity::Did::new(did)
+                .map_err(anyhow::Error::from)
+                .and_then(|actor| {
+                    let access = ConfigAccess::local_managed_agent(
+                        self.node.clone(),
+                        actor.clone(),
+                        identity.as_ref(),
+                    )?;
+                    Ok((actor, access))
+                });
+            match selected_agent {
+                Ok(agent) => selected.push(agent),
+                Err(error) => {
+                    tracing::warn!(
+                        agent_did = %did,
+                        %error,
+                        "session search indexer signer is invalid"
+                    );
                 }
-                let result = identity::Did::new(did)
-                    .map_err(anyhow::Error::from)
-                    .and_then(|actor| {
-                        let access = ConfigAccess::local_managed_agent(
-                            self.node.clone(),
-                            actor.clone(),
-                            identity.as_ref(),
-                        )?;
-                        Ok((actor, access))
-                    });
-                match result {
-                    Ok(selected) => Some(selected),
-                    Err(error) => {
-                        tracing::warn!(agent_did = %did, %error, "session search indexer signer is invalid");
-                        None
-                    }
-                }
-            })
-            .collect()
+            }
+        }
+        Ok(selected)
     }
 }
 
@@ -266,12 +472,10 @@ async fn resolve_session_ids(access: &ConfigAccess, doc_ids: &[String]) -> Resul
         .filter(Filter::any_of(agent_message::DOC_ID, doc_ids))
         .render();
 
-    if let Ok(response) = access.read(&req_query).await {
-        collect_session_ids(&response, "AgentRequest", &mut seen);
-    }
-    if let Ok(response) = access.read(&msg_query).await {
-        collect_session_ids(&response, "AgentMessage", &mut seen);
-    }
+    let response = access.read(&req_query).await?;
+    collect_session_ids(&response, "AgentRequest", &mut seen);
+    let response = access.read(&msg_query).await?;
+    collect_session_ids(&response, "AgentMessage", &mut seen);
 
     let mut out: Vec<String> = seen.into_iter().collect();
     out.sort();
