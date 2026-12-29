@@ -706,7 +706,6 @@ pub async fn session_outline(
         }
         error
     };
-    let store = core.stores().snapshot(&node_did);
     let mut before = None;
     for _ in 0..OUTLINE_STEPS {
         let page = gents_observe::client_projection::query::load_session_sent_messages_on(
@@ -720,7 +719,6 @@ pub async fn session_outline(
         .map_err(error)?;
         let rows = crate::snapshot::render_transcript_rows_with_provenance(
             &operator_access,
-            &store,
             &page,
             &node_did,
             &session_id,
