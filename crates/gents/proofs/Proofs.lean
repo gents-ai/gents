@@ -26,6 +26,17 @@ import Proofs.Store.NativeCompletion
 import Proofs.Store.NativeClaimLifetime
 import Proofs.Store.StoreHandoff
 import Proofs.Store.StoreMigration
+import Proofs.Store.StoreMigration.ManifestContract
+import Proofs.Store.StoreMigration.Deployment
+import Proofs.Store.StoreMigration.Ownership
+import Proofs.Store.StoreMigration.CreateGates
+import Proofs.Store.StoreMigration.CollectionCatalog
+import Proofs.Store.StoreMigration.RemapReplay
+import Proofs.Store.StoreMigration.Snapshot
+import Proofs.Store.StoreMigration.Attachments
+import Proofs.Store.StoreMigration.UpgradeContract
+import Proofs.Store.StoreMigration.LineageTransforms
+import Proofs.Store.StoreMigration.VerificationGate
 import Proofs.Store.CustomCrdts
 import Proofs.Store.PostponedDeviceGroup
 import Proofs.Inference.Operations
