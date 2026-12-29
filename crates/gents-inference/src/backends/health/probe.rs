@@ -12,14 +12,29 @@ use gents_documents::InferenceBackend;
 use super::oauth::{oauth_credential_for_probe, OAuthProbeContext};
 use super::{
     bounded_probe_error, probe_configuration_fingerprint, probe_event, step_backend,
-    AdmittedCallProgress, BackendHealthEntry, BackendHealthMap, BackendProberOptions, ProbeEvent,
-    ProbeOutcome,
+    AdmittedCallProgress, BackendHealthEntry, BackendHealthMap, BackendHealthSnapshot,
+    BackendProberOptions, ProbeEvent, ProbeOutcome,
 };
+
+/// Upper bound on periodic re-probe backoff for backends awaiting account
+/// recovery (`credentials_required` / `subscription_not_entitled`). A
+/// credential or configuration change still probes immediately.
+const MAX_RECOVERY_BACKOFF: Duration = Duration::from_secs(3600);
+
+pub(super) fn recovery_backoff_interval(base_interval: Duration, failure_count: u32) -> Duration {
+    let shift = failure_count.saturating_sub(1).min(6);
+    let multiplier = 1u32 << shift;
+    base_interval
+        .saturating_mul(5)
+        .saturating_mul(multiplier)
+        .min(MAX_RECOVERY_BACKOFF)
+}
 
 #[derive(Debug, Default)]
 pub struct ProbeCycleOutcome {
     pub flipped: Vec<String>,
     pub promotable: Vec<String>,
+    pub(crate) completed: bool,
 }
 
 #[derive(Default)]
@@ -28,20 +43,60 @@ pub(super) struct ProbeSchedule {
 }
 
 impl ProbeSchedule {
-    pub(super) fn select(
+    /// Lean `Proofs.BackendHealth.shouldProbeWithRecovery`.
+    pub(super) fn should_probe_with_recovery(
+        known_present: bool,
+        enabled: bool,
+        periodic: bool,
+        needs_recovery: bool,
+        credentials_changed: bool,
+        recovery_backoff_due: bool,
+    ) -> bool {
+        enabled
+            && (!known_present
+                || credentials_changed
+                || (periodic && (!needs_recovery || recovery_backoff_due)))
+    }
+
+    pub(super) fn select_for_cycle(
         &mut self,
         backends: &[InferenceBackend],
         periodic: bool,
+        changed_oauth_providers: &RapidHashSet<String>,
+        health: &RapidHashMap<String, BackendHealthSnapshot>,
+        now: DateTime<Utc>,
+        base_interval: Duration,
     ) -> RapidHashSet<String> {
+        use crate::backends::provider::BackendProviderOauthExt;
         let due = backends
             .iter()
-            .filter(|backend| backend.enabled)
             .filter(|backend| {
-                periodic
-                    || self
-                        .known
-                        .get(&backend.backend_id)
-                        .is_none_or(|previous| !same_probe_inputs(previous, backend))
+                let known_present = self
+                    .known
+                    .get(&backend.backend_id)
+                    .is_some_and(|previous| same_probe_inputs(previous, backend));
+                let measured = health.get(&backend.backend_id);
+                let needs_recovery =
+                    measured.is_some_and(|entry| entry.state.needs_account_recovery());
+                let recovery_backoff_due = measured.is_none_or(|entry| {
+                    let backoff = recovery_backoff_interval(base_interval, entry.failure_count);
+                    now.signed_duration_since(entry.last_probe_at)
+                        .to_std()
+                        .is_ok_and(|elapsed| elapsed >= backoff)
+                });
+                let backend_credentials_changed = backend.auth.uses_node_oauth()
+                    && backend
+                        .provider_kind
+                        .oauth_provider()
+                        .is_some_and(|provider| changed_oauth_providers.contains(provider));
+                Self::should_probe_with_recovery(
+                    known_present,
+                    backend.enabled,
+                    periodic,
+                    needs_recovery,
+                    backend_credentials_changed,
+                    recovery_backoff_due,
+                )
             })
             .map(|backend| backend.backend_id.clone())
             .collect();
@@ -219,8 +274,9 @@ pub(super) async fn probe_selected_backends(
             if env.cancel.is_some_and(CancellationToken::is_cancelled) {
                 return outcome;
             }
-            let (event, error_text) = match credential {
+            let (event, error_text, credential_id) = match credential {
                 Ok(credential) => {
+                    let credential_id = Some(credential.credential_id.clone());
                     let Some(probed) = probe_models(
                         env,
                         backend,
@@ -253,10 +309,11 @@ pub(super) async fn probe_selected_backends(
                         Probed::Failed(error) => Some(error.to_string()),
                         Probed::TimedOut { .. } => Some("probe timed out".to_string()),
                     };
-                    (probe_event(probe, progressed), error_text)
+                    (probe_event(probe, progressed), error_text, credential_id)
                 }
                 Err(error) => {
                     use crate::auth::credential::{OAuthAuthProblem, OAuthCredentialError};
+                    let credential_id = error.credential_id.clone();
                     let event = match &error.source {
                         OAuthCredentialError::Auth(auth) => match &auth.problem {
                             OAuthAuthProblem::Missing
@@ -267,10 +324,19 @@ pub(super) async fn probe_selected_backends(
                         },
                         OAuthCredentialError::Other(_) => ProbeEvent::ProbeFail,
                     };
-                    (Some(event), Some(format!("{error:#}")))
+                    (Some(event), Some(format!("{error:#}")), credential_id)
                 }
             };
-            record_probe_result(node, backend, event, error_text, env, &mut outcome).await;
+            record_probe_result(
+                node,
+                backend,
+                event,
+                error_text,
+                credential_id,
+                env,
+                &mut outcome,
+            )
+            .await;
             continue;
         }
 
@@ -296,6 +362,7 @@ pub(super) async fn probe_selected_backends(
                         backend,
                         ProbeEvent::ProbeFail,
                         Some(error.to_string()),
+                        None,
                         env,
                         &mut outcome,
                     )
@@ -348,7 +415,7 @@ pub(super) async fn probe_selected_backends(
             }
         };
 
-        record_probe_result(node, backend, event, error_text, env, &mut outcome).await;
+        record_probe_result(node, backend, event, error_text, None, env, &mut outcome).await;
     }
 
     if env.cancel.is_none_or(|cancel| !cancel.is_cancelled()) {
@@ -365,11 +432,23 @@ async fn record_probe_result(
     backend: &InferenceBackend,
     event: Option<ProbeEvent>,
     error_text: Option<String>,
+    credential_id: Option<String>,
     env: ProbeEnv<'_>,
     outcome: &mut ProbeCycleOutcome,
 ) {
     match event {
-        Some(event) => record_probe_event(node, backend, event, error_text, env, outcome).await,
+        Some(event) => {
+            record_probe_event(
+                node,
+                backend,
+                event,
+                error_text,
+                credential_id,
+                env,
+                outcome,
+            )
+            .await
+        }
         None => tracing::info!(
             backend_id = %backend.backend_id,
             endpoint = %backend.endpoint,
@@ -384,6 +463,7 @@ pub(super) async fn record_probe_event(
     backend: &InferenceBackend,
     event: ProbeEvent,
     error_text: Option<String>,
+    credential_id: Option<String>,
     env: ProbeEnv<'_>,
     outcome: &mut ProbeCycleOutcome,
 ) {
@@ -460,6 +540,7 @@ pub(super) async fn record_probe_event(
                 last_probe_at: now,
                 last_error: error_text,
                 configuration_fingerprint: Some(fingerprint),
+                credential_id,
             },
         )
         .await;

@@ -8,7 +8,7 @@ namespace Conformance.UpdateHandoff
 open Lean _root_.RuntimeReconcile.UpdateHandoff
 
 inductive ActionKind where
-  | register | acknowledge | retire | release | backup | install | verify | fail
+  | register | acknowledge | retire | release | backup | install | installSameBuild | verify | fail
 
 deriving instance Lean.ToJson for ActionKind
 
@@ -31,13 +31,15 @@ private def handoffAction : ActionKind → Bool → Action
   | .release, flag => .release flag
   | .backup, flag => .backup flag
   | .install, flag => .install flag
+  | .installSameBuild, flag => .installSameBuild flag
   | .verify, flag => .verify flag
   | .fail, _ => .fail
 
 private def actionFlags : List (ActionKind × Bool) :=
   [false, true].flatMap (fun flag =>
     [(ActionKind.register, flag), (ActionKind.retire, flag), (ActionKind.release, flag),
-     (ActionKind.backup, flag), (ActionKind.install, flag), (ActionKind.verify, flag)]) ++
+     (ActionKind.backup, flag), (ActionKind.install, flag), (ActionKind.installSameBuild, flag),
+     (ActionKind.verify, flag)]) ++
   [(ActionKind.acknowledge, false), (ActionKind.fail, false)]
 
 @[conformance_family]
@@ -73,5 +75,57 @@ def preflight : Conformance.Family PreflightCase PreflightVerdict where
       c.verified c.keychainCustody c.keyReadableWithoutInteraction,
     registered := registerAfterPreflight
       c.verified c.keychainCustody c.keyReadableWithoutInteraction }
+
+deriving instance Lean.ToJson for UpdateEntry
+
+structure FinishedRetentionCase where
+  entries : List UpdateEntry
+  current : Option Nat
+  inUse : Option Nat
+  inUseKnown : Bool
+  deriving ToJson
+
+@[conformance_family]
+def finishedRetention : Conformance.Family FinishedRetentionCase (List Nat) where
+  inputs :=
+    [ { entries := [], current := none, inUse := none, inUseKnown := true }
+    , { entries := [⟨1, .finished⟩, ⟨2, .finished⟩], current := some 1, inUse := none,
+        inUseKnown := true }
+    , { entries := [⟨1, .finished⟩, ⟨2, .finished⟩, ⟨3, .finished⟩, ⟨4, .finished⟩],
+        current := some 1, inUse := none, inUseKnown := true }
+    , { entries := [⟨1, .finished⟩, ⟨2, .finished⟩, ⟨3, .finished⟩, ⟨4, .finished⟩],
+        current := some 1, inUse := some 4, inUseKnown := true }
+    , { entries := [⟨1, .active⟩, ⟨2, .finished⟩, ⟨3, .finished⟩, ⟨4, .finished⟩,
+                    ⟨5, .abandonedUnlocked⟩],
+        current := some 1, inUse := none, inUseKnown := true }
+    , { entries := [⟨1, .finished⟩, ⟨2, .finished⟩, ⟨3, .finished⟩, ⟨4, .abandonedUnlocked⟩],
+        current := some 1, inUse := some 4, inUseKnown := true }
+    , { entries := [⟨1, .finished⟩, ⟨2, .finished⟩, ⟨3, .finished⟩, ⟨4, .finished⟩],
+        current := some 1, inUse := none, inUseKnown := false }
+    ]
+  model := fun c => retainedUpdates c.entries c.current c.inUse c.inUseKnown
+
+structure InstallSelectionCase where
+  phase : Phase
+  executableUpdate : Bool
+  digestsMatch : Bool
+  unchanged : Bool
+  deriving ToJson
+
+structure InstallSelectionVerdict where
+  sameBuild : Bool
+  next : Option Phase
+  deriving ToJson
+
+@[conformance_family]
+def installSelection : Conformance.Family InstallSelectionCase InstallSelectionVerdict where
+  inputs := [Phase.retired, .released, .backedUp, .installed].flatMap fun phase =>
+    [false, true].flatMap fun executableUpdate =>
+      [false, true].flatMap fun digestsMatch =>
+        [false, true].map fun unchanged =>
+          { phase, executableUpdate, digestsMatch, unchanged }
+  model := fun c =>
+    { sameBuild := isSameBuild c.executableUpdate c.digestsMatch
+      next := step c.phase (installAction c.executableUpdate c.digestsMatch c.unchanged) }
 
 end Conformance.UpdateHandoff

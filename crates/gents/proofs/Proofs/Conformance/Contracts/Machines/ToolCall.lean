@@ -24,6 +24,7 @@ def toolCallActions : List (String × ToolExecution.ToolCallContext.Action) :=
   , ("complete", .complete)
   , ("fail_external", .fail .external)
   , ("timeout", .timeout)
+  , ("commandTimeout", .commandTimeout)
   , ("background", .background)
   , ("foreground", .foreground)
   ] ++ toolCallCancelActions
@@ -41,7 +42,12 @@ def toolCallWithState (state : ToolExecution.ToolCallState) : ToolExecution.Tool
   }
 
 def toolCallModeSamples : List ToolExecution.ToolCallContext :=
-  [ { toolCallWithState .running with awaitMode := .background } ]
+  [ { toolCallWithState .running with awaitMode := .background }
+  , { toolCallWithState .running with
+      deadline := 10
+      commandDeadline := some 1
+      currentTime := 2 }
+  ]
 
 def toolCallNamedTransitions : List NamedTransition :=
   [ { name := "complete"

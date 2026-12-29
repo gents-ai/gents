@@ -42,6 +42,16 @@ fn reason_next_step(
             gents_protocol::node_readiness::workspace_root_list_call(home),
             home.display()
         )),
+        Reason::CredentialsRequired => Some(format!(
+            "Re-authenticate the provider account for this node with `gents accounts login <claude|codex|grok|claude-gateway> --home {}` (check `gents accounts list --home {}` for affected accounts).",
+            home.display(),
+            home.display()
+        )),
+        Reason::SubscriptionNotEntitled => Some(format!(
+            "Check account eligibility with `gents accounts list --home {}` and sign in with an entitled account using `gents accounts login <claude|codex|grok|claude-gateway> --home {}`.",
+            home.display(),
+            home.display()
+        )),
         _ => None,
     }
 }
@@ -607,17 +617,31 @@ mod tests {
             .as_deref(),
             Some("Check installed plugins and Tools configuration on the node.")
         );
+        let creds_step =
+            reason_next_step(AgentReadinessUnavailableReason::CredentialsRequired, home)
+                .expect("credentials_required names a re-auth step");
+        assert!(
+            creds_step.contains(
+                "gents accounts login <claude|codex|grok|claude-gateway> --home /Users/someone/.gents-one"
+            ),
+            "{creds_step}"
+        );
+        let sub_step = reason_next_step(
+            AgentReadinessUnavailableReason::SubscriptionNotEntitled,
+            home,
+        )
+        .expect("subscription_not_entitled names a next step");
+        assert!(
+            sub_step.contains("gents accounts list --home /Users/someone/.gents-one"),
+            "{sub_step}"
+        );
         assert_eq!(
             AgentReadinessUnavailableReason::ALL
                 .into_iter()
-                .filter(|reason| matches!(
-                    reason,
-                    AgentReadinessUnavailableReason::WorkspaceRootReaderMissing
-                        | AgentReadinessUnavailableReason::ToolSurfaceUnavailable
-                ))
+                .filter(|reason| reason_next_step(*reason, home).is_some())
                 .count(),
-            2,
-            "exactly the two causes with a single call of their own"
+            4,
+            "the four causes with an actionable next step"
         );
     }
 

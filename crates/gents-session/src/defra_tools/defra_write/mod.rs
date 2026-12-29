@@ -28,6 +28,14 @@ pub enum DefraWriteError {
     Unconfirmed(#[source] anyhow::Error),
 }
 
+impl DefraWriteError {
+    pub(super) fn inner(&self) -> &anyhow::Error {
+        match self {
+            Self::Failed(error) | Self::Unconfirmed(error) => error,
+        }
+    }
+}
+
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(transparent)]
 pub struct BoundedWriteParams(pub Map<String, Value>);
@@ -655,6 +663,10 @@ impl gents_loop::tool::Tool for BoundedWriteTool {
             order.insert(0, "written");
         }
         Ok(crate::session::output_render::render(&output, &order)?)
+    }
+
+    fn into_dyn_error(error: Self::Error) -> gents_loop::tool::ToolError {
+        crate::defra_tools::into_datastore_tool_error(error, DefraWriteError::inner)
     }
 }
 

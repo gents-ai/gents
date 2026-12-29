@@ -120,7 +120,10 @@ async fn settle_native_terminal(
         Some(gents_loop::tool_call_lifecycle::ToolOutcome::TimedOut { .. }) => {
             crate::call::hook::background_executions::RetainedStopReceipt::Timeout
         }
-        Some(outcome @ gents_loop::tool_call_lifecycle::ToolOutcome::Failed { .. }) => {
+        Some(
+            outcome @ (gents_loop::tool_call_lifecycle::ToolOutcome::Failed { .. }
+            | gents_loop::tool_call_lifecycle::ToolOutcome::CommandTimedOut { .. }),
+        ) => {
             crate::call::hook::background_executions::RetainedStopReceipt::Failure(outcome.clone())
         }
         None => crate::call::hook::background_executions::RetainedStopReceipt::Failure(
@@ -135,6 +138,110 @@ async fn settle_native_terminal(
     executions
         .retain_terminal_settlement(lifecycle, execution_reservation, receipt, confirmed)
         .await;
+}
+
+async fn finish_command_timed_out(
+    ctx: FinishCtx<'_>,
+    lifecycle: &mut ToolCallLifecycle,
+    output: String,
+) {
+    let FinishCtx {
+        node,
+        live_outputs,
+        ids,
+        ..
+    } = ctx;
+    let FinishIdentity {
+        call_id: execution_call_id,
+        tool_doc_id: execution_tool_doc_id,
+        session_id: execution_session_id,
+        tool_name: execution_tool_name,
+        request_doc_id: execution_request_doc_id,
+        node_did: execution_node_did,
+        requester_did: execution_requester_did,
+    } = ids;
+    let presentation = match live_outputs
+        .registry
+        .take_prepared_presentation(execution_tool_doc_id, &output)
+        .await
+    {
+        Ok(presentation) => presentation,
+        Err(error) => {
+            tracing::warn!(
+                tool_call_id = %execution_call_id,
+                error = %error,
+                "failed to resolve timed-out background command presentation"
+            );
+            None
+        }
+    };
+    let won_terminal_compare = match lifecycle
+        .timeout_with_presentation(&output, presentation)
+        .await
+    {
+        Ok(updated) => updated,
+        Err(error) => {
+            tracing::warn!(
+                tool_call_id = %execution_call_id,
+                error = %error,
+                "failed to terminalize timed-out background command"
+            );
+            false
+        }
+    };
+    let notification_result = if won_terminal_compare {
+        match gents_session::session::tool_output_rows::observe_canonical_tool_output_with_access(
+            &gents_store::config_client::ConfigAccess::local_as(
+                node.clone(),
+                lifecycle.actor().clone(),
+            ),
+            execution_tool_doc_id,
+            execution_request_doc_id,
+            execution_session_id,
+            execution_node_did,
+            execution_requester_did.as_deref(),
+        )
+        .await
+        {
+            Ok(reconstructed) => reconstructed.into_text(),
+            Err(error) => {
+                tracing::warn!(
+                    tool_call_id = %execution_call_id,
+                    error = %error,
+                    "failed to reconstruct timed-out background command output"
+                );
+                String::new()
+            }
+        }
+    } else {
+        String::new()
+    };
+    if let Some(Err(error)) = project_background_completion_if_owned(won_terminal_compare, async {
+        let execution_request_id = lifecycle.calling_request_id().await?;
+        crate::background::completion::append_background_tool_completion(
+            node,
+            &lifecycle.access()?,
+            &crate::background::completion::BackgroundToolCompletion {
+                parent_session_id: execution_session_id,
+                parent_request_id: &execution_request_id,
+                tool_call_doc_id: execution_tool_doc_id,
+                tool_name: execution_tool_name,
+                status: BACKGROUND_TIMEOUT_NOTIFICATION.0,
+                result: &notification_result,
+                reason: Some(BACKGROUND_TIMEOUT_NOTIFICATION.1),
+                wake: gents_protocol::request_lifecycle::RequestHopCause::Continuation,
+            },
+        )
+        .await
+    })
+    .await
+    {
+        tracing::warn!(
+            tool_call_id = %execution_call_id,
+            error = %error,
+            "failed to append timed-out background command notification"
+        );
+    }
 }
 
 async fn finish_timed_out(ctx: FinishCtx<'_>, lifecycle: &mut ToolCallLifecycle) {
@@ -548,6 +655,9 @@ pub(in crate::call::hook::persistence) async fn finish_background_execution(
         Ok(outcome) => match outcome {
             gents_loop::tool_call_lifecycle::ToolOutcome::TimedOut { .. } => {
                 finish_timed_out(ctx, &mut lifecycle).await
+            }
+            gents_loop::tool_call_lifecycle::ToolOutcome::CommandTimedOut { text } => {
+                finish_command_timed_out(ctx, &mut lifecycle, text).await
             }
             gents_loop::tool_call_lifecycle::ToolOutcome::Cancelled => {
                 finish_cancelled(ctx, &mut lifecycle).await

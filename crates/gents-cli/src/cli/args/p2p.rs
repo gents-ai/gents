@@ -103,6 +103,12 @@ pub(crate) enum P2pEnrollmentCommand {
     AdmitDevice(DeviceGroupMemberArgs),
     /// Withdraw a device's membership in the account's Vera transport group.
     RemoveDevice(DeviceGroupMemberArgs),
+    #[command(about = "Mint a signed authenticated enrollment offer from this running runtime")]
+    Offer(P2pAccessArgs),
+    #[command(
+        about = "Submit a signed enrollment request for an offer token from this running runtime"
+    )]
+    Request(P2pEnrollmentRequestArgs),
     #[command(about = "List fresh pending authenticated enrollment requests")]
     Pending(P2pAccessArgs),
     #[command(about = "Grant a pending client Node administration explicitly")]
@@ -193,6 +199,19 @@ pub(crate) struct DeviceGroupMemberArgs {
     pub(crate) device: identity::Did,
     #[arg(long)]
     pub(crate) home: Option<PathBuf>,
+}
+
+#[derive(Debug, clap::Args)]
+pub(crate) struct P2pEnrollmentRequestArgs {
+    /// Signed enrollment offer token minted by the offering node (`p2p enrollment offer`).
+    pub(crate) offer_token: String,
+    /// Optional display name bound into the signed enrollment request.
+    #[arg(long)]
+    pub(crate) name: Option<String>,
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
+    #[arg(long)]
+    pub(crate) graphql: Option<String>,
 }
 
 #[derive(Debug, clap::Args)]

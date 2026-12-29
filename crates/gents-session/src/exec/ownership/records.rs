@@ -92,16 +92,31 @@ where
     }
 
     pub fn read(&self, key: &str) -> Option<R> {
+        self.try_read(key).ok().flatten()
+    }
+
+    /// Distinguishes an absent record (`Ok(None)`) from transient I/O errors
+    /// (such as `EMFILE` or `EACCES`) or corrupt payloads (`Err`), allowing
+    /// orphan-reaping callers to fail closed instead of treating a live record
+    /// as absent.
+    pub fn try_read(&self, key: &str) -> std::io::Result<Option<R>> {
         let dir = match self {
-            Self::Volatile(records) => return Self::volatile(records).get(key).cloned(),
+            Self::Volatile(records) => return Ok(Self::volatile(records).get(key).cloned()),
             Self::Durable(dir) => dir,
         };
-        let bytes = std::fs::read(record_path(dir, key)).ok()?;
+        let bytes = match std::fs::read(record_path(dir, key)) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
         match serde_json::from_slice::<R>(&bytes) {
-            Ok(record) if record.matches_key(key) => Some(record),
+            Ok(record) if record.matches_key(key) => Ok(Some(record)),
             Ok(_) | Err(_) => {
                 tracing::warn!(key, "ignoring unreadable host record");
-                None
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "unreadable or mismatched host record",
+                ))
             }
         }
     }

@@ -343,6 +343,65 @@ impl ToolCallLifecycle {
         Ok(true)
     }
 
+    pub async fn timeout_with_presentation(
+        &mut self,
+        result: &str,
+        presentation: Option<gents_protocol::output::PayloadPresentation>,
+    ) -> Result<bool> {
+        self.ensure_state(&[ToolCallState::Running], "timeout")?;
+        let fields = super::super::delivery::TerminalFields {
+            state: ToolCallState::TimedOut,
+            failure: Some(FailureClass::External),
+            cancel: Some(CancelCause::Deadline),
+            completion_reason: None,
+        };
+        if !self
+            .terminalize_with_presentation(
+                ToolCallState::Running,
+                fields,
+                result,
+                presentation,
+                false,
+                "tool_call.timeout_delivery",
+            )
+            .await?
+        {
+            self.sync_after_lost_running_compare("timeout").await?;
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    pub async fn timeout_raw_with_presentation(
+        &mut self,
+        raw: &str,
+        bounded: &str,
+        presentation: gents_protocol::output::PayloadPresentation,
+    ) -> Result<bool> {
+        self.ensure_state(&[ToolCallState::Running], "timeout")?;
+        let fields = super::super::delivery::TerminalFields {
+            state: ToolCallState::TimedOut,
+            failure: Some(FailureClass::External),
+            cancel: Some(CancelCause::Deadline),
+            completion_reason: None,
+        };
+        if !self
+            .terminalize_raw_with_presentation(
+                ToolCallState::Running,
+                fields,
+                raw,
+                bounded,
+                presentation,
+                "tool_call.timeout_delivery",
+            )
+            .await?
+        {
+            self.sync_after_lost_running_compare("timeout").await?;
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
     pub async fn cancel_before_dispatch(&mut self, cause: CancelCause) -> Result<()> {
         self.cancel_before_dispatch_owned(cause).await?;
         Ok(())
