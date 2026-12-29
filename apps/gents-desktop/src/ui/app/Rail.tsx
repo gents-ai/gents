@@ -17,12 +17,7 @@ import { useKeysHint } from "@/ui/commands/commands";
 import { NavScroll } from "./NavScroll";
 import { ContribBoundary } from "@/ui/contrib/react/boundary";
 import { ICON_PART } from "./sidebarChange";
-import {
-  useMailboxCount,
-  useOnline,
-  useSelectedNode,
-  useSyncHealth,
-} from "@/ui/hooks/useClient";
+import { useOnline, useSelectedNode, useSyncHealth } from "@/ui/hooks/useClient";
 
 function RailItem({
   id,
@@ -142,12 +137,10 @@ function RailSyncDot() {
 }
 
 export function Rail({ route, settings }: { route: Route; settings: ReactNode }) {
-  const mailboxCount = useMailboxCount();
   const selected = useSelectedNode();
   const rows = useNavRows();
   const footer = useNavFooter();
   const navContext: NavContext = {
-    mailboxCount,
     selectedNodeDid: selected?.nodeDid ?? null,
   };
   /* a row a UX plugin contributed has its predicates evaluated apart and

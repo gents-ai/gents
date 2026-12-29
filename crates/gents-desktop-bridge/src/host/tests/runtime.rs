@@ -77,58 +77,6 @@ async fn private_snapshot_and_paired_model_settings_use_the_authenticated_client
         .is_some_and(|agents| !agents.is_empty()));
     host.require_configured_runtime(&node).await.unwrap();
 
-    let agent = served.runtime.agent_access(&served.agent).await;
-    let file = |id: &str, recipient: &str, kind: &str, action: &str, payload: Option<String>| {
-        let context = gents_session::session::mailbox::MailboxStampContext {
-            requester_did: recipient.to_owned(),
-            node_did: node.clone(),
-            agent_did: served.agent.agent_did.clone(),
-            session_id: Some("chat".into()),
-        };
-        let args: gents_session::session::mailbox::FileMailboxItemArgs = serde_json::from_value(json!({
-            "kind": kind, "action": action, "title": "Choose work", "payload": payload,
-            "source_kind": "agent", "source_id": id, "session_id": "chat", "request_id": "request",
-        }))
-        .unwrap();
-        let (runtime, agent) = (served.runtime.node().clone(), agent.clone());
-        async move {
-            gents_session::session::mailbox::stamp_create_with_access(
-                &runtime,
-                &agent,
-                &context,
-                args,
-                gents_session::session::mailbox::MAILBOX_CLOSE_COLLECTIONS,
-            )
-            .await
-            .unwrap()
-        }
-    };
-    let question =
-        json!({"version":3,"prompt":"What should happen next?","options":[],"allow_free_text":true})
-            .to_string();
-    file(
-        "current",
-        &requester,
-        "ask",
-        "start_request",
-        Some(question.clone()),
-    )
-    .await;
-    file(
-        "other-requester",
-        "did:key:z6MkwVDfCg9LbbY6xjH3EZk8YSFQZujV5Y4y1ZWeER9tDiN3",
-        "ask",
-        "start_request",
-        Some(question),
-    )
-    .await;
-    let closed = file("closed", &requester, "flag", "ack", None).await;
-    gents_session::operations::mailbox::dismiss(
-        &core.operator_access(&node).unwrap(),
-        &closed.doc_id,
-    )
-    .await
-    .unwrap();
     let user = ::identity::Did::new(&requester).unwrap();
     gents_store::identity::GrantSet::OperatorUser
         .grant(&served.runtime.runtime_access(), &user)
@@ -148,18 +96,9 @@ async fn private_snapshot_and_paired_model_settings_use_the_authenticated_client
         .await
         .unwrap();
     let deployments = result["client"]["deployments"].as_array().unwrap();
-    let [deployment] = deployments.as_slice() else {
+    let [_deployment] = deployments.as_slice() else {
         panic!("one paired runtime: {result}")
     };
-    let items = deployment["mailboxItems"].as_array().unwrap();
-    let [own] = items.as_slice() else {
-        panic!("expected only the current requester's open question: {items:?}")
-    };
-    assert_eq!(own["sourceId"], "current");
-    assert_eq!(own["requesterDid"], requester);
-    assert!(own["questionHash"]
-        .as_str()
-        .is_some_and(|hash| !hash.is_empty()));
     assert!(result["bootstrap"]["desktopHome"]
         .as_str()
         .unwrap()

@@ -430,15 +430,6 @@ pub struct ClientClaimAdmission {
     row: AgentRequestRow,
 }
 
-/// Exact signed client provenance retained by a successful native claim.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ClaimedClientProvenance {
-    pub(crate) signer_did: String,
-    pub(crate) request_doc_id: String,
-    pub(crate) session_doc_id: String,
-    pub(crate) agent_doc_id: String,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ClientClaimAuthorization {
     Allowed,
@@ -448,32 +439,6 @@ pub(crate) enum ClientClaimAuthorization {
 
 #[cfg(feature = "embedded-node")]
 impl ClientClaimAdmission {
-    pub(crate) fn claimed_provenance(
-        &self,
-        request: &AgentRequest,
-    ) -> Option<ClaimedClientProvenance> {
-        let admission = row_admission(&self.row).ok()?;
-        let request_doc_id = self.row.doc_id.as_ref()?;
-        if admission.kind != AgentRequestAdmissionKind::Client
-            || request_doc_id != &request.doc_id
-            || self.row.request_id != request.request_id
-            || self.row.agent_did.as_deref() != Some(request.agent_did.as_str())
-            || self.row.session_id.as_deref() != Some(request.session_id.as_str())
-        {
-            return None;
-        }
-        Some(ClaimedClientProvenance {
-            signer_did: admission.signer_did,
-            request_doc_id: request_doc_id.clone(),
-            session_doc_id: self
-                .row
-                .session_doc_id
-                .clone()
-                .filter(|id| !id.is_empty())?,
-            agent_doc_id: self.row.agent_doc_id.clone().filter(|id| !id.is_empty())?,
-        })
-    }
-
     #[cfg(test)]
     pub(crate) fn alter_signed_content_for_test(&mut self) {
         self.row.content = Some("altered verified input".into());

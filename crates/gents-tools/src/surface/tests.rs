@@ -696,7 +696,6 @@ async fn write_tools_register_under_declared_names() {
     let surface = config_for_selected_surface(
         &runtime.node_did,
         vec![gents_documents::SurfaceToolDecl::Create(WriteToolDecl {
-            notification: None,
             tool_name: "request_action".to_string(),
             collection: "ActionRequest".to_string(),
             description: "Request an action".to_string(),
@@ -742,7 +741,6 @@ async fn write_tool_whose_count_field_resolves_no_schema_is_refused_at_registrat
     let surface = config_for_selected_surface(
         &runtime.node_did,
         vec![gents_documents::SurfaceToolDecl::Create(WriteToolDecl {
-            notification: None,
             tool_name: "record_tally".to_string(),
             collection: "Tally".to_string(),
             description: "Record one tally".to_string(),
@@ -816,43 +814,6 @@ fn plugin_only_bindings_are_captured_for_trigger_execution() {
             .into_iter()
             .collect()
     );
-}
-
-#[nuclei::test]
-async fn mailbox_surface_registers_stamped_tool_and_captures_owner_lineage() {
-    let (db, runtime) = selected_surface_runtime().await;
-    let node = db.node.clone();
-
-    let granted = config_for_selected_surface(
-        &runtime.node_did,
-        vec![gents_documents::SurfaceToolDecl::Create(
-            gents_documents::mailbox_write_decl::canonical_mailbox_write_decl(),
-        )],
-    )
-    .resolve(&node, &runtime.node_did, &crate::plugin_host::NoPluginHost)
-    .await
-    .unwrap();
-    assert!(granted
-        .tool_names()
-        .contains(&gents_documents::mailbox_write_decl::MAILBOX_TOOL_NAME.to_string()));
-    assert!(granted.source_fill_fields().contains("requester_did"));
-    let built = granted.build_tools(&runtime).await.unwrap();
-    assert!(built
-        .iter()
-        .any(|tool| tool.name() == gents_documents::mailbox_write_decl::MAILBOX_TOOL_NAME));
-
-    let without_grant = AgentToolSurfaceConfig::meta_only()
-        .resolve(
-            &runtime.node,
-            &runtime.node_did,
-            &crate::plugin_host::NoPluginHost,
-        )
-        .await
-        .unwrap();
-    assert!(!without_grant
-        .tool_names()
-        .contains(&gents_documents::mailbox_write_decl::MAILBOX_TOOL_NAME.to_string()));
-    assert!(!without_grant.source_fill_fields().contains("requester_did"));
 }
 
 #[nuclei::test]
@@ -984,7 +945,6 @@ fn malformed_write_tool_is_rejected_during_configuration() {
         "ops",
         ResolvedToolSelection {
             write_tools: vec![WriteToolDecl {
-                notification: None,
                 tool_name: "broken_tool".to_string(),
                 collection: "  ".to_string(),
                 description: String::new(),
@@ -1010,7 +970,6 @@ fn write_tool_colliding_with_builtin_is_rejected_during_configuration() {
         ResolvedToolSelection {
             enable_defra_query: false,
             write_tools: vec![WriteToolDecl {
-                notification: None,
                 tool_name: "context_budget".to_string(),
                 collection: "ActionRequest".to_string(),
                 description: String::new(),

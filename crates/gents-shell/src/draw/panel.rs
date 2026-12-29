@@ -12,7 +12,7 @@ use crate::app::transcript::wrap;
 use crate::layout::{inside, PAD_X, PAD_Y};
 use crate::sample::Tone;
 
-/// An approval, a question or a mailbox item as the conversation shows it: `choices` are labels
+/// An approval panel as the conversation shows it: `choices` are labels
 /// and their descriptions, `selected` is the one enter picks, and `scroll` is the first body row
 /// shown.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -340,7 +340,7 @@ pub(crate) fn choice_at(area: Rect, panel: &Panel, y: u16) -> Option<usize> {
 /// shows the body from `scroll`, with a row saying how much more is cut below, then cuts the blank
 /// rows. A body with no room for a line beside that row hides whole, and the row under the title
 /// says so where the body has none.
-pub(crate) fn draw(buf: &mut Buffer, area: Rect, panel: &Panel, focused: bool) {
+pub(crate) fn draw(buf: &mut Buffer, area: Rect, panel: &Panel, focused: bool) -> bool {
     Clear.render(area, buf);
     let inner = block(buf, area, theme::FIELD, focused);
     let layout = layout(area, panel);
@@ -378,7 +378,9 @@ pub(crate) fn draw(buf: &mut Buffer, area: Rect, panel: &Panel, focused: bool) {
     }
     let chosen = Style::new().fg(theme::BRAND).add_modifier(Modifier::BOLD);
     let mut seen = None;
+    let mut drew_choices = false;
     for ((at, row), y) in rows.choices.iter().zip(layout.top..inner.bottom()) {
+        drew_choices = true;
         let first = seen != Some(*at);
         seen = Some(*at);
         match focused && first && *at == panel.selected {
@@ -391,6 +393,7 @@ pub(crate) fn draw(buf: &mut Buffer, area: Rect, panel: &Panel, focused: bool) {
             buf.set_stringn(x, y, about, room - layout.column, subtle);
         }
     }
+    drew_choices
 }
 
 #[cfg(test)]
@@ -404,29 +407,10 @@ mod tests {
     use crate::draw::{theme, FOCUS_BAR};
     use crate::keys::KeySet::{self, Emacs, Regular, Vim};
     use crate::sample::Tone;
-    use crate::source::{Answer, Intent, MailboxEntry, Prompt, Update};
+    use crate::source::{ApprovalChoice, Intent, Prompt, Update};
     use crate::testing::{
-        buffer, connected, entry, find, press, rows, screen, sent, with_mailbox,
-        with_sample_session,
+        asking, buffer, connected, find, press, rows, screen, sent, with_sample_session,
     };
-
-    fn choose(options: &[&str], free_text: bool) -> Answer {
-        Answer::Choose {
-            options: options.iter().map(|option| option.to_string()).collect(),
-            multi_select: false,
-            free_text,
-            skip: false,
-        }
-    }
-
-    /// A question `q1` asking which channel ships.
-    fn question(answer: Answer) -> Prompt {
-        Prompt {
-            title: "Which channel ships?".to_string(),
-            answer,
-            ..entry("q1", "ask").prompt
-        }
-    }
 
     /// A connected app on session `s1`, asked `prompt`.
     fn asked(set: KeySet, prompt: Prompt) -> (App, std::sync::mpsc::Receiver<Intent>) {
@@ -436,19 +420,8 @@ mod tests {
             session: "s1".to_string(),
             prompts: vec![prompt],
         });
+        app.note_rendered_prompt();
         (app, intended)
-    }
-
-    /// `entries` in the mailbox, the first opened from the Mailbox list as `set` opens it.
-    fn opened(set: KeySet, entries: Vec<MailboxEntry>) -> App {
-        let (mut app, _) = with_mailbox(set, (132, 36), entries);
-        let list = match set {
-            Regular => "ctrl-y",
-            Vim => "esc g m",
-            Emacs => "ctrl-x m",
-        };
-        press(&mut app, &format!("{list} enter"));
-        app
     }
 
     #[test]
@@ -459,19 +432,18 @@ mod tests {
         let (row, column) = find(&s, "Allow Engineer to run").expect("the title");
         assert_eq!(buf[(column, row)].fg, theme::HEADING);
         assert!(buf[(column, row)].modifier.contains(Modifier::BOLD));
-        let (choice, _) = find(&s, "› 1 allow").expect("the one choice");
+        let (choice, _) = find(&s, "› 1 allow").expect("the first choice");
         assert!(choice > row + 1, "a blank row between title and choices");
-        assert!(!s
-            .iter()
-            .any(|row| row.contains("always") || row.contains("deny")));
-        for y in row - 1..=choice + 1 {
+        assert!(find(&s, "  2 always").is_some());
+        assert!(find(&s, "  3 deny").is_some());
+        for y in row - 1..=choice + 3 {
             assert_eq!(buf[(column - 2, y)].symbol(), FOCUS_BAR, "row {y}");
             assert_eq!(buf[(column, y)].bg, theme::FIELD, "row {y}");
         }
         let (message, _) = find(&s, "> ").expect("the message box");
         assert_ne!(buf[(column - 2, message)].symbol(), FOCUS_BAR);
         assert!(
-            message > choice + 2,
+            message > choice + 3,
             "a blank row between the panel and the box"
         );
     }
@@ -487,18 +459,6 @@ mod tests {
             find(&s, "1 finished").is_none(),
             "a running row that gives way"
         );
-    }
-
-    #[test]
-    fn a_short_window_shows_every_choice_above_the_running_rows() {
-        let mut app = with_sample_session(App::new(Regular, 40, 16));
-        let options = ["stable", "beta", "nightly", "canary"];
-        app.tabs[0].prompts = vec![question(choose(&options, true))];
-        let s = screen(&app);
-        for (at, option) in options.iter().chain(&["type your own answer"]).enumerate() {
-            let choice = format!("{} {option}", at + 1);
-            assert!(find(&s, &choice).is_some(), "{choice}: {s:#?}");
-        }
     }
 
     /// A panel titled `t` whose body is `lines` lines, with one choice.
@@ -563,51 +523,11 @@ mod tests {
     }
 
     #[test]
-    fn a_question_past_nine_commits_a_typed_number_on_enter() {
-        let options: Vec<String> = (1..=12).map(|n| format!("option {n}")).collect();
-        let options: Vec<&str> = options.iter().map(String::as_str).collect();
-        let (mut app, intended) = asked(Vim, question(choose(&options, false)));
-        press(&mut app, "1 1");
-        let s = screen(&app);
-        assert!(find(&s, "› 11 option 11").is_some(), "{s:#?}");
-        press(&mut app, "enter");
-        assert_eq!(
-            sent(&intended),
-            [Intent::Reply {
-                item: "q1".to_string(),
-                text: String::new(),
-                picks: vec![10],
-            }]
-        );
-    }
-
-    #[test]
-    fn a_multi_select_question_past_nine_ticks_typed_numbers() {
-        let options: Vec<String> = (1..=12).map(|n| format!("option {n}")).collect();
-        let answer = Answer::Choose {
-            options,
-            multi_select: true,
-            free_text: false,
-            skip: false,
-        };
-        let (mut app, intended) = asked(Vim, question(answer));
-        press(&mut app, "1 1 enter 1 enter enter");
-        assert_eq!(
-            sent(&intended),
-            [Intent::Reply {
-                item: "q1".to_string(),
-                text: String::new(),
-                picks: vec![0, 10],
-            }]
-        );
-    }
-
-    #[test]
     fn the_selected_choice_is_a_chevron_never_a_fill() {
-        let (app, _) = asked(Vim, question(choose(&["stable", "beta"], false)));
+        let (app, _) = asked(Vim, asking("q1"));
         let (s, buf) = (screen(&app), buffer(&app));
-        let (row, column) = find(&s, "› 1 stable").expect("the selected choice");
-        for x in column..column + "› 1 stable".chars().count() as u16 {
+        let (row, column) = find(&s, "› 1 allow").expect("the selected choice");
+        for x in column..column + "› 1 allow".chars().count() as u16 {
             let cell = &buf[(x, row)];
             assert_eq!(
                 (cell.fg, cell.bg),
@@ -616,64 +536,27 @@ mod tests {
             );
             assert!(cell.modifier.contains(Modifier::BOLD), "column {x}");
         }
-        let (other, column) = find(&s, "  2 beta").expect("the other choice");
+        let (other, column) = find(&s, "  3 deny").expect("the other choice");
         assert_ne!(buf[(column + 2, other)].fg, theme::BRAND);
         assert_eq!(buf[(column + 2, other)].bg, theme::FIELD);
     }
 
     #[test]
-    fn pressing_2_picks_the_second_option() {
-        let picked = Intent::Reply {
+    fn pressing_3_denies_the_approval() {
+        let denied = Intent::Approve {
             item: "q1".to_string(),
-            text: String::new(),
-            picks: vec![1],
+            choice: ApprovalChoice::Deny,
         };
         for (set, down) in [(Regular, "down"), (Vim, "j"), (Emacs, "ctrl-n")] {
-            for keys in ["2".to_string(), format!("{down} enter")] {
-                let (mut app, intended) = asked(set, question(choose(&["a", "b"], false)));
+            for keys in ["3".to_string(), format!("{down} {down} enter")] {
+                let (mut app, intended) = asked(set, asking("q1"));
                 press(&mut app, &keys);
                 assert_eq!(
                     sent(&intended),
-                    std::slice::from_ref(&picked),
+                    std::slice::from_ref(&denied),
                     "{set:?} {keys}"
                 );
             }
-        }
-    }
-
-    #[test]
-    fn an_opened_mailbox_item_shows_who_asked_and_when() {
-        let app = opened(Regular, vec![entry("i1", "ask")]);
-        assert_eq!(app.focus, Pane::Panel);
-        let s = screen(&app);
-        let (row, column) = find(&s, "i1 title  Engineer · flaky recovery test").expect("meta");
-        assert_eq!(column, 30, "in the conversation column");
-        let asked = "asked 10:42";
-        assert_eq!(
-            find(&s, asked),
-            Some((row, 132 - 4 - asked.len() as u16)),
-            "at the panel's right"
-        );
-        assert!(find(&s, "Mailbox").is_none(), "no right pane view");
-    }
-
-    #[test]
-    fn a_free_text_choice_moves_to_the_box() {
-        let item = MailboxEntry {
-            prompt: question(choose(&["stable", "beta"], true)),
-            ..entry("q1", "ask")
-        };
-        for set in [Regular, Vim, Emacs] {
-            let mut app = opened(set, vec![item.clone()]);
-            assert!(find(&screen(&app), "3 type your own answer").is_some());
-            press(&mut app, "3");
-            assert_eq!(app.focus, Pane::Agent, "{set:?}");
-            let bound = app.tabs[0]
-                .answering
-                .as_ref()
-                .map(|(item, _)| item.as_str());
-            assert_eq!(bound, Some("q1"), "{set:?}");
-            assert!(app.tabs[0].input.is_empty(), "{set:?}");
         }
     }
 

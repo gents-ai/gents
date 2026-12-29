@@ -113,7 +113,6 @@ impl ClientRuntime {
             input: body.input,
             delivery: body.delivery,
             valid_until: body.valid_until,
-            mailbox_item_id: body.mailbox_item_id,
         };
         bind_chat_identity(&mut input);
         self.submit_message(input).await

@@ -76,112 +76,6 @@ pub(super) async fn read_request_documents(
     Ok((rows, unique_doc_ids.len()))
 }
 
-/// The question items a person's replies answer, read as the caller: a source
-/// the caller cannot see is absent, a denial is the caller's error, and any
-/// other failure leaves the sources out. Like every store read it waits for
-/// the node's answer, never a client clock (`tla/CommitResponseWait.tla`,
-/// `ClientWindow`): a client deadline throws a live node's answer away, and on
-/// a cold client it also covers the endpoint's authentication and the shared
-/// HTTP client's first build, so a first read can end before it is sent.
-async fn read_legacy_question_sources<'a>(
-    access: &ConfigAccess,
-    requests: impl Iterator<Item = &'a AgentRequestRow>,
-) -> Result<(Vec<MailboxItemRow>, u64)> {
-    let mut sources = BTreeMap::<String, BTreeSet<String>>::new();
-    for request in requests {
-        if !matches!(
-            gents_session::request::lifecycle::request_origin(request),
-            gents_session::request::lifecycle::RequestOrigin::Person
-        ) || request
-            .input
-            .as_ref()
-            .is_some_and(|input| input.question_reply.is_some())
-        {
-            continue;
-        }
-        if let (Some(node), Some(doc)) = (
-            request.node_did.as_ref(),
-            request
-                .caused_by_source_doc_id
-                .as_ref()
-                .filter(|id| !id.is_empty()),
-        ) {
-            sources.entry(node.clone()).or_default().insert(doc.clone());
-        }
-    }
-    let mut rows = Vec::new();
-    let mut count = 0;
-    for (node, ids) in sources {
-        let ids = ids.into_iter().collect::<Vec<_>>();
-        for batch in ids.chunks(128) {
-            let view = gents_documents::views::automation::MailboxRows::new(&node)
-                .doc_ids(batch.to_vec())
-                .for_reader();
-            count += 1;
-            match access.read_view(&view).await {
-                Ok(found) => rows.extend(found),
-                Err(error) if error.permission_denied() => return Err(error.into()),
-                Err(error) => tracing::debug!(%error, "question reply sources unavailable"),
-            }
-        }
-    }
-    Ok((rows, count))
-}
-
-#[cfg(test)]
-mod question_source_tests {
-    use super::*;
-    use gents_store::config_client::ConfigAccess;
-    use gents_store::identity::NodeIdentity;
-
-    #[nuclei::test]
-    async fn hidden_question_source_is_empty_but_explicit_denial_is_returned() {
-        let request = AgentRequestRow {
-            request_id: "request".into(),
-            caused_by_source_doc_id: Some("question".into()),
-            node_did: Some("node".into()),
-            ..Default::default()
-        };
-        for denied in [false, true] {
-            let body = if denied {
-                serde_json::json!({"errors":[{"message":"opaque", "extensions":{"code":"PERMISSION_DENIED"}}]})
-            } else {
-                serde_json::json!({"data":{"MailboxItem":[]}})
-            };
-            let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-            let hits_handler = hits.clone();
-            let router = axum::Router::new().route(
-                "/api/v0/graphql",
-                axum::routing::post(move || {
-                    hits_handler.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    let body = body.clone();
-                    async move { axum::Json(body) }
-                }),
-            );
-            let (addr, _server) = gents_store::test_support::spawn_test_router(router).await;
-            let identity = nuclei::task::spawn_blocking(|| {
-                gents_store::test_support::test_identity("question-reader")
-            })
-            .await;
-            let access = ConfigAccess::Graphql(
-                gents_store::config_client::GraphqlEndpoint::with_authenticated_delegation(
-                    format!("http://{addr}/api/v0/graphql"),
-                    "Bearer fixture",
-                    identity.did().parse().unwrap(),
-                )
-                .unwrap(),
-            );
-            let result = read_legacy_question_sources(&access, [&request].into_iter()).await;
-            assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
-            if denied {
-                assert!(result.unwrap_err().permission_denied());
-            } else {
-                assert!(result.unwrap().0.is_empty());
-            }
-        }
-    }
-}
-
 fn insert_exact_header(
     headers: &mut BTreeMap<String, TranscriptMessageRow>,
     row: TranscriptMessageRow,
@@ -1033,25 +927,14 @@ async fn load_session_transcript_window_with_access(
         .await?
     };
     let request_query_count = request_doc_ids.len().div_ceil(128) as u64;
-    let (question_sources, question_query_count) = read_legacy_question_sources(
-        access,
-        requests
-            .iter()
-            .chain(&canonical_dependencies.origin_requests),
-    )
-    .await?;
     let source_exhausted = messages_exhausted && tools_exhausted;
     let queried_rows = reads
         .rows
         .saturating_add(dependency_rows)
         .saturating_add(requests.len())
-        .saturating_add(question_sources.len())
         .saturating_add(result_messages.len());
-    let query_count = reads.queries
-        + dependency_query_count
-        + request_query_count
-        + result_query_count
-        + question_query_count;
+    let query_count =
+        reads.queries + dependency_query_count + request_query_count + result_query_count;
     /* the message numbers this read proves: every message inside the span is
     in the page, so a gap inside it is empty rather than unread */
     let kept = messages
@@ -1107,7 +990,6 @@ async fn load_session_transcript_window_with_access(
             transcript_messages: messages,
             output_segments: canonical_dependencies.output_segments.clone(),
             tool_calls,
-            mailbox_items: question_sources,
             ..ClientStoreRows::default()
         }),
         requests,

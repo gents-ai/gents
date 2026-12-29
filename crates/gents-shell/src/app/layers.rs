@@ -381,12 +381,7 @@ impl App {
         let widest = match layer.kind {
             LayerKind::Menu(id) => widest(self.menu_rows(id).0),
             LayerKind::Picker => self.agents.iter().map(|agent| cells(&agent.text)).max(),
-            LayerKind::Sessions => {
-                let mailbox = self.mailbox_rows();
-                let dated = (mailbox.iter().zip(&self.mailbox))
-                    .map(|(row, entry)| cells(&row.text) + 1 + cells(&entry.when));
-                widest(self.session_rows()).max(dated.max())
-            }
+            LayerKind::Sessions => widest(self.session_rows()),
             LayerKind::Sidebar => widest(self.view_rows(self.view)),
             LayerKind::Jump => {
                 let rows = jump_rows(self, layer.only, "");
@@ -406,9 +401,6 @@ impl App {
     }
 
     pub(super) fn act_on_layer(&mut self, action: Action) {
-        if !matches!(action, Action::None | Action::Choose(_) | Action::Submit) {
-            self.clear_question_number();
-        }
         let took = match self.layers.last().map(|top| top.kind) {
             Some(LayerKind::Setup) => self.act_on_setup(action),
             Some(LayerKind::Form) => self.act_on_form(action),
@@ -420,7 +412,6 @@ impl App {
         let width = self.size.0;
         let answers = self.layer_answers();
         let reads_diff = self.d_reads_diff();
-        let item_keys = self.listed_entry().is_some();
         let editing = (self.layers.iter())
             .any(|layer| matches!(layer.kind, LayerKind::Form | LayerKind::Setup));
         let Some(top) = self.layers.last_mut() else {
@@ -456,7 +447,6 @@ impl App {
             Action::PageUp | Action::PageDown if top.kind == LayerKind::Sidebar => {
                 self.scroll_subagent(action == Action::PageUp, super::By::Page);
             }
-            Action::OpenSession if item_keys => self.open_item_session(),
             Action::Stop if top.kind == LayerKind::Sidebar => self.act(action),
             Action::Sideways(_) | Action::SidewaysEdge(_) | Action::Expand
                 if top.kind == LayerKind::Sidebar =>
@@ -486,10 +476,9 @@ impl App {
             Action::OpenBar if self.ctx() == KeyCtx::Menu => self.push_layer(LayerKind::Jump),
             Action::NewSession => self.push_layer(LayerKind::Picker),
             Action::OpenKeys => self.push_layer(LayerKind::Keys),
-            // Each can clear every layer, and with it what an open form holds.
-            Action::SwitchSession | Action::OpenMailbox if editing => {}
+            // Clears every layer, and with it what an open form holds.
+            Action::SwitchSession if editing => {}
             Action::SwitchSession => self.switch_session(),
-            Action::OpenMailbox => self.focus_mailbox(),
             Action::Quit => self.quit = true,
             _ => {}
         }
@@ -547,7 +536,6 @@ impl App {
             Target::Session(row) => self.open_session(row),
             Target::Agent(agent) => self.open_tab_with_agent(agent),
             Target::Menu(id) => self.push_layer(LayerKind::Menu(id)),
-            Target::Mailbox => self.focus_mailbox(),
             Target::Workflow(row) => self.run_row(MenuId::Workflows, row, false),
             Target::NodeRow(row) => self.run_row(MenuId::Nodes, row, false),
             Target::LastNode => {

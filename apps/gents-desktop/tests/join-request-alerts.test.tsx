@@ -33,9 +33,13 @@ const request = (id: string, did: string): JoinRequestView => ({
   issuedAt: "2026-11-05T11:55:00Z",
 });
 
-function show(route: Route = { name: "sessions" }, sharing = true) {
+function show(
+  route: Route = { name: "sessions" },
+  sharing = true,
+  initial: JoinRequestView[] = [request("r1", "did:key:z6MkLaptopAAAA1111")],
+) {
   withFlags({ sharing });
-  let listed: JoinRequestView[] = [request("r1", "did:key:z6MkLaptopAAAA1111")];
+  let listed: JoinRequestView[] = initial;
   const api = {
     listJoinRequests: vi.fn(async () => listed),
     decideJoinRequest: vi.fn(async (decision: { requestId: string }) => {
@@ -177,5 +181,31 @@ describe("telling the person about requests to join", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(off.api.listJoinRequests).not.toHaveBeenCalled();
     expect(screen.queryByRole("status", { name: /asks to join/ })).toBeNull();
+  });
+
+  it("shows profile and issue time in the dialog when reported", async () => {
+    const pending = request("r1", "did:key:z6MkLaptopAAAA1111");
+    show({ name: "sessions" }, true, [pending]);
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText("Requested profile")).toBeTruthy();
+    expect(dialog.getByText("client")).toBeTruthy();
+    expect(dialog.getByText(/^Asked /).getAttribute("datetime")).toBe(pending.issuedAt);
+    expect(dialog.getByText(/^Expires in /)).toBeTruthy();
+    expect(
+      dialog.getByRole("button", { name: `Copy ${pending.candidateDid}` }),
+    ).toBeTruthy();
+  });
+
+  it("reviews a request that has no reported profile or issue time", async () => {
+    show({ name: "sessions" }, true, [
+      { ...request("r1", "did:key:z6MkLaptopAAAA1111"), profile: null, issuedAt: null },
+    ]);
+    fireEvent.click(await screen.findByRole("button", { name: "Review" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.queryByText("Requested profile")).toBeNull();
+    expect(dialog.queryByText(/^Asked /)).toBeNull();
+    expect(dialog.getByText(/^Expires in /)).toBeTruthy();
+    expect(dialog.getByRole("button", { name: "Approve" })).toBeTruthy();
   });
 });

@@ -247,6 +247,51 @@ async fn failed_background_wake_sweep_follows_the_lean_redrive_model() {
             )
             .await;
 
+        if case.input.usage_limit_standing {
+            let profile_resp = access
+                .execute(&format!(
+                    r#"{{ InferenceProfile(filter: {{ node_did: {{ _eq: "{}" }}, profile_id: {{ _eq: "{}:inference" }} }}) {{ backend_id model_name }} }}"#,
+                    gents_store::graphql::escape_graphql_string(&node_did),
+                    gents_store::graphql::escape_graphql_string(agent_identity.did()),
+                ))
+                .await
+                .unwrap();
+            let backend_id = profile_resp["data"]["InferenceProfile"][0]["backend_id"]
+                .as_str()
+                .unwrap_or("fixture-backend");
+            let model_name = profile_resp["data"]["InferenceProfile"][0]["model_name"]
+                .as_str()
+                .unwrap_or("fixture-model");
+            let resets_at = (chrono::Utc::now() + chrono::Duration::hours(24)).to_rfc3339();
+            let queued_at = terminalized_at.to_rfc3339();
+            let input = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
+                "call_id": "usage-limited-wake-call",
+                "node_did": node_did,
+                "request_id": "failed-isolated-backoff-wake",
+                "request_doc_id": failed_doc,
+                "agent_did": agent_identity.did(),
+                "session_id": session_id,
+                "backend_id": backend_id,
+                "model_name": model_name,
+                "call_kind": "turn",
+                "attempt": 1,
+                "call_state": "failed",
+                "failure_reason": "usage limit reached",
+                "provider_limit": gents_protocol::provider_limit::ProviderLimitVerdict::UsageLimited.as_str(),
+                "provider_limit_resets_at": resets_at,
+                "queued_at": queued_at,
+                "ended_at": queued_at,
+            }))
+            .unwrap();
+            access
+                .write(
+                    "test.seed_usage_limited_wake_call",
+                    &format!("mutation {{ create_InferenceCall(input: {input}) {{ _docID }} }}"),
+                )
+                .await
+                .unwrap();
+        }
+
         if case.input.explicitly_resumed {
             // An explicit interactive `--continue` ran after the failed parent
             // and before the failed wake (so the failed wake is still session head

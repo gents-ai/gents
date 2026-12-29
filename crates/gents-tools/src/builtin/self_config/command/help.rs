@@ -5,12 +5,6 @@ use super::*;
 use gents_protocol::operations::agent::{AgentCreateOperation, AGENT_CLONE, AGENT_CREATE};
 use gents_session::session::output_render::Ordered;
 
-macro_rules! mailbox_identity_choice {
-    () => {
-        "condition identity: one open item per stable finding, updated across requests; event identity: one item per distinct notice in a request (exact retries reuse the same item)."
-    };
-}
-
 type Step = (Value, Option<&'static str>);
 
 pub(super) struct Page {
@@ -740,9 +734,6 @@ fn command_help(resource: &str, page: &Page, command: &[&str]) -> Option<String>
     }
     if writes && resource == "datastore" {
         let _ = writeln!(out, "Omit output_obligation for inbox writers: it requires handler writes too, which retrigger inputs.");
-        let _ = writeln!(out, "options.mailbox replaces entries with mailbox for existing MailboxItem. Put other tools on another surface. Never replace MailboxItem.");
-        let _ = writeln!(out, "options.mailbox policy values: {}", mailbox_values());
-        let _ = writeln!(out, "{}", mailbox_identity_choice!());
     }
     let _ = write!(out, "{}: [\"help\",\"{resource}\"]", page_label(resource));
     Some(out)
@@ -872,13 +863,9 @@ pub(super) fn page(resource: &str) -> Option<Page> {
             what: "collection tool surface; select in Tools to grant (tools grant). target_id: SURFACE_ID.",
             commands: &[
                 "datastore get",
-                "datastore [preview] create|edit  set: surface fields, or options.mailbox",
+                "datastore [preview] create|edit  set: surface fields",
             ],
-            notes: concat!(
-                "Named surface entries are create, upsert, update or query. Raw ops: {\"argv\":[\"tools\",\"update\",\"--help\",\"datastore\"]}.\nCreate fields: {name}; omitted or empty means none. Upsert updates signer-owned docs; update modifies one doc by _docID or key_fields under ACP. Query: fields (columns), filter_fields (exact-match).\nfill: correlation uses the request/trigger correlation ID; {source_field: F} copies trigger field F; {literal: V} fixes scalar V. Omit fill for caller-supplied values. Only create/upsert/update source_field fills may be required.\nCaller value: {\"name\":\"correlation\"}. Runtime ID: {\"name\":\"request_correlation\",\"fill\":\"correlation\"}. Literal: {\"name\":\"status\",\"fill\":{\"literal\":\"published\"}}.\nInstall schemas first; grant requested ops only.\n",
-                mailbox_identity_choice!(),
-                " A monitor uses condition identity: {\"argv\":[\"datastore\",\"create\"],\"target_id\":\"monitor-mailbox\",\"options\":{\"mailbox\":{\"identity\":{\"mode\":\"condition\",\"key\":\"host-health\"},\"kind\":\"flag\",\"action\":\"ack\"}}}"
-            ),
+            notes: "Named surface entries are create, upsert, update or query. Raw ops: {\"argv\":[\"tools\",\"update\",\"--help\",\"datastore\"]}.\nCreate fields: {name}; omitted or empty means none. Upsert updates signer-owned docs; update modifies one doc by _docID or key_fields under ACP. Query: fields (columns), filter_fields (exact-match).\nfill: correlation uses the request/trigger correlation ID; {source_field: F} copies trigger field F; {literal: V} fixes scalar V. Omit fill for caller-supplied values. Only create/upsert/update source_field fills may be required.\nCaller value: {\"name\":\"correlation\"}. Runtime ID: {\"name\":\"request_correlation\",\"fill\":\"correlation\"}. Literal: {\"name\":\"status\",\"fill\":{\"literal\":\"published\"}}.\nInstall schemas first; grant requested ops only.",
             next: "active on your next top-level tool call (exit script first; other agents on next request).",
         },
         "agent-target" => Page {
@@ -1009,15 +996,6 @@ pub(super) fn page(resource: &str) -> Option<Page> {
             next: "Inspect plugin selection with plugin get, or call an installed workflow plugin by its tool name in your next turn (operators inspect runs on the host CLI `gents automation job list`).",
         },
         _ => return None,
-    })
-}
-
-fn mailbox_values() -> Value {
-    json!({
-        "kind": gents_documents::mailbox_write_decl::MailboxKind::ALL.map(gents_documents::mailbox_write_decl::MailboxKind::as_str),
-        "action": gents_documents::mailbox_write_decl::MailboxAction::ALL.map(gents_documents::mailbox_write_decl::MailboxAction::as_str),
-        "identity": [{"mode":"event"}, {"mode":"condition","key":"monitor-summary"}],
-        "document_response": {"action":"write_document","expected_collection":"COLLECTION","required_schema_field":"mailbox_item_key: String @immutable @index(unique: true)"},
     })
 }
 
@@ -1223,10 +1201,6 @@ fn crud_help(
             .filter(|c| c["collection"] == target.collection_name())
         {
             field_shapes(&mut out, resource, verb, target, &contract, command)?;
-        }
-        if resource == "datastore" {
-            writeln!(out, "options.mailbox policy values: {}", mailbox_values())?;
-            writeln!(out, "{}", mailbox_identity_choice!())?;
         }
         if resource == "backend" {
             writeln!(out, "Create requires set.endpoint; optional set.name/openai_wire_api. Only enabled unauthenticated OpenAI-compatible endpoints can be created.")?;

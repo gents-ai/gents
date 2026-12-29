@@ -224,11 +224,10 @@ def policy : List ResourceDefinition :=
   , { name := "tenants"
       relations := [⟨"parent", ["nodes"], []⟩,
         ⟨"tenant_owner", ["actor"],
-          ["tenant_owner", "administrator", "member", "agent_manager", "mailbox_recipient"]⟩,
+          ["tenant_owner", "administrator", "member", "agent_manager"]⟩,
         ⟨"administrator", ["actor"], ["agent_manager"]⟩,
         ⟨"member", ["actor"], []⟩,
-        ⟨"agent_manager", ["tenants->tenant_owner", "tenants->administrator"], []⟩,
-        ⟨"mailbox_recipient", ["actor"], []⟩]
+        ⟨"agent_manager", ["tenants->tenant_owner", "tenants->administrator"], []⟩]
       permissions := [permission "read" ["tenant_owner", "administrator", "member"] [],
         permission "update" ["tenant_owner", "administrator"] [],
         permission "delete" ["tenant_owner"] [],
@@ -522,10 +521,10 @@ def ungated : List (String × Ungated) :=
    ("workspaces", .open),
    ("workspace_children", .open), ("source_workspaces", .open)]
 
-/-- The resources of the policies kept beside `policy`: the mailbox, the client
-journal and the retained file images. -/
+/-- The resources of the policies kept beside `policy`: the client journal and
+the retained file images. -/
 def separatelyGoverned : List (String × Ungated) :=
-  [("mailbox_items", .parentless), ("journals", .parentless), ("file_images", .parentless)]
+  [("journals", .parentless), ("file_images", .parentless)]
 
 /-- The relation a collection of `resource` binds to an `@immutable` relation
 field, or `none` for a resource whose missing gate is explained. -/

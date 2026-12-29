@@ -110,7 +110,7 @@ fn assets_fixture_digest_matches_a_pinned_golden_value() {
     let (_, header) = pack_dir(&root).expect("packing");
     assert_eq!(
         header.digest,
-        "sha256:cdf75584fb742097cb977d48382a679973760296470aa7c48a354d3cf2eade9d"
+        "sha256:a37661dd0f5644b171ff52478b25ad782cd76d365887548d3c7b7cca71a7e4c9"
     );
 }
 

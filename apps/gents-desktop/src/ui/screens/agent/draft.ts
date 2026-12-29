@@ -339,4 +339,15 @@ export function validateCronSchedule(expression: string, timezone: string) {
   };
 }
 
+const RFC3339_TIMESTAMP =
+  /^\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})$/;
+
+export function validateOnceAt(value: string) {
+  const text = value.trim();
+  if (!text) throw new Error("Run at is required");
+  if (!RFC3339_TIMESTAMP.test(text) || Number.isNaN(Date.parse(text)))
+    throw new Error("Run at must be a valid RFC 3339 timestamp");
+  return text;
+}
+
 export const newId = (prefix: string) => `${prefix}-${Date.now().toString(36)}`;

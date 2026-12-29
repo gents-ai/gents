@@ -20,7 +20,6 @@ mod installation;
 mod installation_validation;
 mod lsp_catalog;
 mod lsp_config;
-pub mod mailbox_write_decl;
 pub mod memory_chunking;
 pub mod operations;
 mod projection_acp;
@@ -237,12 +236,13 @@ pub use command_task_run::{fail_manual_command_run, record_manual_command_run};
 pub use event_trigger::count_trigger_cursor_batch_queries;
 #[cfg(feature = "embedded-node")]
 pub use event_trigger::{
+    disarm_one_shot_trigger_runtime_fields, load_trigger_cursors_batch,
     load_trigger_next_run_at_batch, lock_trigger_delivery, record_trigger_command_run,
-    stop_trigger_for_budget, update_trigger_runtime_fields,
+    stop_trigger_for_budget, update_trigger_runtime_fields, TriggerCursor,
 };
 pub use event_trigger::{EventGroup, EventGroupCount, EventSource};
 pub use event_trigger::{TriggerRuntimeUpdate, TRIGGER_CURSOR_BATCH_SIZE};
-pub use schedule::{Schedule, ScheduleCadence, ScheduleObservation};
+pub use schedule::{parse_once_at, Schedule, ScheduleCadence, ScheduleObservation};
 pub use task::{Task, TaskCommand, TaskHook, TaskHookPhase};
 pub use trigger::{
     CommandRun, CommandRunState, ConcurrencyMode, Trigger, TriggerObservation, TriggerSource,

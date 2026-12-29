@@ -8,7 +8,6 @@ import Proofs.Conformance.FileInventory
 import Proofs.Conformance.HomeRetirement
 import Proofs.Conformance.Identity.SessionChildLocalSelfPublication
 import Proofs.Conformance.InvalidToolProgress
-import Proofs.Conformance.MailboxContent
 import Proofs.Conformance.ProviderInputCalibration
 import Proofs.Conformance.RequestExecutionLease
 import Proofs.Conformance.RootCandidates.SessionCalibration

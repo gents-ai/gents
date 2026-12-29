@@ -1855,16 +1855,12 @@ mod tests {
     use gents_store::test_support::grant_operator_user;
     use std::sync::Arc;
 
-    use crate::test_support::assert_block_signer;
-
     #[path = "admission_tests.rs"]
     mod admission_tests;
     #[path = "attachment_tests.rs"]
     mod attachment_tests;
     #[path = "claim_tests.rs"]
     mod claim_tests;
-    #[path = "mailbox_claim_tests.rs"]
-    mod mailbox_claim_tests;
 
     #[nuclei::test]
     async fn client_signature_binds_modeled_physical_targets() {

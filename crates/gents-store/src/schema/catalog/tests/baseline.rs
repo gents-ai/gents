@@ -1049,35 +1049,6 @@ async fn unbound_client_journal_is_rejected_without_changing_data() {
     node.shutdown().await.unwrap();
 }
 
-#[nuclei::test]
-async fn unbound_mailbox_is_rejected_without_changing_data() {
-    let node = fresh_node().await;
-    let directive = format!(
-        "@policy(id: \"{}\", resource: \"{}\")",
-        schemas::HomePolicyIds::node_store().id(schemas::BuiltInPolicy::Mailbox),
-        schemas::MAILBOX_POLICY_RESOURCE
-    );
-    let unbound = gents_protocol::schemas::HomePolicyIds::node_store()
-        .render(schemas::MAILBOX_ITEM)
-        .replace(&directive, "");
-    node.add_collection(&gents_protocol::schemas::HomePolicyIds::node_store().render(&unbound))
-        .await
-        .unwrap();
-    let created = node.execute("mutation { create_MailboxItem(input: { item_key: \"retained\", title: \"data\" }) { _docID } }").await;
-    assert!(!created.has_errors(), "{:?}", created.errors);
-    let query = "{ MailboxItem { _docID item_key title } }";
-    let before = node.execute(query).await;
-    let error = ensure_runtime(&node).await.unwrap_err();
-    assert!(
-        matches!(error, SchemaError::IncompatibleIdentityPolicy { ref collection } if collection == schemas::MAILBOX_ITEM_NAME)
-    );
-    let after = node.execute(query).await;
-    assert!(!after.has_errors(), "{:?}", after.errors);
-    assert_eq!(after.data, before.data);
-    assert!(node.get_collection(schemas::NODE_NAME).unwrap().is_none());
-    node.shutdown().await.unwrap();
-}
-
 /// Premise evidence for Lean `Identity.Household.catalog_restriction_keeps_policy_id`
 /// and `registerPolicy`: the earlier Household policy, which typed
 /// `agent_manager` as any actor, has the present policy's ID, and a store that

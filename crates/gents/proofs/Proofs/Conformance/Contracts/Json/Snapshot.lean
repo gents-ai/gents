@@ -66,7 +66,6 @@ import Proofs.Conformance.SourceWorkspace.View
 import Proofs.Conformance.PruneCursor
 import Proofs.Conformance.MultiTenant.TenantAccess
 import Proofs.Conformance.MultiTenant.TenantEnrollment
-import Proofs.Conformance.MultiTenant.TenantMailbox
 import Proofs.Conformance.MultiTenant.TenantToolsCeiling
 import Proofs.Conformance.MultiTenant.TenantProbe
 import Proofs.Conformance.VoiceDictionary

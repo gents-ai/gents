@@ -430,7 +430,7 @@ describe("a place a windowed page asks to go to", () => {
     await act(async () => {});
     for (const path of [
       "/settings",
-      "/mailbox",
+      "/sessions",
       "/sessions/new",
       "/local-node/setup",
       "/local-node/settings",
@@ -438,7 +438,7 @@ describe("a place a windowed page asks to go to", () => {
       act(() => shell.tell("desktop://main-navigate", { path }));
     expect(go.mock.calls).toEqual([
       [{ name: "settings" }],
-      [{ name: "mailbox" }],
+      [{ name: "sessions" }],
       [{ name: "session", sessionId: null }],
       [{ name: "localNodeSetup" }],
       [{ name: "localNodeSettings" }],
@@ -478,14 +478,14 @@ describe("a place another window sends", () => {
   it("is sent by a click heard here to the view the shell brought forward, with this view's node", async () => {
     (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
     const { open } = paceDefaults(() => "did:key:a");
-    open({ name: "mailbox" }, "gents-view-2");
+    open({ name: "sessions" }, "gents-view-2");
     expect(emitTo).toHaveBeenCalledWith("gents-view-2", "desktop://open-place", {
-      path: href({ name: "mailbox" }),
+      path: href({ name: "sessions" }),
       nodeDid: "did:key:a",
     });
     emitTo.mockClear();
-    open({ name: "mailbox" }, "main");
-    open({ name: "mailbox" });
+    open({ name: "sessions" }, "main");
+    open({ name: "sessions" });
     expect(emitTo).not.toHaveBeenCalled();
   });
 });

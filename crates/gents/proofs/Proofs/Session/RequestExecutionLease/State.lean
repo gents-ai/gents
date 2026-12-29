@@ -101,7 +101,7 @@ instance {Generation : Type} [DecidableEq Generation]
   unfold admitted
   cases boundary <;> cases hlease : world.lease <;> simp <;> infer_instance
 
-/-- States where the owned completion loop may keep its lease alive; a mailbox handoff completes the producer without holding a lease for the later reply request. -/
+/-- States where the owned completion loop may keep its lease alive. -/
 def renewableLifecycle : RequestState → Prop
   | .claimed | .processing | .resumingBackend => True
   | _ => False

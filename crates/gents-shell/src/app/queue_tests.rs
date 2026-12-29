@@ -261,6 +261,9 @@ fn a_panel_never_hides_the_box_with_message_rows() {
             session: "s1".to_string(),
             prompts: vec![crate::testing::asking("i1")],
         });
+        if app.focus == crate::app::Pane::Panel {
+            press(&mut app, "esc");
+        }
         assert!(
             find(&screen(&app), "> ").is_some(),
             "{size:?} {:#?}",

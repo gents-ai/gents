@@ -23,7 +23,7 @@ fn passed() -> PassedThrough {
 /// The operation owner's `Passthrough` variant named `wrapper`, around [`passed`].
 fn passthrough(wrapper: &str) -> Box<dyn std::error::Error + Send + Sync> {
     use super::{
-        agent, document, goal, inference, mailbox, p2p, pack, permission, request, session, task,
+        agent, document, goal, inference, p2p, pack, permission, request, session, task,
         workspace_root,
     };
     match wrapper {
@@ -41,9 +41,6 @@ fn passthrough(wrapper: &str) -> Box<dyn std::error::Error + Send + Sync> {
         }
         "inference_operation_error_passthrough" => {
             Box::new(inference::InferenceOperationError::Passthrough(passed()))
-        }
-        "mailbox_operation_error_passthrough" => {
-            Box::new(mailbox::MailboxOperationError::Passthrough(passed()))
         }
         "registry_error_passthrough" => Box::new(p2p::RegistryError::Passthrough(passed())),
         "application_pairing_error_passthrough" => {

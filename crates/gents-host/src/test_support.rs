@@ -1,4 +1,3 @@
-use gents_store::node_scope::ContextCalls as _;
 use serde_json::Value;
 
 /// A node served as a home's runtime serves it, and the signed endpoint of the User who owns its
@@ -43,15 +42,6 @@ pub async fn served_config(mut config: Value) -> Served {
     let runtime = gents_session::test_support::lineage_fixtures::fixture_signer();
     let (node, graphql) =
         served_runtime_node(fixture_node_builder(), std::sync::Arc::new(runtime)).await;
-    // The runtime's migration registers the mailbox policy before the collection naming it.
-    let as_runtime = defra_core::RequestContext::default().with_identity(Some(OWNER.to_owned()));
-    let mailbox = gents_protocol::schemas::MAILBOX_POLICY;
-    let policy = node.add_dac_policy_with_counter_as(&as_runtime, mailbox, 0);
-    assert_eq!(
-        policy.await.unwrap(),
-        gents_protocol::schemas::HomePolicyIds::node_store()
-            .id(gents_protocol::schemas::BuiltInPolicy::Mailbox)
-    );
     gents_store::schema::ensure_runtime_schemas(&node)
         .await
         .unwrap();

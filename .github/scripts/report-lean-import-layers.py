@@ -11,7 +11,7 @@ spec = importlib.util.spec_from_file_location(
 closure = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(closure)
 
-FEATURE_GROUPS = ("Goals", "GoalAutomation", "Workspace", "Mailbox")
+FEATURE_GROUPS = ("Goals", "GoalAutomation", "Workspace")
 
 
 LAYER_DIRECTORIES = {layer["directory"].split("/")[-1] for layer in json.loads(

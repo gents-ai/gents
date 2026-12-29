@@ -12,13 +12,10 @@ use crate::app::{App, Pane};
 use crate::keys::KeySet::{Emacs, Regular, Vim};
 use crate::layout::{layout, sidebar_can_dock, Screen};
 use crate::sample::{MenuId, Opens, RunState, Running, Tone, View};
-use crate::source::{
-    Answer, Context, Doc, FormRef, Intent, ItemSession, JobEnd, MailboxEntry, Prompt, ShellEnd,
-    Update,
-};
+use crate::source::{Context, Doc, FormRef, Intent, JobEnd, ShellEnd, Update};
 use crate::testing::{
-    buffer, connected, entry, find, line, press, request_of, rows, screen, sent, type_text,
-    with_mailbox, with_right_pane, with_sample_session,
+    asking, buffer, connected, find, line, press, request_of, rows, screen, sent, type_text,
+    with_right_pane, with_sample_session,
 };
 
 /// Each side of each breakpoint: the sessions list's, the header's, the narrow drops' and the
@@ -118,22 +115,6 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
     };
     running.tabs[0].lines = [sample_chat(), vec![tool.line(None)]].concat();
     running.tick(since + Duration::from_secs(12));
-    let waiting = || vec![entry("a", "gate"), entry("b", "ask")];
-    let (mut question, _asked) = connected(Vim, w, h);
-    question.tabs[0].session = Some("s1".to_string());
-    let long = "stable, once the nightly soak is green and the notes are reviewed";
-    question.apply(Update::Prompts {
-        session: "s1".to_string(),
-        prompts: vec![Prompt {
-            answer: Answer::Choose {
-                options: vec![long.to_string(), "beta".to_string()],
-                multi_select: false,
-                free_text: true,
-                skip: false,
-            },
-            ..entry("q", "ask").prompt
-        }],
-    });
     let beside = |view, diff| {
         let mut app = with_right_pane(sample(Regular));
         app.set_view(view);
@@ -217,26 +198,15 @@ fn screens(size: (u16, u16)) -> Vec<(String, App)> {
     lines.extend((0..40).map(|n| line(&format!("reply {n}"), Tone::Reply)));
     pinned.tabs[pinned.active].lines = lines;
     let mut screens = vec![
-        (
-            "mailbox list",
-            pressed(with_mailbox(Vim, (w, h), waiting()).0, "esc g m"),
-        ),
-        (
-            "opened mailbox item",
-            pressed(with_mailbox(Vim, (w, h), waiting()).0, "esc g m enter"),
-        ),
-        ("focused question", question),
         ("first run", {
             let mut app = App::new(Regular, w, h);
             app.sessions.clear();
-            app.mailbox.clear();
             app
         }),
         ("regular start", App::new(Regular, w, h)),
         ("vim start", App::new(Vim, w, h)),
         ("emacs start", App::new(Emacs, w, h)),
         ("sample session, its gate focused", sample(Regular)),
-        ("a session waiting on you", waiting_on(sample(Regular))),
         ("gate waiting behind a draft", drafted),
         ("reply table and code block", table),
         ("running tool", running),
@@ -464,40 +434,10 @@ fn brand_only_marks_interaction() {
     }
 }
 
-/// `app` with a mailbox item from the sample's `pack registry login` session.
-fn waiting_on(mut app: App) -> App {
-    app.mailbox.push(MailboxEntry {
-        opens: Some(ItemSession {
-            root: "pack registry login".to_string(),
-            agent: "Engineer".to_string(),
-            child: None,
-        }),
-        ..entry("w", "gate")
-    });
-    app
-}
-
 /// The screen called `name` at `size`.
 fn named(name: &str, size: (u16, u16)) -> App {
     let shown = screens(size).into_iter().find(|(shown, _)| shown == name);
     shown.expect(name).1
-}
-
-#[test]
-fn a_waiting_session_joins_the_header_without_the_list() {
-    let app = waiting_on(with_sample_session(App::new(Regular, 109, 36)));
-    let (s, buf) = (screen(&app), buffer(&app));
-    let note = "! pack registry login needs you";
-    let (row, column) = find(&s, note).expect(note);
-    assert_eq!(row, 1, "in the header");
-    for x in column..column + note.chars().count() as u16 {
-        assert_eq!(buf[(x, row)].fg, theme::WARN, "column {x}");
-    }
-    let docked = waiting_on(with_sample_session(App::new(Regular, 110, 36)));
-    assert!(
-        !screen(&docked)[1].contains("needs you"),
-        "the list shows it"
-    );
 }
 
 #[test]
@@ -528,74 +468,7 @@ fn below_100_the_header_drops_agent_and_context() {
 }
 
 #[test]
-fn below_60_the_header_drops_the_model_and_shortens_waiting() {
-    let header = |width| {
-        let app = waiting_on(with_sample_session(App::new(Regular, width, 24)));
-        screen(&app)[1].clone()
-    };
-    let full = header(60);
-    assert!(
-        full.contains("sonnet") && full.contains("! pack registry login needs you"),
-        "{full}"
-    );
-    let narrow = header(59);
-    assert!(!narrow.contains("sonnet"), "{narrow}");
-    assert!(
-        narrow.contains("cli ux") && narrow.contains("! 1 needs you"),
-        "{narrow}"
-    );
-}
-
-#[test]
-fn at_60_the_model_gives_way_to_a_new_sessions_name() {
-    let app = waiting_on(App::new(Regular, 60, 24));
-    let agent = app
-        .agents
-        .iter()
-        .find(|agent| agent.id == app.tabs[0].agent_id);
-    assert_eq!(
-        agent.and_then(|agent| agent.model.as_deref()),
-        Some("sonnet 5.5")
-    );
-    let header = screen(&app)[1].clone();
-    assert!(
-        header.contains("New session") && header.contains("! pack registry login needs you"),
-        "{header}"
-    );
-    assert!(!header.contains("sonnet"), "{header}");
-}
-
-#[test]
-fn below_60_rows_and_panels_drop_details() {
-    let key = MailboxEntry {
-        prompt: Prompt {
-            answer: Answer::Document {
-                collection: "Plan".to_string(),
-                key: "bae-0042".to_string(),
-            },
-            ..entry("i1", "ask").prompt
-        },
-        ..entry("i1", "ask")
-    };
-    let opened = |width| {
-        let mut app = with_mailbox(Regular, (width, 24), vec![key.clone()]).0;
-        press(&mut app, "ctrl-y enter");
-        screen(&app)
-    };
-    let full = opened(60);
-    assert!(
-        find(&full, "i1 title  Engineer · flaky").is_some(),
-        "{full:#?}"
-    );
-    assert!(find(&full, "bae-0042").is_some(), "{full:#?}");
-    let narrow = opened(59);
-    assert!(
-        find(&narrow, "i1 title  flaky recovery test").is_some(),
-        "{narrow:#?}"
-    );
-    assert!(find(&narrow, "1 copy the key").is_some(), "{narrow:#?}");
-    assert!(find(&narrow, "bae-0042").is_none(), "{narrow:#?}");
-
+fn below_60_rows_drop_details() {
     let mut agents = with_sample_session(App::new(Regular, 59, 24));
     agents.tabs[0].prompts.clear();
     let s = screen(&agents);
@@ -642,7 +515,7 @@ fn below_20_rows_a_panel_takes_the_box_place() {
     assert_eq!(find(&s, "> Message"), None, "{s:#?}");
     let (choice, column) = find(&s, "› 1 allow").expect("the gate's choice");
     assert_eq!(
-        choice, 14,
+        choice, 12,
         "the panel ends a blank row above the status row"
     );
     assert_eq!(buf[(column - 2, 15)].symbol(), FOCUS_BAR);
@@ -666,7 +539,11 @@ fn below_20_rows_a_panel_takes_the_box_place() {
 
 #[test]
 fn never_dropped_at_40_by_16() {
-    let app = waiting_on(with_sample_session(App::new(Regular, 40, 16)));
+    let mut app = with_sample_session(App::new(Regular, 40, 16));
+    app.apply(Update::Prompts {
+        session: crate::sample::START_SESSION.to_string(),
+        prompts: vec![asking("p1")],
+    });
     let (s, buf) = (screen(&app), buffer(&app));
     let header = &s[1];
     assert!(

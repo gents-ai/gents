@@ -41,8 +41,6 @@ pub enum Target {
     NodeRow(usize),
     /// The node before the last switch.
     LastNode,
-    /// The left pane's Mailbox list.
-    Mailbox,
     Command(usize),
 }
 
@@ -189,13 +187,6 @@ pub fn items(app: &App, only: Option<Group>, query: &str) -> Vec<JumpItem> {
             matched,
         );
     }
-    add(
-        Group::Menus,
-        "Mailbox".to_string(),
-        "",
-        Target::Mailbox,
-        rank(query, "Mailbox", &[]),
-    );
     let (pack, tools) = TOOLS_PACK;
     add(
         Group::Menus,
@@ -340,7 +331,7 @@ mod tests {
         let count = |group| found.iter().filter(|item| item.group == group).count();
         assert_eq!(count(Group::Sessions), 7);
         assert_eq!(count(Group::Agents), 3);
-        assert_eq!(count(Group::Menus), 7);
+        assert_eq!(count(Group::Menus), 6);
         assert_eq!(
             count(Group::Commands),
             COMMANDS.iter().filter(|c| c.jump).count()

@@ -15,8 +15,8 @@ use crate::app::{App, Pane};
 use crate::draw;
 use crate::keys::KeySet;
 use crate::layout::{layout, Right, Screen};
-use crate::sample::{self, Tone};
-use crate::source::{Answer, Day, Intent, ItemSession, MailboxEntry, Prompt, Update};
+use crate::sample::Tone;
+use crate::source::{Answer, Intent, Prompt};
 
 /// One token of the `press` grammar. SHIFT follows uppercase as crossterm reports it
 /// (`crossterm-0.29.0/src/event/sys/unix/parse.rs:129-135`).
@@ -93,47 +93,17 @@ pub fn connected(set: KeySet, width: u16, height: u16) -> (App, Receiver<Intent>
     (App::connected(set, width, height, intents), intended)
 }
 
-/// A connected app of `size` that lists the sample's sessions and agents, with `entries` in its
-/// mailbox.
-pub fn with_mailbox(
-    set: KeySet,
-    size: (u16, u16),
-    entries: Vec<MailboxEntry>,
-) -> (App, Receiver<Intent>) {
-    let (mut app, intended) = connected(set, size.0, size.1);
-    app.apply(Update::Sessions(sample::sessions()));
-    app.apply(Update::Agents(sample::agents()));
-    app.apply(Update::Mailbox(entries));
-    (app, intended)
-}
-
-/// An open `kind` item `id`, titled `<id> title`, asked by Engineer today in the sample session
-/// `flaky recovery test`, answered with an ack.
-pub fn entry(id: &str, kind: &str) -> MailboxEntry {
-    MailboxEntry {
-        prompt: Prompt {
-            item: id.to_string(),
-            kind: kind.to_string(),
-            title: format!("{id} title"),
-            summary: None,
-            answer: Answer::Ack,
-            dismissable: true,
-        },
-        agent: "Engineer".to_string(),
-        day: Day::Today,
-        when: "10:42".to_string(),
-        opens: Some(ItemSession {
-            root: "flaky recovery test".to_string(),
-            agent: "Reviewer".to_string(),
-            child: None,
-        }),
-    }
-}
-
 pub fn asking(id: &str) -> Prompt {
     Prompt {
-        answer: Answer::Reply,
-        ..entry(id, "gate").prompt
+        item: id.to_string(),
+        kind: "gate".to_string(),
+        title: format!("{id} title"),
+        summary: None,
+        answer: Answer::Approve {
+            tool: None,
+            always: Some("always allow".to_string()),
+            diff: false,
+        },
     }
 }
 
@@ -271,7 +241,7 @@ pub fn numbered(count: usize) -> Vec<ChatLine> {
 }
 
 pub fn session_row(text: &str) -> usize {
-    session_rows(&sample::sessions(), None, &[])
+    session_rows(&crate::sample::sessions(), None, &[])
         .iter()
         .position(|row| row.text.contains(text))
         .expect("a sample session")
@@ -285,7 +255,7 @@ pub fn with_right_pane(mut app: App) -> App {
 
 /// Opens the sample's first session, whose turn changed three files.
 pub fn with_sample_session(mut app: App) -> App {
-    app.open_session(sample::START_SESSION);
+    app.open_session(crate::sample::START_SESSION);
     app
 }
 

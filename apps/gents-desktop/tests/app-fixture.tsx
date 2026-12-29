@@ -23,7 +23,7 @@ import type { SendAttachmentStore } from "@/hooks/sendAttachments";
 import { memorySendAttachments } from "./send-attachments-fixture";
 
 export function node(overrides: Record<string, unknown> = {}) {
-  return { ...deployment, sessions: [], mailboxItems: [], ...overrides };
+  return { ...deployment, sessions: [], ...overrides };
 }
 
 export function publish(app: DesktopApp, deployments: unknown[]) {
@@ -125,5 +125,12 @@ export function renderRouted(
       <Routed />
     </MemoryNavProvider>,
   );
-  return { ...view, nav: () => nav! };
+  return {
+    ...view,
+    nav: () =>
+      nav! as Omit<Nav, "route" | "navigate"> & {
+        readonly route: Route;
+        navigate: (route: Route) => void;
+      },
+  };
 }

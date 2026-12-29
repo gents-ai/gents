@@ -178,12 +178,6 @@ it.each([
   ["goal", '{"argv":["update"]}', "Updating goal"],
   ["goal", '{"argv":["create"]}', "Setting goal"],
   ["gents.goal", '{"argv":["get"]}', "Checking goal"],
-  ["mailbox", '{"argv":["list"]}', "Checking inbox"],
-  ["mailbox", '{"argv":["get","item-1"]}', "Reading inbox item"],
-  ["mailbox", '{"argv":["help","ask"]}', "Checking inbox help"],
-  ["mailbox", '{"argv":["ask"]}', "Asking a question"],
-  ["mailbox", '{"argv":["file"]}', "Updating inbox"],
-  ["mailbox", '{"argv":["update","item-1"]}', "Updating inbox"],
 ])("uses readable active text for %s", (toolName, input, expected) => {
   const tool = {
     ...pair()[1]!,

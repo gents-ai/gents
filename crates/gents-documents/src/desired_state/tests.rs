@@ -2501,7 +2501,6 @@ async fn tenant_tagged_desired_state_readers_decode_strict_structs_and_preserve_
             fill: None,
         }],
         key_fields: None,
-        notification: None,
         output_obligation: None,
     };
     let query_decl = QueryToolDecl {

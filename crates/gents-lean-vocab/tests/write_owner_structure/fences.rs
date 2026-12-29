@@ -64,9 +64,9 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "Idempotent(walks the selected inference configuration graph and adds ACP selection_manager relationships by document id)",
     ),
     (
-        "crates/gents-documents/src/event_trigger.rs::update_trigger_runtime_fields::transact_local_write",
+        "crates/gents-documents/src/event_trigger.rs::apply_trigger_runtime_update::transact_local_write",
         1,
-        "CommonWrite(Trigger): reads the Trigger document under (node_did, trigger_id) and writes its runtime observation fields by document id",
+        "CommonWrite(Trigger): reads the Trigger document under (node_did, tenant_id, trigger_id) and updates its runtime fields (and one-shot disarm fenced on matching next_run_at) under the same filter",
     ),
     (
         "crates/gents-documents/src/inference_backend/metadata.rs::write_backend_metadata_in_txn",

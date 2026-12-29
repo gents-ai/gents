@@ -450,7 +450,7 @@ async fn mcp_2026_task_promotes_foreground_call_streams_output_and_delivers_comp
 }
 
 #[nuclei::test]
-async fn mcp_2026_task_input_required_opens_and_auto_closes_single_native_mailbox_item() {
+async fn mcp_2026_task_input_required_keeps_running_and_completes() {
     let phase = Arc::new(AtomicUsize::new(0));
     let phase_srv = Arc::clone(&phase);
     let created_srv = now_rfc3339();
@@ -531,7 +531,7 @@ async fn mcp_2026_task_input_required_opens_and_auto_closes_single_native_mailbo
     .await;
 
     let fixture = McpTaskFixture::start(
-        "mcp-2026-task-input-required-mailbox",
+        "mcp-2026-task-input-required",
         "mcp-input-req",
         "wrasse",
         port,
@@ -541,37 +541,20 @@ async fn mcp_2026_task_input_required_opens_and_auto_closes_single_native_mailbo
     assert!(matches!(result, ForegroundResult::Backgrounded(_)));
 
     let access = fixture.hook.actor_access().unwrap();
-    let mailbox_query = format!(
-        r#"{{ MailboxItem(filter: {{ cause_doc_id: {{ _eq: "{}" }} }}) {{ _docID requester_did status kind action source_kind summary payload }} }}"#,
-        gents_store::graphql::escape_graphql_string(&tool_doc),
+    let segment_query = format!(
+        r#"{{ AgentOutputSegment(filter: {{ session_id: {{ _eq: "{}" }} }}) {{ payload }} }}"#,
+        gents_store::graphql::escape_graphql_string(&fixture.session_id),
     );
-    let open_items = rows_when(
-        &fixture.agent_home.user_access,
-        "MailboxItem",
-        &mailbox_query,
-        |rows| {
-            rows["MailboxItem"]
-                .as_array()
-                .is_some_and(|items| items.len() == 1 && items[0]["status"] == "open")
-        },
-    )
+    rows_when(&access, "AgentOutputSegment", &segment_query, |rows| {
+        rows["AgentOutputSegment"].as_array().is_some_and(|items| {
+            items.iter().any(|row| {
+                row["payload"]
+                    .as_str()
+                    .is_some_and(|p| p.contains("input_required: Approval pending in wrasse"))
+            })
+        })
+    })
     .await;
-    let item = &open_items["MailboxItem"][0];
-    assert_eq!(item["requester_did"], fixture.agent_home.user.did());
-    assert_eq!(item["kind"], "flag");
-    assert_eq!(item["action"], "ack");
-    assert_eq!(item["source_kind"], "tool");
-    assert_eq!(item["summary"], "Approval pending in wrasse");
-    let payload: Value = serde_json::from_str(
-        item["payload"]
-            .as_str()
-            .expect("inputRequests payload must be stored on MailboxItem"),
-    )
-    .expect("valid payload JSON");
-    assert_eq!(
-        payload["inputRequests"]["approval"]["params"]["message"],
-        "Approve production deploy?"
-    );
 
     let tool_query = format!(
         r#"{{ AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ _docID lifecycle_state }} }}"#,
@@ -584,10 +567,14 @@ async fn mcp_2026_task_input_required_opens_and_auto_closes_single_native_mailbo
     );
 
     phase.store(1, Ordering::SeqCst);
-    rows_when(&access, "MailboxItem", &mailbox_query, |rows| {
-        rows["MailboxItem"]
-            .as_array()
-            .is_some_and(|items| items.len() == 1 && items[0]["status"] == "dismissed")
+    rows_when(&access, "AgentOutputSegment", &segment_query, |rows| {
+        rows["AgentOutputSegment"].as_array().is_some_and(|items| {
+            items.iter().any(|row| {
+                row["payload"]
+                    .as_str()
+                    .is_some_and(|p| p.contains("working: Approved, applying changes"))
+            })
+        })
     })
     .await;
 
@@ -603,15 +590,11 @@ async fn mcp_2026_task_input_required_opens_and_auto_closes_single_native_mailbo
     })
     .await;
 
-    let final_mailbox = access.read_data(&mailbox_query).await;
-    assert_eq!(final_mailbox["MailboxItem"].as_array().unwrap().len(), 1);
-    assert_eq!(final_mailbox["MailboxItem"][0]["status"], "dismissed");
-
     fixture.shutdown(server).await;
 }
 
 #[nuclei::test]
-async fn mcp_2026_task_cancel_sends_tasks_cancel_closes_mailbox_and_settles_cancelled() {
+async fn mcp_2026_task_cancel_sends_tasks_cancel_and_settles_cancelled() {
     let cancelled_calls = Arc::new(Mutex::new(Vec::<(String, Option<String>)>::new()));
     let cancelled_srv = Arc::clone(&cancelled_calls);
     let created_srv = now_rfc3339();
@@ -663,25 +646,24 @@ async fn mcp_2026_task_cancel_sends_tasks_cancel_closes_mailbox_and_settles_canc
     })
     .await;
 
-    let fixture = McpTaskFixture::start(
-        "mcp-2026-task-cancel-and-close-mailbox",
-        "mcp-cancel-req",
-        "wrasse",
-        port,
-    )
-    .await;
+    let fixture =
+        McpTaskFixture::start("mcp-2026-task-cancel", "mcp-cancel-req", "wrasse", port).await;
     let (tool_doc, result) = fixture.run_foreground_deploy("mcp-cancel-call").await;
     assert!(matches!(result, ForegroundResult::Backgrounded(_)));
 
     let access = fixture.hook.actor_access().unwrap();
-    let mailbox_query = format!(
-        r#"{{ MailboxItem(filter: {{ cause_doc_id: {{ _eq: "{}" }} }}) {{ _docID status }} }}"#,
-        gents_store::graphql::escape_graphql_string(&tool_doc),
+    let segment_query = format!(
+        r#"{{ AgentOutputSegment(filter: {{ session_id: {{ _eq: "{}" }} }}) {{ payload }} }}"#,
+        gents_store::graphql::escape_graphql_string(&fixture.session_id),
     );
-    rows_when(&access, "MailboxItem", &mailbox_query, |rows| {
-        rows["MailboxItem"]
-            .as_array()
-            .is_some_and(|items| items.len() == 1 && items[0]["status"] == "open")
+    rows_when(&access, "AgentOutputSegment", &segment_query, |rows| {
+        rows["AgentOutputSegment"].as_array().is_some_and(|items| {
+            items.iter().any(|row| {
+                row["payload"]
+                    .as_str()
+                    .is_some_and(|p| p.contains("input_required: Waiting for operator approval"))
+            })
+        })
     })
     .await;
 
@@ -715,13 +697,6 @@ async fn mcp_2026_task_cancel_sends_tasks_cancel_closes_mailbox_and_settles_canc
         }
     );
 
-    rows_when(&access, "MailboxItem", &mailbox_query, |rows| {
-        rows["MailboxItem"]
-            .as_array()
-            .is_some_and(|items| items.len() == 1 && items[0]["status"] == "dismissed")
-    })
-    .await;
-
     let tool_query = format!(
         r#"{{ AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ lifecycle_state }} }}"#,
         gents_store::graphql::escape_graphql_string(&tool_doc),
@@ -744,7 +719,7 @@ async fn mcp_2026_task_cancel_sends_tasks_cancel_closes_mailbox_and_settles_canc
 }
 
 #[nuclei::test]
-async fn mcp_2026_task_ttl_expiry_sends_tasks_cancel_closes_mailbox_and_settles_timed_out() {
+async fn mcp_2026_task_ttl_expiry_sends_tasks_cancel_and_settles_timed_out() {
     let expire_now = Arc::new(AtomicBool::new(false));
     let cancelled_ids = Arc::new(Mutex::new(Vec::<String>::new()));
     let expire_srv = Arc::clone(&expire_now);
@@ -815,14 +790,18 @@ async fn mcp_2026_task_ttl_expiry_sends_tasks_cancel_closes_mailbox_and_settles_
     assert!(matches!(result, ForegroundResult::Backgrounded(_)));
 
     let access = fixture.hook.actor_access().unwrap();
-    let mailbox_query = format!(
-        r#"{{ MailboxItem(filter: {{ cause_doc_id: {{ _eq: "{}" }} }}) {{ _docID status }} }}"#,
-        gents_store::graphql::escape_graphql_string(&tool_doc),
+    let segment_query = format!(
+        r#"{{ AgentOutputSegment(filter: {{ session_id: {{ _eq: "{}" }} }}) {{ payload }} }}"#,
+        gents_store::graphql::escape_graphql_string(&fixture.session_id),
     );
-    rows_when(&access, "MailboxItem", &mailbox_query, |rows| {
-        rows["MailboxItem"]
-            .as_array()
-            .is_some_and(|items| items.len() == 1 && items[0]["status"] == "open")
+    rows_when(&access, "AgentOutputSegment", &segment_query, |rows| {
+        rows["AgentOutputSegment"].as_array().is_some_and(|items| {
+            items.iter().any(|row| {
+                row["payload"]
+                    .as_str()
+                    .is_some_and(|p| p.contains("input_required: Awaiting time-bounded approval"))
+            })
+        })
     })
     .await;
 
@@ -834,13 +813,6 @@ async fn mcp_2026_task_ttl_expiry_sends_tasks_cancel_closes_mailbox_and_settles_
     );
     rows_when(&access, "AgentToolCall", &tool_query, |rows| {
         rows["AgentToolCall"][0]["lifecycle_state"] == "timedOut"
-    })
-    .await;
-
-    rows_when(&access, "MailboxItem", &mailbox_query, |rows| {
-        rows["MailboxItem"]
-            .as_array()
-            .is_some_and(|items| items.len() == 1 && items[0]["status"] == "dismissed")
     })
     .await;
 

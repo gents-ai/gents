@@ -1,6 +1,6 @@
 use crate::schema::catalog::{baseline, ensure, Catalog, OrdinaryIndex, ORDINARY_INDEXES};
 use defra_node::Node as EmbeddedNode;
-use gents_protocol::schemas::{AGENT_REQUEST, AGENT_REQUEST_NAME, MAILBOX_ITEM, MAILBOX_ITEM_NAME};
+use gents_protocol::schemas::{AGENT_REQUEST, AGENT_REQUEST_NAME};
 use serde_json::Value;
 
 use super::common::fresh_node;
@@ -70,21 +70,6 @@ fn catalog_with_request_index<'a>(indexes: &'a [OrdinaryIndex<'static>]) -> Cata
     Catalog {
         baseline: std::slice::from_ref(request),
         ordinary_indexes: indexes,
-    }
-}
-
-fn catalog_with_mailbox_cursor_index() -> Catalog<'static> {
-    let mailbox = baseline(gents_protocol::schemas::HomePolicyIds::node_store())
-        .iter()
-        .find(|entry| entry.name == MAILBOX_ITEM_NAME)
-        .expect("MailboxItem baseline");
-    let index = ORDINARY_INDEXES
-        .iter()
-        .find(|index| index.name == "MailboxItem_node_status_item_key")
-        .expect("MailboxItem cursor index");
-    Catalog {
-        baseline: std::slice::from_ref(mailbox),
-        ordinary_indexes: std::slice::from_ref(index),
     }
 }
 
@@ -511,44 +496,6 @@ async fn ordinary_indexes_backfill_and_bound_scans_on_existing_collections() {
             ordinary_indexes: std::slice::from_ref(index),
         }
     };
-
-    node.add_collection(&ids.render(MAILBOX_ITEM))
-        .await
-        .expect("register pre-index MailboxItem schema");
-    let before_mailbox = node
-        .get_collection(MAILBOX_ITEM_NAME)
-        .expect("load pre-index MailboxItem collection")
-        .expect("MailboxItem collection exists");
-    assert!(!before_mailbox
-        .indexes
-        .iter()
-        .any(|index| index.name == "MailboxItem_node_status_item_key"));
-    let mailbox_catalog = catalog_with_mailbox_cursor_index();
-    ensure(node.as_ref(), &mailbox_catalog)
-        .await
-        .expect("reconcile cursor index on existing MailboxItem");
-    let after_mailbox = node
-        .get_collection(MAILBOX_ITEM_NAME)
-        .expect("load indexed MailboxItem collection")
-        .expect("MailboxItem collection exists");
-    assert_eq!(before_mailbox.version_id, after_mailbox.version_id);
-    assert_eq!(before_mailbox.collection_id, after_mailbox.collection_id);
-    let mailbox_index = after_mailbox
-        .indexes
-        .iter()
-        .find(|index| index.name == "MailboxItem_node_status_item_key")
-        .expect("reconciled MailboxItem cursor index");
-    assert_eq!(
-        mailbox_index
-            .fields
-            .iter()
-            .map(|field| (field.name.as_str(), field.descending))
-            .collect::<Vec<_>>(),
-        vec![("node_did", false), ("status", false), ("item_key", false)]
-    );
-    ensure(node.as_ref(), &mailbox_catalog)
-        .await
-        .expect("reconcile MailboxItem cursor index idempotently");
 
     crate::test_support::register_with_related(&node, AGENT_OUTPUT_SEGMENT)
         .await

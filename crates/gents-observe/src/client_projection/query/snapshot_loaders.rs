@@ -269,7 +269,6 @@ pub async fn read_node_snapshot_root<'a>(
         runtimes,
         node_readiness,
         requests,
-        mailbox_items,
         goals,
         sessions,
         tools,
@@ -298,7 +297,6 @@ pub async fn read_node_snapshot_root<'a>(
             RequestRows::new(Scope::Node(node_did.to_owned()))
                 .nonterminal()
                 .show_unreadable(),
-            root::MailboxItems::view(node_did),
             root::Goals::view(node_did),
             gents_session::views::SessionList {
                 input: gents_protocol::operations::session::SessionListInput {
@@ -337,7 +335,6 @@ pub async fn read_node_snapshot_root<'a>(
     root::Agents::store(agents, &mut rows)?;
     root::Runtimes::store(runtimes, &mut rows)?;
     root::NodeReadiness::store(node_readiness, &mut rows)?;
-    root::MailboxItems::store(mailbox_items, &mut rows)?;
     root::Goals::store(goals, &mut rows)?;
     root::Tools::store(tools, &mut rows)?;
     root::Contexts::store(contexts, &mut rows)?;

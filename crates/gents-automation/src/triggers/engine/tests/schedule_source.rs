@@ -660,7 +660,9 @@ async fn schedule_source_on_result_writes_runtime_fields_on_fired_and_skipped() 
     };
     let interval_secs = match schedule.cadence {
         ScheduleCadence::Interval { interval_secs } => interval_secs,
-        ScheduleCadence::Cron { .. } => panic!("test helper should build an interval schedule"),
+        ScheduleCadence::Cron { .. } | ScheduleCadence::Once { .. } => {
+            panic!("test helper should build an interval schedule")
+        }
     };
     let snapshot = snapshot_with_agent_and_schedules(
         behavior,
@@ -1724,4 +1726,195 @@ fn schedule_batch_wake_action_matches_lean_model() {
             input.matches_pending_occurrence,
         )
     });
+}
+
+#[nuclei::test]
+async fn once_schedule_fires_once_at_or_after_at_and_never_rearms() {
+    let behavior = schedule_test_behavior();
+    let node_db = gents_store::test_support::TestStore::start_as(
+        "once-schedule-fires-once",
+        behavior.node_did(),
+        gents_observe::lifecycle_hooks::composition(),
+    )
+    .await;
+    let node = node_db.node.clone();
+    let owner_did = behavior.node_did().to_string();
+
+    let due_at = (Utc::now() - ChronoDuration::seconds(5))
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let trigger_doc_id = create_schedule_with_next_run_at(
+        &node,
+        &owner_did,
+        ScheduleFixture {
+            trigger_id: "once-1",
+            schedule_id: "once-1",
+            task_id: "once-task",
+            cadence: serde_json::json!({ "kind": "once", "at": due_at }),
+            next_run_at: None,
+            concurrency: "serial",
+        },
+    )
+    .await;
+    let task = ResolvedTask {
+        emit_outcome: false,
+        task_id: "once-task".to_string(),
+        name: None,
+        agent_did: behavior.agent_did.clone(),
+        prompt_template: "run once".to_string(),
+        goal_objective_template: None,
+        goal_token_budget: None,
+        goal_max_infrastructure_retries: None,
+        output_schema_ref: None,
+        hooks: Vec::new(),
+        command: None,
+    };
+    let schedule = ResolvedSchedule {
+        session_id_template: None,
+        create_session: false,
+        max_fires_per_hour: gents_documents::DEFAULT_MAX_FIRES_PER_HOUR,
+        trigger_doc_id,
+        schedule_doc_id: schedule_doc_id(&node, &owner_did, "once-1").await,
+        schedule_id: "once-1".to_string(),
+        task,
+        cadence: ScheduleCadence::Once { at: due_at.clone() },
+        concurrency: ConcurrencyMode::Serial,
+    };
+    let snapshot = snapshot_with_agent_and_schedules(
+        behavior,
+        RapidHashMap::from_iter([("once-1".to_string(), schedule)]),
+    );
+    let (_tx, rx) = watch::channel(snapshot);
+    let cancel = CancellationToken::new();
+    let (tick_tx, tick_rx) = watch::channel(0usize);
+    let mut wait_ticks = tick_rx.clone();
+    let mut source = ScheduleSource::new(rx, node.clone(), cancel.clone())
+        .with_tick_every(Duration::from_millis(15))
+        .with_failure_backoff(Duration::from_millis(10), Duration::from_millis(20))
+        .with_idle_tick_signal(tick_tx);
+
+    let first_intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
+        .await
+        .expect("due once schedule should fire")
+        .expect("schedule source active");
+    assert_eq!(first_intent.trigger_id.as_deref(), Some("once-1"));
+    (first_intent.on_result)(FireResult::Skipped {
+        reason: "serial overlap".to_string(),
+    });
+    let skipped = wait_for_trigger_status(node.as_ref(), &owner_did, "once-1", "skipped").await;
+    assert_ne!(
+        skipped["enabled"].as_bool(),
+        Some(false),
+        "a skipped once schedule must remain enabled to retry"
+    );
+
+    let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
+        .await
+        .expect("skipped once schedule should retry")
+        .expect("schedule source active");
+    assert_eq!(intent.trigger_id.as_deref(), Some("once-1"));
+    (intent.on_result)(FireResult::Fired {
+        request_id: "req-once-1".to_string(),
+    });
+
+    let persisted = wait_for_trigger_status(node.as_ref(), &owner_did, "once-1", "fired").await;
+    assert_eq!(persisted["enabled"].as_bool(), Some(false));
+    assert!(
+        persisted["next_run_at"].is_null(),
+        "completed once trigger must clear next_run_at: {persisted}"
+    );
+    assert_eq!(persisted["fire_count"].as_i64(), Some(1));
+
+    let cancel_clone = cancel.clone();
+    let canceller = nuclei::spawn(async move {
+        let _ = wait_ticks.wait_for(|&ticks| ticks >= 3).await;
+        cancel_clone.cancel();
+    });
+    let next = nuclei::time::timeout(STALL_CEILING, source.next_fire())
+        .await
+        .expect("disarmed once schedule should settle on cancel");
+    canceller.abort();
+    assert!(
+        next.is_none(),
+        "once schedule must never fire a second time"
+    );
+    assert!(*tick_rx.borrow() >= 3);
+
+    node.shutdown().await.expect("node shutdown");
+}
+
+#[nuclei::test]
+async fn once_schedule_updates_cursor_when_at_is_edited_before_firing() {
+    let behavior = schedule_test_behavior();
+    let node_db = gents_store::test_support::TestStore::start_as(
+        "once-schedule-edit-at",
+        behavior.node_did(),
+        gents_observe::lifecycle_hooks::composition(),
+    )
+    .await;
+    let node = node_db.node.clone();
+    let owner_did = behavior.node_did().to_string();
+
+    let far_future =
+        (Utc::now() + ChronoDuration::hours(24)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let due_now = (Utc::now() - ChronoDuration::seconds(5))
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let trigger_doc_id = create_schedule_with_next_run_at(
+        &node,
+        &owner_did,
+        ScheduleFixture {
+            trigger_id: "once-edit",
+            schedule_id: "once-edit",
+            task_id: "once-edit-task",
+            cadence: serde_json::json!({ "kind": "once", "at": due_now }),
+            next_run_at: Some(&far_future),
+            concurrency: "serial",
+        },
+    )
+    .await;
+    let task = ResolvedTask {
+        emit_outcome: false,
+        task_id: "once-edit-task".to_string(),
+        name: None,
+        agent_did: behavior.agent_did.clone(),
+        prompt_template: "edited once".to_string(),
+        goal_objective_template: None,
+        goal_token_budget: None,
+        goal_max_infrastructure_retries: None,
+        output_schema_ref: None,
+        hooks: Vec::new(),
+        command: None,
+    };
+    let schedule = ResolvedSchedule {
+        session_id_template: None,
+        create_session: false,
+        max_fires_per_hour: gents_documents::DEFAULT_MAX_FIRES_PER_HOUR,
+        trigger_doc_id,
+        schedule_doc_id: schedule_doc_id(&node, &owner_did, "once-edit").await,
+        schedule_id: "once-edit".to_string(),
+        task,
+        cadence: ScheduleCadence::Once { at: due_now },
+        concurrency: ConcurrencyMode::Serial,
+    };
+    let snapshot = snapshot_with_agent_and_schedules(
+        behavior,
+        RapidHashMap::from_iter([("once-edit".to_string(), schedule)]),
+    );
+    let (_tx, rx) = watch::channel(snapshot);
+    let cancel = CancellationToken::new();
+    let mut source = ScheduleSource::new(rx, node.clone(), cancel.clone())
+        .with_tick_every(Duration::from_millis(15));
+
+    let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
+        .await
+        .expect("edited once schedule should update its cursor and fire")
+        .expect("schedule source active");
+    assert_eq!(intent.trigger_id.as_deref(), Some("once-edit"));
+    (intent.on_result)(FireResult::Fired {
+        request_id: "req-once-edit".to_string(),
+    });
+    let persisted = wait_for_trigger_status(node.as_ref(), &owner_did, "once-edit", "fired").await;
+    assert_eq!(persisted["enabled"].as_bool(), Some(false));
+    assert_eq!(persisted["fire_count"].as_i64(), Some(1));
+
+    node.shutdown().await.expect("node shutdown");
 }

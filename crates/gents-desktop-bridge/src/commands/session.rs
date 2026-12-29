@@ -575,7 +575,6 @@ pub async fn session_rows(
             .map_err(error)?;
             view.rows = crate::snapshot::render_transcript_rows_with_provenance(
                 provenance_access,
-                &store,
                 &page,
                 &node_did,
                 &session_id,
@@ -608,7 +607,6 @@ pub async fn session_rows(
                 .map_err(error)?;
             let mut rows = crate::snapshot::render_transcript_rows_with_provenance(
                 provenance_access,
-                &store,
                 &older,
                 &node_did,
                 &session_id,
@@ -618,7 +616,6 @@ pub async fn session_rows(
             rows.extend(
                 crate::snapshot::render_transcript_rows_with_provenance(
                     provenance_access,
-                    &store,
                     &newer,
                     &node_did,
                     &session_id,

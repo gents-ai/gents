@@ -594,22 +594,6 @@ pub const CORRUPT_TOOL_ARGS_589: &str = "{\"raw_schema\": false, \
      <function=describe_tool>\", \"raw_schema\": false, \
      \"service_id\": \"observability-mcp\", \"tool_name\": \"list_hosts\"}";
 
-/// The verified signer of `cid`, read under document ACP as `reader`: a
-/// private row's block is visible only to an actor its policy admits, so an
-/// anonymous node read of it fails closed.
-pub async fn verified_block_signer_as(node: &defra_node::Node, reader: &str, cid: &str) -> String {
-    use crate::node_scope::ContextCalls as _;
-    let (block, signature) = node
-        .authorized_signed_block_bytes_by(cid, reader)
-        .await
-        .unwrap_or_else(|error| panic!("read {cid} as {reader}: {error:#}"));
-    let block = defra_core::block::Block::from_dag_cbor(&block).expect("decode signed block");
-    let signature =
-        defra_core::block::Signature::from_dag_cbor(&signature).expect("decode block signature");
-    db::block::verify::verified_signature_signer_did(&block, &signature)
-        .unwrap_or_else(|error| panic!("verify {cid}: {error}"))
-}
-
 /// Makes write-attempt events visible to a scoped subscriber. tracing caches
 /// one interest per callsite for the whole process, and while a single
 /// dispatcher is registered it computes that interest from the default of

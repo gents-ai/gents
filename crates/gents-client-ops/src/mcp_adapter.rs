@@ -63,7 +63,7 @@ impl McpServerHandler for Handler {
         Ok(match called {
             Ok(value) => CallToolResult::structured(value),
             Err(error) => CallToolResult::error(vec![Content::text(format!(
-                "{}\nNext: call `status` to see the sessions and questions as they are now.",
+                "{}\nNext: call `status` to see the sessions as they are now.",
                 ErrorChain(error.as_ref())
             ))]),
         })

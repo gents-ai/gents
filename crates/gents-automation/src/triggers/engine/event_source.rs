@@ -1178,9 +1178,6 @@ impl EventSource {
             .unwrap_or_default();
         let mut source_fields = std::collections::BTreeMap::new();
         for field in fields {
-            // Ownerless automation still runs; the stamped mailbox tool
-            // itself fails closed if that stage tries to file without owner
-            // lineage.
             if let Some(canonical) = captured_source_field(doc, &field)? {
                 source_fields.insert(field, canonical);
             }
