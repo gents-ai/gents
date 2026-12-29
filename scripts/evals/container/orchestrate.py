@@ -168,15 +168,19 @@ def stage_usage(record):
 def request_usage(transcript):
     totals = dict.fromkeys(("tool_calls", "input_tokens", "output_tokens"), 0)
     requests = [transcript]
-    seen = set()
+    seen = {}
     while requests:
         request = requests.pop()
         if not isinstance(request, dict) or not isinstance(request.get("request_id"), str):
             return dict.fromkeys(totals)
         request_id = request["request_id"]
+        if not request_id.strip():
+            return dict.fromkeys(totals)
         if request_id in seen:
+            if seen[request_id] != request:
+                return dict.fromkeys(totals)
             continue
-        seen.add(request_id)
+        seen[request_id] = request
         tools, usage, children = (request.get(key) for key in ("tool_calls", "usage", "child_requests"))
         values = {"tool_calls": tools.get("total") if isinstance(tools, dict) else None}
         for key in ("input_tokens", "output_tokens"):
@@ -188,7 +192,13 @@ def request_usage(transcript):
                 totals[key] = total if total is not None and total < 2**64 else None
         if not isinstance(children, list):
             return dict.fromkeys(totals)
-        requests.extend(child.get("transcript") if isinstance(child, dict) else None for child in children)
+        for child in children:
+            if not isinstance(child, dict) or child.get("transcript_error") is not None:
+                return dict.fromkeys(totals)
+            nested = child.get("transcript")
+            if not isinstance(nested, dict) or child.get("request_id") != nested.get("request_id"):
+                return dict.fromkeys(totals)
+            requests.append(nested)
     return totals
 
 

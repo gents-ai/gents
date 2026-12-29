@@ -239,6 +239,19 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
         write(path, view)
         self.assertEqual(orchestrate.slot_summary(run, slot_id)["state"], "unreadable")
 
+    def test_stage_usage_deduplicates_exact_requests_and_refuses_conflicting_evidence(self):
+        child = {"request_id": "child", "tool_calls": {"total": 2},
+                 "usage": {"input_tokens": 10, "output_tokens": 0}, "child_requests": []}
+        edge = {"request_id": "child", "transcript": child}
+        root = {"request_id": "root", "tool_calls": {"total": 1},
+                "usage": {"input_tokens": 5, "output_tokens": 3}, "child_requests": [edge, edge]}
+        self.assertEqual(orchestrate.request_usage(root), {"tool_calls": 3, "input_tokens": 15, "output_tokens": 3})
+        for bad in (dict(edge, request_id="other"), dict(edge, transcript_error="unavailable"),
+                    dict(edge, transcript=dict(child, usage={"input_tokens": 30, "output_tokens": 0}))):
+            with self.subTest(bad=bad):
+                self.assertEqual(orchestrate.request_usage(dict(root, child_requests=[edge, bad])),
+                                 {"tool_calls": None, "input_tokens": None, "output_tokens": None})
+
     def test_stage_usage_and_jsonl_export_on_host(self):
         write(self.run_dir / "run.json", {**self.config, "export_jsonl": True})
         run = orchestrate.Run(self.run_dir)
@@ -258,6 +271,7 @@ class HostDrivenOrchestrateTests(unittest.TestCase):
                     "request_id": "r1", "tool_calls": {"total": 2},
                     "usage": {"input_tokens": 100, "output_tokens": 40},
                     "child_requests": [{
+                        "request_id": "c1",
                         "transcript": {
                             "request_id": "c1", "tool_calls": {"total": 3},
                             "usage": {"input_tokens": 50, "output_tokens": 10},
