@@ -549,6 +549,7 @@ async fn serve_foreground(
     store_lifetime: &mut Option<gents_store::config_client::ConfigAccess>,
     client: Arc<dyn ServeClient>,
 ) -> Result<()> {
+    let serve_startup_started = Instant::now();
     let metrics_auth_token = args
         .metrics_auth_token_env
         .as_deref()
@@ -611,6 +612,7 @@ async fn serve_foreground(
     } else {
         None
     };
+    let store_open_started = Instant::now();
     // A previous runtime of this home that is still shutting down is awaited
     // for as long as its own shutdown may take.
     let store_lock = gents_store::local::home::acquire_store(
@@ -663,6 +665,11 @@ async fn serve_foreground(
     )
     .await?
     .with_shared_home(gents_shared_home::lifecycle());
+    tracing::info!(
+        stage = "store_open",
+        elapsed_ms = u64::try_from(store_open_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "startup stage completed"
+    );
     let network_settings = gents_service::network_settings::NetworkSettings::read(&home_dir)?;
     let p2p_transport = args.resolve_p2p_transport(&network_settings, None);
     args.p2p_transport = Some(p2p_transport);
@@ -732,6 +739,7 @@ async fn serve_foreground(
     }
     let _post_open_keychain_prompt_guard =
         gents_service::process_resources::prevent_keychain_prompts(args.keychain_startup_approval)?;
+    let preflight_started = Instant::now();
     let protected_backend = protected_backend
         .preflight_with_account(
             &backend_store_key,
@@ -744,6 +752,11 @@ async fn serve_foreground(
         )
         .await?
         .with_store_memory(store_memory(&args)?);
+    tracing::info!(
+        stage = "store_preflight_acp",
+        elapsed_ms = u64::try_from(preflight_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "startup stage completed"
+    );
     let effective_tool_ceiling = args
         .tool_ceiling
         .or_else(|| init_config.as_ref().map(|config| config.tool_ceiling))
@@ -938,6 +951,7 @@ async fn serve_foreground(
         server_identity.node_identity_did.as_deref() == Some(identity.did()),
         "runtime identity does not match the protected store identity"
     );
+    let node_start_started = Instant::now();
     let (node, backend_admission) = gents::runtime::node_start::start_node(
         protected_backend.with_edge(executor.clone()),
         &backend_store_key,
@@ -949,6 +963,11 @@ async fn serve_foreground(
     )
     .await
     .context("building protected embedded DefraDB node")?;
+    tracing::info!(
+        stage = "node_start",
+        elapsed_ms = u64::try_from(node_start_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "startup stage completed"
+    );
     let _ = observation_node.set(node.clone());
     {
         /* subscription events reach only subscribers that still hold node
@@ -997,7 +1016,14 @@ async fn serve_foreground(
     });
     let mut database_timing = None;
     let serving = async {
+        let http_bind_started = Instant::now();
         wait_for_embedded_http_bind(http_addr, &bind_probe_path, &bind_probe_token).await?;
+        tracing::info!(
+            stage = "http_bind_wait",
+            elapsed_ms = u64::try_from(http_bind_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            "startup stage completed"
+        );
+        let schema_enrollment_started = Instant::now();
         // A backup that owes requests from before a switch cannot read what
         // they change, so its schema is checked once it is active again,
         // before it runs the agent.
@@ -1093,6 +1119,12 @@ async fn serve_foreground(
         *enrollment_decisions.write().await = Some(
             crate::http::enrollment::EnrollmentDecisionService::new(identity.clone(), node.clone()),
         );
+        tracing::info!(
+            stage = "schema_and_enrollment",
+            elapsed_ms =
+                u64::try_from(schema_enrollment_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            "startup stage completed"
+        );
         let signal_tx = runtime.shutdown_tx.clone();
         nuclei::spawn(async move {
             wait_for_shutdown_signal().await;
@@ -1150,6 +1182,7 @@ async fn serve_foreground(
         let (configuration_tx, mut configuration_rx) =
             watch::channel::<Option<RuntimeConfigurationObservation>>(None);
 
+        let runtime_ready_started = Instant::now();
         let agent = Gents::from_default_agent_documents(
             node.clone(),
             identity.clone(),
@@ -1370,6 +1403,14 @@ async fn serve_foreground(
                 Ok(readiness) => readiness,
                 Err(error) => return Err(error),
             };
+            tracing::info!(
+                stage = "runtime_ready",
+                elapsed_ms =
+                    u64::try_from(runtime_ready_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                total_elapsed_ms =
+                    u64::try_from(serve_startup_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                "startup stage completed"
+            );
             let default_agent_did = readiness.snapshot.default_agent_did.clone();
             let runnable_agents = readiness
                 .snapshot

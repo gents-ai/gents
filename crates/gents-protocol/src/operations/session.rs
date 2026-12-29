@@ -399,17 +399,18 @@ impl SessionOperationError {
         }
     }
 
-    pub fn next_call(&self) -> NextCall {
-        match self {
-            Self::FieldRequired(_)
-            | Self::RevisionOutOfRange { .. }
-            | Self::ForkTurnOutOfRange { .. }
+    pub fn next_call(&self) -> Option<NextCall> {
+        Some(match self {
+            Self::Passthrough(_) => return None,
+            Self::ForkTurnOutOfRange { .. }
             | Self::ForkMessageNotEditable { .. }
             | Self::ForkChildNotCanonical { .. }
-            | Self::CrossAgentForkUnavailable
-            | Self::Passthrough(_) => NextCall::VerbHelp {
+            | Self::CrossAgentForkUnavailable => NextCall::VerbHelp {
                 resource: "session",
                 verb: "fork",
+            },
+            Self::FieldRequired(_) | Self::RevisionOutOfRange { .. } => NextCall::ResourceHelp {
+                resource: "session",
             },
             Self::IdentityRequired
             | Self::ForkClientMismatch { .. }
@@ -431,7 +432,7 @@ impl SessionOperationError {
                 resource: "request",
             },
             Self::AgentUnavailable { .. } => NextCall::List { resource: "agent" },
-        }
+        })
     }
 
     pub fn source_passthrough(&self) -> Option<&(dyn Error + Send + Sync + 'static)> {

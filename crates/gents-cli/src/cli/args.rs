@@ -83,7 +83,6 @@ const FORMER_COMMANDS: &[(&str, &str)] = &[
     ("goal", "automation goal"),
     ("task", "automation task"),
     ("job", "automation job"),
-    ("mailbox", "automation mailbox"),
     ("tools", "config tools"),
     ("mcp", "config mcp"),
     ("pack", "config pack"),
@@ -163,6 +162,7 @@ fn parse_agent_handle(value: &str) -> Result<String, String> {
 #[derive(Parser)]
 #[command(
     name = "gents",
+    version,
     about = "Local-first CLI for bootstrapping, running, and inspecting a gents runtime",
     help_template = ROOT_HELP_TEMPLATE,
     args_conflicts_with_subcommands = true
@@ -235,7 +235,7 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: ImportCommand,
     },
-    #[command(about = "Goals, tasks, plugin jobs and the mailbox")]
+    #[command(about = "Goals, tasks and plugin jobs")]
     Automation {
         #[command(subcommand)]
         command: AutomationCommand,
@@ -329,6 +329,11 @@ pub(crate) enum RuntimeCommand {
         #[command(subcommand)]
         command: P2pCommand,
     },
+    #[command(about = "List, approve, deny and revoke client runtime access requests")]
+    ClientAccess {
+        #[command(subcommand)]
+        command: ClientAccessCommand,
+    },
     #[command(
         about = "Let a remote assistant such as Claude work with this runtime's sessions over MCP",
         after_help = RUNTIME_MCP_AFTER_HELP
@@ -365,11 +370,6 @@ pub(crate) enum AutomationCommand {
     Job {
         #[command(subcommand)]
         command: JobCommand,
-    },
-    #[command(about = "List and resolve human-attention mailbox items")]
-    Mailbox {
-        #[command(subcommand)]
-        command: MailboxCommand,
     },
 }
 

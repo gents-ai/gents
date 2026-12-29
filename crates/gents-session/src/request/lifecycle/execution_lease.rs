@@ -17,7 +17,7 @@ impl ExecutionOwnershipLost {
     /// Whether the lost lease is the root or a context of an erased
     /// execution failure.
     pub fn occurs_in(error: &anyhow::Error) -> bool {
-        error.is::<Self>()
+        gents_protocol::error_chain::find_source::<Self>(error.as_ref()).is_some()
     }
 }
 

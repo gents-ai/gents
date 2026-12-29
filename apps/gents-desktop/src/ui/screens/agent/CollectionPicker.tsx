@@ -14,14 +14,9 @@ import {
 } from "@gents/ui/components/combobox";
 import { InputGroupButton } from "@gents/ui/components/input-group";
 
-/* Core collections a triggered task doesn't write to itself, so watching
-   them can't set off its own trigger. Requests, messages and tool calls are
-   left out for that reason. */
-const CORE = ["MailboxItem"];
-
 type Group = { value: string; items: string[] };
 
-/** A collection's name in words: MailboxItem reads "Mailbox items". */
+/** A collection's name in words: ReleaseNote reads "Release notes". */
 export function collectionInWords(name: string): string {
   const words = name
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
@@ -44,8 +39,8 @@ function surfaceEntries(raw: unknown): readonly { collection?: unknown }[] {
 }
 
 /** What the node can be watched for, from what its snapshot knows: the
-    core collections that are safe to watch, the collections its packs'
-    tools read and write, and those its event triggers already watch. */
+    collections its packs' tools read and write, and those its event triggers
+    already watch. */
 export function collectionGroups(node: NodeView): Group[] {
   const fromPacks = new Set<string>();
   for (const surface of listOf(node.datastoreToolSurfaces))
@@ -55,11 +50,9 @@ export function collectionGroups(node: NodeView): Group[] {
     for (const c of listOf(tools.datastore?.defra_query_collections)) fromPacks.add(c);
     for (const c of listOf(tools.datastore?.write_collections)) fromPacks.add(c);
   }
-  for (const c of CORE) fromPacks.delete(c);
   const watched = new Set(listOf(node.eventSources).map((e) => e.source_collection));
-  for (const c of [...CORE, ...fromPacks]) watched.delete(c);
+  for (const c of fromPacks) watched.delete(c);
   return [
-    { value: "Gents", items: CORE },
     { value: "From your packs", items: [...fromPacks].sort() },
     { value: "Already watched", items: [...watched].sort() },
   ].filter((g) => g.items.length > 0);

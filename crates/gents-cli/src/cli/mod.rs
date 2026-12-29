@@ -118,6 +118,14 @@ mod tests {
             output_possible_values(&["config", "pack", "install"]),
             vec!["json"]
         );
+        assert_eq!(
+            output_possible_values(&["runtime", "client-access", "list"]),
+            vec!["table", "json"]
+        );
+        assert_eq!(
+            output_possible_values(&["runtime", "client-access", "approve"]),
+            vec!["text", "json"]
+        );
 
         let mut stack = vec![(Vec::<String>::new(), Cli::command())];
         while let Some((prefix, command)) = stack.pop() {

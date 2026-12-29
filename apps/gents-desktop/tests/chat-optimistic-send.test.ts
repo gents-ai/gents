@@ -32,7 +32,7 @@ afterEach(() => {
 
 function fixture(sessionId: string | null = "session") {
   const stores = shellStores({
-    deployments: [{ nodeDid: "node", sessions: [], mailboxItems: [] }],
+    deployments: [{ nodeDid: "node", sessions: [] }],
     selection: { nodeDid: "node", sessionId },
   });
   stores.client.setState({
@@ -138,7 +138,7 @@ it("fails a resent saved message whose create never answers, with Retry and Disc
   const [timedOut] = loadChatDrafts().chatDrafts;
   const status = sendStatus(timedOut, Date.now());
   expect(status).toBe("failed");
-  expect(deliveryAffordances(status, false, resendRefused(timedOut))).toMatchObject({
+  expect(deliveryAffordances(status, resendRefused(timedOut))).toMatchObject({
     retry: true,
     discard: true,
   });

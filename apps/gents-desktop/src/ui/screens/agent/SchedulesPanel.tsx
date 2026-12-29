@@ -20,6 +20,7 @@ import {
   useDraft,
   validateCronExpression,
   validateCronSchedule,
+  validateOnceAt,
   validateTimezone,
 } from "./draft";
 import { CrudPanel, sectionRoute, type ItemDraft } from "./CrudPanel";
@@ -33,9 +34,9 @@ import { tagsInUse } from "./tags";
 const INTERVAL = "Interval seconds";
 
 function cadenceLabel(s: Schedule) {
-  return s.cadence.kind === "cron"
-    ? s.cadence.expression
-    : `every ${s.cadence.interval_secs}s`;
+  if (s.cadence.kind === "cron") return s.cadence.expression;
+  if (s.cadence.kind === "once") return `once ${s.cadence.at}`;
+  return `every ${s.cadence.interval_secs}s`;
 }
 
 export function ScheduleEditor({
@@ -60,6 +61,7 @@ export function ScheduleEditor({
       schedule.cadence.kind === "interval" ? str(schedule.cadence.interval_secs) : "",
     expression: schedule.cadence.kind === "cron" ? schedule.cadence.expression : "",
     timezone: schedule.cadence.kind === "cron" ? schedule.cadence.timezone : "UTC",
+    at: schedule.cadence.kind === "once" ? schedule.cadence.at : "",
     tags: schedule.tags ?? [],
   };
   const d = useDraft(
@@ -71,11 +73,16 @@ export function ScheduleEditor({
               kind: "interval" as const,
               interval_secs: requiredInteger(INTERVAL, next.intervalSecs, { min: 1 }),
             }
-          : {
-              kind: "cron" as const,
-              ...validateCronSchedule(next.expression, next.timezone),
-              missed_run_policy: "latest_only" as const,
-            };
+          : next.cadenceKind === "once"
+            ? {
+                kind: "once" as const,
+                at: validateOnceAt(next.at),
+              }
+            : {
+                kind: "cron" as const,
+                ...validateCronSchedule(next.expression, next.timezone),
+                missed_run_policy: "latest_only" as const,
+              };
       await changeConfig("saveScheduleConfig", {
         document: {
           ...schedule,
@@ -94,10 +101,14 @@ export function ScheduleEditor({
                 requiredInteger(INTERVAL, next.intervalSecs, { min: 1 }),
               ),
             }
-          : {
-              expression: problemOf(() => validateCronExpression(next.expression)),
-              timezone: problemOf(() => validateTimezone(next.timezone)),
-            },
+          : next.cadenceKind === "once"
+            ? {
+                at: problemOf(() => validateOnceAt(next.at)),
+              }
+            : {
+                expression: problemOf(() => validateCronExpression(next.expression)),
+                timezone: problemOf(() => validateTimezone(next.timezone)),
+              },
     },
   );
   const [lastRun, setLastRun] = useState<string | null>(null);
@@ -146,10 +157,11 @@ export function ScheduleEditor({
           id={id("cadence")}
           label="Cadence"
           value={d.draft.cadenceKind}
-          onChange={(v) => d.set("cadenceKind", v as "interval" | "cron")}
+          onChange={(v) => d.set("cadenceKind", v as "interval" | "cron" | "once")}
           items={[
             { value: "interval", label: "Interval" },
             { value: "cron", label: "Cron" },
+            { value: "once", label: "Once" },
           ]}
         />
         {d.draft.cadenceKind === "interval" ? (
@@ -160,6 +172,15 @@ export function ScheduleEditor({
             value={d.draft.intervalSecs}
             onChange={(v) => d.set("intervalSecs", v)}
             error={d.problems.intervalSecs}
+          />
+        ) : d.draft.cadenceKind === "once" ? (
+          <TextRow
+            id={id("at")}
+            label="Run at"
+            description="RFC 3339 timestamp, e.g. 2026-06-15T12:30:00Z."
+            value={d.draft.at}
+            onChange={(v) => d.set("at", v)}
+            error={d.problems.at}
           />
         ) : (
           <>
@@ -191,6 +212,7 @@ export function ScheduleEditor({
         draft={d}
         fields={{
           intervalSecs: id("interval"),
+          at: id("at"),
           expression: id("cron"),
           timezone: id("tz"),
         }}

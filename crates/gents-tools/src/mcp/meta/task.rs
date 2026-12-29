@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use anyhow::anyhow;
 use chrono::{DateTime, Utc};
-use gents_documents::mailbox_write_decl::{MailboxAction, MailboxKind};
 use gents_loop::live_output::{LiveOutputStream, LiveToolOutputWriter};
 use gents_loop::tool::ToolCallEnvelope;
 use gents_loop::tool_call_lifecycle::runtime::{deadline_remaining, ToolOutcome};
@@ -12,16 +11,11 @@ use gents_loop::tool_call_lifecycle::FailureClass;
 use gents_loop::truncation::{truncate_text, TruncationLimits, TruncationMode};
 use gents_protocol::mcp::{CallToolResult, CreateTaskResult, GetTaskResult, TaskStatus};
 use gents_session::mcp::pool::{
-    clamp_poll_interval_ms, classify_poll_failure, decide_mcp_task_creation,
-    decide_mcp_task_poll_step, effective_task_lifetime_ms, poll_failure_to_failure_class,
-    McpCallFailureClass, McpTaskCreationAction, McpTaskPollAction, McpTaskPollObservation,
+    clamp_poll_interval_ms, classify_poll_failure, decide_mcp_task_poll_step,
+    effective_task_lifetime_ms, poll_failure_to_failure_class, McpCallFailureClass,
+    McpTaskCreationAction, McpTaskPollAction, McpTaskPollObservation,
     MAX_CONSECUTIVE_POLL_FAILURES,
 };
-use gents_session::session::mailbox::{
-    resolve_tool_call_recipient, stamp_condition_with_access, FileMailboxItemArgs,
-    MailboxSourceKind, MailboxStampContext,
-};
-use gents_store::config_client::ConfigAccess;
 use nuclei::sync::{oneshot, CancellationToken};
 
 use super::call::{CALL_TOOL_MAX_BYTES, CALL_TOOL_MAX_LINES, CALL_TOOL_NAME};
@@ -76,18 +70,7 @@ pub(super) fn mcp_task_handoff(envelope: &ToolCallEnvelope) -> Option<&McpTaskHa
 }
 
 #[derive(Clone)]
-pub struct McpTaskAttentionContext {
-    pub access: ConfigAccess,
-    pub tool_call_doc_id: String,
-    pub request_doc_id: String,
-    pub request_id: String,
-    pub session_id: String,
-    pub open_mailbox_doc_id: Arc<Mutex<Option<String>>>,
-}
-
-#[derive(Clone)]
 pub struct McpTaskBackgroundBinding {
-    pub attention: McpTaskAttentionContext,
     pub cancel_token: CancellationToken,
     pub active: Arc<AtomicBool>,
     pub terminal_outcome: Arc<Mutex<Option<ToolOutcome>>>,
@@ -305,8 +288,7 @@ pub(super) async fn settle_inline_task(
             )
             .into())
         }
-        McpTaskCreationAction::RunInBackground
-        | McpTaskCreationAction::RunInBackgroundWithAttention => {
+        McpTaskCreationAction::RunInBackground => {
             unreachable!("settle_inline_task only handles terminal creation actions")
         }
     }
@@ -361,42 +343,12 @@ pub async fn cancel_remote_task_best_effort(promotion: &McpTaskPromotion) {
     }
 }
 
-pub async fn dismiss_open_mcp_attention(ctx: &McpTaskAttentionContext) -> bool {
-    let doc_id = ctx
-        .open_mailbox_doc_id
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone();
-    let Some(doc_id) = doc_id else {
-        return true;
-    };
-    match gents_session::operations::mailbox::dismiss(&ctx.access, &doc_id).await {
-        Ok(_) => {
-            *ctx.open_mailbox_doc_id
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-            true
-        }
-        Err(error) => {
-            tracing::warn!(
-                mailbox_item_doc_id = %doc_id,
-                tool_call_doc_id = %ctx.tool_call_doc_id,
-                %error,
-                "failed to close native MailboxItem when MCP task left input_required"
-            );
-            false
-        }
-    }
-}
-
 pub async fn run_mcp_task_poll_loop(
     promotion: Arc<McpTaskPromotion>,
     background_deadline_at: DateTime<Utc>,
     cancellation_token: CancellationToken,
     live_output: Option<LiveToolOutputWriter>,
-    attention: Option<McpTaskAttentionContext>,
 ) -> ToolOutcome {
-    let mut attention_handle = AttentionHandle::new(attention);
     let mut last_streamed: Option<(TaskStatus, Option<String>)> = None;
     let mut poll_interval_ms = clamp_poll_interval_ms(promotion.initial_task.poll_interval_ms);
     let mut deadline_at = effective_task_deadline(
@@ -416,19 +368,6 @@ pub async fn run_mcp_task_poll_loop(
     )
     .await;
 
-    if decide_mcp_task_creation(promotion.initial_task.status)
-        == McpTaskCreationAction::RunInBackgroundWithAttention
-    {
-        attention_handle
-            .open_or_update(
-                &promotion,
-                promotion.initial_task.status_message.as_deref(),
-                promotion.initial_task.input_requests.as_ref(),
-                deadline_at,
-            )
-            .await;
-    }
-
     loop {
         let Some(remaining) = deadline_remaining(Some(deadline_at)) else {
             unreachable!("effective MCP task deadline is always present")
@@ -438,10 +377,9 @@ pub async fn run_mcp_task_poll_loop(
                 cancellation_token.is_cancelled(),
                 remaining.is_zero(),
                 McpTaskPollObservation::Working,
-                attention_handle.is_open(),
                 false,
             );
-            return finish_local_stop(action, &promotion, &mut attention_handle, deadline_at).await;
+            return finish_local_stop(action, &promotion, deadline_at).await;
         }
 
         let wait = Duration::from_millis(poll_interval_ms).min(remaining);
@@ -456,10 +394,9 @@ pub async fn run_mcp_task_poll_loop(
                 cancelled_during_wait || cancellation_token.is_cancelled(),
                 remaining_after_wait.is_zero(),
                 McpTaskPollObservation::Working,
-                attention_handle.is_open(),
                 false,
             );
-            return finish_local_stop(action, &promotion, &mut attention_handle, deadline_at).await;
+            return finish_local_stop(action, &promotion, deadline_at).await;
         }
 
         let poll_outcome = poll_task_once(
@@ -471,15 +408,9 @@ pub async fn run_mcp_task_poll_loop(
 
         let (observation, polled_task, poll_error) = match poll_outcome {
             PollAttempt::Cancelled => {
-                let action = decide_mcp_task_poll_step(
-                    true,
-                    false,
-                    McpTaskPollObservation::Working,
-                    attention_handle.is_open(),
-                    false,
-                );
-                return finish_local_stop(action, &promotion, &mut attention_handle, deadline_at)
-                    .await;
+                let action =
+                    decide_mcp_task_poll_step(true, false, McpTaskPollObservation::Working, false);
+                return finish_local_stop(action, &promotion, deadline_at).await;
             }
             PollAttempt::Polled(task) => {
                 consecutive_poll_failures = 0;
@@ -522,7 +453,6 @@ pub async fn run_mcp_task_poll_loop(
             cancellation_token.is_cancelled(),
             deadline_exceeded,
             observation,
-            attention_handle.is_open(),
             consecutive_poll_failures >= MAX_CONSECUTIVE_POLL_FAILURES,
         );
 
@@ -533,7 +463,6 @@ pub async fn run_mcp_task_poll_loop(
             poll_error,
             deadline_at,
             live_output.as_ref(),
-            &mut attention_handle,
         )
         .await
         {
@@ -549,34 +478,13 @@ async fn apply_poll_action(
     poll_error: Option<(McpCallFailureClass, String)>,
     deadline_at: DateTime<Utc>,
     live_output: Option<&LiveToolOutputWriter>,
-    attention_handle: &mut AttentionHandle,
 ) -> std::ops::ControlFlow<ToolOutcome, ()> {
     match action {
         McpTaskPollAction::ContinuePolling => std::ops::ControlFlow::Continue(()),
-        McpTaskPollAction::OpenOrUpdateAttentionAndPoll => {
-            let message = polled_task
-                .as_ref()
-                .and_then(|task| task.status_message.as_deref());
-            let input_requests = polled_task
-                .as_ref()
-                .and_then(|task| task.input_requests.as_ref());
-            attention_handle
-                .open_or_update(promotion, message, input_requests, deadline_at)
-                .await;
-            std::ops::ControlFlow::Continue(())
-        }
-        McpTaskPollAction::CloseAttentionAndPoll => {
-            attention_handle.close().await;
-            std::ops::ControlFlow::Continue(())
-        }
-        McpTaskPollAction::SettleCompleted => {
-            attention_handle.close_terminal().await;
-            std::ops::ControlFlow::Break(
-                settle_completed_poll(promotion, polled_task, live_output).await,
-            )
-        }
+        McpTaskPollAction::SettleCompleted => std::ops::ControlFlow::Break(
+            settle_completed_poll(promotion, polled_task, live_output).await,
+        ),
         McpTaskPollAction::SettleFailed => {
-            attention_handle.close_terminal().await;
             let detail = match polled_task.as_ref() {
                 Some(task) => format_task_failure_detail(
                     &task.task_id,
@@ -601,7 +509,6 @@ async fn apply_poll_action(
             })
         }
         McpTaskPollAction::CancelRemoteAndSettleFailed => {
-            attention_handle.close_terminal().await;
             cancel_remote_task_best_effort(promotion).await;
             let (class, message) = poll_error.unwrap_or((
                 McpCallFailureClass::ProtocolOrToolError,
@@ -619,14 +526,11 @@ async fn apply_poll_action(
                 ),
             })
         }
-        McpTaskPollAction::SettleCancelled => {
-            attention_handle.close_terminal().await;
-            std::ops::ControlFlow::Break(ToolOutcome::Cancelled)
-        }
+        McpTaskPollAction::SettleCancelled => std::ops::ControlFlow::Break(ToolOutcome::Cancelled),
         McpTaskPollAction::CancelRemoteAndSettleCancelled
-        | McpTaskPollAction::CancelRemoteAndSettleTimedOut => std::ops::ControlFlow::Break(
-            finish_local_stop(action, promotion, attention_handle, deadline_at).await,
-        ),
+        | McpTaskPollAction::CancelRemoteAndSettleTimedOut => {
+            std::ops::ControlFlow::Break(finish_local_stop(action, promotion, deadline_at).await)
+        }
     }
 }
 
@@ -694,9 +598,6 @@ pub(super) async fn run_inline_mcp_task(
         })
         .unwrap_or_default();
     let live_output = runtime.and_then(|scope| scope.live_output);
-    let attention = background_binding
-        .as_ref()
-        .map(|binding| binding.attention.clone());
     let terminal_outcome_slot = background_binding
         .as_ref()
         .map(|binding| Arc::clone(&binding.terminal_outcome));
@@ -706,7 +607,6 @@ pub(super) async fn run_inline_mcp_task(
         background_deadline_at,
         cancellation_token,
         live_output,
-        attention,
     )
     .await;
     if let Some(slot) = terminal_outcome_slot {
@@ -735,12 +635,8 @@ impl Drop for ActiveFlagGuard {
 async fn finish_local_stop(
     action: McpTaskPollAction,
     promotion: &McpTaskPromotion,
-    attention_handle: &mut AttentionHandle,
     deadline_at: DateTime<Utc>,
 ) -> ToolOutcome {
-    // Close the local MailboxItem before waiting on remote tasks/cancel so a
-    // slow remote cancel or process cleanup grace window cannot leak an open notice.
-    attention_handle.close_terminal().await;
     cancel_remote_task_best_effort(promotion).await;
     match action {
         McpTaskPollAction::CancelRemoteAndSettleTimedOut => ToolOutcome::TimedOut {
@@ -852,154 +748,6 @@ fn format_task_failure_detail(
         (Some(rpc), None) => rpc.to_string(),
         (None, Some(message)) => message.to_owned(),
         (None, None) => format!("task '{task_id}' failed without error details"),
-    }
-}
-
-struct AttentionHandle {
-    ctx: Option<McpTaskAttentionContext>,
-    last_notice: Option<(String, Option<String>)>,
-}
-
-impl AttentionHandle {
-    fn new(ctx: Option<McpTaskAttentionContext>) -> Self {
-        Self {
-            ctx,
-            last_notice: None,
-        }
-    }
-
-    fn is_open(&self) -> bool {
-        self.ctx.as_ref().is_some_and(|ctx| {
-            ctx.open_mailbox_doc_id
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .is_some()
-        })
-    }
-
-    async fn open_or_update(
-        &mut self,
-        promotion: &McpTaskPromotion,
-        status_message: Option<&str>,
-        input_requests: Option<&serde_json::Map<String, serde_json::Value>>,
-        deadline_at: DateTime<Utc>,
-    ) {
-        let Some(ctx) = self.ctx.as_ref() else {
-            return;
-        };
-        let payload = input_requests
-            .filter(|map| !map.is_empty())
-            .and_then(|map| {
-                serde_json::to_string(&serde_json::json!({ "inputRequests": map })).ok()
-            });
-        let summary = status_message
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(ToOwned::to_owned)
-            .unwrap_or_else(|| match input_requests.filter(|map| !map.is_empty()) {
-                Some(map) => {
-                    let mut keys: Vec<&str> = map.keys().map(String::as_str).collect();
-                    keys.sort_unstable();
-                    format!("MCP task requires input ({})", keys.join(", "))
-                }
-                None => "MCP task requires input to continue".to_owned(),
-            });
-        let notice = (summary.clone(), payload.clone());
-        if self.is_open() && self.last_notice.as_ref() == Some(&notice) {
-            return;
-        }
-        let recipient = match resolve_tool_call_recipient(
-            &promotion.ctx.node,
-            &ctx.access,
-            &ctx.request_doc_id,
-            &promotion.ctx.node_did,
-            promotion.ctx.actor.as_str(),
-        )
-        .await
-        {
-            Ok(Some(did)) => did,
-            Ok(None) => {
-                tracing::debug!(
-                    tool_call_doc_id = %ctx.tool_call_doc_id,
-                    task_id = %promotion.initial_task.task_id,
-                    "no mailbox recipient for MCP input_required notice"
-                );
-                return;
-            }
-            Err(error) => {
-                tracing::warn!(
-                    tool_call_doc_id = %ctx.tool_call_doc_id,
-                    task_id = %promotion.initial_task.task_id,
-                    %error,
-                    "failed to resolve mailbox recipient for MCP input_required notice"
-                );
-                return;
-            }
-        };
-        let stamp_ctx = MailboxStampContext {
-            requester_did: recipient,
-            node_did: promotion.ctx.node_did.clone(),
-            agent_did: promotion.ctx.actor.as_str().to_owned(),
-            session_id: Some(ctx.session_id.clone()),
-        };
-        let args = FileMailboxItemArgs {
-            kind: MailboxKind::Flag,
-            action: MailboxAction::Ack,
-            title: format!(
-                "{}/{}: input required",
-                promotion.service_id, promotion.tool_name
-            ),
-            summary: Some(summary),
-            payload,
-            source_kind: MailboxSourceKind::Tool,
-            source_id: ctx.tool_call_doc_id.clone(),
-            session_id: Some(ctx.session_id.clone()),
-            request_id: Some(ctx.request_id.clone()),
-            cause_doc_id: Some(ctx.tool_call_doc_id.clone()),
-            expected_collection: None,
-            parent_item_id: None,
-            deadline_at: Some(deadline_at.to_rfc3339()),
-        };
-        match stamp_condition_with_access(
-            &promotion.ctx.node,
-            &ctx.access,
-            &stamp_ctx,
-            args,
-            ctx.tool_call_doc_id.clone(),
-        )
-        .await
-        {
-            Ok(receipt) => {
-                *ctx.open_mailbox_doc_id
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(receipt.item.doc_id);
-                self.last_notice = Some(notice);
-            }
-            Err(error) => {
-                tracing::warn!(
-                    tool_call_doc_id = %ctx.tool_call_doc_id,
-                    task_id = %promotion.initial_task.task_id,
-                    %error,
-                    "failed to open or update native MailboxItem for MCP input_required"
-                );
-            }
-        }
-    }
-
-    async fn close(&mut self) {
-        let Some(ctx) = self.ctx.as_ref() else {
-            return;
-        };
-        if dismiss_open_mcp_attention(ctx).await {
-            self.last_notice = None;
-        }
-    }
-
-    async fn close_terminal(&mut self) {
-        self.close().await;
-        if self.is_open() {
-            self.close().await;
-        }
     }
 }
 

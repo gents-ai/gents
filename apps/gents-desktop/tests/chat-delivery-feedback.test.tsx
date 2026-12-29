@@ -83,7 +83,6 @@ async function fixture(
     request,
     sentFrom,
     false,
-    undefined,
     await Promise.all(attachments.map(attachmentMetadata)),
   );
   saveChatDraft(

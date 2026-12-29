@@ -43,7 +43,7 @@ resources:
         types: [nodes]
       - name: tenant_owner
         types: [actor]
-        manages: [tenant_owner, administrator, member, agent_manager, mailbox_recipient]
+        manages: [tenant_owner, administrator, member, agent_manager]
       - name: administrator
         types: [actor]
         manages: [agent_manager]
@@ -51,8 +51,6 @@ resources:
         types: [actor]
       - name: agent_manager
         types: [tenants->tenant_owner, tenants->administrator]
-      - name: mailbox_recipient
-        types: [actor]
     permissions:
       - name: read
         expr: tenant_owner + administrator + member

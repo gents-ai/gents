@@ -3,7 +3,7 @@
 
 namespace Triggers.SourceFieldCapture
 
-/-- Whether a runtime-filled source field carries mailbox owner identity
+/-- Whether a runtime-filled source field carries requester owner identity
 (`requester_did`, which must be a non-blank string) or a general trigger
 document scalar (`ambient`, `count`, `packet_id`, etc.). -/
 inductive FieldRole where

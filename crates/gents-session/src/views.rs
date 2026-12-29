@@ -11,9 +11,25 @@ use gents_protocol::document_query::{
     fields::agent_session as session, Direction, Filter, Query, Selection,
 };
 use gents_protocol::operations::session::SessionListInput;
-use gents_protocol::session::{decode_session_row, AgentSession};
+use gents_protocol::session::{decode_session_row, AgentSession, SessionScope};
 use gents_protocol::views::View;
+use rapidhash::{HashSetExt, RapidHashSet};
 use serde::{Deserialize, Deserializer, Serialize};
+
+/// Caps `_or` branches per session-scope view query so large session listings
+/// stay well within DefraDB's query-planner nesting limit.
+pub(crate) const SESSION_SCOPE_QUERY_CHUNK_SIZE: usize = 20;
+
+pub(crate) fn unique_scopes(scopes: &[SessionScope]) -> Vec<SessionScope> {
+    let mut seen = RapidHashSet::with_capacity(scopes.len());
+    let mut unique = Vec::with_capacity(scopes.len());
+    for scope in scopes {
+        if seen.insert(scope.clone()) {
+            unique.push(scope.clone());
+        }
+    }
+    unique
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct SessionRow {
@@ -232,6 +248,28 @@ impl View for SessionRequestScopes {
     }
 }
 
+pub async fn load_request_scopes(
+    access: &dyn gents_store::config_client::ConfigRead,
+    scopes: &[SessionScope],
+) -> Result<Vec<RequestSessionRow>, gents_store::views::ViewError> {
+    let unique = unique_scopes(scopes);
+    if unique.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut rows = Vec::new();
+    for chunk in unique.chunks(SESSION_SCOPE_QUERY_CHUNK_SIZE) {
+        let batch = gents_store::views::read_view(
+            access,
+            &SessionRequestScopes {
+                scopes: chunk.to_vec(),
+            },
+        )
+        .await?;
+        rows.extend(batch);
+    }
+    Ok(rows)
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct SessionCount {
     pub page: SessionPage,
@@ -278,5 +316,81 @@ impl View for ScopedSessions {
             query = query.filter(Filter::is_null(session::ARCHIVED_AT));
         }
         ordered(query)
+    }
+}
+
+#[cfg(all(test, feature = "embedded-node"))]
+mod scope_chunking_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[nuclei::test]
+    async fn load_request_scopes_and_turn_reports_chunk_more_than_fifty_scopes() {
+        let db = gents_store::test_support::TestStore::start(
+            "chunked-session-scopes",
+            crate::test_support::no_lifecycle_plugins(),
+        )
+        .await;
+        let access = gents_store::config_client::ConfigAccess::local_as(
+            db.node.clone(),
+            db.node_identity.did().parse().unwrap(),
+        );
+        let node_did = db.node_identity.did().to_owned();
+        let total_sessions = 60usize;
+        let mut scopes = Vec::with_capacity(total_sessions);
+        for index in 0..total_sessions {
+            let session_id = format!("session-{index:03}");
+            scopes.push(SessionScope {
+                node_did: node_did.clone(),
+                session_id: session_id.clone(),
+                requester_did: None,
+            });
+            if matches!(index, 0 | 19 | 20 | 39 | 40 | 59) {
+                let input = gents_protocol::graphql::graphql_input_literal(&json!({
+                    "purpose": "normal",
+                    "request_id": format!("req-{index:03}"),
+                    "node_did": node_did,
+                    "session_id": session_id,
+                    "created_at": format!("2026-01-01T00:00:{index:02}Z"),
+                    "lifecycle_state": "completed",
+                    "max_turns": 12,
+                    "agent_did": "default",
+                    "backend_id": "backend",
+                    "content": "hello",
+                }))
+                .unwrap();
+                access
+                    .write(
+                        "views.scope_chunking.seed",
+                        &format!("mutation {{ create_AgentRequest(input: {input}) {{ _docID }} }}"),
+                    )
+                    .await
+                    .unwrap();
+            }
+        }
+
+        let mut with_duplicates = scopes.clone();
+        with_duplicates.push(scopes[0].clone());
+        with_duplicates.push(scopes[59].clone());
+
+        let request_rows = load_request_scopes(&access, &with_duplicates)
+            .await
+            .expect("chunked request scopes query should succeed for 60+ scopes");
+        assert_eq!(request_rows.len(), 6);
+
+        let reports = turns::load_turn_reports(&access, with_duplicates)
+            .await
+            .expect("chunked turn reports query should succeed for 60+ scopes");
+        assert_eq!(reports.len(), 6);
+        for index in [0usize, 19, 20, 39, 40, 59] {
+            let key = (node_did.clone(), format!("session-{index:03}"));
+            let report = reports
+                .get(&key)
+                .unwrap_or_else(|| panic!("missing turn report for {key:?}"));
+            assert_eq!(report.budget, Some(12));
+            assert_eq!(report.end_reason.as_deref(), Some("completed"));
+        }
+
+        db.node.shutdown().await.unwrap();
     }
 }

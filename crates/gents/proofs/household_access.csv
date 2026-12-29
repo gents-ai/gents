@@ -219,9 +219,6 @@ Household,tenants,other,nodes,grant,agent_manager,tenants->tenant_owner,no,no,no
 Household,tenants,other,nodes,revoke,agent_manager,tenants->tenant_owner,no,no,no,no,no,no
 Household,tenants,other,nodes,grant,agent_manager,tenants->administrator,no,no,no,no,no,no
 Household,tenants,other,nodes,revoke,agent_manager,tenants->administrator,no,no,no,no,no,no
-Household,tenants,other,nodes,hold,mailbox_recipient,,no,no,no,no,no,no
-Household,tenants,other,nodes,grant,mailbox_recipient,actor,no,no,no,no,no,no
-Household,tenants,other,nodes,revoke,mailbox_recipient,actor,no,no,no,no,no,no
 Household,tenant_default_agent_selections,other,tenants,create,ungated,,yes,yes,yes,yes,yes,yes
 Household,tenant_default_agent_selections,other,tenants,permission,read,,no,no,no,no,no,no
 Household,tenant_default_agent_selections,other,tenants,permission,update,,no,no,no,no,no,no

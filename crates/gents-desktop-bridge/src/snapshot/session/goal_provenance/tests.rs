@@ -100,7 +100,6 @@ async fn assert_native_pages(
     opening_key: Option<&str>,
 ) {
     use gents_observe::client_projection::query::TranscriptWindow;
-    use gents_observe::client_projection::store::ClientStore;
     let mut cursor = None;
     let mut keys = BTreeSet::new();
     let mut markers = Vec::new();
@@ -136,7 +135,6 @@ async fn assert_native_pages(
         }
         let rows = super::super::render_transcript_rows_with_provenance(
             access,
-            &ClientStore::default(),
             &page,
             &source_session.node_did,
             session_id,

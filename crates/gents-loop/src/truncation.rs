@@ -15,6 +15,7 @@ pub fn tail_bytes_notice(shown: usize, total: usize) -> String {
 pub enum TruncationMode {
     Head,
     Tail,
+    HeadTail,
 }
 
 pub fn tool_result_truncation_mode(tool_name: &str) -> TruncationMode {
@@ -62,6 +63,8 @@ pub struct TextTruncation {
     pub returned_lines: usize,
     pub original_bytes: usize,
     pub returned_bytes: usize,
+    pub head_end: usize,
+    pub tail_start: usize,
 }
 
 fn line_spans(text: &str) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
@@ -90,6 +93,8 @@ pub fn truncate(text: &str, mode: TruncationMode, limits: &TruncationLimits) -> 
             returned_lines: original_lines,
             original_bytes,
             returned_bytes: original_bytes,
+            head_end: original_bytes,
+            tail_start: original_bytes,
         };
     }
 
@@ -119,10 +124,12 @@ pub fn truncate(text: &str, mode: TruncationMode, limits: &TruncationLimits) -> 
             returned_lines: 0,
             original_bytes,
             returned_bytes: 0,
+            head_end: 0,
+            tail_start: original_bytes,
         };
     }
 
-    let (truncated, returned_bytes, returned_lines) = match mode {
+    let (truncated, returned_bytes, returned_lines, head_end, tail_start) = match mode {
         TruncationMode::Head => {
             let mut shown = 0;
             let mut line_count = 0;
@@ -165,6 +172,8 @@ pub fn truncate(text: &str, mode: TruncationMode, limits: &TruncationLimits) -> 
                     returned_lines: usize::from(end > 0),
                     original_bytes,
                     returned_bytes: end,
+                    head_end: end,
+                    tail_start: original_bytes,
                 };
             }
 
@@ -189,6 +198,8 @@ pub fn truncate(text: &str, mode: TruncationMode, limits: &TruncationLimits) -> 
                 format!("{}\n\n{}", result, notice),
                 returned_bytes,
                 returned_lines,
+                returned_bytes,
+                original_bytes,
             )
         }
         TruncationMode::Tail => {
@@ -239,6 +250,8 @@ pub fn truncate(text: &str, mode: TruncationMode, limits: &TruncationLimits) -> 
                     returned_lines: usize::from(original_bytes > start),
                     original_bytes,
                     returned_bytes: original_bytes - start,
+                    head_end: 0,
+                    tail_start: start,
                 };
             }
 
@@ -265,6 +278,73 @@ pub fn truncate(text: &str, mode: TruncationMode, limits: &TruncationLimits) -> 
                 format!("{}\n\n{}", notice, result),
                 returned_bytes,
                 returned_lines,
+                0,
+                original_bytes.saturating_sub(returned_bytes),
+            )
+        }
+        TruncationMode::HeadTail => {
+            let head_budget = limits.max_bytes / 2;
+            let tail_budget = limits.max_bytes - head_budget;
+            let head_line_budget = limits.max_lines / 2;
+            let tail_line_budget = limits.max_lines.saturating_sub(head_line_budget);
+
+            let mut head_end = 0;
+            let mut head_lines = 0;
+            for line in line_spans(text) {
+                if head_lines >= head_line_budget || line.end > head_budget {
+                    break;
+                }
+                head_end = line.end;
+                head_lines += 1;
+            }
+            if head_end == 0 && head_budget > 0 && head_line_budget > 0 {
+                head_end = floor_char_boundary(text, head_budget.min(original_bytes));
+                head_lines = usize::from(head_end > 0);
+            }
+
+            let mut tail_start = original_bytes;
+            let mut tail_lines = 0;
+            let mut pos = original_bytes;
+            for segment in text.split_inclusive('\n').rev() {
+                let seg_start = pos - segment.len();
+                pos = seg_start;
+                if seg_start < head_end || tail_lines >= tail_line_budget {
+                    break;
+                }
+                if original_bytes - seg_start > tail_budget {
+                    break;
+                }
+                tail_start = seg_start;
+                tail_lines += 1;
+            }
+            if tail_start == original_bytes && tail_budget > 0 && tail_line_budget > 0 {
+                let candidate =
+                    ceil_char_boundary(text, original_bytes.saturating_sub(tail_budget));
+                tail_start = candidate.max(head_end);
+                tail_lines = usize::from(tail_start < original_bytes);
+            }
+
+            let head = &text[..head_end];
+            let tail = &text[tail_start..];
+            let head_bytes = head.len();
+            let tail_bytes = tail.len();
+            let returned_bytes = head_bytes + tail_bytes;
+            let omitted_bytes = tail_start.saturating_sub(head_end);
+            let notice = format!(
+                "[Output omitted: {omitted_bytes} of {original_bytes} bytes omitted (showing first {head_bytes} and last {tail_bytes} bytes)]"
+            );
+            let rendered = match (head.is_empty(), tail.is_empty()) {
+                (false, false) => format!("{head}\n\n{notice}\n\n{tail}"),
+                (false, true) => format!("{head}\n\n{notice}"),
+                (true, false) => format!("{notice}\n\n{tail}"),
+                (true, true) => notice,
+            };
+            (
+                rendered,
+                returned_bytes,
+                head_lines + tail_lines,
+                head_end,
+                tail_start,
             )
         }
     };
@@ -277,6 +357,8 @@ pub fn truncate(text: &str, mode: TruncationMode, limits: &TruncationLimits) -> 
         returned_lines,
         original_bytes,
         returned_bytes,
+        head_end,
+        tail_start,
     }
 }
 
@@ -347,7 +429,11 @@ mod tests {
             ),
         ];
         for (text, limits) in &cases {
-            for mode in [TruncationMode::Head, TruncationMode::Tail] {
+            for mode in [
+                TruncationMode::Head,
+                TruncationMode::Tail,
+                TruncationMode::HeadTail,
+            ] {
                 let result = truncate(text, mode, limits);
                 assert!(result.truncated);
                 assert!(
@@ -552,5 +638,72 @@ mod tests {
                 result.text
             );
         }
+    }
+
+    #[test]
+    fn head_tail_truncation_keeps_both_ends_with_omission_notice() {
+        let lines: Vec<String> = (1..=40).map(|i| format!("line {i:02}: payload")).collect();
+        let text = lines.join("\n");
+        let truncated = truncate(
+            &text,
+            TruncationMode::HeadTail,
+            &TruncationLimits {
+                max_bytes: 120,
+                max_lines: usize::MAX,
+            },
+        );
+        assert!(truncated.truncated);
+        assert!(truncated.returned_bytes <= 120);
+        assert!(truncated.head_end > 0);
+        assert!(truncated.tail_start < text.len());
+        assert!(truncated.head_end <= truncated.tail_start);
+        assert!(truncated.text.starts_with("line 01: payload"));
+        assert!(truncated.text.ends_with("line 40: payload"));
+        assert!(truncated.text.contains("[Output omitted: "));
+        assert!(TRUNCATION_NOTICE_PREFIXES
+            .iter()
+            .any(|prefix| truncated.text.contains(prefix)));
+    }
+
+    #[test]
+    fn head_tail_truncation_handles_utf8_single_line_and_zero_limit() {
+        let text = "é".repeat(30);
+        let truncated = truncate(
+            &text,
+            TruncationMode::HeadTail,
+            &TruncationLimits {
+                max_bytes: 10,
+                max_lines: usize::MAX,
+            },
+        );
+        assert!(truncated.truncated);
+        assert!(text.is_char_boundary(truncated.head_end));
+        assert!(text.is_char_boundary(truncated.tail_start));
+        assert!(truncated.text.starts_with(&text[..truncated.head_end]));
+        assert!(truncated.text.ends_with(&text[truncated.tail_start..]));
+        assert!(truncated.text.contains("[Output omitted: "));
+
+        let zero = truncate(
+            &text,
+            TruncationMode::HeadTail,
+            &TruncationLimits {
+                max_bytes: 0,
+                max_lines: usize::MAX,
+            },
+        );
+        assert!(zero.truncated);
+        assert_eq!(zero.returned_bytes, 0);
+        assert!(zero.text.starts_with("[Output omitted: "));
+
+        let fits = truncate(
+            "short",
+            TruncationMode::HeadTail,
+            &TruncationLimits {
+                max_bytes: 10,
+                max_lines: usize::MAX,
+            },
+        );
+        assert!(!fits.truncated);
+        assert_eq!(fits.text, "short");
     }
 }

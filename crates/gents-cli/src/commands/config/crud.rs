@@ -227,11 +227,12 @@ pub(crate) async fn query_collection(
                     .physical_doc_id
                     .clone()
                     .context("backend has no physical ID")?;
-                let mut value = serde_json::to_value(row.metadata.into_backend()?)?;
-                value
-                    .as_object_mut()
-                    .context("backend must be an object")?
-                    .insert("_docID".into(), Value::String(doc_id));
+                let backend = row.metadata.into_backend()?;
+                let enabled = backend.enabled;
+                let mut value = serde_json::to_value(backend)?;
+                let object = value.as_object_mut().context("backend must be an object")?;
+                object.insert("_docID".into(), Value::String(doc_id));
+                object.insert("enabled".into(), Value::Bool(enabled));
                 Ok(value)
             })
             .collect::<Result<Vec<_>>>()?
@@ -558,6 +559,7 @@ mod tests {
         let rows = query_collection(&access, BACKEND_SPEC, "owner-a", None).await?;
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["name"], "owner-a");
+        assert_eq!(rows[0]["enabled"], json!(true));
         assert_eq!(rows[0]["auth"]["kind"], "credential");
         assert!(rows[0]["_docID"].as_str().is_some());
         assert!(!rows[0].to_string().contains("secret"));

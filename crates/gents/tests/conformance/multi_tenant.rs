@@ -5,9 +5,9 @@ use gents_store::graphql::{created_doc_id, escape_graphql_string};
 use gents_store::identity::{
     actor_holds_shared_backend_use, actor_tenant_active, agent_dispatch_tenant_active,
     create_tenant, enroll_tenant_member, enroll_tenant_member_receipt, ensure_default_tenant,
-    grant_shared_backend_to_tenant, observe_tenant_mailbox_candidates, reactivate_tenant,
-    resolve_agent_tier, revoke_tenant_member_receipt, suspend_tenant, KeyIdentity, NodeIdentity,
-    TenantRole, UserEnrollmentRole, TENANT_ENGINEER_NAC_PERMISSIONS,
+    grant_shared_backend_to_tenant, reactivate_tenant, resolve_agent_tier,
+    revoke_tenant_member_receipt, suspend_tenant, KeyIdentity, NodeIdentity, TenantRole,
+    UserEnrollmentRole, TENANT_ENGINEER_NAC_PERMISSIONS,
 };
 use gents_store::node_extension::Extensions;
 use gents_store::subscription_source::{current_auth_rev, UpdateSubscriptionSource};
@@ -561,13 +561,10 @@ async fn multi_tenant_enrollment_lifecycle_matches_lean_against_real_defradb() {
 /// End-to-end two-tenant runtime invariants on one live `SignedHome`:
 /// 1. Local ACP relationship write bumps `LocalAuthRevision` and wakes
 ///    `ChangeSubscription` immediately (`resync_required == true`, zero sleep).
-/// 2. `observe_tenant_mailbox_candidates` + `resolve_tenant_mailbox_recipient`
-///    routes Tenant B automated triggers ONLY to Tenant B's recipient (never
-///    Tenant A or `node_owner`) and fails closed when Tenant B is suspended.
-/// 3. `agent_dispatch_tenant_active` allows active tenant agents and immediately
+/// 2. `agent_dispatch_tenant_active` allows active tenant agents and immediately
 ///    blocks suspended tenant agents (preventing cached-credential dispatch).
 #[nuclei::test]
-async fn two_tenant_local_auth_rev_wake_mailbox_and_dispatch_suspension() {
+async fn two_tenant_local_auth_rev_wake_and_dispatch_suspension() {
     let home = SignedHome::start("mt-e2e-runtime", Extensions::none()).await;
     let node_did = home.node_did().to_owned();
     let runtime_access = home.node_access();
@@ -632,33 +629,7 @@ async fn two_tenant_local_auth_rev_wake_mailbox_and_dispatch_suspension() {
         "Local ACP wakeup must set resync_required so EventSource re-probes suppressed docs"
     );
 
-    // 2. Tenant B mailbox recipient resolution routes to Tenant B's designated
-    //    `tenants#mailbox_recipient`, never Tenant A or node_owner!
-    user_b_access
-        .add_actor_relationship(
-            "Tenant",
-            &tenant_b.tenant_doc_id,
-            "mailbox_recipient",
-            &identity::Did::new(recipient_b.did()).unwrap(),
-        )
-        .await
-        .expect("designate recipient-b on tenant-b");
-    let (active, designated, owners) =
-        observe_tenant_mailbox_candidates(&home.store.node, &node_did, "tenant-b", &user_b_access)
-            .await
-            .expect("observe tenant-b mailbox candidates");
-    assert!(active);
-    let resolved = gents_session::session::mailbox::resolve_tenant_mailbox_recipient(
-        active,
-        &designated,
-        &owners,
-        None,
-    );
-    assert_eq!(resolved.as_deref(), Some(recipient_b.did()));
-    assert_ne!(resolved.as_deref(), Some(user_a.did()));
-    assert_ne!(resolved.as_deref(), Some(home.user.did()));
-
-    // 3. Tenant B Agent dispatch gate (`agent_dispatch_tenant_active`): active -> true,
+    // 2. Tenant B Agent dispatch gate (`agent_dispatch_tenant_active`): active -> true,
     //    suspended -> false immediately!
     let agent_b_doc = create_signed_doc(
         &user_b_access,
@@ -732,11 +703,6 @@ async fn two_tenant_local_auth_rev_wake_mailbox_and_dispatch_suspension() {
             .expect("check suspended agent-b"),
         "suspended tenant-b agent must be blocked from inference/trigger dispatch"
     );
-    let (active_after, _, _) =
-        observe_tenant_mailbox_candidates(&home.store.node, &node_did, "tenant-b", &runtime_access)
-            .await
-            .expect("observe suspended tenant-b mailbox candidates");
-    assert!(!active_after, "suspended tenant-b mailbox must fail closed");
     // Tenant A remains completely unaffected!
     assert!(
         actor_tenant_active(&home.store.node, &node_did, user_a.did(), Some("tenant-a"))
@@ -2414,7 +2380,6 @@ async fn tenant_datastore_tool_surface_executes_create_and_query_tools_end_to_en
             fill: None,
         }],
         key_fields: None,
-        notification: None,
         output_obligation: None,
     };
     let query_decl = QueryToolDecl {

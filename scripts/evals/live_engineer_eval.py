@@ -23,8 +23,8 @@ Every scope runs the shipped Engineer: the one `gents init --engineer`
 makes at this revision, every core pack installed. Scopes `case` and
 `suites` run it with the bash and background processes init gives it, each
 trial in its own container (scripts/evals/run-container.sh on this machine,
-image TAG); the endpoint must be a loopback URL. `case` runs the kiln
-flag-and-question case. `smoke` runs fixed inference, delegating agent, and
+image TAG); the endpoint must be a loopback URL. `case` runs the
+core-data-tables-totals case. `smoke` runs fixed inference, delegating agent, and
 pack-plugin cases with at least three trials each and a per-case majority. `suites` runs the train and validation cases of
 every suite outside the ladder's default list and fails only when a trial
 does not finish with a grade.
@@ -66,7 +66,7 @@ import suites
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SUITE = "hygiene-smoke"
-CASE = "kiln-flag-and-question"
+CASE = "core-data-tables-totals"
 SMOKE_CASES = (
     ("inference-config", "val-minimal-limits"),
     ("agent-config", "cursor-no-host-tools"),

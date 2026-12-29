@@ -1,7 +1,6 @@
 import Proofs.Conformance.Contracts.Json.Vocabularies
 import Proofs.Conformance.ClientAttention
 import Proofs.Conformance.ClientNoticeWithdrawal
-import Proofs.Conformance.ClientSeenMerge
 import Proofs.Conformance.ClientShell.Contracts.SessionTurn
 import Proofs.Conformance.Contracts.Json.BackgroundWork
 import Proofs.Conformance.Contracts.Json.CatalogRefresh
@@ -12,7 +11,6 @@ import Proofs.Conformance.Identity.HouseholdP2p
 import Proofs.Conformance.InterruptGenerationClaim
 import Proofs.Conformance.RequestBacklogStop
 import Proofs.Conformance.LineageReturn
-import Proofs.Conformance.MailboxQuestion
 import Proofs.Conformance.PairingSweepScheduling
 import Proofs.Conformance.RequestTransition
 import Proofs.Conformance.RootCandidates.CompletionParameters

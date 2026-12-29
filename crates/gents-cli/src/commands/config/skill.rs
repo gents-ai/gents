@@ -10,10 +10,30 @@ use crate::config_writes::ConfigAccess;
 use crate::print_json;
 use gents_session::operations::skill::{SkillImport, SkillSourceRoot, SkillWrite};
 
-async fn access(graphql: &str) -> Result<ConfigAccess> {
-    Ok(ConfigAccess::Graphql(
-        gents_service::home_state::resolve_graphql_endpoint(Some(graphql), None).await?,
-    ))
+async fn with_skill_access<T, F, Fut>(
+    home: Option<&std::path::Path>,
+    graphql: Option<&str>,
+    f: F,
+) -> Result<T>
+where
+    F: FnOnce(ConfigAccess) -> Fut,
+    Fut: std::future::Future<Output = Result<T>>,
+{
+    let (access, _) = crate::resolve_config_access(home, graphql).await?;
+    let result = f(access.clone()).await;
+    crate::close_offline_access(access).await;
+    result
+}
+
+async fn resolve_skill_owner(
+    node_did: Option<&str>,
+    home: Option<&std::path::Path>,
+    graphql: Option<&str>,
+    access: &ConfigAccess,
+) -> Result<String> {
+    let bind = (node_did.is_none() && graphql.is_some())
+        .then_some(crate::cli::ManifestNodeDidBindingArg::Live);
+    super::binding::resolve_target_node_did(node_did, bind, home, graphql, Some(access)).await
 }
 
 fn refused(error: SkillOperationError) -> anyhow::Error {
@@ -64,19 +84,34 @@ pub(super) async fn skill_add(args: SkillAddArgs) -> Result<()> {
         },
         enabled: args.enabled,
     };
-    let access = access(&args.graphql).await?;
-    let receipt = gents_session::operations::skill::save(
-        &access,
-        &SkillWrite {
-            owner: &args.node_did,
-            skill_id: &args.skill_id,
-            mode: WriteMode::Save,
-            patch: &edit.patch(),
-            node_binding: None,
-        },
-    )
-    .await
-    .map_err(refused)?;
+    let receipt = with_skill_access(args.home.as_deref(), args.graphql.as_deref(), |access| {
+        let node_did = args.node_did.clone();
+        let home = args.home.clone();
+        let graphql = args.graphql.clone();
+        let skill_id = args.skill_id.clone();
+        async move {
+            let owner = resolve_skill_owner(
+                node_did.as_deref(),
+                home.as_deref(),
+                graphql.as_deref(),
+                &access,
+            )
+            .await?;
+            gents_session::operations::skill::save(
+                &access,
+                &SkillWrite {
+                    owner: &owner,
+                    skill_id: &skill_id,
+                    mode: WriteMode::Save,
+                    patch: &edit.patch(),
+                    node_binding: None,
+                },
+            )
+            .await
+            .map_err(refused)
+        }
+    })
+    .await?;
     print_json(&json!({
         "doc_id": receipt.doc_id,
         "skill_id": receipt.id,
@@ -87,42 +122,69 @@ pub(super) async fn skill_add(args: SkillAddArgs) -> Result<()> {
 }
 
 pub(super) async fn skill_list(args: SkillListArgs) -> Result<()> {
-    let skills =
-        gents_session::operations::skill::list(&access(&args.graphql).await?, &args.node_did)
-            .await?;
-    print_json(&json!({ "node_did": args.node_did, "count": skills.len(), "skills": skills }))
+    let (node_did, skills) =
+        with_skill_access(args.home.as_deref(), args.graphql.as_deref(), |access| {
+            let node_did = args.node_did.clone();
+            let home = args.home.clone();
+            let graphql = args.graphql.clone();
+            async move {
+                let owner = resolve_skill_owner(
+                    node_did.as_deref(),
+                    home.as_deref(),
+                    graphql.as_deref(),
+                    &access,
+                )
+                .await?;
+                let skills = gents_session::operations::skill::list(&access, &owner).await?;
+                Ok((owner, skills))
+            }
+        })
+        .await?;
+    print_json(&json!({ "node_did": node_did, "count": skills.len(), "skills": skills }))
 }
 
 pub(super) async fn skill_show(args: SkillShowArgs) -> Result<()> {
-    let access = access(&args.graphql).await?;
-    let owner = gents_session::operations::skill::resolve_owner(
-        &access,
-        args.node_did.as_deref(),
-        &args.skill_id,
-    )
-    .await
-    .map_err(refused)?;
-    let skill = gents_session::operations::skill::get(&access, &owner, &args.skill_id)
-        .await
-        .map_err(refused)?;
+    let skill = with_skill_access(args.home.as_deref(), args.graphql.as_deref(), |access| {
+        let node_did = args.node_did.clone();
+        let skill_id = args.skill_id.clone();
+        async move {
+            let owner = gents_session::operations::skill::resolve_owner(
+                &access,
+                node_did.as_deref(),
+                &skill_id,
+            )
+            .await
+            .map_err(refused)?;
+            gents_session::operations::skill::get(&access, &owner, &skill_id)
+                .await
+                .map_err(refused)
+        }
+    })
+    .await?;
     print_json(&skill)
 }
 
 pub(super) async fn skill_rm(args: SkillRefArgs) -> Result<()> {
-    let access = access(&args.graphql).await?;
-    let owner = gents_session::operations::skill::resolve_owner(
-        &access,
-        args.node_did.as_deref(),
-        &args.skill_id,
-    )
-    .await
-    .map_err(refused)?;
-    let receipt = super::crud::delete_document(
-        &access,
-        &owner,
-        gents_documents::patch::SelfConfigTarget::Skill,
-        &args.skill_id,
-    )
+    let receipt = with_skill_access(args.home.as_deref(), args.graphql.as_deref(), |access| {
+        let node_did = args.node_did.clone();
+        let skill_id = args.skill_id.clone();
+        async move {
+            let owner = gents_session::operations::skill::resolve_owner(
+                &access,
+                node_did.as_deref(),
+                &skill_id,
+            )
+            .await
+            .map_err(refused)?;
+            super::crud::delete_document(
+                &access,
+                &owner,
+                gents_documents::patch::SelfConfigTarget::Skill,
+                &skill_id,
+            )
+            .await
+        }
+    })
     .await?;
     print_json(&json!({
         "deleted": receipt.targets.len(),
@@ -132,26 +194,32 @@ pub(super) async fn skill_rm(args: SkillRefArgs) -> Result<()> {
 }
 
 pub(super) async fn skill_set_enabled(args: SkillRefArgs, enabled: bool) -> Result<()> {
-    let access = access(&args.graphql).await?;
-    let owner = gents_session::operations::skill::resolve_owner(
-        &access,
-        args.node_did.as_deref(),
-        &args.skill_id,
-    )
-    .await
-    .map_err(refused)?;
-    let receipt = gents_session::operations::skill::save(
-        &access,
-        &SkillWrite {
-            owner: &owner,
-            skill_id: &args.skill_id,
-            mode: WriteMode::Update,
-            patch: &SkillEdit::enabled(enabled).patch(),
-            node_binding: None,
-        },
-    )
-    .await
-    .map_err(refused)?;
+    let receipt = with_skill_access(args.home.as_deref(), args.graphql.as_deref(), |access| {
+        let node_did = args.node_did.clone();
+        let skill_id = args.skill_id.clone();
+        async move {
+            let owner = gents_session::operations::skill::resolve_owner(
+                &access,
+                node_did.as_deref(),
+                &skill_id,
+            )
+            .await
+            .map_err(refused)?;
+            gents_session::operations::skill::save(
+                &access,
+                &SkillWrite {
+                    owner: &owner,
+                    skill_id: &skill_id,
+                    mode: WriteMode::Update,
+                    patch: &SkillEdit::enabled(enabled).patch(),
+                    node_binding: None,
+                },
+            )
+            .await
+            .map_err(refused)
+        }
+    })
+    .await?;
     print_json(&json!({
         "skill_id": receipt.id,
         "node_did": receipt.node_did,
@@ -205,11 +273,6 @@ fn find_skill_dirs(root: &std::path::Path, max_depth: usize) -> Vec<std::path::P
 pub(super) async fn skill_import(args: SkillImportArgs) -> Result<()> {
     let source = std::fs::canonicalize(&args.dir)
         .with_context(|| format!("resolving {}", args.dir.display()))?;
-    let access = access(&args.graphql).await?;
-
-    let mut imported = Vec::new();
-    let mut errors = Vec::new();
-
     let sources = if source.is_file() {
         anyhow::ensure!(
             source.file_name().is_some_and(|name| name == "SKILL.md"),
@@ -222,44 +285,67 @@ pub(super) async fn skill_import(args: SkillImportArgs) -> Result<()> {
     } else {
         find_skill_dirs(&source, 6)
     };
-    for dir in sources {
-        let Some(skill_id) = skill_id_from_dir(&dir) else {
-            errors.push(json!({
-                "dir": dir.display().to_string(),
-                "error": "could not derive skill_id from directory name",
-            }));
-            continue;
-        };
-        let import = SkillImport {
-            owner: &args.node_did,
-            skill_id: &skill_id,
-            source: &dir,
-            root: SkillSourceRoot::Unconfined,
-            overwrite: args.overwrite,
-            enabled: !args.disabled,
-            node_binding: None,
-        };
-        let result = if args.dry_run {
-            gents_session::operations::skill::preview_import(&access, &import).await
-        } else {
-            gents_session::operations::skill::import(&access, &import).await
-        };
-        match result {
-            Ok(receipt) => imported.push(json!({
-                "skill_id": skill_id,
-                "created": receipt.created,
-                "doc_id": receipt.doc_id,
-                "source": dir.join("SKILL.md").display().to_string(),
-            })),
-            Err(error) => errors.push(json!({
-                "skill_id": skill_id,
-                "error": refused(error).to_string(),
-            })),
-        }
-    }
+
+    let (node_did, imported, errors) =
+        with_skill_access(args.home.as_deref(), args.graphql.as_deref(), |access| {
+            let node_did = args.node_did.clone();
+            let home = args.home.clone();
+            let graphql = args.graphql.clone();
+            let overwrite = args.overwrite;
+            let disabled = args.disabled;
+            let dry_run = args.dry_run;
+            async move {
+                let owner = resolve_skill_owner(
+                    node_did.as_deref(),
+                    home.as_deref(),
+                    graphql.as_deref(),
+                    &access,
+                )
+                .await?;
+                let mut imported = Vec::new();
+                let mut errors = Vec::new();
+                for dir in sources {
+                    let Some(skill_id) = skill_id_from_dir(&dir) else {
+                        errors.push(json!({
+                            "dir": dir.display().to_string(),
+                            "error": "could not derive skill_id from directory name",
+                        }));
+                        continue;
+                    };
+                    let import = SkillImport {
+                        owner: &owner,
+                        skill_id: &skill_id,
+                        source: &dir,
+                        root: SkillSourceRoot::Unconfined,
+                        overwrite,
+                        enabled: !disabled,
+                        node_binding: None,
+                    };
+                    let result = if dry_run {
+                        gents_session::operations::skill::preview_import(&access, &import).await
+                    } else {
+                        gents_session::operations::skill::import(&access, &import).await
+                    };
+                    match result {
+                        Ok(receipt) => imported.push(json!({
+                            "skill_id": skill_id,
+                            "created": receipt.created,
+                            "doc_id": receipt.doc_id,
+                            "source": dir.join("SKILL.md").display().to_string(),
+                        })),
+                        Err(error) => errors.push(json!({
+                            "skill_id": skill_id,
+                            "error": refused(error).to_string(),
+                        })),
+                    }
+                }
+                Ok((owner, imported, errors))
+            }
+        })
+        .await?;
 
     print_json(&json!({
-        "node_did": args.node_did,
+        "node_did": node_did,
         "dry_run": args.dry_run,
         "imported_count": imported.len(),
         "imported": imported,
@@ -359,9 +445,24 @@ fn render_openai_yaml(skill: &Value) -> Result<Option<String>> {
 }
 
 pub(super) async fn skill_export(args: SkillExportArgs) -> Result<()> {
-    let skills =
-        gents_session::operations::skill::list(&access(&args.graphql).await?, &args.node_did)
-            .await?;
+    let (node_did, skills) =
+        with_skill_access(args.home.as_deref(), args.graphql.as_deref(), |access| {
+            let node_did = args.node_did.clone();
+            let home = args.home.clone();
+            let graphql = args.graphql.clone();
+            async move {
+                let owner = resolve_skill_owner(
+                    node_did.as_deref(),
+                    home.as_deref(),
+                    graphql.as_deref(),
+                    &access,
+                )
+                .await?;
+                let skills = gents_session::operations::skill::list(&access, &owner).await?;
+                Ok((owner, skills))
+            }
+        })
+        .await?;
 
     let mut exported = Vec::new();
     for skill in &skills {
@@ -390,7 +491,7 @@ pub(super) async fn skill_export(args: SkillExportArgs) -> Result<()> {
     }
 
     print_json(&json!({
-        "node_did": args.node_did,
+        "node_did": node_did,
         "dir": args.dir.display().to_string(),
         "exported_count": exported.len(),
         "exported": exported,

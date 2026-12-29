@@ -8,7 +8,6 @@ afterEach(async () => {
   cleanup();
   (await import("@/ui/preferences")).resetPreferences();
   (await import("@/ui/app/listViews")).resetListViews();
-  (await import("@/ui/app/mailboxSeen")).resetMailboxSeen();
 });
 
 beforeAll(() => {

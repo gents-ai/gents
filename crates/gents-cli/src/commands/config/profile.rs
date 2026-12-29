@@ -367,17 +367,13 @@ async fn profile_rows(
 }
 
 fn render_profile_table(rows: &[Value]) -> String {
-    let headers = ["ID", "ENABLED", "NAME", "ACCOUNT"].map(str::to_owned);
+    let headers = ["ID", "NAME", "ACCOUNT"].map(str::to_owned);
     let text = |value: &Value| value.as_str().map(str::trim).unwrap_or_default().to_owned();
-    let rendered: Vec<[String; 4]> = rows
+    let rendered: Vec<[String; 3]> = rows
         .iter()
         .map(|row| {
             [
                 text(&row["profile_id"]),
-                row["enabled"]
-                    .as_bool()
-                    .map(|on| on.to_string())
-                    .unwrap_or_default(),
                 Some(text(&row["display_name"]))
                     .filter(|name| !name.is_empty())
                     .unwrap_or_else(|| text(&row["name"])),
@@ -397,7 +393,7 @@ fn render_profile_table(rows: &[Value]) -> String {
             *width = (*width).max(value.chars().count());
         }
     }
-    let line = |cells: &[String; 4]| {
+    let line = |cells: &[String; 3]| {
         let line = cells
             .iter()
             .zip(widths)
@@ -648,7 +644,9 @@ mod tests {
         let (access, _, _) = seeded().await;
         let table = render_profile_table(&profile_rows(&access, DID, None).await.unwrap());
         let mut lines = table.lines();
-        assert!(lines.next().unwrap().ends_with("ACCOUNT"), "{table}");
+        let header = lines.next().unwrap();
+        assert!(header.ends_with("ACCOUNT"), "{table}");
+        assert!(!header.contains("ENABLED"), "{table}");
         assert!(table.contains("label-c (disabled)"), "{table}");
         assert!(table.contains("Gone (account not on this node)"), "{table}");
         assert_redacted(&table);

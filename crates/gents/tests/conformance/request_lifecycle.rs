@@ -1801,8 +1801,10 @@ async fn activate_workspace_fixture(
         .agent_access
         .transact_write("test.activate_workspace_bound", |txn| {
             Box::pin(
-                gents_session::request::lifecycle::materialize::activate_workspace_bound_in_txn(
-                    txn, doc_id,
+                gents_session::request::lifecycle::materialize::write_workspace_bound_in_txn(
+                    txn,
+                    doc_id,
+                    RequestLifecycleState::WorkspaceBindingPending,
                 ),
             )
         })

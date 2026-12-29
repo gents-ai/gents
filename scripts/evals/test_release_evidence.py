@@ -308,12 +308,12 @@ class ReleaseEvidenceTests(unittest.TestCase):
             (suite / "cases").mkdir(parents=True)
             (suite / "suite.json").write_text(json.dumps({"id": "hygiene-smoke", "title": "Hygiene", "coverage": []}))
             (suite / "pack_config.json").write_text(json.dumps({"eval_definitions": [{
-                "definition_id": "hygiene", "cases": ["./cases/kiln.json", "./cases/held.json"]}]}))
-            (suite / "cases/kiln.json").write_text(json.dumps(
-                {"case_id": "kiln-flag-and-question", "split": "train", "stages": []}))
+                "definition_id": "hygiene", "cases": ["./cases/totals.json", "./cases/held.json"]}]}))
+            (suite / "cases/totals.json").write_text(json.dumps(
+                {"case_id": "core-data-tables-totals", "split": "train", "stages": []}))
             (suite / "cases/held.json").write_text(json.dumps({"case_id": "held", "split": "held_out", "stages": []}))
             selected = required_cases(temporary, ["hygiene-smoke"], ["train", "validation"])
-            self.assertEqual(selected, {"hygiene-smoke": {("hygiene-smoke", "kiln-flag-and-question", "train")}})
+            self.assertEqual(selected, {"hygiene-smoke": {("hygiene-smoke", "core-data-tables-totals", "train")}})
             with self.assertRaisesRegex(ValueError, "unknown suite"):
                 required_cases(temporary, ["nonexistent"], ["train"])
             with self.assertRaisesRegex(ValueError, "no selected cases"):

@@ -105,11 +105,6 @@ impl UpdateToolDecl {
     /// Validate the declaration once for every registration and execution path.
     pub fn validate(&self) -> Result<()> {
         validate_write_collection(&self.tool_name, &self.collection)?;
-        if self.collection == gents_protocol::row::MAILBOX_COLLECTION {
-            anyhow::bail!(
-                "MailboxItem requires the dedicated stamped mailbox tool and cannot use an update surface entry"
-            );
-        }
         anyhow::ensure!(
             !self.fields.is_empty(),
             "update tool {:?} must declare at least one writable field",
@@ -264,7 +259,6 @@ mod tests {
             fields: vec![field.clone()],
             output_obligation: None,
             key_fields: None,
-            notification: None,
         };
         assert!(write_decl.validate().is_err());
 

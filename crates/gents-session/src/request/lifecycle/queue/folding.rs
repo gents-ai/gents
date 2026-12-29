@@ -13,7 +13,7 @@ pub(crate) struct PendingInputChanged;
 
 impl PendingInputChanged {
     pub(crate) fn occurs_in(error: &anyhow::Error) -> bool {
-        error.is::<Self>()
+        gents_protocol::error_chain::find_source::<Self>(error.as_ref()).is_some()
     }
 }
 
