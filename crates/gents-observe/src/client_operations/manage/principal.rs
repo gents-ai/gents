@@ -41,6 +41,11 @@ pub async fn apply_config_components(
     document: &gents_documents::NodeExportConfig,
 ) -> Result<()> {
     let (owner, plan) = config_components_plan(document)?;
+    let _enrollment_gate = if plan.may_change_agent_reach() {
+        Some(gents_store::identity::lock_client_access_gate_for_access(access).await)
+    } else {
+        None
+    };
     access
         .transact_write("desktop.config.components", |txn| {
             let plan = &plan;
@@ -67,6 +72,11 @@ pub async fn apply_config_components_on(
             .all(|entry| entry.collection != Collection::Agent),
         "an Agent is applied with its publication observer, not as a plain component"
     );
+    let _enrollment_gate = if plan.may_change_agent_reach() {
+        Some(gents_store::identity::lock_client_access_gate_for_access(access).await)
+    } else {
+        None
+    };
     access
         .transact_write("desktop.config.components", |txn| {
             let plan = &plan;
@@ -86,6 +96,11 @@ pub async fn apply_config_components_with_publication_on(
     observer: std::sync::Arc<dyn gents_store::config_client::AgentPublicationObserver>,
 ) -> Result<Vec<String>> {
     let (owner, plan) = config_components_plan(document)?;
+    let _enrollment_gate = if plan.may_change_agent_reach() {
+        Some(gents_store::identity::lock_client_access_gate_for_access(access).await)
+    } else {
+        None
+    };
     access
         .transact_write_with_agent_publication("desktop.config.components", observer, |txn| {
             let plan = &plan;
@@ -161,6 +176,19 @@ pub async fn patch_config_components_on(
     )],
 ) -> Result<()> {
     let admission = observe_agent_patches(access, node_did, patches).await?;
+    let _enrollment_gate = if patches.iter().any(|(target, _, _)| {
+        matches!(
+            target,
+            gents_documents::patch::SelfConfigTarget::Agent
+                | gents_documents::patch::SelfConfigTarget::AgentContext
+                | gents_documents::patch::SelfConfigTarget::Tools
+                | gents_documents::patch::SelfConfigTarget::AgentTarget
+        )
+    }) {
+        Some(gents_store::identity::lock_client_access_gate_for_access(access).await)
+    } else {
+        None
+    };
     let result = access
         .transact_write("desktop.config.components.patch", |txn| {
             let admission = admission.as_ref();

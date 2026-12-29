@@ -772,6 +772,251 @@ async fn policy_delegate_agent_is_not_shareable() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// An Agent holding NAC `DacBypass` (or any `ADMIN_CLASS` permission)
+/// administers the Node and is excluded from participant shareability.
+#[cfg(feature = "embedded-node")]
+#[nuclei::test]
+async fn dac_bypass_agent_is_not_shareable() -> anyhow::Result<()> {
+    use crate::identity::NodeIdentity as _;
+    use crate::node_scope::ContextCalls as _;
+
+    let home = withdrawal_tests::home(withdrawal_tests::Provider::Local).await?;
+    let owner = home.owner().await?;
+    let (_worker_doc, _worker_did) = home.create_agent("worker", true).await?;
+    let (bypass_doc, bypass_did) = home.create_agent("bypass", true).await?;
+    let as_owner =
+        defra_core::RequestContext::default().with_identity(Some(home.owner.did().into()));
+    home.node
+        .add_nac_actor_relationship_as(
+            &as_owner,
+            NodePermission::DacBypass.as_str(),
+            bypass_did.as_str(),
+        )
+        .await?;
+
+    let resolved = resolve_level(
+        &owner,
+        home.runtime.did(),
+        &home.node_doc,
+        &EnrollmentLevel::Participant { agents: Vec::new() },
+    )
+    .await?;
+    assert!(
+        !resolved.contains(&EnrollmentGrantTuple::AgentInvoker(bypass_doc.clone())),
+        "DacBypass Agent must be excluded from default shareable set: {resolved:?}"
+    );
+    let named = resolve_level(
+        &owner,
+        home.runtime.did(),
+        &home.node_doc,
+        &EnrollmentLevel::Participant {
+            agents: vec![bypass_doc],
+        },
+    )
+    .await;
+    assert!(
+        matches!(named, Err(EnrollmentLevelError::AgentAdministers(_))),
+        "naming a DacBypass Agent explicitly must fail with AgentAdministers: {named:?}"
+    );
+    home.shutdown().await?;
+    Ok(())
+}
+
+/// When an Agent named by an owed removal is deleted before settlement,
+/// `observe_as` distinguishes authoritative DAC unregistration from an
+/// ACP-hidden Agent, closes the owed receipt, and restores surviving
+/// participant permissions.
+#[cfg(feature = "embedded-node")]
+#[nuclei::test]
+async fn deleting_an_owed_agent_lets_settlement_close_debt_and_restore_surviving_permissions(
+) -> anyhow::Result<()> {
+    let home = withdrawal_tests::home(withdrawal_tests::Provider::Local).await?;
+    let owner = home.owner().await?;
+    let runtime = home.runtime()?;
+    let (agent_a_doc, _) = home.create_agent("agent-a", true).await?;
+    let (agent_b_doc, _) = home.create_agent("agent-b", true).await?;
+    let (_, member_cap) = withdrawal_tests::held_client()?;
+    let member: identity::Did = member_cap.did().parse()?;
+
+    let narrow = EnrollmentGrantTuple::of_level(&EnrollmentLevel::Participant {
+        agents: vec![agent_a_doc.clone()],
+    });
+    let wide = EnrollmentGrantTuple::of_level(&EnrollmentLevel::Participant {
+        agents: vec![agent_a_doc.clone(), agent_b_doc.clone()],
+    });
+    grant_enrollment_authority(
+        &owner,
+        &runtime,
+        &runtime,
+        &home.node_doc,
+        "narrow",
+        &member,
+        &narrow,
+    )
+    .await?;
+    grant_enrollment_authority(
+        &owner,
+        &runtime,
+        &runtime,
+        &home.node_doc,
+        "wide",
+        &member,
+        &wide,
+    )
+    .await?;
+
+    // Owe removal of `wide` (suspends permissions, leaves `agent_b` owed).
+    let receipts = load_enrollment_grant_receipts(&runtime, member.as_str()).await?;
+    let withdrawal =
+        EnrollmentGrantWithdrawal::plan("wide", &receipts)?.expect("live wide receipt");
+    withdrawal.revoke_node_permissions(&runtime).await?;
+    runtime
+        .transact_write("test.delete_owed_agent.owe", |txn| {
+            let withdrawal = &withdrawal;
+            Box::pin(async move { withdrawal.retire_owing_in_txn(txn).await })
+        })
+        .await?;
+
+    // Delete `agent_b` before settlement runs.
+    let owner_graphql = ConfigAccess::Graphql(home.owner_endpoint.clone());
+    let agent_b_clone = agent_b_doc.clone();
+    owner_graphql
+        .transact_write("test.delete_owed_agent.delete", |txn| {
+            let doc = &agent_b_clone;
+            Box::pin(async move { txn.delete_configuration_document("Agent", doc).await })
+        })
+        .await?;
+
+    // Settlement must observe `Deleted`, close `wide`'s owed debt, and restore `narrow`'s permissions.
+    settle_owed_withdrawals(&owner, &runtime, &home.node_doc).await?;
+    let after = load_enrollment_grant_receipts(&runtime, member.as_str()).await?;
+    assert!(
+        !withdrawal_owed(member.as_str(), &after),
+        "deleted Agent's owed removal must close on settlement: {after:?}"
+    );
+    let direct: Vec<_> = runtime
+        .explain_node_subject(&member)
+        .await?
+        .into_iter()
+        .filter(|p| matches!(p.via, acp::nac::PermissionVia::Direct))
+        .map(|p| p.permission)
+        .collect();
+    for expected in surviving_permissions(member.as_str(), &after) {
+        assert!(
+            direct.contains(&expected),
+            "surviving permission {expected:?} must be restored after deleted-Agent settlement: {direct:?}"
+        );
+    }
+    home.shutdown().await?;
+    Ok(())
+}
+
+/// If the process crashes or fails after closing an owed removal debt and
+/// before re-issuing suspended surviving permissions, the durable
+/// `restoration_owed_at` marker on the surviving live receipt ensures the next
+/// settlement pass deterministically restores the permissions and clears it.
+#[cfg(feature = "embedded-node")]
+#[nuclei::test]
+async fn surviving_permission_restoration_retries_after_failure_or_crash() -> anyhow::Result<()> {
+    let home = withdrawal_tests::home(withdrawal_tests::Provider::Local).await?;
+    let owner = home.owner().await?;
+    let runtime = home.runtime()?;
+    let (agent_a_doc, _) = home.create_agent("agent-a", true).await?;
+    let (_, member_cap) = withdrawal_tests::held_client()?;
+    let member: identity::Did = member_cap.did().parse()?;
+
+    let narrow = EnrollmentGrantTuple::of_level(&EnrollmentLevel::Participant {
+        agents: vec![agent_a_doc.clone()],
+    });
+    let wide = EnrollmentGrantTuple::of_level(&EnrollmentLevel::Operator);
+    grant_enrollment_authority(
+        &owner,
+        &runtime,
+        &runtime,
+        &home.node_doc,
+        "narrow",
+        &member,
+        &narrow,
+    )
+    .await?;
+    grant_enrollment_authority(
+        &owner,
+        &runtime,
+        &runtime,
+        &home.node_doc,
+        "op",
+        &member,
+        &wide,
+    )
+    .await?;
+
+    // Deny `op`: suspends all direct node permissions and marks `op` owed.
+    let receipts = load_enrollment_grant_receipts(&runtime, member.as_str()).await?;
+    let withdrawal = EnrollmentGrantWithdrawal::plan("op", &receipts)?.expect("live op receipt");
+    withdrawal.revoke_node_permissions(&runtime).await?;
+    runtime
+        .transact_write("test.crash_restore.owe", |txn| {
+            let withdrawal = &withdrawal;
+            Box::pin(async move { withdrawal.retire_owing_in_txn(txn).await })
+        })
+        .await?;
+
+    // Simulate removing Node#administrator and atomically closing `op`'s owed
+    // debt + marking `narrow` for restoration, then crashing before permissions
+    // are re-issued.
+    owner
+        .delete_actor_relationship("Node", &home.node_doc, NODE_ADMINISTRATOR_RELATION, &member)
+        .await?;
+    let before = load_enrollment_grant_receipts(&runtime, member.as_str()).await?;
+    let owed_ids: Vec<String> = before
+        .iter()
+        .filter(|r| r.owed)
+        .map(|r| r.doc_id.clone())
+        .collect();
+    let surviving_ids: Vec<String> = before
+        .iter()
+        .filter(|r| !r.withdrawn)
+        .map(|r| r.doc_id.clone())
+        .collect();
+    settlement::close_and_mark_surviving_restoration(&runtime, &owed_ids, &surviving_ids).await?;
+
+    // Verify permissions are still suspended and the durable marker is set.
+    let mid = load_enrollment_grant_receipts(&runtime, member.as_str()).await?;
+    assert!(!withdrawal_owed(member.as_str(), &mid));
+    assert!(mid.iter().any(|r| !r.withdrawn && r.restore));
+    let direct_before: Vec<_> = runtime
+        .explain_node_subject(&member)
+        .await?
+        .into_iter()
+        .filter(|p| matches!(p.via, acp::nac::PermissionVia::Direct))
+        .collect();
+    assert!(direct_before.is_empty());
+
+    // A subsequent settlement pass picks up the durable marker, restores every
+    // surviving permission, and clears `restore`.
+    settle_owed_withdrawals(&owner, &runtime, &home.node_doc).await?;
+    let after = load_enrollment_grant_receipts(&runtime, member.as_str()).await?;
+    assert!(
+        after.iter().all(|r| !r.restore && !r.owed),
+        "restoration marker must clear once permissions are restored: {after:?}"
+    );
+    let direct_after: Vec<_> = runtime
+        .explain_node_subject(&member)
+        .await?
+        .into_iter()
+        .filter(|p| matches!(p.via, acp::nac::PermissionVia::Direct))
+        .map(|p| p.permission)
+        .collect();
+    for expected in surviving_permissions(member.as_str(), &after) {
+        assert!(
+            direct_after.contains(&expected),
+            "surviving permission {expected:?} must be restored on settlement retry: {direct_after:?}"
+        );
+    }
+    home.shutdown().await?;
+    Ok(())
+}
+
 /// Retrying a participant approval with no named Agents (`agents: []`) resolves
 /// from the existing live receipt's `requested` Agents rather than a newly
 /// shifted shareable set.

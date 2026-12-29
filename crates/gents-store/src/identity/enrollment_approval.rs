@@ -88,6 +88,15 @@ pub enum EnrollmentApprovalError {
          again to finish, or deny it to withdraw the access"
     )]
     Approve(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error(
+        "access was granted under this request, its approval did not commit, and compensating \
+         withdrawal after concurrent denial also failed: {compensation}"
+    )]
+    ApproveCompensationFailed {
+        #[source]
+        approve: Box<dyn std::error::Error + Send + Sync>,
+        compensation: Box<EnrollmentGrantError>,
+    },
     #[error("the enrollment decision did not commit")]
     Decide(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
@@ -151,9 +160,14 @@ where
         (ApprovalStep::Approve, Ok(outcome)) => match decide().await {
             Ok(decided) => Ok((outcome, decided)),
             Err(error) => {
-                let error = error.into();
-                compensate_if_denied(&approval).await;
-                Err(EnrollmentApprovalError::Approve(error))
+                let approve = error.into();
+                match compensate_if_denied(&approval).await {
+                    Ok(()) => Err(EnrollmentApprovalError::Approve(approve)),
+                    Err(compensation) => Err(EnrollmentApprovalError::ApproveCompensationFailed {
+                        approve,
+                        compensation: Box::new(compensation),
+                    }),
+                }
             }
         },
         (_, Err(refused)) => Err(refused),
@@ -164,12 +178,14 @@ where
 }
 
 /// If `decide` failed after a concurrent denial committed, withdraw any live
-/// grant recorded for `approval.request.request_id` so no denied request
-/// retains a receipt or permissions.
-async fn compensate_if_denied(approval: &EnrollmentApproval<'_>) {
-    let Ok(runtime_did) = principal(approval.runtime) else {
-        return;
-    };
+/// grant recorded for `approval.request.request_id` under `ClientAccessGuard`
+/// so no denied request retains a receipt or permissions. Any read or
+/// withdrawal failure is surfaced to the caller rather than silently ignored.
+async fn compensate_if_denied(
+    approval: &EnrollmentApproval<'_>,
+) -> Result<(), EnrollmentGrantError> {
+    let _guard = super::lock_client_access_gate_for_access(approval.runtime).await;
+    let runtime_did = principal(approval.runtime)?;
     let request_id = approval.request.request_id.as_str();
     let denied = approval
         .runtime
@@ -177,37 +193,32 @@ async fn compensate_if_denied(approval: &EnrollmentApproval<'_>) {
             let runtime_did = &runtime_did;
             Box::pin(request_is_denied_in_txn(txn, runtime_did, request_id))
         })
-        .await
-        .unwrap_or(false);
+        .await?;
     if !denied {
-        return;
+        return Ok(());
     }
-    let Ok(node_doc_id) = read_node_doc_id(approval.approver, approval.node.did()).await else {
-        return;
-    };
-    let Ok(receipts) =
-        load_enrollment_grant_receipts(approval.runtime, &approval.request.candidate_did).await
-    else {
-        return;
-    };
-    let Ok(Some(withdrawal)) = EnrollmentGrantWithdrawal::plan(request_id, &receipts) else {
-        return;
-    };
-    if let Err(error) = withdrawal
-        .withdraw_as(
-            approval.approver,
-            approval.runtime,
-            approval.nac_owner,
-            &node_doc_id,
-        )
+    let node_doc_id = read_node_doc_id(approval.approver, approval.node.did())
         .await
-    {
-        tracing::warn!(
-            %error,
-            request_id,
-            "compensating withdrawal after concurrent denial failed"
-        );
-    }
+        .map_err(|error| match error {
+            EnrollmentApprovalError::NodeRead(source) => EnrollmentGrantError::Read(source),
+            other => EnrollmentGrantError::MalformedReceipt(other.to_string()),
+        })?;
+    let receipts =
+        load_enrollment_grant_receipts(approval.runtime, &approval.request.candidate_did).await?;
+    let Some(withdrawal) = EnrollmentGrantWithdrawal::plan(request_id, &receipts)? else {
+        return Ok(());
+    };
+    #[cfg(feature = "embedded-node")]
+    let bound = if let Some(node) = approval.runtime.local_node() {
+        super::enrollment_gate::on_node(node, approval.approver).await?
+    } else {
+        approval.approver.clone()
+    };
+    #[cfg(not(feature = "embedded-node"))]
+    let bound = approval.approver.clone();
+    withdrawal
+        .withdraw_as(&bound, approval.runtime, approval.nac_owner, &node_doc_id)
+        .await
 }
 
 /// One enrollment denial or revocation handler for every surface (Lean

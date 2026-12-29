@@ -114,12 +114,8 @@ impl ConfigApplyTxn<'_> {
             matches!(
                 grant.via,
                 acp::nac::PermissionVia::Owner | acp::nac::PermissionVia::Admin
-            ) || matches!(
-                grant.permission,
-                acp::nac::NodePermission::NacRelationAdd
-                    | acp::nac::NodePermission::NacRelationDelete
-                    | acp::nac::NodePermission::DacPolicyAdd
-            )
+            ) || grant.permission.is_admin_class()
+                || grant.permission == acp::nac::NodePermission::DacPolicyAdd
         }))
     }
 

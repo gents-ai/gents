@@ -420,15 +420,6 @@ impl ClientAccessOwner {
         &self,
         caller: ClientAuthorization,
         decision: DecideClientAccess,
-    ) -> Result<ClientAccessReceipt, ClientAccessError> {
-        self.decide_at_level(caller, decision, EnrollmentLevel::Operator)
-            .await
-    }
-
-    pub async fn decide_at_level(
-        &self,
-        caller: ClientAuthorization,
-        decision: DecideClientAccess,
         level: EnrollmentLevel,
     ) -> Result<ClientAccessReceipt, ClientAccessError> {
         let owner = self.clone();

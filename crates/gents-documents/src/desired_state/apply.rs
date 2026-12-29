@@ -122,6 +122,8 @@ pub async fn provision_default_admin_engineer(
     node_did: &str,
     agent_did: &str,
 ) -> Result<()> {
+    let _enrollment_gate =
+        gents_store::identity::lock_client_access_gate_for_access(dac_access).await;
     dac_access
         .transact_signed_conflict_rebuild("documents.provision_default_engineer", |txn| {
             Box::pin(async move { provision_admin_engineer(txn, node_did, agent_did).await })

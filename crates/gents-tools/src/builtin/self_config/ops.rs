@@ -541,10 +541,21 @@ impl SelfConfigCore {
     ) -> Result<PatchOutcome, ApplyFailure> {
         ensure_admissible(request.target, &request.patch).map_err(anyhow::Error::from)?;
 
+        let access = self.access()?;
+        let _enrollment_gate = if matches!(
+            request.target,
+            SelfConfigTarget::Agent
+                | SelfConfigTarget::AgentContext
+                | SelfConfigTarget::Tools
+                | SelfConfigTarget::AgentTarget
+        ) {
+            Some(gents_store::identity::lock_client_access_gate_for_access(&access).await)
+        } else {
+            None
+        };
         let this = self;
         let request = &request;
-        let outcome = self
-            .access()?
+        let outcome = access
             .transact_write("self_config.apply", move |txn| {
                 let attempt = attempt.clone();
                 Box::pin(async move {

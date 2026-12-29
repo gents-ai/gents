@@ -135,18 +135,55 @@ async fn owed_members(
     Ok(members)
 }
 
-async fn close(runtime: &ConfigAccess, owed: &[String]) -> Result<(), EnrollmentGrantError> {
-    if owed.is_empty() {
+/// Atomically close `owed` removal receipts and, when `mark_surviving` is
+/// non-empty, mark those surviving live receipts with `restoration_owed_at` so
+/// a crash or failure while re-issuing suspended node permissions is
+/// deterministically retried on the next settlement pass.
+pub(super) async fn close_and_mark_surviving_restoration(
+    runtime: &ConfigAccess,
+    owed: &[String],
+    mark_surviving: &[String],
+) -> Result<(), EnrollmentGrantError> {
+    use gents_protocol::document_query::{fields::network_enrollment_grant as fields, Input};
+    if owed.is_empty() && mark_surviving.is_empty() {
         return Ok(());
     }
+    let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     runtime
         .transact_write("enrollment_grant.close_owed", |txn| {
+            let now = &now;
             Box::pin(async move {
                 let owed: Vec<&str> = owed.iter().map(String::as_str).collect();
-                close_owed_in_txn(txn, &owed).await
+                close_owed_in_txn(txn, &owed).await?;
+                for receipt in mark_surviving {
+                    super::update_receipt_in_txn(
+                        txn,
+                        receipt,
+                        Input::new().set(fields::RESTORATION_OWED_AT, now.as_str()),
+                    )
+                    .await?;
+                }
+                Ok(())
             })
         })
         .await
+}
+
+/// Live receipts of `member` that carry still-derived node permissions whose
+/// re-issuance must be tracked across settlement close and crash recovery.
+fn surviving_permission_receipt_ids(owing: &Owing) -> Vec<String> {
+    owing
+        .receipts
+        .iter()
+        .filter(|receipt| {
+            !receipt.withdrawn
+                && receipt.member_did == owing.member.as_str()
+                && receipt.tuples.iter().any(|tuple| {
+                    matches!(tuple, EnrollmentGrantTuple::Permission(_)) && tuple.derivable()
+                })
+        })
+        .map(|receipt| receipt.doc_id.clone())
+        .collect()
 }
 
 /// One relation of `member` as `caller` may observe it. Only an actor that
@@ -182,7 +219,13 @@ async fn observe_as(
     {
         Ok(true) => Ok(Observed::Held),
         Ok(false) => Ok(Observed::Absent),
-        Err(refused) if refused.is_permission_denied() => Ok(Observed::NotTheCallers),
+        Err(refused) if refused.is_permission_denied() => {
+            if document_deleted(runtime, tuple).await? {
+                Ok(Observed::Deleted)
+            } else {
+                Ok(Observed::NotTheCallers)
+            }
+        }
         Err(_) if document_deleted(runtime, tuple).await? => Ok(Observed::Deleted),
         Err(error) => Err(error),
     }
@@ -225,7 +268,7 @@ pub(super) async fn restore_as(
     node_doc_id: &str,
     owing: &Owing,
 ) -> Result<Pass, ConfigClientError> {
-    for tuple in owing.relations(|receipt| receipt.restore) {
+    for tuple in owing.relations(|receipt| receipt.withdrawn && receipt.restore) {
         let held = match observe_as(caller, runtime, node_doc_id, &owing.member, &tuple).await? {
             Observed::NotTheCallers => return Ok(Pass::NotTheCallers),
             Observed::Deleted => continue,
@@ -344,8 +387,10 @@ pub async fn settle_owed_withdrawals(
     Err(EnrollmentGrantError::SettlementRequiresLocal)
 }
 
-/// Restore any owed restorations for `member` (Lean `restoreBy`). Returns
-/// `None` when `caller` may not manage one of the relations (`Pass::NotTheCallers`).
+/// Restore any owed restorations for `member` (Lean `restoreBy`) and retry any
+/// surviving live receipts whose suspended node permissions were not yet
+/// re-issued after settlement closed their owed removal debt. Returns `None`
+/// when `caller` may not manage one of the relations (`Pass::NotTheCallers`).
 pub(super) async fn restore_member(
     caller: &ConfigAccess,
     runtime: &ConfigAccess,
@@ -353,26 +398,50 @@ pub(super) async fn restore_member(
     member: &str,
 ) -> Result<Option<Option<OwedStanding>>, EnrollmentGrantError> {
     let before = Owing::load(runtime, member).await?;
-    let restoring = before.ids(|receipt| receipt.restore);
-    if restoring.is_empty() {
-        return Ok(Some(None));
-    }
-    match restore_as(caller, runtime, node_doc_id, &before).await {
-        Ok(Pass::Done) => {
-            clear_restoration(runtime, &restoring).await?;
-            Ok(Some(Some(OwedStanding::Settled)))
+    let mut standing: Option<OwedStanding> = None;
+    let restoring_relations = before.ids(|receipt| receipt.withdrawn && receipt.restore);
+    if !restoring_relations.is_empty() {
+        match restore_as(caller, runtime, node_doc_id, &before).await {
+            Ok(Pass::Done) => {
+                clear_restoration(runtime, &restoring_relations).await?;
+                standing = Some(OwedStanding::Settled);
+            }
+            Ok(Pass::NotTheCallers) => return Ok(None),
+            Err(error) => {
+                tracing::warn!(%error, member, "an owed relation restoration was not issued");
+                standing = Some(OwedStanding::Sending);
+            }
         }
-        Ok(Pass::NotTheCallers) => Ok(None),
-        Err(error) => {
-            tracing::warn!(%error, member, "an owed relation restoration was not issued");
-            Ok(Some(Some(OwedStanding::Sending)))
+    }
+    let restoring_permissions = before.ids(|receipt| !receipt.withdrawn && receipt.restore);
+    if !restoring_permissions.is_empty()
+        && !withdrawal_owed(before.member.as_str(), &before.receipts)
+    {
+        match restore_surviving_permissions(runtime, &before).await {
+            Ok(()) => {
+                clear_restoration(runtime, &restoring_permissions).await?;
+                if standing.is_none() {
+                    standing = Some(OwedStanding::Settled);
+                }
+            }
+            Err(error) => {
+                tracing::warn!(
+                    %error,
+                    member,
+                    "surviving participant permissions were not restored on retry"
+                );
+                standing = Some(OwedStanding::Sending);
+            }
         }
     }
+    Ok(Some(standing))
 }
 
 /// Settle owed relation removals for `member` (Lean `settle`) and re-issue any
 /// surviving live receipts' suspended node permissions once all owed removals
-/// for `member` are closed.
+/// for `member` are closed. Persists `restoration_owed_at` on surviving live
+/// receipts atomically with closing `owed`, clearing it only after permission
+/// restoration succeeds so crashes or transient failures are retried.
 pub(super) async fn settle_owed_only(
     caller: &ConfigAccess,
     runtime: &ConfigAccess,
@@ -382,18 +451,30 @@ pub(super) async fn settle_owed_only(
     let mut standings = Vec::new();
     let before = Owing::load(runtime, member).await?;
     let owed = before.ids(|receipt| receipt.owed);
+    let mark_surviving = if owed.is_empty() {
+        Vec::new()
+    } else {
+        surviving_permission_receipt_ids(&before)
+    };
     let due: Vec<_> = before
         .relations(|receipt| receipt.owed)
         .into_iter()
         .filter(|tuple| settlement_step(true, before.accounted(tuple)) == SettlementStep::Issue)
         .collect();
     if due.is_empty() {
-        close(runtime, &owed).await?;
+        close_and_mark_surviving_restoration(runtime, &owed, &mark_surviving).await?;
         if !owed.is_empty() {
             let after = Owing::load(runtime, member).await?;
-            if let Err(error) = restore_surviving_permissions(runtime, &after).await {
-                tracing::warn!(%error, member, "surviving participant permissions were not restored after settlement");
-                standings.push(OwedStanding::Sending);
+            match restore_surviving_permissions(runtime, &after).await {
+                Ok(()) => {
+                    if !mark_surviving.is_empty() {
+                        clear_restoration(runtime, &mark_surviving).await?;
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(%error, member, "surviving participant permissions were not restored after settlement");
+                    standings.push(OwedStanding::Sending);
+                }
             }
         }
         return Ok(standings);
@@ -407,7 +488,7 @@ pub(super) async fn settle_owed_only(
             return Ok(standings);
         }
     }
-    close(runtime, &owed).await?;
+    close_and_mark_surviving_restoration(runtime, &owed, &mark_surviving).await?;
     let after = Owing::load(runtime, member).await?;
     let mut standing = OwedStanding::Settled;
     for tuple in &due {
@@ -419,9 +500,16 @@ pub(super) async fn settle_owed_only(
             standing = OwedStanding::Sending;
         }
     }
-    if let Err(error) = restore_surviving_permissions(runtime, &after).await {
-        tracing::warn!(%error, member, "surviving participant permissions were not restored after settlement");
-        standing = OwedStanding::Sending;
+    match restore_surviving_permissions(runtime, &after).await {
+        Ok(()) => {
+            if !mark_surviving.is_empty() {
+                clear_restoration(runtime, &mark_surviving).await?;
+            }
+        }
+        Err(error) => {
+            tracing::warn!(%error, member, "surviving participant permissions were not restored after settlement");
+            standing = OwedStanding::Sending;
+        }
     }
     standings.push(standing);
     Ok(standings)

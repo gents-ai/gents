@@ -121,6 +121,8 @@ pub(super) async fn apply_pack_documents_with_plugins(
             install.previous = crate::plugin::store::projected_plugins(&staged.previous_plugins());
             install.installed = crate::plugin::store::projected_plugins(&plugins);
             let install = &install;
+            let _enrollment_gate =
+                gents_store::identity::lock_client_access_gate_for_access(&access).await;
             let result = match approval {
                 Some((scope, approver)) => access
                     .transact_verified_pack_with_approver(

@@ -46,6 +46,7 @@ pub async fn upsert_agent_with_publication_on(
     )
     .await
     .map_err(agent_failure)?;
+    let _enrollment_gate = gents_store::identity::lock_client_access_gate_for_access(access).await;
     let result = access
         .transact_write_with_agent_publication("desktop.agent.save", observer, |txn| {
             let (admission, binding, ceiling) = (&admission, &binding, &ceiling);

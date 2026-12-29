@@ -864,7 +864,7 @@ async fn post_approval_reach_elevation_refused_for_shared_participant_agent() {
     .unwrap();
 
     // Direct elevation of the shared Agent to NodeAdministration is refused.
-    let elevated = gents_documents::agent_permission::change_agent_permission(
+    let elevated_error = gents_documents::agent_permission::change_agent_permission(
         &local_owner,
         &AgentPermissionInput {
             node_did: home.runtime_home.home.node_did().to_owned(),
@@ -873,10 +873,14 @@ async fn post_approval_reach_elevation_refused_for_shared_participant_agent() {
             change: PermissionChange::Grant,
         },
     )
-    .await;
+    .await
+    .expect_err("elevating a participant-shared Agent to NodeAdministration must be refused");
     assert!(
-        elevated.is_err(),
-        "elevating a participant-shared Agent to NodeAdministration must be refused"
+        matches!(
+            gents_protocol::error_chain::find_source::<EnrollmentGrantError>(&elevated_error),
+            Some(EnrollmentGrantError::ParticipantAgentWouldReachAdministration { .. })
+        ),
+        "expected ParticipantAgentWouldReachAdministration, got: {elevated_error:?}"
     );
     assert!(!owner
         .observe_actor_relationship(
@@ -966,8 +970,13 @@ async fn invalid_lease_seconds_rejected_before_any_grant_or_receipt() {
             .await
             .unwrap_err();
         assert!(
-            matches!(*refused, EnrollmentApprovalError::Record(_)),
-            "lease {invalid_lease} must fail validation before granting: {refused:?}"
+            matches!(
+                *refused,
+                EnrollmentApprovalError::Record(
+                    gents_protocol::enrollment::EnrollmentError::ApprovalLeaseOutOfRange
+                )
+            ),
+            "lease {invalid_lease} must fail with ApprovalLeaseOutOfRange before granting: {refused:?}"
         );
         let receipts =
             gents_store::identity::load_enrollment_grant_receipts(&runtime, member_did.as_str())

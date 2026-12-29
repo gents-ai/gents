@@ -263,12 +263,17 @@ async fn client_held_vera_access_can_be_approved_revoked_and_requested_again() -
     assert!(service
         .decide(
             credential(&candidate_endpoint, &candidate).await?,
-            decision.clone()
+            decision.clone(),
+            gents_protocol::operations::p2p::EnrollmentLevel::Operator,
         )
         .await
         .is_err());
     let approved = service
-        .decide(credential(&owner_endpoint, &owner).await?, decision.clone())
+        .decide(
+            credential(&owner_endpoint, &owner).await?,
+            decision.clone(),
+            gents_protocol::operations::p2p::EnrollmentLevel::Operator,
+        )
         .await
         .context("approve the retained client request as the Node owner")?;
     assert_eq!(approved.state, ClientAccessState::Approved);
@@ -289,6 +294,7 @@ async fn client_held_vera_access_can_be_approved_revoked_and_requested_again() -
                 decision: ClientAccessDecision::Revoke,
                 ..decision.clone()
             },
+            gents_protocol::operations::p2p::EnrollmentLevel::Operator,
         )
         .await
         .context("revoke the approved client request")?;
@@ -303,7 +309,11 @@ async fn client_held_vera_access_can_be_approved_revoked_and_requested_again() -
         .context("read the revoked client request")?;
     assert_eq!(replayed.state, ClientAccessState::Revoked);
     let stale_approval = service
-        .decide(credential(&owner_endpoint, &owner).await?, decision)
+        .decide(
+            credential(&owner_endpoint, &owner).await?,
+            decision,
+            gents_protocol::operations::p2p::EnrollmentLevel::Operator,
+        )
         .await
         .context("repeat the original approval after revocation")?;
     assert_eq!(stale_approval, revoked);
@@ -334,7 +344,11 @@ async fn client_held_vera_access_can_be_approved_revoked_and_requested_again() -
         decision: ClientAccessDecision::Approve,
     };
     service
-        .decide(credential(&owner_endpoint, &owner).await?, decision.clone())
+        .decide(
+            credential(&owner_endpoint, &owner).await?,
+            decision.clone(),
+            gents_protocol::operations::p2p::EnrollmentLevel::Operator,
+        )
         .await?;
     service
         .decide(
@@ -343,6 +357,7 @@ async fn client_held_vera_access_can_be_approved_revoked_and_requested_again() -
                 decision: ClientAccessDecision::Revoke,
                 ..decision
             },
+            gents_protocol::operations::p2p::EnrollmentLevel::Operator,
         )
         .await?;
     assert!(
@@ -387,7 +402,11 @@ async fn client_held_vera_access_can_be_approved_revoked_and_requested_again() -
         decision: ClientAccessDecision::Approve,
     };
     service
-        .decide(credential(&owner_endpoint, &owner).await?, decision.clone())
+        .decide(
+            credential(&owner_endpoint, &owner).await?,
+            decision.clone(),
+            gents_protocol::operations::p2p::EnrollmentLevel::Operator,
+        )
         .await?;
     owner_access
         .delete_actor_relationship(
@@ -416,6 +435,7 @@ async fn client_held_vera_access_can_be_approved_revoked_and_requested_again() -
                 decision: ClientAccessDecision::Revoke,
                 ..decision
             },
+            gents_protocol::operations::p2p::EnrollmentLevel::Operator,
         )
         .await?;
     assert!(
@@ -642,7 +662,11 @@ async fn a_failed_approval_leaves_no_access_and_a_retry_approves() -> anyhow::Re
         assert_eq!(
             fixture
                 .service
-                .decide(owner().await?, decision.clone())
+                .decide(
+                    owner().await?,
+                    decision.clone(),
+                    gents_protocol::operations::p2p::EnrollmentLevel::Operator,
+                )
                 .await?
                 .state,
             ClientAccessState::Approved,
@@ -658,6 +682,7 @@ async fn a_failed_approval_leaves_no_access_and_a_retry_approves() -> anyhow::Re
                     decision: ClientAccessDecision::Revoke,
                     ..decision
                 },
+                gents_protocol::operations::p2p::EnrollmentLevel::Operator,
             )
             .await?;
         assert!(!administers().await?, "{fail_at}");

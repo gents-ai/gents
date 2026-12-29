@@ -96,7 +96,7 @@ impl EnrollmentGrantTuple {
     }
 
     /// Lean `derivable`.
-    fn derivable(&self) -> bool {
+    pub(super) fn derivable(&self) -> bool {
         matches!(self, Self::AgentInvoker(_))
             || Self::of_level(&EnrollmentLevel::Operator).contains(self)
     }

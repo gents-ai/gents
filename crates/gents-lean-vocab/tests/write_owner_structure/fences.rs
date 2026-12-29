@@ -56,7 +56,7 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
     (
         "crates/gents-documents/src/desired_state/apply.rs::grant_node_administration",
         1,
-        "SingleWriter(the node's client_access_gate and embedded mutation write gate serialize Node administration grants against participant enrollment receipt writes, so checking live NetworkEnrollmentGrant receipts and Agent reach before adding Node#administrator never races an enrollment approval)",
+        "SingleWriter(ClientAccessGuard: callers acquire the node's client_access_gate before opening the transaction and hold it across commit and post-commit queued relationship publication, serializing Node administration grants against participant enrollment approvals and settlements)",
     ),
     (
         "crates/gents-documents/src/desired_state/apply.rs::grant_selected_self_configuration",
