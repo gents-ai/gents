@@ -31,8 +31,6 @@ mod live_gate;
 mod live_goals;
 #[path = "live_inventory.rs"]
 mod live_inventory;
-#[path = "live_questions.rs"]
-mod live_questions;
 #[path = "live_related_work.rs"]
 mod live_related_work;
 #[path = "live_steering.rs"]
@@ -261,14 +259,6 @@ async fn run(root: &Path, goal: bool, editor: Option<&str>, replacement: bool) -
         )
         .with_client_signing_capability(operator.client_signing_capability()?)?,
     );
-    let questions = if editor == Some("live-questions") {
-        let ConfigAccess::Graphql(endpoint) = &access else {
-            anyhow::bail!("native questions require a served runtime");
-        };
-        Some(live_questions::Questions::prepare(root, endpoint, node, gates[0].descriptor()).await?)
-    } else {
-        None
-    };
     let related_work = if editor == Some("live-related-work") {
         let ConfigAccess::Graphql(endpoint) = &access else {
             anyhow::bail!("native related work requires a served runtime");
@@ -314,7 +304,7 @@ async fn run(root: &Path, goal: bool, editor: Option<&str>, replacement: bool) -
             .find(|row| row["nodeDid"] == node).unwrap()["agents"].as_array().unwrap().iter()
             .find(|agent| agent["isDefault"] == true).unwrap()["agentDid"].as_str().context("default Agent")?.to_owned();
         let configured_from = active_generation(&deployment, node).context("the serving runtime reports its active generation")?;
-        configure(&mut client, &mut id, Configure { node, agent: &agent, target: &target, goal, gates: &gates, editor, questions: questions.as_ref(), related_work: related_work.as_ref(), inventory: inventory.as_ref(), undo: undo.as_ref(), fault: fault.as_ref(), replacement }).await?;
+        configure(&mut client, &mut id, Configure { node, agent: &agent, target: &target, goal, gates: &gates, editor, related_work: related_work.as_ref(), inventory: inventory.as_ref(), undo: undo.as_ref(), fault: fault.as_ref(), replacement }).await?;
         if goal || !gates.is_empty() {
             wait_configuration_active(&mut client, &mut updates, &mut id, node, configured_from).await?;
         }
@@ -442,10 +432,6 @@ async fn run(root: &Path, goal: bool, editor: Option<&str>, replacement: bool) -
                 let evidence = related_work.verify(&access, root, node, session, &client_did).await?;
                 nuclei::fs::write(root.join("editor-related-work-canonical.json"), serde_json::to_vec(&evidence)?).await?;
                 projection = wait_client(&mut client, &mut updates, &mut id, "desktop_session_snapshot", json!({"nodeDid":node,"sessionId":session,"timelineLimit":40}), |value| value["turnState"] == "completed").await?;
-            } else if let Some(questions) = &questions {
-                let evidence = questions.verify(&access, root, node, session, &client_did).await?;
-                nuclei::fs::write(root.join("editor-questions-canonical.json"), serde_json::to_vec(&evidence)?).await?;
-                projection = wait_client(&mut client, &mut updates, &mut id, "desktop_session_snapshot", json!({"nodeDid":node,"sessionId":session,"timelineLimit":40}), |value| value["turnState"] == "completed" || value["turnState"] == "interrupted").await?;
             } else if matches!(scenario, "live-goal-removal" | "live-goal-replacement" | "live-goal-delivery") {
                 live_goals::verify(&access, root, node, &client_did, scenario).await?;
                 projection = wait_client(&mut client, &mut updates, &mut id, "desktop_session_snapshot", json!({"nodeDid":node,"sessionId":session,"timelineLimit":40}), |value| value["turnState"] == "completed").await?;
@@ -560,7 +546,6 @@ struct Configure<'a> {
     goal: bool,
     gates: &'a [live_gate::HeldTool],
     editor: Option<&'a str>,
-    questions: Option<&'a live_questions::Questions>,
     related_work: Option<&'a live_related_work::RelatedWork>,
     inventory: Option<&'a live_inventory::Inventory>,
     undo: Option<&'a live_undo::Undo>,
@@ -576,7 +561,6 @@ async fn configure(client: &mut Attachment, id: &mut u32, inputs: Configure<'_>)
         goal,
         gates,
         editor,
-        questions,
         related_work,
         inventory,
         undo,
@@ -646,9 +630,6 @@ async fn configure(client: &mut Attachment, id: &mut u32, inputs: Configure<'_>)
             };
             context["system_prompt"] = json!(format!("{previous}\n{instruction}\n{continuation}"));
         }
-    }
-    if let Some(questions) = questions {
-        questions.configure(&mut document, node)?;
     }
     if let Some(related_work) = related_work {
         related_work.configure(&mut document, node)?;

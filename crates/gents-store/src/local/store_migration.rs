@@ -14,9 +14,9 @@ use serde::{Deserialize, Serialize};
 use super::document_acp::DocumentAcp;
 
 pub(crate) const MARKER_PREFIX: &str = ".gents-private-backend-v";
-pub const LINEAGE_VERSION: u64 = 5;
+pub const LINEAGE_VERSION: u64 = 6;
 pub const STORE_MANIFEST_FILE: &str = ".gents-store-manifest.json";
-pub const STORE_CONTRACT_VERSION: u32 = 2;
+pub const STORE_CONTRACT_VERSION: u32 = 3;
 pub const STORAGE_BACKEND_REGOLITH: &str = "regolith";
 const MIGRATION_JOURNAL_VERSION: u32 = 1;
 
@@ -208,7 +208,6 @@ pub struct PolicyTransitionPlan {
 #[serde(deny_unknown_fields)]
 pub struct ManifestPolicyIds {
     pub household: String,
-    pub mailbox: String,
     pub client_journal: String,
     pub tool_file_change: String,
 }
@@ -217,7 +216,6 @@ impl ManifestPolicyIds {
     pub fn from_home_policy_ids(ids: &HomePolicyIds) -> Self {
         Self {
             household: ids.id(BuiltInPolicy::Household).to_owned(),
-            mailbox: ids.id(BuiltInPolicy::Mailbox).to_owned(),
             client_journal: ids.id(BuiltInPolicy::ClientJournal).to_owned(),
             tool_file_change: ids.id(BuiltInPolicy::ToolFileChange).to_owned(),
         }

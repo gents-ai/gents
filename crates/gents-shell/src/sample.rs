@@ -38,8 +38,6 @@ pub enum RowAction {
     None,
     /// A position in `App.sessions`.
     OpenSession(usize),
-    /// A position in `App.mailbox`.
-    ShowItem(usize),
     OpenDiff(usize),
     /// A position in `App.jobs`.
     OpenJob(usize),
@@ -490,8 +488,11 @@ pub(crate) fn approval(agent: &str) -> Prompt {
         kind: "gate".to_string(),
         title: format!("Allow {agent} to run `cargo test -p gents-cli`?"),
         summary: None,
-        answer: Answer::Ack,
-        dismissable: true,
+        answer: Answer::Approve {
+            tool: None,
+            always: Some("always allow `cargo test`".to_string()),
+            diff: false,
+        },
     }
 }
 
@@ -561,6 +562,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
                 },
             ]
         }
+        Intent::Close { .. } => Vec::new(),
         Intent::Send {
             tab, session, text, ..
         }
@@ -625,7 +627,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
                 },
             ]
         }
-        Intent::Dismiss { item } | Intent::Approve { item, .. } => {
+        Intent::Approve { item, .. } => {
             let Some(session) = item.strip_prefix("sample:approval:") else {
                 return Vec::new();
             };
@@ -633,29 +635,6 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
                 session: session.to_string(),
                 prompts: Vec::new(),
             }]
-        }
-        Intent::Reply { item, text, .. } => {
-            let Some(session) = item.strip_prefix("sample:approval:") else {
-                return Vec::new();
-            };
-            vec![
-                Update::Prompts {
-                    session: session.to_string(),
-                    prompts: Vec::new(),
-                },
-                Update::Item {
-                    session: session.to_string(),
-                    line: ChatLine {
-                        text: text.clone(),
-                        tone: Tone::You,
-                        item: None,
-                        change: None,
-                        under: None,
-                        tool: None,
-                        request: None,
-                    },
-                },
-            ]
         }
         Intent::WorkingTree { .. } => vec![Update::WorkingTree(Ok(Vec::new()))],
         Intent::ReadMenu(id) => vec![Update::Menu {
@@ -1391,7 +1370,6 @@ const REGULAR_KEYS: &[(&str, &str)] = &[
     ("Move between panes", "F6 / shift-F6"),
     ("The running rows", "ctrl-↑ · alt-↑"),
     ("Switch session", "ctrl-o"),
-    ("Mailbox", "ctrl-y"),
     ("New session", "ctrl-t"),
     ("Next or previous session", "ctrl-pgdn / ctrl-pgup"),
     ("Switch node", "ctrl-p, then Nodes"),
@@ -1419,7 +1397,6 @@ const VIM_KEYS: &[(&str, &str)] = &[
     ),
     ("The running rows", "ctrl-↑ · alt-↑"),
     ("Switch session", "g s"),
-    ("Mailbox", "g m"),
     ("Next or previous session", "gt / gT"),
     ("New session", ":tabnew"),
     ("Close the pane", "ctrl-w q"),
@@ -1463,7 +1440,6 @@ const EMACS_KEYS: &[(&str, &str)] = &[
     ("Move between panes", "ctrl-x o · F6 / shift-F6"),
     ("The running rows", "ctrl-↑ · alt-↑"),
     ("Switch session", "ctrl-x b"),
-    ("Mailbox", "ctrl-x m"),
     ("Next or previous session", "ctrl-x n / ctrl-x p"),
     ("New session", "ctrl-x t"),
     ("Close the pane", "ctrl-x 0"),

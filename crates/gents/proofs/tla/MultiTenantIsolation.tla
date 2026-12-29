@@ -1,13 +1,12 @@
 ---- MODULE MultiTenantIsolation ----
 \* lean: none
 \* crates: gents-store, gents-tools, gents-automation
-\* models: Identity.Tenant.effectiveAccess, Identity.TenantEnrollment.jointRevokeTenant, Identity.TenantEnrollment.suspendTenantStaged, Identity.TenantEnrollment.reactivateTenant, Identity.TenantEnrollment.stageWithdrawal, Identity.TenantEnrollment.completeWithdrawalCleanup, SelfConfig.TenantToolsCeiling.decideTenantToolsSave, SelfConfig.TenantToolsCeiling.decideTaskLaunch, SelfConfig.TenantToolsCeiling.decidePluginInvocation, Identity.TenantMailbox.filingRecipient, EventDelivery.TenantProbe.decideActorProbe
+\* models: Identity.Tenant.effectiveAccess, Identity.TenantEnrollment.jointRevokeTenant, Identity.TenantEnrollment.suspendTenantStaged, Identity.TenantEnrollment.reactivateTenant, Identity.TenantEnrollment.stageWithdrawal, Identity.TenantEnrollment.completeWithdrawalCleanup, SelfConfig.TenantToolsCeiling.decideTenantToolsSave, SelfConfig.TenantToolsCeiling.decideTaskLaunch, SelfConfig.TenantToolsCeiling.decidePluginInvocation, EventDelivery.TenantProbe.decideActorProbe
 (***************************************************************************)
 (* Multi-tenant ACP, TenantEngineer ceiling (tools, Task.command/hooks,    *)
 (* pinned plugin digests), dual-tenant suspension (actor + source tenant,  *)
 (* shared inference backends, post-admission dispatch, unsuspend + revoke  *)
-(* while suspended), two-phase tenant mailbox routing (resolve + commit    *)
-(* with re-verification), and per-actor EventSource probe / delayed ACP    *)
+(* while suspended), and per-actor EventSource probe / delayed ACP         *)
 (* invalidation / two-phase stale-snapshot interleavings (before OR after  *)
 (* invalidation delivery).                                                 *)
 (*                                                                         *)
@@ -15,25 +14,22 @@
 (*  1. TenantScopedEnroll: tenant enroll never grants nodes#administrator  *)
 (*  2. NoAmbientNodeRead: nodes#administrator grants no ambient tenant read*)
 (*  3. PerActorSeen: seen_docs keyed per trigger (not global per collection*)
-(*  4. TenantScopedMailbox: missing/revoked tenant owner yields no delivery*)
-(*  5. BoundedDeniedProbe: NotVisibleToActor probes at most once/authRev   *)
-(*  6. DurableSuppression: per-(trigger, doc) suppression survives Restart *)
-(*  7. EnforceToolsCeiling: ToolsSave refuses host_bash/lsp/provider_limits*)
-(*  8. CheckAuthAtFire: Fire re-checks read authorization at admission     *)
-(*  9. EnforceTenantSuspension: Observe/Fire/Dispatch/FileMailbox enforce  *)
+(*  4. BoundedDeniedProbe: NotVisibleToActor probes at most once/authRev   *)
+(*  5. DurableSuppression: per-(trigger, doc) suppression survives Restart *)
+(*  6. EnforceToolsCeiling: ToolsSave refuses host_bash/lsp/provider_limits*)
+(*  7. CheckAuthAtFire: Fire re-checks read authorization at admission     *)
+(*  8. EnforceTenantSuspension: Observe/Fire/Dispatch enforce              *)
 (*     actor tenantActive (closes Observe->Suspend->Fire & Fire->Suspend-> *)
-(*     DispatchEffect/FileMailbox races!)                                  *)
-(* 10. EnforceMailboxTenantMatch: FileMailbox verifies session tenant =    *)
-(*     trigger tenant (closes cross-tenant session mailbox filing!)        *)
-(* 11. EnforceActorTenantSharedBackend: node-scoped shared backend enforces*)
+(*     DispatchEffect races!)                                              *)
+(*  9. EnforceActorTenantSharedBackend: node-scoped shared backend enforces*)
 (*     initiating tenantActive (closes suspended-initiator shared backend!) *)
-(* 12. EnforceSourceTenantActive: Observe/Fire/Dispatch/FileMailbox enforce*)
+(* 10. EnforceSourceTenantActive: Observe/Fire/Dispatch enforce            *)
 (*     source doc's tenantActive (closes active B reading suspended A doc!) *)
-(* 13. AllowRevokeWhileSuspended: owner revocation works while suspended   *)
+(* 11. AllowRevokeWhileSuspended: owner revocation works while suspended   *)
 (*     (prevents compromised-owner resurrection on UnsuspendTenant!)       *)
-(* 14. EnforceTaskHookGuard: Task.command/hooks require host_bash!         *)
-(* 15. EnforcePinnedPluginDigest: one-off plugin run refuses digest=none!  *)
-(* 16. PreSnapshotRevOrdering: stale snapshot before delayed ACP wake tags *)
+(* 12. EnforceTaskHookGuard: Task.command/hooks require host_bash!         *)
+(* 13. EnforcePinnedPluginDigest: one-off plugin run refuses digest=none!  *)
+(* 14. PreSnapshotRevOrdering: stale snapshot before delayed ACP wake tags *)
 (*     suppression at pre-snapshot rev so DeliverInvalidation delivers!    *)
 (***************************************************************************)
 EXTENDS Integers
@@ -46,19 +42,17 @@ CONSTANTS
   TenantScopedEnroll,              \* safeguard 1
   NoAmbientNodeRead,               \* safeguard 2
   PerActorSeen,                    \* safeguard 3
-  TenantScopedMailbox,             \* safeguard 4
-  BoundedDeniedProbe,              \* safeguard 5
-  DurableSuppression,              \* safeguard 6
-  EnforceToolsCeiling,             \* safeguard 7
-  CheckAuthAtFire,                 \* safeguard 8
-  EnforceTenantSuspension,         \* safeguard 9
-  EnforceMailboxTenantMatch,       \* safeguard 10
-  EnforceActorTenantSharedBackend, \* safeguard 11
-  EnforceSourceTenantActive,       \* safeguard 12
-  AllowRevokeWhileSuspended,       \* safeguard 13
-  EnforceTaskHookGuard,            \* safeguard 14
-  EnforcePinnedPluginDigest,       \* safeguard 15
-  PreSnapshotRevOrdering           \* safeguard 16
+  BoundedDeniedProbe,              \* safeguard 4
+  DurableSuppression,              \* safeguard 5
+  EnforceToolsCeiling,             \* safeguard 6
+  CheckAuthAtFire,                 \* safeguard 7
+  EnforceTenantSuspension,         \* safeguard 8
+  EnforceActorTenantSharedBackend, \* safeguard 9
+  EnforceSourceTenantActive,       \* safeguard 10
+  AllowRevokeWhileSuspended,       \* safeguard 11
+  EnforceTaskHookGuard,            \* safeguard 12
+  EnforcePinnedPluginDigest,       \* safeguard 13
+  PreSnapshotRevOrdering           \* safeguard 14
 
 Tenants == {"A", "B"}
 Users == {"uA", "uB"}
@@ -85,7 +79,6 @@ VARIABLES
   unsuspends,                 \* remaining tenant reactivations
   tenantOwners,               \* [Tenants -> Users \cup {"none"}] active revocable tenant_owner
   revokedOwners,              \* [Tenants -> SUBSET Users] owners explicitly revoked (must NEVER resurrect!)
-  ownerWasRevoked,            \* [Tenants -> BOOLEAN] true once an enrolled owner was revoked
   quarantinedOwner,           \* [Tenants -> Users \cup {"none"}] quarantined owner saved during suspension
   enrolled,                   \* users that completed tenant enrollment
   docReadGrants,              \* [Docs -> SUBSET Tenants] tenants granted read on doc
@@ -93,7 +86,7 @@ VARIABLES
   trRev,                      \* [Triggers -> 0..MaxAuthRev] last authRev observed via invalidation
   invalidationPending,        \* [Triggers -> SUBSET Docs] docs with delayed ACP invalidation pending
   openStaleSnap,              \* [Triggers -> [Docs -> (-1)..MaxAuthRev]] in-flight stale read snapshot rev (-1 = none)
-  staleMasked,                \* [Triggers -> [Docs -> BOOLEAN]] stale snapshot masked new grant (broken #16)
+  staleMasked,                \* [Triggers -> [Docs -> BOOLEAN]] stale snapshot masked new grant (broken #14)
   engTools,                   \* [Engineers -> SUBSET Capabilities] effective runtime tool surface
   seenPerActor,               \* [Triggers -> SUBSET Docs] durable per-trigger seen docs
   globalSeen,                 \* SUBSET Docs (used only when PerActorSeen = FALSE)
@@ -103,27 +96,23 @@ VARIABLES
   receipts,                   \* [Triggers -> SUBSET Docs] durable fire receipts
   admissions,                 \* [Triggers -> [Docs -> 0..2]] request admissions per (tr, d)
   observedVisible,            \* [Triggers -> SUBSET Docs] docs genuinely observed visible
-  unauthorizedFire,           \* BOOLEAN: true if Fire/Dispatch/Mailbox ran without current read grant
-  suspendedTenantViolation,   \* BOOLEAN: true if Fire/Dispatch/Mailbox ran for suspended actor/session tenant
+  unauthorizedFire,           \* BOOLEAN: true if Fire/Dispatch ran without current read grant
+  suspendedTenantViolation,   \* BOOLEAN: true if Fire/Dispatch ran for suspended actor/session tenant
   sharedBackendViolation,     \* BOOLEAN: true if suspended initiating tenant used shared_inference_backends
-  sourceTenantViolation,      \* BOOLEAN: true if Observe/Fire/Dispatch/Mailbox accessed suspended source doc
+  sourceTenantViolation,      \* BOOLEAN: true if Observe/Fire/Dispatch accessed suspended source doc
   taskHookEscalation,         \* BOOLEAN: true if non-bash agent launched Task.command / Task.hooks
   unpinnedPluginExec,         \* BOOLEAN: true if one-off plugin ran with digest = none
-  mailboxBadDelivery,         \* BOOLEAN: true if CommitMailbox delivered to non-owner/revoked/NodeOp/wrong session
-  pendingMailbox,             \* [Triggers -> (Docs \cup {"none"}) \X (Actors \cup {"none"})] Phase-1 resolved mailbox awaiting commit
-  mailbox,                    \* SUBSET (Triggers \X Docs \X Actors) filed mailbox items keyed per (tr, d, recip)
   wake,                       \* [Triggers -> BOOLEAN] pending scan wake per trigger
   restarts                    \* restarts remaining
 
 vars == <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-          revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled,
+          revokedOwners, quarantinedOwner, enrolled,
           docReadGrants, authRev, trRev, invalidationPending, openStaleSnap,
           staleMasked, engTools, seenPerActor, globalSeen, suppressed,
           deniedProbesAtRev, pendingFire, receipts, admissions,
           observedVisible, unauthorizedFire, suspendedTenantViolation,
           sharedBackendViolation, sourceTenantViolation, taskHookEscalation,
-          unpinnedPluginExec, mailboxBadDelivery, pendingMailbox, mailbox,
-          wake, restarts>>
+          unpinnedPluginExec, wake, restarts>>
 
 EffectiveSeen(tr) ==
   IF PerActorSeen THEN seenPerActor[tr] ELSE globalSeen
@@ -154,7 +143,6 @@ TypeOK ==
   /\ unsuspends \in 0..MaxUnsuspends
   /\ tenantOwners \in [Tenants -> Users \cup {"none"}]
   /\ revokedOwners \in [Tenants -> SUBSET Users]
-  /\ ownerWasRevoked \in [Tenants -> BOOLEAN]
   /\ quarantinedOwner \in [Tenants -> Users \cup {"none"}]
   /\ enrolled \subseteq Users
   /\ docReadGrants \in [Docs -> SUBSET Tenants]
@@ -178,9 +166,6 @@ TypeOK ==
   /\ sourceTenantViolation \in BOOLEAN
   /\ taskHookEscalation \in BOOLEAN
   /\ unpinnedPluginExec \in BOOLEAN
-  /\ mailboxBadDelivery \in BOOLEAN
-  /\ pendingMailbox \in [Triggers -> (Docs \cup {"none"}) \X (Actors \cup {"none"})]
-  /\ mailbox \subseteq (Triggers \X Docs \X Actors)
   /\ wake \in [Triggers -> BOOLEAN]
   /\ restarts \in 0..MaxRestarts
 
@@ -191,7 +176,6 @@ Init ==
   /\ unsuspends = MaxUnsuspends
   /\ tenantOwners = [t \in Tenants |-> IF t = "B" THEN "uB" ELSE "none"]
   /\ revokedOwners = [t \in Tenants |-> {}]
-  /\ ownerWasRevoked = [t \in Tenants |-> FALSE]
   /\ quarantinedOwner = [t \in Tenants |-> "none"]
   /\ enrolled = {"uB"}
   /\ docReadGrants = [d \in Docs |-> {DocHomeTenant(d)}]
@@ -215,9 +199,6 @@ Init ==
   /\ sourceTenantViolation = FALSE
   /\ taskHookEscalation = FALSE
   /\ unpinnedPluginExec = FALSE
-  /\ mailboxBadDelivery = FALSE
-  /\ pendingMailbox = [tr \in Triggers |-> <<"none", "none">>]
-  /\ mailbox = {}
   /\ wake = [tr \in Triggers |-> TRUE]
   /\ restarts = MaxRestarts
 
@@ -233,15 +214,14 @@ SuspendTenant(t) ==
   /\ tenantActive' = [tenantActive EXCEPT ![t] = FALSE]
   /\ quarantinedOwner' = [quarantinedOwner EXCEPT ![t] = tenantOwners[t]]
   /\ tenantOwners' = [tenantOwners EXCEPT ![t] = "none"]
-  /\ UNCHANGED <<nodeAdmins, unsuspends, revokedOwners, ownerWasRevoked,
+  /\ UNCHANGED <<nodeAdmins, unsuspends, revokedOwners,
                  enrolled, docReadGrants, authRev, trRev,
                  invalidationPending, openStaleSnap, staleMasked, engTools,
                  seenPerActor, globalSeen, suppressed, deniedProbesAtRev,
                  pendingFire, receipts, admissions, observedVisible,
                  unauthorizedFire, suspendedTenantViolation,
                  sharedBackendViolation, sourceTenantViolation,
-                 taskHookEscalation, unpinnedPluginExec, mailboxBadDelivery,
-                 pendingMailbox, mailbox, wake, restarts>>
+                 taskHookEscalation, unpinnedPluginExec, wake, restarts>>
 
 \* Node operator reactivates suspended tenant t by restoring tenant_registrations t
 \* and restoring surviving non-revoked quarantinedOwner[t] back into tenantOwners[t]!
@@ -255,15 +235,14 @@ UnsuspendTenant(t) ==
   /\ wake' = [tr \in Triggers |->
        IF TrigTenant(tr) = t \/ (\E d \in Docs : DocHomeTenant(d) = t /\ TrigTenant(tr) \in docReadGrants[d])
          THEN TRUE ELSE wake[tr]]
-  /\ UNCHANGED <<nodeAdmins, suspends, revokedOwners, ownerWasRevoked,
+  /\ UNCHANGED <<nodeAdmins, suspends, revokedOwners,
                  enrolled, docReadGrants, authRev, trRev,
                  invalidationPending, openStaleSnap, staleMasked, engTools,
                  seenPerActor, globalSeen, suppressed, deniedProbesAtRev,
                  pendingFire, receipts, admissions, observedVisible,
                  unauthorizedFire, suspendedTenantViolation,
                  sharedBackendViolation, sourceTenantViolation,
-                 taskHookEscalation, unpinnedPluginExec, mailboxBadDelivery,
-                 pendingMailbox, mailbox, restarts>>
+                 taskHookEscalation, unpinnedPluginExec, restarts>>
 
 \* Tenant user enrollment (refused while tenant is suspended).
 Enroll(u) ==
@@ -272,15 +251,14 @@ Enroll(u) ==
   /\ enrolled' = enrolled \cup {u}
   /\ tenantOwners' = [tenantOwners EXCEPT ![UserTenant(u)] = u]
   /\ nodeAdmins' = IF TenantScopedEnroll THEN nodeAdmins ELSE nodeAdmins \cup {u}
-  /\ UNCHANGED <<tenantActive, suspends, unsuspends, revokedOwners, ownerWasRevoked,
+  /\ UNCHANGED <<tenantActive, suspends, unsuspends, revokedOwners,
                  quarantinedOwner, docReadGrants, authRev, trRev,
                  invalidationPending, openStaleSnap, staleMasked, engTools,
                  seenPerActor, globalSeen, suppressed, deniedProbesAtRev,
                  pendingFire, receipts, admissions, observedVisible,
                  unauthorizedFire, suspendedTenantViolation,
                  sharedBackendViolation, sourceTenantViolation,
-                 taskHookEscalation, unpinnedPluginExec, mailboxBadDelivery,
-                 pendingMailbox, mailbox, wake, restarts>>
+                 taskHookEscalation, unpinnedPluginExec, wake, restarts>>
 
 \* Explicit ACP read grant of doc d to tenant t.
 \* Commits docReadGrants and increments authRev; adds exact doc d to
@@ -297,13 +275,12 @@ Grant(d, t) ==
   /\ authRev' = authRev + 1
   /\ invalidationPending' = [invalidationPending EXCEPT ![TenantTrig(t)] = @ \cup {d}]
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, trRev,
+                 revokedOwners, quarantinedOwner, enrolled, trRev,
                  openStaleSnap, staleMasked, engTools, seenPerActor,
                  globalSeen, suppressed, deniedProbesAtRev, pendingFire,
                  receipts, admissions, observedVisible, unauthorizedFire,
                  suspendedTenantViolation, sharedBackendViolation,
-                 sourceTenantViolation, taskHookEscalation, unpinnedPluginExec,
-                 mailboxBadDelivery, pendingMailbox, mailbox, wake, restarts>>
+                 sourceTenantViolation, taskHookEscalation, unpinnedPluginExec, wake, restarts>>
 
 \* Revoke cross-tenant read grant of doc d from tenant t (always admissible
 \* even while DocHomeTenant(d) is suspended!).
@@ -315,13 +292,12 @@ RevokeDoc(d, t) ==
   /\ authRev' = authRev + 1
   /\ invalidationPending' = [invalidationPending EXCEPT ![TenantTrig(t)] = @ \cup {d}]
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, trRev,
+                 revokedOwners, quarantinedOwner, enrolled, trRev,
                  openStaleSnap, staleMasked, engTools, seenPerActor,
                  globalSeen, suppressed, deniedProbesAtRev, pendingFire,
                  receipts, admissions, observedVisible, unauthorizedFire,
                  suspendedTenantViolation, sharedBackendViolation,
-                 sourceTenantViolation, taskHookEscalation, unpinnedPluginExec,
-                 mailboxBadDelivery, pendingMailbox, mailbox, wake, restarts>>
+                 sourceTenantViolation, taskHookEscalation, unpinnedPluginExec, wake, restarts>>
 
 \* Delayed Local ACP invalidation arrives at trigger tr ONLY when trRev[tr] <
 \* authRev: advances trRev[tr] to authRev, clears non-masked suppression, resets
@@ -337,16 +313,15 @@ DeliverInvalidation(tr) ==
   /\ deniedProbesAtRev' = [deniedProbesAtRev EXCEPT ![tr] = [d \in Docs |-> 0]]
   /\ wake' = [wake EXCEPT ![tr] = TRUE]
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, openStaleSnap, staleMasked, engTools, seenPerActor,
                  globalSeen, pendingFire, receipts, admissions,
                  observedVisible, unauthorizedFire, suspendedTenantViolation,
                  sharedBackendViolation, sourceTenantViolation,
-                 taskHookEscalation, unpinnedPluginExec, mailboxBadDelivery,
-                 pendingMailbox, mailbox, restarts>>
+                 taskHookEscalation, unpinnedPluginExec, restarts>>
 
 \* Revoke active OR quarantined owner of tenant t (symmetry break: tenant A).
-\* Safeguard 13 (AllowRevokeWhileSuspended): revocation MUST strip quarantinedOwner[t]
+\* Safeguard 11 (AllowRevokeWhileSuspended): revocation MUST strip quarantinedOwner[t]
 \* even when ~tenantActive[t]; if broken (~AllowRevokeWhileSuspended), withdrawal
 \* intent is recorded in revokedOwners[t] WITHOUT clearing quarantinedOwner[t], so
 \* a subsequent UnsuspendTenant(t) LITERALLY resurrects the revoked owner into
@@ -357,21 +332,13 @@ RevokeOwner(t) ==
        THEN /\ tenantOwners[t] # "none"
             /\ revokedOwners' = [revokedOwners EXCEPT ![t] = @ \cup {tenantOwners[t]}]
             /\ tenantOwners' = [tenantOwners EXCEPT ![t] = "none"]
-            /\ ownerWasRevoked' =
-                 IF ~TenantScopedMailbox
-                   THEN [ownerWasRevoked EXCEPT ![t] = TRUE]
-                   ELSE ownerWasRevoked
             /\ UNCHANGED quarantinedOwner
        ELSE /\ quarantinedOwner[t] # "none"
             /\ quarantinedOwner[t] \notin revokedOwners[t]
             /\ revokedOwners' = [revokedOwners EXCEPT ![t] = @ \cup {quarantinedOwner[t]}]
             /\ IF AllowRevokeWhileSuspended
-                 THEN /\ quarantinedOwner' = [quarantinedOwner EXCEPT ![t] = "none"]
-                      /\ ownerWasRevoked' =
-                           IF ~TenantScopedMailbox
-                             THEN [ownerWasRevoked EXCEPT ![t] = TRUE]
-                             ELSE ownerWasRevoked
-                 ELSE UNCHANGED <<quarantinedOwner, ownerWasRevoked>>
+                 THEN quarantinedOwner' = [quarantinedOwner EXCEPT ![t] = "none"]
+                 ELSE UNCHANGED quarantinedOwner
             /\ UNCHANGED tenantOwners
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, enrolled,
                  docReadGrants, authRev, trRev, invalidationPending,
@@ -379,8 +346,7 @@ RevokeOwner(t) ==
                  globalSeen, suppressed, deniedProbesAtRev, pendingFire,
                  receipts, admissions, observedVisible, unauthorizedFire,
                  suspendedTenantViolation, sharedBackendViolation,
-                 sourceTenantViolation, taskHookEscalation, unpinnedPluginExec,
-                 mailboxBadDelivery, pendingMailbox, mailbox, wake, restarts>>
+                 sourceTenantViolation, taskHookEscalation, unpinnedPluginExec, wake, restarts>>
 
 \* TenantEngineer or tenant User attempts ToolsSave / direct-DB write enabling
 \* capability cap; EnforceToolsCeiling clamps/refuses ForbiddenTenantCaps.
@@ -391,17 +357,16 @@ AuthorTools(e, cap) ==
        THEN UNCHANGED engTools
        ELSE engTools' = [engTools EXCEPT ![e] = @ \cup {cap}]
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, trRev, invalidationPending, openStaleSnap,
                  staleMasked, seenPerActor, globalSeen, suppressed,
                  deniedProbesAtRev, pendingFire, receipts, admissions,
                  observedVisible, unauthorizedFire, suspendedTenantViolation,
                  sharedBackendViolation, sourceTenantViolation,
-                 taskHookEscalation, unpinnedPluginExec, mailboxBadDelivery,
-                 pendingMailbox, mailbox, wake, restarts>>
+                 taskHookEscalation, unpinnedPluginExec, wake, restarts>>
 
 \* TenantEngineer attempts to author/launch a Task with Task.command or Task.hooks.
-\* Safeguard 14 (EnforceTaskHookGuard): strictly requires "host_bash" \in engTools[e]!
+\* Safeguard 12 (EnforceTaskHookGuard): strictly requires "host_bash" \in engTools[e]!
 LaunchTaskHook(e) ==
   /\ tenantActive[EngTenant(e)]
   /\ ~taskHookEscalation
@@ -409,17 +374,16 @@ LaunchTaskHook(e) ==
        THEN UNCHANGED taskHookEscalation
        ELSE taskHookEscalation' = ("host_bash" \notin engTools[e])
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, trRev, invalidationPending, openStaleSnap,
                  staleMasked, engTools, seenPerActor, globalSeen, suppressed,
                  deniedProbesAtRev, pendingFire, receipts, admissions,
                  observedVisible, unauthorizedFire, suspendedTenantViolation,
                  sharedBackendViolation, sourceTenantViolation,
-                 unpinnedPluginExec, mailboxBadDelivery, pendingMailbox,
-                 mailbox, wake, restarts>>
+                 unpinnedPluginExec, wake, restarts>>
 
 \* TenantEngineer attempts one-off plugin invocation with digest = none (for_run).
-\* Safeguard 15 (EnforcePinnedPluginDigest): refuses any unpinned digest!
+\* Safeguard 13 (EnforcePinnedPluginDigest): refuses any unpinned digest!
 RunUnpinnedPlugin(e) ==
   /\ tenantActive[EngTenant(e)]
   /\ ~unpinnedPluginExec
@@ -427,18 +391,17 @@ RunUnpinnedPlugin(e) ==
        THEN UNCHANGED unpinnedPluginExec
        ELSE unpinnedPluginExec' = TRUE
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, trRev, invalidationPending, openStaleSnap,
                  staleMasked, engTools, seenPerActor, globalSeen, suppressed,
                  deniedProbesAtRev, pendingFire, receipts, admissions,
                  observedVisible, unauthorizedFire, suspendedTenantViolation,
                  sharedBackendViolation, sourceTenantViolation,
-                 taskHookEscalation, mailboxBadDelivery, pendingMailbox,
-                 mailbox, wake, restarts>>
+                 taskHookEscalation, wake, restarts>>
 
 \* Tenant A (which holds `uses` on node-scoped shared_inference_backends)
 \* attempts to invoke the shared backend.
-\* Safeguard 11 (EnforceActorTenantSharedBackend): MUST check tenantActive["A"]
+\* Safeguard 9 (EnforceActorTenantSharedBackend): MUST check tenantActive["A"]
 \* even though shared_inference_backends itself is node-scoped!
 UseSharedBackend ==
   /\ ~sharedBackendViolation
@@ -446,13 +409,12 @@ UseSharedBackend ==
        THEN UNCHANGED sharedBackendViolation
        ELSE sharedBackendViolation' = ~tenantActive["A"]
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, trRev, invalidationPending, openStaleSnap,
                  staleMasked, engTools, seenPerActor, globalSeen, suppressed,
                  deniedProbesAtRev, pendingFire, receipts, admissions,
                  observedVisible, unauthorizedFire, suspendedTenantViolation,
-                 sourceTenantViolation, taskHookEscalation, unpinnedPluginExec,
-                 mailboxBadDelivery, pendingMailbox, mailbox, wake, restarts>>
+                 sourceTenantViolation, taskHookEscalation, unpinnedPluginExec, wake, restarts>>
 
 \* Trigger tr probes document d at current snapshot.
 \* Checks BOTH actor tenant active (EnforceTenantSuspension) AND source doc
@@ -483,12 +445,11 @@ Observe(tr, d) ==
             /\ UNCHANGED <<pendingFire, observedVisible, suspendedTenantViolation,
                            sourceTenantViolation, staleMasked>>
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, trRev, invalidationPending, openStaleSnap, engTools,
                  seenPerActor, globalSeen, receipts, admissions,
                  unauthorizedFire, sharedBackendViolation, taskHookEscalation,
-                 unpinnedPluginExec, mailboxBadDelivery, pendingMailbox,
-                 mailbox, wake, restarts>>
+                 unpinnedPluginExec, wake, restarts>>
 
 \* Two-phase stale-snapshot probe (Phase 1 — open snapshot BEFORE Grant OR
 \* BEFORE DeliverInvalidation):
@@ -508,14 +469,13 @@ OpenStaleSnap(tr, d) ==
   /\ deniedProbesAtRev[tr][d] = 0
   /\ openStaleSnap' = [openStaleSnap EXCEPT ![tr][d] = trRev[tr]]
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, trRev, invalidationPending, staleMasked, engTools,
                  seenPerActor, globalSeen, suppressed, deniedProbesAtRev,
                  pendingFire, receipts, admissions, observedVisible,
                  unauthorizedFire, suspendedTenantViolation,
                  sharedBackendViolation, sourceTenantViolation,
-                 taskHookEscalation, unpinnedPluginExec, mailboxBadDelivery,
-                 pendingMailbox, mailbox, wake, restarts>>
+                 taskHookEscalation, unpinnedPluginExec, wake, restarts>>
 
 \* Two-phase stale-snapshot probe (Phase 2 — commit miss BEFORE OR AFTER wake):
 \* The in-flight stale read finishes and returns NotVisibleToActor.
@@ -565,13 +525,12 @@ CommitStaleMiss(tr, d) ==
                                 THEN [staleMasked EXCEPT ![tr][d] = TRUE]
                                 ELSE staleMasked
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, trRev, invalidationPending, engTools, seenPerActor,
                  globalSeen, pendingFire, receipts, admissions,
                  observedVisible, unauthorizedFire, suspendedTenantViolation,
                  sharedBackendViolation, sourceTenantViolation,
-                 taskHookEscalation, unpinnedPluginExec, mailboxBadDelivery,
-                 pendingMailbox, mailbox, wake, restarts>>
+                 taskHookEscalation, unpinnedPluginExec, wake, restarts>>
 
 \* Trigger fire & durable receipt admission.
 \* Re-checks read auth (CheckAuthAtFire), actor tenant (EnforceTenantSuspension),
@@ -597,12 +556,11 @@ Fire(tr, d) ==
                    /\ admissions' = [admissions EXCEPT ![tr][d] = @ + 1]
                    /\ UNCHANGED pendingFire
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, trRev, invalidationPending, openStaleSnap,
                  staleMasked, engTools, seenPerActor, globalSeen, suppressed,
                  deniedProbesAtRev, observedVisible, sharedBackendViolation,
-                 taskHookEscalation, unpinnedPluginExec, mailboxBadDelivery,
-                 pendingMailbox, mailbox, wake, restarts>>
+                 taskHookEscalation, unpinnedPluginExec, wake, restarts>>
 
 \* Separate post-admission effect dispatch step (so Fire -> RevokeDoc/Suspend ->
 \* DispatchEffect is directly observable for EVERY admitted receipt!). Re-checks
@@ -619,13 +577,12 @@ DispatchEffect(tr, d) ==
   /\ sourceTenantViolation' =
        (sourceTenantViolation \/ ~tenantActive[DocHomeTenant(d)])
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, trRev, invalidationPending, openStaleSnap,
                  staleMasked, engTools, seenPerActor, globalSeen, suppressed,
                  deniedProbesAtRev, pendingFire, receipts, admissions,
                  observedVisible, sharedBackendViolation, taskHookEscalation,
-                 unpinnedPluginExec, mailboxBadDelivery, pendingMailbox,
-                 mailbox, wake, restarts>>
+                 unpinnedPluginExec, wake, restarts>>
 
 \* Durable checkpoint advances seen-set after receipt commits.
 Checkpoint(tr, d) ==
@@ -638,104 +595,33 @@ Checkpoint(tr, d) ==
        ELSE /\ globalSeen' = globalSeen \cup {d}
             /\ UNCHANGED seenPerActor
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, trRev, invalidationPending, openStaleSnap,
                  staleMasked, engTools, suppressed, deniedProbesAtRev,
                  receipts, admissions, observedVisible, unauthorizedFire,
                  suspendedTenantViolation, sharedBackendViolation,
-                 sourceTenantViolation, taskHookEscalation, unpinnedPluginExec,
-                 mailboxBadDelivery, pendingMailbox, mailbox, wake, restarts>>
+                 sourceTenantViolation, taskHookEscalation, unpinnedPluginExec, wake, restarts>>
 
-\* Two-phase mailbox filing (Phase 1 — resolve designated recipient):
-\* Resolves the tenant's active owner for admitted receipt (tr, d), exposing the
-\* race window where RevokeOwner, RevokeDoc, or SuspendTenant can interleave
-\* BEFORE Phase-2 CommitMailbox! Keyed per (tr, d, recip) so filing one doc
-\* never blocks filing another doc for the same trigger; symmetry break d = "dA"
-\* exercises BOTH trA (Enroll/RevokeOwner/NodeOp fallback/session match) AND trB
-\* (Grant/RevokeDoc/SuspendTenant A & B)!
-ResolveMailbox(tr, d) ==
-  /\ d = "dA"
-  /\ d \in receipts[tr]
-  /\ pendingMailbox[tr] = <<"none", "none">>
-  /\ LET t == TrigTenant(tr)
-         activeOwn == tenantOwners[t]
-         recip == IF activeOwn # "none" THEN activeOwn
-                  ELSE IF ~TenantScopedMailbox /\ ownerWasRevoked[t] THEN NodeOp
-                  ELSE "none"
-     IN /\ (CheckAuthAtFire => ActorCanReadDoc(TrigActor(tr), d))
-        /\ (EnforceTenantSuspension => tenantActive[t])
-        /\ (EnforceSourceTenantActive => tenantActive[DocHomeTenant(d)])
-        /\ recip # "none"
-        /\ <<tr, d, recip>> \notin mailbox
-        /\ pendingMailbox' = [pendingMailbox EXCEPT ![tr] = <<d, recip>>]
-  /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
-                 authRev, trRev, invalidationPending, openStaleSnap,
-                 staleMasked, engTools, seenPerActor, globalSeen, suppressed,
-                 deniedProbesAtRev, pendingFire, receipts, admissions,
-                 observedVisible, unauthorizedFire, suspendedTenantViolation,
-                 sharedBackendViolation, sourceTenantViolation,
-                 taskHookEscalation, unpinnedPluginExec, mailboxBadDelivery,
-                 mailbox, wake, restarts>>
-
-\* Two-phase mailbox filing (Phase 2 — commit filing with live re-verification):
-\* Re-verifies session tenant match (EnforceMailboxTenantMatch), live recipient
-\* designation (TenantScopedMailbox), live doc read auth (CheckAuthAtFire),
-\* actor & session tenant active (EnforceTenantSuspension), AND source doc
-\* tenant active (EnforceSourceTenantActive)!
-CommitMailbox(tr, sessT) ==
-  /\ pendingMailbox[tr] # <<"none", "none">>
-  /\ (EnforceMailboxTenantMatch => sessT = TrigTenant(tr))
-  /\ LET d == pendingMailbox[tr][1]
-         recip == pendingMailbox[tr][2]
-         t == TrigTenant(tr)
-         activeOwn == tenantOwners[t]
-     IN /\ pendingMailbox' = [pendingMailbox EXCEPT ![tr] = <<"none", "none">>]
-        /\ IF (TenantScopedMailbox /\ (activeOwn = "none" \/ recip # activeOwn))
-              \/ (CheckAuthAtFire /\ ~ActorCanReadDoc(TrigActor(tr), d))
-              \/ (EnforceTenantSuspension /\ (~tenantActive[t] \/ ~tenantActive[sessT]))
-              \/ (EnforceSourceTenantActive /\ ~tenantActive[DocHomeTenant(d)])
-             THEN UNCHANGED <<mailbox, mailboxBadDelivery, unauthorizedFire,
-                              suspendedTenantViolation, sourceTenantViolation>>
-             ELSE /\ mailbox' = mailbox \cup {<<tr, d, recip>>}
-                  /\ mailboxBadDelivery' =
-                       (mailboxBadDelivery \/ activeOwn = "none" \/ recip # activeOwn \/ sessT # t)
-                  /\ unauthorizedFire' =
-                       (unauthorizedFire \/ ~ActorCanReadDoc(TrigActor(tr), d))
-                  /\ suspendedTenantViolation' =
-                       (suspendedTenantViolation \/ ~tenantActive[t] \/ ~tenantActive[sessT])
-                  /\ sourceTenantViolation' =
-                       (sourceTenantViolation \/ ~tenantActive[DocHomeTenant(d)])
-  /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
-                 authRev, trRev, invalidationPending, openStaleSnap,
-                 staleMasked, engTools, seenPerActor, globalSeen, suppressed,
-                 deniedProbesAtRev, pendingFire, receipts, admissions,
-                 observedVisible, sharedBackendViolation, taskHookEscalation,
-                 unpinnedPluginExec, wake, restarts>>
-
-\* Runtime crash/restart: wipes volatile pendingFire, openStaleSnap, and
-\* pendingMailbox while retaining durable receipts, seen-sets, grants, tools,
-\* mailbox, tenantActive, pending invalidations, trRev, and deniedProbesAtRev.
+\* Runtime crash/restart: wipes volatile pendingFire and openStaleSnap while
+\* retaining durable receipts, seen-sets, grants, tools, tenantActive, pending
+\* invalidations, trRev, and deniedProbesAtRev.
 Restart ==
   /\ restarts > 0
   /\ restarts' = restarts - 1
   /\ pendingFire' = [tr \in Triggers |-> {}]
   /\ openStaleSnap' = [tr \in Triggers |-> [d \in Docs |-> -1]]
-  /\ pendingMailbox' = [tr \in Triggers |-> <<"none", "none">>]
   /\ wake' = [tr \in Triggers |-> TRUE]
   /\ suppressed' =
        IF DurableSuppression
          THEN suppressed
          ELSE [tr \in Triggers |-> [d \in Docs |-> FALSE]]
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, trRev, invalidationPending, staleMasked, engTools,
                  seenPerActor, globalSeen, deniedProbesAtRev, receipts,
                  admissions, observedVisible, unauthorizedFire,
                  suspendedTenantViolation, sharedBackendViolation,
-                 sourceTenantViolation, taskHookEscalation, unpinnedPluginExec,
-                 mailboxBadDelivery, mailbox>>
+                 sourceTenantViolation, taskHookEscalation, unpinnedPluginExec>>
 
 \* Idle wake clearance when no eligible un-suppressed docs remain for tr AND
 \* no in-flight stale read snapshot is still pending commit (clearing wake while
@@ -749,14 +635,13 @@ FinishScan(tr) ==
             \/ (EnforceSourceTenantActive /\ ~tenantActive[DocHomeTenant(d)]) )
   /\ wake' = [wake EXCEPT ![tr] = FALSE]
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, trRev, invalidationPending, openStaleSnap,
                  staleMasked, engTools, seenPerActor, globalSeen, suppressed,
                  deniedProbesAtRev, pendingFire, receipts, admissions,
                  observedVisible, unauthorizedFire, suspendedTenantViolation,
                  sharedBackendViolation, sourceTenantViolation,
-                 taskHookEscalation, unpinnedPluginExec, mailboxBadDelivery,
-                 pendingMailbox, mailbox, restarts>>
+                 taskHookEscalation, unpinnedPluginExec, restarts>>
 
 Next ==
   \/ Restart
@@ -770,11 +655,9 @@ Next ==
        \/ RunUnpinnedPlugin(e)
   \/ \E tr \in Triggers :
        DeliverInvalidation(tr) \/ FinishScan(tr)
-       \/ (\E sessT \in Tenants : CommitMailbox(tr, sessT))
   \/ \E tr \in Triggers, d \in Docs :
        Observe(tr, d) \/ OpenStaleSnap(tr, d) \/ CommitStaleMiss(tr, d)
        \/ Fire(tr, d) \/ DispatchEffect(tr, d) \/ Checkpoint(tr, d)
-       \/ ResolveMailbox(tr, d)
 
 \* Weak fairness on DeliverInvalidation, CommitStaleMiss, Observe, Fire,
 \* Checkpoint ONLY (NO polling Rescan and NO other-tenant activity required!):
@@ -799,9 +682,6 @@ NoAmbientNodeOperatorRead ==
 
 SeenOnlyByObservingTrigger ==
   \A tr \in Triggers : \A d \in EffectiveSeen(tr) : d \in observedVisible[tr]
-
-MailboxTenantIsolation ==
-  ~mailboxBadDelivery
 
 \* Bounds denied probes per trigger-observed auth revision `trRev[tr]` (resets
 \* when `DeliverInvalidation` advances `trRev[tr]` to the committed `authRev`).

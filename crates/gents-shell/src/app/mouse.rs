@@ -10,7 +10,6 @@ use crate::draw::agent::{first_line, message_box_area, slash_area, slash_items, 
 use crate::draw::layers::{jump_rows, list_area};
 use crate::draw::list::{self, row_at};
 use crate::draw::panel;
-use crate::draw::sessions::mailbox_lines;
 use crate::draw::sidebar::{self, first_diff_row, scope_at, scope_y};
 use crate::draw::status::node_at;
 use crate::keys::Action;
@@ -143,17 +142,9 @@ impl App {
         }
     }
 
-    /// Follows `sessions::draw`: each box's rows scroll with its selection.
+    /// Follows `sessions::draw`: the list scrolls with its selection.
     fn click_sessions(&mut self, rect: Rect, at: Position) {
-        let (sessions, rows) = self.left_boxes(rect);
-        if rows.contains(at) {
-            let lines = mailbox_lines(self, rows.width);
-            let shown = list::shown(&lines, rows.height, self.mailbox_sel);
-            if let Some(line) = shown.get(usize::from(at.y - rows.y)) {
-                self.show_item(line.row);
-            }
-            return;
-        }
+        let sessions = crate::layout::inside(rect);
         let rows = self.visible_rows(Pane::Sessions, sessions);
         if !rows.contains(at) {
             return;
@@ -163,7 +154,6 @@ impl App {
         let shown = list::shown(&lines, rows.height, Some(self.sessions_sel));
         let row = shown.get(usize::from(at.y - rows.y)).map(|line| line.row);
         if let Some(row) = row.filter(|&row| session_rows[row].selectable()) {
-            self.mailbox_sel = None;
             self.sessions_sel = row;
             self.activate_session_row();
         }

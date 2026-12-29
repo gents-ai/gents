@@ -30,7 +30,7 @@ const RUNNING_HINT_MIN_W: u16 = 64;
 /// The key that selects the running rows from the message box, named in the strip's corner.
 const SELECT_RUNNING: &str = "ctrl-↑ select";
 
-pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
+pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) -> Option<String> {
     header(app, Rect::new(area.x + 2, area.y, area.width - 4, 1), buf);
 
     let tab = &app.tabs[app.active];
@@ -62,9 +62,12 @@ pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     }
     running_rows(app, tab, area, buf);
     let typing = app.focus == Pane::Panel && app.ctx() == KeyCtx::Input;
+    let mut drawn_prompt = None;
     if let Some((shown, rect)) = app.panel_area(area) {
         let focused = app.focus == Pane::Panel && app.ctx() != KeyCtx::SearchLine && !typing;
-        panel::draw(buf, rect, &shown, focused);
+        if panel::draw(buf, rect, &shown, focused) {
+            drawn_prompt = app.active_prompts().first().map(|p| p.item.clone());
+        }
         if let Some(selection) = app
             .selection
             .filter(|selection| selection.surface == SelectionSurface::Panel)
@@ -77,7 +80,9 @@ pub fn draw(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     }
     if let Some(selected) = app.slash {
         slash_list(app, selected, area, buf);
+        drawn_prompt = None;
     }
+    drawn_prompt
 }
 
 fn opening(app: &App, tab: &Tab, since: Instant, rows: Rect, buf: &mut Buffer) {
@@ -462,12 +467,9 @@ fn message_box(app: &App, area: Rect, focused: bool, buf: &mut Buffer) {
     let inside = area.inner(Margin::new(PAD_X, app.box_pad()));
     let caption = u16::from(app.box_caption());
     let editing = tab.editing.as_ref().map(|_| EDITING.to_string());
-    if let Some(answering) = editing
-        .or_else(|| app.answering(usize::from(inside.width)))
-        .filter(|_| caption > 0)
-    {
+    if let Some(editing) = editing.filter(|_| caption > 0) {
         let room = usize::from(inside.width);
-        buf.set_stringn(inside.x, inside.y, answering, room, theme::tone(Tone::Warn));
+        buf.set_stringn(inside.x, inside.y, editing, room, theme::tone(Tone::Warn));
     }
     let y = inside.y + caption;
     let label = theme::tone(Tone::Label);

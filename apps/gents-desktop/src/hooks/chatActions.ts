@@ -269,7 +269,7 @@ export function createChatActions({
     if (submissionInFlight) return null;
     const node = nodeOrFirst(stores.fleet.getState(), store.getState().nodeDid);
     if (!node || (!content.trim() && !attachments.length)) return null;
-    const { sessionId: selectedSessionId, mailboxRoute } = store.getState();
+    const { sessionId: selectedSessionId } = store.getState();
     const held = heldFor(readSession(stores.session), selectedSessionId, node.nodeDid);
     const submittedBehind = held?.latestRequestId
       ? {
@@ -327,14 +327,12 @@ export function createChatActions({
           content,
           attachments,
           delivery: status.kind === "queue" ? (followUp ?? null) : null,
-          causedBySourceDocId: mailboxRoute?.itemId ?? null,
           cwd,
         },
         selectedSessionId,
         status.kind === "queue",
         (result, draft) =>
           applyChatResult(result, draft, intent, acceptsView, submittedBehind),
-        undefined,
         (draft) => {
           savedRequestId = draft.requestId;
           if (drawnInTranscript(draft, draft.nodeDid, draft.sessionId))

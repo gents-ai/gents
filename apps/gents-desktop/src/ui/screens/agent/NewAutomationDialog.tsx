@@ -527,7 +527,7 @@ export function AutomationForm({
         <Textarea
           aria-label="What the agent should do"
           autoFocus={Boolean(start)}
-          placeholder="What should the agent do? For example: read the mailbox items from the last day and post a short digest."
+          placeholder="What should the agent do? For example: review recent sessions and summarize open follow-ups."
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
           className={cn(

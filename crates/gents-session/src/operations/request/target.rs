@@ -1,14 +1,12 @@
-use gents_documents::mailbox_write_decl::MailboxAction;
 use gents_protocol::document_query::fields::{agent, default_agent_selection, node, tenant};
 use gents_protocol::document_query::{
     get as field, rows, Collection, Filter, Query, QuerySet, Selection,
 };
-use gents_protocol::operations::request::{MailboxCauseRefusal, RequestOperationError};
+use gents_protocol::operations::request::RequestOperationError;
 use gents_store::config_client::ConfigAccess;
 use gents_store::identity::NodeIdentity;
 
 use crate::request::lifecycle::{ClientSubmissionError, UserMessageInputError};
-use crate::session::mailbox::MailboxStatus;
 
 pub(super) fn nonblank(value: Option<String>) -> Option<String> {
     value
@@ -202,52 +200,4 @@ pub(super) async fn resolve_agent(
         }
     }
     Ok(agent_did)
-}
-
-pub(super) async fn validate_mailbox_cause(
-    access: &ConfigAccess,
-    item_id: &str,
-    requester_did: &str,
-    node_did: &str,
-    agent_did: &str,
-    session_id: &str,
-) -> Result<(), RequestOperationError> {
-    let refuse = |refusal| {
-        Err(RequestOperationError::MailboxCause {
-            item_id: item_id.to_owned(),
-            refusal,
-        })
-    };
-    let Some(item) = crate::session::mailbox::load_mailbox_item_with_access(access, item_id)
-        .await
-        .map_err(RequestOperationError::passthrough)?
-    else {
-        return refuse(MailboxCauseRefusal::NotOneItem);
-    };
-    if item.parsed_status() != Some(MailboxStatus::Open) {
-        return refuse(MailboxCauseRefusal::Closed);
-    }
-    if !matches!(
-        item.parsed_action(),
-        Some(MailboxAction::StartRequest | MailboxAction::WriteDocument)
-    ) {
-        return refuse(MailboxCauseRefusal::NotCompose);
-    }
-    if item.target_node_did != node_did || item.target_agent_did != agent_did {
-        return refuse(MailboxCauseRefusal::OtherAgent);
-    }
-    if let Some(expected_session) = item
-        .session_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        if item.requester_did != requester_did {
-            return refuse(MailboxCauseRefusal::OtherRequester);
-        }
-        if expected_session != session_id {
-            return refuse(MailboxCauseRefusal::OtherSession);
-        }
-    }
-    Ok(())
 }
