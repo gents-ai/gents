@@ -679,8 +679,7 @@ impl ConfigApplyTxn<'_> {
                 )
                 .await?
                 .map_err(native_relationship_error)?;
-                self.changed_relationships
-                    .store(true, std::sync::atomic::Ordering::Release);
+                self.record_access_change(links.iter().map(|link| link.collection));
                 Ok(())
             }
             TxnBackend::Http {
@@ -1069,8 +1068,7 @@ impl ConfigApplyTxn<'_> {
                     )
                     .await?
                     .map_err(native_relationship_error)?;
-                    self.changed_relationships
-                        .store(true, std::sync::atomic::Ordering::Release);
+                    self.record_access_change([collection]);
                     if delete {
                         self.record_staged_revocation(
                             crate::config_client::relationship_fence::StagedRevocation {
