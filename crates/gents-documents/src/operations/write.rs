@@ -182,6 +182,15 @@ pub async fn write(
     commit: bool,
 ) -> Result<DocumentReceipt, WriteFailure> {
     if commit {
+        let _enrollment_gate = match write.target {
+            SelfConfigTarget::Agent
+            | SelfConfigTarget::AgentContext
+            | SelfConfigTarget::Tools
+            | SelfConfigTarget::AgentTarget => {
+                gents_store::identity::lock_client_access_gate_for_access(access).await
+            }
+            _ => None,
+        };
         access
             .transact_write(operation, |txn| {
                 Box::pin(write_in_txn(txn, write, validate, policy, commit))
@@ -257,6 +266,15 @@ async fn save_whole_value(
         node_binding: None,
     };
     let value = &value;
+    let _enrollment_gate = match target {
+        SelfConfigTarget::Agent
+        | SelfConfigTarget::AgentContext
+        | SelfConfigTarget::Tools
+        | SelfConfigTarget::AgentTarget => {
+            gents_store::identity::lock_client_access_gate_for_access(access).await
+        }
+        _ => None,
+    };
     access
         .transact_write(operation, |txn| {
             Box::pin(async move {

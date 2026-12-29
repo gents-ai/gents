@@ -99,7 +99,7 @@ export function createJoinRequestSharing({
         api.decideJoinRequest({
           nodeDid,
           requestId,
-          decision: { kind: "approve", leaseSeconds },
+          decision: { kind: "approve", leaseSeconds, level: "operator" },
         }),
       ),
     deny: (nodeDid, requestId) =>
