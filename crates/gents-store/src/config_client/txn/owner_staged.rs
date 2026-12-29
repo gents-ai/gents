@@ -688,13 +688,14 @@ impl ConfigApplyTxn<'_> {
         match existing_rows {
             [] => {}
             [row] => {
-                use serde::Deserialize as _;
-                let matches_seed = row["owner_did"].as_str() == Some(seed.owner_did.as_str())
-                    && row["source_collection"].as_str() == Some(seed.source_collection.as_str())
-                    && gents_protocol::event_delivery::EventConsumer::deserialize(&row["consumer"])
-                        .ok()
-                        .as_ref()
-                        == Some(&seed.consumer);
+                let matches_seed =
+                    gents_protocol::event_delivery::EventConsumer::verified_cursor_scope(
+                        &seed.owner_did,
+                        row,
+                    )
+                    .is_some_and(|(consumer, source_collection)| {
+                        consumer == seed.consumer && source_collection == seed.source_collection
+                    });
                 if matches_seed {
                     if let Some(doc_id) = row["_docID"].as_str().filter(|id| !id.is_empty()) {
                         let after = row["after"]

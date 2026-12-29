@@ -40,6 +40,25 @@ impl EventConsumer {
             ),
         }
     }
+
+    pub fn verified_cursor_scope<'v>(
+        node_did: &str,
+        row: &'v serde_json::Value,
+    ) -> Option<(Self, &'v str)> {
+        let cursor_key = row.get("cursor_key").and_then(serde_json::Value::as_str)?;
+        let owner_did = row.get("owner_did").and_then(serde_json::Value::as_str)?;
+        let source_collection = row
+            .get("source_collection")
+            .and_then(serde_json::Value::as_str)?;
+        if owner_did != node_did || source_collection.is_empty() {
+            return None;
+        }
+        let consumer = Self::deserialize(row.get("consumer")?).ok()?;
+        if cursor_key != consumer.cursor_key(owner_did, source_collection) {
+            return None;
+        }
+        Some((consumer, source_collection))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

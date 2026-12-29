@@ -2,7 +2,6 @@ use std::borrow::Cow;
 
 use identity::Did;
 use rapidhash::{RapidHashMap, RapidHashSet};
-use serde::Deserialize;
 use serde_json::Value;
 
 use super::apply_txn::TxnBackend;
@@ -30,24 +29,10 @@ fn text<'v>(row: &'v Value, field: &str) -> &'v str {
     row.get(field).and_then(Value::as_str).unwrap_or_default()
 }
 
-fn event_source_cursor_tenant_id(node_did: &str, row: &Value) -> Option<String> {
-    let cursor_key = text(row, "cursor_key");
-    let owner_did = text(row, "owner_did");
-    let source_collection = text(row, "source_collection");
-    if owner_did != node_did || source_collection.is_empty() {
-        return None;
-    }
-    let consumer =
-        gents_protocol::event_delivery::EventConsumer::deserialize(row.get("consumer")?).ok()?;
-    if cursor_key != consumer.cursor_key(owner_did, source_collection) {
-        return None;
-    }
-    Some(consumer.tenant_id().unwrap_or_default().to_owned())
-}
-
 fn row_tenant_id<'v>(collection: &str, node_did: &str, row: &'v Value) -> Option<Cow<'v, str>> {
     if collection == gents_protocol::schemas::EVENT_SOURCE_CURSOR_NAME {
-        return event_source_cursor_tenant_id(node_did, row).map(Cow::Owned);
+        return gents_protocol::event_delivery::EventConsumer::verified_cursor_scope(node_did, row)
+            .map(|(consumer, _)| Cow::Owned(consumer.tenant_id().unwrap_or_default().to_owned()));
     }
     Some(Cow::Borrowed(text(row, "tenant_id")))
 }

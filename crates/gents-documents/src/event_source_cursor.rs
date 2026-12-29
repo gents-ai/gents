@@ -380,6 +380,7 @@ pub(crate) struct ResolvedConsumerBinding {
     pub filter: Option<String>,
 }
 
+#[derive(Debug)]
 pub(crate) enum CursorLoad {
     Found(CursorRecord),
     UndecodableContained { doc_id: String },
@@ -431,6 +432,14 @@ pub(crate) async fn inspect_for_source(
             .as_str()
             .context("arrival cursor lacks document ID")?
             .to_owned();
+        anyhow::ensure!(
+            EventConsumer::verified_cursor_scope(owner, row).is_some_and(
+                |(row_consumer, row_collection)| {
+                    &row_consumer == consumer && row_collection == collection
+                }
+            ),
+            "arrival cursor scope disagrees with its key"
+        );
         let decode = || -> Result<EventSourceCursor> {
             let mut value = row.clone();
             value
@@ -439,13 +448,10 @@ pub(crate) async fn inspect_for_source(
                 .remove("_docID");
             let cursor: EventSourceCursor =
                 serde_json::from_value(value).context("invalid persisted arrival cursor")?;
-            anyhow::ensure!(
-                cursor.cursor_key == key
-                    && cursor.owner_did == owner
-                    && &cursor.consumer == consumer
-                    && cursor.source_collection == collection,
-                "arrival cursor scope disagrees with its key"
-            );
+            let _: u64 = cursor
+                .after
+                .parse()
+                .context("arrival cursor after is not a valid position")?;
             Ok(cursor)
         };
         match decode() {

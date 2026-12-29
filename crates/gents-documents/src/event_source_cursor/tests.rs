@@ -847,19 +847,22 @@ async fn tenant_user_seeds_isolated_event_source_cursors_without_node_binding() 
             "inverse-victim",
         ),
     };
-    for (victim_consumer, extra_reader) in [
-        (&victim_node_consumer, &node_actor),
-        (&victim_tenant_b_consumer, &agent_b_did),
+    let user_b_did = identity::Did::new(user_b.did())?;
+    for (victim_consumer, extra_readers) in [
+        (&victim_node_consumer, vec![&node_actor]),
+        (
+            &victim_tenant_b_consumer,
+            vec![&node_actor, &agent_b_did, &user_b_did],
+        ),
     ] {
         let victim_key = victim_consumer.cursor_key(&node_did, "AlertItem");
         access_a
             .transact_write("test.tenant.inverse_forged_cursor", |txn| {
-                let (node_did, victim_key, inverse_decoy, node_actor, extra_reader) = (
+                let (node_did, victim_key, inverse_decoy, extra_readers) = (
                     &node_did,
                     &victim_key,
                     &inverse_decoy,
-                    &node_actor,
-                    extra_reader,
+                    extra_readers.as_slice(),
                 );
                 Box::pin(async move {
                     let created = txn
@@ -879,16 +882,9 @@ async fn tenant_user_seeds_isolated_event_source_cursors_without_node_binding() 
                         .await?;
                     let doc_id =
                         gents_store::graphql::created_doc_id(&created, "EventSourceCursor")?;
-                    txn.add_actor_relationship("EventSourceCursor", &doc_id, "reader", node_actor)
-                        .await?;
-                    if extra_reader != node_actor {
-                        txn.add_actor_relationship(
-                            "EventSourceCursor",
-                            &doc_id,
-                            "reader",
-                            extra_reader,
-                        )
-                        .await?;
+                    for reader in extra_readers {
+                        txn.add_actor_relationship("EventSourceCursor", &doc_id, "reader", reader)
+                            .await?;
                     }
                     Ok::<_, anyhow::Error>(())
                 })
@@ -928,6 +924,21 @@ async fn tenant_user_seeds_isolated_event_source_cursors_without_node_binding() 
     assert!(
         loaded_by_agent_b.is_none(),
         "tenant-b Agent must refuse inverse-forged cursor owned by tenant-a"
+    );
+    let http_scope_mismatch_err = access_b
+        .transact_readonly("test.tenant.http_scope_mismatch_rejected", |txn| {
+            let (node_did, consumer) = (&node_did, &victim_tenant_b_consumer);
+            Box::pin(async move { inspect_for_source(txn, node_did, consumer, "AlertItem").await })
+        })
+        .await
+        .expect_err(
+            "unowned HTTP cursor with mismatched scope must error, never UndecodableContained",
+        );
+    assert!(
+        http_scope_mismatch_err
+            .to_string()
+            .contains("arrival cursor scope disagrees with its key"),
+        "unexpected error for HTTP scope mismatch: {http_scope_mismatch_err:#}"
     );
 
     let runtime_access =
@@ -1201,6 +1212,155 @@ async fn tenant_user_seeds_isolated_event_source_cursors_without_node_binding() 
     assert_eq!(
         inspected_contained.doc_id(),
         Some(undecodable_doc_id.as_str())
+    );
+    let explained_unreadable = admin
+        .transact_readonly("test.tenant.explain_unreadable_cursor", |txn| {
+            let node_did = &node_did;
+            Box::pin(async move {
+                crate::trigger_explain::explain_trigger_in_txn(
+                    txn,
+                    node_did,
+                    "undecodable-contained",
+                    None,
+                )
+                .await
+            })
+        })
+        .await?;
+    let cursor_step = explained_unreadable.metadata["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|step| step["name"] == "cursor")
+        .expect("cursor step");
+    assert_eq!(cursor_step["status"], "failed");
+    assert!(
+        cursor_step["detail"]
+            .as_str()
+            .unwrap()
+            .contains(&undecodable_doc_id),
+        "trigger_explain must identify the unreadable cursor doc_id: {cursor_step}"
+    );
+    assert!(
+        cursor_step["detail"]
+            .as_str()
+            .unwrap()
+            .contains("cannot be decoded"),
+        "trigger_explain must not falsely report an absent cursor: {cursor_step}"
+    );
+    assert!(
+        explained_unreadable
+            .how_to_proceed
+            .contains(&undecodable_doc_id)
+            && explained_unreadable
+                .how_to_proceed
+                .contains("occupied cursor_key"),
+        "trigger_explain remediation must point at the occupied unreadable cursor: {}",
+        explained_unreadable.how_to_proceed
+    );
+    assert_eq!(
+        explained_unreadable.metadata["cursor"],
+        json!({ "doc_id": undecodable_doc_id, "unreadable": true })
+    );
+
+    let non_numeric_contained_consumer = EventConsumer::Trigger {
+        trigger_id: gents_protocol::trigger_delivery::scoped_automation_key(
+            "tenant-a",
+            "non-numeric-after-contained",
+        ),
+    };
+    let non_numeric_contained_key =
+        non_numeric_contained_consumer.cursor_key(&node_did, "AlertItem");
+    let non_numeric_doc_id = agent_a_local
+        .transact_write("test.tenant.non_numeric_contained_cursor", |txn| {
+            let (node_did, key, consumer, node_actor) = (
+                &node_did,
+                &non_numeric_contained_key,
+                &non_numeric_contained_consumer,
+                &node_actor,
+            );
+            Box::pin(async move {
+                let created = txn
+                    .execute_client_signed_create(
+                        "mutation($input: EventSourceCursorMutationInputArg!) { create_EventSourceCursor(input: $input) { _docID } }",
+                        &json!({
+                            "input": {
+                                "cursor_key": key,
+                                "owner_did": node_did,
+                                "consumer": consumer,
+                                "source_collection": "AlertItem",
+                                "after": "not-a-u64",
+                            }
+                        }),
+                        gents_protocol::schemas::EVENT_SOURCE_CURSOR,
+                    )
+                    .await?;
+                let doc_id = gents_store::graphql::created_doc_id(&created, "EventSourceCursor")?;
+                txn.add_actor_relationship("EventSourceCursor", &doc_id, "reader", node_actor)
+                    .await?;
+                Ok::<_, anyhow::Error>(doc_id)
+            })
+        })
+        .await?;
+    let inspected_non_numeric = admin
+        .transact_readonly("test.tenant.inspect_non_numeric_contained", |txn| {
+            let (node_did, consumer) = (&node_did, &non_numeric_contained_consumer);
+            Box::pin(async move { inspect_for_source(txn, node_did, consumer, "AlertItem").await })
+        })
+        .await?;
+    assert!(
+        matches!(
+            inspected_non_numeric,
+            CursorLoad::UndecodableContained { ref doc_id } if doc_id == &non_numeric_doc_id
+        ),
+        "non-numeric after on contained cursor must yield UndecodableContained: {inspected_non_numeric:?}"
+    );
+    assert!(admin
+        .transact_readonly("test.tenant.load_non_numeric_contained", |txn| {
+            let (node_did, consumer) = (&node_did, &non_numeric_contained_consumer);
+            Box::pin(async move { load_for_source(txn, node_did, consumer, "AlertItem").await })
+        })
+        .await?
+        .is_none());
+
+    let non_numeric_trusted_consumer = EventConsumer::Trigger {
+        trigger_id: "non-numeric-after-trusted".into(),
+    };
+    let non_numeric_trusted_key = non_numeric_trusted_consumer.cursor_key(&node_did, "AlertItem");
+    admin
+        .transact_write("test.tenant.non_numeric_trusted_cursor", |txn| {
+            let (node_did, key, consumer) = (
+                &node_did,
+                &non_numeric_trusted_key,
+                &non_numeric_trusted_consumer,
+            );
+            Box::pin(async move {
+                txn.execute_with_variables(
+                    "mutation($input: EventSourceCursorMutationInputArg!) { create_EventSourceCursor(input: $input) { _docID } }",
+                    &json!({
+                        "input": {
+                            "cursor_key": key,
+                            "owner_did": node_did,
+                            "consumer": consumer,
+                            "source_collection": "AlertItem",
+                            "after": "not-a-u64",
+                        }
+                    }),
+                )
+                .await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await?;
+    assert!(
+        admin
+            .transact_readonly("test.tenant.error_non_numeric_trusted", |txn| {
+                let (node_did, consumer) = (&node_did, &non_numeric_trusted_consumer);
+                Box::pin(async move { load_for_source(txn, node_did, consumer, "AlertItem").await })
+            })
+            .await
+            .is_err(),
+        "non-numeric after on Admission::Trusted cursor must fail the load"
     );
     let load_or_seed_err = agent_a_local
         .transact_write("test.tenant.no_duplicate_on_undecodable", |txn| {
