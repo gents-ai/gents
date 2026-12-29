@@ -12,7 +12,6 @@
 //! every process of theirs still in that session; one that moved to a session
 //! of its own (a daemon) is left alone.
 
-use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -21,6 +20,7 @@ use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use portable_pty::{CommandBuilder, MasterPty, PtySize};
+use rapidhash::RapidHashMap;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::Manager as _;
 use tauri_plugin_dialog::{DialogExt as _, MessageDialogButtons};
@@ -370,7 +370,7 @@ impl Consent {
 
 /// The open shells, by the id the view gave each.
 pub(super) struct Terminals {
-    open: Mutex<HashMap<String, Arc<Shell>>>,
+    open: Mutex<RapidHashMap<String, Arc<Shell>>>,
     consent: Consent,
     /// held while the person is asked, so they are asked once
     asking: tokio::sync::Mutex<()>,
