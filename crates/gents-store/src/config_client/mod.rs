@@ -1093,6 +1093,17 @@ impl ConfigAccess {
         }
     }
 
+    /// The HTTP endpoint that carries writes for this access, if any
+    /// (`ConfigAccess::Graphql` or an embedded access routing client-signed
+    /// writes through a loopback HTTP endpoint).
+    pub fn write_endpoint(&self) -> Option<&GraphqlEndpoint> {
+        match self.write_route() {
+            WriteRoute::Http(endpoint) => Some(endpoint),
+            #[cfg(feature = "embedded-node")]
+            WriteRoute::Local(_) => None,
+        }
+    }
+
     /// The DID whose signing key this access's client holds: its endpoint's,
     /// or the endpoint an embedded access routes its client-signed writes
     /// through.

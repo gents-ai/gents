@@ -7,8 +7,8 @@ use gents_protocol::document_query::{
 };
 use gents_protocol::graphql::graphql_rows_from_response;
 use gents_protocol::operations::p2p::{
-    peer_online, RegisteredPeer, RegistryDeregistered, RegistryError, RegistryRegistered,
-    RegistryRegistration,
+    peer_online, RegisteredPeer, RegistryDeregistered, RegistryDeregistration, RegistryError,
+    RegistryRegistered, RegistryRegistration,
 };
 use gents_store::config_client::ConfigAccess;
 use serde_json::Value;
@@ -113,6 +113,10 @@ fn offered_templates(offered: &[String]) -> Result<Vec<String>, RegistryError> {
 }
 
 /// Writes this node's own registry row as online at `now` with its advertised PINC addresses.
+///
+/// Over HTTP, dispatches to the runtime's authenticated registry endpoint because
+/// `PeerRegistry` is `@branchable` and DefraDB's client-signed create path cannot
+/// write branchable collections whose collection-level history is committed on the node.
 pub async fn register_self(
     access: &ConfigAccess,
     registration: &RegistryRegistration,
@@ -126,6 +130,11 @@ pub async fn register_self(
         .ok_or(RegistryError::PeerIdUnknown)?
         .to_owned();
     let templates = offered_templates(&registration.templates)?;
+    if let Some(endpoint) = access.write_endpoint() {
+        return gents_store::identity::register_p2p_peer_remote(endpoint, registration)
+            .await
+            .map_err(passthrough);
+    }
     let addresses: Vec<String> = registration
         .listen_addresses
         .iter()
@@ -176,19 +185,52 @@ pub async fn register_self(
 }
 
 /// Removes the registry rows of the peer the runtime reports as its own.
+///
+/// Over HTTP, dispatches to the runtime's authenticated registry endpoint.
 pub async fn deregister_self(
     access: &ConfigAccess,
     peer_id: Option<&str>,
+) -> Result<RegistryDeregistered, RegistryError> {
+    deregister_peer(access, peer_id, None).await
+}
+
+/// Removes the registry rows matching both `peer_id` and `node_did`.
+pub async fn deregister_self_for_node(
+    access: &ConfigAccess,
+    peer_id: Option<&str>,
+    node_did: &str,
+) -> Result<RegistryDeregistered, RegistryError> {
+    deregister_peer(access, peer_id, Some(node_did)).await
+}
+
+async fn deregister_peer(
+    access: &ConfigAccess,
+    peer_id: Option<&str>,
+    node_did: Option<&str>,
 ) -> Result<RegistryDeregistered, RegistryError> {
     let peer_id = peer_id
         .map(str::trim)
         .filter(|peer_id| !peer_id.is_empty())
         .ok_or(RegistryError::PeerIdUnknown)?;
-    let response = access
-        .write_rendered(
-            "p2p.registry.deregister",
-            &Delete::matching(Filter::eq(peer_registry::PEER_ID, peer_id)).render(),
+    if let Some(endpoint) = access.write_endpoint() {
+        return gents_store::identity::deregister_p2p_peer_remote(
+            endpoint,
+            &RegistryDeregistration {
+                peer_id: peer_id.to_owned(),
+                node_did: node_did.map(ToOwned::to_owned),
+            },
         )
+        .await
+        .map_err(passthrough);
+    }
+    let filter = match node_did {
+        Some(node_did) => {
+            Filter::eq(peer_registry::PEER_ID, peer_id).and(Filter::eq(peer_registry::NODE_DID, node_did))
+        }
+        None => Filter::eq(peer_registry::PEER_ID, peer_id),
+    };
+    let response = access
+        .write_rendered("p2p.registry.deregister", &Delete::matching(filter).render())
         .await
         .map_err(passthrough)?;
     let deleted = &response["data"]["delete_PeerRegistry"];
