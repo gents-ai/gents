@@ -1,4 +1,4 @@
-import { dateAndTime } from "@/ui/lib/times";
+import { dateAndTime, useTimeFormat } from "@/ui/lib/times";
 import { useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { toast } from "sonner";
@@ -53,6 +53,7 @@ export function ProviderRecovery({
   requestId: string;
   turnState: string | null;
 }) {
+  useTimeFormat();
   const {
     plan,
     target,

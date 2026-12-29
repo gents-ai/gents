@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+
 /** How times of day are written: as the computer writes them, or always one
     way. */
 export type TimeFormat = "system" | "12" | "24";
@@ -7,11 +9,33 @@ let chosen: TimeFormat = "system";
    the language alone */
 let system24: boolean | null = null;
 
-export const setTimeFormat = (format: TimeFormat) => {
-  chosen = format;
+const views = new Set<() => void>();
+const written = () => `${chosen} ${system24}`;
+const change = (set: () => void) => {
+  const before = written();
+  set();
+  if (written() !== before) views.forEach((draw) => draw());
 };
-export const setSystem24Hour = (on: boolean | null) => {
-  system24 = on;
+
+export const setTimeFormat = (format: TimeFormat) =>
+  change(() => {
+    chosen = format;
+  });
+export const setSystem24Hour = (on: boolean | null) =>
+  change(() => {
+    system24 = on;
+  });
+
+const follow = (draw: () => void) => {
+  views.add(draw);
+  return () => views.delete(draw);
+};
+
+/** For a component that shows a time: draws it again once times are written
+    another way, chosen here or in another window, or once the system's own
+    clock is read, which is after the first draw. */
+export const useTimeFormat = () => {
+  useSyncExternalStore(follow, written);
 };
 
 function hours(): Intl.DateTimeFormatOptions {

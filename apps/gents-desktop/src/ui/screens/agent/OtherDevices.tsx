@@ -1,4 +1,4 @@
-import { dateAndTime } from "@/ui/lib/times";
+import { dateAndTime, useTimeFormat } from "@/ui/lib/times";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { UserPlus } from "lucide-react";
@@ -27,6 +27,7 @@ function nodeAddress(address: string, port: number) {
 /** Lets phones and other computers on this computer's network reach the
     local node by its address. */
 export function OtherDevices({ nodeDid }: { nodeDid: string }) {
+  useTimeFormat();
   const { stores, actions } = useApp();
   const status = stores.localServer.use.status();
   const operating = stores.localServer.use.operation() !== null;

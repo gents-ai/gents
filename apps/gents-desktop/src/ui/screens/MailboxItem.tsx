@@ -1,4 +1,4 @@
-import { dateAndTime } from "@/ui/lib/times";
+import { dateAndTime, useTimeFormat } from "@/ui/lib/times";
 import {
   ArrowUpRight,
   ChevronDown,
@@ -222,6 +222,7 @@ function KindLabel({ item }: { item: MailboxItemView }) {
 }
 
 function Age({ item, now }: { item: MailboxItemView; now: number }) {
+  useTimeFormat();
   const created = Number.isNaN(Date.parse(item.createdAt))
     ? undefined
     : dateAndTime(item.createdAt);

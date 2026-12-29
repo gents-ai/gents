@@ -667,5 +667,3 @@ export const useSendKey = () => usePreferences((p) => p.sendKey);
 /** for the owner of the hold on this computer's sleep */
 export const keepAwakeChosen = () => store.getState().keepAwake;
 export const followPreferences = (listener: () => void) => store.subscribe(listener);
-/** outside React */
-export const sendKeyChosen = () => store.getState().sendKey;

@@ -1,4 +1,4 @@
-import { dateAndTime } from "@/ui/lib/times";
+import { dateAndTime, useTimeFormat } from "@/ui/lib/times";
 import { useEffect, useState } from "react";
 import { History, Pause, Square } from "lucide-react";
 import type { JobControlKind } from "@source-inc/gents-desktop-client/generated/JobControlKind";
@@ -97,6 +97,7 @@ export function WorkflowRunView({
   run: WorkflowRunRead;
   onLeave: (toComposer: boolean) => void;
 }) {
+  useTimeFormat();
   const { actions } = useApp();
   const answerJob = useAnswerJob();
   const homeDid = useHomeDid();

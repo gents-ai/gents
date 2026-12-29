@@ -1,4 +1,4 @@
-import { dateAndTime } from "@/ui/lib/times";
+import { dateAndTime, useTimeFormat } from "@/ui/lib/times";
 import { useEffect, useState } from "react";
 import { Workflow as WorkflowIcon } from "lucide-react";
 import { useJobs } from "@/hooks/jobs";
@@ -68,6 +68,7 @@ function LocalWorkflows({
   observed: unknown;
   onOpen: (run: JobView) => void;
 }) {
+  useTimeFormat();
   const { actions } = useApp();
 
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());

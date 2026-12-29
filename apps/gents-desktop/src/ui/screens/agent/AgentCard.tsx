@@ -1,4 +1,4 @@
-import { dateAndTime } from "@/ui/lib/times";
+import { dateAndTime, useTimeFormat } from "@/ui/lib/times";
 import { useEffect, useState, type ReactNode } from "react";
 import type {
   DesktopOperationsSnapshot,
@@ -214,6 +214,7 @@ function AgentsValue({ deployment }: { deployment: NodeView }) {
 /** The node's automations: how many, when the next one runs, and how many
     of those that are on failed last time. */
 function AutomationsValue({ deployment }: { deployment: NodeView }) {
+  useTimeFormat();
   const now = useMinute();
   const tasks = deployment.tasks.length;
   if (tasks === 0) return <span className="truncate">None</span>;

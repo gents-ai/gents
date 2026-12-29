@@ -1,4 +1,4 @@
-import { dateAndTime } from "@/ui/lib/times";
+import { dateAndTime, useTimeFormat } from "@/ui/lib/times";
 import { useRef, useState } from "react";
 import { RotateCw } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
@@ -135,6 +135,7 @@ function Meter({ w, pct }: { w: UsageWindowView; pct: number }) {
 /* one window as a row: its name, how full it is and when it empties, in
    columns the account's other rows share, so their bars end together */
 function WindowRow({ w, now }: { w: UsageWindowView; now: number }) {
+  useTimeFormat();
   const pct = Math.round(w.usedPct);
   return (
     <li
@@ -173,6 +174,7 @@ function WindowBar({
   now: number;
   parted: number;
 }) {
+  useTimeFormat();
   const pct = Math.round(w.usedPct);
   const when = resetsIn(w, now) ?? (w.lastKnown ? "last known" : null);
   return (

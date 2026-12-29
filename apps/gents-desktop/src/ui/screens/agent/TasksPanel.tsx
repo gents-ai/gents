@@ -1,4 +1,4 @@
-import { dateAndTime } from "@/ui/lib/times";
+import { dateAndTime, useTimeFormat } from "@/ui/lib/times";
 import type { NodeView } from "@/hooks/fleetStore";
 import { setEnabled } from "./enabled";
 import { deleteBlocker } from "./dependents";
@@ -55,6 +55,7 @@ export function TaskEditor({
   task: TaskView;
   embedded?: boolean;
 }) {
+  useTimeFormat();
   const {
     actions: { acceptsComposeIntent, captureComposeIntent, runTask, changeConfig },
   } = useApp();
@@ -639,6 +640,7 @@ function TaskSummary({
     started: string | null;
   };
 }) {
+  useTimeFormat();
   const agent = agentOf(deployment, task.agentDid);
   const runs = whenItRuns(deployment, task);
   /* green only for a task that runs on its own */

@@ -1,4 +1,4 @@
-import { dateAndTime, timeOfDay } from "@/ui/lib/times";
+import { dateAndTime, timeOfDay, useTimeFormat } from "@/ui/lib/times";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { ChevronRight, FoldVertical } from "lucide-react";
 import type { RenderedTimelineItem } from "@source-inc/gents-desktop-client";
@@ -32,6 +32,7 @@ export function TranscriptMarker({
   testId?: string;
   toggle?: { open: boolean; controls: string; onToggle: () => void };
 }) {
+  useTimeFormat();
   const content = (
     <>
       {icon && (

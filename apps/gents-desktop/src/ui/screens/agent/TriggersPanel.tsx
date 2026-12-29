@@ -1,4 +1,4 @@
-import { dateAndTime } from "@/ui/lib/times";
+import { dateAndTime, useTimeFormat } from "@/ui/lib/times";
 import type { NodeView } from "@/hooks/fleetStore";
 import { setEnabled } from "./enabled";
 import { useState } from "react";
@@ -49,6 +49,7 @@ export function TriggerEditor({
   trigger: TriggerView;
   embedded?: boolean;
 }) {
+  useTimeFormat();
   const { changeConfig } = useApp().actions;
   const cfg = trigger.config;
   const base = {
@@ -459,6 +460,7 @@ export function TriggersPanel({
   deployment: NodeView;
   item?: string;
 }) {
+  useTimeFormat();
   const { changeConfig } = useApp().actions;
   const base = {
     name: "agent" as const,

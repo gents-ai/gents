@@ -20,6 +20,7 @@ import { MonitorSmartphone, TriangleAlert } from "lucide-react";
 import { cn } from "@gents/ui/lib/utils";
 import { useMinute } from "@/ui/screens/time";
 import { sayApproved, sayDenied } from "./decided";
+import { useTimeFormat } from "@/ui/lib/times";
 
 const reviewing = createStore<{
   nodeDid: string;
@@ -58,6 +59,7 @@ export const resetJoinRequestReview = () => {
     get and for how long, with Approve and Deny. The Sharing section has the
     whole picture. */
 export function JoinRequestDialog() {
+  useTimeFormat();
   const open = useStore(reviewing);
   const waiting = useStore(waitingNow);
   const sharing = useSharingActions();

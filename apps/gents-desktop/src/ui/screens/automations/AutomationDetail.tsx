@@ -1,4 +1,4 @@
-import { dateAndTime } from "@/ui/lib/times";
+import { dateAndTime, useTimeFormat } from "@/ui/lib/times";
 import { useState } from "react";
 import { ArrowUpRight, Play } from "lucide-react";
 import { toast } from "sonner";
@@ -34,6 +34,7 @@ export function AutomationDetail({
   node: NodeView;
   automation: Automation;
 }) {
+  useTimeFormat();
   const now = useMinute();
   const {
     actions: { runTask },

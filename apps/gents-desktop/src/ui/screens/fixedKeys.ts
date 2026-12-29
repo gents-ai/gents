@@ -1,6 +1,6 @@
 import type { CommandGroup } from "@/ui/commands/commands";
 import { isMacTauriShell } from "@/lib/shellPlatform";
-import { sendKeyChosen } from "@/ui/preferences";
+import type { SendKey } from "@/ui/lib/sendKey";
 import { IS_MAC, MOD, otherWayKeys } from "./shortcutKeys";
 
 export const COMMAND_GROUPS: CommandGroup[] = [
@@ -16,12 +16,10 @@ type FixedKeys = { title: string; rows: [keys: string, does: string][] };
 /** Keys handled where they apply, or by the window itself, rather than as
     commands: named so a list of the app's keys is whole, and not to be
     changed. */
-export const fixedKeys = (): FixedKeys[] => [
+export const fixedKeys = (sendKey: SendKey): FixedKeys[] => [
   {
     title: "Composer",
-    rows: [
-      [otherWayKeys(sendKeyChosen()), "Send a follow-up the other way: steer or queue"],
-    ],
+    rows: [[otherWayKeys(sendKey), "Send a follow-up the other way: steer or queue"]],
   },
   {
     title: "Finding and history",
