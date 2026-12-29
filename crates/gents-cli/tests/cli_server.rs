@@ -3417,6 +3417,33 @@ impl McpHome {
 }
 
 #[cfg(unix)]
+async fn poll_stalled_server_until<T, F, Fut>(
+    serve: ServeProcess,
+    timeout: Duration,
+    description: &str,
+    mut probe: F,
+) -> Result<(ServeProcess, T)>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Option<T>>,
+{
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Some(value) = probe().await {
+            return Ok((serve, value));
+        }
+        if Instant::now() >= deadline {
+            let (stdout, stderr) =
+                nuclei::task::spawn_blocking(move || serve.captured_output()).await?;
+            anyhow::bail!(
+                "timed out waiting for {description}\nstdout:\n{stdout}\nstderr:\n{stderr}"
+            );
+        }
+        nuclei::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[cfg(unix)]
 #[nuclei::test(threads = 2)]
 async fn restarted_server_never_reports_the_killed_process_ready() -> Result<()> {
     let (tempdir, home_dir, _mock_endpoint, node_did, killed_port, killed) =
@@ -3513,26 +3540,22 @@ async fn restarted_server_never_reports_the_killed_process_ready() -> Result<()>
         .build()?;
 
     let healthz_url = format!("http://127.0.0.1:{port}/healthz");
-    let deadline = Instant::now() + Duration::from_secs(30);
-    let stalled = loop {
-        if let Ok(response) = client.get(&healthz_url).send().await {
-            let status = response.status();
-            if let Ok(body) = response.json::<Value>().await {
-                if body.get("checks").is_some() {
-                    break (status, body);
-                }
+    let (serve, (stalled_status, stalled_body)) = poll_stalled_server_until(
+        serve,
+        Duration::from_secs(30),
+        "the restarted server to serve a health payload",
+        || {
+            let client = client.clone();
+            let healthz_url = healthz_url.clone();
+            async move {
+                let response = client.get(&healthz_url).send().await.ok()?;
+                let status = response.status();
+                let body = response.json::<Value>().await.ok()?;
+                body.get("checks").is_some().then_some((status, body))
             }
-        }
-        if Instant::now() >= deadline {
-            let (stdout, stderr) =
-                nuclei::task::spawn_blocking(move || serve.captured_output()).await?;
-            anyhow::bail!(
-                "timed out waiting for the restarted server to serve a health payload\nstdout:\n{stdout}\nstderr:\n{stderr}"
-            );
-        }
-        nuclei::time::sleep(Duration::from_millis(50)).await;
-    };
-    let (stalled_status, stalled_body) = stalled;
+        },
+    )
+    .await?;
     assert_eq!(
         stalled_body.pointer("/checks/runtime/count").and_then(Value::as_u64),
         Some(1),
@@ -3610,6 +3633,202 @@ async fn restarted_server_never_reports_the_killed_process_ready() -> Result<()>
         ready_body.get("ok").and_then(Value::as_bool),
         Some(true),
         "{ready_body}"
+    );
+
+    nuclei::task::spawn_blocking(move || -> Result<()> {
+        let mut serve = serve;
+        serve.child.kill()?;
+        serve.child.wait()?;
+        Ok(())
+    })
+    .await?;
+    Ok(())
+}
+
+#[cfg(unix)]
+#[nuclei::test(threads = 2)]
+async fn p2p_status_is_populated_as_soon_as_status_returns_200() -> Result<()> {
+    let (tempdir, home_dir) = nuclei::task::spawn_blocking(|| -> Result<_> {
+        let tempdir = tempfile::tempdir().context("creating tempdir")?;
+        let home_dir = tempdir.path().join("home");
+        fs::create_dir_all(&home_dir)?;
+
+        let agent_name = format!("cli-p2p-status-race-{}", Uuid::new_v4().simple());
+        run_init_json(
+            &home_dir,
+            &[
+                "--node-name",
+                &agent_name,
+                "--inference-url",
+                "http://127.0.0.1:9/v1",
+                "--model-name",
+                "p2p-status-race-no-provider",
+            ],
+        )?;
+        Ok((tempdir, home_dir))
+    })
+    .await?;
+
+    let stall = tempdir.path().join("p2p-startup-stall");
+    let mkfifo = nuclei::process::Command::new("mkfifo")
+        .arg(&stall)
+        .status()
+        .await
+        .context("creating the startup stall FIFO")?;
+    assert!(mkfifo.success(), "mkfifo failed: {mkfifo}");
+
+    let (port, serve) = nuclei::task::spawn_blocking({
+        let home_dir = home_dir.clone();
+        let stall = stall.clone();
+        move || -> Result<_> {
+            let port = allocate_port()?;
+            let mut serve = spawn_server_with_env(
+                &home_dir,
+                port,
+                &[
+                    "--p2p-transport",
+                    "pinc",
+                    "--p2p-bind-addr",
+                    "127.0.0.1",
+                    "--p2p-port",
+                    "0",
+                    "--stall-after-client-access",
+                    stall.to_str().context("stall path is not UTF-8")?,
+                ],
+                &[],
+            )?;
+            wait_for_port(port, &mut serve)?;
+            Ok((port, serve))
+        }
+    })
+    .await?;
+
+    let graphql = graphql_url(port);
+    let authorization = support::graphql::node_principal_endpoint(&graphql)
+        .runtime_authorization()
+        .await?
+        .context("served home has no node principal")?;
+    let mut headers = net::http::header::HeaderMap::new();
+    headers.insert(net::http::header::AUTHORIZATION, authorization.parse()?);
+    let client = gents_protocol::graphql::http_client_builder()?
+        .default_headers(headers)
+        .build()?;
+
+    let status_url = format!("http://127.0.0.1:{port}/status");
+    let (serve, status_body) = poll_stalled_server_until(
+        serve,
+        Duration::from_secs(30),
+        "/status to return HTTP 200",
+        || {
+            let client = client.clone();
+            let status_url = status_url.clone();
+            async move {
+                let response = client.get(&status_url).send().await.ok()?;
+                if response.status() != net::http::StatusCode::OK {
+                    return None;
+                }
+                response.json::<Value>().await.ok()
+            }
+        },
+    )
+    .await?;
+
+    assert_eq!(
+        status_body.get("lifecycle").and_then(Value::as_str),
+        Some("starting"),
+        "expected stalled server to still be in starting lifecycle: {status_body}"
+    );
+    assert_eq!(
+        status_body.get("p2p_enabled").and_then(Value::as_bool),
+        Some(true),
+        "authenticated /status must report P2P enabled as soon as HTTP 200 opens: {status_body}"
+    );
+    assert_eq!(
+        status_body.get("p2p_transport").and_then(Value::as_str),
+        Some("pinc"),
+        "authenticated /status must report PINC transport immediately: {status_body}"
+    );
+    assert!(
+        status_body.get("p2p_error").is_some_and(Value::is_null),
+        "authenticated /status must not report a P2P error on first HTTP 200: {status_body}"
+    );
+    assert!(
+        status_body
+            .get("p2p_peer_id")
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.trim().is_empty()),
+        "authenticated /status must populate p2p_peer_id immediately: {status_body}"
+    );
+    assert!(
+        status_body
+            .get("p2p_listen_addresses")
+            .and_then(Value::as_array)
+            .is_some_and(|rows| {
+                !rows.is_empty()
+                    && rows
+                        .iter()
+                        .all(|row| row.as_str().is_some_and(|value| !value.trim().is_empty()))
+            }),
+        "authenticated /status must populate p2p_listen_addresses immediately: {status_body}"
+    );
+    assert!(
+        status_body
+            .get("p2p_shareable_address")
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.trim().is_empty()),
+        "authenticated /status must populate p2p_shareable_address immediately: {status_body}"
+    );
+
+    let p2p_status = nuclei::task::spawn_blocking({
+        let home_dir = home_dir.clone();
+        let graphql = graphql.clone();
+        move || {
+            run_cli_json(
+                &home_dir,
+                &["runtime", "p2p", "status", "--graphql", &graphql],
+            )
+        }
+    })
+    .await?;
+    assert_eq!(
+        p2p_status.get("p2p_enabled").and_then(Value::as_bool),
+        Some(true),
+        "runtime p2p status must report P2P enabled as soon as /status returns 200: {p2p_status}"
+    );
+    assert_eq!(
+        p2p_status.get("p2p_transport").and_then(Value::as_str),
+        Some("pinc"),
+        "runtime p2p status must report PINC transport immediately: {p2p_status}"
+    );
+    assert!(
+        p2p_status.get("p2p_error").is_some_and(Value::is_null),
+        "runtime p2p status must not report a P2P error on first HTTP 200: {p2p_status}"
+    );
+    assert!(
+        p2p_status
+            .get("p2p_peer_id")
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.trim().is_empty()),
+        "runtime p2p status must populate p2p_peer_id immediately: {p2p_status}"
+    );
+    assert!(
+        p2p_status
+            .get("p2p_listen_addresses")
+            .and_then(Value::as_array)
+            .is_some_and(|rows| {
+                !rows.is_empty()
+                    && rows
+                        .iter()
+                        .all(|row| row.as_str().is_some_and(|value| !value.trim().is_empty()))
+            }),
+        "runtime p2p status must populate p2p_listen_addresses immediately: {p2p_status}"
+    );
+    assert!(
+        p2p_status
+            .get("p2p_shareable_address")
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.trim().is_empty()),
+        "runtime p2p status must populate p2p_shareable_address immediately: {p2p_status}"
     );
 
     nuclei::task::spawn_blocking(move || -> Result<()> {
