@@ -61,7 +61,7 @@ function CodeBlock({ children }: { children?: ReactNode }) {
 
 function Table({ children }: { children?: ReactNode }) {
   return (
-    <div className="max-w-full overflow-x-auto">
+    <div data-slot="reply-table" className="max-w-full overflow-x-auto">
       <table>{children}</table>
     </div>
   );
