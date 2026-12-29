@@ -4,6 +4,7 @@ import {
   gotoHarness,
   openConfig,
   openConfigSection,
+  OWN_VIEWPORT,
   sendButton,
   test,
 } from "./desktopTest";
@@ -115,6 +116,28 @@ test.describe("first-run install", () => {
     await expect(page.getByText("meta-only")).toBeVisible();
     await expect(page.getByText("No host path").first()).toBeVisible();
   });
+
+  /* below 900px the providers are hidden by CSS once one is chosen, which a unit
+     test can't see: this button is then the only way to choose another */
+  test(
+    "a narrow window goes back to every provider, to choose another",
+    { tag: OWN_VIEWPORT },
+    async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await gotoHarness(page, "empty-fleet");
+      await page.getByTestId("setup-next").click();
+      await page.getByTestId("setup-provider-local").click();
+      await expect(
+        page.getByRole("textbox", { name: "Endpoint", exact: true }),
+      ).toBeVisible();
+      const openRouter = page.getByTestId("setup-provider-openrouter");
+      await expect(openRouter).toBeHidden();
+      await page.getByRole("button", { name: "All providers" }).click();
+      await openRouter.click();
+      await expect(page.getByLabel("API key", { exact: true })).toBeVisible();
+      await expect(openRouter).toBeHidden();
+    },
+  );
 });
 
 test.describe("after first run", () => {

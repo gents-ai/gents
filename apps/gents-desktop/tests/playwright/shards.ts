@@ -28,7 +28,7 @@ export const MEASURED_SPEC_WEIGHTS: Readonly<Record<string, SpecWeight>> = {
   "chat-delivery.spec.ts": { webkit: 0, chromium: 23 },
   "composer-chips.spec.ts": { webkit: 59, chromium: 140 },
   "composer-history.spec.ts": { webkit: 26, chromium: 107 },
-  "desktop-first-run.spec.ts": { webkit: 0, chromium: 50 },
+  "desktop-first-run.spec.ts": { webkit: 0, chromium: 54 },
   "desktop-shell.spec.ts": { webkit: 0, chromium: 269 },
   "desktop-window-size.spec.ts": { webkit: 0, chromium: 78 },
   "editor-sheet-wheel.spec.ts": { webkit: 17, chromium: 20 },
