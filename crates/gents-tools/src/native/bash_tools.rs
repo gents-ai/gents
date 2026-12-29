@@ -47,12 +47,29 @@ pub(crate) fn resolve_default_unrestricted_shell() -> &'static str {
     "/bin/sh"
 }
 
+fn shell_flags_for(shell: &str) -> &'static [&'static str] {
+    if std::path::Path::new(shell)
+        .file_name()
+        .and_then(std::ffi::OsStr::to_str)
+        == Some("bash")
+    {
+        &["--noprofile", "--norc", "-c"]
+    } else {
+        &["-c"]
+    }
+}
+
 fn unrestricted_argv<'a>(
     default_shell: &'static str,
     args: &'a BashArgs,
 ) -> (&'a str, Vec<String>) {
     if args.args.is_empty() {
-        (default_shell, vec!["-lc".to_string(), args.command.clone()])
+        let mut shell_args: Vec<String> = shell_flags_for(default_shell)
+            .iter()
+            .map(|flag| (*flag).to_owned())
+            .collect();
+        shell_args.push(args.command.clone());
+        (default_shell, shell_args)
     } else {
         (args.command.as_str(), args.args.clone())
     }
@@ -354,7 +371,7 @@ impl Tool for UnrestrictedBashTool {
                         "type": "array",
                         "items": { "type": "string" },
                         "default": [],
-                        "description": "Exec args; empty runs /bin/bash -lc (or /bin/sh -lc)."
+                        "description": "Exec args; empty runs /bin/bash --noprofile --norc -c (or /bin/sh -c)."
                     },
                     "cwd": {
                         "type": "string",
@@ -523,6 +540,82 @@ mod input_tests {
         assert!(
             serde_json::from_value::<ReadOnlyBashArgs>(serde_json::json!({"args": "echo hi"}))
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn unrestricted_argv_uses_clean_non_login_flags() {
+        let args = BashArgs {
+            command: "echo ok".into(),
+            args: Vec::new(),
+            cwd: None,
+            timeout_secs: None,
+            raw_json: false,
+        };
+        assert_eq!(
+            unrestricted_argv("/bin/bash", &args),
+            (
+                "/bin/bash",
+                vec![
+                    "--noprofile".to_string(),
+                    "--norc".to_string(),
+                    "-c".to_string(),
+                    "echo ok".to_string(),
+                ]
+            )
+        );
+        assert_eq!(
+            unrestricted_argv("/bin/sh", &args),
+            ("/bin/sh", vec!["-c".to_string(), "echo ok".to_string()])
+        );
+    }
+
+    #[nuclei::test]
+    async fn bash_truncates_with_head_and_tail_and_spawn_failed_names_program_and_cwd() {
+        let root = tempfile::tempdir().unwrap();
+        let tool = UnrestrictedBashTool::with_policy(
+            ToolContext::new(root.path().to_path_buf(), false).unwrap(),
+            gents_store::test_support::UNREACHED_DEADLINE,
+            gents_store::test_support::UNREACHED_DEADLINE,
+            160,
+            CommandExecutionPolicy::write_capable().with_mode(CommandExecutionMode::Unrestricted),
+        );
+        let envelope = gents_loop::tool::ToolCallEnvelope::default();
+        let output = Tool::call(
+            &tool,
+            BashArgs {
+                command: "printf 'HEAD-START\\n'; for i in $(seq 1 40); do printf 'middle-line-%02d\\n' \"$i\"; done; printf 'TAIL-ERROR-SUMMARY\\n'".into(),
+                args: Vec::new(),
+                cwd: None,
+                timeout_secs: None,
+                raw_json: false,
+            },
+            &envelope,
+        )
+        .await
+        .unwrap();
+        assert!(output.contains("HEAD-START"), "{output}");
+        assert!(output.contains("TAIL-ERROR-SUMMARY"), "{output}");
+        assert!(output.contains("[Output omitted: "), "{output}");
+
+        let missing_err = Tool::call(
+            &tool,
+            BashArgs {
+                command: "definitely-missing-gents-binary-xyz".into(),
+                args: vec!["--version".into()],
+                cwd: None,
+                timeout_secs: None,
+                raw_json: false,
+            },
+            &envelope,
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(
+            missing_err.contains("definitely-missing-gents-binary-xyz")
+                && missing_err.contains("in cwd "),
+            "{missing_err}"
         );
     }
 }

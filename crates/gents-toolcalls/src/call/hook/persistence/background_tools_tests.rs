@@ -636,7 +636,9 @@ async fn timeout_decision_is_owned_before_cleanup_and_later_cancel() {
 
 #[nuclei::test]
 async fn failed_terminal_write_keeps_prepared_failure_presentation_for_retry() {
-    use gents_loop::live_output::{CapturedChannel, CommandPresentationLayout, LiveOutputStream};
+    use gents_loop::live_output::{
+        CapturedChannel, CapturedShown, CommandPresentationLayout, LiveOutputStream,
+    };
     let (admission, request_owner) = published_admission_with_owner(PublishedAdmissionOptions {
         name: "prepared-failure-retry".into(),
         tool_name: Some("bash".into()),
@@ -670,12 +672,12 @@ async fn failed_terminal_write_keeps_prepared_failure_presentation_for_retry() {
             CapturedChannel {
                 raw: "hello",
                 rendered: "hello",
-                shown: 0..5,
+                shown: CapturedShown::Single(0..5),
             },
             CapturedChannel {
                 raw: "",
                 rendered: "",
-                shown: 0..0,
+                shown: CapturedShown::Single(0..0),
             },
         )
         .await

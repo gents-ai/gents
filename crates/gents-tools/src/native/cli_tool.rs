@@ -370,9 +370,13 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(out.contains(&format!("stdout:\n{:7}\n", "")), "{out}");
-        assert!(out.contains(&format!("stderr:\n{:7}\n", "")), "{out}");
-        assert!(out.contains("first 7 of 20 bytes"), "{out}");
+        assert!(out.contains("stdout:\n   \n\n"), "{out}");
+        assert!(out.contains("\n\n out\nstderr:\n   \n\n"), "{out}");
+        assert!(out.ends_with("\n\n err"), "{out}");
+        assert!(
+            out.contains("13 of 20 bytes omitted (showing first 3 and last 4 bytes)"),
+            "{out}"
+        );
     }
 
     #[nuclei::test]
