@@ -270,6 +270,8 @@ fn compact_turn(
         let (effective_prior_keys, adopted_reduction_keys) =
             gents_session::session::provider_context_reduction::resolve_prior_reduction_keys(
                 &access,
+                &request.node_did,
+                &request.session_id,
                 &compaction_request.prior_reduction_keys,
                 &compaction_request.uncertain_reduction_keys,
             )
@@ -614,10 +616,15 @@ impl AgentDaemon {
             }
         };
         loop_config.authored_input = Some(authored_input(folded_prompts.clone()));
+        let reduction_scope = gents_protocol::output::rows::RequestOutputScope {
+            node_did: &request.node_did,
+            session_id: &request.session_id,
+            request_doc_id: &request.doc_id,
+        };
         let all_request_reductions =
             gents_session::session::provider_context_reduction::load_for_request(
                 &reduction_access,
-                &request.doc_id,
+                reduction_scope,
             )
             .await?;
         for row in &all_request_reductions {
@@ -636,7 +643,7 @@ impl AgentDaemon {
         let restored =
             gents_session::session::provider_context_reduction::load_unconsumed_for_request(
                 &reduction_access,
-                &request.doc_id,
+                reduction_scope,
             )
             .await?;
         let (loop_history, loop_prompt) = if let Some((row, lineage_keys)) = restored {

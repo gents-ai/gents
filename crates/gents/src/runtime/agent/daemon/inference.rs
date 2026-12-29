@@ -173,11 +173,15 @@ pub(super) async fn render_request_context_message(
         tool_config.max_instruction_chars(),
     );
     let current_time = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let context_session_id =
+        (!gents_protocol::trigger_delivery::session_id_carries_tenant_scope(&request.session_id))
+            .then_some(request.session_id.as_str());
     Ok(gents_session::request::context::request_context_body(
         instructions,
         creation.cause,
         creation.opening,
         skill_reminders,
+        context_session_id,
         Some(&current_time),
     )
     .map(|body| Message::user(format!("<context>\n{body}\n</context>"))))
@@ -955,7 +959,7 @@ pub(super) mod tests {
                 Box::pin(async move {
                     let response = txn.execute_client_signed_create(
                         "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                        &serde_json::json!({"input":input}),
+                        &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", input.clone()).await}),
                         gents_protocol::schemas::AGENT_REQUEST,
                     ).await?;
                     let doc_id = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
@@ -1201,7 +1205,7 @@ pub(super) mod tests {
         let query = format!(
             r#"{{
                 AgentMessage(
-                    filter: {{ session_id: {{ _eq: "{escaped_session_id}" }} }}
+                    filter: {{ filed_under: {{ session_id: {{ _eq: "{escaped_session_id}" }} }}, session_id: {{ _eq: "{escaped_session_id}" }} }}
                 ) {{
                     _docID
                     role
@@ -1258,7 +1262,11 @@ pub(super) mod tests {
                 .await;
         let admission = selected.admission;
         let wake = selected.wake;
-        let notification_text = selected.notification_text;
+        let notification_key =
+            gents_protocol::background_completion::background_completion_notification_message_key(
+                admission.tool.doc_id().unwrap(),
+                "tool",
+            );
         let node = admission.node.clone();
         assert_eq!(
             persisted_request_state(&admission.client, &wake.doc_id).await,
@@ -1331,7 +1339,7 @@ pub(super) mod tests {
         // The auxiliary title request is the Agent's own work, read as it.
         let agent_reader = admission.tool.access().unwrap();
         let query = format!(
-            r#"{{ AgentRequest(filter: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{session_id}" }}, purpose: {{ _eq: "{title_purpose}" }} }}) {{ lifecycle_state caused_by_parent_request_id caused_by_parent_request_doc_id }} }}"#
+            r#"{{ AgentRequest(filter: {{ node_did: {{ _eq: "{node_did}" }}, filed_under: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{session_id}" }} }}, session_id: {{ _eq: "{session_id}" }}, purpose: {{ _eq: "{title_purpose}" }} }}) {{ lifecycle_state caused_by_parent_request_id caused_by_parent_request_doc_id }} }}"#
         );
         let data =
             gents_store::test_support::rows_when(&agent_reader, "AgentRequest", &query, |data| {
@@ -1376,8 +1384,9 @@ pub(super) mod tests {
             let first_input: serde_json::Value =
                 serde_json::from_str(&captured[0]).expect("decode first provider chat history");
             assert!(
-                json_contains_text(&first_input, &notification_text),
-                "exact durable notification must reach first provider input: {}",
+                json_contains_text(&first_input, &notification_key)
+                    && json_contains_text(&first_input, "durable native output"),
+                "notification identity and answer must reach first provider input: {}",
                 captured[0]
             );
         }
@@ -1437,17 +1446,15 @@ pub(super) mod tests {
                 .find("successor native output")
                 .expect("successor notification reaches provider input");
             let mut observed = [
-                (
-                    "notification-a",
-                    input.find("durable native output").unwrap(),
-                ),
+                ("notification-a", input.find(&notification_key).unwrap()),
                 ("notification-b", new_notification),
                 ("answer-0", answer),
             ];
             observed.sort_by_key(|(_, position)| *position);
             contract.check(observed.map(|(header, _)| header.to_owned()).to_vec());
             assert_eq!(input.matches("successor native output").count(), 1);
-            assert_eq!(input.matches("durable native output").count(), 1);
+            assert!(!input.contains("durable native output"));
+            assert_eq!(input.matches(&notification_key).count(), 1);
         }
         let history = gents_session::session::load_history_with_access(
             &admission.client,

@@ -3,7 +3,7 @@ import tempfile
 import unittest
 
 from lease_renewal_evidence import (
-    DEADLINES, EXECUTOR, EXPIRY, FINISH, GATE, POLL, SHUTDOWN, START, STOPPED, TARGET, summarize,
+    CANCEL_TIMEOUT, DEADLINES, EXECUTOR, EXPIRY, FINISH, GATE, POLL, SHUTDOWN, START, STOPPED, TARGET, summarize,
 )
 
 
@@ -70,6 +70,46 @@ class LeaseRenewalEvidence(unittest.TestCase):
         self.assertNotIn("finished", second)
         self.assertEqual(renewal["shutdown"][SHUTDOWN]["trial_id"], "t")
         self.assertIn(STOPPED, renewal["shutdown"])
+
+    def test_shutdown_at_same_timestamp_before_start_is_not_its_shutdown(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "trial"
+            stamp = "2026-12-02T10:00:02Z"
+            log.write_text(
+                f"{stamp} DEBUG {EXECUTOR}: {SHUTDOWN} process_id=7 trial_id=a node_did=n\n"
+                + event(stamp, START, "process_id=7 request_id=r node_did=n "
+                        "lease_duration_ms=1000 deadline_at_ms=1200")
+            )
+            renewal, = summarize([log])["logs"][0]["renewals"]
+        self.assertNotIn("shutdown", renewal)
+
+    def test_cancel_timeout_cannot_inherit_a_previous_trials_completion(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "trial"
+            stamp = "2026-12-02T10:00:02Z"
+            prefix = f"{stamp} DEBUG {EXECUTOR}: "
+            log.write_text(
+                event(stamp, START, "process_id=7 request_id=r node_did=n "
+                      "lease_duration_ms=1000 deadline_at_ms=1200")
+                + f"{prefix}{SHUTDOWN} process_id=7 trial_id=a node_did=n\n"
+                + f"{prefix}{STOPPED} process_id=7 trial_id=a node_did=n\n"
+                + f"{prefix}{SHUTDOWN} process_id=7 trial_id=b node_did=n\n"
+                + f"{stamp} WARN {EXECUTOR}: {CANCEL_TIMEOUT} trial_id=b\n"
+            )
+            report = summarize([log])["logs"][0]
+        first, second = report["trial_shutdowns"]
+        self.assertEqual(first[STOPPED]["trial_id"], "a")
+        self.assertEqual(second[CANCEL_TIMEOUT]["trial_id"], "b")
+        self.assertNotIn(STOPPED, second)
+        self.assertNotIn("shutdown", report["renewals"][0])
+
+    def test_timeout_without_debug_logging_is_still_reported(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "trial"
+            log.write_text(f"2026-12-02T10:00:02Z WARN {EXECUTOR}: {CANCEL_TIMEOUT} trial_id=b\n")
+            record, = summarize([log])["logs"][0]["trial_shutdowns"]
+        self.assertEqual(record[CANCEL_TIMEOUT]["trial_id"], "b")
+        self.assertNotIn(SHUTDOWN, record)
 
     def test_includes_deadline_revocations_without_a_snapshot_expiry(self):
         with tempfile.TemporaryDirectory() as directory:

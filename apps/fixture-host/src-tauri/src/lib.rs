@@ -23,7 +23,6 @@ fn bridge_config() -> BridgeConfig {
         },
         snapshot_grants: SnapshotGrants {
             session_read: true,
-            mailbox_read: false,
             fleet_read: true,
             config_read: false,
             operations_read: true,
@@ -69,7 +68,6 @@ pub fn run() {
         .plugin(fixture_domain_plugin::init(DomainConfig {
             home: domain_home,
         }))
-        .plugin(tauri_plugin_opener::init())
         .run(tauri::generate_context!())
         .expect("error while running fixture host");
 }
@@ -92,7 +90,6 @@ mod tests {
             let set = name.strip_prefix("gents-desktop-bridge:").unwrap_or(name);
             match set {
                 "session-read" => bits.session_read = true,
-                "mailbox-read" => bits.mailbox_read = true,
                 "fleet-read" => bits.fleet_read = true,
                 "config-read" => bits.config_read = true,
                 "operations-read" => bits.operations_read = true,

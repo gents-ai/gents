@@ -1,43 +1,42 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type {
   DesktopOperationsSnapshot,
-  InstalledPack,
   SessionSummary,
 } from "@source-inc/gents-desktop-client";
-import { nodeKeyOf, type NodeView } from "../../../hooks/fleetStore";
-import type { ShellActions } from "@/../hooks/shellActions";
+import { nodeKeyOf, type NodeView } from "@/hooks/fleetStore";
+import type { ShellActions } from "@/hooks/shellActions";
 import { Badge } from "@gents/ui/components/badge";
 import { Button } from "@gents/ui/components/button";
 import { Switch } from "@gents/ui/components/switch";
 import { Pencil } from "lucide-react";
 import { Skeleton } from "@gents/ui/components/skeleton";
-import { href, type Route } from "@/lib/router";
-import { AvatarRoll } from "../AvatarRoll";
-import { isLive } from "@/lib/live";
-import { useApp } from "@/app/AppContext";
-import { useHomeFolder } from "@/hooks/useHomeFolder";
-import { useHomeDid, useNodeReach } from "@/hooks/useClient";
-import { isLocalNode } from "@/lib/firstRun";
+import { href, type Route } from "@/ui/lib/router";
+import { AvatarRoll } from "@/ui/screens/AvatarRoll";
+import { isLive } from "@/ui/lib/live";
+import { useApp } from "@/ui/app/AppContext";
+import { useHomeFolder } from "@/ui/hooks/useHomeFolder";
+import { useHomeDid, useNodeReach } from "@/ui/hooks/useClient";
+import { isLocalNode } from "@/ui/lib/firstRun";
 import {
   InferenceSummary,
   OnlineStatus,
   StateDot,
   counted,
   useNodeConnection,
-} from "../NodeFacts";
+} from "@/ui/screens/NodeFacts";
 import { cn } from "@gents/ui/lib/utils";
 import { CONNECTION_GROUP } from "./ConnectionGroup";
-import { AgentMark } from "../parts";
-import { span, useMinute } from "../time";
+import { AgentMark } from "@/ui/screens/parts";
+import { span, useMinute } from "@/ui/screens/time";
 import { lastRunFailed } from "./automation";
 import { limitNote } from "./ProviderUsage";
-import { useProviderUsage } from "@/hooks/useProviders";
-import { ProviderLogo } from "../ProviderLogo";
-import { agentOf, backendOf } from "@/lib/agents";
+import { useProviderUsage } from "@/ui/hooks/useProviders";
+import { ProviderLogo } from "@/ui/screens/ProviderLogo";
+import { agentOf, backendOf } from "@/ui/lib/agents";
 import { RunNodeButton } from "./LocalServer";
-import { errorText } from "../../../lib/errorText";
-import { shortPath } from "@/lib/paths";
-import { NO_SESSIONS, useFleet } from "@/hooks/useFleet";
+import { usePackInventory } from "@/ui/screens/packs/usePackInventory";
+import { shortPath } from "@/ui/lib/paths";
+import { NO_SESSIONS, useFleet } from "@/ui/hooks/useFleet";
 
 function pulse(
   sessions: readonly SessionSummary[],
@@ -130,37 +129,19 @@ export function Summary({
   );
 }
 
-type PacksRead = InstalledPack[] | { failed: string } | undefined;
-
-/** The node's installed packs: undefined while read, and why when the read
-    failed. */
-function usePacks(): PacksRead {
-  const { actions } = useApp();
-  const [packs, setPacks] = useState<PacksRead>(undefined);
-  useEffect(() => {
-    let alive = true;
-    /* an adapter without the read, like one that fails it, leaves packs unknown */
-    Promise.resolve()
-      .then(() => actions.listInstalledPacks())
-      .then(
-        (report) => alive && setPacks(report.packs),
-        (error: unknown) => alive && setPacks({ failed: errorText(error) }),
-      );
-    return () => {
-      alive = false;
-    };
-  }, [actions]);
-  return packs;
-}
-
-function PacksValue({ packs }: { packs: PacksRead }) {
-  if (packs === undefined) return <Skeleton className="h-4 w-28 bg-foreground/10" />;
-  if (!Array.isArray(packs))
+function PacksValue({ deployment }: { deployment: NodeView }) {
+  const {
+    listing: { packs, unread },
+    local,
+  } = usePackInventory(deployment);
+  if (unread)
     return (
-      <span title={packs.failed} className="truncate text-muted-foreground">
+      <span title={unread} className="truncate text-muted-foreground">
         Couldn’t read
       </span>
     );
+  if (packs === null) return <Skeleton className="h-4 w-28 bg-foreground/10" />;
+  if (packs.length === 0 && !local) return <span>None installed</span>;
   if (packs.length === 0)
     return (
       <span className="truncate">
@@ -285,7 +266,6 @@ export function AgentCard({
   const reach = useNodeReach(deployment);
   const home = useHomeFolder();
   const homeDid = useHomeDid();
-  const packs = usePacks();
   const node = deployment.node;
   const name = node.displayName ?? deployment.label;
   const [ops, setOps] = useState<DesktopOperationsSnapshot | null>(null);
@@ -414,7 +394,7 @@ export function AgentCard({
           <InferenceSummary backends={backends} limit={limit} />
         </Summary>
         <Summary label="Packs" to={section("packs")}>
-          <PacksValue packs={packs} />
+          <PacksValue deployment={deployment} />
         </Summary>
         <ConnectionSummary
           deployment={deployment}

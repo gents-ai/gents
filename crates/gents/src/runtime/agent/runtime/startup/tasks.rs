@@ -58,6 +58,7 @@ pub(super) fn runtime_context(
         backend_health: agent.backend_health.clone(),
         hook_failure_policy: agent.hook_failure_policy,
         rendered_request_capture_factory: agent.rendered_request_capture_factory.clone(),
+        rendered_request_pin_cache: Arc::default(),
         background_execution_registry: agent.background_execution_registry.clone(),
         inference_observations: agent.inference_observations.clone(),
         startup_barrier: startup_barrier.clone(),

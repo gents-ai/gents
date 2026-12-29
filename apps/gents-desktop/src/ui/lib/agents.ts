@@ -3,7 +3,7 @@ import {
   type AgentView,
 } from "@source-inc/gents-desktop-client";
 
-import type { NodeView } from "../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 
 export function agentOf(
   node: Pick<NodeView, "agents"> | null | undefined,

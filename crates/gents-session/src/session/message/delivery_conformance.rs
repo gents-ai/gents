@@ -64,6 +64,9 @@ async fn remote_delivery_waits_for_authenticated_http_transport() {
     )
     .await
     .unwrap();
-    assert!(matches!(result, Err(reason) if reason.contains("authenticated HTTP delivery path")));
+    assert_eq!(
+        result.err(),
+        Some(super::plan::PlanRefusal::CrossRuntimeDeliveryUnsupported)
+    );
     node.shutdown().await.expect("shut down test node");
 }

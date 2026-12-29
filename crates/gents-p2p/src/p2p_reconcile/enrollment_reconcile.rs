@@ -573,7 +573,7 @@ pub async fn run_enrollment_reconciler(
 ) -> Result<()> {
     let store = GraphqlEnrollmentStore::new(node.clone(), identity.clone());
     let pairing_admin = EmbeddedRemoteP2pAdmin::new(node.clone());
-    let mut delivered = BTreeSet::new();
+    let mut delivery_tracker = TerminalDeliveryTracker::default();
     let mut renewal_notices = super::enrollment_renewal::RenewalNotices::default();
     let mut renewal_intent_cursor = None;
     let mut expired_offer_cursor = None;
@@ -611,7 +611,7 @@ pub async fn run_enrollment_reconciler(
             &pairing_admin,
             &owner.sender,
             cached_for_sweep,
-            &mut delivered,
+            &mut delivery_tracker,
             (
                 &mut renewal_notices,
                 &mut renewal_intent_cursor,
@@ -1004,7 +1004,7 @@ async fn sweep_enrollment(
     pairing_admin: &EmbeddedRemoteP2pAdmin,
     sender: &watch::Sender<EnrollmentAuthorityState>,
     cached_projection: Option<EnrollmentProjection>,
-    delivered: &mut BTreeSet<String>,
+    delivery_tracker: &mut TerminalDeliveryTracker,
     renewal: (
         &mut super::enrollment_renewal::RenewalNotices,
         &mut Option<String>,
@@ -1135,7 +1135,7 @@ async fn sweep_enrollment(
     {
         tracing::warn!(error = %error, "enrollment route receipt publication failed; will retry");
     }
-    retry_terminal_delivery(store, &projection, delivered).await;
+    retry_terminal_delivery(store, &projection, delivery_tracker).await;
     loaded_fresh
 }
 
@@ -1183,10 +1183,174 @@ async fn record_applied_route_receipts(
     Ok(())
 }
 
+pub(crate) const TERMINAL_DELIVERY_MAX_ATTEMPTS: u32 = 10;
+pub(crate) const TERMINAL_DELIVERY_BASE_BACKOFF_SECS: u64 = 30;
+pub(crate) const TERMINAL_DELIVERY_MAX_BACKOFF_SECS: u64 = 3600;
+pub(crate) const TERMINAL_DELIVERY_TTL_SECS: u64 = 86_400;
+
+/// Lean `Enrollment.TerminalDelivery.DeliveryDecision`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TerminalDeliveryDecision {
+    SkipDelivered,
+    SkipExpired,
+    SkipExhausted,
+    DeferBackoff,
+    Attempt,
+}
+
+impl TerminalDeliveryDecision {
+    #[cfg(test)]
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::SkipDelivered => "skip_delivered",
+            Self::SkipExpired => "skip_expired",
+            Self::SkipExhausted => "skip_exhausted",
+            Self::DeferBackoff => "defer_backoff",
+            Self::Attempt => "attempt",
+        }
+    }
+}
+
+/// Lean `Enrollment.TerminalDelivery.retryBackoffSeconds`.
+pub(crate) fn terminal_delivery_backoff_secs(failed_attempts: u32) -> u64 {
+    let Some(prev) = failed_attempts.checked_sub(1) else {
+        return 0;
+    };
+    let multiplier = 1_u64 << prev.min(10);
+    TERMINAL_DELIVERY_BASE_BACKOFF_SECS
+        .saturating_mul(multiplier)
+        .min(TERMINAL_DELIVERY_MAX_BACKOFF_SECS)
+}
+
+/// Lean `Enrollment.TerminalDelivery.deliveryDecision`.
+pub(crate) fn terminal_delivery_decision(
+    delivered: bool,
+    terminal_age_secs: u64,
+    failed_attempts: u32,
+    elapsed_since_last_attempt_secs: u64,
+) -> TerminalDeliveryDecision {
+    if delivered {
+        TerminalDeliveryDecision::SkipDelivered
+    } else if terminal_age_secs >= TERMINAL_DELIVERY_TTL_SECS {
+        TerminalDeliveryDecision::SkipExpired
+    } else if failed_attempts >= TERMINAL_DELIVERY_MAX_ATTEMPTS {
+        TerminalDeliveryDecision::SkipExhausted
+    } else if failed_attempts > 0
+        && elapsed_since_last_attempt_secs < terminal_delivery_backoff_secs(failed_attempts)
+    {
+        TerminalDeliveryDecision::DeferBackoff
+    } else {
+        TerminalDeliveryDecision::Attempt
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct TerminalDeliveryState {
+    delivered: bool,
+    failed_attempts: u32,
+    last_attempt_at: Option<chrono::DateTime<Utc>>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct TerminalDeliveryTracker {
+    entries: rapidhash::RapidHashMap<String, TerminalDeliveryState>,
+}
+
+impl TerminalDeliveryTracker {
+    fn retain(&mut self, retained: &RapidHashSet<String>) {
+        self.entries
+            .retain(|delivery_id, _| retained.contains(delivery_id));
+    }
+
+    pub(crate) fn decision_for(
+        &mut self,
+        delivery_id: &str,
+        terminal_at: Option<&str>,
+        now: chrono::DateTime<Utc>,
+    ) -> TerminalDeliveryDecision {
+        let entry = self.entries.get(delivery_id).copied().unwrap_or_default();
+        let terminal_age_secs = terminal_at
+            .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
+            .map(|parsed| (now - parsed.with_timezone(&Utc)).num_seconds().max(0) as u64)
+            .unwrap_or(TERMINAL_DELIVERY_TTL_SECS);
+        let elapsed_since_last_attempt_secs = entry
+            .last_attempt_at
+            .map(|last| (now - last).num_seconds().max(0) as u64)
+            .unwrap_or(0);
+        let decision = terminal_delivery_decision(
+            entry.delivered,
+            terminal_age_secs,
+            entry.failed_attempts,
+            elapsed_since_last_attempt_secs,
+        );
+        if decision == TerminalDeliveryDecision::SkipExpired {
+            self.entries.remove(delivery_id);
+        }
+        decision
+    }
+
+    /// Records one delivery outcome and returns `true` when this failure just
+    /// exhausted `TERMINAL_DELIVERY_MAX_ATTEMPTS`.
+    pub(crate) fn record_outcome(
+        &mut self,
+        delivery_id: String,
+        succeeded: bool,
+        now: chrono::DateTime<Utc>,
+    ) -> bool {
+        let entry = self.entries.entry(delivery_id).or_default();
+        if succeeded {
+            entry.delivered = true;
+            entry.last_attempt_at = Some(now);
+            return false;
+        }
+        let prior = entry.failed_attempts;
+        entry.failed_attempts = prior.saturating_add(1);
+        entry.last_attempt_at = Some(now);
+        prior < TERMINAL_DELIVERY_MAX_ATTEMPTS
+            && entry.failed_attempts >= TERMINAL_DELIVERY_MAX_ATTEMPTS
+    }
+}
+
+struct TerminalDeliveryTarget<'a> {
+    delivery_id: String,
+    request: &'a gents_protocol::enrollment::EnrollmentRequestRecord,
+    decision_doc_id: &'a str,
+    revision_doc_id: Option<&'a str>,
+    route_receipt_doc_id: Option<&'a str>,
+    terminal_at: &'a str,
+}
+
+async fn try_deliver_terminal_entry(
+    store: &GraphqlEnrollmentStore,
+    tracker: &mut TerminalDeliveryTracker,
+    target: TerminalDeliveryTarget<'_>,
+) {
+    if tracker.decision_for(&target.delivery_id, Some(target.terminal_at), Utc::now())
+        != TerminalDeliveryDecision::Attempt
+    {
+        return;
+    }
+    let retry_needed = store
+        .deliver_terminal(
+            target.request,
+            target.decision_doc_id,
+            target.revision_doc_id,
+            target.route_receipt_doc_id,
+        )
+        .await;
+    if tracker.record_outcome(target.delivery_id, !retry_needed, Utc::now()) {
+        tracing::warn!(
+            request_id = %target.request.request_id,
+            attempts = TERMINAL_DELIVERY_MAX_ATTEMPTS,
+            "enrollment terminal direct delivery exhausted retries; peer will receive terminal via sync"
+        );
+    }
+}
+
 async fn retry_terminal_delivery(
     store: &GraphqlEnrollmentStore,
     projection: &EnrollmentProjection,
-    delivered: &mut BTreeSet<String>,
+    tracker: &mut TerminalDeliveryTracker,
 ) {
     let retained = projection
         .active
@@ -1204,55 +1368,61 @@ async fn retry_terminal_delivery(
                 .iter()
                 .map(|revoked| format!("{}:{}", revoked.decision_doc_id, revoked.revision_doc_id)),
         )
-        .collect::<BTreeSet<_>>();
-    delivered.retain(|delivery_id| retained.contains(delivery_id));
+        .collect::<RapidHashSet<_>>();
+    tracker.retain(&retained);
     for active in &projection.active {
         let Some(receipt_doc_id) = active.route_receipt_doc_id.as_deref() else {
             continue;
         };
         let delivery_id = active_delivery_id(active).expect("receipt was checked above");
-        if delivered.contains(&delivery_id) {
-            continue;
-        }
-        if !store
-            .deliver_terminal(
-                &active.request,
-                &active.decision_doc_id,
-                Some(&active.revision_doc_id),
-                Some(receipt_doc_id),
-            )
-            .await
-        {
-            delivered.insert(delivery_id);
-        }
+        let terminal_at = active
+            .route_receipt
+            .as_ref()
+            .map(|receipt| receipt.applied_at.as_str())
+            .unwrap_or(active.decision.decided_at.as_str());
+        try_deliver_terminal_entry(
+            store,
+            tracker,
+            TerminalDeliveryTarget {
+                delivery_id,
+                request: &active.request,
+                decision_doc_id: &active.decision_doc_id,
+                revision_doc_id: Some(&active.revision_doc_id),
+                route_receipt_doc_id: Some(receipt_doc_id),
+                terminal_at,
+            },
+        )
+        .await;
     }
     for denied in &projection.denied {
-        if delivered.contains(&denied.decision_doc_id) {
-            continue;
-        }
-        if !store
-            .deliver_terminal(&denied.request, &denied.decision_doc_id, None, None)
-            .await
-        {
-            delivered.insert(denied.decision_doc_id.clone());
-        }
+        try_deliver_terminal_entry(
+            store,
+            tracker,
+            TerminalDeliveryTarget {
+                delivery_id: denied.decision_doc_id.clone(),
+                request: &denied.request,
+                decision_doc_id: &denied.decision_doc_id,
+                revision_doc_id: None,
+                route_receipt_doc_id: None,
+                terminal_at: &denied.decision.decided_at,
+            },
+        )
+        .await;
     }
     for revoked in &projection.revoked {
-        let delivery_id = format!("{}:{}", revoked.decision_doc_id, revoked.revision_doc_id);
-        if delivered.contains(&delivery_id) {
-            continue;
-        }
-        if !store
-            .deliver_terminal(
-                &revoked.request,
-                &revoked.decision_doc_id,
-                Some(&revoked.revision_doc_id),
-                None,
-            )
-            .await
-        {
-            delivered.insert(delivery_id);
-        }
+        try_deliver_terminal_entry(
+            store,
+            tracker,
+            TerminalDeliveryTarget {
+                delivery_id: format!("{}:{}", revoked.decision_doc_id, revoked.revision_doc_id),
+                request: &revoked.request,
+                decision_doc_id: &revoked.decision_doc_id,
+                revision_doc_id: Some(&revoked.revision_doc_id),
+                route_receipt_doc_id: None,
+                terminal_at: &revoked.revision.issued_at,
+            },
+        )
+        .await;
     }
 }
 
@@ -2221,5 +2391,78 @@ mod tests {
             .is_some());
         drop(handle);
         assert_eq!(loop_task.await, 8);
+    }
+
+    #[test]
+    fn terminal_delivery_decision_matches_lean_owner() {
+        use gents_lean_vocab::families::enrollment_terminal_delivery_decision;
+        enrollment_terminal_delivery_decision::replay(|input| {
+            let failed_attempts = u32::try_from(input.failed_attempts).expect("attempts fit u32");
+            let decision = terminal_delivery_decision(
+                input.delivered,
+                input.terminal_age_seconds,
+                failed_attempts,
+                input.elapsed_since_last_attempt,
+            );
+            enrollment_terminal_delivery_decision::DeliveryOutput {
+                decision: decision.as_str().to_owned(),
+                backoff_seconds: terminal_delivery_backoff_secs(failed_attempts),
+            }
+        });
+    }
+
+    #[test]
+    fn terminal_delivery_tracker_caps_attempts_backs_off_and_expires_after_restart() {
+        let mut tracker = TerminalDeliveryTracker::default();
+        let decided_at = chrono::DateTime::parse_from_rfc3339("2026-01-01T00:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let decided_str = decided_at.to_rfc3339();
+        let mut now = decided_at;
+        let mut attempts = 0_u32;
+
+        for _ in 0..(7 * 24 * 120) {
+            if tracker.decision_for("denied-1", Some(&decided_str), now)
+                == TerminalDeliveryDecision::Attempt
+            {
+                attempts += 1;
+                tracker.record_outcome("denied-1".to_owned(), false, now);
+            }
+            now += chrono::Duration::seconds(30);
+        }
+        assert_eq!(attempts, TERMINAL_DELIVERY_MAX_ATTEMPTS);
+        assert!(
+            tracker.entries.is_empty(),
+            "expired entries must be evicted from tracker state"
+        );
+
+        let mut restarted = TerminalDeliveryTracker::default();
+        assert_eq!(
+            restarted.decision_for(
+                "denied-1",
+                Some(&decided_str),
+                decided_at + chrono::Duration::seconds(TERMINAL_DELIVERY_TTL_SECS as i64)
+            ),
+            TerminalDeliveryDecision::SkipExpired
+        );
+        assert_eq!(
+            restarted.decision_for("denied-bad-ts", Some("not-rfc3339"), decided_at),
+            TerminalDeliveryDecision::SkipExpired
+        );
+
+        let mut delivered_tracker = TerminalDeliveryTracker::default();
+        assert_eq!(
+            delivered_tracker.decision_for("denied-2", Some(&decided_str), decided_at),
+            TerminalDeliveryDecision::Attempt
+        );
+        assert!(!delivered_tracker.record_outcome("denied-2".to_owned(), true, decided_at));
+        assert_eq!(
+            delivered_tracker.decision_for(
+                "denied-2",
+                Some(&decided_str),
+                decided_at + chrono::Duration::seconds(60)
+            ),
+            TerminalDeliveryDecision::SkipDelivered
+        );
     }
 }

@@ -1,8 +1,8 @@
 import { createContext, useContext } from "react";
 import { useStore } from "zustand";
 
-import type { DesktopApp } from "../../hooks/desktopApp";
-import type { ShellView } from "../../hooks/shellView";
+import type { DesktopApp } from "@/hooks/desktopApp";
+import type { ShellView } from "@/hooks/shellView";
 
 const AppContext = createContext<DesktopApp | null>(null);
 export const AppProvider = AppContext.Provider;

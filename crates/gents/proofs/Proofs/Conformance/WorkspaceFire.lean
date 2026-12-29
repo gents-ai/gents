@@ -8,6 +8,8 @@ open Lean _root_.WorkspaceFire
 
 attribute [conformance_vocabulary] BindingAuthority.toDefraDB
 
+attribute [conformance_function] _root_.WorkspaceFire.bindable
+
 deriving instance ToJson for BindingAuthority, FireNode, Fire, FireOutcome, FireRow
 
 structure Input where

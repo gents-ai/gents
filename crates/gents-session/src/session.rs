@@ -9,7 +9,6 @@ use gents_store::graphql::escape_graphql_string;
 mod archive;
 pub mod attachments;
 pub mod caused;
-pub mod mailbox;
 pub mod message;
 pub mod origin;
 pub mod plugin_effect_rows;
@@ -54,7 +53,7 @@ pub use history_fixture::import_history_observation_as;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use history_fixture::publish_signed_history;
 #[cfg(any(test, feature = "test-fixtures"))]
-pub use history_fixture::{import_history_observation, HistoryObservation};
+pub use history_fixture::{import_history_observation, HistoryObservation, HistoryObservationRows};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use history_fixture::{
     signed_claimed_authored_request, signed_claimed_authored_request_with_retry,
@@ -220,6 +219,7 @@ pub struct PromptCompactionState {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SequencedMessage {
+    pub completion_notice: Option<gents_protocol::background_completion::CompletionNotice>,
     pub document_id: String,
     /// Provider source derived from this header's exact reconstructed closes,
     /// never its native bytes or provider-generated message ID.

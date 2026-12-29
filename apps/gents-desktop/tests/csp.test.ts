@@ -14,7 +14,7 @@ import {
   RUNTIME_JS_URL,
   sandboxCsp,
   sandboxDocument,
-} from "@/contrib/frame-document";
+} from "@/ui/contrib/frame-document";
 
 type Policy = Record<string, string[]>;
 

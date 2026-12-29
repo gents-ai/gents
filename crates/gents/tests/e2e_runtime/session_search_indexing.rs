@@ -154,5 +154,38 @@ async fn background_indexer_indexes_live_native_turns_contiguously() {
         "expected live native session in hybrid search results: {search_json}"
     );
 
+    // The operator changes the chunk size: the settled session is cut again.
+    gents_documents::test_support::set_test_node_field_as(
+        &home.home.user_access,
+        home.home.node_did(),
+        "memory_chunking",
+        json!({ "session_chars": 200, "session_overlap_chars": 20 }),
+    )
+    .await;
+    let active_query = format!(
+        r#"{{ SessionSearchChunk(filter: {{ session_id: {{ _eq: "{SESSION_ID}" }}, superseded_at: {{ _eq: null }} }}, order: [{{ chunk_index: ASC }}]) {{ chunk_index turn_start turn_end text chunk_cut }} }}"#
+    );
+    let recut = rows_when(
+        &home.home.user_access,
+        "SessionSearchChunk",
+        &active_query,
+        |data| {
+            data["SessionSearchChunk"].as_array().is_some_and(|rows| {
+                !rows.is_empty() && rows.iter().all(|row| row["chunk_cut"] == "200/20")
+            })
+        },
+    )
+    .await;
+    let recut = recut["SessionSearchChunk"].as_array().unwrap();
+    assert_eq!(recut[0]["turn_start"], 1, "{recut:?}");
+    assert_eq!(
+        recut.last().unwrap()["turn_end"],
+        after_turn_2[1]["turn_end"],
+        "{recut:?}"
+    );
+    assert!(recut
+        .iter()
+        .all(|row| row["text"].as_str().unwrap().chars().count() <= 200));
+
     runtime.shutdown().await.expect("the runtime shuts down");
 }

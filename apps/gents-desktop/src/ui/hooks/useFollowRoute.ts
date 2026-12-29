@@ -1,10 +1,10 @@
 import { useEffect, useEffectEvent } from "react";
 
-import { useApp } from "../app/AppContext";
-import { navigate, reviewNavigation, type Route } from "../lib/router";
-import { nodeIsUnknown } from "../../hooks/fleetStore";
-import { sessionDestination } from "../../hooks/selectionActions";
-import { noteOpenSession } from "../../hooks/sessionTrail";
+import { useApp } from "@/ui/app/AppContext";
+import { navigate, reviewNavigation, type Route } from "@/ui/lib/router";
+import { nodeIsUnknown } from "@/hooks/fleetStore";
+import { sessionDestination } from "@/hooks/selectionActions";
+import { noteOpenSession } from "@/hooks/sessionTrail";
 import { useFleet } from "./useFleet";
 
 // Re-asked when the nodes' session lists change, since a session on another

@@ -5,10 +5,10 @@ import type {
 } from "@source-inc/gents-desktop-client";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetKeptFiles } from "@/app/keptFiles";
-import { ReviewSurface } from "@/screens/ReviewSurface";
-import { resetSessionReviews } from "../src/hooks/sessionReview";
-import { sessionDraftKey } from "../src/hooks/shellView";
+import { resetKeptFiles } from "@/ui/app/keptFiles";
+import { ReviewSurface } from "@/ui/screens/ReviewSurface";
+import { resetSessionReviews } from "@/hooks/sessionReview";
+import { sessionDraftKey } from "@/hooks/shellView";
 import { renderIn, testApp } from "./app-fixture";
 
 const SCOPE = { nodeDid: "did:node", sessionId: "s" };

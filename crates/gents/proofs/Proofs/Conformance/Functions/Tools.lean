@@ -3,6 +3,7 @@ import Proofs.Tools.Lsp.Types
 import Proofs.Tools.Lsp.ServerStart
 import Proofs.Tools.Lsp.Sandbox
 import Proofs.Tools.MCPHealth.Coupling
+import Proofs.Tools.MCPHealth.Recovery
 import Proofs.Tools.ToolPolicy.OperatorPaths
 import Proofs.Tools.ToolPolicy.PluginCalls
 import Proofs.Tools.ToolPolicy.PluginServiceLifecycle
@@ -123,11 +124,17 @@ end SourceInstall
 
 attribute [conformance_function] Proofs.MCPHealth.McpCatalog.reusable Proofs.MCPHealth.McpCatalog.publish
 
+deriving instance Lean.ToJson for Proofs.MCPHealth.Recovery.StrikeCause,
+  Proofs.MCPHealth.Recovery.Listing, Proofs.MCPHealth.Recovery.Presentation
+
+attribute [conformance_function] Proofs.MCPHealth.Recovery.probeReleasesPark
+  Proofs.MCPHealth.Recovery.presentation
+
 namespace ToolPolicy.PluginServiceLifecycle
 
 deriving instance Lean.ToJson for
   RuntimePhase, CachedEntry, PrepareAction, InstalledState, ReconcileAction,
-  PublishAction, StateDirDisposition, ControlRecycleAction
+  PublishAction, StateDirDisposition, ControlRecycleAction, StaleRunDirAction
 
 attribute [conformance_function]
   prepareDecision
@@ -135,6 +142,20 @@ attribute [conformance_function]
   publishDecision
   stateDirDisposition
   controlRecycleDecision
+  staleRunDirAction
+
+structure DiagnosticRetentionInput where
+  newestFirst : List Nat
+  deriving Lean.ToJson
+
+@[conformance_family]
+def retainedDiagnosticRunDirsCases : Conformance.Family DiagnosticRetentionInput (List Nat) where
+  inputs := [
+    { newestFirst := [] },
+    { newestFirst := [1, 2, 3, 4] },
+    { newestFirst := [10, 9, 8, 7, 6, 5] },
+  ]
+  model := fun i => retainedDiagnosticRunDirs i.newestFirst
 
 end ToolPolicy.PluginServiceLifecycle
 

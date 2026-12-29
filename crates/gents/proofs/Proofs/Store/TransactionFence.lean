@@ -15,7 +15,9 @@ unique index, wrote a document it also writes, inserted a value
 of a unique index it also inserts, or deleted a document its filtered read
 returned. Nothing else a filtered, listed, counted, ordered or arrival-head
 read returned or did not return is validated: an insert into the range, a
-departure from it and a value change beside it all commit. The embedded write
+departure from it and a value change beside it all commit. (The first write of
+a field a returned document did not hold yet does abort the reader: an extra
+abort, never a fence to rely on.) The embedded write
 gate admits concurrent writers and orders none of them. The transaction owners
 run an aborted callback again (`TransactionReplay`).
 -/

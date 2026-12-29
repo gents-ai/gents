@@ -4,10 +4,10 @@ import type {
   BackgroundedToolView,
   RenderedToolCallView,
 } from "@source-inc/gents-desktop-client";
-import type { DesktopApp } from "../src/hooks/desktopApp";
+import type { DesktopApp } from "@/hooks/desktopApp";
 import { node, testApp, withApp } from "./app-fixture";
-import { WorkerStep } from "../src/ui/screens/WorkerStep";
-import { NO_WORKERS } from "../src/ui/screens/workers";
+import { WorkerStep } from "@/ui/screens/WorkerStep";
+import { NO_WORKERS } from "@/ui/screens/workers";
 
 const AGENT = "did:key:parent";
 

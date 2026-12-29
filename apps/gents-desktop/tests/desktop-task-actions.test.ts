@@ -1,9 +1,9 @@
 import { testApp } from "./app-fixture";
 import { describe, expect, it, vi } from "vitest";
 
-import { createTaskActions } from "../src/hooks/taskActions";
+import { createTaskActions } from "@/hooks/taskActions";
 import type { DesktopApiAdapter } from "@source-inc/gents-desktop-client";
-import { createSelectionStore, selection } from "../src/hooks/selectionStore";
+import { createSelectionStore, selection } from "@/hooks/selectionStore";
 import { deferred } from "./deferred";
 
 function fixture(runTask: () => Promise<unknown>, runSchedule = runTask) {

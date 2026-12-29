@@ -142,8 +142,11 @@ async fn signed_claude_tool_round_trip_with_scope(
 
     let arguments = gents_session::session::load_canonical_payload_from_access(
         &lifecycle.access().unwrap(),
-        &accepted.request_doc_id,
-        &lifecycle.request().node_did,
+        gents_protocol::output::rows::RequestOutputScope {
+            node_did: &lifecycle.request().node_did,
+            session_id: &session_id,
+            request_doc_id: &accepted.request_doc_id,
+        },
         lifecycle.request().requester_did.as_deref(),
         &accepted.arguments,
     )

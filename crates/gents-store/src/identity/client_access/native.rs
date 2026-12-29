@@ -302,6 +302,12 @@ async fn client_held_vera_access_can_be_approved_revoked_and_requested_again() -
         .await
         .context("read the revoked client request")?;
     assert_eq!(replayed.state, ClientAccessState::Revoked);
+    let stale_approval = service
+        .decide(credential(&owner_endpoint, &owner).await?, decision)
+        .await
+        .context("repeat the original approval after revocation")?;
+    assert_eq!(stale_approval, revoked);
+    assert!(candidate_access.read(&query).await.is_err());
     request.request_id = uuid::Uuid::new_v4().to_string();
     request.signature = candidate_key.sign(&request.signing_payload()?)?;
     owner_access

@@ -6,7 +6,7 @@ import { homeDir } from "@tauri-apps/api/path";
 import { getCurrentWindow, Window } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import type { ZoomAction } from "../ui/lib/zoom";
+import type { ZoomAction } from "@/ui/lib/zoom";
 
 export const inNativeShell = () =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -330,9 +330,8 @@ export function requestMacNotifications() {
   return invoke<"granted" | "denied" | "default">("desktop_request_notifications");
 }
 
-export async function openNotificationSettings(): Promise<void> {
-  const { openUrl } = await import("@tauri-apps/plugin-opener");
-  await openUrl("x-apple.systempreferences:com.apple.Notifications-Settings.extension");
+export function openNotificationSettings(): Promise<void> {
+  return invoke<void>("desktop_open_notification_settings");
 }
 
 export async function requestNotifications() {
@@ -415,14 +414,12 @@ export async function homeFolder(): Promise<string | null> {
   return homeDir();
 }
 
-export async function revealInFolder(path: string): Promise<void> {
-  const { revealItemInDir } = await import("@tauri-apps/plugin-opener");
-  await revealItemInDir(path);
+export function revealInFolder(path: string): Promise<void> {
+  return invoke<void>("desktop_reveal_in_folder", { path });
 }
 
-export async function openWithOpener(url: string): Promise<void> {
-  const { openUrl } = await import("@tauri-apps/plugin-opener");
-  await openUrl(url);
+export function openWithOpener(url: string): Promise<void> {
+  return invoke<void>("desktop_open_url", { url });
 }
 
 let currentZoom = 1;

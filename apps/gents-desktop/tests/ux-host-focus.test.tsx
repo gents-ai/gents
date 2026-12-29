@@ -4,8 +4,8 @@
    listens. */
 import { afterEach, expect, it, vi } from "vitest";
 
-import { resetRuntimeDoor } from "@/contrib/runtime-door";
-import { resetUxDoors, useUxHost } from "@/hooks/useUxHost";
+import { resetRuntimeDoor } from "@/ui/contrib/runtime-door";
+import { resetUxDoors, useUxHost } from "@/ui/hooks/useUxHost";
 import { renderRouted, testApp } from "./app-fixture";
 
 const shell = vi.hoisted(() => ({
@@ -15,21 +15,21 @@ const shell = vi.hoisted(() => ({
   rescan: vi.fn(),
 }));
 
-vi.mock("../src/lib/nativeShell", async (actual) => ({
-  ...(await actual<typeof import("../src/lib/nativeShell")>()),
+vi.mock("@/lib/nativeShell", async (actual) => ({
+  ...(await actual<typeof import("@/lib/nativeShell")>()),
   inNativeShell: () => true,
   onWindowFocused: (handler: () => void) => {
     shell.focused = handler;
     return shell.stop;
   },
 }));
-vi.mock("../src/lib/shellPlatform", async (actual) => ({
-  ...(await actual<typeof import("../src/lib/shellPlatform")>()),
+vi.mock("@/lib/shellPlatform", async (actual) => ({
+  ...(await actual<typeof import("@/lib/shellPlatform")>()),
   supportsLocalManagedServer: () => shell.localHome,
 }));
-vi.mock("@/contrib/bundled", () => ({ discoverBundledUxPlugins: () => undefined }));
-vi.mock("@/contrib/runtime-door", async (actual) => ({
-  ...(await actual<typeof import("../src/ui/contrib/runtime-door")>()),
+vi.mock("@/ui/contrib/bundled", () => ({ discoverBundledUxPlugins: () => undefined }));
+vi.mock("@/ui/contrib/runtime-door", async (actual) => ({
+  ...(await actual<typeof import("@/ui/contrib/runtime-door")>()),
   rescanRuntimeUxPluginsSoon: shell.rescan,
 }));
 

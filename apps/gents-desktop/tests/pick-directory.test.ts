@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const open = vi.fn();
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open }));
 
-import { canPickDirectory, pickDirectory } from "../src/lib/nativeShell";
+import { canPickDirectory, pickDirectory } from "@/lib/nativeShell";
 
 const srcRoot = join(__dirname, "../src");
 

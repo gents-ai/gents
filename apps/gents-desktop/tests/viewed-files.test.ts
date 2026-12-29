@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { resetViewedFiles, viewedFiles } from "../src/ui/app/viewedFiles";
-import type { ChangedFile } from "../src/ui/lib/turnChanges";
+import { resetViewedFiles, viewedFiles } from "@/ui/app/viewedFiles";
+import type { ChangedFile } from "@/ui/lib/turnChanges";
 
 const scope = { nodeDid: "did:key:z6MkNode", sessionId: "s1" };
 const edit = (toolCallDocId: string) => ({

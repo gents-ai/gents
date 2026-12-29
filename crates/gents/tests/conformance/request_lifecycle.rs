@@ -743,14 +743,7 @@ async fn production_request_writers_only_reach_contracted_edges() {
                     .await;
                 }
                 "bind_workspace" => {
-                    let _ =
-                        gents_session::request::lifecycle::materialize::activate_workspace_bound_request_with_identity(
-                            &db.node,
-                            &doc_id,
-                            ::identity::Did::new(agent.did()).unwrap(),
-                            Some(agent.as_ref()),
-                        )
-                        .await;
+                    let _ = activate_workspace_fixture(&actors, &doc_id).await;
                 }
                 other => panic!("unhandled writer {other}"),
             }
@@ -770,6 +763,8 @@ async fn production_request_writers_only_reach_contracted_edges() {
         ("pending", "dead"),
         ("pending", "interrupted"),
         ("pending", "superseded"),
+        ("workspaceBindingPending", "interrupted"),
+        ("workspaceBindingPending", "pending"),
         ("claimed", "processing"),
         ("claimed", "failed"),
         ("claimed", "interrupted"),
@@ -1625,18 +1620,25 @@ async fn terminal_repair_sweep_follows_the_lean_scope_model() {
                     "created_at": created_at,
                     "retry_count": 0,
                 });
+                if row.interrupt_requested {
+                    actors
+                        .create_session_with(json!({
+                            "node_did": gents_store::identity::NodeIdentity::did(&foreign),
+                            "session_id": session_id,
+                            "agent_did": actors.agent_did(),
+                            "created_at": created_at,
+                            "relationships_pending": false,
+                        }))
+                        .await;
+                }
                 let agent = ::identity::Did::new(actors.agent_did()).unwrap();
-                let doc = gents_store::config_client::ConfigAccess::local_as(
-                    db.node.clone(),
-                    ::identity::Did::new(db.node_identity.did()).unwrap(),
-                )
-                .transact_write("test.foreign_claim_replica", |txn| {
+                let doc = actors.agent_access.transact_write("test.foreign_claim_replica", |txn| {
                     let (value, agent) = (&value, &agent);
                     Box::pin(async move {
                         let response = txn
                             .execute_with_variables(
                                 "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                                &json!({"input": value}),
+                                &json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!(value)).await}),
                             )
                             .await?;
                         let doc = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
@@ -1650,17 +1652,6 @@ async fn terminal_repair_sweep_follows_the_lean_scope_model() {
                 actors
                     .set_lifecycle_state(&doc, RequestLifecycleState::Claimed)
                     .await;
-                if row.interrupt_requested {
-                    actors
-                        .create_session_with(json!({
-                            "node_did": gents_store::identity::NodeIdentity::did(&foreign),
-                            "session_id": session_id,
-                            "agent_did": actors.agent_did(),
-                            "created_at": created_at,
-                            "relationships_pending": false,
-                        }))
-                        .await;
-                }
                 doc
             };
             if row.lease_expired || !row.own_node {
@@ -1802,11 +1793,16 @@ async fn activate_workspace_fixture(
     actors: &support::agent_requests::RequestActors,
     doc_id: &str,
 ) -> anyhow::Result<()> {
-    gents_session::request::lifecycle::materialize::activate_workspace_bound_request_with_identity(
-        &actors.node,
-        doc_id,
-        actors.agent_did().parse()?,
-        Some(actors.agent().as_ref()),
-    )
-    .await
+    actors
+        .agent_access
+        .transact_write("test.activate_workspace_bound", |txn| {
+            Box::pin(
+                gents_session::request::lifecycle::materialize::write_workspace_bound_in_txn(
+                    txn,
+                    doc_id,
+                    RequestLifecycleState::WorkspaceBindingPending,
+                ),
+            )
+        })
+        .await
 }

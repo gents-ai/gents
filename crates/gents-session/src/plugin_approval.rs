@@ -2,6 +2,7 @@ mod question;
 mod queue;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod testing;
+pub mod watch;
 pub mod workspace;
 pub use question::{CommandApproval, FilesystemApproval, Request};
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -83,7 +84,15 @@ pub fn prepare_listener(home: &Path) -> Result<PathBuf> {
 
 fn prepare_queue_listener(home: &Path, format: Queue) -> Result<()> {
     let queue = format.directory(home);
-    std::fs::create_dir_all(&queue).context("creating the approval queue")?;
+    for dir in [
+        queue.parent().context("approval queue has no parent")?,
+        &queue,
+    ] {
+        match std::fs::create_dir(dir) {
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && dir.is_dir() => {}
+            result => result.context("creating the approval queue")?,
+        }
+    }
     let mark = format.listener_file(home);
     if !mark.try_exists()? {
         let file = tempfile::NamedTempFile::new_in(&queue)?;

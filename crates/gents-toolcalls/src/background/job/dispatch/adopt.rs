@@ -114,8 +114,14 @@ async fn prepare_in_txn(
     }
     let mut out = output.clone();
     if resume.is_none() {
-        let taken =
-            taken_handles(txn, &caller.session_id, lifecycle.tool_name(), row_doc_id).await?;
+        let taken = taken_handles(
+            txn,
+            &caller.node_did,
+            &caller.session_id,
+            lifecycle.tool_name(),
+            row_doc_id,
+        )
+        .await?;
         if let Some(pin) = pin_mut(&mut out) {
             pin.handle = unique_handle(&taken, &pin.handle);
         }

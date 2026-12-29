@@ -1,6 +1,6 @@
 use super::scope::resolve_plugin_slot_owner;
 use super::{plugin_notification_scope, resolve_scope_owner};
-use crate::args::{ManifestNodeDidBindingArg, OutputFormat, PackInstallArgs, ScopeArgs};
+use crate::args::{ManifestNodeDidBindingArg, PackInstallArgs, ScopeArgs};
 use anyhow::{Context, Result};
 use futures_util::StreamExt;
 use gents_pack::operations::pack::{admit_digest, parse_inference_slots};
@@ -442,8 +442,6 @@ async fn install_report(
         error,
     })?;
     check_wire_target(pack.manifest(), &args.wire)?;
-    args.output
-        .ensure_supported("config pack install", &[OutputFormat::Json])?;
     if pack.manifest().has_documents() {
         let (access, _, local_endpoint) = crate::access::resolve_pack_config_access(
             args.scope.home.as_deref(),

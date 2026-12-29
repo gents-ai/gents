@@ -414,6 +414,7 @@ fn cell_report(
                     report.usage = TrialUsage {
                         input_tokens: sum(report.usage.input_tokens, usage.input_tokens),
                         output_tokens: sum(report.usage.output_tokens, usage.output_tokens),
+                        database_ms: sum(report.usage.database_ms, usage.database_ms),
                     };
                 }
             }
@@ -737,6 +738,7 @@ mod tests {
             TrialUsage {
                 input_tokens: Some(10),
                 output_tokens: Some(10),
+                database_ms: None,
             }
         );
         assert_eq!(

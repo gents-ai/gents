@@ -47,7 +47,7 @@ async fn request_views_match_model_on_served_node() -> anyhow::Result<()> {
         if retry_parent_document {
             create["retry_parent_request_doc_id"] = json!("parent-document");
         }
-        let variables = json!({ "input": create });
+        let variables = json!({ "input": gents_store::test_support::filed_input_as(&owner, "AgentRequest", create).await });
         let response = owner
             .transact_write("test.request_views.create", |txn| {
                 let variables = &variables;
@@ -63,6 +63,12 @@ async fn request_views_match_model_on_served_node() -> anyhow::Result<()> {
         let document = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
         owner
             .add_actor_relationship("AgentRequest", &document, "reader", &reader.did().parse()?)
+            .await?;
+        let session = variables["input"]["_filed_underID"]
+            .as_str()
+            .expect("the request is filed under its session");
+        owner
+            .add_actor_relationship("AgentSession", session, "reader", &reader.did().parse()?)
             .await?;
         documents.push((node, document));
     }
@@ -157,7 +163,7 @@ async fn causal_request_views_match_model_on_served_node() -> anyhow::Result<()>
         if has_tool {
             create["caused_by_parent_tool_call_doc_id"] = json!("parent-tool");
         }
-        let variables = json!({ "input": create });
+        let variables = json!({ "input": gents_store::test_support::filed_input_as(&owner, "AgentRequest", create).await });
         let response = owner
             .transact_write("test.causal_request_views.create", |txn| {
                 let variables = &variables;
@@ -173,6 +179,12 @@ async fn causal_request_views_match_model_on_served_node() -> anyhow::Result<()>
         let document = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
         owner
             .add_actor_relationship("AgentRequest", &document, "reader", &reader.did().parse()?)
+            .await?;
+        let session = variables["input"]["_filed_underID"]
+            .as_str()
+            .expect("the request is filed under its session");
+        owner
+            .add_actor_relationship("AgentSession", session, "reader", &reader.did().parse()?)
             .await?;
         documents.push(parent);
     }

@@ -35,6 +35,8 @@ pub enum ToolError {
     },
     #[error("{text}")]
     ReportedFailure { class: FailureClass, text: String },
+    #[error("{text}")]
+    CommandTimedOut { text: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,15 +80,6 @@ pub struct ToolRequestContext {
     pub agent_did: String,
     pub session_id: String,
     pub caused_by_source_doc_id: Option<String>,
-    pub admitted_client: Option<AdmittedClientContext>,
-}
-
-#[derive(Debug, Clone)]
-pub struct AdmittedClientContext {
-    pub signer_did: String,
-    pub request_doc_id: String,
-    pub session_doc_id: String,
-    pub agent_doc_id: String,
 }
 
 pub trait Tool: Sized + Send + Sync {
@@ -654,19 +647,13 @@ mod tests {
             Box::new(RequestProbe),
             Box::new(ReceiptTool(std::sync::atomic::AtomicUsize::new(0))),
         ]);
-        let context = |request: &str, signer: &str| ToolRequestContext {
+        let context = |request: &str, agent: &str| ToolRequestContext {
             request_id: request.into(),
             request_doc_id: request.into(),
             node_did: "node".into(),
-            agent_did: "agent".into(),
+            agent_did: agent.into(),
             session_id: "session".into(),
             caused_by_source_doc_id: None,
-            admitted_client: Some(AdmittedClientContext {
-                signer_did: signer.into(),
-                request_doc_id: request.into(),
-                session_doc_id: "session-doc".into(),
-                agent_doc_id: "agent-doc".into(),
-            }),
         };
         let first = bind_request_tools(shared.clone(), context("one", "alice"));
         let second = bind_request_tools(shared, context("two", "bob"));

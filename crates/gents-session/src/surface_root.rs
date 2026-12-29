@@ -10,6 +10,7 @@ pub mod root_selection;
 pub mod selection;
 pub mod tenant_ceiling;
 pub mod timeouts;
+pub mod tool_operations;
 
 pub use root_admission::{
     admit_authored_root, agent_tool_root_reader, agents_tool_root_readers, canonicalize_tools_root,
@@ -39,9 +40,10 @@ pub use selection::{
 pub use tenant_ceiling::{
     clamp_selection_to_tenant_ceiling, clamp_tools_to_tenant_ceiling,
     validate_tools_against_tenant_ceiling, ALLOWED_TENANT_SELF_CONFIG_CATEGORIES,
-    ENGINEER_MAILBOX_SURFACE_ID, NODE_ONLY_SELF_CONFIG_CATEGORIES,
+    NODE_ONLY_SELF_CONFIG_CATEGORIES,
 };
 pub use timeouts::{BackgroundTimeoutPolicy, BackgroundTimeouts, BoundedTimeout, ToolTimeouts};
+pub use tool_operations::{configured_tool_selection, ToolNodeOperationPolicy};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]
 pub struct SelfConfigProcessCeiling {

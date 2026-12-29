@@ -7,7 +7,7 @@ import type {
 } from "@source-inc/gents-desktop-client";
 import { renderIn, testApp } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
-import { SetupScreen } from "../src/ui/screens/setup/SetupScreen";
+import { SetupScreen } from "@/ui/screens/setup/SetupScreen";
 
 const phone = vi.hoisted(() => ({ mobile: true }));
 const camera = vi.hoisted(() => ({
@@ -16,8 +16,8 @@ const camera = vi.hoisted(() => ({
   scan: vi.fn<() => Promise<{ content: string; format: string; bounds: unknown }>>(),
 }));
 
-vi.mock("../src/lib/shellPlatform", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/lib/shellPlatform")>()),
+vi.mock("@/lib/shellPlatform", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/shellPlatform")>()),
   supportsLocalManagedServer: () => false,
   isMobileTauriShell: () => phone.mobile,
 }));

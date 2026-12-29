@@ -112,6 +112,8 @@ def enrollmentRoot (provider : Provider) : Root :=
 inductive EnrollmentRequest where
   /-- Minting an enrollment offer, for the runtime's status or a tool. -/
   | offer
+  /-- A candidate submitting a signed enrollment request for an offer. -/
+  | request
   /-- An operator approving, denying or revoking an enrollment request. -/
   | decision
   /-- An operator listing the enrollment requests that wait for a decision. -/
@@ -143,13 +145,13 @@ theorem enrollment_root_follows_publication (provider : Provider) :
 theorem a_vera_home_publishes_no_network_row :
     publishesNetworkRow .embeddedVera = false := rfl
 
-theorem a_vera_home_refuses_every_enrollment_request (request : EnrollmentRequest) :
-    enrollment .embeddedVera request = .peerNetworkingUnavailable := by
-  cases request <;> rfl
+theorem a_vera_home_refuses_every_enrollment_request (req : EnrollmentRequest) :
+    enrollment .embeddedVera req = .peerNetworkingUnavailable := by
+  cases req <;> rfl
 
-theorem a_home_on_the_node_store_enrolls_as_before (request : EnrollmentRequest) :
+theorem a_home_on_the_node_store_enrolls_as_before (req : EnrollmentRequest) :
     enrollmentRoot .nodeStore = .created ∧ publishesNetworkRow .nodeStore = true ∧
-      enrollment .nodeStore request = .served := by
-  cases request <;> exact ⟨rfl, rfl, rfl⟩
+      enrollment .nodeStore req = .served := by
+  cases req <;> exact ⟨rfl, rfl, rfl⟩
 
 end Identity.NodePublication

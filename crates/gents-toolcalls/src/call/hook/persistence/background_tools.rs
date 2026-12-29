@@ -299,13 +299,7 @@ impl DefraSessionHook {
         let process_recorder =
             executions.process_recorder(&execution_call_id, &execution_tool_doc_id);
         let mcp_task_cleanup = if self.is_mcp_tool_call(target_name, &target_args) {
-            prepare_mcp_background_binding(
-                &lifecycle,
-                &execution_tool_doc_id,
-                &execution_request_id,
-                &execution_session_id,
-                &cancellation_token,
-            )
+            prepare_mcp_background_binding(&cancellation_token)
         } else {
             None
         };
@@ -322,20 +316,18 @@ impl DefraSessionHook {
             dispatcher.clone(),
             process_tool,
         );
-        let (mcp_cleanup_signal, mcp_attention, mcp_terminal_outcome) =
-            if let Some(prepared) = mcp_task_cleanup {
-                envelope = gents_tools::mcp::meta::with_mcp_task_background_binding(
-                    envelope,
-                    prepared.binding,
-                );
-                (
-                    Some((prepared.cancel_token, prepared.active)),
-                    Some(prepared.attention),
-                    Some(prepared.terminal_outcome),
-                )
-            } else {
-                (None, None, None)
-            };
+        let (mcp_cleanup_signal, mcp_terminal_outcome) = if let Some(prepared) = mcp_task_cleanup {
+            envelope = gents_tools::mcp::meta::with_mcp_task_background_binding(
+                envelope,
+                prepared.binding,
+            );
+            (
+                Some((prepared.cancel_token, prepared.active)),
+                Some(prepared.terminal_outcome),
+            )
+        } else {
+            (None, None)
+        };
         nuclei::spawn(async move {
             let execution = AssertUnwindSafe(async {
                 if process_tool {
@@ -392,9 +384,6 @@ impl DefraSessionHook {
             .catch_unwind()
             .await;
 
-            if let Some(ctx) = mcp_attention.as_ref() {
-                gents_tools::mcp::meta::dismiss_open_mcp_attention(ctx).await;
-            }
             let execution = match execution {
                 Ok(outcome) => {
                     let exact = mcp_terminal_outcome.as_ref().and_then(|slot| {
@@ -512,36 +501,16 @@ struct PreparedMcpBackgroundBinding {
     binding: gents_tools::mcp::meta::McpTaskBackgroundBinding,
     cancel_token: nuclei::sync::CancellationToken,
     active: Arc<std::sync::atomic::AtomicBool>,
-    attention: gents_tools::mcp::meta::McpTaskAttentionContext,
     terminal_outcome: Arc<std::sync::Mutex<Option<gents_loop::tool_call_lifecycle::ToolOutcome>>>,
 }
 
 fn prepare_mcp_background_binding(
-    lifecycle: &ToolCallLifecycle,
-    tool_call_doc_id: &str,
-    request_id: &str,
-    session_id: &str,
     cancellation_token: &nuclei::sync::CancellationToken,
 ) -> Option<PreparedMcpBackgroundBinding> {
-    let (Ok(access), Some(request_doc_id)) = (
-        lifecycle.access(),
-        lifecycle.request_doc_id().map(str::to_owned),
-    ) else {
-        return None;
-    };
     let active = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let cancel_token = cancellation_token.child_token();
     let terminal_outcome = Arc::new(std::sync::Mutex::new(None));
-    let attention = gents_tools::mcp::meta::McpTaskAttentionContext {
-        access,
-        tool_call_doc_id: tool_call_doc_id.to_owned(),
-        request_doc_id,
-        request_id: request_id.to_owned(),
-        session_id: session_id.to_owned(),
-        open_mailbox_doc_id: Arc::new(std::sync::Mutex::new(None)),
-    };
     let binding = gents_tools::mcp::meta::McpTaskBackgroundBinding {
-        attention: attention.clone(),
         cancel_token: cancel_token.clone(),
         active: Arc::clone(&active),
         terminal_outcome: Arc::clone(&terminal_outcome),
@@ -550,7 +519,6 @@ fn prepare_mcp_background_binding(
         binding,
         cancel_token,
         active,
-        attention,
         terminal_outcome,
     })
 }

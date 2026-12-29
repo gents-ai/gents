@@ -94,7 +94,8 @@ pub async fn consent_binding(
         .unwrap_or_default();
     let approval = crate::runtime_context::host(call).approval;
     let approval = approval.as_ref();
-    let mut request = Request::for_binding(decision.binding.clone(), session_id);
+    let mut request = Request::for_binding(decision.binding.clone(), session_id)
+        .for_tool_call(crate::runtime_context::tool_call_doc_id(call));
     request.expires_at_ms = request
         .expires_at_ms
         .min(u64::try_from(deadline.timestamp_millis()).unwrap_or_default());

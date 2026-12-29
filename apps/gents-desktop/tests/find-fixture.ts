@@ -3,7 +3,7 @@ import type {
   RenderedToolCallView,
 } from "@source-inc/gents-desktop-client";
 
-import { groupTranscript, type TranscriptEntry } from "@/screens/transcript-groups";
+import { groupTranscript, type TranscriptEntry } from "@/ui/screens/transcript-groups";
 import { assistantMessage, userMessage } from "./timeline-fixture";
 
 /* a deterministic stream of words, so every run searches the same text */

@@ -18,7 +18,7 @@ use super::{
     CanonicalReplayScope, ReconstructedScopedMessage,
 };
 use gents_protocol::output::rows::{decode_transcript_message_row, AGENT_MESSAGE_FIELDS};
-use gents_protocol::session::session_scope_filter;
+use gents_protocol::session::filed_session_scope_filter;
 
 /// Resolve physical assistant origins reachable from the bounded session view.
 /// Forks retain their origin's request/session scope; an arbitrary historical
@@ -83,7 +83,7 @@ pub(super) async fn load_canonical_assistant_candidates_using(
     let mut capture_cache = gents_inference::rendered_request::CaptureReadCache::default();
 
     let session_filter =
-        session_scope_filter(scope.node_did, scope.session_id, scope.requester_did);
+        filed_session_scope_filter(scope.node_did, scope.session_id, scope.requester_did);
     let query = format!(
         r#"{{ AgentMessage(filter: {{ {session_filter}, sequence: {{ _le: {} }} }}, order: {{ sequence: ASC }}) {{ {AGENT_MESSAGE_FIELDS} }} }}"#,
         high_water.sequence
@@ -119,11 +119,33 @@ pub(super) async fn load_canonical_assistant_candidates_using(
         "canonical replay high-water header is absent from its bounded view"
     );
 
+    // When callers specify replay tags, only assistant headers whose physical
+    // request is selected (or forks whose origin may belong to a selected
+    // request) need their output segments loaded and reconstructed; bounded
+    // view header integrity above has already been validated across all rows.
+    let selected_request_ids: Option<BTreeSet<&str>> = selected_tags.map(|tags| {
+        tags.keys()
+            .map(|(request_doc_id, _)| *request_doc_id)
+            .collect()
+    });
+    let may_match_selection = |row: &gents_protocol::output::rows::TranscriptMessageRow| -> bool {
+        let Some(selected) = selected_request_ids.as_ref() else {
+            return true;
+        };
+        matches!(row.message.publication, MessagePublication::Fork { .. })
+            || row
+                .message
+                .request_doc_id
+                .as_deref()
+                .is_some_and(|id| selected.contains(id))
+    };
+
     let replay_output_requests = headers
         .iter()
         .filter(|row| {
             row.message.role == MessageRole::Assistant
                 && !row.message.payload_references().is_empty()
+                && may_match_selection(row)
         })
         .filter_map(|row| row.message.request_doc_id.clone())
         .collect::<Vec<_>>();
@@ -131,6 +153,7 @@ pub(super) async fn load_canonical_assistant_candidates_using(
         access,
         &replay_output_requests,
         scope.node_did,
+        scope.session_id,
         scope.requester_did,
         &mut cache,
     )
@@ -139,7 +162,7 @@ pub(super) async fn load_canonical_assistant_candidates_using(
     let mut pending = Vec::new();
     for row in headers
         .into_iter()
-        .filter(|row| row.message.role == MessageRole::Assistant)
+        .filter(|row| row.message.role == MessageRole::Assistant && may_match_selection(row))
     {
         let reconstructed = reconstruct_scoped_message_with_facts(
             access,
@@ -182,8 +205,10 @@ pub(super) async fn load_canonical_assistant_candidates_using(
             .request_doc_id
             .as_deref()
             .context("canonical provider header has no physical request")?;
-        // Filter only after bounded-header and physical-coordinate validation
-        // so unrequested history cannot bypass canonical-view checks.
+        // Non-fork unselected headers were skipped above after bounded-header
+        // validation; this post-reconstruction filter drops forked rows whose
+        // origin request/coordinate falls outside `selected_tags` and narrows
+        // selected requests to the requested coordinates.
         if selected_tags.is_some_and(|tags| !tags.contains_key(&(request_doc_id, coordinate))) {
             continue;
         }

@@ -46,6 +46,7 @@ mod tests;
 use bash_tools::{ReadOnlyBashTool, UnrestrictedBashTool};
 use cli_tool::CliTool;
 use file_tools::edit_file::EditFileTool;
+pub use file_tools::preview::{preview_file_mutation, previews_file_mutation};
 use file_tools::read_tools::{GlobTool, GrepTool, ListFilesTool, ReadFileTool};
 use file_tools::write_file::WriteFileTool;
 use session_message::{AgentTool, ProcessTool};
@@ -92,10 +93,12 @@ pub use lsp::{
     lsp_action_authorized, lsp_advertised, lsp_apply_authorized, result_looks_failed,
     result_path_matches, LspAction, LspMutationSource,
 };
+#[cfg(any(test, feature = "test-fixtures"))]
+pub use session_history::load_session_investigation;
 pub use session_history::{
-    build_session_history_tool, load_session_history_snapshot_with_access,
-    load_session_investigation, SessionCompactionEvent, SessionHistoryRow, SessionHistorySnapshot,
-    SessionInvestigationSnapshot, SessionRequestEvent, SessionToolCallStats,
+    build_session_history_tool, load_session_history_snapshot_with_access, SessionCompactionEvent,
+    SessionHistoryRow, SessionHistorySnapshot, SessionInvestigationSnapshot, SessionRequestEvent,
+    SessionToolCallStats,
 };
 #[cfg(test)]
 pub(crate) use shared::apply_workspace_authority;

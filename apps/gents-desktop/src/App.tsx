@@ -9,7 +9,7 @@ import {
 } from "@gents/shell";
 import { AppToaster } from "./ui/app/AppToaster";
 import { RepairBanner } from "./ui/app/RepairBanner";
-import { toast } from "sonner";
+import { showFailure } from "@/ui/lib/failure";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
 
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -73,7 +73,6 @@ import { closeWindow } from "./lib/nativeShell";
 import { AgentScreen } from "./ui/screens/agent/AgentScreen";
 import { SettingsScreen } from "./ui/screens/settings/SettingsScreen";
 import { AgentsScreen, LocalNodeSettings } from "./ui/screens/AgentsScreen";
-import { MailboxScreen } from "./ui/screens/MailboxScreen";
 import { AutomationsScreen } from "./ui/screens/AutomationsScreen";
 import { PacksScreen } from "./ui/screens/PacksScreen";
 import { PluginPageScreen } from "./ui/screens/PluginPageScreen";
@@ -84,7 +83,6 @@ import { SessionsScreen } from "./ui/screens/SessionsScreen";
 import { SetupScreen } from "./ui/screens/setup/SetupScreen";
 import { Shortcuts } from "./ui/screens/Shortcuts";
 import { SearchPalette } from "./ui/screens/SearchPalette";
-import { MailboxStack } from "./ui/screens/MailboxStack";
 import "./ui/screens/surfaces";
 
 import "./App.css";
@@ -142,7 +140,9 @@ function AppHost({
   start: PluginWindowStart | null;
 }) {
   const [bridge] = useState(() => given ?? defaultBridge());
-  const [app] = useState(() => createDesktopApp({ reportFailure: toast, ...bridge }));
+  const [app] = useState(() =>
+    createDesktopApp({ reportFailure: showFailure, ...bridge }),
+  );
   return (
     <AppProvider value={app}>
       {start ? (
@@ -232,10 +232,7 @@ export function AppBody() {
   useSwipeNav(history);
 
   const startup = useStartup();
-  const firstRun = useFirstRun(
-    startup.incompatibleHome.generation,
-    startup.phase === "ready",
-  );
+  const firstRun = useFirstRun(startup.phase === "ready");
   const homeDid = useHomeDid();
   const hasLocalNode = useFleet((state) =>
     fleetNodes(state).some((node) => isLocalNode(node, homeDid)),
@@ -284,7 +281,7 @@ export function AppBody() {
           <SetupScreen
             initialStep={hasLocalNode ? "inference" : "welcome"}
             onDone={(done, nodeDid) => {
-              firstRun.finish();
+              if (!firstRun.finish()) return;
               const deployment = nodeDid
                 ? done.client?.deployments.find((node) => node.nodeDid === nodeDid)
                 : nodeSetUp(done);
@@ -294,7 +291,8 @@ export function AppBody() {
                 if (agent) actions.selectAgent(agent.agentDid);
               }
               void actions.refreshSnapshot().then(() => {
-                navigate({ name: "session", sessionId: null });
+                if (firstRun.isCurrent())
+                  navigate({ name: "session", sessionId: null });
               });
             }}
           />
@@ -338,7 +336,6 @@ export function AppBody() {
       {hasLocalNode && <StarterPacksCard />}
       <Shortcuts />
       <SearchPalette />
-      <MailboxStack route={route} />
     </TooltipProvider>
   );
 }
@@ -353,8 +350,6 @@ function RouteScreen({ route }: { route: Route }) {
       return <SessionsScreen archived entry={route} />;
     case "session":
       return <SessionScreen nodeDid={route.nodeDid} sessionId={route.sessionId} />;
-    case "mailbox":
-      return <MailboxScreen />;
     case "automations":
       return <AutomationsScreen item={route.item} />;
     case "packs":

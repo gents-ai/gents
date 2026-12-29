@@ -10,8 +10,8 @@ import {
 import userEvent from "@testing-library/user-event";
 import { Toaster } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { selection } from "../src/hooks/selectionStore";
-import { href, type Route } from "../src/ui/lib/router";
+import { selection } from "@/hooks/selectionStore";
+import { href, type Route } from "@/ui/lib/router";
 import {
   publishSnapshot,
   renderIn,
@@ -21,27 +21,24 @@ import {
 } from "./app-fixture";
 
 import type { DesktopClientSnapshot } from "@source-inc/gents-desktop-client";
-import { AgentPanel } from "../src/ui/screens/agent/AgentPanel";
-import { AgentEditor } from "../src/ui/screens/agent/BehaviorEditor";
-import { AgentsPanel } from "../src/ui/screens/agent/BehaviorsPanel";
-import { newAgentView } from "../src/ui/screens/agent/behaviorDraft";
-import { ContextsPanel } from "../src/ui/screens/agent/ContextsPanel";
-import { EventSourcesPanel } from "../src/ui/screens/agent/EventSourcesPanel";
-import { InferencePanel } from "../src/ui/screens/agent/InferencePanel";
-import { useAccounts } from "../src/ui/hooks/useProviders";
-import {
-  ProfileEditor,
-  newProfileDocument,
-} from "../src/ui/screens/agent/ProfileEditor";
-import { ProfilesPanel } from "../src/ui/screens/agent/ProfilesPanel";
-import { ProfileSheet } from "../src/ui/screens/agent/ProfileSheet";
-import { SetupScreen } from "../src/ui/screens/setup/SetupScreen";
-import { SchedulesPanel } from "../src/ui/screens/agent/SchedulesPanel";
-import { SkillsPanel } from "../src/ui/screens/agent/SkillsPanel";
-import { TasksPanel } from "../src/ui/screens/agent/TasksPanel";
-import { ToolServicesPanel } from "../src/ui/screens/agent/ToolServicesPanel";
-import { ToolsPanel } from "../src/ui/screens/agent/ToolsPanel";
-import { TriggersPanel } from "../src/ui/screens/agent/TriggersPanel";
+import { AgentPanel } from "@/ui/screens/agent/AgentPanel";
+import { AgentEditor } from "@/ui/screens/agent/BehaviorEditor";
+import { AgentsPanel } from "@/ui/screens/agent/BehaviorsPanel";
+import { newAgentView } from "@/ui/screens/agent/behaviorDraft";
+import { ContextsPanel } from "@/ui/screens/agent/ContextsPanel";
+import { EventSourcesPanel } from "@/ui/screens/agent/EventSourcesPanel";
+import { InferencePanel } from "@/ui/screens/agent/InferencePanel";
+import { useAccounts } from "@/ui/hooks/useProviders";
+import { ProfileEditor, newProfileDocument } from "@/ui/screens/agent/ProfileEditor";
+import { ProfilesPanel } from "@/ui/screens/agent/ProfilesPanel";
+import { ProfileSheet } from "@/ui/screens/agent/ProfileSheet";
+import { SetupScreen } from "@/ui/screens/setup/SetupScreen";
+import { SchedulesPanel } from "@/ui/screens/agent/SchedulesPanel";
+import { SkillsPanel } from "@/ui/screens/agent/SkillsPanel";
+import { TasksPanel } from "@/ui/screens/agent/TasksPanel";
+import { ToolServicesPanel } from "@/ui/screens/agent/ToolServicesPanel";
+import { ToolsPanel } from "@/ui/screens/agent/ToolsPanel";
+import { TriggersPanel } from "@/ui/screens/agent/TriggersPanel";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 
 type MockApi = Record<string, ReturnType<typeof vi.fn>>;
@@ -94,6 +91,9 @@ function harness() {
       topP: { recommended: 1, min: 0, max: 1, step: 0.05 },
       reasoningEffort: null,
       maxConcurrent: { recommended: 1, min: 1, max: null },
+    }),
+    getInferenceSetupCatalog: vi.fn().mockResolvedValue({
+      providers: [{ id: "grok", displayName: "Grok", authMethods: ["grok_oauth"] }],
     }),
     listProviderAccounts: vi.fn().mockResolvedValue([]),
     disconnectProviderAccount: vi.fn().mockResolvedValue(undefined),
@@ -1718,14 +1718,18 @@ describe("configuration panels", () => {
     vi.unstubAllGlobals();
   });
 
-  it("preserves and edits the node request-hop limit", async () => {
+  it("preserves the node chunking and edits its request-hop limit", async () => {
     const { api, app } = harness();
     renderIn(
       app,
       <AgentPanel
         deployment={{
           ...deployment,
-          nodeConfig: { node_did: deployment.nodeDid, max_request_hop: 4 },
+          nodeConfig: {
+            node_did: deployment.nodeDid,
+            max_request_hop: 4,
+            memory_chunking: { session_chars: 1500 },
+          },
         }}
       />,
     );
@@ -1734,7 +1738,10 @@ describe("configuration panels", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(api.saveNodeConfig).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        document: expect.objectContaining({ max_request_hop: 4 }),
+        document: expect.objectContaining({
+          max_request_hop: 4,
+          memory_chunking: { session_chars: 1500 },
+        }),
       }),
     );
     await replace("Maximum request hop", "-1");
@@ -2861,7 +2868,7 @@ describe("configuration panels", () => {
     expect(api.saveEventSourceConfig).not.toHaveBeenCalled();
 
     await user.click(within(dialog).getByLabelText("When something new is added to"));
-    await user.click(await screen.findByRole("option", { name: /Mailbox items/ }));
+    await user.click(await screen.findByRole("option", { name: /Agent requests/ }));
     const turnOn = within(dialog).getByRole("checkbox", { name: "Turn on now" });
     expect(turnOn).toHaveAttribute("aria-checked", "false");
     await user.click(within(dialog).getByText("Turn on now"));
@@ -2871,7 +2878,7 @@ describe("configuration panels", () => {
     const document = api.applyConfigComponents.mock.calls[0][0].document;
     expect(document.event_sources).toEqual([
       expect.objectContaining({
-        source_collection: "MailboxItem",
+        source_collection: "AgentRequest",
         event_kind: "created",
       }),
     ]);

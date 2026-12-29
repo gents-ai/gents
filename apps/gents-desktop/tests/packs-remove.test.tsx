@@ -7,30 +7,30 @@ import type {
   InstalledPack,
   PackWireSources,
 } from "@source-inc/gents-desktop-client";
-import { resetPreferences } from "../src/ui/preferences";
-import { PacksScreen } from "../src/ui/screens/PacksScreen";
-import { PacksPanel } from "../src/ui/screens/agent/PacksPanel";
+import { resetPreferences } from "@/ui/preferences";
+import { PacksScreen } from "@/ui/screens/PacksScreen";
+import { PacksPanel } from "@/ui/screens/agent/PacksPanel";
 import {
   rememberPacksAuthor,
   rememberPacksQuery,
   rememberPacksView,
   resetInstalledPacks,
-} from "../src/ui/screens/packs/model";
+} from "@/ui/screens/packs/model";
 import {
   packUses,
   refusedRemoval,
   removalQuestion,
   editedQuestion,
   takenOut,
-} from "../src/ui/screens/packs/removal";
-import { resetDefaultPacks } from "../src/ui/screens/packs/useDefaultPacks";
+} from "@/ui/screens/packs/removal";
+import { resetDefaultPacks } from "@/ui/screens/packs/useDefaultPacks";
 import { renderIn, testApp } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 
 vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }),
 }));
-vi.mock("../src/ui/contrib/runtime-door", () => ({
+vi.mock("@/ui/contrib/runtime-door", () => ({
   refreshRuntimePackUxPlugins: async () => {},
 }));
 
@@ -275,7 +275,12 @@ describe("removing a pack from the Packs page", () => {
     const api = recorder({ removals: [REQUIRED] });
     show(pack(WEB), api);
     await chooseRemove(WEB);
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(REQUIRED));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.stringContaining(REQUIRED),
+        expect.anything(),
+      ),
+    );
     expect(api.calls).toEqual([`remove ${WEB} (refuse)`]);
   });
 
@@ -358,9 +363,7 @@ describe("removing a pack from the Packs page", () => {
   });
 });
 
-describe("removing a pack from a peer's Packs panel", () => {
-  /* the panel lists and removes the desktop's own packs, whichever node it
-     is open on */
+describe("removing a local pack while a peer is selected", () => {
   it("asks the desktop's own agents, not the peer's", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const removePack = vi.fn(async (_name: string, _edited?: string) => {
@@ -387,8 +390,9 @@ describe("removing a pack from a peer's Packs panel", () => {
           wirePack,
         },
         snapshot: { bootstrap, client: { deployments: [node, peer] } },
+        selection: { nodeDid: peer.nodeDid },
       }),
-      <PacksPanel deployment={peer} />,
+      <PacksPanel deployment={node} />,
     );
     fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
     await waitFor(() => expect(removePack).toHaveBeenCalledTimes(2));

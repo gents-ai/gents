@@ -135,14 +135,14 @@ pub(super) async fn create_user_agent_session(
                 let response = txn
                     .execute_client_signed_create(
                         "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
-                        &serde_json::json!({"input": {
+                        &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!({
                             "session_id": session_id,
                             "node_did": node_did,
                             "requester_did": requester_did,
                             "agent_did": agent_did,
                             "relationships_pending": false,
                             "created_at": "2026-11-04T00:00:00Z"
-                        }}),
+                        })).await}),
                         gents_protocol::schemas::AGENT_SESSION,
                     )
                     .await?;
@@ -295,11 +295,35 @@ pub(super) async fn create_held_agent_request(
     let response = access
         .write(
             "test.runtime.create_request",
-            &create.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows_as(&access, &create.graphql_mutation().unwrap())
+                .await,
         )
         .await
         .unwrap();
     gents_store::graphql::created_doc_id(&response, "AgentRequest").unwrap()
+}
+
+pub(super) async fn read_request_state_and_generation(
+    access: &gents_store::config_client::ConfigAccess,
+    request_id: &str,
+) -> (Option<String>, Option<i64>) {
+    use gents_protocol::document_query::{
+        fields::agent_request as fields, Filter, Query, Selection,
+    };
+    let query = Query::select(
+        Selection::new()
+            .field(fields::LIFECYCLE_STATE)
+            .field(fields::EXECUTED_RUNTIME_GENERATION),
+    )
+    .filter(Filter::eq(fields::REQUEST_ID, request_id))
+    .limit(1)
+    .render();
+    let response = access.read(&query).await.unwrap();
+    let row = &response["data"]["AgentRequest"][0];
+    (
+        row["lifecycle_state"].as_str().map(str::to_owned),
+        row["executed_runtime_generation"].as_i64(),
+    )
 }
 
 pub(super) fn request(agent_did: Option<&str>, session_id: &str) -> AgentRequest {

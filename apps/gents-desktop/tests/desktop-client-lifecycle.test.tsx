@@ -1,13 +1,13 @@
 import { waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createSelectionStore } from "../src/hooks/selectionStore";
-import { readSession, writeSession } from "../src/hooks/sessionStore";
+import { createSelectionStore } from "@/hooks/selectionStore";
+import { readSession, writeSession } from "@/hooks/sessionStore";
 import { lifecycleFor } from "./shell-fixture";
 import { deferred } from "./deferred";
 
 const ownership = vi.hoisted(() => ({ main: true }));
-vi.mock("../src/lib/shellPlatform", () => ({
+vi.mock("@/lib/shellPlatform", () => ({
   isMobileTauriShell: () => false,
   ownsAutomaticRecovery: () => ownership.main,
 }));

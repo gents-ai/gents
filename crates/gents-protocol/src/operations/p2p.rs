@@ -70,6 +70,11 @@ pub fn peer_online(reports_online: bool, heartbeat_fresh: bool) -> bool {
     reports_online && heartbeat_fresh
 }
 
+/// Lean `PeerOperations.peerRowVisible`.
+pub fn peer_row_visible(online: bool, has_online_sibling: bool) -> bool {
+    online || !has_online_sibling
+}
+
 /// Lean `PeerOperations.pairingReplicating`.
 pub fn pairing_replicating(has_addresses: bool, all_addresses_applied: bool) -> bool {
     has_addresses && all_addresses_applied
@@ -233,6 +238,10 @@ impl PairingLease {
 pub struct Pairing {
     pub peer_id: String,
     pub transport_peer_ids: Vec<String>,
+    /// The remote peer's Node DID, resolved from active authorization revisions
+    /// or the peer registry.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub peer_did: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub node_did: Option<String>,
     #[serde(skip)]
@@ -240,6 +249,10 @@ pub struct Pairing {
     pub collections: Vec<String>,
     pub replicator_addresses: Vec<String>,
     pub profiles: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overlay_collections: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub overlay_profiles: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub template: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

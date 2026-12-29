@@ -1,7 +1,8 @@
-import { screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeploymentView } from "@source-inc/gents-desktop-client";
-import { AgentCard } from "../src/ui/screens/agent/AgentCard";
+import { AgentCard } from "@/ui/screens/agent/AgentCard";
+import { resetInstalledPacks } from "@/ui/screens/packs/model";
 import { renderIn, testApp } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 
@@ -25,6 +26,38 @@ const withTrigger = (fields: Partial<typeof trigger>): DeploymentView => ({
 });
 
 describe("the node page's summary cards", () => {
+  beforeEach(resetInstalledPacks);
+
+  it("counts the displayed peer's packs even while the local node is selected", async () => {
+    const peer = { ...deployment, local: false, nodeDid: "did:key:peer" };
+    const app = testApp({
+      api: {
+        fetchOperationsSnapshot: async () => ({ backgroundedTools: [] }),
+        listInstalledPacks: async (nodeDid?: string) => ({
+          packs:
+            nodeDid === peer.nodeDid
+              ? [{ pack: "peer/tools", installed: "1.0.0" }]
+              : [],
+        }),
+      },
+      snapshot: { bootstrap, client: { deployments: [deployment, peer] } },
+      selection: { nodeDid: deployment.nodeDid },
+    });
+    const view = renderIn(
+      app,
+      <AgentCard deployment={peer} avatar={null} onAvatar={() => {}} />,
+    );
+    expect(
+      await within(summary("Packs")).findByText("1 installed"),
+    ).toBeInTheDocument();
+    view.rerender(
+      <AgentCard deployment={deployment} avatar={null} onAvatar={() => {}} />,
+    );
+    expect(
+      await within(summary("Packs")).findByText(/None installed/),
+    ).toBeInTheDocument();
+  });
+
   it("counts the node's agents beside their marks, and leads to them", () => {
     card();
     const agents = summary("Agents");

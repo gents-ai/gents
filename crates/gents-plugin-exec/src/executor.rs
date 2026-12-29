@@ -634,7 +634,10 @@ impl PluginExecutor {
                     approval::Consent::Ask => {
                         let session_id = context.session_id.map(str::to_owned);
                         let request =
-                            approval::Request::new(&plugin, &resolved, access, session_id);
+                            approval::Request::new(&plugin, &resolved, access, session_id)
+                                .for_tool_call(gents_tools::runtime_context::tool_call_doc_id(
+                                    call,
+                                ));
                         approval::ask(approval_context, home, &request, approval::WAIT)
                             .await
                             .map_err(|error| refuse(format!("{error:#}")))?

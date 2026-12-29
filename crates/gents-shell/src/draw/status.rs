@@ -5,7 +5,7 @@ use ratatui::text::Span;
 
 use super::theme;
 use crate::app::layers::LayerKind;
-use crate::app::prompt::{choices, several};
+use crate::app::prompt::choices;
 use crate::app::{App, Mode, Pane};
 use crate::jump::Group;
 use crate::keys::{in_key_set, KeyCtx, KeySet};
@@ -75,8 +75,7 @@ fn layer_hints(kind: LayerKind, set: KeySet) -> Vec<Hint> {
     }
 }
 
-/// The keys of the panel whose choices have them: its choices, then the shown item's own keys,
-/// then what esc does. Every key types an answer in words, so it then takes no digit, `o` or `d`.
+/// The keys of the panel whose choices have them.
 fn panel_hints(app: &App) -> Vec<Hint> {
     let Some(prompt) = app.answered() else {
         return Vec::new();
@@ -87,29 +86,19 @@ fn panel_hints(app: &App) -> Vec<Hint> {
     let mut hints = match shown.as_slice() {
         _ if !letters => vec![("", "type your answer")],
         [(_, word)] => vec![(keys, *word)],
-        _ if several(prompt) => vec![(keys, "pick"), ("enter", "send")],
         _ => vec![(keys, "choose")],
     };
-    match app.shown_entry().filter(|_| app.item_has_keys()) {
-        Some(_) => {
-            if app.item_opens() && letters {
-                hints.push(("o", "open session"));
-            }
-            if app.mailbox.len() > 1 {
-                hints.push(("] [", "next, previous"));
-            }
-        }
-        None if app.focus == Pane::Panel => {
-            if letters && app.d_dismisses() {
-                hints.push(("d", "dismiss"));
-            }
-            hints.push(("esc", "back"));
-            return hints;
-        }
-        None if app.d_dismisses() && letters => hints.push(("d", "dismiss")),
-        None => {}
+    if app.d_reads_diff() && letters {
+        hints.push(("d", "full diff"));
     }
-    hints.push(("esc", "close"));
+    hints.push((
+        "esc",
+        if app.focus == Pane::Panel {
+            "back"
+        } else {
+            "close"
+        },
+    ));
     hints
 }
 
@@ -137,6 +126,9 @@ fn hints(app: &App) -> Vec<Hint> {
             let answer = app.answered().filter(|_| app.layer_answers());
             let accept = answer.and_then(|prompt| choices(prompt).first().map(|&(_, word)| word));
             let mut hints: Vec<Hint> = accept.map(|word| ("1/enter", word)).into_iter().collect();
+            if app.d_reads_diff() {
+                hints.push(("d", "full diff"));
+            }
             hints.extend([
                 ("esc", "close"),
                 (moves(set), "scroll"),
@@ -153,7 +145,7 @@ fn hints(app: &App) -> Vec<Hint> {
         Some(top) if top.only == Some(Group::Sessions) => {
             return vec![("", "type to filter sessions")];
         }
-        Some(top) if app.listed_entry().is_none() => return layer_hints(top.kind, set),
+        Some(top) => return layer_hints(top.kind, set),
         _ => {}
     }
     if let Some(search) = &app.search {
@@ -186,14 +178,6 @@ fn hints(app: &App) -> Vec<Hint> {
     }
     if app.choices_have_keys() {
         return panel_hints(app);
-    }
-    if let Some(entry) = app.listed_entry() {
-        let mut hints = vec![(moves(set), "move"), ("enter", "answer")];
-        if entry.opens.is_some() {
-            hints.push(("o", "open session"));
-        }
-        hints.push(("esc", "back"));
-        return hints;
     }
     if app.in_shell() && app.ctx() == KeyCtx::Input {
         return shell_hints(app);

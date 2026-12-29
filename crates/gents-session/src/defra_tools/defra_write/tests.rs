@@ -17,16 +17,7 @@ fn write_confirmation_matches_modeled_result() {
             json!([])
         };
         let response = json!({"data":{"add_ActionRequest":rows}});
-        let confirmed = gents_store::graphql::created_doc_id(&response, "ActionRequest").is_ok();
-        let mailbox = json!({"data":{"create_MailboxItem":if case.response_confirmed {
-            json!([{ "_docID":"mailbox" }])
-        } else { json!([]) }}});
-        assert_eq!(
-            gents_store::graphql::created_doc_id(&mailbox, "MailboxItem").is_ok(),
-            confirmed,
-            "{case:?}"
-        );
-        confirmed
+        gents_store::graphql::created_doc_id(&response, "ActionRequest").is_ok()
     });
     for rows in [
         json!([{"_docID":""}]),
@@ -92,7 +83,6 @@ async fn node_with_actionrequest() -> Arc<EmbeddedNode> {
 
 fn decl() -> WriteToolDecl {
     WriteToolDecl {
-        notification: None,
         tool_name: "request_action".into(),
         collection: "ActionRequest".into(),
         description: "Emit one ActionRequest.".into(),
@@ -116,16 +106,6 @@ fn decl() -> WriteToolDecl {
         output_obligation: None,
         key_fields: None,
     }
-}
-
-#[nuclei::test]
-async fn rejects_raw_mailbox_writer_even_when_declaration_is_canonical() {
-    let node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
-    let tool = BoundedWriteTool::new(
-        ConfigAccess::local(node),
-        gents_documents::mailbox_write_decl::canonical_mailbox_write_decl(),
-    );
-    assert!(!tool.is_well_formed());
 }
 
 #[nuclei::test]
@@ -164,7 +144,6 @@ async fn writes_native_measurements_without_string_coercion() {
         .await
         .unwrap();
     let declaration = WriteToolDecl {
-        notification: None,
         tool_name: "record_measurement".into(),
         collection: "HostMeasurement".into(),
         description: "Record measured host state".into(),
@@ -297,7 +276,6 @@ async fn runtime_backstop_rejects_invalid_graphql_identifiers() {
 async fn rejects_decl_with_non_identifier_field_name() {
     let node = node_with_actionrequest().await;
     let bad = WriteToolDecl {
-        notification: None,
         tool_name: "broken".into(),
         collection: "ActionRequest".into(),
         description: "field name breaks out of identifier position".into(),
@@ -354,7 +332,6 @@ async fn bounded_writes_follow_the_datastore_write_model() {
         let tool = BoundedWriteTool::new(
             ConfigAccess::local(Arc::clone(&node)),
             WriteToolDecl {
-                notification: None,
                 tool_name: "write_result".into(),
                 collection: input.collection.clone(),
                 description: "write a correlated result".into(),
@@ -524,7 +501,6 @@ async fn native_schema_and_receipts_preserve_lists_json_and_null() {
     let tool = BoundedWriteTool::new(
         ConfigAccess::local(node.clone()),
         WriteToolDecl {
-            notification: None,
             tool_name: "record_typed".into(),
             collection: "TypedRecord".into(),
             description: "Record typed data".into(),
@@ -602,7 +578,6 @@ async fn count_field_type_decides_whether_a_refused_obligation_can_register() {
         BoundedWriteTool::new(
             ConfigAccess::local(Arc::clone(&node)),
             WriteToolDecl {
-                notification: None,
                 tool_name: "record_tally".into(),
                 collection: collection.into(),
                 description: "Record one tally.".into(),
@@ -695,7 +670,6 @@ async fn count_carriers_store_as_the_count_carrier_model() {
         .await
         .unwrap();
         let declaration = WriteToolDecl {
-            notification: None,
             tool_name: format!("write_count_{index}"),
             collection: collection.clone(),
             description: "Persist a count carrier".into(),
@@ -802,7 +776,6 @@ async fn integer_fields_take_count_text_as_the_count_carrier_model() {
                     identity::Did::new(node.node_identity_did().unwrap()).unwrap(),
                 ),
                 WriteToolDecl {
-                    notification: None,
                     tool_name: format!("write_count_text_{}", tools.len()),
                     collection,
                     description: "Persist a count carrier".into(),
@@ -919,7 +892,6 @@ async fn upserts_follow_the_datastore_upsert_model() {
     let tool = BoundedWriteTool::new(
         store.agent_access(0),
         WriteToolDecl {
-            notification: None,
             tool_name: "save_setting".into(),
             collection: "UpsertSetting".into(),
             description: String::new(),
@@ -1184,7 +1156,6 @@ async fn runtime_filled_float_and_scalar_fields_write_and_query_typed_columns() 
     let write_tool = BoundedWriteTool::new(
         access.clone(),
         WriteToolDecl {
-            notification: None,
             tool_name: "record_assessment".into(),
             collection: "AxleAssessment".into(),
             description: "Record axle temperature assessment".into(),
@@ -1825,7 +1796,6 @@ async fn cross_writer_update_with_immutable_key_and_literal_fill_respects_acp_an
     let create_tool = BoundedWriteTool::new(
         author.access.clone(),
         WriteToolDecl {
-            notification: None,
             tool_name: "create_draft".into(),
             collection: "Article".into(),
             description: "Create a draft article".into(),
@@ -1920,7 +1890,6 @@ async fn cross_writer_update_with_immutable_key_and_literal_fill_respects_acp_an
     let upsert_tool = BoundedWriteTool::new(
         reviewer.access.clone(),
         WriteToolDecl {
-            notification: None,
             tool_name: "upsert_article".into(),
             collection: "Article".into(),
             description: String::new(),
@@ -2169,7 +2138,6 @@ async fn bounded_write_recreating_deleted_document_returns_actionable_tombstone_
                 fill: None,
             }],
             key_fields: None,
-            notification: None,
             output_obligation: None,
         },
     );

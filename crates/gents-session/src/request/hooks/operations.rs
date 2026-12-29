@@ -80,12 +80,16 @@ impl CoreOperation for SupersedePending {
             Selector::deserialize(args).context("decoding the pending supersede selector")?;
         let rows = session_rows(
             txn,
-            Filter::eq(fields::NODE_DID, &selector.node_did)
-                .and(Filter::eq(fields::SESSION_ID, &selector.session_id))
-                .and(Filter::eq(
-                    fields::LIFECYCLE_STATE,
-                    RequestLifecycleState::Pending.as_str(),
-                )),
+            gents_protocol::document_query::filed_under_session(
+                &selector.node_did,
+                &selector.session_id,
+            )
+            .and(Filter::eq(fields::NODE_DID, &selector.node_did))
+            .and(Filter::eq(fields::SESSION_ID, &selector.session_id))
+            .and(Filter::eq(
+                fields::LIFECYCLE_STATE,
+                RequestLifecycleState::Pending.as_str(),
+            )),
         )
         .await?;
         let facts = rows

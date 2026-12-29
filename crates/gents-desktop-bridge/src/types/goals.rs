@@ -9,9 +9,6 @@ pub struct SessionGoalView {
     pub session_doc_id: String,
     pub observed_at: String,
     pub goal: Option<GoalControlView>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
-    pub waiting_question_ids: Option<Vec<String>>,
 }
 
 pub use gents_observe::goal::SessionGoalNextAction;

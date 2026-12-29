@@ -213,6 +213,30 @@ fn dispatch_classification_maps_tool_errors() {
         }
         other => panic!("expected Failed, got {other:?}"),
     }
+
+    for not_found in [
+        "edits[0]: old_text was not found.",
+        "collection not found; use collection list",
+    ] {
+        match ToolOutcome::from_tool_call_error(not_found) {
+            ToolOutcome::Failed { class, text, .. } => {
+                assert_eq!(class, FailureClass::ToolReturnedError, "{text}");
+            }
+            other => panic!("expected Failed, got {other:?}"),
+        }
+    }
+
+    let timed_out = ToolOutcome::from_dispatch(
+        "bash",
+        Err(ToolError::CommandTimedOut {
+            text: "partial stdout before timeout".to_owned(),
+        }),
+    );
+    assert_eq!(
+        timed_out.model_facing_text(),
+        "partial stdout before timeout"
+    );
+    assert!(matches!(timed_out, ToolOutcome::CommandTimedOut { .. }));
 }
 
 #[nuclei::test]

@@ -85,7 +85,11 @@ pub async fn setup_private_hook_for_agent(
         .await
         .expect("sign R4C request as selected agent");
     let created = access
-        .write("r4c.create_request", &create.graphql_mutation().unwrap())
+        .write(
+            "r4c.create_request",
+            &gents_store::test_support::filed_rows_as(&access, &create.graphql_mutation().unwrap())
+                .await,
+        )
         .await
         .expect("create R4C request as selected agent");
     let request_doc_id = gents_store::graphql::created_doc_id(&created, "AgentRequest")

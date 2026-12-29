@@ -1,6 +1,6 @@
-import { useExclusivePopover } from "@/hooks/useExclusivePopover";
-import { SEARCH_FIELD } from "@/lib/textAssist";
-import { reducedMotion } from "@/motion";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
+import { SEARCH_FIELD } from "@/ui/lib/textAssist";
+import { reducedMotion } from "@/ui/motion";
 import {
   useEffect,
   useLayoutEffect,
@@ -20,10 +20,11 @@ import {
   Upload,
   XIcon,
 } from "lucide-react";
+import type { OwnerToolsRefusal } from "@source-inc/gents-desktop-client";
 import { ToggleGroup, ToggleGroupItem } from "@gents/ui/components/toggle-group";
-import { Markdown } from "../Markdown";
-import { isEnter } from "../shortcutKeys";
-import { canPickDirectory, pickDirectory } from "../../../lib/nativeShell";
+import { CopyButton, Markdown } from "@/ui/screens/Markdown";
+import { isEnter } from "@/ui/screens/shortcutKeys";
+import { canPickDirectory, pickDirectory } from "@/lib/nativeShell";
 import { Input } from "@gents/ui/components/input";
 import { Button } from "@gents/ui/components/button";
 import {
@@ -40,6 +41,7 @@ import {
   ComboboxList,
   ComboboxTrigger,
   ComboboxValue,
+  useComboboxAnchor,
 } from "@gents/ui/components/combobox";
 import {
   Select,
@@ -48,19 +50,21 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@gents/ui/components/select";
-import { href, type Route } from "@/lib/router";
+import { href, type Route } from "@/ui/lib/router";
 import { Switch } from "@gents/ui/components/switch";
 import { Textarea } from "@gents/ui/components/textarea";
 import { Fact, Row, StackedRow } from "./rows";
-import { errorText } from "../../../lib/errorText";
+import { errorText } from "@/lib/errorText";
 import { focusFirstProblem } from "./draft";
 import { usePackGroups } from "./ListDetail";
 
-/** `pack` names the pack a document came from; a reference list groups
-    those under it, after the person's own */
+/** `hint` says a little more beside the name in a reference list. `pack`
+    names the pack a document came from; the list groups those under it,
+    after the person's own */
 export type Choice = {
   value: string;
   label: string;
+  hint?: string;
   subtitle?: string | null;
   pack?: string | null;
 };
@@ -77,6 +81,7 @@ type DraftLike = {
   dirty: boolean;
   saving: boolean;
   error: string | null;
+  ownerToolsRefusal?: OwnerToolsRefusal | null;
   problems?: Partial<Record<string, string>>;
   save: () => unknown;
   reset: () => void;
@@ -105,7 +110,8 @@ export function DraftActions({
   saveLabel?: string;
 }) {
   const { saving } = draft;
-  const sticky = dirty || saving || !!error;
+  const ownerToolsRefusal = draft.ownerToolsRefusal ?? null;
+  const sticky = dirty || saving || !!error || !!ownerToolsRefusal;
   const barRef = useRef<HTMLDivElement>(null);
   const [floating, setFloating] = useState(false);
   /* arriving: it just became sticky and may slide up to the scroller's foot;
@@ -157,7 +163,22 @@ export function DraftActions({
       <div
         className={`flex flex-wrap items-center justify-end gap-x-3 gap-y-1 rounded-[1.25rem] border py-1.5 pr-1.5 pl-4 transition-[background-color,border-color,box-shadow] ${floating ? "border-border bg-raised/95 shadow-2xl shadow-black/60 backdrop-blur" : "border-transparent"}`}
       >
-        {error ? (
+        {ownerToolsRefusal ? (
+          <div
+            role="alert"
+            className="mr-auto min-w-0 max-w-full text-xs text-destructive"
+          >
+            <p className="break-words">{error}</p>
+            {ownerToolsRefusal.command ? (
+              <div className="mt-1 flex max-w-full items-center gap-1.5 rounded-md border border-border bg-background/60 px-2 py-1">
+                <code className="min-w-0 overflow-x-auto whitespace-nowrap font-mono text-[11px] text-foreground">
+                  {ownerToolsRefusal.command}
+                </code>
+                <CopyButton getText={() => ownerToolsRefusal.command} />
+              </div>
+            ) : null}
+          </div>
+        ) : error ? (
           <p role="alert" className="mr-auto min-w-0 text-xs text-destructive">
             {error}
           </p>
@@ -738,15 +759,11 @@ export function RefRow({
   const popover = useExclusivePopover();
   const labelOf = (v: string) => {
     const item = shown.find((i) => i.value === v);
-    const full = item?.label ?? v;
-    const at = full.indexOf(" · ");
-    return at === -1
-      ? { name: full, hint: "", subtitle: item?.subtitle ?? "" }
-      : {
-          name: full.slice(0, at),
-          hint: full.slice(at + 3),
-          subtitle: item?.subtitle ?? "",
-        };
+    return {
+      name: item?.label ?? v,
+      hint: item?.hint ?? "",
+      subtitle: item?.subtitle ?? "",
+    };
   };
   const packOf = (v: string) => shown.find((i) => i.value === v)?.pack ?? "";
   const packs = [
@@ -1147,10 +1164,13 @@ export function TagsRow({
   value,
   onChange,
   placeholder = "Add a tag",
+  suggestions,
 }: Common & {
   value: string[];
   onChange: (value: string[]) => void;
   placeholder?: string;
+  /** offered from a list, though anything else can still be typed */
+  suggestions?: string[];
 }) {
   const [text, setText] = useState("");
   const add = (raw: string) => {
@@ -1165,6 +1185,19 @@ export function TagsRow({
     if (next.length) onChange([...value, ...next]);
     setText("");
   };
+  if (suggestions)
+    return (
+      <Row label={label} description={description} htmlFor={id}>
+        <TagsCombobox
+          id={id}
+          name={String(label).toLowerCase()}
+          value={value}
+          onChange={onChange}
+          placeholder={placeholder}
+          suggestions={suggestions}
+        />
+      </Row>
+    );
   return (
     <Row label={label} description={description} htmlFor={id}>
       <div
@@ -1216,6 +1249,125 @@ export function TagsRow({
         />
       </div>
     </Row>
+  );
+}
+
+/** The tags in use to pick from, listed when the field is clicked and narrowed
+    while typing; what is typed can be a new one. */
+function TagsCombobox({
+  id,
+  name,
+  value,
+  onChange,
+  placeholder,
+  suggestions,
+}: {
+  id?: string;
+  name: string;
+  value: string[];
+  onChange: (value: string[]) => void;
+  placeholder: string;
+  suggestions: string[];
+}) {
+  const [text, setText] = useState("");
+  const [open, setOpen] = useState(false);
+  const anchor = useComboboxAnchor();
+  const typed = text.trim();
+  const listed = suggestions.filter((tag) =>
+    tag.toLowerCase().includes(typed.toLowerCase()),
+  );
+  const isNew = !!typed && !listed.includes(typed) && !value.includes(typed);
+  const add = (raw: string) => {
+    const next = raw
+      .split(/[\n,]/)
+      .map((tag) => tag.trim())
+      .filter(Boolean);
+    const all = Array.from(new Set([...value, ...next]));
+    if (all.length > value.length) onChange(all);
+    setText("");
+  };
+  return (
+    <Combobox
+      multiple
+      items={isNew ? [...listed, typed] : listed}
+      filter={null}
+      value={value}
+      onValueChange={(next: string[]) => {
+        onChange(next);
+        setText("");
+      }}
+      inputValue={text}
+      onInputValueChange={(next, details) => {
+        if (details.reason !== "input-change") return;
+        if (next.includes(",")) add(next);
+        else setText(next);
+      }}
+      open={open}
+      onOpenChange={setOpen}
+    >
+      <ComboboxChips
+        ref={anchor}
+        className="max-h-24 w-96 overflow-y-auto has-data-[slot=combobox-chip]:px-2.5 max-md:w-full"
+        onClick={(event) => {
+          /* the field's own space, not a chip or its x */
+          if (event.target !== event.currentTarget) return;
+          event.currentTarget.querySelector("input")?.focus();
+          setOpen(true);
+        }}
+      >
+        {value.map((tag) => (
+          /* the kit's own x has no name to be read out */
+          <ComboboxChip
+            key={tag}
+            aria-label={tag}
+            showRemove={false}
+            className="max-w-48 pr-0.5"
+          >
+            <span className="min-w-0 truncate" title={tag}>
+              {tag}
+            </span>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={`Remove ${tag}`}
+              className="-ml-0.5 size-4.5 opacity-50 hover:opacity-100"
+              onClick={() => onChange(value.filter((item) => item !== tag))}
+            >
+              <XIcon />
+            </Button>
+          </ComboboxChip>
+        ))}
+        <ComboboxChipsInput
+          id={id}
+          placeholder={value.length ? "" : placeholder}
+          className="bg-transparent placeholder:text-muted-foreground"
+          onBlur={() => typed && add(text)}
+          onKeyDown={(event) => {
+            /* Enter on a highlighted row takes it; otherwise what is typed */
+            if (!isEnter(event)) return;
+            if (event.currentTarget.getAttribute("aria-activedescendant")) return;
+            event.preventDefault();
+            add(text);
+          }}
+        />
+        <ComboboxTrigger
+          aria-label={`Show ${name}`}
+          className="ml-auto shrink-0 cursor-pointer"
+        />
+      </ComboboxChips>
+      <ComboboxContent anchor={anchor} aria-label={`Suggested ${name}`}>
+        <ComboboxEmpty>Type a new tag</ComboboxEmpty>
+        <ComboboxList>
+          {(tag: string) => (
+            <ComboboxItem key={tag} value={tag}>
+              <span className="min-w-0 truncate">
+                {isNew && tag === typed ? `Create “${tag}”` : tag}
+              </span>
+            </ComboboxItem>
+          )}
+        </ComboboxList>
+      </ComboboxContent>
+    </Combobox>
   );
 }
 

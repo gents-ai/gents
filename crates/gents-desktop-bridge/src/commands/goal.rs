@@ -18,10 +18,7 @@ pub async fn session_goal(
     session_id: &str,
 ) -> Result<SessionGoalState> {
     let state = core.session_goal_observation(node_did, session_id).await?;
-    Ok(session_goal_state(state, |observation| {
-        let waiting = waiting_question_ids(core, node_did, session_id, &observation);
-        goal_view(observation, waiting)
-    }))
+    Ok(session_goal_state(state, goal_view))
 }
 
 /// Carries the owner's state and `next` to the desktop DTO.
@@ -46,43 +43,15 @@ fn session_goal_state(
     }
 }
 
-fn waiting_question_ids(
-    core: &ClientRuntime,
-    node_did: &str,
-    session_id: &str,
-    observation: &SessionGoalObservation,
-) -> Option<Vec<String>> {
-    let snapshot = core.stores().snapshot(node_did);
-    let mut sessions = snapshot.sessions.iter().filter(|session| {
-        session.node_did == node_did
-            && session.session_id == session_id
-            && session.requester_did == observation.requester_did
-    });
-    let source = sessions.next().filter(|_| sessions.next().is_none())?;
-    let latest = source.observation.as_ref()?.latest_request.as_ref()?;
-    let ids = gents_observe::goal::awaiting_goal_question_ids(
-        observation,
-        latest,
-        &snapshot.requests,
-        &snapshot.mailbox_items,
-        chrono::Utc::now(),
-    );
-    (!ids.is_empty()).then_some(ids)
-}
-
 /// The desktop's Goal view. A signed projection carries the runtime's raw
 /// counters and text, so this is where they are made displayable: a counter
 /// below zero shows as zero, and text that is only whitespace shows as absent
 /// (empty for the always-present objective and status).
-fn goal_view(
-    observation: SessionGoalObservation,
-    waiting_question_ids: Option<Vec<String>>,
-) -> SessionGoalView {
+fn goal_view(observation: SessionGoalObservation) -> SessionGoalView {
     let present = |value: String| Some(value).filter(|value| !value.trim().is_empty());
     let shown = |value: String| present(value).unwrap_or_default();
     let count = |value: i64| value.max(0).to_string();
     SessionGoalView {
-        waiting_question_ids,
         node_did: observation.node_did,
         session_id: observation.session_id,
         session_doc_id: observation.session_doc_id,
@@ -334,7 +303,7 @@ mod tests {
         snapshot.last_failure = Some("usage_limited: out".into());
         snapshot.completion_evidence = Some(String::new());
 
-        let shown = goal_view(observation, None).goal.unwrap();
+        let shown = goal_view(observation).goal.unwrap();
 
         assert_eq!(
             (
@@ -393,10 +362,7 @@ mod tests {
                 }
                 _ => None,
             };
-            let dto = serde_json::to_value(session_goal_state(state, |observation| {
-                goal_view(observation, None)
-            }))
-            .unwrap();
+            let dto = serde_json::to_value(session_goal_state(state, goal_view)).unwrap();
             let view = match dto["kind"].as_str().unwrap() {
                 "observed" => match dto["observation"]["goal"]["goalId"].as_str() {
                     Some(goal_id) => wire::ViewWire {

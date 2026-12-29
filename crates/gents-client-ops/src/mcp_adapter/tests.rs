@@ -4,10 +4,6 @@
 use std::sync::Arc;
 
 use gents::client_test_support::ServedRuntimeHome;
-use gents_documents::mailbox_write_decl::{
-    canonical_mailbox_write_decl, MailboxAction, MailboxKind, MailboxNotificationPolicy,
-};
-use gents_documents::{DatastoreToolSurfaceDocument, SurfaceToolDecl};
 use gents_inference::test_support::scripted_backend::{
     ScriptedBackend, StreamPlan, StreamResponse,
 };
@@ -31,8 +27,6 @@ const LONG: &str = "survey-the-whole-coast";
 const QUEUED: &str = "then-write-the-survey-up";
 const COURSE: &str = "sail-south";
 const CORRECTION: &str = "turn-north-instead";
-const ASKING: &str = "choose-a-mooring";
-const ANSWERED: &str = "north-mooring";
 
 struct Remote {
     runtime: ServedRuntimeHome,
@@ -52,14 +46,6 @@ fn plan(marker: &str, responses: Vec<StreamResponse>) -> StreamPlan {
 }
 
 fn backend() -> ScriptedBackend {
-    let question = json!({
-        "version": 2,
-        "prompt": "Which mooring?",
-        "options": [
-            {"id": "north", "label": ANSWERED},
-            {"id": "south", "label": "south-mooring"},
-        ],
-    });
     ScriptedBackend::start_with_plans(
         MODEL,
         vec![
@@ -69,22 +55,6 @@ fn backend() -> ScriptedBackend {
             plan(QUEUED, vec![StreamResponse::text("Written up.")]),
             plan(COURSE, vec![StreamResponse::text("Sailing south.")]),
             plan(CORRECTION, vec![StreamResponse::text("Turned north.")]),
-            plan(
-                ASKING,
-                vec![
-                    StreamResponse::tool_call(
-                        "ask-1",
-                        "mailbox",
-                        json!({
-                            "argv": ["ask"],
-                            "options": {"title": "Pick a mooring", "question": question},
-                        })
-                        .to_string(),
-                    ),
-                    StreamResponse::text("Waiting for your choice."),
-                ],
-            ),
-            plan(ANSWERED, vec![StreamResponse::text("Moored north.")]),
         ],
     )
     .unwrap()
@@ -97,43 +67,15 @@ impl Remote {
             .publish_delegating_agents(backend.endpoint(), MODEL)
             .await;
         let node_did = runtime.node_did();
-        let mut declaration = canonical_mailbox_write_decl();
-        declaration.notification = Some(MailboxNotificationPolicy {
-            kind: MailboxKind::Ask,
-            action: MailboxAction::StartRequest,
-            ..Default::default()
-        });
         runtime
             .apply_as_user(
-                "test.mcp_adapter.questions",
-                vec![
-                    (
-                        Collection::DatastoreToolSurface,
-                        serde_json::to_value(DatastoreToolSurfaceDocument {
-                            surface_id: "questions".into(),
-                            node_did: node_did.into(),
-                            display_name: None,
-                            enabled: true,
-                            entries: Some(vec![SurfaceToolDecl::Create(declaration)]),
-                            created_at: None,
-                            tags: vec![],
-                        })
-                        .unwrap(),
-                    ),
-                    (
-                        Collection::DefaultAgentSelection,
-                        json!({
-                            "node_did": node_did, "default_agent_did": lead.agent_did,
-                        }),
-                    ),
-                    (
-                        Collection::Tools,
-                        json!({
-                            "node_did": node_did, "tools_id": "lead-tools",
-                            "datastore": {"datastore_tool_surface_ids": ["questions"]},
-                        }),
-                    ),
-                ],
+                "test.mcp_adapter.default_agent",
+                vec![(
+                    Collection::DefaultAgentSelection,
+                    json!({
+                        "node_did": node_did, "default_agent_did": lead.agent_did,
+                    }),
+                )],
             )
             .await;
         let running = runtime.boot().await;
@@ -314,7 +256,6 @@ async fn an_approved_assistant_runs_sessions_until_it_is_revoked() {
         .call("close", json!({"session_id": session, "archive": true}))
         .await;
     assert_eq!(closed["stopped_requests"], json!(["queued", "long"]));
-    assert_eq!(closed["still_preparing"], json!([]));
     for request in ["queued", "long"] {
         let ended = remote
             .call(
@@ -381,46 +322,6 @@ async fn a_steered_message_joins_the_running_turn() {
         assert_eq!(ended["request_id"], "course", "{ended}");
         assert_eq!(ended["reply"], "Turned north.", "{ended}");
     }
-    remote.stop().await;
-}
-
-#[nuclei::test]
-async fn a_question_is_answered_once_as_it_was_read() {
-    let backend = backend();
-    let remote = Remote::start(&backend).await;
-    remote.decide(ClientAccessDecision::Approve).await;
-    let opened = remote
-        .call("spawn", json!({"message": ASKING, "request_id": "asking"}))
-        .await;
-    let asked = remote
-        .call(
-            "wait_for_session",
-            json!({"session_id": opened["session_id"]}),
-        )
-        .await;
-    let question = &asked["questions"][0];
-    assert_eq!(question["question"]["prompt"], "Which mooring?", "{asked}");
-
-    let mut answer = json!({
-        "question_id": question["question_id"],
-        "option_ids": ["north"],
-        "request_id": "asking",
-    });
-    let unread = remote.raw("answer", answer.clone()).await;
-    assert_eq!(unread["isError"], true, "{unread}");
-    answer["question_hash"] = question["question_hash"].clone();
-    let sent = remote.call("answer", answer.clone()).await;
-    assert_eq!(sent["session_id"], opened["session_id"]);
-    assert_ne!(sent["request_id"], opened["request_id"]);
-    let ended = remote
-        .call(
-            "wait_for_session",
-            json!({"session_id": opened["session_id"], "request_id": sent["request_id"]}),
-        )
-        .await;
-    assert_eq!(ended["reply"], "Moored north.");
-    assert_eq!(ended["questions"], json!([]));
-    assert_eq!(remote.call("answer", answer).await, sent);
     remote.stop().await;
 }
 

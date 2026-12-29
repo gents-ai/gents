@@ -3,7 +3,10 @@ mod auto_commit;
 mod body_verification;
 #[cfg(any(test, feature = "test-fixtures"))]
 mod change_fault;
+pub mod configuration_admission;
 mod configuration_reader;
+#[cfg(feature = "embedded-node")]
+pub mod configuration_rows;
 mod cursor;
 mod delete_confirmation;
 mod execute;
@@ -16,6 +19,7 @@ mod home_provider;
 #[cfg(feature = "embedded-node")]
 mod managed_relations;
 mod native;
+mod owned_rows;
 mod owner_staged;
 mod pack_interpreter;
 mod rollback;
@@ -68,6 +72,7 @@ pub(super) fn abandoned_operation_for_test(
 ) -> ConfigClientError {
     native::native_operation_abandoned(phase)
 }
+pub use owned_rows::{OwnedRows, OwnedRowsQuery};
 pub(super) use owner_staged::OwnerStagedRevocations;
 pub(super) use owner_staged::StagedRelation;
 pub use owner_staged::{CallbackAgentSelection, EventCursorSeedOutcome};
@@ -78,6 +83,7 @@ pub use runtime_actor_authority::{
 };
 #[cfg(feature = "embedded-node")]
 pub use runtime_actor_authority::{classify_acting_principal, ensure_runtime_path_actor};
+pub use runtime_hop_cap::RuntimeHopCapError;
 #[cfg(test)]
 pub(super) use transact::client_signed_write_may_retry;
 pub use transact::{IdempotentTransactionRetry, TransactionFinalityError};

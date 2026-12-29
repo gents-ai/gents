@@ -8,19 +8,19 @@ import type {
   SessionRowsView,
 } from "@source-inc/gents-desktop-client";
 
-vi.mock("../src/ui/screens/Markdown", () => ({
+vi.mock("@/ui/screens/Markdown", () => ({
   CopyButton: () => null,
   Markdown: ({ children }: { children: string }) => <div>{children}</div>,
 }));
 
-import type { DesktopApp } from "../src/hooks/desktopApp";
-import { chat } from "../src/hooks/chatStore";
-import { resetSessionViews, sessionViews } from "../src/ui/app/sessionViews";
-import { useSelectedSession } from "../src/ui/hooks/useSelectedSession";
-import { TranscriptPanel } from "../src/ui/screens/Transcript";
-import { useSentTurnKey } from "../src/ui/screens/session/OpenSession";
-import { NO_PARENT } from "../src/ui/screens/parentWork";
-import { NO_WORKERS } from "../src/ui/screens/workers";
+import type { DesktopApp } from "@/hooks/desktopApp";
+import { chat } from "@/hooks/chatStore";
+import { resetSessionViews, sessionViews } from "@/ui/app/sessionViews";
+import { useSelectedSession } from "@/ui/hooks/useSelectedSession";
+import { TranscriptPanel } from "@/ui/screens/Transcript";
+import { useSentTurnKey } from "@/ui/screens/session/OpenSession";
+import { NO_PARENT } from "@/ui/screens/parentWork";
+import { NO_WORKERS } from "@/ui/screens/workers";
 import { renderIn, testApp } from "./app-fixture";
 import {
   assistantMessage,

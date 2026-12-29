@@ -535,6 +535,13 @@ async fn stall_after_client_access(path: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
+async fn read_boot_last_error(home_dir: &Path, user_home: Option<&Path>) -> Option<String> {
+    if !gents_service::home_state::is_default_home(home_dir) {
+        return None;
+    }
+    gents_service::repair::reason::read_last_error(user_home?, None).await
+}
+
 async fn serve_foreground(
     mut args: ServeArgs,
     executor: edge::Edge,
@@ -542,6 +549,7 @@ async fn serve_foreground(
     store_lifetime: &mut Option<gents_store::config_client::ConfigAccess>,
     client: Arc<dyn ServeClient>,
 ) -> Result<()> {
+    let serve_startup_started = Instant::now();
     let metrics_auth_token = args
         .metrics_auth_token_env
         .as_deref()
@@ -572,6 +580,28 @@ async fn serve_foreground(
         data_dir.display()
     );
     gents_store::local::backend_protection::refuse_other_lineage(&data_dir)?;
+    let prune_home = home_dir.clone();
+    match nuclei::task::spawn_blocking(move || {
+        gents_service::service_update::prune_stale_updates_on_startup(&prune_home)
+    })
+    .await
+    {
+        Ok(0) => {}
+        Ok(pruned) => {
+            tracing::info!(
+                pruned,
+                home = %home_dir.display(),
+                "pruned stale service-update backup payloads on startup"
+            );
+        }
+        Err(error) => {
+            tracing::warn!(
+                home = %home_dir.display(),
+                error = %format!("{error:#}"),
+                "could not prune stale service-update backup payloads on startup"
+            );
+        }
+    }
     let watched_home = home_dir.clone();
     let (_held_home, home_identity) =
         nuclei::task::spawn_blocking(move || home_watch::hold_home(&watched_home)).await?;
@@ -582,6 +612,7 @@ async fn serve_foreground(
     } else {
         None
     };
+    let store_open_started = Instant::now();
     // A previous runtime of this home that is still shutting down is awaited
     // for as long as its own shutdown may take.
     let store_lock = gents_store::local::home::acquire_store(
@@ -591,6 +622,40 @@ async fn serve_foreground(
             .saturating_add(gents::runtime::shutdown::node_close_budget()),
     )
     .await?;
+    let boot_id = {
+        let user_home = gents_service::native_service::user_home().ok();
+        let last_error = read_boot_last_error(&home_dir, user_home.as_deref()).await;
+        let sentinel_home = home_dir.clone();
+        let runtime_version = client.version().version.to_owned();
+        match nuclei::task::spawn_blocking(move || {
+            gents_service::boot_sentinel::record_boot_start(
+                &sentinel_home,
+                &runtime_version,
+                false,
+                last_error,
+            )
+        })
+        .await
+        {
+            Ok(outcome) => {
+                if let Some(unclean) = outcome.recorded_unclean_exit.as_ref() {
+                    tracing::warn!(
+                        prior_boot_id = %unclean.boot_id,
+                        prior_pid = unclean.pid,
+                        prior_started_at = %unclean.started_at,
+                        unclean_streak = outcome.history.unclean_streak,
+                        recommended_posture = ?outcome.recommended_posture,
+                        "detected unclean exit from previous runtime boot"
+                    );
+                }
+                Some(outcome.sentinel.boot_id)
+            }
+            Err(error) => {
+                tracing::warn!(%error, "could not record runtime boot sentinel");
+                None
+            }
+        }
+    };
     let backend_store_key =
         gents_store::local::store_key::open_home_store_key(&home_dir, &data_dir).await?;
     let protected_backend = gents_store::local::backend_protection::ProtectedBackendStore::open(
@@ -600,6 +665,11 @@ async fn serve_foreground(
     )
     .await?
     .with_shared_home(gents_shared_home::lifecycle());
+    tracing::info!(
+        stage = "store_open",
+        elapsed_ms = u64::try_from(store_open_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "startup stage completed"
+    );
     let network_settings = gents_service::network_settings::NetworkSettings::read(&home_dir)?;
     let p2p_transport = args.resolve_p2p_transport(&network_settings, None);
     args.p2p_transport = Some(p2p_transport);
@@ -644,7 +714,7 @@ async fn serve_foreground(
         }
     }
 
-    let local_hostname = hostname::get()
+    let local_hostname = gents_protocol::host::hostname()
         .map(|host| host.to_string_lossy().to_string())
         .unwrap_or_else(|_| "unknown".to_string());
     let node_name = args
@@ -655,6 +725,9 @@ async fn serve_foreground(
     let server_identity =
         resolve_server_identity(&args, init_config.as_ref(), &home_dir, &node_name)?;
     let identity = server_identity.identity;
+    let protected_backend = protected_backend
+        .check_compatibility(&backend_store_key, args.transport_account.as_ref())
+        .await?;
     {
         let reach_data_dir = data_dir.clone();
         let own_node = identity.did().to_owned();
@@ -669,6 +742,7 @@ async fn serve_foreground(
     }
     let _post_open_keychain_prompt_guard =
         gents_service::process_resources::prevent_keychain_prompts(args.keychain_startup_approval)?;
+    let preflight_started = Instant::now();
     let protected_backend = protected_backend
         .preflight_with_account(
             &backend_store_key,
@@ -681,6 +755,11 @@ async fn serve_foreground(
         )
         .await?
         .with_store_memory(store_memory(&args)?);
+    tracing::info!(
+        stage = "store_preflight_acp",
+        elapsed_ms = u64::try_from(preflight_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "startup stage completed"
+    );
     let effective_tool_ceiling = args
         .tool_ceiling
         .or_else(|| init_config.as_ref().map(|config| config.tool_ceiling))
@@ -875,6 +954,7 @@ async fn serve_foreground(
         server_identity.node_identity_did.as_deref() == Some(identity.did()),
         "runtime identity does not match the protected store identity"
     );
+    let node_start_started = Instant::now();
     let (node, backend_admission) = gents::runtime::node_start::start_node(
         protected_backend.with_edge(executor.clone()),
         &backend_store_key,
@@ -886,6 +966,11 @@ async fn serve_foreground(
     )
     .await
     .context("building protected embedded DefraDB node")?;
+    tracing::info!(
+        stage = "node_start",
+        elapsed_ms = u64::try_from(node_start_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "startup stage completed"
+    );
     let _ = observation_node.set(node.clone());
     {
         /* subscription events reach only subscribers that still hold node
@@ -932,8 +1017,16 @@ async fn serve_foreground(
         );
         listener.spawn(scrape_state, runtime.shutdown_tx.subscribe())
     });
+    let mut database_timing = None;
     let serving = async {
+        let http_bind_started = Instant::now();
         wait_for_embedded_http_bind(http_addr, &bind_probe_path, &bind_probe_token).await?;
+        tracing::info!(
+            stage = "http_bind_wait",
+            elapsed_ms = u64::try_from(http_bind_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            "startup stage completed"
+        );
+        let schema_enrollment_started = Instant::now();
         // A backup that owes requests from before a switch cannot read what
         // they change, so its schema is checked once it is active again,
         // before it runs the agent.
@@ -1029,6 +1122,12 @@ async fn serve_foreground(
         *enrollment_decisions.write().await = Some(
             crate::http::enrollment::EnrollmentDecisionService::new(identity.clone(), node.clone()),
         );
+        tracing::info!(
+            stage = "schema_and_enrollment",
+            elapsed_ms =
+                u64::try_from(schema_enrollment_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            "startup stage completed"
+        );
         let signal_tx = runtime.shutdown_tx.clone();
         nuclei::spawn(async move {
             wait_for_shutdown_signal().await;
@@ -1086,6 +1185,7 @@ async fn serve_foreground(
         let (configuration_tx, mut configuration_rx) =
             watch::channel::<Option<RuntimeConfigurationObservation>>(None);
 
+        let runtime_ready_started = Instant::now();
         let agent = Gents::from_default_agent_documents(
             node.clone(),
             identity.clone(),
@@ -1306,6 +1406,14 @@ async fn serve_foreground(
                 Ok(readiness) => readiness,
                 Err(error) => return Err(error),
             };
+            tracing::info!(
+                stage = "runtime_ready",
+                elapsed_ms =
+                    u64::try_from(runtime_ready_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                total_elapsed_ms =
+                    u64::try_from(serve_startup_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                "startup stage completed"
+            );
             let default_agent_did = readiness.snapshot.default_agent_did.clone();
             let runnable_agents = readiness
                 .snapshot
@@ -1391,6 +1499,11 @@ async fn serve_foreground(
                 Err(error) => return Err(error),
             };
             serve_lifecycle.mark_ready();
+            if args.report_database_time {
+                let timing = gents_store::database_timing::DatabaseTiming::for_node(&node);
+                let before = timing.elapsed();
+                database_timing = Some((timing, before));
+            }
 
             let output = json!({
                 "status": "serving",
@@ -1495,6 +1608,14 @@ async fn serve_foreground(
             .as_ref()
             .and_then(gents_store::config_client::ConfigAccess::begin_store_release),
     );
+    if let Some((timing, before)) = database_timing {
+        let report = gents_store::database_timing::DatabaseTimingReport::DatabaseTiming {
+            database_ms: (timing.elapsed() - before).as_millis() as u64,
+        };
+        if let Err(error) = client.report(&json!(report)) {
+            tracing::warn!(%error, "failed to report database time");
+        }
+    }
     let runtime_result = gents::runtime::shutdown::observe_stage(
         "agent_drain",
         gents::runtime::shutdown::agent_drain_budget(),
@@ -1508,6 +1629,18 @@ async fn serve_foreground(
         runtime.shutdown_node(runtime_result.is_ok()),
     )
     .await;
+    if runtime_result.is_ok() {
+        if let Some(boot_id) = boot_id {
+            let sentinel_home = home_dir.clone();
+            if let Err(error) = nuclei::task::spawn_blocking(move || {
+                gents_service::boot_sentinel::record_clean_shutdown(&sentinel_home, &boot_id)
+            })
+            .await
+            {
+                tracing::warn!(%error, "could not mark runtime boot sentinel as clean exit");
+            }
+        }
+    }
     runtime_result
 }
 
@@ -2956,5 +3089,47 @@ mod shim_host_tests {
             clamp_tool_ceiling_bash(readwrite, crate::args::BashModeArg::WorkspaceWrite).bash(),
             gents_documents::BashMode::Unrestricted
         );
+    }
+
+    #[nuclei::test]
+    async fn boot_last_error_reads_user_home_log_only_for_default_home() {
+        let relative_log = if cfg!(target_os = "macos") {
+            Path::new("Library/Logs/gents/runtime-errors.log")
+        } else {
+            Path::new(".local/state/gents/runtime-errors.log")
+        };
+
+        let temp_user_home = tempfile::tempdir().unwrap();
+        let user_error_log = temp_user_home.path().join(relative_log);
+        fs::create_dir_all(user_error_log.parent().unwrap()).unwrap();
+        fs::write(
+            &user_error_log,
+            "2026-12-28T00:00:00Z INFO starting gents\n\
+             Error: earlier transient failure\n\
+             2026-12-28T00:01:00Z INFO restarting\n\
+             Error: store key unavailable\n",
+        )
+        .unwrap();
+
+        let default_home = resolve_home_dir(None);
+        let default_decoy_log = default_home.join(relative_log);
+        fs::create_dir_all(default_decoy_log.parent().unwrap()).unwrap();
+        fs::write(&default_decoy_log, "Error: decoy inside default home\n").unwrap();
+
+        let isolated = tempfile::tempdir().unwrap();
+        let isolated_home = isolated.path().join("isolated");
+        let isolated_decoy_log = isolated_home.join(relative_log);
+        fs::create_dir_all(isolated_decoy_log.parent().unwrap()).unwrap();
+        fs::write(&isolated_decoy_log, "Error: decoy inside isolated home\n").unwrap();
+
+        let from_default = read_boot_last_error(&default_home, Some(temp_user_home.path())).await;
+        let from_default_without_user_home = read_boot_last_error(&default_home, None).await;
+        let from_isolated = read_boot_last_error(&isolated_home, Some(temp_user_home.path())).await;
+
+        fs::remove_file(&default_decoy_log).unwrap();
+
+        assert_eq!(from_default.as_deref(), Some("store key unavailable"));
+        assert_eq!(from_default_without_user_home, None);
+        assert_eq!(from_isolated, None);
     }
 }

@@ -16,7 +16,7 @@ use gents_store::config_client::ConfigAccess;
 use gents_protocol::output::rows::{
     decode_scoped_canonical_rows, decode_scoped_request_output_segments,
     decode_transcript_message_row, request_output_facts_query, OutputSegmentRow,
-    TranscriptMessageRow,
+    RequestOutputScope, TranscriptMessageRow,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -139,7 +139,11 @@ async fn load_facts(
         .as_deref()
         .context("request output observation omitted session")?;
     let response = access
-        .execute(&request_output_facts_query(request_doc_id))
+        .execute(&request_output_facts_query(RequestOutputScope {
+            node_did,
+            session_id,
+            request_doc_id,
+        }))
         .await?;
     anyhow::ensure!(
         response

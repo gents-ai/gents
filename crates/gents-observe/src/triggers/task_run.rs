@@ -461,8 +461,8 @@ pub async fn lookup_request_by_retry_key(
         .context("Task invocation requires an authenticated client identity")?;
     let query = format!(
         r#"query {{
-            AgentRequest(filter: {{ node_did: {{ _eq: "{owner}" }}, admission_signer_did: {{ _eq: "{actor}" }}, retry_key: {{ _eq: "{key}" }} }}, limit: 2) {{
-                {signed_fields}
+            AgentRequest(filter: {{ node_did: {{ _eq: "{owner}" }}, admission_signer_did: {{ _eq: "{actor}" }}, retry_key: {{ _eq: "{key}" }} }}) {{
+                _docID {signed_fields}
             }}
         }}"#,
         actor = escape_graphql_string(&actor),
@@ -470,12 +470,18 @@ pub async fn lookup_request_by_retry_key(
         owner = escape_graphql_string(node_did),
         signed_fields = gents_protocol::request_admission::SIGNED_REQUEST_FIELDS,
     );
-    let response = access.execute(&query).await?;
-    if let Some(errors) = response.get("errors").and_then(Value::as_array) {
-        if !errors.is_empty() {
-            anyhow::bail!("lookup Task fire request failed: {errors:?}");
-        }
-    }
+    let response = access
+        .transact_readonly("task_run.request_by_retry_key", |txn| {
+            let query = &query;
+            Box::pin(async move {
+                let mut response = txn.execute(query).await?;
+                txn.retain_rows_owned_by_actor(&mut response, "AgentRequest")
+                    .await?;
+                Ok::<_, anyhow::Error>(response)
+            })
+        })
+        .await
+        .context("lookup Task fire request failed")?;
     let rows = response
         .get("data")
         .and_then(|data| data.get("AgentRequest"))

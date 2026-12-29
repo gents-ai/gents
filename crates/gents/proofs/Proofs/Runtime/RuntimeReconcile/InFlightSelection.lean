@@ -114,6 +114,23 @@ inductive OwnedWorkAction where
   | fail
   deriving DecidableEq, Repr
 
+/-- What the daemon observes on a terminal `LoopStreamError` when finishing an
+inference stream: a loop availability verdict, a steering publication failure
+(preserving whether its typed source is a transient store error), a post-turn
+natural-finish failure (after the final assistant reply is already durable), a
+capture refusal that parks on the store, any other transient store failure on
+the stream error chain, or a permanent stream failure. -/
+inductive StreamErrorKind where
+  | backendUnavailable
+  | configurationUnavailable
+  | steeringPublicationTransientStore
+  | steeringPublicationPermanent
+  | naturalFinishTransientStore
+  | captureTransientStore
+  | genericTransientStore
+  | other
+  deriving DecidableEq, Repr
+
 /-- Decision owner for an in-flight request's configuration selection before a
 fresh provider-input assembly.
 
@@ -211,6 +228,40 @@ def ownedWorkFailureAction
     | .transientStore => .parkStore
     | .gracefulShutdown => .parkShutdown
     | .permanent => .fail
+
+/-- Classifies a terminal `LoopStreamError` into the `OwnedWorkFailure` settled
+by `ownedWorkFailureAction`. A steering publication failure or generic pre-finish
+stream error whose typed source is a transient store error classifies as
+`transientStore` (`parkStore`). A transient store error after the final assistant
+turn has already committed (`naturalFinishTransientStore`) must not park and
+re-dispatch `RETRY_CONTINUATION` (which would emit a duplicate assistant reply);
+permanent failures always classify as `permanent` (`fail`). -/
+def classifyStreamError (kind : StreamErrorKind) : OwnedWorkFailure :=
+  match kind with
+  | .backendUnavailable => .backendUnavailable
+  | .configurationUnavailable => .configurationUnavailable
+  | .steeringPublicationTransientStore => .transientStore
+  | .steeringPublicationPermanent => .permanent
+  | .naturalFinishTransientStore => .permanent
+  | .captureTransientStore => .transientStore
+  | .genericTransientStore => .transientStore
+  | .other => .permanent
+
+theorem steering_publication_transient_store_parks :
+    ownedWorkFailureAction false false (classifyStreamError .steeringPublicationTransientStore) =
+      .parkStore := rfl
+
+theorem steering_publication_permanent_fails :
+    ownedWorkFailureAction false false (classifyStreamError .steeringPublicationPermanent) =
+      .fail := rfl
+
+theorem natural_finish_transient_store_does_not_park :
+    ownedWorkFailureAction false false (classifyStreamError .naturalFinishTransientStore) =
+      .fail := rfl
+
+theorem generic_transient_store_parks :
+    ownedWorkFailureAction false false (classifyStreamError .genericTransientStore) =
+      .parkStore := rfl
 
 /-- Revoking any retained non-inference document always pauses rather than
 refreshing the inference selection underneath an unchanged preamble, toolset,

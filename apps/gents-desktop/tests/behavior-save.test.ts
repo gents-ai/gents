@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AgentContext, AgentView } from "@source-inc/gents-desktop-client";
 
-import type { NodeView } from "../src/hooks/fleetStore";
-import type { Draft } from "../src/ui/screens/agent/behaviorDraft";
-import { writeAgentDraft } from "../src/ui/screens/agent/behaviorSave";
+import type { NodeView } from "@/hooks/fleetStore";
+import type { Draft } from "@/ui/screens/agent/behaviorDraft";
+import { writeAgentDraft } from "@/ui/screens/agent/behaviorSave";
 
 const context: AgentContext = {
   context_id: "ctx-shared",

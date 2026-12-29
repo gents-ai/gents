@@ -17,13 +17,16 @@ What does is the occurrence's identity. A fire's request takes its request id,
 session id and `retry_key` from (owner, trigger, occurrence) alone
 (`identity`), the same derivation as a targeted schedule's receipt
 (`Triggers.Durable.Identity` over the collection `Schedule` and the occurrence's
-fire key). Materialization reads the request by its `retry_key`, an equality on a
-unique key the store validates like a read by id (`TransactionFence.Read.byUniqueKey`),
-and returns the request it finds; otherwise it inserts the request, and
-`AgentRequest.retry_key` is a unique index, so of two concurrent first
-dispatches of one occurrence the second commit aborts and its rebuilt read finds
-the first (`concurrent_dispatches_of_one_occurrence_are_fenced`). Whatever the
-cursor does, a re-dispatched occurrence answers with its one request
+fire key). Materialization reads the request by its `(retry_key, _filed_underID)` unique
+key in the occurrence's session, an equality on a composite unique key the store
+validates like a read by id (`TransactionFence.Read.byUniqueKey`), and returns
+the request it finds; otherwise it inserts the request under that session, and
+`AgentRequest` has `@index(fields: ["retry_key", "_filed_underID"], unique: true)`,
+so of two concurrent first dispatches of one occurrence the second commit aborts
+and its rebuilt read finds the first
+(`concurrent_dispatches_of_one_occurrence_are_fenced`), while no unrelated
+session can squat the occurrence's `retry_key`. Whatever the cursor does, a
+re-dispatched occurrence answers with its one request
 (`no_occurrence_fires_twice`), and two occurrences never share a request
 (`different_occurrences_never_collide`).
 

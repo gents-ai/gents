@@ -193,7 +193,11 @@ impl GoalLatencySession {
             .access
             .write(
                 "test.goal_latency_request",
-                &request.graphql_mutation().unwrap(),
+                &gents_store::test_support::filed_rows_as(
+                    &self.access,
+                    &request.graphql_mutation().unwrap(),
+                )
+                .await,
             )
             .await
             .unwrap();
@@ -245,7 +249,7 @@ impl GoalLatencySession {
                     let created = txn
                         .execute_with_variables(
                             "mutation($input: InferenceCallMutationInputArg!) {create_InferenceCall(input: $input) {_docID}}",
-                            &serde_json::json!({"input": input}),
+                            &gents_store::test_support::filed_under(&input, &session_doc),
                         )
                         .await?;
                     let doc = gents_store::graphql::created_doc_id(&created, "InferenceCall")?;

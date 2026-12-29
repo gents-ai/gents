@@ -18,7 +18,6 @@ use super::rollback::RollbackDropCleanupPause;
 use super::rollback::{begin_embedded_owned, EmbeddedBegin, EmbeddedOwnerHandles};
 use super::rollback::{begin_http_detached, RollbackOnDrop};
 use super::{ConfigClientError, GraphqlEndpoint, Result};
-#[cfg(feature = "embedded-node")]
 use crate::config_client::write_telemetry::WriteOperation;
 use crate::config_client::AgentPublicationObserver;
 use crate::config_client::ConfigRelationshipGrant;
@@ -170,6 +169,11 @@ impl<'a> ConfigApplyTxn<'a> {
             TxnBackend::Embedded { handle, .. } => Some(handle.clone()),
             TxnBackend::Http { .. } => None,
         }
+    }
+
+    /// Whether this transaction runs over HTTP, where rows arrive unadmitted.
+    pub fn is_client(&self) -> bool {
+        matches!(self.backend, TxnBackend::Http { .. })
     }
 
     #[cfg(feature = "embedded-node")]
@@ -379,7 +383,9 @@ impl<'a> ConfigApplyTxn<'a> {
             EmbeddedTransactionPurpose::ExecutionRenewal(native_operations) => native_operations,
             EmbeddedTransactionPurpose::Mutation
             | EmbeddedTransactionPurpose::VerifiedClient
-            | EmbeddedTransactionPurpose::ReadOnly => Arc::new(NativeOperationTracker::default()),
+            | EmbeddedTransactionPurpose::ReadOnly => {
+                Arc::new(NativeOperationTracker::for_node(node))
+            }
         };
         let fence =
             crate::config_client::relationship_fence::RelationshipRevocationFence::for_node(node);
@@ -443,7 +449,7 @@ impl<'a> ConfigApplyTxn<'a> {
             WriteOperation::new("test.execution_renewal")?,
             Arc::new(AtomicBool::new(false)),
             EmbeddedTransactionPurpose::ExecutionRenewal(Arc::new(
-                NativeOperationTracker::for_renewal(),
+                NativeOperationTracker::for_renewal(node),
             )),
         )
         .await
@@ -463,7 +469,7 @@ impl<'a> ConfigApplyTxn<'a> {
             WriteOperation::new("test.execution_renewal")?,
             Arc::new(AtomicBool::new(false)),
             EmbeddedTransactionPurpose::ExecutionRenewal(Arc::new(
-                NativeOperationTracker::for_renewal(),
+                NativeOperationTracker::for_renewal(node),
             )),
         )
         .await
@@ -520,6 +526,7 @@ impl<'a> ConfigApplyTxn<'a> {
 
     pub(super) async fn begin_http(
         endpoint: &'a GraphqlEndpoint,
+        operation: WriteOperation,
         cancellation_rollback_scheduled: Arc<AtomicBool>,
         read_only: bool,
     ) -> Result<Self> {
@@ -570,11 +577,16 @@ impl<'a> ConfigApplyTxn<'a> {
                 loopback_node: None,
                 presented_delegation: None,
                 stored_creates: Default::default(),
-                operation: None,
+                operation: Some(operation.as_str()),
             });
         }
-        let (client, id, relationship_fence_epoch, rollback_on_drop) =
-            begin_http_detached(endpoint, cancellation_rollback_scheduled, read_only).await?;
+        let (client, id, relationship_fence_epoch, rollback_on_drop) = begin_http_detached(
+            endpoint,
+            operation,
+            cancellation_rollback_scheduled,
+            read_only,
+        )
+        .await?;
         let txn = Self {
             backend: TxnBackend::Http {
                 endpoint,
@@ -604,7 +616,7 @@ impl<'a> ConfigApplyTxn<'a> {
             loopback_node: None,
             presented_delegation: None,
             stored_creates: Default::default(),
-            operation: None,
+            operation: Some(operation.as_str()),
         };
         Ok(txn)
     }

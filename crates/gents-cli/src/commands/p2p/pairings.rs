@@ -10,7 +10,7 @@ use crate::cli::args::{
     P2pAccessArgs, P2pPairingsListArgs, P2pPairingsReaderArgs, P2pPairingsRemoveArgs,
     PairingObservationArg, PairingReadReasonArg,
 };
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::TableJsonOutputFormat;
 use crate::{print_json, resolve_config_access};
 
 use gents_host::p2p_status::fetch_connected_peer_ids;
@@ -26,8 +26,8 @@ pub(super) async fn application_pairings(args: P2pPairingsListArgs) -> Result<()
         .await
         .context("loading DataPlanePairingDesired rows")?;
     match args.output {
-        OutputFormat::Json | OutputFormat::Ndjson => print_json(&json!({"pairings": pairings})),
-        OutputFormat::Text | OutputFormat::Table | OutputFormat::Tree => {
+        TableJsonOutputFormat::Json => print_json(&json!({"pairings": pairings})),
+        TableJsonOutputFormat::Table => {
             let mut out = io::stdout().lock();
             if pairings.is_empty() {
                 writeln!(out, "no application pairings")?;
@@ -109,19 +109,15 @@ pub(super) async fn p2p_pairings_list(args: P2pPairingsListArgs) -> Result<()> {
     if let Some(warning) = renewal_warning(&pairings) {
         eprintln!("{warning}");
     }
-    match args.output.ensure_supported(
-        "runtime p2p pairings list",
-        &[OutputFormat::Json, OutputFormat::Table],
-    )? {
-        OutputFormat::Json => print_json(&json!({
+    match args.output {
+        TableJsonOutputFormat::Json => print_json(&json!({
             "status": "ok",
             "home": home_dir,
             "access_mode": access.mode(),
             "pairings": pairings,
             "count": count,
         })),
-        OutputFormat::Table => print_pairings_table(&pairings),
-        _ => unreachable!("ensure_supported restricts p2p pairings list output formats"),
+        TableJsonOutputFormat::Table => print_pairings_table(&pairings),
     }
 }
 
@@ -181,12 +177,8 @@ fn print_pairings_table(rows: &[Pairing]) -> Result<()> {
                 } else {
                     row.transport_peer_ids.join(",")
                 },
-                row.node_did.clone().unwrap_or_else(|| "-".to_string()),
-                if row.profiles.is_empty() {
-                    "-".to_string()
-                } else {
-                    row.profiles.join(",")
-                },
+                row.peer_did.clone().unwrap_or_else(|| "-".to_string()),
+                profiles_cell(row),
                 yes_no(row.connected),
                 yes_no(row.subscribed),
                 yes_no(row.replicating),
@@ -207,6 +199,29 @@ fn print_pairings_table(rows: &[Pairing]) -> Result<()> {
     }
     stdout.flush().context("flushing p2p pairings table")?;
     Ok(())
+}
+
+fn profiles_cell(row: &Pairing) -> String {
+    let mut parts = row.profiles.clone();
+    if !row.overlay_collections.is_empty() {
+        let label = if row.overlay_profiles.is_empty() {
+            "overlay".to_string()
+        } else {
+            row.overlay_profiles.join(",")
+        };
+        parts.push(format!("{label}({})", row.overlay_collections.join(",")));
+    } else {
+        for profile in &row.overlay_profiles {
+            if !parts.contains(profile) {
+                parts.push(profile.clone());
+            }
+        }
+    }
+    if parts.is_empty() {
+        "-".to_string()
+    } else {
+        parts.join(",")
+    }
 }
 
 fn lease_cell(lease: Option<&PairingLease>) -> String {
@@ -247,11 +262,14 @@ mod tests {
         Pairing {
             peer_id: peer_id.to_owned(),
             transport_peer_ids: Vec::new(),
+            peer_did: None,
             node_did: None,
             actor_did: None,
             collections: Vec::new(),
             replicator_addresses: Vec::new(),
             profiles: Vec::new(),
+            overlay_collections: Vec::new(),
+            overlay_profiles: Vec::new(),
             template: None,
             created_at: None,
             updated_at: None,
@@ -265,6 +283,21 @@ mod tests {
             subscribed: false,
             replicating: false,
         }
+    }
+
+    #[test]
+    fn profiles_cell_surfaces_base_profiles_and_active_overlays() {
+        let mut pairing = route("peer-1", None);
+        pairing.node_did = Some("did:key:local-owner".into());
+        pairing.peer_did = Some("did:key:remote-peer".into());
+        pairing.profiles = vec!["discovery".into()];
+        pairing.overlay_profiles = vec!["app_collections".into()];
+        pairing.overlay_collections = vec!["Notes".into(), "Tasks".into()];
+        assert_eq!(
+            profiles_cell(&pairing),
+            "discovery,app_collections(Notes,Tasks)"
+        );
+        assert_eq!(pairing.peer_did.as_deref(), Some("did:key:remote-peer"));
     }
 
     #[test]

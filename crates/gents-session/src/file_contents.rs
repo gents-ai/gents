@@ -12,6 +12,8 @@ use gents_protocol::session::SessionScope;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 use gents_store::graphql::{document_composite_version, escape_graphql_string, mutation_documents};
 
+mod authors;
+pub use authors::retain_captured_rows_in_txn;
 mod changes;
 pub use changes::{FileChanges, VerifiedUnchanged};
 mod readers;
@@ -137,10 +139,12 @@ async fn content_document(
     path: &str,
 ) -> Result<Content> {
     let filter = content_filter(scope, tool_call_doc_id, root, path);
-    let found = txn
+    let mut found = txn
         .execute(&format!(
-            "{{ {TOOL_FILE_CONTENT_NAME}(filter: {filter}, limit: 2) {{ _docID text blob {VERSION} }} }}"
+            "{{ {TOOL_FILE_CONTENT_NAME}(filter: {filter}) {{ _docID text blob {VERSION} }} }}"
         ))
+        .await?;
+    txn.retain_rows_owned_by_actor(&mut found, TOOL_FILE_CONTENT_NAME)
         .await?;
     let rows = found["data"][TOOL_FILE_CONTENT_NAME]
         .as_array()
@@ -290,12 +294,13 @@ pub(crate) async fn decode_observation(
 
 /// Resolves a stored observation into the images readers receive, reading
 /// each version from the file document it names. Every document must carry
-/// the observation's own session scope.
+/// the observation's own session scope and be its Agent's.
 pub async fn resolve(
     access: ContentReader<'_, '_>,
     scope: &SessionScope,
     stored: StoredFileChanges,
 ) -> Result<(ToolFileChanges, Vec<ContentDocument>)> {
+    require_captured_contents(access, scope, &stored).await?;
     let mut documents: Vec<ContentDocument> = Vec::new();
     let expected_tool = stored.tool_call_doc_id.clone();
     let mut changes = Vec::with_capacity(stored.changes.len());
@@ -332,6 +337,34 @@ pub async fn resolve(
         },
         documents,
     ))
+}
+
+async fn require_captured_contents(
+    access: ContentReader<'_, '_>,
+    scope: &SessionScope,
+    stored: &StoredFileChanges,
+) -> Result<()> {
+    let named = stored
+        .changes
+        .iter()
+        .filter_map(|change| change.content_doc_id.as_deref())
+        .map(|doc_id| json!({ "_docID": doc_id }))
+        .collect::<Vec<_>>();
+    let count = named.len();
+    let captured = access
+        .retain_captured_rows(
+            scope,
+            json!({ "data": { TOOL_FILE_CONTENT_NAME: named } }),
+            TOOL_FILE_CONTENT_NAME,
+        )
+        .await?;
+    anyhow::ensure!(
+        captured["data"][TOOL_FILE_CONTENT_NAME]
+            .as_array()
+            .is_some_and(|rows| rows.len() == count),
+        "file content document is unavailable"
+    );
+    Ok(())
 }
 
 /// Reads a file document's scope and its stored value. The value stands for a

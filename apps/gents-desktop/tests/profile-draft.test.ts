@@ -6,7 +6,7 @@ import {
   profileDraftFrom,
   profileProblems,
   type ProfileContext,
-} from "../src/ui/screens/agent/profileDraft";
+} from "@/ui/screens/agent/profileDraft";
 import { deployment } from "./config-panel-wiring/fixtures";
 
 const profile = deployment.inferenceProfiles[0] as InferenceProfile;

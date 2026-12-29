@@ -268,7 +268,7 @@ pub async fn fetch_message_snapshots_for_session_as(
     let session_id = escape_graphql_string(session_id);
     let data = access
         .read_data(&format!(
-            r#"{{ AgentMessage(filter: {{ session_id: {{ _eq: "{session_id}" }} }}, order: {{ sequence: ASC }}) {{ _docID node_did requester_did }} }}"#
+            r#"{{ AgentMessage(filter: {{ filed_under: {{ session_id: {{ _eq: "{session_id}" }} }}, session_id: {{ _eq: "{session_id}" }} }}, order: {{ sequence: ASC }}) {{ _docID node_did requester_did }} }}"#
         ))
         .await;
     let mut snapshots = Vec::new();
@@ -487,7 +487,7 @@ where
     let query = format!(
         r#"{{
             CompactionEntry(
-                filter: {{ session_id: {{ _eq: "{session_id}" }} }},
+                filter: {{ filed_under: {{ session_id: {{ _eq: "{session_id}" }} }}, session_id: {{ _eq: "{session_id}" }} }},
                 order: {{ sequence: ASC }}
             ) {{
                 compaction_key session_id request_id request_doc_id sequence summary messages_compacted compacted_through_sequence source_message_versions created_at

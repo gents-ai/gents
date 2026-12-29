@@ -28,16 +28,16 @@ use gents_protocol::request_input::{RequestAttachment, RequestInput};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
 use gents_protocol::session::SessionScope;
+use gents_session::plugin_approval::Request;
 use gents_session::request::lifecycle::{removed_by_author, PendingQueueSnapshot};
 use gents_session::session::attachments::read_attachment;
-use gents_session::session::mailbox::MailboxItem;
 use gents_session::views::requests::RequestRows;
 use gents_session::views::transcript::Scope;
 use gents_shell::app::transcript::ChatLine;
 use gents_shell::sample::{MenuId, Opens, RunState, Running, Tone};
 use gents_shell::source::{
-    Agent, BackgroundCall, Change, Connection, Doc, Ending, FormRef, FormValues, Image, Input,
-    Intent, Job, MailboxEntry, MenuAct, NodeAct, NodeRef, PackAct, Prefs, Prompt, QueueChange,
+    Agent, ApprovalChoice, BackgroundCall, Change, Connection, Doc, Ending, FormRef, FormValues,
+    Image, Input, Intent, Job, MenuAct, NodeAct, NodeRef, PackAct, Prefs, Prompt, QueueChange,
     Queued, Readiness, SavedAccount, Session, SharingAct, Skill, Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlSubscription, SubscriptionEnd};
@@ -47,7 +47,7 @@ use nuclei::sync::CancellationToken;
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use serde_json::Value;
 
-use super::approvals::{self, ApprovalAsk, Approvals};
+use super::approvals::{self, Approvals};
 use super::sections::{self, new_id};
 use super::tree::git_changes;
 use super::voice::{self, Following, ShellAgent, Speaking, Turns, VoiceCall};
@@ -57,7 +57,6 @@ use super::{
 };
 use crate::commands::accounts::account_rows;
 use crate::commands::config::crud::{query_collection_sorted, SKILL_SPEC};
-use crate::commands::mailbox;
 use gents_session::session::caused::{load_caused_sessions_as, CausedSession};
 
 /// What the shell opens with. `work` is why the shell has no runtime when it is `Err`.
@@ -168,14 +167,16 @@ pub(super) async fn run(
     source.node_settled(settled, error);
     source.listed = items::sessions(&source.store.snapshot(), &source.principal, today());
     source.tell(Update::Sessions(source.listed.clone()));
-    let asked = read_mailbox(work.clone(), true).await;
-    source.asked(asked);
     source.reread_work();
-    // Held for the conversation's life and marked seen as each question is
-    // passed on: a receiver taken again on every pass would be "changed" from
-    // the moment one question arrived, and spin the loop.
+    // The queue is this home's own files, so only this computer's node reads its answers, and
+    // following it creates its folders, which must not bring back a home that is gone.
+    let home = source.home.clone();
+    if source.node.local && nuclei::task::spawn_blocking(move || home.is_dir()).await {
+        source.approvals = Some(approvals::follow(&source.home));
+    }
+    // Held for the run's life: only `changed` marks a change seen, so one that arrives while an
+    // intent is handled is told on the next pass.
     let mut approval_watch = source.approvals.as_ref().map(|approvals| approvals.watch());
-    let mut watched_run = source.speaking.as_ref().map(|speaking| speaking.id);
     let mut lost = None;
     let next = loop {
         nuclei::select! {
@@ -186,7 +187,7 @@ pub(super) async fn run(
                 None => break None,
             },
             Some(call) = voice_called.recv() => source.voice_call(call).await,
-            _ = waiting_approval(&mut approval_watch) => {}
+            _ = approvals::changed(&mut approval_watch) => source.tell_prompts(),
             Some(event) = watched.recv() => match event {
                 Watched::Ended(Feed::Chat(_), error) => {
                     lost = Some(closed(error));
@@ -195,23 +196,15 @@ pub(super) async fn run(
                 event => source.watched(event),
             },
         }
-        // The conversation may have started or stopped above: its queue watch
-        // follows it, and a question that arrives is marked seen as it is
-        // passed on, so the loop then waits for the next one.
         source.follow_approvals();
-        if let Some(watch) = &mut approval_watch {
-            watch.borrow_and_update();
-        }
-        let run = source.speaking.as_ref().map(|speaking| speaking.id);
-        if run != watched_run {
-            watched_run = run;
-            approval_watch = source.approvals.as_ref().map(|approvals| approvals.watch());
-        }
     };
     // The feeds end once nothing reads them, and a waiting sign-in once cancelled; the rest
     // end with their reads.
     drop(watched);
     source.stop_voice();
+    if let Some(approvals) = source.approvals.take() {
+        approvals.stop().await;
+    }
     if let Some(waiting) = source.signing_in.take() {
         waiting.cancel();
     }
@@ -230,17 +223,6 @@ struct Runnable {
     agents: Vec<Agent>,
     /// Why the node's default agent cannot run, while it cannot.
     unready: Option<String>,
-}
-
-/// Resolves when the watched approval queue reports a change, or never while
-/// no conversation runs.
-async fn waiting_approval(watch: &mut Option<nuclei::sync::watch::Receiver<Option<ApprovalAsk>>>) {
-    match watch {
-        Some(receiver) => {
-            let _ = receiver.changed().await;
-        }
-        None => std::future::pending().await,
-    }
 }
 
 async fn runnable(access: &ConfigAccess, node: &str) -> Result<Runnable, String> {
@@ -341,9 +323,6 @@ fn today() -> chrono::NaiveDate {
 /// update.
 pub(super) const WATCHED: &str = r#"subscription { AgentToolCall(filter: { _or: [{ has_job_pin: { _eq: true } }, { await_mode: { _eq: "background" } }] }) { _docID } }"#;
 
-/// Any change to a mailbox item. Each event is only a hint to reread.
-pub(super) const MAILBOX_WATCHED: &str = r#"subscription { MailboxItem { _docID } }"#;
-
 /// The node's documents the open sessions show, each watched as the desktop watches them: an
 /// event is only a hint to reread.
 pub(super) const CHAT: [&str; 6] = [
@@ -424,12 +403,11 @@ impl Stale {
 
 type Changes = GraphqlSubscription;
 
-/// What a subscription watches: the work views' tool calls, the mailbox, the node's readiness,
+/// What a subscription watches: the work views' tool calls, the node's readiness,
 /// or one of the chat's collections.
 #[derive(Clone, Copy)]
 enum Feed {
     Work,
-    Mailbox,
     Readiness,
     Chat(&'static str),
 }
@@ -442,9 +420,6 @@ enum Watched {
     /// The subscription's bearer is due for renewal: subscribe again and reread.
     Renew(Feed),
     Read(Box<Read>),
-    Asked(Box<Asked>),
-    /// The sent replies' requests as read again.
-    Replied(Vec<AgentRequestRow>),
     Chatted(Box<ChatRead>),
     /// The requests the shell sent whose end was not read yet, as read again.
     Unended(Result<Vec<AgentRequestRow>, String>),
@@ -469,12 +444,6 @@ struct Read {
     jobs: Result<Vec<Job>, String>,
     background: Result<Vec<BackgroundCall>, String>,
     at: DateTime<Local>,
-}
-
-/// One reread of this node's open mailbox items, done off the chat loop.
-struct Asked {
-    changes: Option<Result<Changes, String>>,
-    items: Result<Vec<MailboxItem>, String>,
 }
 
 /// The node replays nothing, so a change between a read and the subscription opened after it
@@ -506,38 +475,6 @@ async fn read_work(work: Work, subscribe: bool, sessions: Vec<String>) -> Read {
         background,
         at,
     }
-}
-
-/// The requests `docs` names, with their state and why each failed.
-async fn read_requests(
-    access: &ConfigAccess,
-    docs: &[String],
-) -> anyhow::Result<Vec<AgentRequestRow>> {
-    use gents_protocol::document_query::{
-        fields::agent_request as fields, Filter, Query, Selection,
-    };
-    let selection = Selection::doc_id()
-        .field(fields::REQUEST_ID)
-        .field(fields::LIFECYCLE_STATE)
-        .field(fields::FAILURE_REASON);
-    let query = Query::select(selection)
-        .filter(Filter::any_of(
-            fields::DOC_ID,
-            docs.iter().map(String::as_str),
-        ))
-        .render();
-    let response = access.read(&query).await?;
-    Ok(serde_json::from_value(
-        response["data"]["AgentRequest"].clone(),
-    )?)
-}
-
-async fn read_mailbox(work: Work, subscribe: bool) -> Asked {
-    let changes = watch(&work, MAILBOX_WATCHED, subscribe).await;
-    let items = gents_session::operations::mailbox::list(&work.access(), &Default::default())
-        .await
-        .map_err(|error| format!("{:#}", mailbox::failure(error)));
-    Asked { changes, items }
 }
 
 /// A view's last good rows, when they were read, and whether the latest read failed.
@@ -594,12 +531,6 @@ async fn forward(mut changes: Changes, feed: Feed, watching: mpsc::UnboundedSend
 
 fn not_live(error: &str) -> String {
     format!("jobs are not live: show the Workflows view to read them again ({error})")
-}
-
-/// Prompts have no header to show their age, so the end of their feed is told.
-fn prompts_not_live(error: Option<&str>) -> String {
-    let error = error.map_or(String::new(), |error| format!(" ({error})"));
-    format!("prompts are not live: the next turn, or opening a session, reads them again{error}")
 }
 
 /// Each native file edit's recorded changes, by its tool call: `None` once read and found
@@ -687,25 +618,31 @@ async fn read_chat(
     }
 }
 
-/// The rows of the requests the shell sent and has not read the end of.
-async fn unended_requests(
+/// The rows of the requests the shell sent and has not read the end of, each from the session it
+/// was sent in.
+pub(super) async fn unended_requests(
     access: &ConfigAccess,
     node: &str,
-    requests: Vec<String>,
+    requests: RapidHashMap<String, String>,
 ) -> Result<Vec<AgentRequestRow>, String> {
-    let rows = RequestRows::new(Scope::Node(node.to_owned())).request_ids(requests);
+    let ids = requests.keys().cloned().collect();
+    let rows = RequestRows::new(Scope::Node(node.to_owned())).request_ids(ids);
     let read = access.read_view(&rows).await;
-    read.map_err(|error| format!("{error:#}"))
+    let mut rows = read.map_err(|error| format!("{error:#}"))?;
+    rows.retain(|row| requests.get(&row.request_id) == row.session_id.as_ref());
+    Ok(rows)
 }
 
-/// The images the newest row of `request` names, read from the session that holds them: none when
-/// the request is not readable.
+/// The images `request` of `session` names, read from the session that holds them: none when the
+/// request is not readable.
 async fn sent_images(
     access: &ConfigAccess,
     node: &str,
+    session: String,
     request: &str,
 ) -> Result<Vec<Image>, String> {
     let rows = RequestRows::new(Scope::Node(node.to_owned()))
+        .session_id(session)
         .request_ids(vec![request.to_owned()])
         .limit(1);
     let rows = access.read_view(&rows).await;
@@ -972,7 +909,8 @@ struct Source {
     /// What each of `open` was last told.
     chats: RapidHashMap<String, Chat>,
     /// The requests the shell sent whose end is not read yet.
-    unended: RapidHashSet<String>,
+    /// The session of each request the shell sent whose end it has not read.
+    unended: RapidHashMap<String, String>,
     /// This node's agents as setup lists them, which names subagents.
     agents: Vec<AgentView>,
     /// Every agent the shell was ever told, which a turn may go to: its runtime answers a
@@ -1029,29 +967,20 @@ struct Source {
     again: bool,
     jobs: Shown<Job>,
     background: Shown<BackgroundCall>,
-    /// This home's node: the sessions' node, the mailbox's requester and replier.
+    /// This home's node.
     principal: String,
     /// The node this run is on, and this computer's.
     node: NodeRef,
     local: NodeRef,
-    /// Whether the mailbox subscription is open, so the prompts need no reread until it says.
-    mailbox_live: bool,
-    /// A mailbox read is out, and `ask_again` asks for one more when it lands.
-    asking: bool,
-    ask_again: bool,
     /// A working-tree read is out, and `tree_again` asks for one more meanwhile.
     reading_tree: bool,
     tree_again: bool,
     /// The prompts each open session was last told.
     told: RapidHashMap<String, Vec<Prompt>>,
-    /// The node's open mailbox items as last read.
-    mailbox: Vec<MailboxItem>,
-    /// The mailbox list the shell was last told; none before the first.
-    told_mailbox: Option<Vec<MailboxEntry>>,
-    /// Listed subagents with an open question or approval, which their parent's row names.
+    /// Open approvals not claimed by any open session or its tracked subagents, last told globally.
+    told_global: Vec<Prompt>,
+    /// Listed subagents with an open approval, which their parent's row names.
     waiting: RapidHashSet<String>,
-    /// The replies this shell sent, by request document and their item's title, until each ends.
-    replies: Vec<(String, String)>,
     /// The waiting sign-in's token, which `CancelSignIn` takes and cancels. Its answer clears it.
     signing_in: Option<CancellationToken>,
     /// The id each kind's new form last opened with.
@@ -1066,7 +995,7 @@ struct Source {
     /// The Engineer DID when opened with `gents --yolo`.
     unrestricted_agent: Option<String>,
     speaking: Option<Speaking>,
-    /// What the followed turn's plugin approval queue reported last.
+    /// The tool approvals waiting in this home, while the node is this computer's.
     approvals: Option<Approvals>,
     /// Numbers each conversation started.
     voice_runs: u64,
@@ -1091,7 +1020,7 @@ impl Source {
             updates,
             open: RapidHashSet::new(),
             chats: RapidHashMap::new(),
-            unended: RapidHashSet::new(),
+            unended: RapidHashMap::new(),
             agents: Vec::new(),
             shown_agents: Vec::new(),
             told_agents: Vec::new(),
@@ -1126,16 +1055,11 @@ impl Source {
             principal,
             node: this_computer(),
             local: this_computer(),
-            mailbox_live: false,
-            asking: false,
-            ask_again: false,
             reading_tree: false,
             tree_again: false,
             told: RapidHashMap::new(),
-            mailbox: Vec::new(),
-            told_mailbox: None,
+            told_global: Vec::new(),
             waiting: RapidHashSet::new(),
-            replies: Vec::new(),
             signing_in: None,
             new_ids: RapidHashMap::new(),
             pack_query: String::new(),
@@ -1326,8 +1250,14 @@ impl Source {
         }
         match intent {
             Intent::Open { session, .. } => self.open(session).await,
-            Intent::Watch { requests } => {
-                self.unended.extend(requests);
+            Intent::Close { session } => {
+                self.open.remove(&session);
+                self.told.remove(&session);
+                self.tell_prompts();
+            }
+            Intent::Watch { session, requests } => {
+                let sent = requests.into_iter().map(|sent| (sent, session.clone()));
+                self.unended.extend(sent);
                 self.read_ended();
             }
             Intent::Send {
@@ -1408,12 +1338,16 @@ impl Source {
                     let _ = updates.send(Input::Runtime(Update::ImageRead { tab, image }));
                 });
             }
-            Intent::ReadSentImages { tab, request } => {
+            Intent::ReadSentImages {
+                tab,
+                session,
+                request,
+            } => {
                 let (work, node) = (self.work.clone(), self.principal.clone());
                 let updates = self.updates.clone();
                 self.spawn(async move {
                     let images = match work {
-                        Ok(work) => sent_images(&work.access(), &node, &request).await,
+                        Ok(work) => sent_images(&work.access(), &node, session, &request).await,
                         Err(why) => Err(why),
                     };
                     let update = Update::SentImages {
@@ -1427,8 +1361,8 @@ impl Source {
             Intent::Refresh => self.reread_work(),
             Intent::RunShell { id, command, .. } => self.run_shell(id, command),
             Intent::StopShell { id } => self.stop_shell(id),
-            Intent::Dismiss { item } => self.dismiss(&item).await,
-            Intent::Reply { item, text, picks } => self.reply(&item, &text, &picks).await,
+            Intent::Approve { item, choice } => self.approve(item, choice).await,
+            Intent::ReadApprovalDiff { item } => self.read_approval_diff(item),
             Intent::WorkingTree { .. } => self.read_tree(),
             Intent::ReadMenu(menu) => self.read_menu(menu),
             Intent::ReadProfiles { agent } => self.read_profiles(agent),
@@ -2115,84 +2049,14 @@ impl Source {
         });
     }
 
-    /// The node's open mailbox items, the list and each open session's prompts, read as
-    /// `reread_work` reads the views.
-    fn reread_prompts(&mut self) {
-        let Ok(work) = self.work.clone() else {
-            return;
-        };
-        if self.asking {
-            self.ask_again = true;
-            return;
-        }
-        self.asking = true;
-        let subscribe = !self.mailbox_live;
-        let done = self.watching.clone();
-        self.spawn(async move {
-            let asked = read_mailbox(work, subscribe).await;
-            let _ = done.send(Watched::Asked(Box::new(asked)));
-        });
-    }
-
-    /// The sent replies' requests, read again off the chat loop. A failed read waits for the
-    /// next change.
-    fn reread_replies(&mut self) {
-        let Ok(work) = self.work.clone() else {
-            return;
-        };
-        if self.replies.is_empty() {
-            return;
-        }
-        let docs: Vec<String> = self.replies.iter().map(|(doc, _)| doc.clone()).collect();
-        let done = self.watching.clone();
-        self.spawn(async move {
-            if let Ok(rows) = read_requests(&work.access(), &docs).await {
-                let _ = done.send(Watched::Replied(rows));
-            }
-        });
-    }
-
-    /// A sent reply that ended is no longer followed, and one the runtime failed is told with
-    /// its reason.
-    fn replied(&mut self, rows: Vec<AgentRequestRow>) {
-        for row in rows {
-            let Some(state) = row.lifecycle_state.filter(|state| state.is_terminal()) else {
-                continue;
-            };
-            let sent = self
-                .replies
-                .iter()
-                .position(|(doc, _)| row.doc_id.as_ref() == Some(doc));
-            let Some(at) = sent else {
-                continue;
-            };
-            let (_, title) = self.replies.remove(at);
-            if state == RequestLifecycleState::Failed {
-                let why = row.failure_reason.unwrap_or_default();
-                self.tell(Update::Notice(format!(
-                    "your answer to \"{title}\" failed: {why}"
-                )));
-            }
-        }
-    }
-
     fn watched(&mut self, event: Watched) {
         match event {
             Watched::Changed(Feed::Work, _) => self.reread_work(),
-            Watched::Changed(Feed::Mailbox, _) => self.reread_prompts(),
             Watched::Changed(Feed::Chat(collection), change) => {
                 // A turn starting or ending, or a session starting, subscribes the views again
                 // once their feed has ended.
-                if matches!(collection, "AgentRequest" | "AgentSession") {
-                    if !self.live {
-                        self.reread_work();
-                    }
-                    if !self.mailbox_live {
-                        self.reread_prompts();
-                    }
-                }
-                if collection == "AgentRequest" {
-                    self.reread_replies();
+                if matches!(collection, "AgentRequest" | "AgentSession") && !self.live {
+                    self.reread_work();
                 }
                 self.reread_chat(stale(&self.principal, collection, Some(&change)));
             }
@@ -2203,10 +2067,6 @@ impl Source {
                 }
                 self.tell_jobs();
                 self.tell_background();
-            }
-            Watched::Ended(Feed::Mailbox, error) => {
-                self.mailbox_live = false;
-                self.tell(Update::Notice(prompts_not_live(error.as_deref())));
             }
             // The next action that may change the agents reads them and subscribes again.
             Watched::Ended(Feed::Readiness, _) => self.readiness_live = false,
@@ -2225,17 +2085,11 @@ impl Source {
                 self.live = false;
                 self.reread_work();
             }
-            Watched::Renew(Feed::Mailbox) => {
-                self.mailbox_live = false;
-                self.reread_prompts();
-            }
             Watched::Renew(Feed::Chat(collection)) => {
                 self.chat_live.remove(collection);
                 self.reread_chat(stale(&self.principal, collection, None));
             }
             Watched::Read(read) => self.landed(*read),
-            Watched::Asked(asked) => self.asked(*asked),
-            Watched::Replied(read) => self.replied(read),
             Watched::Chatted(read) => self.chatted(*read),
             Watched::Unended(Ok(rows)) => self.tell_ended(rows),
             Watched::Unended(Err(error)) => self.tell(Update::Notice(error)),
@@ -2269,56 +2123,69 @@ impl Source {
         }
     }
 
-    /// A session is told its prompts, and then the shell its list, when they differ from what
-    /// was last told.
-    fn asked(&mut self, asked: Asked) {
-        self.asking = false;
-        match asked.changes {
-            Some(Ok(changes)) => {
-                self.mailbox_live = true;
-                let watching = self.watching.clone();
-                self.runtime
-                    .spawn(forward(changes, Feed::Mailbox, watching));
+    /// The tool approvals waiting in this home, oldest first.
+    fn waiting_approvals(&self) -> Vec<Request> {
+        let approvals = self.approvals.as_ref();
+        approvals.map(Approvals::waiting).unwrap_or_default()
+    }
+
+    /// Resolves originating agent and session labels for an approval shown
+    /// outside its own session tab.
+    fn prompt_origin(&self, request: &Request) -> approvals::PromptOrigin {
+        let agent = request.binding().map(|binding| {
+            let did = &binding.scope.workspace.agent_did;
+            self.told_agents
+                .iter()
+                .find(|agent| agent.id == *did)
+                .map(|agent| agent.name.clone())
+                .unwrap_or_else(|| did.clone())
+        });
+        let session = request.session_id.as_deref().map(|id| {
+            self.listed
+                .iter()
+                .find(|session| session.id == id)
+                .map(|session| session.name.clone())
+                .unwrap_or_else(|| id.to_owned())
+        });
+        approvals::PromptOrigin { agent, session }
+    }
+
+    /// The waiting tool approvals, as each session's prompts and its subagents' rows, each where
+    /// it changed.
+    fn tell_prompts(&mut self) {
+        let approvals = self.waiting_approvals();
+        let prompts = |session: &str| work::prompts(&approvals, session);
+        for session in &self.open {
+            let prompts = prompts(session);
+            let told = self.told.get(session).map_or(&[][..], Vec::as_slice);
+            if told != prompts.as_slice() {
+                self.told.insert(session.clone(), prompts.clone());
+                self.tell(Update::Prompts {
+                    session: session.clone(),
+                    prompts,
+                });
             }
-            Some(Err(error)) => self.tell(Update::Notice(prompts_not_live(Some(&error)))),
-            None => {}
         }
-        match asked.items {
-            Ok(items) => {
-                for session in &self.open {
-                    let prompts = work::prompts(&items, &self.principal, session);
-                    let told = self.told.get(session).map_or(&[][..], Vec::as_slice);
-                    if told != prompts.as_slice() {
-                        self.told.insert(session.clone(), prompts.clone());
-                        self.tell(Update::Prompts {
-                            session: session.clone(),
-                            prompts,
-                        });
-                    }
-                }
-                let asking =
-                    |child: &&String| !work::prompts(&items, &self.principal, child).is_empty();
-                let waiting = self.parents.keys().filter(asking).cloned().collect();
-                if waiting != self.waiting {
-                    self.waiting = waiting;
-                    for session in self
-                        .open
-                        .iter()
-                        .filter(|open| self.children.contains_key(*open))
-                    {
-                        self.tell(Update::Running {
-                            session: session.clone(),
-                            rows: self.running(session),
-                        });
-                    }
-                }
-                self.mailbox = items;
-                self.tell_mailbox();
+        let global = work::prompts_where(
+            &approvals,
+            |request| work::is_unclaimed(request, &self.open, &self.parents),
+            |request| Some(self.prompt_origin(request)),
+        );
+        if self.told_global != global {
+            self.told_global = global.clone();
+            self.tell(Update::GlobalPrompts(global));
+        }
+        let asking = |child: &&String| !prompts(child).is_empty();
+        let waiting = self.parents.keys().filter(asking).cloned().collect();
+        if waiting != self.waiting {
+            self.waiting = waiting;
+            let parents = self.open.iter();
+            for session in parents.filter(|open| self.children.contains_key(*open)) {
+                self.tell(Update::Running {
+                    session: session.clone(),
+                    rows: self.running(session),
+                });
             }
-            Err(error) => self.tell(Update::Notice(format!("mailbox: {error}"))),
-        }
-        if std::mem::take(&mut self.ask_again) {
-            self.reread_prompts();
         }
     }
 
@@ -2460,8 +2327,6 @@ impl Source {
     }
 
     /// A chat subscription opened for `collection` goes live; why one failed is returned to tell.
-    /// The requests' feed replays nothing, so once it is live the sent replies are read again:
-    /// one refused while it renewed is in that read.
     fn chat_watched(
         &mut self,
         collection: &'static str,
@@ -2473,9 +2338,6 @@ impl Source {
                 let watching = self.watching.clone();
                 self.runtime
                     .spawn(forward(changes, Feed::Chat(collection), watching));
-                if collection == "AgentRequest" {
-                    self.reread_replies();
-                }
                 None
             }
             Err(error) => Some(error),
@@ -2538,7 +2400,7 @@ impl Source {
         if self.unended.is_empty() {
             return;
         }
-        let requests = self.unended.iter().cloned().collect();
+        let requests = self.unended.clone();
         let (node, done) = (self.principal.clone(), self.watching.clone());
         self.spawn(async move {
             let read = unended_requests(&work.access(), &node, requests).await;
@@ -2564,7 +2426,6 @@ impl Source {
         };
         if published {
             self.tell_sessions();
-            self.tell_mailbox();
             self.tell_turns();
         }
         for session in read.sessions {
@@ -2714,20 +2575,6 @@ impl Source {
         }
     }
 
-    /// The mailbox list, when it differs from what the shell was last told.
-    fn tell_mailbox(&mut self) {
-        let list = work::mailbox(
-            &self.mailbox,
-            &self.principal,
-            &self.store.snapshot(),
-            today(),
-        );
-        if self.told_mailbox.as_ref() != Some(&list) {
-            self.told_mailbox = Some(list.clone());
-            self.tell(Update::Mailbox(list));
-        }
-    }
-
     /// Each unended request that ended is no longer read, and one the runtime never claimed is
     /// told ended: the session never publishes its message.
     fn tell_ended(&mut self, rows: Vec<AgentRequestRow>) {
@@ -2837,9 +2684,17 @@ impl Source {
             .iter()
             .filter(|child| child.caused_by_scope.session_id == session);
         let mut rows = Vec::new();
+        let mut parents_changed = false;
         for child in own {
             let parent = session.to_string();
-            self.parents.insert(child.scope.session_id.clone(), parent);
+            if self
+                .parents
+                .insert(child.scope.session_id.clone(), parent.clone())
+                .as_deref()
+                != Some(parent.as_str())
+            {
+                parents_changed = true;
+            }
             rows.push(items::subagent(child, &self.agents, &self.told_agents));
         }
         let changed = self.children.get(session) != Some(&rows);
@@ -2849,6 +2704,9 @@ impl Source {
                 session: session.to_string(),
                 rows: self.running(session),
             });
+        }
+        if parents_changed {
+            self.tell_prompts();
         }
     }
 
@@ -2966,49 +2824,41 @@ impl Source {
         self.tell_queue(&session, read.queue);
         // A new tab shows no prompts until it is told them.
         self.told.remove(&session);
-        self.reread_prompts();
+        self.tell_prompts();
     }
 
-    /// Through the served mailbox owner, which refuses a question that needs an answer.
-    async fn dismiss(&mut self, item: &str) {
-        let Ok(work) = &self.work else {
-            return;
-        };
-        let dismissed = gents_session::operations::mailbox::dismiss(&work.access(), item).await;
-        if let Err(error) = dismissed {
-            self.tell(Update::Notice(format!("{:#}", mailbox::failure(error))));
+    /// Answers the approval `item`. Another client may have answered it first, which the notice
+    /// says; its panel goes as the queue drops it.
+    async fn approve(&mut self, item: String, choice: ApprovalChoice) {
+        if let Err(error) = approvals::answer(&self.home, item, choice).await {
+            self.tell(Update::Notice(format!("{error:#}")));
         }
-        self.reread_prompts();
     }
 
-    /// The reply is a request caused by the item, which the session's feed then shows.
-    async fn reply(&mut self, item: &str, text: &str, picks: &[usize]) {
-        let Ok(work) = self.work.clone() else {
-            return;
-        };
-        let replied = async {
-            use gents_protocol::operations::mailbox::MailboxReply;
-            use gents_session::operations::mailbox as operations;
-            let item = operations::get(&work.access(), item)
-                .await
-                .map_err(mailbox::failure)?;
-            let reply = match work::reply_from(text, picks, &item).map_err(anyhow::Error::msg)? {
-                MailboxReply::Answer(answer) => MailboxReply::Answer(
-                    operations::answer_observing((&item).into(), answer)
-                        .map_err(mailbox::failure)?,
-                ),
-                text => text,
+    /// Reads the diff the approval `item` would make, from its call's recorded arguments and the
+    /// file as it is now.
+    fn read_approval_diff(&self, item: String) {
+        let waiting = self.waiting_approvals();
+        let request = waiting.into_iter().find(|request| request.id == item);
+        let (work, node) = (self.work.clone(), self.principal.clone());
+        let store = self.store.snapshot();
+        let updates = self.updates.clone();
+        self.spawn(async move {
+            let diff = match (request, work) {
+                (Some(request), Ok(work)) => {
+                    let session = request.session_id.clone();
+                    let listed = store.sessions.iter();
+                    let mut listed = listed.filter(|row| Some(&row.session_id) == session.as_ref());
+                    let requester = listed.next().and_then(|row| row.requester_did.clone());
+                    work::approval_diff(&work.access(), &node, requester.as_deref(), request)
+                        .await
+                        .map_err(|error| format!("no diff to show: {error:#}"))
+                }
+                (None, _) => Err("this approval no longer waits".to_string()),
+                (_, Err(error)) => Err(error),
             };
-            let prepared = operations::prepare_reply((&item).into(), reply, &Default::default())
-                .map_err(mailbox::failure)?;
-            let receipt = mailbox::send_reply(&work.access(), prepared).await?;
-            anyhow::Ok((receipt.request_doc_id, item.title))
-        };
-        match replied.await {
-            Ok(sent) => self.replies.push(sent),
-            Err(error) => self.tell(Update::Notice(format!("{error:#}"))),
-        }
-        self.reread_prompts();
+            let _ = updates.send(Input::Runtime(Update::ApprovalDiff { item, diff }));
+        });
     }
 
     /// The node's enabled skills, sorted by name, narrowed to the agent's context as admission
@@ -3120,7 +2970,7 @@ impl Source {
         let session = self.session_for(tab, session);
         let resent = request
             .clone()
-            .is_some_and(|sent| !self.unended.insert(sent));
+            .is_some_and(|sent| self.unended.insert(sent, session.clone()).is_some());
         let input = MessageSendInput {
             node_did: self.principal.clone(),
             session_id: Some(session.clone()),
@@ -3137,6 +2987,7 @@ impl Source {
         let submitted = submit(&work, &self.node.name, input).await;
         if self.open.insert(session.clone()) {
             self.reread_work();
+            self.tell_prompts();
         }
         match submitted {
             Ok(submitted) => {
@@ -3265,7 +3116,6 @@ impl Source {
             }
             let _ = watching.send(Watched::VoiceEnded(id));
         });
-        self.approvals = Some(approvals::follow(&self.home, session.clone()));
         self.speaking = Some(Speaking {
             id,
             tab,
@@ -3281,7 +3131,6 @@ impl Source {
         let Some(speaking) = self.speaking.take() else {
             return;
         };
-        self.approvals = None;
         self.tell(Update::Voice(None));
         self.spawn(async move {
             if let Err(error) = speaking.voice.stop().await {
@@ -3302,7 +3151,6 @@ impl Source {
         let Some(speaking) = self.speaking.take() else {
             return;
         };
-        self.approvals = None;
         self.tell(Update::Voice(None));
         let updates = self.updates.clone();
         self.spawn(async move {
@@ -3421,12 +3269,9 @@ impl Source {
             );
         };
         let following = Following::after(speaking.turn.as_ref(), request.clone(), events, shown);
-        speaking.session = Some(session.clone());
+        speaking.session = Some(session);
         let old = speaking.turn.replace(following);
         self.turns.attach();
-        if let Some(approvals) = &self.approvals {
-            approvals.set_session(Some(session));
-        }
         self.follow_approvals();
         (
             gents_voice::Turn {
@@ -3470,21 +3315,20 @@ impl Source {
         drop(old);
     }
 
-    /// Tells the followed turn what its plugin approval queue shows: a
+    /// Tells the followed turn what the approval queue shows its session: a
     /// waiting question is asked aloud, and one answered or expired is
     /// settled.
     fn follow_approvals(&mut self) {
-        let Some(approvals) = self.approvals.as_ref() else {
+        let Some(approvals) = self.approvals.as_ref().map(Approvals::waiting) else {
             return;
         };
-        let waiting = approvals.watch();
-        let waiting = waiting.borrow();
         let Some(speaking) = &mut self.speaking else {
             return;
         };
         let Some(following) = &mut speaking.turn else {
             return;
         };
+        let waiting = approvals::aloud(&approvals, speaking.session.as_deref());
         for event in voice::approval_changed(following, waiting.as_ref()) {
             let _ = following.events.try_send(event);
         }
@@ -4587,5 +4431,61 @@ mod tests {
         let rows = Err(closed(None));
         let menu = MenuId::Packs;
         assert_eq!(next(&told).await, Update::Menu { menu, rows });
+    }
+
+    #[nuclei::test]
+    async fn closing_a_session_surfaces_its_approval_globally_while_open_subagent_is_not_duplicated(
+    ) {
+        let (mut source, told, _watched, _dirs) = without_runtime().await;
+        let home = tempfile::tempdir().unwrap();
+        approvals::tests::write_question_for(home.path(), "parent1", Some("s-parent"), 0);
+        approvals::tests::write_question_for(home.path(), "sub1", Some("s-sub"), 0);
+        let approvals = approvals::follow(home.path());
+        let mut watch = approvals.watch();
+        let _ = approvals::tests::shown(&mut watch, |reqs| reqs.len() == 2).await;
+        source.approvals = Some(approvals);
+        source.open.insert("s-parent".to_owned());
+        source
+            .parents
+            .insert("s-sub".to_owned(), "s-parent".to_owned());
+        source.tell_prompts();
+
+        let initial: Vec<_> = told.lock().unwrap().try_iter().collect();
+        // Neither s-parent (open) nor s-sub (tracked subagent of open s-parent) appears globally.
+        assert!(
+            !initial
+                .iter()
+                .any(|u| matches!(u, Input::Runtime(Update::GlobalPrompts(p)) if !p.is_empty())),
+            "open session and its tracked subagent must not be duplicated into GlobalPrompts: {initial:?}"
+        );
+
+        // Closing s-parent (/clear) removes it from Source.open, surfacing both approvals globally.
+        source
+            .handle(Intent::Close {
+                session: "s-parent".to_owned(),
+            })
+            .await;
+        let after_close: Vec<_> = told.lock().unwrap().try_iter().collect();
+        let global = after_close
+            .iter()
+            .rev()
+            .find_map(|u| match u {
+                Input::Runtime(Update::GlobalPrompts(prompts)) => Some(prompts),
+                _ => None,
+            })
+            .expect("closing s-parent publishes GlobalPrompts");
+        let ids: Vec<_> = global.iter().map(|p| p.item.as_str()).collect();
+        assert!(ids.contains(&"parent1"), "expected parent1 in {ids:?}");
+        assert!(ids.contains(&"sub1"), "expected sub1 in {ids:?}");
+        assert!(
+            global.iter().all(|p| p
+                .summary
+                .as_deref()
+                .is_some_and(|s| s.starts_with("From session "))),
+            "global prompts must name originating session: {global:?}"
+        );
+        if let Some(approvals) = source.approvals.take() {
+            approvals.stop().await;
+        }
     }
 }

@@ -12,13 +12,10 @@ import {
 } from "@gents/ui/components/select";
 import { Spinner } from "@gents/ui/components/spinner";
 import { Switch } from "@gents/ui/components/switch";
-import { useApp } from "@/app/AppContext";
-import { errorText } from "../../../lib/errorText";
-import {
-  parseRuntimeInvite,
-  type RuntimeInvitePreview,
-} from "../../../lib/runtimeInvite";
-import { CopyButton } from "../sharing/parts";
+import { useApp } from "@/ui/app/AppContext";
+import { errorText } from "@/lib/errorText";
+import { parseRuntimeInvite, type RuntimeInvitePreview } from "@/lib/runtimeInvite";
+import { CopyButton } from "@/ui/screens/sharing/parts";
 import { NodeQrCode } from "./NodeQrCode";
 import { Fact, Group, Row, StackedRow } from "./rows";
 
@@ -99,7 +96,6 @@ export function OtherDevices({ nodeDid }: { nodeDid: string }) {
   };
 
   const createInvite = async () => {
-    setInvite(null);
     setCreatingInvite(true);
     setInviteError(null);
     try {

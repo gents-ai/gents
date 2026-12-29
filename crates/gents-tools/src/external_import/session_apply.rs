@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use chrono::Utc;
+use gents_documents::memory_chunking::load_memory_cuts_in_txn;
 use gents_protocol::document_query::{
     fields::{agent_message, agent_session, inference_call},
     Filter, Query, Selection,
@@ -161,7 +162,14 @@ pub(crate) async fn apply_one_session(
         }
     };
 
-    let (previous_chunk_doc_ids, previous_inference_call_doc_ids) = if let Some(prev_sid) =
+    let cut = ctx
+        .access
+        .transact_readonly("external_import.chunk_cut", |txn| {
+            Box::pin(async move { load_memory_cuts_in_txn(txn, ctx.node_did).await })
+        })
+        .await?
+        .session;
+    let (mut previous_chunk_doc_ids, previous_inference_call_doc_ids) = if let Some(prev_sid) =
         previous_session_id.as_deref()
     {
         let chunks = load_active_chunk_state(ctx.access, ctx.node_did, prev_sid)
@@ -190,7 +198,7 @@ pub(crate) async fn apply_one_session(
         && session.inference_calls.len() <= INFERENCE_CALL_TXN_BATCH
     {
         let prepared_chunks =
-            build_session_chunks(&session, &target_session_id, 0, &session.turns, true);
+            build_session_chunks(&session, &target_session_id, 0, &session.turns, true, cut);
         if prepared_chunks.len() <= CHUNK_TXN_BATCH {
             let embeddings = embed_chunks(&prepared_chunks).await?;
             let outcome = ctx
@@ -435,7 +443,7 @@ pub(crate) async fn apply_one_session(
     };
 
     let prepared_chunks: Vec<PreparedChunk> = if created {
-        build_session_chunks(&session, &target_session_id, 0, &session.turns, true)
+        build_session_chunks(&session, &target_session_id, 0, &session.turns, true, cut)
     } else {
         let chunk_state =
             load_active_chunk_state(ctx.access, ctx.node_did, &target_session_id).await?;
@@ -457,14 +465,34 @@ pub(crate) async fn apply_one_session(
                     next_chunk_index,
                     &unindexed_turns,
                     !chunk_state.has_overview,
+                    cut,
                 )
             }
             _ => {
-                let expected =
-                    build_session_chunks(&session, &target_session_id, 0, &session.turns, true);
+                let expected = build_session_chunks(
+                    &session,
+                    &target_session_id,
+                    0,
+                    &session.turns,
+                    true,
+                    cut,
+                );
+                let source_end = session
+                    .turns
+                    .iter()
+                    .map(|turn| i64::from(turn.sequence))
+                    .max();
+                let recut = crate::session_index::policy::recut_import(
+                    chunk_state.check_cut(cut),
+                    chunk_state.max_turn_end <= source_end,
+                );
+                if recut {
+                    previous_chunk_doc_ids.extend(chunk_state.cut_doc_ids);
+                }
                 let mut missing = Vec::new();
                 for mut chunk in expected {
-                    if !chunk_state.existing_hashes.contains(&chunk.content_hash) {
+                    let replaced = recut && chunk.chunk_cut.is_some();
+                    if replaced || !chunk_state.existing_hashes.contains(&chunk.content_hash) {
                         chunk.chunk_index = next_chunk_index;
                         next_chunk_index += 1;
                         missing.push(chunk);
@@ -1031,6 +1059,7 @@ async fn write_imported_turn_batch_in_txn(
     };
     let mut segment_vars = output_segment_create_variables(&segment)?;
     if let Some(input) = segment_vars.get_mut("input").and_then(Value::as_object_mut) {
+        input.insert("_filed_underID".to_owned(), json!(target.session_doc_id));
         input.insert("session_doc_id".to_owned(), json!(target.session_doc_id));
         input.insert("agent_did".to_owned(), json!(target.agent_did));
         input.insert("creator_did".to_owned(), json!(target.creator_did));
@@ -1087,6 +1116,7 @@ async fn write_imported_turn_batch_in_txn(
         };
         let mut vars = transcript_message_create_variables(&message)?;
         if let Some(input) = vars.get_mut("input").and_then(Value::as_object_mut) {
+            input.insert("_filed_underID".to_owned(), json!(target.session_doc_id));
             input.insert("session_doc_id".to_owned(), json!(target.session_doc_id));
             input.insert("agent_did".to_owned(), json!(target.agent_did));
             input.insert("creator_did".to_owned(), json!(target.creator_did));
@@ -1222,6 +1252,7 @@ async fn write_imported_inference_call_batch_in_txn(
             &call.timestamp
         };
         let mut obj = serde_json::Map::new();
+        obj.insert("_filed_underID".to_owned(), json!(target.session_doc_id));
         obj.insert(
             "call_id".to_owned(),
             json!(imported_inference_call_id(
@@ -1460,6 +1491,7 @@ async fn load_active_grok_summary_call_doc_ids(
         .filter(Filter::all([
             Filter::eq(inference_call::NODE_DID, node_did),
             Filter::eq(inference_call::REQUEST_DOC_ID, import_coord.as_str()),
+            gents_protocol::document_query::filed_under_session(node_did, session_id),
         ]))
         .render();
     let response = access
@@ -1497,6 +1529,7 @@ async fn load_active_inference_call_doc_ids(
         .filter(Filter::all([
             Filter::eq(inference_call::NODE_DID, node_did),
             Filter::eq(inference_call::REQUEST_DOC_ID, import_coord.as_str()),
+            gents_protocol::document_query::filed_under_session(node_did, session_id),
         ]))
         .render();
     let response = access
@@ -1558,6 +1591,7 @@ async fn load_existing_sequences(
         .filter(Filter::all([
             Filter::eq(agent_message::NODE_DID, node_did),
             Filter::eq(agent_message::SESSION_ID, session_id),
+            gents_protocol::document_query::filed_under_session(node_did, session_id),
         ]))
         .render();
     let response = access

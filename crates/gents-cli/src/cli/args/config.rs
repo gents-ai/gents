@@ -7,7 +7,7 @@ use super::{
     ConfigExportArgs, ConfigMcpCommand, ConfigScheduleCommand, ConfigTriggerCommand,
     ConfigValidateArgs, InferenceProfileCommand, PackCommand,
 };
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::{JsonOutputFormat, TableJsonOutputFormat};
 use crate::{CONFIG_EXPORT_AFTER_HELP, TOOLS_AFTER_HELP};
 
 #[derive(Subcommand)]
@@ -117,6 +117,11 @@ pub(crate) enum AgentCommand {
     )]
     Default(AgentDefaultArgs),
     #[command(
+        name = "tools",
+        about = "Select the Tools an Agent uses through the shared desired-state path"
+    )]
+    Tools(AgentToolsArgs),
+    #[command(
         name = "grant-self-config",
         about = "Grant an agent permission to update its own Agent document"
     )]
@@ -165,7 +170,7 @@ pub(crate) enum WorkspaceRootCommand {
     #[command(name = "show", about = "Show a WorkspaceRoot document")]
     Show(ConfigShowArgs),
     #[command(name = "rm", about = "Delete a WorkspaceRoot document")]
-    Rm(ConfigShowArgs),
+    Rm(WorkspaceRootRmArgs),
 }
 
 #[derive(Subcommand)]
@@ -254,9 +259,11 @@ pub(crate) struct ToolExplainArgs {
 #[derive(clap::Args)]
 pub(crate) struct SkillAddArgs {
     #[arg(long)]
-    pub(crate) graphql: String,
+    pub(crate) home: Option<PathBuf>,
     #[arg(long)]
-    pub(crate) node_did: String,
+    pub(crate) graphql: Option<String>,
+    #[arg(long, help = "Owning node DID; defaults to the selected home's node")]
+    pub(crate) node_did: Option<String>,
     #[arg(long)]
     pub(crate) skill_id: String,
     #[arg(long)]
@@ -288,9 +295,11 @@ pub(crate) struct SkillAddArgs {
 #[derive(clap::Args)]
 pub(crate) struct SkillImportArgs {
     #[arg(long)]
-    pub(crate) graphql: String,
+    pub(crate) home: Option<PathBuf>,
     #[arg(long)]
-    pub(crate) node_did: String,
+    pub(crate) graphql: Option<String>,
+    #[arg(long, help = "Owning node DID; defaults to the selected home's node")]
+    pub(crate) node_did: Option<String>,
     /// A SKILL.md file, skill directory, or directory tree to scan. Each
     /// skill may include optional agents/openai.yaml metadata.
     #[arg(value_name = "PATH")]
@@ -309,9 +318,11 @@ pub(crate) struct SkillImportArgs {
 #[derive(clap::Args)]
 pub(crate) struct SkillExportArgs {
     #[arg(long)]
-    pub(crate) graphql: String,
+    pub(crate) home: Option<PathBuf>,
     #[arg(long)]
-    pub(crate) node_did: String,
+    pub(crate) graphql: Option<String>,
+    #[arg(long, help = "Owning node DID; defaults to the selected home's node")]
+    pub(crate) node_did: Option<String>,
     /// Output directory. Each skill is written to `<dir>/<skill_id>/SKILL.md`
     /// (plus `agents/openai.yaml` when it has tool_refs or a display name).
     #[arg(value_name = "DIR")]
@@ -321,15 +332,19 @@ pub(crate) struct SkillExportArgs {
 #[derive(clap::Args)]
 pub(crate) struct SkillListArgs {
     #[arg(long)]
-    pub(crate) graphql: String,
+    pub(crate) home: Option<PathBuf>,
     #[arg(long)]
-    pub(crate) node_did: String,
+    pub(crate) graphql: Option<String>,
+    #[arg(long, help = "Owning node DID; defaults to the selected home's node")]
+    pub(crate) node_did: Option<String>,
 }
 
 #[derive(clap::Args)]
 pub(crate) struct SkillShowArgs {
     #[arg(long)]
-    pub(crate) graphql: String,
+    pub(crate) home: Option<PathBuf>,
+    #[arg(long)]
+    pub(crate) graphql: Option<String>,
     #[arg(long)]
     pub(crate) skill_id: String,
     /// The owning Node. Needed only when more than one owner holds this ID.
@@ -340,7 +355,9 @@ pub(crate) struct SkillShowArgs {
 #[derive(clap::Args)]
 pub(crate) struct SkillRefArgs {
     #[arg(long)]
-    pub(crate) graphql: String,
+    pub(crate) home: Option<PathBuf>,
+    #[arg(long)]
+    pub(crate) graphql: Option<String>,
     #[arg(long)]
     pub(crate) skill_id: String,
     /// The owning Node. Needed only when more than one owner holds this ID.
@@ -354,8 +371,8 @@ pub(crate) struct ConfigListArgs {
     pub(crate) home: Option<PathBuf>,
     #[arg(long)]
     pub(crate) graphql: Option<String>,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Table)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = TableJsonOutputFormat::Table)]
+    pub(crate) output: TableJsonOutputFormat,
 }
 
 #[derive(clap::Args)]
@@ -368,8 +385,8 @@ pub(crate) struct ConfigShowArgs {
     pub(crate) home: Option<PathBuf>,
     #[arg(long)]
     pub(crate) graphql: Option<String>,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = JsonOutputFormat::Json)]
+    pub(crate) output: JsonOutputFormat,
 }
 
 #[derive(clap::Args)]
@@ -420,6 +437,19 @@ pub(crate) struct WorkspaceRootReaderArgs {
     pub(crate) path: PathBuf,
     #[arg(long)]
     pub(crate) agent_did: String,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct WorkspaceRootRmArgs {
+    #[arg(
+        long = "path",
+        value_name = "PATH",
+        conflicts_with_all = ["id_flag", "id"],
+        help = "Registered workspace root path to remove"
+    )]
+    pub(crate) path: Option<PathBuf>,
+    #[command(flatten)]
+    pub(crate) show: ConfigShowArgs,
 }
 
 #[derive(clap::Args)]
@@ -561,6 +591,20 @@ pub(crate) struct AgentDefaultArgs {
     pub(crate) enable: bool,
     #[arg(value_name = "AGENT_DID")]
     pub(crate) agent_did: String,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct AgentToolsArgs {
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
+    #[arg(long)]
+    pub(crate) graphql: Option<String>,
+    #[arg(long)]
+    pub(crate) node_did: Option<String>,
+    #[arg(value_name = "AGENT_DID")]
+    pub(crate) agent_did: String,
+    #[arg(value_name = "TOOLS_ID")]
+    pub(crate) tools_id: String,
 }
 
 #[derive(clap::Args)]

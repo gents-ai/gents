@@ -97,6 +97,9 @@ structure ToolCallContext where
   state          : ToolCallState
   operation      : ToolOperation
   deadline       : Time
+  /-- Optional per-command execution deadline (e.g. a foreground `bash` call's
+  `timeout_secs` budget) that may expire before the outer call `deadline`. -/
+  commandDeadline : Option Time := none
   startedAt      : Option Time := none
   currentTime    : Time
   failureClass   : Option FailureClass := none
@@ -111,6 +114,17 @@ def deadlineExceeded (c : ToolCallContext) : Prop :=
 
 instance (c : ToolCallContext) : Decidable c.deadlineExceeded :=
   Nat.decLt c.deadline c.currentTime
+
+def commandDeadlineExceeded (c : ToolCallContext) : Prop :=
+  match c.commandDeadline with
+  | some cmd => c.currentTime > cmd
+  | none => False
+
+instance (c : ToolCallContext) : Decidable c.commandDeadlineExceeded := by
+  unfold commandDeadlineExceeded
+  cases c.commandDeadline with
+  | none => exact isFalse (fun h => h)
+  | some cmd => exact Nat.decLt cmd c.currentTime
 
 def cancellable (c : ToolCallContext) : Prop :=
   c.state = .pending ∨ c.state = .running

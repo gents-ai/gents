@@ -98,3 +98,57 @@ pub(crate) fn answer(value: &str) -> Result<approval::Answer, BridgeError> {
         )),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use approval::workspace::{Binding, BindingAction, Scope, WorkspaceKey};
+    use gents_loop::tool_policy::{CommandExecutionMode as Mode, CommandNetworkMode as Network};
+
+    use super::*;
+
+    #[test]
+    fn command_question_reports_execution_network_without_changing_approval_policy() {
+        let project = tempfile::tempdir().unwrap();
+        let workspace =
+            WorkspaceKey::canonical("node", "requester", "agent", project.path()).unwrap();
+        for mode in [
+            Mode::WorkspaceWrite,
+            Mode::ArtifactWrite,
+            Mode::ReadOnly,
+            Mode::Unrestricted,
+        ] {
+            for network in [Network::Inherit, Network::Enabled, Network::Disabled] {
+                let policy = gents_session::command_policy::CommandExecutionPolicy::write_capable()
+                    .with_mode(mode)
+                    .with_network_mode(network);
+                let request = approval::Request::for_binding(
+                    Binding {
+                        scope: Scope {
+                            workspace: workspace.clone(),
+                            revision: 1,
+                        },
+                        action: BindingAction::Command {
+                            argv: vec!["echo".to_owned(), "approved".to_owned()],
+                            cwd: workspace.path.clone(),
+                            root: workspace.path.clone(),
+                            writable_root: None,
+                            policy: policy.clone(),
+                        },
+                    },
+                    None,
+                );
+                let ApprovalSubjectView::Command {
+                    execution_mode,
+                    network_mode,
+                    ..
+                } = PluginApprovalView::from(&request).subject
+                else {
+                    panic!("expected a command approval");
+                };
+                assert_eq!(execution_mode, mode);
+                assert_eq!(network_mode, policy.effective_network_mode());
+                assert_eq!(request.command().unwrap().policy.network_mode, network);
+            }
+        }
+    }
+}

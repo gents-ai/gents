@@ -48,6 +48,18 @@ impl ModelRouteError {
     }
 }
 
+/// Canonical list of provider kinds supported by plugin model slots (matching
+/// `model_route` under runtime execution).
+pub const PLUGIN_SLOT_SUPPORTED_PROVIDERS: &[&str] = &[
+    "OpenRouter",
+    "OpenAiCompatible",
+    "Vllm",
+    "ChatGptCodex",
+    "ClaudeCliSubscription",
+    "AnthropicApiKey",
+    "AnthropicCompatible",
+];
+
 fn model_route(
     kind: BackendProviderKind,
     wire: OpenAiWireApi,

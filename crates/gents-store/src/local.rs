@@ -15,8 +15,9 @@ pub mod plugin_delete_source;
 #[cfg(feature = "embedded-node")]
 pub mod postponed_device_group;
 pub mod preview;
-#[cfg(feature = "embedded-node")]
 mod projection_policy;
+#[cfg(feature = "embedded-node")]
+mod replicated_documents;
 #[cfg(feature = "embedded-node")]
 pub mod runtime_document_projection;
 pub mod scratch;
@@ -24,6 +25,7 @@ pub mod storage_backend;
 pub mod store_compat;
 pub mod store_key;
 pub mod store_migration;
+pub mod tenant_projection;
 #[cfg(feature = "embedded-node")]
 pub mod tool_permission_projection;
 #[cfg(feature = "embedded-node")]
@@ -31,7 +33,6 @@ pub(crate) mod tool_projection_index;
 #[cfg(feature = "embedded-node")]
 pub mod unserved;
 
-#[cfg(feature = "embedded-node")]
 pub use projection_policy::{
     ProjectedOperationSource, ProjectedPlugin, ProjectedPluginRef, ToolSourcePolicy,
 };

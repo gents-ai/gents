@@ -31,7 +31,7 @@ async fn remove_grok(access: &ConfigAccess, did: &str) {
 
 async fn seed_expired_grok(access: &ConfigAccess, did: &str, key: Option<&str>) {
     let credential_id = oauth_credential_id(did, XAI_OAUTH_PROVIDER);
-    if lookup_oauth_credential_by_id_on(access, &credential_id)
+    if lookup_oauth_credential_by_id_on(access, did, &credential_id)
         .await
         .unwrap()
         .is_some()
@@ -144,8 +144,9 @@ async fn seed_upgraded_row(
         input["account_id"] = json!(account_id);
     }
     access.transact_write("test.seed_upgraded_row", |txn| {
-        let input = input.clone();
+        let mut input = input.clone();
         Box::pin(async move {
+            input["_nodeID"] = gents_documents::registered_node_doc_in_txn(txn, did).await?.into();
             let response = txn.execute_client_signed_create(
                 "mutation($input: OAuthCredentialMutationInputArg!) { create_OAuthCredential(input: $input) { _docID } }",
                 &json!({"input": input}),
@@ -186,7 +187,7 @@ async fn credential_refresh_backfill_and_race_scenarios() {
         ),
         (None, json!({ "sub": "user-a" }), None),
     ] {
-        seed_expired_grok(&access, did, initial).await;
+        seed_expired_grok(&user_access, did, initial).await;
         let stored = refresh_once(
             &node,
             did,
@@ -200,8 +201,8 @@ async fn credential_refresh_backfill_and_race_scenarios() {
     }
 
     // Refresh racing a remove does not revive the row.
-    seed_expired_grok(&access, did, None).await;
-    refresh_racing(&node, did, remove_grok(&access, did)).await;
+    seed_expired_grok(&user_access, did, None).await;
+    refresh_racing(&node, did, remove_grok(&user_access, did)).await;
     assert_eq!(
         lookup_oauth_credential_by_id(&node, &credential_id)
             .await
@@ -230,7 +231,7 @@ async fn credential_refresh_backfill_and_race_scenarios() {
     remove_grok(&user_access, did).await;
 
     // Refresh racing a sign-in keeps the sign-in.
-    seed_expired_grok(&access, did, None).await;
+    seed_expired_grok(&user_access, did, None).await;
     let sign_in = crate::auth::xai_login::credential_from_login_tokens(
         did,
         XAI_OAUTH_PROVIDER,
@@ -245,7 +246,9 @@ async fn credential_refresh_backfill_and_race_scenarios() {
         Utc::now(),
     );
     let bearer = refresh_racing(&node, did, async {
-        let signed = store_sign_in(&access, sign_in.clone(), None).await.unwrap();
+        let signed = store_sign_in(&user_access, sign_in.clone(), None)
+            .await
+            .unwrap();
         assert_eq!(signed.result, SignInResult::Refreshed);
     })
     .await;
@@ -269,7 +272,7 @@ async fn credential_refresh_backfill_and_race_scenarios() {
     assert!(request.contains("refresh-signed-in"), "{request}");
 
     // Refresh racing a replaced sign-in keeps the new row.
-    seed_expired_grok(&access, did, None).await;
+    seed_expired_grok(&user_access, did, None).await;
     let sign_in = crate::auth::xai_login::credential_from_login_tokens(
         did,
         XAI_OAUTH_PROVIDER,
@@ -284,8 +287,10 @@ async fn credential_refresh_backfill_and_race_scenarios() {
         Utc::now(),
     );
     refresh_racing(&node, did, async {
-        remove_grok(&access, did).await;
-        let signed = store_sign_in(&access, sign_in.clone(), None).await.unwrap();
+        remove_grok(&user_access, did).await;
+        let signed = store_sign_in(&user_access, sign_in.clone(), None)
+            .await
+            .unwrap();
         assert_eq!(signed.result, SignInResult::Added);
         assert_eq!(signed.credential.credential_id, credential_id);
     })
@@ -302,7 +307,7 @@ async fn credential_refresh_backfill_and_race_scenarios() {
     );
 
     // Refresh adopts a replaced document.
-    seed_expired_grok(&access, did, None).await;
+    seed_expired_grok(&user_access, did, None).await;
     let mut removed = lookup_oauth_credential_by_id(&node, &credential_id)
         .await
         .unwrap()
@@ -329,9 +334,9 @@ async fn credential_refresh_backfill_and_race_scenarios() {
     assert!(request.contains("refresh-TEST"), "{request}");
 
     // Upgraded rows keep their identity and fill the key on first refresh.
-    remove_grok(&access, did).await;
-    seed_upgraded_row(&access, did, CHATGPT_CODEX_PROVIDER, Some("acct-ws")).await;
-    seed_upgraded_row(&access, did, XAI_OAUTH_PROVIDER, None).await;
+    remove_grok(&user_access, did).await;
+    seed_upgraded_row(&user_access, did, CHATGPT_CODEX_PROVIDER, Some("acct-ws")).await;
+    seed_upgraded_row(&user_access, did, XAI_OAUTH_PROVIDER, None).await;
     let cases = [
         (
             CHATGPT_CODEX_PROVIDER,
@@ -407,7 +412,7 @@ async fn secret_creation_follows_the_lean_publication_model() {
     )
     .await;
     let _binding = crate::test_support::default_agent(&signed_home).await;
-    let (db, _user, _user_access) = signed_home.into_parts();
+    let (db, _user, user_access) = signed_home.into_parts();
     let node = db.node.clone();
     let did = db.node_identity.did().to_owned();
     let access = super::rows::runtime_credential_access(&node, &did).unwrap();
@@ -428,7 +433,7 @@ async fn secret_creation_follows_the_lean_publication_model() {
             "enabled": true,
         }))
         .unwrap();
-        let written = access
+        let written = user_access
             .transact_write("test.secret_publication", |txn| {
                 let credential = credential.clone();
                 Box::pin(
@@ -436,10 +441,13 @@ async fn secret_creation_follows_the_lean_publication_model() {
                 )
             })
             .await;
-        let stored =
-            super::rows::lookup_oauth_credential_by_id_on(&access, &credential.credential_id)
-                .await
-                .unwrap();
+        let stored = super::rows::lookup_oauth_credential_by_id_on(
+            &access,
+            &credential.node_did,
+            &credential.credential_id,
+        )
+        .await
+        .unwrap();
         assert_eq!(written.is_ok(), stored.is_some(), "{:?}", case.input);
         case.check(
             gents_lean_vocab::families::identity_secret_publication_creation::Creation {

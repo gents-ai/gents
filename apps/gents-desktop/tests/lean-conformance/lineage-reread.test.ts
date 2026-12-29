@@ -10,7 +10,7 @@ import {
   lineageSessions,
   sessionMoment,
   type LineageAsked,
-} from "../../src/hooks/provenance";
+} from "@/hooks/provenance";
 import { loadLeanFamilyCases } from "./leanGenerator";
 
 type Link = { node: string; session: string };

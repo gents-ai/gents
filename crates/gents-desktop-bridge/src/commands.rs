@@ -20,8 +20,6 @@ pub use goal_submission::{
 };
 #[path = "commands/config.rs"]
 mod config;
-#[path = "commands/mailbox.rs"]
-mod mailbox;
 #[path = "commands/mcp_health.rs"]
 pub mod mcp_health;
 #[path = "commands/peer.rs"]
@@ -51,7 +49,6 @@ pub use config::{
     save_node_config, save_skill_config, save_tools_config, set_backend_rotation_config,
     set_default_agent,
 };
-pub use mailbox::{dismiss_mailbox, observe_mailbox_item, start_mailbox_request};
 pub use peer::{create_runtime_invite, forget_runtime, rename_runtime, request_runtime_access};
 pub use task::{
     delete_event_source_config, run_schedule_config, run_task_config, save_event_source_config,

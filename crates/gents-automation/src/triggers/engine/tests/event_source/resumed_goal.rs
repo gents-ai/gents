@@ -63,7 +63,8 @@ async fn resumed_goal_tool_output_reaches_correlation_keyed_event_trigger() {
     let response = access
         .write(
             "test.resumed_goal_parent",
-            &parent.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows_as(&access, &parent.graphql_mutation().unwrap())
+                .await,
         )
         .await
         .unwrap();
@@ -125,7 +126,6 @@ async fn resumed_goal_tool_output_reaches_correlation_keyed_event_trigger() {
     let tool = BoundedWriteTool::new(
         gents_store::config_client::ConfigAccess::local(node.clone()),
         WriteToolDecl {
-            notification: None,
             tool_name: "write_resumed_output".into(),
             collection: "ResumedGoalOutput".into(),
             description: "Publish the correlated result".into(),

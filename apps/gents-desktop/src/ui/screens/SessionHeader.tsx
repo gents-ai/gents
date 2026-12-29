@@ -1,10 +1,5 @@
-import { useState } from "react";
-import {
-  failureText,
-  goalStatusText,
-  reasonText,
-  sentence,
-} from "../../lib/reasonText";
+import { useState, type RefObject } from "react";
+import { failureText, goalStatusText, reasonText, sentence } from "@/lib/reasonText";
 import { ChevronDown, Pause, Pencil, Play, Target, Timer, X, Zap } from "lucide-react";
 import type {
   GoalControlAction,
@@ -14,8 +9,8 @@ import type { SessionSummary } from "@source-inc/gents-desktop-client";
 import { Button } from "@gents/ui/components/button";
 import { cn } from "@gents/ui/lib/utils";
 import { Input } from "@gents/ui/components/input";
-import { href } from "@/lib/router";
-import { sessionTask } from "@/lib/session-task";
+import { href } from "@/ui/lib/router";
+import { sessionTask } from "@/ui/lib/session-task";
 import {
   Collapsible,
   CollapsibleContent,
@@ -26,7 +21,7 @@ import { Hint } from "./Hint";
 import { type ParentWork } from "./parentWork";
 import { ArrowUpRight } from "lucide-react";
 import { duration } from "./tool-summary";
-import { toastFailure } from "@/lib/failure";
+import { toastFailure } from "@/ui/lib/failure";
 
 export function ParentLine({ work }: { work: ParentWork }) {
   if (!work.parent) return null;
@@ -95,14 +90,17 @@ export function RenameField({
   title,
   onRename,
   onDone,
+  typed,
   className,
 }: {
   title: string;
   onRename: (title: string) => Promise<void>;
   onDone: () => void;
+  /** what is typed so far, for a field that is drawn again elsewhere */
+  typed?: RefObject<string | null>;
   className?: string;
 }) {
-  const [draft, setDraft] = useState(title);
+  const [draft, setDraft] = useState(() => typed?.current ?? title);
   const submit = async () => {
     const next = draft.trim();
     onDone();
@@ -128,7 +126,10 @@ export function RenameField({
         autoFocus
         aria-label={`Rename ${title}`}
         value={draft}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          if (typed) typed.current = e.target.value;
+        }}
         onBlur={() => void submit()}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
@@ -147,12 +148,14 @@ export function Title({
   onRename,
   editing: held,
   onEditingChange,
+  typed,
 }: {
   title: string;
   onRename: (title: string) => Promise<void>;
   /** held by the screen where its menu can start the rename too */
   editing?: boolean;
   onEditingChange?: (editing: boolean) => void;
+  typed?: RefObject<string | null>;
 }) {
   const [own, setOwn] = useState(false);
   const editing = held ?? own;
@@ -163,6 +166,7 @@ export function Title({
         title={title}
         onRename={onRename}
         onDone={() => setEditing(false)}
+        typed={typed}
         className="h-8 w-[28rem] max-w-full font-heading text-lg font-medium text-heading"
       />
     );

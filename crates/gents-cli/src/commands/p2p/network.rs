@@ -6,7 +6,7 @@ use gents_protocol::operations::p2p::{RegisteredPeer, RegistryError, RegistryReg
 use serde_json::{json, Value};
 
 use crate::cli::args::{P2pAccessArgs, P2pNetworkListArgs, P2pNetworkRegisterArgs};
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::TableJsonOutputFormat;
 use crate::commands::refusal::Refusal;
 use crate::{print_json, resolve_config_access};
 
@@ -75,18 +75,14 @@ pub(super) async fn p2p_network_list(args: P2pNetworkListArgs) -> Result<()> {
         .await
         .context("loading PeerRegistry rows")?;
     let count = peers.len();
-    match args.output.ensure_supported(
-        "runtime p2p network list",
-        &[OutputFormat::Json, OutputFormat::Table],
-    )? {
-        OutputFormat::Json => print_json(&json!({
+    match args.output {
+        TableJsonOutputFormat::Json => print_json(&json!({
             "status": "ok",
             "home": home_dir,
             "peers": peers,
             "count": count,
         })),
-        OutputFormat::Table => print_network_table(&peers),
-        _ => unreachable!("ensure_supported restricts p2p network list output formats"),
+        TableJsonOutputFormat::Table => print_network_table(&peers),
     }
 }
 

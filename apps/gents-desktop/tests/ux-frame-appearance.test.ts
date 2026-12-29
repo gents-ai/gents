@@ -3,9 +3,9 @@
    change. */
 import { afterEach, expect, it } from "vitest";
 
-import { installUxHost, type UxHost } from "@/contrib/plugin";
-import { SandboxHost, setSandboxTransportFactory } from "@/contrib/sandbox-host";
-import { createSandboxRuntime, type SandboxRuntime } from "@/sandbox/runtime";
+import { installUxHost, type UxHost } from "@/ui/contrib/plugin";
+import { SandboxHost, setSandboxTransportFactory } from "@/ui/contrib/sandbox-host";
+import { createSandboxRuntime, type SandboxRuntime } from "@/ui/sandbox/runtime";
 import { settle } from "./sandbox-fixture";
 
 const host = {

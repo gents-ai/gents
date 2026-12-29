@@ -1,10 +1,10 @@
-import { useThisAppDid } from "@/hooks/useClient";
+import { useThisAppDid } from "@/ui/hooks/useClient";
 import type {
   SharingDecision,
   SharingDecisionKind,
   SharingHistoryLimits,
-} from "../../../hooks/sharing";
-import { fullTime, shortTime } from "../TranscriptMarker";
+} from "@/hooks/sharing";
+import { fullTime, shortTime } from "@/ui/screens/TranscriptMarker";
 import { ItemRow, partyName, scopeText } from "./parts";
 
 const DECIDED: Record<SharingDecisionKind, string> = {

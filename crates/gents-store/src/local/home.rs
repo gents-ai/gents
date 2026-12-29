@@ -366,6 +366,10 @@ const KEYS_DIR_NAME: &str = "keys";
 /// requires. Initialized homes keep theirs under `init.json`'s `key_path`.
 pub const HOME_NODE_KEY_FILE_NAME: &str = "node.key";
 pub const RUNTIME_STATE_FILE_NAME: &str = "runtime.json";
+/// Durable boot sentinel tracking whether the last runtime instance exited cleanly.
+pub const BOOT_SENTINEL_FILE_NAME: &str = "runtime-boot.json";
+/// Subdirectory under the gents home directory holding post-crash recovery state.
+pub const RECOVERY_DIR_NAME: &str = "recovery";
 /// Written with the first `runtime.json` and kept by `gents reset`, so a home
 /// that has served is never taken for a new one.
 pub const SERVED_MARKER_FILE_NAME: &str = "served";
@@ -393,6 +397,7 @@ pub const PERMISSION_STAGING_DIR_NAME: &str = ".permission-staging";
 pub const PLUGIN_APPROVALS_DIR_NAME: &str = "plugin-approvals";
 pub const PLUGIN_APPROVALS_LOCK_FILE_NAME: &str = ".plugin-approvals.lock";
 pub const PLUGINS_DIR_NAME: &str = "plugins";
+pub const PLUGIN_BUILDS_DIR_NAME: &str = "plugin-builds";
 pub const PLUGIN_SERVICES_DIR_NAME: &str = "plugin-services";
 pub const REGISTRY_DIR_NAME: &str = "registry";
 /// The removed Codex app-server's state; listed so retiring a home still removes it.
@@ -438,6 +443,8 @@ pub const RUNTIME_HOME_ENTRIES: &[&str] = &[
     SETUP_UNFINISHED_FILE_NAME,
     KEYS_DIR_NAME,
     RUNTIME_STATE_FILE_NAME,
+    BOOT_SENTINEL_FILE_NAME,
+    RECOVERY_DIR_NAME,
     gents_protocol::startup_recovery::STARTUP_RECOVERY_REPORT_FILE,
     SERVED_MARKER_FILE_NAME,
     NETWORK_CONFIG_FILE_NAME,
@@ -449,7 +456,7 @@ pub const RUNTIME_HOME_ENTRIES: &[&str] = &[
     HUB_SECRET_KEY_TMP_FILE_NAME,
     PACKS_DIR_NAME,
     PLUGINS_DIR_NAME,
-    "plugin-builds",
+    PLUGIN_BUILDS_DIR_NAME,
     PLUGIN_SERVICES_DIR_NAME,
     ALLOWED_DIRS_FILE_NAME,
     WORKSPACE_APPROVALS_FILE_NAME,
@@ -461,6 +468,16 @@ pub const RUNTIME_HOME_ENTRIES: &[&str] = &[
     PACK_INSTALLS_DIR_NAME,
     UX_PREVIEW_DIR_NAME,
     SCRATCH_DIR_NAME,
+];
+
+/// Ephemeral or regenerable runtime directories that belong to home retirement
+/// (`RUNTIME_HOME_ENTRIES`) but are excluded from cold/repair backups of node
+/// state. Eval workspaces in particular can grow to tens of gigabytes.
+pub const COLD_BACKUP_EXCLUDED_ENTRIES: &[&str] = &[
+    EVAL_DIR_NAME,
+    SCRATCH_DIR_NAME,
+    UX_PREVIEW_DIR_NAME,
+    PLUGIN_BUILDS_DIR_NAME,
 ];
 
 /// Lock files stay in place when state is retired: replacing a held lock file

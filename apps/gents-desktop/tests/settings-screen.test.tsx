@@ -1,11 +1,11 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { SettingsScreen } from "../src/ui/screens/settings/SettingsScreen";
+import { SettingsScreen } from "@/ui/screens/settings/SettingsScreen";
 import {
   DEFAULT_SETTINGS_SECTION,
   SETTINGS_SECTIONS,
-} from "../src/ui/screens/settings/sections";
+} from "@/ui/screens/settings/sections";
 import { renderIn, testApp } from "./app-fixture";
 
 describe("the app's settings screen", () => {

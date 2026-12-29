@@ -154,7 +154,7 @@ fn modeled_event_source_generations_match_resolved_projection() {
 }
 
 #[nuclei::test]
-async fn modeled_group_clock_is_owned_by_selected_agent_and_linked_once() -> anyhow::Result<()> {
+async fn modeled_group_clock_is_owned_by_selected_agent() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let root = gents_store::identity::KeyIdentity::load_or_create(
         directory.path().join("node.key"),
@@ -164,9 +164,16 @@ async fn modeled_group_clock_is_owned_by_selected_agent_and_linked_once() -> any
     let agent_binding = gents_store::identity::provision_agent_identity(&root)?;
     let user = gents_store::identity::resolve_agent_identity(&root, &user_binding)?;
     let agent = gents_store::identity::resolve_agent_identity(&root, &agent_binding)?;
+    // The holder of the node's admin relation reads past document access control.
+    let administrator = gents_store::identity::resolve_agent_identity(
+        &root,
+        &gents_store::identity::provision_agent_identity(&root)?,
+    )?;
     let node = Arc::new(
         defra_node::Node::builder()
             .with_node_identity_did(root.did())
+            .with_node_acp_owner(administrator.did())
+            .with_node_acp_enabled()
             .build()
             .await?,
     );
@@ -184,7 +191,20 @@ async fn modeled_group_clock_is_owned_by_selected_agent_and_linked_once() -> any
         node.clone(),
         identity::Did::new(root.did())?,
     );
-    let ctx = defra_core::RequestContext::default().with_identity(Some(user.did().to_owned()));
+    let admin = gents_store::config_client::ConfigAccess::local_managed_agent(
+        node.clone(),
+        identity::Did::new(administrator.did())?,
+        administrator.as_ref(),
+    )?;
+    for (granted, did) in [
+        (gents_store::identity::GrantSet::OperatorUser, root.did()),
+        (gents_store::identity::GrantSet::OperatorUser, user.did()),
+        (gents_store::identity::GrantSet::AgentBaseline, agent.did()),
+    ] {
+        granted.grant(&admin, &identity::Did::new(did)?).await?;
+    }
+    let ctx =
+        defra_core::RequestContext::default().with_identity(Some(administrator.did().to_owned()));
     node.add_dac_policy_with_counter_as(&ctx, gents_protocol::schemas::AGENT_OWNERSHIP_POLICY, 0)
         .await?;
     for schema in [
@@ -192,7 +212,7 @@ async fn modeled_group_clock_is_owned_by_selected_agent_and_linked_once() -> any
         gents_protocol::schemas::AGENT,
         gents_protocol::schemas::EVENT_GROUP_STATE,
     ] {
-        owner
+        admin
             .add_collection(&gents_protocol::schemas::HomePolicyIds::node_store().render(schema))
             .await?;
     }
@@ -245,6 +265,9 @@ async fn modeled_group_clock_is_owned_by_selected_agent_and_linked_once() -> any
             "agent" => &worker,
             "runtime" => &runtime,
             _ => {
+                gents_store::identity::GrantSet::OperatorUser
+                    .grant(&admin, &identity::Did::new(&case.input.actor)?)
+                    .await?;
                 sibling = gents_store::config_client::ConfigAccess::local_as(
                     node.clone(),
                     identity::Did::new(&case.input.actor)?,
@@ -261,23 +284,8 @@ async fn modeled_group_clock_is_owned_by_selected_agent_and_linked_once() -> any
         );
     }
     quiesce_group(&worker, &group, "done").await?;
-    worker
-        .delete_resource_relationship(
-            "EventGroupState",
-            &group.doc_id,
-            "parent",
-            "agents",
-            &agent_doc,
-        )
-        .await?;
     let reloaded = load_or_create_group(&worker, delivery, "batch").await?;
     assert_eq!(reloaded.doc_id, group.doc_id);
-    assert!(
-        owner.execute("{EventGroupState {_docID}}").await?["data"]["EventGroupState"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
     node.shutdown().await?;
     Ok(())
 }

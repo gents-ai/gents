@@ -200,8 +200,18 @@ async fn append_tool_output_with_time(
                     ))
                     .filter(Filter::eq(tool_fields::NODE_DID, &binding.node_did))
                     .filter(Filter::eq(tool_fields::SESSION_ID, &binding.session_id))
+                    .filter(gents_protocol::document_query::filed_under_session(
+                        &binding.node_did,
+                        &binding.session_id,
+                    ))
                     .filter(requester_filter)
                     .limit(2);
+                    let filed_under = || {
+                        gents_protocol::document_query::filed_under_session(
+                            &binding.node_did,
+                            &binding.session_id,
+                        )
+                    };
                     let tail_query =
                         Query::select(Selection::owned(AGENT_OUTPUT_SEGMENT_SHAPE_FIELDS))
                             .filter(Filter::eq(
@@ -209,6 +219,7 @@ async fn append_tool_output_with_time(
                                 &binding.request_doc_id,
                             ))
                             .filter(Filter::eq(seg_fields::SOURCE_KEY, &source_key))
+                            .filter(filed_under())
                             .order_by(seg_fields::ORDINAL, Direction::Desc)
                             .limit(3);
                     let closures_query =
@@ -219,6 +230,7 @@ async fn append_tool_output_with_time(
                             ))
                             .filter(Filter::eq(seg_fields::IS_CLOSE, true))
                             .filter(Filter::eq(seg_fields::SOURCE_KEY, &source_key))
+                            .filter(filed_under())
                             .limit(2);
                     let same_attempt_query =
                         Query::select(Selection::owned(AGENT_OUTPUT_SEGMENT_FIELDS))
@@ -228,6 +240,7 @@ async fn append_tool_output_with_time(
                             ))
                             .filter(Filter::eq(seg_fields::CREATED_AT, &created_at))
                             .filter(Filter::eq(seg_fields::SOURCE_KEY, &source_key))
+                            .filter(filed_under())
                             .limit(2);
                     let query = QuerySet::new()
                         .root("tool", &tool_query)

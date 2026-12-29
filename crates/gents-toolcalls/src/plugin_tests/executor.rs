@@ -691,12 +691,98 @@ mod job_calls {
     async fn job_calls_child_output_pages_terminal_text_capped_at_result_bytes() {
         let admission = job_row("job-calls-child-pages", "team/plugin").await;
         let chain = completed_child(&admission, "twelve bytes").await;
+        let access = admission.tool.access().unwrap();
+        let child = access
+            .execute(&format!(
+                r#"{{ AgentRequest(filter: {{ caused_by_parent_tool_call_doc_id: {{ _eq: "{chain}" }} }}) {{ request_id session_id }} }}"#
+            ))
+            .await
+            .unwrap();
+        let child = &child["data"]["AgentRequest"][0];
+        for (session, state) in [
+            ("foreign-twin", "failed"),
+            ("foreign-undecodable", "no such state"),
+        ] {
+            gents_session::test_support::file_row(
+                &admission.client,
+                &admission.node_did,
+                session,
+                admission.tool.actor().as_str(),
+                ("AgentRequest", gents_protocol::schemas::AGENT_REQUEST),
+                json!({
+                    "request_id": child["request_id"], "session_id": child["session_id"],
+                    "retry_key": job_spawn_key(&chain, "slot-a", 0), "purpose": "normal",
+                    "node_did": admission.node_did, "content": "foreign",
+                    "agent_did": admission.tool.actor().as_str(), "lifecycle_state": state,
+                    "caused_by_parent_tool_call_doc_id": chain,
+                    "created_at": "2026-01-01T00:00:00Z",
+                }),
+            )
+            .await;
+        }
+        let sharer_key = gents_store::identity::KeyIdentity::load_or_create(
+            admission.path.join("sharer.key"),
+            None,
+        )
+        .unwrap();
+        let sharer_access = admission.home.client_access(&sharer_key);
+        let sharer = identity::Did::new(sharer_access.actor_did().unwrap()).unwrap();
+        let runtime = gents_store::config_client::ConfigAccess::local_as(
+            admission.node.clone(),
+            identity::Did::new(&admission.node_did).unwrap(),
+        );
+        gents_store::identity::GrantSet::AgentBaseline
+            .grant(&runtime, &sharer)
+            .await
+            .unwrap();
+        let agents = admission
+            .client
+            .execute("{ Agent { _docID } }")
+            .await
+            .unwrap();
+        admission
+            .client
+            .add_actor_relationship(
+                "Agent",
+                agents["data"]["Agent"][0]["_docID"].as_str().unwrap(),
+                "session_writer",
+                &sharer,
+            )
+            .await
+            .unwrap();
+        gents_session::test_support::file_row(
+            &sharer_access,
+            &admission.node_did,
+            "sharers-session",
+            admission.client.actor_did().unwrap().as_str(),
+            ("AgentRequest", gents_protocol::schemas::AGENT_REQUEST),
+            json!({
+                "request_id": child["request_id"], "session_id": "sharers-session",
+                "retry_key": job_spawn_key(&chain, "slot-a", 0), "purpose": "normal",
+                "node_did": admission.node_did, "content": "foreign",
+                "requester_did": sharer.as_str(),
+                "agent_did": admission.tool.actor().as_str(), "lifecycle_state": "failed",
+                "caused_by_parent_tool_call_doc_id": chain,
+                "created_at": "2026-01-01T00:00:00Z",
+            }),
+        )
+        .await;
+        for reader in [&access, &admission.client] {
+            let children = crate::background::job::input::derive_children(
+                reader,
+                std::slice::from_ref(&chain),
+                5,
+            )
+            .await
+            .unwrap();
+            assert_eq!(children.len(), 1);
+        }
         let caller = JobCaller::new(
             admission.node.clone(),
             row_scope(&admission),
             tool_output_for(&admission),
         )
-        .with_agent_access(admission.tool.access().unwrap())
+        .with_agent_access(access)
         .with_children(vec![chain], 5);
         let call = run(
             json!([

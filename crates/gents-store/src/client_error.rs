@@ -17,6 +17,8 @@ pub enum BridgeErrorCode {
     GoalControlRejected,
     /// DefraDB explicitly rejected the authenticated operation.
     PermissionDenied,
+    /// The selected Tools need native grants that only the runtime owner can apply.
+    OwnerToolsGrantRequired,
     NotFound,
     InvalidArgument,
     Unsupported,
@@ -52,6 +54,7 @@ impl BridgeErrorCode {
             Self::ProjectionPending => "projectionPending",
             Self::GoalControlRejected => "goalControlRejected",
             Self::PermissionDenied => "permissionDenied",
+            Self::OwnerToolsGrantRequired => "ownerToolsGrantRequired",
             Self::NotFound => "notFound",
             Self::InvalidArgument => "invalidArgument",
             Self::Unsupported => "unsupported",
@@ -140,6 +143,7 @@ pub struct BridgeError {
     pub endpoint: Option<String>,
     pub operation_code: Option<String>,
     pub next_call: Option<Box<BridgeNextCall>>,
+    pub owner_tools_refusal: Option<Box<gents_protocol::operations::agent::OwnerToolsRefusal>>,
     #[serde(skip)]
     #[cfg_attr(feature = "typescript", ts(skip))]
     transport_source: Option<std::sync::Arc<net::Error>>,
@@ -153,6 +157,7 @@ impl PartialEq for BridgeError {
             && self.endpoint == other.endpoint
             && self.operation_code == other.operation_code
             && self.next_call == other.next_call
+            && self.owner_tools_refusal == other.owner_tools_refusal
     }
 }
 impl Eq for BridgeError {}
@@ -221,7 +226,21 @@ impl BridgeError {
             endpoint: None,
             operation_code: None,
             next_call: None,
+            owner_tools_refusal: None,
             transport_source: None,
+        }
+    }
+
+    pub fn owner_tools_refusal(
+        refusal: &gents_protocol::operations::agent::OwnerToolsRefusal,
+        held_by: &str,
+    ) -> Self {
+        Self {
+            owner_tools_refusal: Some(Box::new(refusal.clone())),
+            ..Self::new(
+                BridgeErrorCode::OwnerToolsGrantRequired,
+                refusal.explanation(held_by),
+            )
         }
     }
 
@@ -285,6 +304,11 @@ impl BridgeError {
         {
             return classified.clone();
         }
+        if let Some(refusal) =
+            gents_protocol::operations::agent::OwnerToolsRefusal::in_chain(error.as_ref())
+        {
+            return Self::owner_tools_refusal(refusal, "an unidentified holder");
+        }
         if crate::config_client::TransactionFailure::config_client_error(&error)
             .is_some_and(crate::config_client::ConfigClientError::edge_requires_delegation)
         {
@@ -340,7 +364,12 @@ pub fn agent_operation_failure(
         &gents_protocol::error_chain::ErrorChain(&error).to_string(),
         next_call,
     );
-    anyhow::Error::new(error).context(BridgeError::untyped(message))
+    let bridge = BridgeError {
+        operation_code: error.refusal().map(|refusal| refusal.as_str().to_owned()),
+        next_call: Some(Box::new(next_call.into())),
+        ..BridgeError::untyped(message)
+    };
+    anyhow::Error::new(error).context(bridge)
 }
 
 /// An inference backend or profile write the shared handler
@@ -415,10 +444,10 @@ pub fn request_operation_failure(
     let code = match &error {
         E::NotFound { .. } => BridgeErrorCode::NotFound,
         E::FieldRequired(_)
+        | E::BacklogLimit(_)
         | E::ContentRequired
         | E::QueueEntryOwned
         | E::SessionAgentMismatch { .. }
-        | E::MailboxCause { .. }
         | E::Ambiguous { .. }
         | E::ReissueParentState { .. }
         | E::ReissueNotInteractive { .. }
@@ -481,12 +510,14 @@ pub fn session_operation_failure(
         | E::ProcessOwnershipUnverifiable { .. }
         | E::Passthrough(_) => BridgeErrorCode::Unknown,
     };
-    let bridge = BridgeError::operation(
-        code,
-        error.code(),
-        gents_protocol::error_chain::ErrorChain(&error).to_string(),
-        error.next_call(),
-    );
+    let bridge = BridgeError {
+        operation_code: Some(error.code().to_owned()),
+        next_call: error.next_call().map(|call| Box::new(call.into())),
+        ..BridgeError::new(
+            code,
+            gents_protocol::error_chain::ErrorChain(&error).to_string(),
+        )
+    };
     match error {
         E::Passthrough(cause) => anyhow::Error::new(OperationCause(Box::new(cause))),
         error => anyhow::Error::new(error).context(bridge),
@@ -510,37 +541,20 @@ impl std::error::Error for OperationCause {
     }
 }
 
-/// A mailbox operation the shared handler refused or failed, as the message
-/// the UI shows: what happened, then the next step in desktop terms.
-pub fn mailbox_operation_failure(
-    error: gents_protocol::operations::mailbox::MailboxOperationError,
-) -> anyhow::Error {
-    use gents_protocol::operations::NextCall;
-    if let gents_protocol::operations::mailbox::MailboxOperationError::Passthrough(cause) = error {
-        return anyhow::Error::new(OperationCause(Box::new(cause)));
-    }
-    let next = match error.recovery() {
-        NextCall::List { .. } => "Reload the mailbox; this item may already be closed.",
-        NextCall::Inspect { .. } => "Open the item again and reply to what it now shows.",
-        NextCall::VerbHelp { .. } | NextCall::Preview { .. } | NextCall::Verb { .. } => {
-            "Answer the question, or skip it when it is optional."
-        }
-        NextCall::ResourceHelp { .. } => "Check the runtime connection and try again.",
-    };
-    let message = format!(
-        "{}. {next}",
-        gents_protocol::error_chain::ErrorChain(&error)
-            .to_string()
-            .trim_end_matches('.')
-    );
-    anyhow::Error::new(error).context(BridgeError::untyped(message))
-}
-
 fn refusal_message(message: &str, next_call: gents_protocol::operations::NextCall) -> String {
     use gents_protocol::operations::NextCall;
     let next = match next_call {
         NextCall::Inspect { .. } => {
             "Ask a Node owner or administrator to grant this account access to the agent."
+        }
+        NextCall::List { resource: "profile" } => {
+            "Open the profile list and choose a published inference profile."
+        }
+        NextCall::List { resource: "context" } => {
+            "Open the context list and choose an existing context."
+        }
+        NextCall::List { resource: "workspace-root" } => {
+            "Review the published workspace roots and their reader grants."
         }
         NextCall::List { .. } => {
             "Open the agent list and choose an enabled agent, or enable this one in the same change."
@@ -799,27 +813,20 @@ mod transaction_conflict_tests {
         gents_protocol::error_chain::PassedThrough::new(anyhow::Error::new(conflict))
     }
 
-    /// Mailbox and Agent operations reach the desktop through their own
-    /// failure owners; a conflict they pass through stays typed.
+    /// Agent operations reach the desktop through their own failure owners;
+    /// a conflict they pass through stays typed.
     #[test]
-    fn mailbox_and_agent_passthrough_conflicts_reach_the_desktop_typed() {
+    fn agent_passthrough_conflicts_reach_the_desktop_typed() {
         use gents_protocol::operations::agent::AgentOperationError;
-        use gents_protocol::operations::mailbox::MailboxOperationError;
-        for error in [
-            mailbox_operation_failure(MailboxOperationError::Passthrough(passed(
+        let error = agent_operation_failure(
+            AgentOperationError::Passthrough(passed(
                 crate::config_client::classified_conflict_for_test(),
-            ))),
-            agent_operation_failure(
-                AgentOperationError::Passthrough(passed(
-                    crate::config_client::classified_conflict_for_test(),
-                )),
-                gents_protocol::operations::NextCall::ResourceHelp { resource: "agent" },
-            ),
-        ] {
-            let error = BridgeError::classify_transport_error(error);
-            assert_eq!(error.code, BridgeErrorCode::TransactionConflict);
-            assert!(error.retryable);
-        }
+            )),
+            gents_protocol::operations::NextCall::ResourceHelp { resource: "agent" },
+        );
+        let error = BridgeError::classify_transport_error(error);
+        assert_eq!(error.code, BridgeErrorCode::TransactionConflict);
+        assert!(error.retryable);
     }
 
     /// Every operation error that passes another owner's failure through keeps
@@ -831,22 +838,14 @@ mod transaction_conflict_tests {
             classified_conflict_for_test, classified_conflict_repeatable,
             unconfirmed_commit_conflict_for_test, ConfigClientError,
         };
-        use gents_protocol::operations::{agent, document, mailbox};
-        let mailbox =
-            mailbox::MailboxOperationError::Passthrough(passed(classified_conflict_for_test()));
+        use gents_protocol::operations::{agent, document};
         let agent =
             agent::AgentOperationError::Passthrough(passed(unconfirmed_commit_conflict_for_test()));
         let document =
             document::DocumentOperationError::Passthrough(passed(classified_conflict_for_test()));
-        for accessor in [mailbox.passthrough(), agent.passthrough()] {
-            assert!(
-                accessor.is_some_and(|error| error.downcast_ref::<ConfigClientError>().is_some())
-            );
-        }
-        assert_eq!(
-            classified_conflict_repeatable(&anyhow::Error::new(mailbox)),
-            Some(true)
-        );
+        assert!(agent
+            .passthrough()
+            .is_some_and(|error| error.downcast_ref::<ConfigClientError>().is_some()));
         assert_eq!(
             classified_conflict_repeatable(&anyhow::Error::new(agent)),
             Some(false)

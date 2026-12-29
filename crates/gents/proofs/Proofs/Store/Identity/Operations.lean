@@ -331,7 +331,7 @@ def networkProtocolResource : String → Option String
   | "Trigger" => some "configuration"
   | "EventSource" => some "configuration"
   | "EventSourceCursor" => some "configuration"
-  | "ExternalImportCursor" => some "sessions"
+  | "ExternalImportCursor" => some "agent_children"
   | "CertifiedAssignmentState" => some "configuration"
   | "Agent" => some "agents"
   | "AgentRequest" => some "delivered_requests"

@@ -82,7 +82,8 @@ pub async fn load_sequenced_history_for_request(
         node.clone(),
         identity::Did::new(request.agent_did.clone())?,
     );
-    super::output::sequenced::load_sequenced_messages_using(
+    let started = std::time::Instant::now();
+    let history = super::output::sequenced::load_sequenced_messages_using(
         super::output::access::ReadAccess::Config(&access),
         &request.session_id,
         &request.node_did,
@@ -94,7 +95,13 @@ pub async fn load_sequenced_history_for_request(
             replay_profile: Some(provider_profile),
         },
     )
-    .await
+    .await?;
+    tracing::info!(
+        request_doc_id = %request.doc_id,
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        "loaded active request history"
+    );
+    Ok(history)
 }
 
 #[cfg(feature = "embedded-node")]
@@ -106,7 +113,7 @@ pub async fn resumed_request_has_published_input(
         node.clone(),
         identity::Did::new(request.agent_did.clone())?,
     );
-    let scope = gents_protocol::session::session_scope_filter(
+    let scope = gents_protocol::session::filed_session_scope_filter(
         &request.node_did,
         &request.session_id,
         request.requester_did.as_deref(),
@@ -165,7 +172,7 @@ pub async fn retry_has_published_input(
                     agent_message as message_fields, agent_request as request_fields,
                     agent_tool_call as tool_call_fields,
                 },
-                session_scope, Filter, Query, QuerySet, Selection,
+                filed_under_session, session_scope, Filter, Query, QuerySet, Selection,
             };
             let key = gents_protocol::output::rows::authored_message_key(&parent_id, "prompt");
             let parent_request = Query::select(
@@ -191,6 +198,7 @@ pub async fn retry_has_published_input(
                     tool_call_fields::REQUEST_DOC_ID,
                     parent_id.as_str(),
                 ))
+                .filter(filed_under_session(&request.node_did, &request.session_id))
                 .filter(Filter::any_of(
                     tool_call_fields::LIFECYCLE_STATE,
                     ToolCallState::nonterminal().map(ToolCallState::as_str),
@@ -277,7 +285,6 @@ pub(crate) async fn load_sequenced_history_projection(
     )
     .await?;
 
-    tracing::Span::current().record("history_message_count", history.len() as i64);
     tracing::debug!(session_id = %session_id, ?through_sequence, ?after_sequence, ?current_input_request_doc_id, count = history.len(), "loaded canonical history");
     Ok(history)
 }

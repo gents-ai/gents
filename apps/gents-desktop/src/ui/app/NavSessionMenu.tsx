@@ -1,6 +1,6 @@
 import { cloneElement, type ReactElement, type ReactNode } from "react";
 import { Ellipsis } from "lucide-react";
-import { useMediaQuery } from "@/lib/media";
+import { useMediaQuery } from "@/ui/lib/media";
 import { Button } from "@gents/ui/components/button";
 import {
   ContextMenu,
@@ -18,7 +18,7 @@ import {
   DROPDOWN_MENU,
   SessionItems,
   useRenameFromMenu,
-} from "@/screens/SessionMenu";
+} from "@/ui/screens/SessionMenu";
 
 type MenuProps = {
   session: SessionSummary;

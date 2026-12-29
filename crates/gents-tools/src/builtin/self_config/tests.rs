@@ -918,14 +918,14 @@ async fn config_help_and_argument_guidance_cover_standalone_tools_pack_export_an
         "{tools_help}"
     );
 
-    for (standalone, expected_tool, expected_argv) in [
-        ("db", "db", json!(["help"])),
-        ("write", "db", json!(["help", "mutate"])),
-        ("mutate", "db", json!(["help", "mutate"])),
-        ("query", "db", json!(["help", "query"])),
-        ("schema", "db", json!(["help", "schema"])),
-        ("p2p", "db", json!(["help", "p2p"])),
-        ("script", "script", json!(["help"])),
+    for (standalone, expected_tool, expected_args) in [
+        ("db", "db", json!({"argv": ["help"]})),
+        ("write", "db", json!({"argv": ["help", "mutate"]})),
+        ("mutate", "db", json!({"argv": ["help", "mutate"]})),
+        ("query", "db", json!({"argv": ["help", "query"]})),
+        ("schema", "db", json!({"argv": ["help", "schema"]})),
+        ("p2p", "db", json!({"argv": ["help", "p2p"]})),
+        ("script", "script", json!({"discover": "list"})),
     ] {
         let err = parse_err(
             call(json!({"argv": ["help", standalone]}))
@@ -940,7 +940,7 @@ async fn config_help_and_argument_guidance_cover_standalone_tools_pack_export_an
         );
         assert_eq!(
             err["recovery"]["next_call"],
-            json!({"tool": expected_tool, "args": {"argv": expected_argv}}),
+            json!({"tool": expected_tool, "args": expected_args}),
             "{standalone}: {err}"
         );
     }
@@ -2501,8 +2501,8 @@ async fn backend_limits_and_accounts_respect_category_and_caller_acp() {
     let agent_home =
         gents_session::test_support::AgentHome::start("self-config-backend-limits-acp").await;
     // Provision an OAuth account owned by the Node that this Agent is NOT a reader of.
-    gents_inference::auth::credential::upsert_oauth_credential(
-        &agent_home.node,
+    gents_inference::auth::credential::upsert_oauth_credential_on(
+        &agent_home.user_access,
         &gents_inference::auth::credential::OAuthCredential {
             doc_id: None,
             credential_id: format!(

@@ -13,7 +13,7 @@ export {
   PLUGIN_PAGE_AREA,
   SESSION_HEADER_ACTIONS_AREA,
   TRANSCRIPT_DIRECTIVE_AREA,
-} from "@/contrib/types";
+} from "@/ui/contrib/types";
 export type {
   AgentSectionData,
   AgentSectionProps,
@@ -24,7 +24,7 @@ export type {
   KnownArea,
   NavRowData,
   TranscriptDirectiveProps,
-} from "@/contrib/types";
+} from "@/ui/contrib/types";
 export type {
   GentsUxPlugin,
   UxContext,
@@ -42,12 +42,12 @@ export type {
 } from "./contract";
 export { useQuery, useWrite } from "./data-hooks";
 export type { QueryState, UseQueryOptions } from "./data-hooks";
-export type { Route } from "@/lib/router";
+export type { Route } from "@/ui/lib/router";
 
 /* the app's own primitives */
-export { pathFor as href } from "@/lib/router";
-export { Hint } from "@/screens/Hint";
-export { Fact, Group, Row, StackedRow } from "@/screens/agent/rows";
+export { pathFor as href } from "@/ui/lib/router";
+export { Hint } from "@/ui/screens/Hint";
+export { Fact, Group, Row, StackedRow } from "@/ui/screens/agent/rows";
 export { Button } from "@gents/ui/components/button";
 export { Badge } from "@gents/ui/components/badge";
 export { Input } from "@gents/ui/components/input";

@@ -5,7 +5,7 @@ import {
   minimizeWindow,
   onMaximizedChange,
   toggleMaximizeWindow,
-} from "../../lib/nativeShell";
+} from "@/lib/nativeShell";
 
 export function WindowControls() {
   const [maximized, setMaximized] = useState(false);

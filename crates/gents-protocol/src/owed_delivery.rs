@@ -38,8 +38,8 @@ impl OwedSettlement {
     }
 }
 
-pub const OWED_DELIVERY_FIELDS: &str = "_docID delivery_key node_did node_doc_id parent_linked \
-point plugin subject_kind subject_id subject_node_did actor_did runner_did terminal_state reason occurred_at \
+pub const OWED_DELIVERY_FIELDS: &str = "_docID delivery_key node_did \
+point plugin subject_kind subject_id subject_doc_id subject_node_did actor_did runner_did terminal_state reason occurred_at \
 halt_latch attempts last_error settlement created_at updated_at";
 
 /// One owed delivery. `subject_node_did` and the event scalars rebuild the
@@ -50,14 +50,12 @@ pub struct OwedDeliveryRow {
     pub doc_id: Option<String>,
     pub delivery_key: String,
     pub node_did: String,
-    #[serde(default)]
-    pub node_doc_id: Option<String>,
-    #[serde(default)]
-    pub parent_linked: Option<bool>,
     pub point: String,
     pub plugin: String,
     pub subject_kind: OwedSubject,
     pub subject_id: String,
+    /// The subject's own document: another row may carry its `subject_id`.
+    pub subject_doc_id: String,
     pub subject_node_did: String,
     #[serde(default)]
     pub actor_did: Option<String>,
@@ -78,7 +76,7 @@ pub struct OwedDeliveryRow {
     pub updated_at: String,
 }
 
-/// The deterministic key: the point, the plugin and the physical subject. A
+/// The deterministic key: the point, the plugin and the subject's document. A
 /// halt recurs on one session, so its subject includes the halt's own time; a
 /// request becomes terminal once. Encoded as a JSON array so no identifier can
 /// collide with a separator.
@@ -86,8 +84,8 @@ pub fn delivery_key(
     point: &str,
     plugin: &str,
     subject: OwedSubject,
-    subject_id: &str,
+    subject_doc_id: &str,
     occurred_at: Option<&str>,
 ) -> String {
-    serde_json::json!([point, plugin, subject.as_str(), subject_id, occurred_at]).to_string()
+    serde_json::json!([point, plugin, subject.as_str(), subject_doc_id, occurred_at]).to_string()
 }

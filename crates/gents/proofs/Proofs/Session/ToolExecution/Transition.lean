@@ -36,6 +36,17 @@ inductive Transition : ToolCallContext → ToolCallContext → Prop where
       (h_post     : post = { pre with state := .timedOut })
       : Transition pre post
 
+  /-- A native command (`bash`) whose per-command execution timeout
+  (`commandDeadline`) expires before the outer call `deadline` still
+  terminalizes as `.timedOut`, preserving any partial output captured before
+  the command was terminated. -/
+  | commandTimeout {pre post : ToolCallContext}
+      (h_state    : pre.state = .running)
+      (h_op       : pre.operation = .nativeCommand)
+      (h_cmd      : pre.commandDeadlineExceeded)
+      (h_post     : post = { pre with state := .timedOut })
+      : Transition pre post
+
   | cancelBeforeDispatch {pre post : ToolCallContext} (cause : CancelCause)
       (h_state : pre.state = .pending)
       (h_post  : post = { pre with state := .cancelled })

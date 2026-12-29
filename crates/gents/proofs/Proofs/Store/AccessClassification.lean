@@ -772,7 +772,6 @@ inductive PassthroughWrapper where
   | documentDeleteErrorPassthrough
   | goalOperationErrorPassthrough
   | inferenceOperationErrorPassthrough
-  | mailboxOperationErrorPassthrough
   | registryErrorPassthrough
   | applicationPairingErrorPassthrough
   | packOperationErrorPassthrough

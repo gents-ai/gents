@@ -188,6 +188,7 @@ fn history_intent(case: &Case) -> Intent<'_> {
 
 /// One queued session seeded by the enrolled User through the signed client
 /// endpoint, with the Lean model's request IDs bound to native identities.
+#[derive(Clone)]
 struct SeededSession {
     session_id: String,
     request_ids: RapidHashMap<u64, String>,
@@ -478,14 +479,25 @@ impl EndpointEdits {
         .await
     }
 
+    /// The rows holding `command`'s ID in the session it names.
+    async fn stored(&self, command: &SessionInputEdit) -> Vec<serde_json::Value> {
+        let mut rows = self.command_rows(&command.command_id).await;
+        rows.retain(|row| row["session_id"] == command.session_id.as_str());
+        rows
+    }
+
     async fn receipt(&self, command: &SessionInputEdit) -> (String, SessionInputEditReceipt) {
-        let row = wait_row_as(
+        let row = gents_store::test_support::read_when_changed(
             &self.client,
             "AgentSessionInputEdit",
-            "command_id",
-            &command.command_id,
-            "receipt_json",
-            "receipt_json",
+            "receipt",
+            async || {
+                let rows = self.stored(command).await;
+                match rows.iter().find(|row| !row["receipt_json"].is_null()) {
+                    Some(row) => Ok(row.clone()),
+                    None => Err(serde_json::Value::Array(rows)),
+                }
+            },
         )
         .await;
         let raw = row["receipt_json"].as_str().unwrap().to_owned();
@@ -557,8 +569,8 @@ impl EndpointEdits {
         model: &ModelCommand,
         command: &SessionInputEdit,
     ) -> Option<ModelReceipt> {
-        let rows = self.command_rows(&command.command_id).await;
-        assert!(rows.len() <= 1, "one physical command per ID");
+        let rows = self.stored(command).await;
+        assert!(rows.len() <= 1, "one physical command per ID in a session");
         let raw = rows.first()?["receipt_json"].as_str()?.to_owned();
         let receipt: SessionInputEditReceipt = serde_json::from_str(&raw).unwrap();
         receipt.validate_for(command).ok()?;
@@ -782,9 +794,9 @@ async fn same_signed_edit_published_concurrently_applies_and_replays_once() {
     }
 }
 
-/// Two different intents racing for one command ID: the endpoint's unique
-/// identity ensures only one physical document exists, so that one is decided
-/// as a lone fresh command and the loser's session is untouched.
+/// Two different intents racing for one command ID in one session: the
+/// endpoint's unique identity ensures only one physical document exists, so
+/// that one is decided as a lone fresh command and the loser has no effect.
 #[nuclei::test(threads = 4)]
 async fn different_edit_intents_racing_for_one_command_id_admit_one() {
     let edits = EndpointEdits::start("racing-edit-endpoint").await;
@@ -799,8 +811,8 @@ async fn different_edit_intents_racing_for_one_command_id_admit_one() {
     >() {
         let input = case_of(&case.input);
         let intent = own_intent(&input);
-        let mut left_session = edits.seed("racing-left", intent.pending).await;
-        let mut right_session = edits.seed("racing-right", intent.pending).await;
+        let mut left_session = edits.seed("racing", intent.pending).await;
+        let mut right_session = left_session.clone();
         let left = edits
             .command(&intent, &mut left_session, "racing-command")
             .await;
@@ -811,12 +823,7 @@ async fn different_edit_intents_racing_for_one_command_id_admit_one() {
             serde_json::to_value(&left).unwrap(),
             serde_json::to_value(&right).unwrap()
         );
-        let left_image = edits.image(&left_session, &[(&input.command, &left)]).await;
-        let right_image = edits
-            .image(&right_session, &[(&input.command, &right)])
-            .await;
-        let right_before = edits.session_rows(&right_session.session_id).await;
-        let left_before = edits.session_rows(&left_session.session_id).await;
+        let before = edits.image(&left_session, &[(&input.command, &left)]).await;
         let (left_published, right_published) =
             nuclei::join!(edits.publish(&left), edits.publish(&right));
         assert_eq!(
@@ -826,32 +833,25 @@ async fn different_edit_intents_racing_for_one_command_id_admit_one() {
         );
         let rows = edits.command_rows("racing-command").await;
         assert_eq!(rows.len(), 1, "one physical command document");
-        let (winner, winner_session, before, loser_session, loser_before) =
-            if left_published.is_ok() {
-                (
-                    &left,
-                    &left_session,
-                    left_image,
-                    &right_session,
-                    right_before,
-                )
-            } else {
-                (
-                    &right,
-                    &right_session,
-                    right_image,
-                    &left_session,
-                    left_before,
-                )
-            };
+        let (winner, winner_session, loser) = if left_published.is_ok() {
+            (&left, &left_session, &right)
+        } else {
+            (&right, &right_session, &left)
+        };
         let (stop, worker) = edits.reconciler().await;
         edits.receipt(winner).await;
         edits.barrier("racing", &intent).await;
         drop(stop);
         worker.await;
-        assert_eq!(
-            edits.session_rows(&loser_session.session_id).await,
-            loser_before,
+        assert!(
+            edits
+                .session_rows(&winner_session.session_id)
+                .await
+                .iter()
+                .all(|row| loser
+                    .replacements
+                    .iter()
+                    .all(|replacement| row["request_id"] != replacement.request_id.as_str())),
             "the refused intent has no effect"
         );
         let after = edits
@@ -866,11 +866,11 @@ async fn different_edit_intents_racing_for_one_command_id_admit_one() {
     }
 }
 
-/// A later intent reusing an applied command ID in another session: the
-/// endpoint refuses the second physical document outright, no receipt answers
-/// it, and the prior receipt and both queues stand.
+/// A later intent reusing an applied command ID in its session: the endpoint
+/// refuses the second physical document outright, no receipt answers it, and
+/// the prior receipt and the queue stand.
 #[nuclei::test(threads = 4)]
-async fn late_command_id_twin_in_another_session_is_refused() {
+async fn late_command_id_twin_in_the_session_is_refused() {
     let edits = EndpointEdits::start("late-twin-endpoint").await;
     for case in gents_lean_vocab::families::fold_queue_contracts_input_edit_late_twin::cases::<
         String,
@@ -883,12 +883,13 @@ async fn late_command_id_twin_in_another_session_is_refused() {
     >() {
         let input = case_of(&case.input);
         let prior_intent = history_intent(&input);
-        let mut prior_session = edits.seed("late-prior", prior_intent.pending).await;
-        let mut twin_session = edits
-            .seed("late-twin", input.initial.queue.pending.as_slice())
-            .await;
+        let mut prior_session = edits.seed("late", prior_intent.pending).await;
+        let mut late_session = prior_session.clone();
         let prior = edits
             .command(&prior_intent, &mut prior_session, "late-command")
+            .await;
+        let late = edits
+            .command(&own_intent(&input), &mut late_session, "late-command")
             .await;
         edits.publish(&prior).await.unwrap();
         let (stop, worker) = edits.reconciler().await;
@@ -896,11 +897,7 @@ async fn late_command_id_twin_in_another_session_is_refused() {
         let before = edits
             .image(&prior_session, &[(prior_intent.command, &prior)])
             .await;
-        let prior_rows = edits.session_rows(&prior_session.session_id).await;
-        let twin_rows = edits.session_rows(&twin_session.session_id).await;
-        let late = edits
-            .command(&own_intent(&input), &mut twin_session, "late-command")
-            .await;
+        let rows_before = edits.session_rows(&prior_session.session_id).await;
         assert!(
             edits.publish(&late).await.is_err(),
             "a second physical document under an applied command ID is refused"
@@ -913,16 +910,92 @@ async fn late_command_id_twin_in_another_session_is_refused() {
         assert_eq!(rows[0]["receipt_json"], raw, "prior receipt is final");
         assert_eq!(
             edits.session_rows(&prior_session.session_id).await,
-            prior_rows
-        );
-        assert_eq!(
-            edits.session_rows(&twin_session.session_id).await,
-            twin_rows
+            rows_before
         );
         let after = edits
             .image(&prior_session, &[(prior_intent.command, &prior)])
             .await;
-        let receipt = edits.answered(&twin_session, &input.command, &late).await;
+        let receipt = edits.answered(&late_session, &input.command, &late).await;
+        case.check(observed(Observation {
+            before,
+            after,
+            receipt,
+        }));
+    }
+}
+
+/// A command ID applied in one session and used in another names two commands:
+/// the second is admitted and decided on its own session's queue, and the
+/// first keeps its receipt and its session's rows.
+#[nuclei::test(threads = 4)]
+async fn one_command_id_in_two_sessions_is_two_commands() {
+    let edits = EndpointEdits::start("two-session-command-id").await;
+    for case in gents_lean_vocab::families::fold_queue_contracts_input_edit_other_session::cases::<
+        String,
+        String,
+        String,
+        SessionInputEditOutcome,
+        String,
+        String,
+        String,
+    >() {
+        let input = case_of(&case.input);
+        let [first_step, turn] = input.history.as_slice() else {
+            panic!("{}: one applied command, then another session", input.name);
+        };
+        assert_eq!(
+            (first_step.kind.as_str(), turn.kind.as_str()),
+            ("apply", "other_session")
+        );
+        let first_intent = Intent {
+            pending: &input.initial.queue.pending,
+            command: first_step.command.as_ref().unwrap(),
+            authority: first_step.authority.as_ref().unwrap(),
+            now: first_step.now.unwrap(),
+        };
+        assert_eq!(first_intent.command.id, input.command.id);
+        let mut first_session = edits.seed("shared-id-first", first_intent.pending).await;
+        let mut second_session = edits
+            .seed("shared-id-second", &input.initial.queue.pending)
+            .await;
+        let first = edits
+            .command(&first_intent, &mut first_session, "shared-command")
+            .await;
+        edits.publish(&first).await.unwrap();
+        let (stop, worker) = edits.reconciler().await;
+        let (first_raw, first_receipt) = edits.receipt(&first).await;
+        assert_eq!(first_receipt.outcome, SessionInputEditOutcome::Applied);
+        let first_rows = edits.session_rows(&first_session.session_id).await;
+
+        let second = edits
+            .command(&own_intent(&input), &mut second_session, "shared-command")
+            .await;
+        let before = edits
+            .image(&second_session, &[(&input.command, &second)])
+            .await;
+        edits
+            .publish(&second)
+            .await
+            .expect("another session's use of the ID is no collision");
+        edits.receipt(&second).await;
+        drop(stop);
+        worker.await;
+
+        assert_eq!(edits.command_rows("shared-command").await.len(), 2);
+        let stored = edits.stored(&first).await;
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0]["receipt_json"], first_raw, "first receipt stands");
+        assert_eq!(
+            edits.session_rows(&first_session.session_id).await,
+            first_rows,
+            "the first session is unchanged"
+        );
+        let after = edits
+            .image(&second_session, &[(&input.command, &second)])
+            .await;
+        let receipt = edits
+            .answered(&second_session, &input.command, &second)
+            .await;
         case.check(observed(Observation {
             before,
             after,

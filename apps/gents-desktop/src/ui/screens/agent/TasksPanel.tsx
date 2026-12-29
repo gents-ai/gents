@@ -1,7 +1,7 @@
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import { setEnabled } from "./enabled";
 import { deleteBlocker } from "./dependents";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import type { TaskView } from "@source-inc/gents-desktop-client";
 import { Button } from "@gents/ui/components/button";
@@ -30,17 +30,18 @@ import { EditorSheet } from "./EditorSheet";
 // oxlint-disable-next-line import/no-cycle -- a task and its trigger each open the other's editor beside them
 import { TriggerEditor } from "./TriggersPanel";
 import { sourceInWords, triggerReadiness } from "./automation";
-import { runInWords } from "../automations/model";
+import { runInWords } from "@/ui/screens/automations/model";
 import { Switch } from "@gents/ui/components/switch";
 import { ExternalLink, Pencil, Play, Plus } from "lucide-react";
-import { Hint } from "../Hint";
-import { href, navigate } from "@/lib/router";
-import { toastFailure } from "@/lib/failure";
-import { agentOf } from "@/lib/agents";
+import { Hint } from "@/ui/screens/Hint";
+import { href, navigate } from "@/ui/lib/router";
+import { toastFailure } from "@/ui/lib/failure";
+import { agentOf } from "@/ui/lib/agents";
 import { Badge } from "@gents/ui/components/badge";
 import { Summary } from "./AgentCard";
-import { StateDot } from "../NodeFacts";
-import { useApp } from "@/app/AppContext";
+import { StateDot } from "@/ui/screens/NodeFacts";
+import { useApp } from "@/ui/app/AppContext";
+import { tagsInUse } from "./tags";
 
 const when = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString() : "—";
@@ -260,6 +261,7 @@ export function TaskEditor({
                 label="Tags"
                 value={d.draft.tags}
                 onChange={(v) => d.set("tags", v)}
+                suggestions={tagsInUse(deployment)}
               />
             </Group>
           </Unfold>
@@ -389,6 +391,7 @@ export function TaskEditor({
             label="Tags"
             value={d.draft.tags}
             onChange={(v) => d.set("tags", v)}
+            suggestions={tagsInUse(deployment)}
           />
         )}
       </Group>
@@ -539,9 +542,16 @@ export function TaskEditor({
         title="Manual run"
         action={
           embedded ? (
-            <Button size="sm" variant="brand" disabled={running} onClick={run}>
-              {running ? "Starting…" : "Run task"}
-            </Button>
+            <RunHint blocked={runBlocked}>
+              <Button
+                size="sm"
+                variant="brand"
+                disabled={Boolean(runBlocked) || running}
+                onClick={startRun}
+              >
+                {running ? "Starting…" : "Run task"}
+              </Button>
+            </RunHint>
           ) : undefined
         }
       >
@@ -579,6 +589,24 @@ export function TaskEditor({
         />
       )}
     </>
+  );
+}
+
+/** Says what a Run button does, or why it can't. */
+function RunHint({
+  blocked,
+  children,
+}: {
+  blocked: string | null;
+  children: ReactNode;
+}) {
+  return (
+    <Hint label={blocked ?? "Run the task now"}>
+      {/* a disabled button takes no pointer, so its hint hangs on a wrapper */}
+      <span className="inline-flex" tabIndex={blocked ? 0 : undefined}>
+        {children}
+      </span>
+    </Hint>
   );
 }
 
@@ -685,19 +713,16 @@ function TaskSummary({
               onCheckedChange={draft.onEnabled}
             />
           </label>
-          <Hint label={run.blocked ?? "Run the task now"}>
-            {/* a disabled button takes no pointer, so its hint hangs on a wrapper */}
-            <span className="inline-flex" tabIndex={run.blocked ? 0 : undefined}>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={Boolean(run.blocked) || run.running}
-                onClick={run.onRun}
-              >
-                <Play /> {run.running ? "Starting…" : "Run"}
-              </Button>
-            </span>
-          </Hint>
+          <RunHint blocked={run.blocked}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={Boolean(run.blocked) || run.running}
+              onClick={run.onRun}
+            >
+              <Play /> {run.running ? "Starting…" : "Run"}
+            </Button>
+          </RunHint>
         </div>
       </div>
       <div className="grid gap-2 @xl:grid-cols-3">

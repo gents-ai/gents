@@ -55,21 +55,19 @@ async function watchBlank(page: Page) {
   });
 }
 
-/* a reader's pace, and never faster than the page draws: each wheel is
-   given frames to draw before the next, so the frames sampled do not shrink
-   with a slower or busier browser */
+/* Drive native wheel input and frame waits sequentially from Node; calling
+   page.mouse.wheel re-entrantly via exposeFunction inside page.evaluate can
+   deadlock WebKit's serialized inspector dispatcher. */
 async function loadHistory(page: Page) {
   const panel = page.getByTestId("transcript-panel");
   await panel.hover();
-  for (let i = 0; i < 40; i += 1) {
-    await page.mouse.wheel(0, -1500);
-    await Promise.all([page.waitForTimeout(150), framesDrawn(page, 2)]);
+  for (const delta of [-1500, 1500]) {
+    for (let i = 0; i < 40; i += 1) {
+      await page.mouse.wheel(0, delta);
+      await framesDrawn(page, delta < 0 ? 2 : 1);
+    }
   }
-  for (let i = 0; i < 40; i += 1) {
-    await page.mouse.wheel(0, 1500);
-    await Promise.all([page.waitForTimeout(100), framesDrawn(page, 1)]);
-  }
-  await Promise.all([page.waitForTimeout(500), framesDrawn(page, 10)]);
+  await framesDrawn(page, 10);
 }
 
 const loadedRows = (page: Page) =>

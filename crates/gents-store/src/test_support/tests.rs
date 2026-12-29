@@ -55,6 +55,34 @@ async fn a_wait_whose_answer_changes_outlives_the_ceiling() {
 }
 
 #[nuclei::test]
+async fn database_timing_counts_only_the_observed_node() {
+    use crate::config_client::ConfigAccess;
+    use crate::database_timing::DatabaseTiming;
+    use crate::node_extension::Extensions;
+
+    let first = super::TestStore::start("timing-a", Extensions::none()).await;
+    let second = super::TestStore::start("timing-b", Extensions::none()).await;
+    let timing = DatabaseTiming::for_node(&first.node);
+    let other = DatabaseTiming::for_node(&second.node);
+    let access =
+        ConfigAccess::local_as(first.node.clone(), identity::Did::new(first.did()).unwrap());
+    access.execute("{ NodeRuntime { _docID } }").await.unwrap();
+    let after_read = timing.elapsed();
+    assert!(!after_read.is_zero());
+    access.write(
+        "test.database_timing",
+        &format!(
+            r#"mutation {{ create_NodeRuntime(input: {{ node_did: "{}", reconcile_phase: "idle" }}) {{ _docID }} }}"#,
+            gents_protocol::graphql::escape_graphql_string(first.did())
+        ),
+    ).await.unwrap();
+    assert!(timing.elapsed() > after_read);
+    assert!(other.elapsed().is_zero());
+    first.node.shutdown().await.unwrap();
+    second.node.shutdown().await.unwrap();
+}
+
+#[nuclei::test]
 async fn template_cloned_test_stores_stay_isolated_and_survive_crash_reopen() {
     use crate::config_client::ConfigAccess;
     use crate::node_extension::Extensions;

@@ -1,7 +1,7 @@
 /* A read-only terminal for showing a command's output. xterm is loaded only
    when the first one opens. */
 import type { ITheme, Terminal } from "@xterm/xterm";
-import { isExternalUrl } from "../../lib/externalLinks";
+import { isExternalUrl } from "@/lib/externalLinks";
 
 export type LogTerminal = {
   /* writes text already in xterm's line endings; reset clears first */

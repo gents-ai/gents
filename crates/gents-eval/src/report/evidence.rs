@@ -293,6 +293,7 @@ pub(crate) mod tests {
                     usage: TrialUsage {
                         input_tokens: slot.tokens,
                         output_tokens: slot.tokens,
+                        database_ms: None,
                     },
                     anchor: Anchor {
                         terminal_states: Vec::new(),

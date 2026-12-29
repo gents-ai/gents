@@ -177,7 +177,7 @@ pub async fn write_pending_agent_request_with_identity(
 }
 
 /// The request already holding `retry_key`, which must be the one `create`
-/// describes. `retry_key` is a unique key, so this read is validated at commit
+/// describes. `retry_key` is unique within a session, so this read is validated at commit
 /// like a read by id, and a concurrent insert of the key aborts the writer
 /// that commits second.
 async fn request_by_retry_key_in_txn(
@@ -186,13 +186,14 @@ async fn request_by_retry_key_in_txn(
     create: &gents_protocol::request_admission::AgentRequestCreate,
 ) -> Result<Option<String>> {
     use gents_protocol::document_query::{
-        fields::agent_request as fields, Filter, Query, Selection,
+        fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
     };
     let rendered = Query::select(
         Selection::doc_id()
             .field(fields::REQUEST_ID)
             .field(fields::SESSION_ID),
     )
+    .filter(filed_under_session(&create.node_did, &create.session_id))
     .filter(Filter::eq(fields::RETRY_KEY, retry_key))
     .limit(2)
     .render();
@@ -659,71 +660,41 @@ pub async fn build_session_message_request(
     build_signed_request(spec, RequestSigner::Identity(signer)).await
 }
 
+/// Writes the request in the transaction that makes its workspace binding: a
+/// staged one moves to `pending`, a running one keeps its state. The changed
+/// request row is what makes a transaction that ends the request conflict with
+/// the binding (`WorkspaceStaging.tla`).
 #[cfg(feature = "embedded-node")]
-pub async fn activate_workspace_bound_request_with_identity(
-    node: &std::sync::Arc<EmbeddedNode>,
+pub async fn write_workspace_bound_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     request_doc_id: &str,
-    actor: identity::Did,
-    identity: Option<&dyn gents_store::identity::NodeIdentity>,
+    from: RequestLifecycleState,
 ) -> Result<()> {
-    let access = gents_store::config_client::ConfigAccess::local_with_optional_agent_signer(
-        node.clone(),
-        actor,
-        identity.and_then(|identity| identity.managed_agent_signer()),
-    )?;
-    let transition = RequestLifecycleState::WorkspaceBindingPending
-        .transition_to(RequestLifecycleState::Pending)?;
-    let mutation = {
+    let write = {
         use gents_protocol::document_query::{
             fields::agent_request as fields, Filter, Input, Update,
         };
-        Update::doc(
-            request_doc_id,
-            Input::new().set(fields::LIFECYCLE_STATE, transition.to().as_str()),
-        )
-        .filter(Filter::eq(fields::DOC_ID, request_doc_id).and(Filter::eq(
-            fields::LIFECYCLE_STATE,
-            transition.from().as_str(),
-        )))
-        .render()
-    };
-    let response = access
-        .write_rendered("lifecycle.activate_workspace_bound", &mutation)
-        .await?;
-    let response: defra_node::QueryResponse = serde_json::from_value(response)?;
-    if gents_store::graphql::single_mutation_document(&response, "update_AgentRequest")?.is_none() {
-        let query = {
-            use gents_protocol::document_query::{
-                fields::agent_request as fields, Filter, Query, Selection,
-            };
-            Query::select(
-                Selection::new()
-                    .field(fields::REQUEST_ID)
-                    .field(fields::LIFECYCLE_STATE)
-                    .field(fields::WORKSPACE_ID),
-            )
-            .filter(Filter::eq(fields::DOC_ID, request_doc_id))
-            .limit(1)
-            .render()
-        };
-        let response = serde_json::from_value(access.read(&query).await?)?;
-        let row = gents_store::graphql::first_row::<gents_protocol::row::AgentRequestRow>(
-            &response,
-            "AgentRequest",
-        )?;
-        let activation_already_visible = row.is_some_and(|row| {
-            row.workspace_id
-                .as_deref()
-                .is_some_and(|workspace_id| !workspace_id.trim().is_empty())
-                && row.lifecycle_state != Some(RequestLifecycleState::WorkspaceBindingPending)
-        });
-        if activation_already_visible {
-            return Ok(());
-        }
-        anyhow::bail!(
-            "workspace-bound AgentRequest {request_doc_id} was not staged for activation"
+        let mut input = Input::new().set(
+            fields::WORKSPACE_BINDING_REVISION,
+            uuid::Uuid::new_v4().to_string(),
         );
-    }
+        if from == RequestLifecycleState::WorkspaceBindingPending {
+            let activated = from.transition_to(RequestLifecycleState::Pending)?;
+            input = input.set(fields::LIFECYCLE_STATE, activated.to().as_str());
+        }
+        Update::doc(request_doc_id, input)
+            .filter(
+                Filter::eq(fields::DOC_ID, request_doc_id)
+                    .and(Filter::eq(fields::LIFECYCLE_STATE, from.as_str())),
+            )
+            .render()
+    };
+    let response = txn.run(&write).await?;
+    anyhow::ensure!(
+        gents_store::graphql::mutation_documents(&response, "update_AgentRequest")?
+            .is_some_and(|rows| rows.len() == 1),
+        "workspace-bound AgentRequest {request_doc_id} changed state while its workspace was bound"
+    );
     Ok(())
 }
 
@@ -885,9 +856,10 @@ impl RequestLifecycle {
         super::client::submit_client_request(&access, &create).await?;
         let query = {
             use gents_protocol::document_query::{
-                fields::agent_request as fields, Filter, Query, Selection,
+                fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
             };
             Query::select(Selection::doc_id())
+                .filter(filed_under_session(&node_did, &session_id))
                 .filter(Filter::eq(fields::REQUEST_ID, &request_id))
                 .limit(2)
                 .render()
@@ -969,20 +941,6 @@ impl RequestLifecycle {
         &self.request
     }
 
-    pub(crate) fn claimed_client_provenance(
-        &self,
-    ) -> Option<crate::request::admission::ClaimedClientProvenance> {
-        if !matches!(
-            self.state,
-            LocalLifecycleState::Claimed | LocalLifecycleState::Streaming
-        ) {
-            return None;
-        }
-        self.client_claim_admission
-            .as_ref()?
-            .claimed_provenance(&self.request)
-    }
-
     pub fn claimed_tool_context(&self) -> anyhow::Result<gents_loop::tool::ToolRequestContext> {
         anyhow::ensure!(
             matches!(
@@ -991,14 +949,6 @@ impl RequestLifecycle {
             ),
             "tool context requires a committed request claim"
         );
-        let admitted_client = self.claimed_client_provenance().map(|provenance| {
-            gents_loop::tool::AdmittedClientContext {
-                signer_did: provenance.signer_did,
-                request_doc_id: provenance.request_doc_id,
-                session_doc_id: provenance.session_doc_id,
-                agent_doc_id: provenance.agent_doc_id,
-            }
-        });
         Ok(gents_loop::tool::ToolRequestContext {
             request_id: self.request.request_id.clone(),
             request_doc_id: self.request.doc_id.clone(),
@@ -1006,7 +956,6 @@ impl RequestLifecycle {
             agent_did: self.request.agent_did.clone(),
             session_id: self.request.session_id.clone(),
             caused_by_source_doc_id: self.request.caused_by_source_doc_id.clone(),
-            admitted_client,
         })
     }
 
@@ -1114,7 +1063,7 @@ pub async fn created_session_provenance_in_txn(
     }
     let query = {
         use gents_protocol::document_query::{
-            fields::trigger_fire as fields, Filter, Query, Selection,
+            fields::trigger_fire as fields, filed_under_session, Filter, Query, Selection,
         };
         Query::select(
             Selection::new()
@@ -1127,6 +1076,7 @@ pub async fn created_session_provenance_in_txn(
                 .field(fields::SOURCE_COLLECTION)
                 .field(fields::SOURCE_DOC_ID),
         )
+        .filter(filed_under_session(&request.node_did, &request.session_id))
         .filter(Filter::eq(fields::OWNER_DID, &request.node_did))
         .filter(Filter::eq(fields::REQUEST_ID, &request.request_id))
         .limit(2)
@@ -1326,6 +1276,31 @@ pub(crate) async fn project_refused_request_session_in_txn(
     project_refused_request_onto_session_in_txn(txn, request, now, rows.decoded.is_empty()).await
 }
 
+/// Lean `RequestBacklog.RefusedSession`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum RefusedSession {
+    Leave,
+    Advance,
+    Create,
+}
+
+/// Lean `RequestBacklog.refusedSession`.
+fn refused_session(
+    session_exists: bool,
+    background_wake: bool,
+    client_request: bool,
+    interactive: bool,
+) -> RefusedSession {
+    if session_exists {
+        RefusedSession::Advance
+    } else if interactive && !background_wake && !client_request {
+        RefusedSession::Create
+    } else {
+        RefusedSession::Leave
+    }
+}
+
 async fn project_refused_request_onto_session_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     request: &AgentRequest,
@@ -1333,7 +1308,13 @@ async fn project_refused_request_onto_session_in_txn(
     new_session: bool,
 ) -> Result<()> {
     let is_bg_wake = super::is_background_completion_request(&request.input);
-    if new_session && (is_bg_wake || is_client_request_in_txn(txn, request).await?) {
+    let projection = refused_session(
+        !new_session,
+        is_bg_wake,
+        new_session && is_client_request_in_txn(txn, request).await?,
+        request.execution_origin.as_deref() == Some(ExecutionOrigin::Interactive.as_str()),
+    );
+    if projection == RefusedSession::Leave {
         return Ok(());
     }
     if !is_bg_wake {
@@ -1394,6 +1375,23 @@ async fn project_refused_request_onto_session_in_txn(
     };
     session::advance_refused_request_observation_in_txn(txn, &incoming, preview, now).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod refused_session_tests {
+    use super::*;
+
+    #[test]
+    fn refused_session_matches_lean() {
+        gents_lean_vocab::families::request_backlog_refused_session::replay(|input| {
+            refused_session(
+                input.session_exists,
+                input.background_wake,
+                input.client_request,
+                input.interactive,
+            )
+        });
+    }
 }
 
 #[cfg(test)]

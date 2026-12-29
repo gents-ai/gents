@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { duration } from "@/lib/duration";
+import { duration } from "@/ui/lib/duration";
 
 describe("a span as a timer reads it", () => {
   it("gives seconds, then minutes, hours and days with the unit below", () => {

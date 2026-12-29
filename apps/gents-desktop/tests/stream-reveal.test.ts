@@ -20,7 +20,7 @@ import {
   withSentTurns,
   type LocalTurn,
   stepReveal,
-} from "@/screens/stream-reveal";
+} from "@/ui/screens/stream-reveal";
 import {
   assistantMessage,
   liveAssistant,

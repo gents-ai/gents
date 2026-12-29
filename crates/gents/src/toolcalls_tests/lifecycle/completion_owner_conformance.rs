@@ -73,7 +73,9 @@ async fn create_failed_wake(admission: &PublishedAdmission, mutation: &str) {
                 )
                 .await?
                 .context("fixture Agent unavailable")?;
-                let response = txn.execute(mutation).await?;
+                let response = txn
+                    .execute(&gents_store::test_support::filed_rows_in_txn(txn, mutation).await)
+                    .await?;
                 let request_doc = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
                 gents_session::request::lifecycle::stage_request_relationships_in_txn(
                     txn,
@@ -886,7 +888,6 @@ async fn background_wake_is_visible_to_the_owning_user_and_selected_agent() {
 pub struct SelectedBackgroundWake {
     pub admission: PublishedAdmission,
     pub wake: gents_protocol::row::AgentRequest,
-    pub notification_text: String,
     wait_precedes_notification: bool,
     queue: RequestQueue,
     wait_header: String,
@@ -1096,7 +1097,6 @@ pub async fn selected_background_wake_with_successor(
         SelectedBackgroundWake {
             admission,
             wake: selected,
-            notification_text: notifications[0].1.clone(),
             wait_precedes_notification,
             queue,
             wait_header,
@@ -1123,7 +1123,6 @@ async fn claim_selected_continuation(
     let SelectedBackgroundWake {
         admission,
         wake: selected,
-        notification_text: _,
         wait_precedes_notification,
         queue,
         wait_header,

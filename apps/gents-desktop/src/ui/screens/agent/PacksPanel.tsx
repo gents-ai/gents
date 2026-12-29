@@ -8,37 +8,60 @@ import {
 } from "@gents/ui/components/dropdown-menu";
 import { Input } from "@gents/ui/components/input";
 import { Spinner } from "@gents/ui/components/spinner";
-import { toast } from "sonner";
 import type {
   InstalledPack,
   PackPluginSlot,
   PackSlotProfile,
   PackWireSources,
 } from "@source-inc/gents-desktop-client";
-import { useApp } from "@/app/AppContext";
-import { useWorkingNode } from "@/hooks/useClient";
-import { defaultAgentOf } from "@/lib/agents";
-import type { NodeView } from "../../../hooks/fleetStore";
+import { useApp } from "@/ui/app/AppContext";
+import { useWorkingNode } from "@/ui/hooks/useClient";
+import { defaultAgentOf } from "@/ui/lib/agents";
+import type { NodeView } from "@/hooks/fleetStore";
 import { ChoiceRow } from "./editors";
 import { Group, Row } from "./rows";
 import { WirePackDialog, type WirePackDialogProps } from "./WirePackDialog";
 import { RegistryPack } from "./RegistryPack";
-import { errorText } from "../../../lib/errorText";
-import { href } from "@/lib/router";
+import { href } from "@/ui/lib/router";
 import { packContents } from "./packContents";
 import { usePackActions } from "./usePackActions";
-import { PackInstallReview } from "../packs/PackInstallReview";
+import { PackInstallReview } from "@/ui/screens/packs/PackInstallReview";
 import { useRegistrySearch } from "./useRegistrySearch";
+import { toastFailure } from "@/ui/lib/failure";
+import { usePackInventory } from "@/ui/screens/packs/usePackInventory";
+import {
+  readRegistryAccount,
+  useRegistryAccount,
+  type InstalledPackList,
+} from "@/ui/screens/packs/model";
 
 const NO_SOURCES: PackWireSources = { plugins: [], target_packs: [] };
 
 export function PacksPanel({ deployment }: { deployment: NodeView }) {
+  const { local, listing, refresh } = usePackInventory(deployment);
+  if (!local) return <InstalledRows deployment={deployment} listing={listing} />;
+  return (
+    <LocalPacksPanel
+      deployment={deployment}
+      listing={listing}
+      refreshInventory={refresh}
+    />
+  );
+}
+
+function LocalPacksPanel({
+  deployment,
+  listing,
+  refreshInventory,
+}: {
+  deployment: NodeView;
+  listing: InstalledPackList;
+  refreshInventory: () => Promise<void>;
+}) {
   const { actions } = useApp();
-  /* every pack command acts on the desktop's own node, whichever node the
-     panel is open on, so a removal asks its agents */
   const working = useWorkingNode();
-  const [installed, setInstalled] = useState<InstalledPack[] | null>(null);
-  const [account, setAccount] = useState<string | null>(null);
+  const installed = listing.packs;
+  const account = useRegistryAccount();
   /* the registry pack whose page is open under its line */
   const [opened, setOpened] = useState<string | null>(null);
   const [token, setToken] = useState("");
@@ -50,42 +73,31 @@ export function PacksPanel({ deployment }: { deployment: NodeView }) {
     "agents" | "agent" | "onClose"
   > | null>(null);
 
-  /* a failed read is not an empty one */
-  const [unread, setUnread] = useState<string | null>(null);
-  const refresh = useCallback(async () => {
-    try {
-      const report = await actions.listInstalledPacks();
-      setInstalled(report.packs);
-      setUnread(null);
-    } catch (error) {
-      setInstalled([]);
-      setUnread(errorText(error));
-    }
+  const refreshSettings = useCallback(async () => {
     try {
       const report = await actions.listPackPluginSlots();
       setSlots(report.plugins);
       setProfiles(report.profiles.filter((profile) => profile.usable));
     } catch (error) {
       setSlots([]);
-      toast.error(errorText(error));
+      toastFailure("read the packs’ plugins", error);
     }
     try {
       setSources(await actions.listPackWireSources());
     } catch (error) {
       setSources(NO_SOURCES);
-      toast.error(errorText(error));
+      toastFailure("read what the packs can connect to", error);
     }
-    try {
-      const me = await actions.readPackAccount();
-      setAccount(me.account.username);
-    } catch {
-      setAccount(null);
-    }
+    await readRegistryAccount(actions, true);
   }, [actions]);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    void refreshSettings();
+  }, [refreshSettings]);
+  async function refresh() {
+    await refreshInventory();
+    await refreshSettings();
+  }
   const {
     busy,
     setBusy,
@@ -105,7 +117,7 @@ export function PacksPanel({ deployment }: { deployment: NodeView }) {
       await actions.bindPackPlugin(plugin, profile || null);
       await refresh();
     } catch (error) {
-      toast.error(errorText(error));
+      toastFailure("set the plugin’s model", error);
     } finally {
       setBusy(null);
     }
@@ -118,7 +130,7 @@ export function PacksPanel({ deployment }: { deployment: NodeView }) {
       setToken("");
       await refresh();
     } catch (error) {
-      toast.error(errorText(error));
+      toastFailure("sign in", error);
     } finally {
       setBusy(null);
     }
@@ -127,7 +139,7 @@ export function PacksPanel({ deployment }: { deployment: NodeView }) {
   async function signOut() {
     await actions
       .signOutOfPackRegistry()
-      .catch((error) => toast.error(errorText(error)));
+      .catch((error) => toastFailure("sign out", error));
     await refresh();
   }
 
@@ -190,56 +202,32 @@ export function PacksPanel({ deployment }: { deployment: NodeView }) {
           }}
         />
       )}
-      <Group title="Installed">
-        {installed === null && <Row label="Loading" />}
-        {unread !== null && (
-          <Row label="Couldn't read the installed packs" description={unread} />
-        )}
-        {unread === null && installed?.length === 0 && (
-          <Row label="No packs installed" />
-        )}
-        {installed?.map((pack) => (
-          <Row
-            key={pack.pack}
-            label={pack.pack}
-            description={
-              <>
-                {pack.outdated ? (
-                  `${pack.installed}, ${pack.latest} available`
-                ) : pack.error ? (
-                  <span title={pack.error}>
-                    {pack.installed} · couldn't check for updates
-                  </span>
-                ) : (
-                  pack.installed
-                )}
-                <PackAdds deployment={deployment} pack={pack.pack} />
-              </>
-            }
-          >
-            <div className="flex gap-2">
-              {enableFor(pack.pack)}
-              {pack.outdated && (
-                <Button
-                  size="sm"
-                  disabled={busy !== null}
-                  onClick={() => update(pack.pack)}
-                >
-                  Update
-                </Button>
-              )}
+      <InstalledRows
+        deployment={deployment}
+        listing={listing}
+        controls={(pack) => (
+          <div className="flex gap-2">
+            {enableFor(pack.pack)}
+            {pack.outdated && (
               <Button
                 size="sm"
-                variant="outline"
                 disabled={busy !== null}
-                onClick={() => void remove(pack.pack, working)}
+                onClick={() => update(pack.pack)}
               >
-                Remove
+                Update
               </Button>
-            </div>
-          </Row>
-        ))}
-      </Group>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy !== null}
+              onClick={() => void remove(pack.pack, working)}
+            >
+              Remove
+            </Button>
+          </div>
+        )}
+      />
 
       {slots.length > 0 && (
         <Group title="Model calls">
@@ -368,6 +356,48 @@ export function PacksPanel({ deployment }: { deployment: NodeView }) {
         )}
       </Group>
     </div>
+  );
+}
+
+function InstalledRows({
+  deployment,
+  listing: { packs: installed, unread },
+  controls,
+}: {
+  deployment: NodeView;
+  listing: InstalledPackList;
+  controls?: (pack: InstalledPack) => React.ReactNode;
+}) {
+  return (
+    <Group title="Installed">
+      {installed === null && <Row label="Loading" />}
+      {unread !== null && (
+        <Row label="Couldn't read the installed packs" description={unread} />
+      )}
+      {unread === null && installed?.length === 0 && <Row label="No packs installed" />}
+      {installed?.map((pack) => (
+        <Row
+          key={pack.pack}
+          label={pack.pack}
+          description={
+            <>
+              {pack.outdated ? (
+                `${pack.installed}, ${pack.latest} available`
+              ) : pack.error ? (
+                <span title={pack.error}>
+                  {pack.installed} · couldn't check for updates
+                </span>
+              ) : (
+                pack.installed
+              )}
+              <PackAdds deployment={deployment} pack={pack.pack} />
+            </>
+          }
+        >
+          {controls?.(pack)}
+        </Row>
+      ))}
+    </Group>
   );
 }
 

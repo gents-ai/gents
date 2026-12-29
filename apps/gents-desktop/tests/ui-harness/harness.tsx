@@ -3,9 +3,9 @@ import React, { Profiler } from "react";
 import ReactDOM from "react-dom/client";
 
 import "./launchParams";
-import App from "../../src/App";
-import { setTimingForTests } from "../../src/hooks/timing";
-import { setDirectoryDialogForTests } from "../../src/lib/nativeShell";
+import App from "@/App";
+import { setTimingForTests } from "@/hooks/timing";
+import { setDirectoryDialogForTests } from "@/lib/nativeShell";
 import { accessModeSeed } from "./accessModeHarness";
 import { createDesktopUiHarness } from "./desktopHarness";
 import { createLiveDesktopUiHarness } from "./liveBridgeHarness";

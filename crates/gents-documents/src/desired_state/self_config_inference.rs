@@ -163,7 +163,15 @@ mod tests {
         let tools = gents_store::graphql::created_doc_id(&tools, "Tools")?;
         let context = owner.write("test.inference.context", &format!(r#"mutation {{ create_AgentContext(input: {{node_did:"{node_did}",context_id:"context",tools_id:"tools"}}) {{_docID}} }}"#)).await?;
         let context = gents_store::graphql::created_doc_id(&context, "AgentContext")?;
-        let backend = owner.write("test.inference.backend", &format!(r#"mutation {{ create_InferenceBackendMetadata(input: {{node_did:"{node_did}",backend_id:"backend",name:"backend",provider_kind:"OpenAiCompatible",endpoint:"http://localhost:8000/v1",auth_kind:"unauthenticated"}}) {{_docID}} }}"#)).await?;
+        crate::test_support::bootstrap_signed_test_node(&owner, runtime.did()).await;
+        let node_doc = owner
+            .transact_readonly("test.inference.node", |txn| {
+                let runtime = &runtime;
+                Box::pin(async move { crate::registered_node_doc_in_txn(txn, runtime.did()).await })
+            })
+            .await?;
+        let node_doc = gents_store::graphql::escape_graphql_string(&node_doc);
+        let backend = owner.write("test.inference.backend", &format!(r#"mutation {{ create_InferenceBackendMetadata(input: {{_nodeID:"{node_doc}",node_did:"{node_did}",backend_id:"backend",name:"backend",provider_kind:"OpenAiCompatible",endpoint:"http://localhost:8000/v1",auth_kind:"unauthenticated"}}) {{_docID}} }}"#)).await?;
         let backend = gents_store::graphql::created_doc_id(&backend, "InferenceBackendMetadata")?;
         let profile = owner.write("test.inference.profile", &format!(r#"mutation {{ create_InferenceProfile(input: {{node_did:"{node_did}",profile_id:"profile",backend_id:"backend",model_name:"model",execution_id:"execution"}}) {{_docID}} }}"#)).await?;
         let profile = gents_store::graphql::created_doc_id(&profile, "InferenceProfile")?;

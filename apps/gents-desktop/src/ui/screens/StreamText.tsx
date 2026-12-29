@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Markdown } from "./Markdown";
-import { reducedMotion } from "@/motion";
+import { reducedMotion } from "@/ui/motion";
 import {
   closeOpenFence,
   initialReveal,

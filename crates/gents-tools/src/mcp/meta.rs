@@ -18,11 +18,42 @@ pub use describe::{DescribeToolArgs, DescribeToolTool};
 pub use discover::{DiscoverToolsArgs, DiscoverToolsTool};
 pub use shared::{MetaToolContext, MetaToolError};
 pub use task::{
-    cancel_remote_task_best_effort, dismiss_open_mcp_attention, effective_task_deadline,
-    run_mcp_task_poll_loop, with_mcp_task_background_binding, with_mcp_task_handoff,
-    McpTaskAttentionContext, McpTaskBackgroundBinding, McpTaskHandoff, McpTaskPromotion,
-    MCP_TASK_CANCEL_TIMEOUT,
+    cancel_remote_task_best_effort, effective_task_deadline, run_mcp_task_poll_loop,
+    with_mcp_task_background_binding, with_mcp_task_handoff, McpTaskBackgroundBinding,
+    McpTaskHandoff, McpTaskPromotion, MCP_TASK_CANCEL_TIMEOUT,
 };
+
+/// Lean `MCPHealth.Recovery.Listing`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(serde::Deserialize), serde(rename_all = "snake_case"))]
+enum Listing {
+    Listed,
+    Unconfigured,
+    Unavailable,
+    StoreUnavailable,
+}
+
+/// Lean `MCPHealth.Recovery.Presentation`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(serde::Serialize), serde(rename_all = "snake_case"))]
+enum Presentation {
+    Flat,
+    Discovery,
+    Omit,
+    FailBuild,
+}
+
+/// Lean `MCPHealth.Recovery.presentation`.
+fn presentation(required: bool, listing: Listing) -> Presentation {
+    match listing {
+        Listing::Listed => Presentation::Flat,
+        Listing::Unavailable if !required => Presentation::Discovery,
+        Listing::Unconfigured if !required => Presentation::Omit,
+        Listing::Unconfigured | Listing::Unavailable | Listing::StoreUnavailable => {
+            Presentation::FailBuild
+        }
+    }
+}
 
 pub async fn build_meta_tools(
     mut ctx: MetaToolContext,
@@ -30,6 +61,7 @@ pub async fn build_meta_tools(
     ctx.mcp_pool = ctx.mcp_pool.for_agent(ctx.actor.as_str());
     let mut tools: Vec<Box<dyn gents_loop::tool::ToolDyn>> = Vec::new();
     let mut discovery = false;
+    let mut unlisted = Vec::new();
     for selection in &ctx.remote_tools.services {
         let Some(selection) = ctx.service_selection(&selection.mcp_service_id) else {
             continue;
@@ -38,24 +70,36 @@ pub async fn build_meta_tools(
             discovery = true;
             continue;
         }
-        let catalog = async {
-            shared::enforce_health_gate(&ctx.health, &selection.mcp_service_id).await?;
-            let service = shared::lookup_service(&ctx, &selection.mcp_service_id).await?;
-            ctx.list_tools(&selection.mcp_service_id, &service).await
-        }
-        .await;
-        let catalog = match catalog {
-            Ok(catalog) => catalog,
-            Err(error)
-                if !selection.required
-                    && !gents_store::config_client::is_transient_store_failure_in(
-                        error.as_ref(),
-                    ) =>
+        let listed = match shared::lookup_service(&ctx, &selection.mcp_service_id).await {
+            Err(error) => Err((Listing::Unconfigured, error)),
+            Ok(service) => async {
+                shared::enforce_health_gate(&ctx.health, &selection.mcp_service_id).await?;
+                ctx.list_tools(&selection.mcp_service_id, &service).await
+            }
+            .await
+            .map_err(|error| (Listing::Unavailable, error)),
+        };
+        let listing = match &listed {
+            Ok(_) => Listing::Listed,
+            Err((_, error))
+                if gents_store::config_client::is_transient_store_failure_in(error.as_ref()) =>
             {
-                tracing::warn!(service_id = %selection.mcp_service_id, error = %error, "optional flat MCP catalog unavailable");
+                Listing::StoreUnavailable
+            }
+            Err((listing, _)) => *listing,
+        };
+        let presentation = presentation(selection.required, listing);
+        let catalog = match listed {
+            Ok(catalog) => catalog,
+            Err((_, error)) if presentation == Presentation::FailBuild => return Err(error),
+            Err((_, error)) => {
+                tracing::warn!(service_id = %selection.mcp_service_id, ?presentation, error = %error, "optional flat MCP catalog unavailable");
+                if presentation == Presentation::Discovery {
+                    discovery = true;
+                    unlisted.push(selection.mcp_service_id.clone());
+                }
                 continue;
             }
-            Err(error) => return Err(error),
         };
         for tool in catalog.tools {
             if !ctx.is_tool_allowed(&selection.mcp_service_id, tool.name.as_ref()) {
@@ -75,7 +119,10 @@ pub async fn build_meta_tools(
         }
     }
     if discovery {
-        tools.push(Box::new(DiscoverToolsTool::new(ctx.clone())));
+        tools.push(Box::new(DiscoverToolsTool::with_unlisted(
+            ctx.clone(),
+            unlisted,
+        )));
         tools.push(Box::new(DescribeToolTool::new(ctx.clone())));
         tools.push(Box::new(CallToolTool::new(ctx)));
     }

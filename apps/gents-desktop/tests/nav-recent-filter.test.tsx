@@ -4,17 +4,17 @@ import { TooltipProvider } from "@gents/ui/components/tooltip";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 import { describe, expect, it } from "vitest";
 
-import { NavPanel, RailFlyout } from "@/app/RailFlyout";
-import { navigate } from "@/lib/router";
+import { NavPanel, RailFlyout } from "@/ui/app/RailFlyout";
+import { navigate } from "@/ui/lib/router";
 import {
   listViews,
   migrateListViews,
   recentDefault,
   restoreListViews,
-} from "@/app/listViews";
-import { isShown, toggleShown } from "@/lib/session-filter";
-import { preferences } from "@/preferences";
-import { sessionKeyOf } from "../src/hooks/fleetStore";
+} from "@/ui/app/listViews";
+import { isShown, toggleShown } from "@/ui/lib/session-filter";
+import { preferences } from "@/ui/preferences";
+import { sessionKeyOf } from "@/hooks/fleetStore";
 import { deployment } from "./config-panel-wiring/fixtures";
 import { node, publish, renderIn, renderRouted, testApp } from "./app-fixture";
 

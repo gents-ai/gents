@@ -301,7 +301,7 @@ impl EmbeddedExecutor {
         ) {
             Ok(tenant) => tenant,
             Err(error) => {
-                cluster.shutdown().await;
+                shutdown_trial(&cluster, spec, &locator, None).await;
                 return infrastructure(&spec.trial_id, locator, &error.into());
             }
         };
@@ -346,15 +346,7 @@ impl EmbeddedExecutor {
         } else {
             None
         };
-        tracing::debug!(
-            process_id = std::process::id(), trial_id = %spec.trial_id, node_did = %locator.trial_node_did,
-            "eval trial runtime shutdown started"
-        );
-        cluster.shutdown().await;
-        tracing::debug!(
-            process_id = std::process::id(), trial_id = %spec.trial_id, node_did = %locator.trial_node_did,
-            "eval trial runtime shutdown finished"
-        );
+        shutdown_trial(&cluster, spec, &locator, None).await;
         let (usage, subject_usage) = match rows {
             Some(Ok(rows)) => (
                 trial_charge(&rows).usage,
@@ -365,6 +357,7 @@ impl EmbeddedExecutor {
         };
         let anchor = anchor(&stages);
         let mut evidence = TrialEvidence::new(locator, stages, usage, anchor);
+        evidence.usage.database_ms = cluster.primary().control().database_ms();
         evidence.subject_usage = subject_usage;
         evidence.trial_scope = Some(final_scope.to_record());
         evidence
@@ -546,6 +539,37 @@ const RUN_PROTECTED_FILES: [&str; 4] = [
     "progress.json",
 ];
 
+async fn shutdown_trial(
+    cluster: &EvalCluster,
+    spec: &TrialSpec,
+    locator: &TrialLocator,
+    budget: Option<Duration>,
+) {
+    tracing::debug!(
+        process_id = std::process::id(), trial_id = %spec.trial_id, node_did = %locator.trial_node_did,
+        "eval trial runtime shutdown started"
+    );
+    if let Some(budget) = budget {
+        if nuclei::time::timeout(budget, cluster.shutdown())
+            .await
+            .is_err()
+        {
+            tracing::warn!(
+                trial_id = %spec.trial_id,
+                "eval trial cluster shutdown exceeded cancel budget; dropping cluster to force cleanup"
+            );
+            return;
+        }
+    } else {
+        cluster.shutdown().await;
+    }
+
+    tracing::debug!(
+        process_id = std::process::id(), trial_id = %spec.trial_id, node_did = %locator.trial_node_did,
+        "eval trial runtime shutdown finished"
+    );
+}
+
 /// Paths the subject's sandboxed child processes must never read: the frozen
 /// run definition and control files, the outer eval home's definitions, store,
 /// keys, batch plans and prepared subjects, and the container's mounted eval
@@ -626,9 +650,8 @@ pub(crate) fn wave_denied_read_paths(
 
 /// The process ceiling of an embedded trial. Bash is capped at
 /// `WorkspaceWrite`, so no grant an agent holds can write outside the trial
-/// root. A contained trial's bash runs unsandboxed, as the Linux Engineer's
-/// does: `WorkspaceWrite` has no enforcer on Linux and would refuse every
-/// command, and the container is the boundary instead.
+/// root. A contained trial's bash runs unsandboxed: the container is its
+/// boundary instead.
 fn trial_tool_ceiling(
     workspace: &Path,
     runs_dir: &Path,

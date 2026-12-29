@@ -105,7 +105,9 @@ async fn create_session_fire(
         .transact_write("test.session_fire", |txn| {
             let mutation = mutation.clone();
             Box::pin(async move {
-                let created = txn.execute(&mutation).await?;
+                let created = txn
+                    .execute(&gents_store::test_support::filed_rows_in_txn(txn, &mutation).await)
+                    .await?;
                 let doc = gents_store::graphql::created_doc_id(&created, "TriggerFire")?;
                 let session =
                     gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
@@ -240,6 +242,36 @@ async fn task_opening_grants_same_node_interrupt_only_with_verified_fire() {
         .await
         .unwrap();
     assert!(!reopened, "the delivered Task session already exists");
+    // Its receipt names no starter, so no session lists it as started, and it
+    // is reviewed on its own.
+    let session = gents_session::session::origin::load_session(
+        &access,
+        &scope.node_did,
+        &scope.session_id,
+        scope.requester_did.as_deref(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let receipt = session.provenance.unwrap().creation_receipt.unwrap();
+    assert_eq!(
+        receipt.cause,
+        gents_protocol::session::SessionCreationCause::TaskTrigger
+    );
+    assert!(receipt.starter.is_none());
+    assert!(gents_session::session::origin::started_by(&access, &scope)
+        .await
+        .unwrap()
+        .is_none());
+    let review = gents_observe::session_review::load_session_review(
+        &access,
+        &scope.node_did,
+        &scope.session_id,
+    )
+    .await
+    .unwrap();
+    assert_eq!(review.session_id, scope.session_id);
+    assert!(review.working, "its request has not run yet");
     assert!(
         gents_session::session::origin::task_triggered_opening(&access, &scope)
             .await
@@ -451,7 +483,11 @@ async fn task_opening_grants_same_node_interrupt_only_with_verified_fire() {
     access
         .write(
             "test.forged_opening",
-            &format!("mutation {{create_AgentRequest(input: {input}) {{_docID}}}}"),
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                &format!("mutation {{create_AgentRequest(input: {input}) {{_docID}}}}"),
+            )
+            .await,
         )
         .await
         .unwrap();
@@ -470,10 +506,10 @@ async fn task_opening_grants_same_node_interrupt_only_with_verified_fire() {
     );
     let forged_request = gents_protocol::row::AgentRequest::try_from(forged_row).unwrap();
     let forged_scope = gents_protocol::session::SessionScope::of_request(&forged_request);
-    access.write("test.forged_fire", &format!(
+    access.write("test.forged_fire", &gents_store::test_support::filed_rows_as(&access, &format!(
         r#"mutation {{create_TriggerFire(input: {{fire_key: "forged-fire", owner_did: "{}", request_id: "forged-authority-request", session_id: "forged-authority-session", trigger_id: "authority-trigger", task_id: "authority-task"}}) {{_docID}}}}"#,
         escape_graphql_string(&owner)
-    )).await.unwrap();
+    )).await).await.unwrap();
     let missing_doc = document::DocID::new_v0_from_seed("missing-task-opening").to_string();
     for (test_session, opening, requester) in [
         (
@@ -503,22 +539,38 @@ async fn task_opening_grants_same_node_interrupt_only_with_verified_fire() {
                 let opening = opening.clone();
                 let requester = requester.clone();
                 Box::pin(async move {
-                    gents_session::session::ensure_session_in_txn(
+                    let provenance = serde_json::json!({ "opening_request_doc_id": opening });
+                    let recorded = gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
+                        txn, &node_did, &session,
+                    )
+                    .await?;
+                    if let Some(recorded) = recorded {
+                        return txn.execute_with_variables(
+                            &format!(
+                                "mutation($input: AgentSessionMutationInputArg!) {{ update_AgentSession(docID: \"{}\", input: $input) {{ _docID }} }}",
+                                escape_graphql_string(&recorded.doc_id)
+                            ),
+                            &serde_json::json!({ "input": { "provenance": provenance } }),
+                        )
+                        .await
+                        .map_err(anyhow::Error::from);
+                    }
+                    let input = gents_store::test_support::filed_input_in_txn(
                         txn,
-                        gents_session::session::NewAgentSession {
-                            session_id: &session,
-                            node_did: &node_did,
-                            agent_did: &agent_did,
-                            requester_did: requester.as_deref(),
-                            title: None,
-                            provenance: Some(gents_protocol::session::SessionProvenance {
-                                opening_request_doc_id: Some(opening),
-                                ..Default::default()
-                            }),
-                            created_at: "2030-01-01T00:00:00Z",
-                        },
+                        "AgentSession",
+                        serde_json::json!({
+                            "session_id": session, "node_did": node_did, "agent_did": agent_did,
+                            "requester_did": requester, "provenance": provenance,
+                            "created_at": "2030-01-01T00:00:00Z",
+                        }),
+                    )
+                    .await;
+                    txn.execute_with_variables(
+                        "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
+                        &serde_json::json!({ "input": input }),
                     )
                     .await
+                    .map_err(anyhow::Error::from)
                 })
             })
             .await
@@ -978,7 +1030,7 @@ async fn goal_task_replay_traces_match_the_lean_admission_model() {
                 });
                 let created = txn.execute_with_variables(
                     "mutation($input: GoalMutationInputArg!) {create_Goal(input: $input) {_docID}}",
-                    &serde_json::json!({"input": input}),
+                    &gents_store::test_support::filed_under(&input, &existing.doc_id),
                 ).await?;
                 let doc = gents_store::graphql::created_doc_id(&created, "Goal")?;
                 txn.add_resource_relationship("Goal", &doc, "parent", "sessions", &existing.doc_id).await?;
@@ -1272,7 +1324,11 @@ async fn goal_task_fire_recovery_matches_the_lean_recovery_model() {
                 access
                     .write(
                         "test.foreign_goal_task_collision",
-                        &create.graphql_mutation().unwrap(),
+                        &gents_store::test_support::filed_rows_as(
+                            &access,
+                            &create.graphql_mutation().unwrap(),
+                        )
+                        .await,
                     )
                     .await
                     .expect("seed visible foreign-scope collision as selected Agent");
@@ -1343,7 +1399,10 @@ async fn create_request(
         trigger_kind = trigger_kind.as_str(),
     );
     access
-        .write("test.create_marker_request", &mutation)
+        .write(
+            "test.create_marker_request",
+            &gents_store::test_support::filed_rows_as(access, &mutation).await,
+        )
         .await
         .unwrap_or_else(|error| panic!("creating AgentRequest {request_id} failed: {error:#}"));
 }
@@ -2251,13 +2310,14 @@ async fn replayed_dispatch_matches_the_lean_replay_model() {
             let fire = fire.clone();
             let agent_did = agent.agent_did.clone();
             Box::pin(async move {
-                assert!(gents_observe::triggers::engine::durable::stage_fire_receipt(txn, &fire).await?);
-                txn.execute_with_variables("mutation($input: AgentRequestMutationInputArg!) {create_AgentRequest(input: $input) {_docID}}", &serde_json::json!({"input": {
+                let request = gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!({
                     "request_id": fire.request_id, "node_did": fire.identity.owner_did,
                     "session_id": fire.session_id, "agent_did": agent_did, "purpose": "normal",
                     "lifecycle_state": "processing", "caused_by_trigger_id": "replay-trigger",
                     "created_at": fire.created_at
-                }})).await?;
+                })).await;
+                assert!(gents_observe::triggers::engine::durable::stage_fire_receipt(txn, &fire).await?);
+                txn.execute_with_variables("mutation($input: AgentRequestMutationInputArg!) {create_AgentRequest(input: $input) {_docID}}", &serde_json::json!({"input": request})).await?;
                 Ok::<_, anyhow::Error>(())
             })
         }).await.unwrap();
@@ -2340,20 +2400,23 @@ async fn scheduled_target_admission_is_atomic_and_recovers_same_occurrence() {
                         .await
                         .map(|_| ())
                     } else {
-                        gents_session::session::ensure_session_in_txn(
+                        let input = gents_store::test_support::filed_input_in_txn(
                             txn,
-                            gents_session::session::NewAgentSession {
-                                session_id: target,
-                                node_did,
-                                agent_did: agent,
-                                requester_did: Some(owner.as_str()),
-                                title: None,
-                                provenance: None,
-                                created_at: &chrono::Utc::now().to_rfc3339(),
-                            },
+                            "AgentSession",
+                            serde_json::json!({
+                                "session_id": target, "node_did": node_did, "agent_did": agent,
+                                "requester_did": owner,
+                                "created_at": chrono::Utc::now().to_rfc3339(),
+                            }),
+                        )
+                        .await;
+                        txn.execute_with_variables(
+                            "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
+                            &serde_json::json!({ "input": input }),
                         )
                         .await
                         .map(|_| ())
+                        .map_err(anyhow::Error::from)
                     }
                 })
             })
@@ -2520,74 +2583,213 @@ async fn scheduled_target_admission_is_atomic_and_recovers_same_occurrence() {
     }
 }
 
+/// Requests staged for one shared workspace, as a trigger fire leaves them
+/// before their workspace is bound.
+struct StagedWriters {
+    db: gents_store::test_support::TestStore,
+    behavior: Arc<ResolvedAgent>,
+    access: gents_store::config_client::ConfigAccess,
+    user_access: gents_store::config_client::ConfigAccess,
+    lineage: gents_session::request::lifecycle::WorkspaceLineage,
+    requests: Vec<gents_protocol::request_lifecycle::EnqueuedAgentRequest>,
+}
+
+impl StagedWriters {
+    async fn new() -> Self {
+        use gents_session::request::lifecycle::materialize::{
+            write_pending_agent_request_with_identity, PendingAgentRequest, PendingRequestIdentity,
+        };
+        let (db, _user, user_access, behavior) =
+            signed_materializer_agent("workspace-admission-race").await;
+        let node = db.node.clone();
+        let agent_did = behavior.agent_did.clone();
+        let owner = behavior.node_did().to_owned();
+        let access = agent_access(&node, &behavior);
+        publish_workspace_for_agent(&access, "ws-race", &owner, &agent_did).await;
+        let lineage = gents_session::request::lifecycle::WorkspaceLineage {
+            workspace_id: Some("ws-race".into()),
+            workspace_owner_node_did: Some(owner.clone()),
+            workspace_authority: Some("readWrite".into()),
+            workspace_seal_hash: None,
+        };
+        let mut requests = Vec::new();
+        for request_id in ["writer-a", "writer-b"] {
+            let written = write_pending_agent_request_with_identity(
+                &node,
+                agent_did.parse().unwrap(),
+                PendingAgentRequest {
+                    node_did: &owner,
+                    agent_did: &agent_did,
+                    content: "patch",
+                    execution_origin: gents_session::request::lifecycle::ExecutionOrigin::Scheduled,
+                    trigger_lineage: gents_session::request::lifecycle::TriggerLineage {
+                        trigger_id: Some("latest".into()),
+                        trigger_kind: Some("schedule".into()),
+                        source_doc_id: None,
+                        correlation: None,
+                        trigger_context: None,
+                    },
+                    conversation_title: Some("writer"),
+                    workspace_lineage: Some(&lineage),
+                    requester_did: None,
+                    trigger_doc_id: Some("latest-doc"),
+                },
+                PendingRequestIdentity {
+                    request_id: Some(request_id),
+                    ..Default::default()
+                },
+                Some(behavior.agent_identity.as_ref()),
+            )
+            .await
+            .unwrap();
+            requests.push(written.request);
+        }
+        Self {
+            db,
+            behavior,
+            access,
+            user_access,
+            lineage,
+            requests,
+        }
+    }
+
+    async fn admit(&self, index: usize) -> anyhow::Result<bool> {
+        gents_session::workspace::materialize_workspace_binding(
+            &self.db.node,
+            &self.requests[index].request_id,
+            &self.requests[index].doc_id,
+            self.behavior.agent_identity.as_ref(),
+            &self.lineage,
+        )
+        .await
+    }
+
+    async fn interrupt(&self, index: usize) {
+        gents_session::request::interrupt::interrupt_request(
+            &self.db.node,
+            self.behavior.agent_identity.as_ref(),
+            &self.requests[index].request_id,
+        )
+        .await
+        .unwrap();
+    }
+
+    async fn observe(&self, index: usize) -> (String, Vec<String>) {
+        let id = &self.requests[index].request_id;
+        let response = self
+            .access
+            .execute(&format!(
+                r#"{{ AgentRequest(filter: {{request_id: {{_eq: "{id}"}}}}) {{ lifecycle_state }} WorkspaceBinding(filter: {{request_id: {{_eq: "{id}"}}}}) {{ lifecycle_state }} }}"#
+            ))
+            .await
+            .unwrap();
+        let states = |collection: &str| -> Vec<String> {
+            response["data"][collection]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| row["lifecycle_state"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        (states("AgentRequest").remove(0), states("WorkspaceBinding"))
+    }
+
+    /// Claims the first request with no binding ever made, as a request
+    /// admitted without staging runs (a Goal's continuation). The caller holds
+    /// the execution, whose lease is not renewed: a renewal, or the drop that
+    /// gives the lease up, writes the request and would hide a missing conflict.
+    async fn run_unbound(&self) -> gents_session::request::lifecycle::RequestLifecycle {
+        self.access
+            .write(
+                "test.admit_unstaged",
+                r#"mutation { update_AgentRequest(filter: {request_id: {_eq: "writer-a"}}, input: {lifecycle_state: "pending"}) { _docID } }"#,
+            )
+            .await
+            .unwrap();
+        let response = self
+            .access
+            .execute(&format!(
+                r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ {} }} }}"#,
+                self.requests[0].doc_id,
+                gents_protocol::request_admission::SIGNED_REQUEST_FIELDS
+            ))
+            .await
+            .unwrap();
+        let row: gents_protocol::row::AgentRequestRow =
+            serde_json::from_value(response["data"]["AgentRequest"][0].clone()).unwrap();
+        let mut lifecycle = gents_session::request::lifecycle::RequestLifecycle::new_with_node_did(
+            self.db.node.clone(),
+            row.try_into().unwrap(),
+            60,
+        );
+        lifecycle
+            .bind_managed_agent(self.behavior.agent_identity.as_ref())
+            .unwrap();
+        assert_eq!(
+            lifecycle.claim().await.unwrap(),
+            gents_session::request::lifecycle::ClaimOutcome::Claimed
+        );
+        lifecycle.drop_renewal_task();
+        assert_eq!(self.observe(0).await, ("claimed".to_owned(), vec![]));
+        lifecycle
+    }
+
+    async fn supersede(&self) {
+        let node_did = self.behavior.node_did();
+        let superseded = self
+            .access
+            .transact_write("test.supersede", |txn| {
+                Box::pin(async move {
+                    gents_observe::triggers::engine::durable::supersede_trigger_requests_in_txn(
+                        txn,
+                        node_did,
+                        "latest",
+                        Some("writer-b"),
+                    )
+                    .await
+                })
+            })
+            .await
+            .unwrap();
+        assert_eq!(superseded, 1);
+    }
+
+    async fn expire_lease(&self) {
+        self.access
+            .write(
+                "test.expire_lease",
+                r#"mutation { update_AgentRequest(filter: {request_id: {_eq: "writer-a"}}, input: {execution_lease_expires_at: "2000-01-01T00:00:00Z"}) { _docID } }"#,
+            )
+            .await
+            .unwrap();
+    }
+
+    async fn recover_expired(&self) {
+        let report =
+            gents_session::request::lifecycle::RequestLifecycle::recover_all_with_identities(
+                &self.db.node,
+                self.behavior.node_did(),
+                std::slice::from_ref(&self.behavior.agent_identity),
+            )
+            .await
+            .unwrap();
+        assert_eq!(report.requests_recovered, 1, "{report:?}");
+    }
+}
+
 /// Two ReadWrite admissions of one workspace, the second committing inside the
 /// first's open transaction (after its first write, before its commit): both
 /// write the workspace's `binding_revision`, so the first aborts at its commit,
 /// runs again over the second's binding and is refused. One writer is bound.
 #[nuclei::test]
 async fn concurrent_exclusive_admissions_of_one_workspace_bind_one_writer() {
-    use gents_session::request::lifecycle::materialize::{
-        write_pending_agent_request_with_identity, PendingAgentRequest, PendingRequestIdentity,
-    };
-    let (db, _user, _client_access, behavior) =
-        signed_materializer_agent("workspace-admission-race").await;
-    let node = db.node.clone();
-    let agent_did = behavior.agent_did.clone();
-    let owner = behavior.node_did().to_owned();
-    let access = agent_access(&node, &behavior);
-    publish_workspace_for_agent(&access, "ws-race", &owner, &agent_did).await;
-    let lineage = gents_session::request::lifecycle::WorkspaceLineage {
-        workspace_id: Some("ws-race".into()),
-        workspace_owner_node_did: Some(owner.clone()),
-        workspace_authority: Some("readWrite".into()),
-        workspace_seal_hash: None,
-    };
-    let mut requests = Vec::new();
-    for request_id in ["writer-a", "writer-b"] {
-        let written = write_pending_agent_request_with_identity(
-            &node,
-            agent_did.parse().unwrap(),
-            PendingAgentRequest {
-                node_did: &owner,
-                agent_did: &agent_did,
-                content: "patch",
-                execution_origin: gents_session::request::lifecycle::ExecutionOrigin::Interactive,
-                trigger_lineage: gents_session::request::lifecycle::TriggerLineage {
-                    trigger_id: None,
-                    trigger_kind: Some("manual".into()),
-                    source_doc_id: None,
-                    correlation: None,
-                    trigger_context: None,
-                },
-                conversation_title: Some("writer"),
-                workspace_lineage: Some(&lineage),
-                requester_did: None,
-                trigger_doc_id: None,
-            },
-            PendingRequestIdentity {
-                request_id: Some(request_id),
-                ..Default::default()
-            },
-            Some(behavior.agent_identity.as_ref()),
-        )
-        .await
-        .unwrap();
-        requests.push(written.request);
-    }
-    let admit = |index: usize| {
-        gents_session::workspace::materialize_workspace_binding(
-            &node,
-            &requests[index].request_id,
-            &requests[index].doc_id,
-            behavior.agent_identity.as_ref(),
-            &lineage,
-        )
-    };
+    let staged = StagedWriters::new().await;
     let second = Mutex::new(None);
     let (first, paused) =
         gents_store::config_client::ConfigApplyTxn::with_concurrent_write_before_commit(
-            admit(0),
-            async { *second.lock().unwrap() = Some(admit(1).await) },
+            staged.admit(0),
+            async { *second.lock().unwrap() = Some(staged.admit(1).await) },
         )
         .await;
     assert!(paused, "the first admission wrote before its commit");
@@ -2603,13 +2805,200 @@ async fn concurrent_exclusive_admissions_of_one_workspace_bind_one_writer() {
             .contains("unique Active ReadWrite binding already exists"),
         "{refused:#}"
     );
-    let response = access
+    let response = staged
+        .access
         .execute(r#"{ WorkspaceBinding(filter: {workspace_id: {_eq: "ws-race"}}) { request_id authority lifecycle_state } }"#)
         .await
         .unwrap();
     let bindings = response["data"]["WorkspaceBinding"].as_array().unwrap();
     assert_eq!(bindings.len(), 1, "{bindings:?}");
     assert_eq!(bindings[0]["request_id"], "writer-b");
+}
+
+#[nuclei::test]
+async fn a_stopped_staged_request_never_starts_or_takes_its_workspace() {
+    for drained in [false, true] {
+        let staged = StagedWriters::new().await;
+        if drained {
+            let session = &staged.requests[0].session_id;
+            let node_did = staged.behavior.node_did();
+            let requester = staged.behavior.agent_did.as_str();
+            let drained = staged
+                .access
+                .transact_write("test.staged_drain", |txn| {
+                    Box::pin(async move {
+                        gents_session::request::lifecycle::queue::drain_all_pending_session_requests_in_txn(
+                            txn, session, node_did, Some(requester), "session stopped",
+                        )
+                        .await
+                    })
+                })
+                .await
+                .unwrap();
+            assert_eq!(drained, ["writer-a"]);
+        } else {
+            staged.interrupt(0).await;
+        }
+        staged.admit(0).await.unwrap();
+        assert_eq!(
+            staged.observe(0).await,
+            ("interrupted".to_owned(), vec![]),
+            "drained: {drained}"
+        );
+
+        staged.admit(1).await.unwrap();
+        assert_eq!(
+            staged.observe(1).await,
+            ("pending".to_owned(), vec!["active".to_owned()]),
+            "drained: {drained}"
+        );
+    }
+}
+
+/// The binding and the activation share one transaction: a failure of any
+/// write leaves the request staged with no binding (`WorkspaceStaging.tla`,
+/// `SplitActivation`).
+#[nuclei::test]
+async fn the_binding_and_the_activation_roll_back_together() {
+    let staged = StagedWriters::new().await;
+    let (_, mutations) =
+        gents_store::config_client::ConfigApplyTxn::assert_every_mutation_rolls_back(
+            || staged.admit(0),
+            || staged.observe(0),
+        )
+        .await;
+    assert!(mutations >= 2, "the binding and the activation both write");
+    assert_eq!(
+        staged.observe(0).await,
+        ("pending".to_owned(), vec!["active".to_owned()])
+    );
+}
+
+#[nuclei::test]
+async fn a_user_interrupt_releases_the_workspace_of_a_bound_request() {
+    let staged = StagedWriters::new().await;
+    staged.admit(0).await.unwrap();
+    gents_session::request::interrupt::interrupt_request_by_doc_id_with_access(
+        &staged.user_access,
+        &staged.requests[0].doc_id,
+        staged.behavior.node_did(),
+        Some(&staged.behavior.agent_did),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        staged.observe(0).await,
+        ("interrupted".to_owned(), vec!["released".to_owned()])
+    );
+}
+
+#[nuclei::test]
+async fn a_superseded_bound_request_releases_its_workspace() {
+    let staged = StagedWriters::new().await;
+    staged.admit(0).await.unwrap();
+    staged.supersede().await;
+    assert_eq!(
+        staged.observe(0).await,
+        ("superseded".to_owned(), vec!["released".to_owned()])
+    );
+}
+
+/// `WorkspaceStaging.tla`: whichever of the two commits inside the other's
+/// open transaction, the request ends and holds no workspace.
+#[nuclei::test]
+async fn an_interrupt_racing_the_workspace_binding_leaves_nothing_active() {
+    use gents_store::config_client::ConfigApplyTxn;
+
+    let staged = StagedWriters::new().await;
+    let (admitted, paused) =
+        ConfigApplyTxn::with_concurrent_write_before_commit(staged.admit(0), staged.interrupt(0))
+            .await;
+    assert!(paused, "the admission wrote before its commit");
+    admitted.unwrap();
+    assert_eq!(staged.observe(0).await, ("interrupted".to_owned(), vec![]));
+
+    let ((), paused) =
+        ConfigApplyTxn::with_concurrent_write_before_commit(staged.interrupt(1), async {
+            assert!(
+                staged.admit(1).await.unwrap(),
+                "the staged request is bound"
+            );
+        })
+        .await;
+    assert!(paused, "the interrupt wrote before its commit");
+    assert_eq!(
+        staged.observe(1).await,
+        ("interrupted".to_owned(), vec!["released".to_owned()])
+    );
+}
+
+/// `WorkspaceStaging.tla`, `UnfencedBinding`: a request that runs unbound is
+/// bound by its own execution, and a supersession that looked for a binding
+/// first still conflicts with it.
+#[nuclei::test]
+async fn a_supersession_racing_the_binding_of_a_running_request_leaves_nothing_active() {
+    use gents_store::config_client::ConfigApplyTxn;
+
+    let staged = StagedWriters::new().await;
+    let _running = staged.run_unbound().await;
+    let ((), paused) =
+        ConfigApplyTxn::with_concurrent_write_before_commit(staged.supersede(), async {
+            assert!(
+                staged.admit(0).await.unwrap(),
+                "the running request is bound"
+            );
+        })
+        .await;
+    assert!(paused, "the end wrote before its commit");
+    assert_eq!(
+        staged.observe(0).await,
+        ("superseded".to_owned(), vec!["released".to_owned()])
+    );
+
+    let staged = StagedWriters::new().await;
+    let _running = staged.run_unbound().await;
+    let (admitted, paused) =
+        ConfigApplyTxn::with_concurrent_write_before_commit(staged.admit(0), staged.supersede())
+            .await;
+    assert!(paused, "the binding wrote before its commit");
+    assert!(!admitted.unwrap(), "the ended request is not bound");
+    assert_eq!(staged.observe(0).await, ("superseded".to_owned(), vec![]));
+}
+
+/// `WorkspaceStaging.tla`, `UnfencedBinding`: as for a supersession, when the
+/// running request's lease expired.
+#[nuclei::test]
+async fn a_recovery_racing_the_binding_of_a_running_request_leaves_nothing_active() {
+    use gents_store::config_client::ConfigApplyTxn;
+
+    let staged = StagedWriters::new().await;
+    let _running = staged.run_unbound().await;
+    staged.expire_lease().await;
+    let ((), paused) =
+        ConfigApplyTxn::with_concurrent_write_before_commit(staged.recover_expired(), async {
+            assert!(
+                staged.admit(0).await.unwrap(),
+                "the running request is bound"
+            );
+        })
+        .await;
+    assert!(paused, "the end wrote before its commit");
+    assert_eq!(
+        staged.observe(0).await,
+        ("failed".to_owned(), vec!["released".to_owned()])
+    );
+
+    let staged = StagedWriters::new().await;
+    let _running = staged.run_unbound().await;
+    staged.expire_lease().await;
+    let (admitted, paused) = ConfigApplyTxn::with_concurrent_write_before_commit(
+        staged.admit(0),
+        staged.recover_expired(),
+    )
+    .await;
+    assert!(paused, "the binding wrote before its commit");
+    assert!(!admitted.unwrap(), "the ended request is not bound");
+    assert_eq!(staged.observe(0).await, ("failed".to_owned(), vec![]));
 }
 
 #[nuclei::test]

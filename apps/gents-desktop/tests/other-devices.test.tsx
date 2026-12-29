@@ -7,7 +7,7 @@ import type {
   ManagedServerStatus,
   NodeReachView,
 } from "@source-inc/gents-desktop-client";
-import { OtherDevices } from "../src/ui/screens/agent/OtherDevices";
+import { OtherDevices } from "@/ui/screens/agent/OtherDevices";
 
 const originalPointerEvent = window.PointerEvent;
 beforeAll(() => {
@@ -228,12 +228,18 @@ describe("letting other devices reach the local node", () => {
     expect(screen.getByText(/Expires/)).toBeInTheDocument();
     expect(screen.getByText(/full node access/)).toBeInTheDocument();
 
+    vi.mocked(api.createRuntimeInvite).mockRejectedValueOnce(new Error("Disconnected"));
+    await user.click(screen.getByRole("button", { name: "New invitation" }));
+    expect(await screen.findByText(/Disconnected/)).toBeInTheDocument();
+    expect(screen.getByText(link)).toBeInTheDocument();
+
     query.set("node", "did:key:another");
     api.createRuntimeInvite = vi.fn(async () => `gents://invite?${query}`);
     await user.click(screen.getByRole("button", { name: "New invitation" }));
     expect(
       await screen.findByText(/Could not create a current invitation/),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Copy invitation link" })).toBeNull();
+    expect(screen.getByText(link)).toBeInTheDocument();
+    expect(screen.queryByText(`gents://invite?${query}`)).toBeNull();
   });
 });

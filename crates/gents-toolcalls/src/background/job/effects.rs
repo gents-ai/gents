@@ -222,7 +222,7 @@ pub(crate) async fn recover_step_commit(
             Box::pin(async move {
                 for create in staged {
                     let retry_key = create.retry_key.as_deref().context("staged request lacks a retry_key")?;
-                    match one_request(txn, retry_key).await? {
+                    match one_request(txn, &create.node_did, &create.session_id, retry_key).await? {
                         None => return Ok(false),
                         Some(existing) if same_fingerprint(&existing, create) => {}
                         Some(_) => bail!("job staging integrity error: retry key {retry_key} does not match the staged request"),
@@ -364,7 +364,7 @@ async fn stage_request(
         *node_did == cause.caller_node_did,
         "cross-runtime agent delivery is not supported; a job stages requests only on its own runtime"
     );
-    let existing = one_request(txn, &retry_key).await?;
+    let existing = one_request(txn, node_did, session_id, &retry_key).await?;
     let mut input = gents_protocol::request_input::RequestInput {
         cwd,
         session_creation: (!existing_destination)
@@ -435,14 +435,17 @@ type StoredRequest = gents_protocol::row::AgentRequestRow;
 
 async fn one_request(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    node_did: &str,
+    session_id: &str,
     retry_key: &str,
 ) -> Result<Option<StoredRequest>> {
     use gents_protocol::document_query::{
-        fields::agent_request as fields, Filter, Query, Selection,
+        fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
     };
     let rendered = Query::select(Selection::owned(
         gents_protocol::request_admission::SIGNED_REQUEST_FIELDS,
     ))
+    .filter(filed_under_session(node_did, session_id))
     .filter(Filter::eq(fields::RETRY_KEY, retry_key))
     .render();
     let response = txn.run(&rendered).await?;

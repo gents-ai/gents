@@ -53,6 +53,17 @@ async fn managed_agent_access(
     .unwrap()
 }
 
+/// Creates the rows of `mutation` as the Agent `agent` acts for, filed under
+/// the session they name.
+async fn write_filed(
+    agent: &ConfigAccess,
+    label: &'static str,
+    mutation: &str,
+) -> serde_json::Value {
+    let filed = gents_store::test_support::filed_rows_as(agent, mutation).await;
+    agent.write(label, &filed).await.unwrap()
+}
+
 #[nuclei::test]
 async fn foreign_executing_request_does_not_block_trial_settle() {
     let dir = tempfile::tempdir().unwrap();
@@ -60,25 +71,19 @@ async fn foreign_executing_request_does_not_block_trial_settle() {
     let access = home.client_access(&spec.evaluator_did).unwrap();
     let node_did = escape_graphql_string(home.did());
     let trial_agent_escaped = escape_graphql_string(&trial_agent);
+    let trial = managed_agent_access(&home, &access, &trial_agent).await;
 
-    let stage_req = ConfigAccess::write_local(
-        &home.node,
-        "eval.test.settle.stage_req",
-        &format!(
+    let stage_req = write_filed(&trial, "eval.test.settle.stage_req", &format!(
             r#"mutation {{ create_AgentRequest(input: {{ request_id: "trial-stage", purpose: "normal", node_did: "{node_did}", requester_did: "{node_did}", agent_did: "{trial_agent_escaped}", session_id: "trial-session", content: "stage", execution_origin: "interactive", lifecycle_state: "completed", created_at: "2026-06-01T00:00:00Z" }}) {{ _docID }} }}"#
-        ),
-    )
-    .await
-    .unwrap();
+        )).await;
     let stage_doc = created_doc_id(&stage_req, "AgentRequest").unwrap();
 
     // Foreign executing request on the same home must not block this trial from settling.
     ConfigAccess::write_local(
         &home.node,
-        "eval.test.settle.foreign_req",
-        &format!(
+        "eval.test.settle.foreign_req", &gents_store::test_support::filed_rows(&home.node, &format!(
             r#"mutation {{ create_AgentRequest(input: {{ request_id: "foreign-exec", purpose: "normal", node_did: "{node_did}", requester_did: "did:key:zForeignUser", agent_did: "did:key:zForeignAgent", session_id: "foreign-session", content: "foreign", execution_origin: "interactive", lifecycle_state: "processing", created_at: "2026-06-01T00:00:01Z" }}) {{ _docID }} }}"#
-        ),
+        )).await,
     )
     .await
     .unwrap();
@@ -100,10 +105,9 @@ async fn foreign_executing_request_does_not_block_trial_settle() {
     let stage_doc_escaped = escape_graphql_string(&stage_doc);
     let child_req = ConfigAccess::write_local(
         &home.node,
-        "eval.test.settle.child_req",
-        &format!(
+        "eval.test.settle.child_req", &gents_store::test_support::filed_rows(&home.node, &format!(
             r#"mutation {{ create_AgentRequest(input: {{ request_id: "trial-child", purpose: "normal", node_did: "{node_did}", requester_did: "{trial_agent_escaped}", agent_did: "did:key:zDelegatedClerk", session_id: "delegated-session", caused_by_parent_request_id: "trial-stage", caused_by_parent_request_doc_id: "{stage_doc_escaped}", content: "delegate", execution_origin: "interactive", lifecycle_state: "processing", created_at: "2026-06-01T00:00:02Z" }}) {{ _docID }} }}"#
-        ),
+        )).await,
     )
     .await
     .unwrap();
@@ -136,17 +140,12 @@ async fn pending_request_for_disabled_or_deleted_agent_does_not_block_trial_sett
     let access = home.client_access(&spec.evaluator_did).unwrap();
     let node_did = escape_graphql_string(home.did());
     let trial_agent_escaped = escape_graphql_string(&trial_agent);
+    let trial = managed_agent_access(&home, &access, &trial_agent).await;
 
     // Completed stage request on the enabled trial agent.
-    let stage_req = ConfigAccess::write_local(
-        &home.node,
-        "eval.test.settle.orphan.stage_req",
-        &format!(
+    let stage_req = write_filed(&trial, "eval.test.settle.orphan.stage_req", &format!(
             r#"mutation {{ create_AgentRequest(input: {{ request_id: "stage-done", purpose: "normal", node_did: "{node_did}", requester_did: "{node_did}", agent_did: "{trial_agent_escaped}", session_id: "trial-session", content: "stage", execution_origin: "interactive", lifecycle_state: "completed", created_at: "2026-06-01T00:00:00Z" }}) {{ _docID }} }}"#
-        ),
-    )
-    .await
-    .unwrap();
+        )).await;
     let stage_doc = created_doc_id(&stage_req, "AgentRequest").unwrap();
     let stage_doc_escaped = escape_graphql_string(&stage_doc);
 
@@ -165,10 +164,9 @@ async fn pending_request_for_disabled_or_deleted_agent_does_not_block_trial_sett
 
     let locum_req = ConfigAccess::write_local(
         &home.node,
-        "eval.test.settle.orphan.locum_pending",
-        &format!(
+        "eval.test.settle.orphan.locum_pending", &gents_store::test_support::filed_rows(&home.node, &format!(
             r#"mutation {{ create_AgentRequest(input: {{ request_id: "locum-pending", purpose: "normal", node_did: "{node_did}", requester_did: "{trial_agent_escaped}", agent_did: "{locum_did}", session_id: "locum-session", caused_by_parent_request_id: "stage-done", caused_by_parent_request_doc_id: "{stage_doc_escaped}", content: "locum task", execution_origin: "interactive", lifecycle_state: "pending", created_at: "2026-06-01T00:00:01Z" }}) {{ _docID }} }}"#
-        ),
+        )).await,
     )
     .await
     .unwrap();
@@ -207,10 +205,16 @@ async fn pending_request_for_disabled_or_deleted_agent_does_not_block_trial_sett
 
     ConfigAccess::write_local(
         &home.node,
-        "eval.test.settle.orphan.missing_pending",
-        &format!(
+        "eval.test.settle.orphan.missing_pending", &gents_store::test_support::filed_rows(&home.node, &format!(
             r#"mutation {{ create_AgentRequest(input: {{ request_id: "deleted-pending", purpose: "normal", node_did: "{node_did}", requester_did: "{trial_agent_escaped}", agent_did: "did:key:zDeletedAgent", session_id: "deleted-session", caused_by_parent_request_id: "stage-done", caused_by_parent_request_doc_id: "{stage_doc_escaped}", content: "deleted task", execution_origin: "interactive", lifecycle_state: "pending", created_at: "2026-06-01T00:00:02Z" }}) {{ _docID }} }}"#
-        ),
+        )).await,
+    )
+    .await
+    .unwrap();
+    ConfigAccess::write_local(
+        &home.node,
+        "eval.test.settle.orphan.delete_agent",
+        r#"mutation { delete_Agent(filter: { agent_did: { _eq: "did:key:zDeletedAgent" } }) { _docID } }"#,
     )
     .await
     .unwrap();
@@ -293,15 +297,14 @@ async fn pending_request_for_disabled_or_deleted_agent_does_not_block_trial_sett
         .await
         .unwrap();
     let clerk_did_escaped = escape_graphql_string(&clerk_binding.agent_did);
-    ConfigAccess::write_local(
-        &home.node,
+    write_filed(
+        &engineer_access,
         "eval.test.settle.orphan.clerk_pending",
         &format!(
             r#"mutation {{ create_AgentRequest(input: {{ request_id: "clerk-pending", purpose: "normal", node_did: "{node_did}", requester_did: "{trial_agent_escaped}", agent_did: "{clerk_did_escaped}", session_id: "clerk-session", caused_by_parent_request_id: "stage-done", caused_by_parent_request_doc_id: "{stage_doc_escaped}", content: "active", execution_origin: "interactive", lifecycle_state: "pending", created_at: "2026-06-01T00:00:03Z" }}) {{ _docID }} }}"#
         ),
     )
-    .await
-    .unwrap();
+    .await;
     assert_eq!(
         request_counts(&access, &scope).await.unwrap(),
         (4, 1),
@@ -318,6 +321,12 @@ async fn foreign_calls_and_tools_are_excluded_while_delegated_and_triggered_tria
     let access = home.client_access(&spec.evaluator_did).unwrap();
     let node_did = escape_graphql_string(home.did());
     let trial_agent_escaped = escape_graphql_string(&trial_agent);
+    let trial = managed_agent_access(&home, &access, &trial_agent).await;
+    let node = ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(home.did()).unwrap());
+    let writer = |request: &str| match request {
+        "req-stage" | "req-audit" => &trial,
+        _ => &node,
+    };
 
     // Seed a trial task + trigger targeting the trial agent so triggered runs belong to this trial.
     ConfigAccess::write_local(
@@ -340,25 +349,18 @@ async fn foreign_calls_and_tools_are_excluded_while_delegated_and_triggered_tria
     .unwrap();
 
     // 1. Trial stage request
-    let stage_req = ConfigAccess::write_local(
-        &home.node,
-        "eval.test.usage.stage",
-        &format!(
+    let stage_req = write_filed(&trial, "eval.test.usage.stage", &format!(
             r#"mutation {{ create_AgentRequest(input: {{ request_id: "req-stage", purpose: "normal", node_did: "{node_did}", requester_did: "{node_did}", agent_did: "{trial_agent_escaped}", session_id: "session-trial", content: "stage", execution_origin: "interactive", lifecycle_state: "completed", created_at: "2026-06-01T00:00:00Z" }}) {{ _docID }} }}"#
-        ),
-    )
-    .await
-    .unwrap();
+        )).await;
     let stage_doc = created_doc_id(&stage_req, "AgentRequest").unwrap();
 
     // 2. Trial delegated child request
     let delegated_req = ConfigAccess::write_local(
         &home.node,
-        "eval.test.usage.delegated",
-        &format!(
+        "eval.test.usage.delegated", &gents_store::test_support::filed_rows(&home.node, &format!(
             r#"mutation {{ create_AgentRequest(input: {{ request_id: "req-delegated", purpose: "normal", node_did: "{node_did}", requester_did: "{trial_agent_escaped}", agent_did: "did:key:zClerk", session_id: "session-clerk", caused_by_parent_request_id: "req-stage", caused_by_parent_request_doc_id: "{}", content: "clerk", execution_origin: "interactive", lifecycle_state: "completed", created_at: "2026-06-01T00:00:01Z" }}) {{ _docID }} }}"#,
             escape_graphql_string(&stage_doc)
-        ),
+        )).await,
     )
     .await
     .unwrap();
@@ -367,34 +369,26 @@ async fn foreign_calls_and_tools_are_excluded_while_delegated_and_triggered_tria
     // 3. Trial triggered request (runs in its own session, caused by trial-trigger)
     let triggered_req = ConfigAccess::write_local(
         &home.node,
-        "eval.test.usage.triggered",
-        &format!(
+        "eval.test.usage.triggered", &gents_store::test_support::filed_rows(&home.node, &format!(
             r#"mutation {{ create_AgentRequest(input: {{ request_id: "req-triggered", purpose: "normal", node_did: "{node_did}", requester_did: "{node_did}", agent_did: "did:key:zTriggeredWorker", session_id: "session-trig", caused_by_trigger_id: "trial-trigger", content: "triggered", execution_origin: "event", lifecycle_state: "completed", created_at: "2026-06-01T00:00:02Z" }}) {{ _docID }} }}"#
-        ),
+        )).await,
     )
     .await
     .unwrap();
     let triggered_doc = created_doc_id(&triggered_req, "AgentRequest").unwrap();
 
     // 4. Trial title-audit request (must be excluded from charged usage)
-    let audit_req = ConfigAccess::write_local(
-        &home.node,
-        "eval.test.usage.audit",
-        &format!(
+    let audit_req = write_filed(&trial, "eval.test.usage.audit", &format!(
             r#"mutation {{ create_AgentRequest(input: {{ request_id: "req-audit", purpose: "title-audit", node_did: "{node_did}", requester_did: "{node_did}", agent_did: "{trial_agent_escaped}", session_id: "session-trial", content: "title", execution_origin: "interactive", lifecycle_state: "completed", created_at: "2026-06-01T00:00:03Z" }}) {{ _docID }} }}"#
-        ),
-    )
-    .await
-    .unwrap();
+        )).await;
     let audit_doc = created_doc_id(&audit_req, "AgentRequest").unwrap();
 
     // 5. Foreign request on the same home (unrelated agent & session)
     let foreign_req = ConfigAccess::write_local(
         &home.node,
-        "eval.test.usage.foreign",
-        &format!(
+        "eval.test.usage.foreign", &gents_store::test_support::filed_rows(&home.node, &format!(
             r#"mutation {{ create_AgentRequest(input: {{ request_id: "req-foreign", purpose: "normal", node_did: "{node_did}", requester_did: "did:key:zForeignUser", agent_did: "did:key:zForeignAgent", session_id: "session-foreign", content: "foreign", execution_origin: "interactive", lifecycle_state: "completed", created_at: "2026-06-01T00:00:04Z" }}) {{ _docID }} }}"#
-        ),
+        )).await,
     )
     .await
     .unwrap();
@@ -425,16 +419,10 @@ async fn foreign_calls_and_tools_are_excluded_while_delegated_and_triggered_tria
             8888,
         ),
     ] {
-        ConfigAccess::write_local(
-            &home.node,
-            "eval.test.usage.call",
-            &format!(
+        write_filed(writer(req_id), "eval.test.usage.call", &format!(
                 r#"mutation {{ create_InferenceCall(input: {{ call_id: "{call_id}", request_id: "{req_id}", request_doc_id: "{}", node_did: "{node_did}", call_kind: "inference", call_seq: 0, call_state: "completed", prompt_tokens: {input}, completion_tokens: {output} }}) {{ _docID }} }}"#,
                 escape_graphql_string(req_doc)
-            ),
-        )
-        .await
-        .unwrap();
+            )).await;
     }
 
     for (key, req_id, req_doc, session_id, tool_name, started_at) in [
@@ -463,26 +451,19 @@ async fn foreign_calls_and_tools_are_excluded_while_delegated_and_triggered_tria
             "2026-06-01T00:00:09Z",
         ),
     ] {
-        ConfigAccess::write_local(
-            &home.node,
-            "eval.test.usage.tool",
-            &format!(
+        write_filed(writer(req_id), "eval.test.usage.tool", &format!(
                 r#"mutation {{ create_AgentToolCall(input: {{ tool_call_key: "{key}", request_id: "{req_id}", request_doc_id: "{}", session_id: "{session_id}", node_did: "{node_did}", tool_name: "{tool_name}", tool_call_id: "{key}", lifecycle_state: "completed", started_at: "{started_at}" }}) {{ _docID }} }}"#,
                 escape_graphql_string(req_doc)
-            ),
-        )
-        .await
-        .unwrap();
+            )).await;
     }
 
     // A malformed foreign tool call with null tool_name must not break trial accounting.
     ConfigAccess::write_local(
         &home.node,
-        "eval.test.usage.foreign_null_tool",
-        &format!(
+        "eval.test.usage.foreign_null_tool", &gents_store::test_support::filed_rows(&home.node, &format!(
             r#"mutation {{ create_AgentToolCall(input: {{ tool_call_key: "tool-foreign-null", request_id: "req-foreign", request_doc_id: "{}", session_id: "session-foreign", node_did: "{node_did}", tool_name: null, tool_call_id: "tool-foreign-null", lifecycle_state: "completed", started_at: "2026-06-01T00:00:10Z" }}) {{ _docID }} }}"#,
             escape_graphql_string(&foreign_doc)
-        ),
+        )).await,
     )
     .await
     .unwrap();

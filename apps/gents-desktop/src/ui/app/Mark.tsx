@@ -1,5 +1,5 @@
 import { cn } from "@gents/ui/lib/utils";
-import { href } from "@/lib/router";
+import { href } from "@/ui/lib/router";
 
 export function Mark({ className }: { className?: string }) {
   return (

@@ -9,8 +9,8 @@ import {
   useState,
 } from "react";
 import { toast } from "sonner";
-import { useKeptScroll } from "@/hooks/useKeptScroll";
-import { Check } from "lucide-react";
+import { useKeptScroll } from "@/ui/hooks/useKeptScroll";
+import { Check, Package } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
 import { Input } from "@gents/ui/components/input";
 import {
@@ -23,20 +23,20 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@gents/ui/components/tabs";
 import { ScrollArea } from "@gents/ui/components/scroll-area";
 import type { FoundPack } from "@source-inc/gents-desktop-client";
-import { useApp } from "@/app/AppContext";
-import { useUxPluginRecords } from "@/contrib/plugins-store";
-import { useContributions } from "@/contrib/react/use-contributions";
-import { PLUGIN_PAGE_AREA } from "@/contrib/types";
-import { isLocalNode } from "@/lib/firstRun";
-import { href, navigate, pathFor, type Route } from "@/lib/router";
-import { SEARCH_FIELD } from "@/lib/textAssist";
-import { useHomeDid, useSelectedNode } from "@/hooks/useClient";
-import { inNativeShell, listenFileDrop, pickPackFile } from "../../lib/nativeShell";
-import { errorText } from "../../lib/errorText";
+import { useApp } from "@/ui/app/AppContext";
+import { useUxPluginRecords } from "@/ui/contrib/plugins-store";
+import { useContributions } from "@/ui/contrib/react/use-contributions";
+import { PLUGIN_PAGE_AREA } from "@/ui/contrib/types";
+import { usePackInventory } from "./packs/usePackInventory";
+import { href, navigate, pathFor, type Route } from "@/ui/lib/router";
+import { SEARCH_FIELD } from "@/ui/lib/textAssist";
+import { useSelectedNode } from "@/ui/hooks/useClient";
+import { inNativeShell, listenFileDrop, pickPackFile } from "@/lib/nativeShell";
+import { errorText } from "@/lib/errorText";
 import { usePackActions } from "./agent/usePackActions";
 import { StarterPacksSection } from "./packs/DefaultPacksReview";
 import { PackInstallReview } from "./packs/PackInstallReview";
-import { type PackReviewRequest, usePackPreviewRequest } from "@/lib/packReview";
+import { type PackReviewRequest, usePackPreviewRequest } from "@/ui/lib/packReview";
 import { PackItemView } from "./packs/PackItemView";
 import {
   asideFor,
@@ -48,6 +48,7 @@ import {
 import { isPackFile } from "./packs/review";
 import { useRegistrySearch } from "./agent/useRegistrySearch";
 import { Hint } from "./Hint";
+import { EmptyPage } from "./EmptyPage";
 import { PackPage } from "./packs/PackPage";
 import {
   MoreRow,
@@ -67,7 +68,6 @@ import {
   partLabel,
   partsOf,
   publisherBadge,
-  readInstalledPacks,
   readRegistryAccount,
   rememberPacksAuthor,
   rememberPacksQuery,
@@ -75,7 +75,6 @@ import {
   statusOf,
   text,
   type InstalledPackList,
-  useNodeInstalledPacks,
   usePacksListView,
   usePacksAuthors,
   useRegistryAccount,
@@ -96,18 +95,9 @@ export function PacksScreen({
   doc?: string;
 }) {
   const node = useSelectedNode();
-  const homeDid = useHomeDid();
-  const { actions } = useApp();
-  const local = node ? isLocalNode(node, homeDid) : false;
+  const { local, listing, refresh } = usePackInventory(node);
   const name = node ? (node.node.displayName ?? node.label) : "this node";
-  const remoteDid = local ? undefined : node?.nodeDid;
-  const refresh = useCallback(() => readInstalledPacks(actions), [actions]);
-  useEffect(() => {
-    if (local) void refresh();
-    else if (remoteDid) void readInstalledPacks(actions, remoteDid);
-  }, [actions, local, refresh, remoteDid]);
   const packs = usePackActions(refresh);
-  const listing = useNodeInstalledPacks(remoteDid);
   const installed = node ? listing.packs : null;
   const reviewed = usePackPreviewRequest(review);
   const aside = useSetAsideReview();
@@ -151,7 +141,17 @@ export function PacksScreen({
     <div ref={root} className="relative h-full">
       <ScrollArea ref={scrollRoot} className="h-full" data-testid="packs-screen">
         <div className="mx-auto grid max-w-page gap-8 px-page-gutter py-6">
-          {doc && docOf ? (
+          {doc && docOf && !local ? (
+            <p className="text-sm text-muted-foreground">
+              {elsewhere(local, name)}.{" "}
+              <a
+                href={href(previewPage(docOf))}
+                className="underline-offset-2 hover:underline"
+              >
+                Back to pack
+              </a>
+            </p>
+          ) : doc && docOf ? (
             <PackItemView
               request={docOf}
               doc={doc}
@@ -476,7 +476,20 @@ function PacksHome({
               Couldn't read the installed packs: {unread}
             </p>
           ) : mine.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No packs installed yet.</p>
+            <EmptyPage
+              icon={Package}
+              title="No packs installed yet"
+              action={
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setView("registry")}
+                >
+                  Browse the registry
+                </Button>
+              }
+              tries={local ? ["Find a pack that fits my work"] : []}
+            />
           ) : shown.length === 0 ? (
             <p className="text-sm text-muted-foreground">No installed pack matches.</p>
           ) : (

@@ -21,9 +21,9 @@ async fn request_head_uses_exact_scope_and_timestamp_then_logical_id() {
             ] {
                 txn.execute_with_variables(
                     "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                    &serde_json::json!({"input": {"request_id": id, "purpose": "normal", "node_did": agent,
+                    &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!({"request_id": id, "purpose": "normal", "node_did": agent,
                         "requester_did": requester, "session_id": "head-session", "agent_did": "head-agent",
-                        "content": "prompt", "created_at": time, "lifecycle_state": "pending"}}),
+                        "content": "prompt", "created_at": time, "lifecycle_state": "pending"})).await}),
                 ).await?;
             }
             let local = load_latest_request_in_txn(txn, "did:test:head", "head-session", Some(None)).await?.unwrap();
@@ -62,7 +62,7 @@ async fn batched_request_heads_preserve_scope_order_and_bound_query_count() {
                     let request_id = format!("request-{index:02}");
                     txn.execute_with_variables(
                         "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                        &serde_json::json!({"input": {
+                        &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!({
                             "request_id": request_id,
                             "purpose": "normal",
                             "node_did": "did:test:batch-heads",
@@ -71,7 +71,7 @@ async fn batched_request_heads_preserve_scope_order_and_bound_query_count() {
                             "content": "prompt",
                             "created_at": "2030-01-01T00:00:00Z",
                             "lifecycle_state": "pending"
-                        }}),
+                        })).await}),
                     ).await?;
                 }
                 for (request_id, purpose, node_did, requester_did, created_at) in [
@@ -83,7 +83,7 @@ async fn batched_request_heads_preserve_scope_order_and_bound_query_count() {
                 ] {
                     txn.execute_with_variables(
                         "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                        &serde_json::json!({"input": {
+                        &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!({
                             "request_id": request_id,
                             "purpose": purpose,
                             "node_did": node_did,
@@ -93,7 +93,7 @@ async fn batched_request_heads_preserve_scope_order_and_bound_query_count() {
                             "content": "prompt",
                             "created_at": created_at,
                             "lifecycle_state": "pending"
-                        }}),
+                        })).await}),
                     ).await?;
                 }
 
@@ -178,6 +178,14 @@ async fn session_observation_traces_match_the_lean_model() {
                         let mut latest = None;
                         match step.kind.as_str() {
                             "ensure" => {
+                                gents_store::test_support::filed_input_in_txn(
+                                    txn,
+                                    "AgentSession",
+                                    serde_json::json!({
+                                        "node_did": node, "agent_did": agent_did(owner.agent),
+                                    }),
+                                )
+                                .await;
                                 crate::session::ensure_session_in_txn(
                                     txn,
                                     crate::session::NewAgentSession {
@@ -195,12 +203,12 @@ async fn session_observation_traces_match_the_lean_model() {
                                 let row = step.row.as_ref().context("create without a row")?;
                                 let response = txn.execute_with_variables(
                                     "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                                    &serde_json::json!({"input": {
+                                    &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!({
                                         "request_id": request_id(row.request_id), "purpose": "normal",
                                         "node_did": node_did(row.node), "session_id": session_id(row.session),
                                         "requester_did": row.requester.map(requester_did),
                                         "agent_did": agent_did(row.agent), "content": "prompt",
-                                        "created_at": at_s(row.created_at), "lifecycle_state": row.state}}),
+                                        "created_at": at_s(row.created_at), "lifecycle_state": row.state})).await}),
                                 ).await?;
                                 docs.push(
                                     gents_store::graphql::created_doc_id(&response, "AgentRequest")?,
@@ -380,7 +388,7 @@ async fn generated_selection_cases_drive_the_native_request_head() {
                     for row in &input.requests {
                         txn.execute_with_variables(
                             "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                            &serde_json::json!({"input": {
+                            &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!({
                                 "request_id": request_id(row.request_id),
                                 "purpose": row.purpose, "node_did": did("node", Some(row.scope.node)),
                                 "session_id": format!("session-{}", row.scope.session),
@@ -388,7 +396,7 @@ async fn generated_selection_cases_drive_the_native_request_head() {
                                 "agent_did": format!("agent-{}", row.agent), "content": "prompt",
                                 "created_at": seconds(row.created_at),
                                 "terminalized_at": millis(row.terminalized_at),
-                                "lifecycle_state": row.state}}),
+                                "lifecycle_state": row.state})).await}),
                         ).await?;
                     }
                     let scope = input.requester_scoped

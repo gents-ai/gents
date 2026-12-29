@@ -3,12 +3,12 @@ import { listenToDesktopClientUpdates } from "@source-inc/gents-desktop-client";
 
 import { clientRunning } from "./clientStore";
 import { readSession } from "./sessionStore";
-import { isMobileTauriShell } from "../lib/shellPlatform";
+import { isMobileTauriShell } from "@/lib/shellPlatform";
 import type { DesktopApp } from "./desktopApp";
 import { createProjectionController } from "./projectionController";
 import { logShellEvent } from "./clientLifecycle";
 import { desktopUpdateRefreshScope } from "./projectionController";
-import { errorText } from "../lib/errorText";
+import { errorText } from "@/lib/errorText";
 
 /** Re-listen backoff after a rejected registration: doubling, capped. Each
     rejection is still reported; only the wait between attempts is bounded. */
@@ -21,7 +21,11 @@ export const UNREGISTERED_READ_MS = 250;
 
 /** What the window and the network tell the observer. */
 export type AppEvent =
-  "shown-again" | "hidden" | "focused" | "online" | "network-changed";
+  | "shown-again"
+  | "hidden"
+  | "focused"
+  | "online"
+  | "network-changed";
 
 /** Whether an app event asks every node to reconnect now (Lean
     `ObserverResync.asksRetryNow`): a node lost to the network waits out its

@@ -353,15 +353,6 @@ def featureSurfaceRequirements : List FeatureSurfaceRequirement :=
         [ ⟨Surface.runtimeInternal, "operator_base_freeze_contracts_freeze"⟩
         ]
     }
-  , { feature := "mailbox"
-    , required :=
-        [ ⟨Surface.agentFacing, "mailbox_status_vocabulary"⟩
-        , ⟨Surface.operatorCli, "mailbox_status_vocabulary"⟩
-        , ⟨Surface.operatorUi, "mailbox_status_vocabulary"⟩
-        , ⟨Surface.api, "mailbox_status_vocabulary"⟩
-        , ⟨Surface.runtimeInternal, "mailbox_status_vocabulary"⟩
-        ]
-    }
   , { feature := "plugin-jobs"
     , required :=
         [ ⟨Surface.agentFacing, "plugin_job_source_boundary_dispatch"⟩

@@ -525,14 +525,34 @@ async fn status_liveness_surfaces_expired_processing_request_and_running_tool() 
             })
         })
         .expect("requests array must include seeded stuck request");
-    let last_progress_age_ms = request_view
-        .get("last_progress_age_ms")
-        .and_then(Value::as_i64)
-        .expect("request view must expose last_progress_age_ms");
-    assert!(
-        last_progress_age_ms > 0,
-        "last_progress_age_ms must be positive for stale request, got {last_progress_age_ms}"
-    );
+    match request_view
+        .get("progress_observation")
+        .and_then(Value::as_str)
+    {
+        Some("observed") => {
+            let last_progress_age_ms = request_view
+                .get("last_progress_age_ms")
+                .and_then(Value::as_i64)
+                .expect("observed request view must expose last_progress_age_ms");
+            assert!(
+                last_progress_age_ms > 0,
+                "last_progress_age_ms must be positive for stale request, got {last_progress_age_ms}"
+            );
+        }
+        Some("unavailable") => {
+            assert_eq!(
+                request_view.get("last_progress_at"),
+                Some(&Value::Null),
+                "{request_view}"
+            );
+            assert_eq!(
+                request_view.get("last_progress_age_ms"),
+                Some(&Value::Null),
+                "{request_view}"
+            );
+        }
+        other => panic!("unexpected progress observation {other:?}: {request_view}"),
+    }
     assert_eq!(
         request_view
             .get("deadline_expired")
@@ -800,19 +820,35 @@ async fn status_liveness_progress_counts_completed_tools_and_inference() -> Resu
             .iter()
             .find(|row| row.get("request_id").and_then(Value::as_str) == Some(request_id.as_str()))
             .with_context(|| format!("missing liveness row for {request_id}: {output}"))?;
-        let expected = match row["progress_observation"].as_str() {
-            Some("observed") => progress_at,
-            Some("unavailable") => at(-600),
+        match row["progress_observation"].as_str() {
+            Some("observed") => {
+                let timestamp = row["last_progress_at"]
+                    .as_str()
+                    .context("missing progress timestamp")?;
+                assert_eq!(
+                    timestamp.parse::<chrono::DateTime<chrono::Utc>>()?,
+                    progress_at.parse::<chrono::DateTime<chrono::Utc>>()?,
+                    "{request_id}: {row}",
+                );
+                assert!(
+                    row["last_progress_age_ms"].as_i64().is_some(),
+                    "{request_id}: {row}"
+                );
+            }
+            Some("unavailable") => {
+                assert_eq!(
+                    row.get("last_progress_at"),
+                    Some(&Value::Null),
+                    "{request_id}: {row}"
+                );
+                assert_eq!(
+                    row.get("last_progress_age_ms"),
+                    Some(&Value::Null),
+                    "{request_id}: {row}"
+                );
+            }
             other => panic!("unexpected progress observation {other:?}: {row}"),
         };
-        let timestamp = row["last_progress_at"]
-            .as_str()
-            .context("missing progress timestamp")?;
-        assert_eq!(
-            timestamp.parse::<chrono::DateTime<chrono::Utc>>()?,
-            expected.parse::<chrono::DateTime<chrono::Utc>>()?,
-            "{request_id}: {row}",
-        );
     }
 
     Ok(())

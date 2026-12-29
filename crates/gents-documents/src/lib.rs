@@ -20,7 +20,7 @@ mod installation;
 mod installation_validation;
 mod lsp_catalog;
 mod lsp_config;
-pub mod mailbox_write_decl;
+pub mod memory_chunking;
 pub mod operations;
 mod projection_acp;
 pub use projection_acp::parse_projection_resource_map;
@@ -136,6 +136,7 @@ pub use lsp_catalog::{builtin_catalog, CatalogServer};
 pub use lsp_config::{apply_overrides, LspConfigDocument};
 pub use node_document_publication::publish_node_child_in_txn;
 pub use node_document_publication::publish_secret_configuration_in_txn;
+pub use node_document_publication::registered_node_doc_in_txn;
 pub use pack_config::{NodeExportConfig, PackConfig};
 pub use references::references_of;
 pub(crate) use references::RequiredReference;
@@ -182,7 +183,10 @@ pub use surface_tool::{confirm_visible_datastore_tool, revalidate_datastore_tool
 pub use surface_tool::{
     merge_datastore_tool_surfaces, MergedSurfaceTools, QueryToolDecl, SurfaceToolDecl, SIGNER_FIELD,
 };
-pub use surface_tool::{validate_datastore_surface, DatastoreSurfaceScope, DatastoreToolSource};
+pub use surface_tool::{
+    validate_datastore_surface, DatastoreSurfaceScope, DatastoreToolSource,
+    DeselectedDatastoreTool, InstalledDataAuthority,
+};
 pub use tools::{
     load_agent_context_and_tools_in_txn, load_agent_tools_in_txn, tenant_engineer_tools,
 };
@@ -208,10 +212,11 @@ pub use agent_tool_config::AgentToolConfig;
 
 pub use datastore_tool_surface::{list_datastore_tool_surfaces, DatastoreToolSurfaceDocument};
 pub use page::{
-    is_snake_case_name, is_valid_ux_data_tool_name, list_pages, page_capability_allowed,
-    page_eval_mutation_allowed, resolve_page_data_tool, suggest_snake_case_name,
-    validate_page_capabilities, validate_page_data_against_surfaces, validate_page_data_with,
-    validate_ux_data, PageDataProblem, PageDocument, UxDataSurface, MAX_PAGE_SOURCE_BYTES,
+    declares_data_tool, is_snake_case_name, is_valid_ux_data_tool_name, list_pages,
+    page_capability_allowed, page_data_call_allowed, page_eval_mutation_allowed,
+    resolve_page_data_tool, suggest_snake_case_name, validate_page_capabilities,
+    validate_page_data_against_surfaces, validate_page_data_with, validate_ux_data,
+    PageDataProblem, PageDocument, UxDataSurface, MAX_PAGE_SOURCE_BYTES,
     MAX_UX_DATA_SURFACE_ID_LEN, PAGE_AREAS, PAGE_CAPABILITIES, PAGE_CAPABILITY_EVAL,
 };
 pub use skill::{SkillDocument, SKILL_FIELDS};
@@ -231,12 +236,13 @@ pub use command_task_run::{fail_manual_command_run, record_manual_command_run};
 pub use event_trigger::count_trigger_cursor_batch_queries;
 #[cfg(feature = "embedded-node")]
 pub use event_trigger::{
+    disarm_one_shot_trigger_runtime_fields, load_trigger_cursors_batch,
     load_trigger_next_run_at_batch, lock_trigger_delivery, record_trigger_command_run,
-    stop_trigger_for_budget, update_trigger_runtime_fields,
+    stop_trigger_for_budget, update_trigger_runtime_fields, TriggerCursor,
 };
 pub use event_trigger::{EventGroup, EventGroupCount, EventSource};
 pub use event_trigger::{TriggerRuntimeUpdate, TRIGGER_CURSOR_BATCH_SIZE};
-pub use schedule::{Schedule, ScheduleCadence, ScheduleObservation};
+pub use schedule::{parse_once_at, Schedule, ScheduleCadence, ScheduleObservation};
 pub use task::{Task, TaskCommand, TaskHook, TaskHookPhase};
 pub use trigger::{
     CommandRun, CommandRunState, ConcurrencyMode, Trigger, TriggerObservation, TriggerSource,
@@ -266,6 +272,8 @@ mod tests;
 mod claude_platform_tests;
 #[cfg(test)]
 mod config_model_tests;
+#[cfg(all(test, feature = "embedded-node"))]
+mod create_gate_tests;
 #[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub mod test_support;
 

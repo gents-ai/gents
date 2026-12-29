@@ -1,8 +1,8 @@
 import { startTransition } from "react";
 import { Dices } from "lucide-react";
 import { cn } from "@gents/ui/lib/utils";
-import { randomAvatar, shownAvatar } from "@/lib/avatar";
-import { preloadAvatars, rollAvatar, useChosenAvatar } from "@/lib/avatarRoll";
+import { randomAvatar, shownAvatar } from "@/ui/lib/avatar";
+import { preloadAvatars, rollAvatar, useChosenAvatar } from "@/ui/lib/avatarRoll";
 import { NodeAvatar } from "./AgentAvatar";
 
 /** A node's avatar that rolls to a new random one when clicked: a reel of

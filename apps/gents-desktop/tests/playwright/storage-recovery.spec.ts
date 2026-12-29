@@ -1,5 +1,5 @@
 import { expect, gotoHarness, test } from "./desktopTest";
-import { chatDraftKey, chatDraftOf } from "../../src/hooks/chatDrafts";
+import { chatDraftKey, chatDraftOf } from "@/hooks/chatDrafts";
 
 for (const colorScheme of ["light", "dark"] as const) {
   test(`reviews disk-full recovery without replaying saved input in ${colorScheme} @own-viewport`, async ({

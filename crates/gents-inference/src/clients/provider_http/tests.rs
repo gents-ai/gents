@@ -391,7 +391,8 @@ pub(crate) async fn stored_usage_when_recorded(
     node: &std::sync::Arc<defra_node::Node>,
     account: &crate::usage_observation::UsageAccount,
 ) -> crate::usage_observation::UsageObservation {
-    let access = gents_store::config_client::ConfigAccess::local(node.clone());
+    let access =
+        gents_store::config_client::ConfigAccess::local_as_served_node(node).expect("served node");
     when_usage_recorded(cache, &format!("usage for {account:?}"), async || {
         crate::usage_observation::load_usage(cache, &access, account)
             .await
@@ -552,29 +553,10 @@ where
     Ok(())
 }
 
-fn idle_pool() -> (
-    crate::test_support::scripted_backend::ScriptedBackend,
-    ProviderHttpClient,
-) {
-    use crate::test_support::scripted_backend::{ScriptedBackend, StreamResponse};
-    let backend = ScriptedBackend::builder("model")
-        .respond(|_| Some(StreamResponse::Events(String::new())))
-        .start()
-        .unwrap();
-    let client = ProviderHttpClient::new(ProviderHttpClient::credential_client().unwrap());
-    (backend, client)
-}
-
-/// External premise: hyper hands a connection back to its pool before the
-/// call returns when the response has no body, so the instant it went idle
-/// precedes whatever the caller does next.
-async fn answered_without_a_body(
-    client: &ProviderHttpClient,
-    backend: &crate::test_support::scripted_backend::ScriptedBackend,
-) {
+async fn answered_without_a_body(client: &ProviderHttpClient, endpoint: &str) {
     let request = Request::builder()
         .method("POST")
-        .uri(format!("{}/chat/completions", backend.endpoint()))
+        .uri(format!("{endpoint}/chat/completions"))
         .body(Bytes::from_static(b"{}"))
         .expect("request");
     let response = client
@@ -584,11 +566,47 @@ async fn answered_without_a_body(
     assert_eq!(response.status(), StatusCode::OK);
 }
 
+/// External premise: hyper-util 0.1.20 can return the sender to the pool
+/// on a separate task after delivering even an empty response. Hold the
+/// second lookup so checkout can wait for that sender without a competing
+/// connection reaching the server.
 #[nuclei::test]
-async fn a_call_right_after_another_reuses_its_connection() {
-    let (backend, client) = idle_pool();
-    answered_without_a_body(&client, &backend).await;
-    answered_without_a_body(&client, &backend).await;
+async fn a_second_call_reuses_the_connection_while_a_fresh_lookup_is_pending() {
+    use crate::test_support::doubles::SingleAddressResolver;
+    use crate::test_support::scripted_backend::{ScriptedBackend, StreamResponse};
+
+    let backend = ScriptedBackend::builder("model")
+        .respond(|_| Some(StreamResponse::Events(String::new())))
+        .start()
+        .unwrap();
+    let uri: http::Uri = backend.endpoint().parse().unwrap();
+    let address = uri.authority().unwrap().as_str().parse().unwrap();
+    let endpoint = backend
+        .endpoint()
+        .replace(uri.host().unwrap(), "backend.invalid");
+    let (resolver, hold) = SingleAddressResolver::new(address);
+    let client = ProviderHttpClient::new(
+        ProviderHttpClient::credential_client_builder()
+            .unwrap()
+            .no_proxy()
+            .dns_resolver(resolver)
+            .build()
+            .unwrap(),
+    );
+    let calls = async {
+        answered_without_a_body(&client, &endpoint).await;
+        answered_without_a_body(&client, &endpoint).await;
+    };
+    nuclei::time::timeout(gents_store::test_support::STALL_CEILING, calls)
+        .await
+        .unwrap_or_else(|_| {
+            panic!(
+                "pool stalled after {} accepts and {} requests",
+                backend.accepted_connections(),
+                backend.observed_completion_requests()
+            )
+        });
+    drop(hold);
     assert_eq!(backend.accepted_connections(), 1);
     assert_eq!(backend.observed_completion_requests(), 2);
 }

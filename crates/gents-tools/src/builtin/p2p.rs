@@ -92,8 +92,24 @@ impl P2pParams {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("{0}")]
-pub struct P2pError(String);
+#[error("{message}")]
+pub struct P2pError {
+    message: String,
+    store_unavailable: bool,
+}
+
+impl P2pError {
+    fn refusal(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            store_unavailable: false,
+        }
+    }
+
+    pub(crate) fn is_store_unavailable(&self) -> bool {
+        self.store_unavailable
+    }
+}
 
 #[derive(Serialize)]
 struct Reply {
@@ -446,6 +462,7 @@ impl P2pTool {
                 .map(|entry| CurrentAuthorization {
                     network_id: entry.revision.network_id.clone(),
                     member_did: entry.request.candidate_did.clone(),
+                    member_peer: entry.request.candidate_peer.clone(),
                     sequence: entry.revision.sequence,
                 })
         });
@@ -1172,7 +1189,7 @@ pub(crate) fn help_reply(
     mutate: bool,
 ) -> std::result::Result<String, P2pError> {
     let page = help(resource, mutate).map_err(|error| {
-        P2pError(format!(
+        P2pError::refusal(format!(
             "{:#}",
             GuidedFailure::or_call(DB_TOOL_NAME, json!({"argv":["help","p2p"]}), error)
         ))
@@ -1182,7 +1199,7 @@ pub(crate) fn help_reply(
         outcome["grant"] = json!({"mutations": mutate});
     }
     serde_json::to_string(&reply(outcome, None, Value::Null))
-        .map_err(|error| P2pError(error.to_string()))
+        .map_err(|error| P2pError::refusal(error.to_string()))
 }
 
 fn help(resource: Option<&str>, mutate: bool) -> Result<&'static str> {
@@ -1226,10 +1243,10 @@ impl P2pTool {
         };
         let (argv, options) = args
             .command()
-            .map_err(|error| P2pError(format!("{error:#}")))?;
+            .map_err(|error| P2pError::refusal(format!("{error:#}")))?;
         if argv.len() > 4 || serde_json::to_vec(&options).map_or(true, |bytes| bytes.len() > 16_384)
         {
-            return Err(P2pError(
+            return Err(P2pError::refusal(
                 guided(
                     "P2P call exceeds bounded parameters",
                     json!({"argv":["help"]}),
@@ -1238,12 +1255,17 @@ impl P2pTool {
             ));
         }
         let result = tool.call_one(argv, options).await.map_err(|error| {
-            P2pError(format!(
-                "{:#}",
-                GuidedFailure::or_call(DB_TOOL_NAME, json!({"argv":["help","p2p"]}), error)
-            ))
+            let store_unavailable =
+                gents_store::config_client::is_transient_store_failure_in(error.as_ref());
+            P2pError {
+                message: format!(
+                    "{:#}",
+                    GuidedFailure::or_call(DB_TOOL_NAME, json!({"argv":["help","p2p"]}), error)
+                ),
+                store_unavailable,
+            }
         })?;
-        serde_json::to_string(&result).map_err(|error| P2pError(error.to_string()))
+        serde_json::to_string(&result).map_err(|error| P2pError::refusal(error.to_string()))
     }
 }
 

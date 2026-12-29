@@ -208,3 +208,87 @@ async fn transcript_uses_the_callers_authenticated_access_and_preserves_denials(
         assert_eq!(claims["iss"], did);
     }
 }
+
+#[test]
+fn selected_tool_lookup_matches_the_model() {
+    use crate::observe::run_timeline::rows::TimelineRequestRow;
+
+    #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum MatchCardinality {
+        Zero,
+        One,
+        Multiple,
+    }
+
+    #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum LookupDecision {
+        Emit,
+        RequestIdentityConflict,
+        AbsentFromTimeline,
+        DuplicateInTimeline,
+    }
+
+    gents_lean_vocab::families::observe_trace_export_decide_lookup::replay::<
+        LookupDecision,
+        MatchCardinality,
+    >(|inputs| {
+        let count = match inputs.matches_in_timeline {
+            MatchCardinality::Zero => 0,
+            MatchCardinality::One => 1,
+            MatchCardinality::Multiple => 2,
+        };
+        let tool_calls = (0..count)
+            .map(|_| TimelineToolCallRow {
+                doc_id: Some("tool-doc-1".to_owned()),
+                request_doc_id: Some("req-doc-1".to_owned()),
+                request_id: Some("req-1".to_owned()),
+                tool_call_id: "tc-1".to_owned(),
+                tool_name: "read".to_owned(),
+                ..Default::default()
+            })
+            .collect();
+        let rows = RunTimelineRows {
+            request: TimelineRequestRow {
+                doc_id: Some("req-doc-1".to_owned()),
+                request_id: "req-1".to_owned(),
+                ..Default::default()
+            },
+            session: None,
+            requests: Vec::new(),
+            messages: Vec::new(),
+            tool_calls,
+            goal_versions: Vec::new(),
+            inference_calls: Vec::new(),
+            compactions: Vec::new(),
+            provider_context_reductions: Vec::new(),
+            rendered_requests: Vec::new(),
+            rendered_request_refs: Vec::new(),
+        };
+        let selection = TraceToolSelection {
+            doc_id: "tool-doc-1".to_owned(),
+            request_id: "req-1".to_owned(),
+            request_doc_id: if inputs.request_doc_matches {
+                "req-doc-1".to_owned()
+            } else {
+                "req-doc-other".to_owned()
+            },
+        };
+        match resolve_selected_tool(&selection, &rows) {
+            Ok(_) => LookupDecision::Emit,
+            Err(SelectedToolLookupError::RequestIdentityConflict { doc_id }) => {
+                assert_eq!(doc_id, selection.doc_id);
+                LookupDecision::RequestIdentityConflict
+            }
+            Err(SelectedToolLookupError::AbsentFromTimeline(doc_id)) => {
+                assert_eq!(doc_id, selection.doc_id);
+                LookupDecision::AbsentFromTimeline
+            }
+            Err(SelectedToolLookupError::DuplicateInTimeline(doc_id)) => {
+                assert_eq!(doc_id, selection.doc_id);
+                LookupDecision::DuplicateInTimeline
+            }
+        }
+    });
+}

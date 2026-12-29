@@ -1,5 +1,5 @@
 import { Button } from "@gents/ui/components/button";
-import { Notice } from "../components/Notice";
+import { Notice } from "@/ui/components/Notice";
 import { useApp } from "./AppContext";
 
 export function RepairBanner() {

@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -8,13 +9,13 @@ import {
   inTab,
   runsOf,
   type Automation,
-} from "../src/ui/screens/automations/model";
-import { AutomationsScreen } from "../src/ui/screens/AutomationsScreen";
-import { TasksPanel } from "../src/ui/screens/agent/TasksPanel";
+} from "@/ui/screens/automations/model";
+import { AutomationsScreen } from "@/ui/screens/AutomationsScreen";
+import { TasksPanel } from "@/ui/screens/agent/TasksPanel";
 import {
   collectionGroups,
   collectionInWords,
-} from "../src/ui/screens/agent/CollectionPicker";
+} from "@/ui/screens/agent/CollectionPicker";
 import { renderIn, renderRouted, testApp, withFlags } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 
@@ -94,7 +95,7 @@ describe("the node's automations", () => {
 
 describe("what an event automation can watch", () => {
   it("names collections in words", () => {
-    expect(collectionInWords("MailboxItem")).toBe("Mailbox items");
+    expect(collectionInWords("ReleaseNote")).toBe("Release notes");
     expect(collectionInWords("acme_doc_comment")).toBe("Acme doc comments");
   });
 
@@ -123,7 +124,6 @@ describe("what an event automation can watch", () => {
       ],
     } as DeploymentView;
     expect(collectionGroups(node)).toEqual([
-      { value: "Gents", items: ["MailboxItem"] },
       { value: "From your packs", items: ["AcmeNote", "ChessMove"] },
       { value: "Already watched", items: ["GameMove"] },
     ]);
@@ -316,8 +316,14 @@ describe("the Automations page", () => {
       api: { applyConfigComponents: changeConfig },
       snapshot: { bootstrap, client: { deployments: [deployment] } },
     });
+    const frames: boolean[] = [];
+    const asked = () => screen.queryByText("Choose when it runs.") !== null;
     renderRouted(app, { name: "automations", item: "new" }, (route) =>
-      route.name === "automations" ? <AutomationsScreen item={route.item} /> : null,
+      route.name === "automations" ? (
+        <Profiler id="automations" onRender={() => frames.push(asked())}>
+          <AutomationsScreen item={route.item} />
+        </Profiler>
+      ) : null,
     );
     for (const radio of screen.getAllByRole("radio")) expect(radio).not.toBeChecked();
     fireEvent.change(screen.getByLabelText("What the agent should do"), {
@@ -326,12 +332,13 @@ describe("the Automations page", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Create" }));
     });
-    expect(screen.getByText("Choose when it runs.")).toBeInTheDocument();
+    expect(asked()).toBe(true);
     expect(changeConfig).not.toHaveBeenCalled();
+    frames.length = 0;
     await act(async () => {
       fireEvent.click(screen.getByRole("radio", { name: /Only when I start it/ }));
     });
-    expect(screen.queryByText("Choose when it runs.")).not.toBeInTheDocument();
+    expect([...new Set(frames)]).toEqual([false]);
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Create" }));
     });
@@ -340,6 +347,58 @@ describe("the Automations page", () => {
         document: expect.not.objectContaining({ triggers: expect.anything() }),
       }),
     );
+  });
+
+  it("drops a refusal once the schedule it named is corrected", async () => {
+    withFlags({ automations: true });
+    const app = testApp({
+      snapshot: { bootstrap, client: { deployments: [deployment] } },
+    });
+    renderRouted(app, { name: "automations", item: "new" }, (route) =>
+      route.name === "automations" ? <AutomationsScreen item={route.item} /> : null,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: /On a schedule/ }));
+    fireEvent.click(screen.getByRole("radio", { name: "Custom…" }));
+    fireEvent.change(screen.getByLabelText("What the agent should do"), {
+      target: { value: "Tidy the inbox" },
+    });
+    const cron = screen.getByLabelText(/cron/i);
+    fireEvent.change(cron, { target: { value: "not a schedule" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    fireEvent.change(cron, { target: { value: "0 9 * * *" } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("makes a task for one only started by hand, whatever task was chosen before", async () => {
+    withFlags({ automations: true });
+    const applyConfigComponents = vi.fn().mockResolvedValue({});
+    const app = testApp({
+      api: { applyConfigComponents },
+      snapshot: { bootstrap, client: { deployments: [deployment] } },
+    });
+    renderRouted(app, { name: "automations", item: "new" }, (route) =>
+      route.name === "automations" ? <AutomationsScreen item={route.item} /> : null,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: /On a schedule/ }));
+    fireEvent.click(screen.getByText("More options"));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("combobox", { name: "Task" }));
+    await user.click((await screen.findAllByRole("option"))[0]!);
+    expect(screen.queryByLabelText("What the agent should do")).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: /Only when I start it/ }));
+    expect(screen.queryByRole("combobox", { name: "Task" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("What the agent should do"), {
+      target: { value: "Tidy the inbox" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    expect(applyConfigComponents.mock.calls[0]![0].document.tasks).toEqual([
+      expect.objectContaining({ prompt_template: "Tidy the inbox" }),
+    ]);
   });
 
   it("turns an open automation off", async () => {
@@ -390,7 +449,7 @@ describe("the Automations page", () => {
 
 describe("the page's route and command", () => {
   it("round-trips its path, with and without an open automation", async () => {
-    const { parseRoute, pathFor } = await import("../src/ui/lib/router");
+    const { parseRoute, pathFor } = await import("@/ui/lib/router");
     expect(parseRoute(pathFor({ name: "automations" }))).toEqual({
       name: "automations",
     });
@@ -401,8 +460,8 @@ describe("the page's route and command", () => {
   });
 
   it("offers Go to automations only while the feature is on", async () => {
-    await import("../src/ui/commands/app");
-    const { getCommand } = await import("../src/ui/commands/commands");
+    await import("@/ui/commands/app");
+    const { getCommand } = await import("@/ui/commands/commands");
     const go = getCommand("page.automations")!;
     withFlags({ automations: false });
     expect(go.when!()).toBe(false);
@@ -450,7 +509,7 @@ describe("new task dialog button accessible names", () => {
 
     const toggle = within(dialog).getByRole("button", { name: "Show collections" });
     await user.click(toggle);
-    expect(await screen.findByRole("option", { name: /Mailbox items/ })).toBeVisible();
+    expect(await screen.findByRole("option", { name: /Agent requests/ })).toBeVisible();
     expect(unnamedEnabledButtons()).toEqual([]);
   });
 });

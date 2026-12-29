@@ -31,7 +31,8 @@ async fn drain_pending_session_requests_where_in_txn(
     reason: &str,
     should_drain: fn(&AgentRequestRow) -> bool,
 ) -> Result<Vec<String>> {
-    let scope = gents_protocol::session::session_scope_filter(node_did, session_id, requester_did);
+    let scope =
+        gents_protocol::session::filed_session_scope_filter(node_did, session_id, requester_did);
     let response = {
         use gents_protocol::document_query::{
             fields::agent_request as fields, session_scope, Filter, Query, Selection,
@@ -39,13 +40,18 @@ async fn drain_pending_session_requests_where_in_txn(
         let rendered = Query::select(
             Selection::doc_id()
                 .field(fields::REQUEST_ID)
+                .field(fields::LIFECYCLE_STATE)
                 .field(fields::EXECUTION_ORIGIN)
                 .field(fields::INPUT),
         )
         .filter(session_scope(node_did, session_id, requester_did))
-        .filter(Filter::eq(
+        .filter(Filter::any_of(
             fields::LIFECYCLE_STATE,
-            RequestLifecycleState::Pending.as_str(),
+            [
+                RequestLifecycleState::WorkspaceBindingPending,
+                RequestLifecycleState::Pending,
+            ]
+            .map(RequestLifecycleState::as_str),
         ))
         .render();
         txn.run(&rendered).await?
@@ -57,10 +63,12 @@ async fn drain_pending_session_requests_where_in_txn(
     );
     let rows: Vec<AgentRequestRow> = serde_json::from_value(pending.clone())?;
 
-    let transition =
-        RequestLifecycleState::Pending.transition_to(RequestLifecycleState::Interrupted)?;
     let mut drained = Vec::new();
     for row in rows.into_iter().filter(should_drain) {
+        let transition = row
+            .lifecycle_state
+            .context("pending AgentRequest row is missing its lifecycle state")?
+            .transition_to(RequestLifecycleState::Interrupted)?;
         let terminalized_at = chrono::Utc::now().to_rfc3339();
         let doc_id = row
             .doc_id
@@ -113,6 +121,7 @@ async fn drain_pending_session_requests_where_in_txn(
             crate::request::hooks::points::request_terminal(
                 txn,
                 node_did,
+                doc_id,
                 &row.request_id,
                 RequestLifecycleState::Interrupted,
                 reason,

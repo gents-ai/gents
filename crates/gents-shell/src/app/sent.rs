@@ -40,7 +40,7 @@ pub(crate) struct View {
     pub(crate) discard: bool,
 }
 
-/// Lean `ClientOptimisticSend.view` of a chat send: the shell sends no mailbox answer here and
+/// Lean `ClientOptimisticSend.view` of a chat send: every send carries its own request id.
 /// observes no refusal of this client, so every failure keeps Retry.
 pub(crate) fn view(status: Status) -> View {
     let (shown, retry, discard) = match status {
@@ -620,7 +620,7 @@ mod conformance {
     fn the_shell_decides_its_sends_as_the_lean_optimistic_send_owner() {
         let cases = cases();
         let views = cases["views"].as_array().unwrap();
-        let chat = |case: &&Value| case["mailbox"] == false && case["refused"] == false;
+        let chat = |case: &&Value| case["refused"] == false;
         let chat: Vec<_> = views.iter().filter(chat).collect();
         assert_eq!(chat.len(), 4);
         for case in chat {
