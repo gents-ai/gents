@@ -23,13 +23,13 @@ import {
 } from "@gents/ui/components/sheet";
 import { cn } from "@gents/ui/lib/utils";
 import { sidebar } from "./sidebarChange";
-import type { History, Route } from "@/lib/router";
-import { useSyncHealth } from "@/hooks/useClient";
-import { Hint } from "@/screens/Hint";
-import { SearchButton } from "@/screens/SearchPalette";
-import { useAriaKeys, useKeysHint } from "@/commands/commands";
-import { useSidebarMode } from "@/preferences";
-import { headerIsWindowBar, isWindowsTauriShell } from "../../lib/shellPlatform";
+import type { History, Route } from "@/ui/lib/router";
+import { useSyncHealth } from "@/ui/hooks/useClient";
+import { Hint } from "@/ui/screens/Hint";
+import { SearchButton } from "@/ui/screens/SearchPalette";
+import { useAriaKeys, useKeysHint } from "@/ui/commands/commands";
+import { useSidebarMode } from "@/ui/preferences";
+import { headerIsWindowBar, isWindowsTauriShell } from "@/lib/shellPlatform";
 import { DockTabs } from "./Dock";
 import { MarkLink } from "./Mark";
 import { useNavFooter } from "./navLayout";
@@ -39,7 +39,7 @@ import { syncDotClass } from "./SyncHealth";
 import type { ShellLayout } from "./useShellLayout";
 import { WindowControls } from "./WindowControls";
 import { ActiveNodeLabel } from "./ActiveNodeLabel";
-import { useExclusivePopover } from "@/hooks/useExclusivePopover";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
 
 function HistoryNav({
   history,

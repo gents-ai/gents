@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { Sheet, SheetContent, SheetTitle } from "@gents/ui/components/sheet";
-import type { Route } from "@/lib/router";
-import { useExclusivePopover } from "@/hooks/useExclusivePopover";
+import type { Route } from "@/ui/lib/router";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
 import { Dock } from "./Dock";
 import type { ShellLayout } from "./useShellLayout";
 

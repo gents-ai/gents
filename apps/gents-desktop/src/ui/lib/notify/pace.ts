@@ -1,16 +1,11 @@
 import { Bell } from "lucide-react";
 import { toast } from "sonner";
-import { showChoice } from "../../components/ChoiceToast";
-import { notifyOffered, preferences } from "@/preferences";
-import {
-  appInFront,
-  inNativeShell,
-  openPlaceIn,
-  windowLabel,
-} from "../../../lib/nativeShell";
-import { isMobileTauriShell } from "../../../lib/shellPlatform";
-import { errorText } from "../../../lib/errorText";
-import { navigate, pathFor, type Route } from "../router";
+import { showChoice } from "@/ui/components/ChoiceToast";
+import { notifyOffered, preferences } from "@/ui/preferences";
+import { appInFront, inNativeShell, openPlaceIn, windowLabel } from "@/lib/nativeShell";
+import { isMobileTauriShell } from "@/lib/shellPlatform";
+import { errorText } from "@/lib/errorText";
+import { navigate, pathFor, type Route } from "@/ui/lib/router";
 import { notifyDue, showNotificationsOn, turnOn, type Due } from "./permission";
 import {
   notifyPlatform,

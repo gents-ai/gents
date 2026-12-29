@@ -43,11 +43,11 @@ import {
 import { isGoalDraftKey, loadGoalDrafts } from "./goalDrafts";
 import { indexedDbSendAttachments, type SendAttachmentStore } from "./sendAttachments";
 import { keepSendDeadlineClock } from "./sendDeadlineClock";
-import { seenMarks } from "../ui/app/sessionViews";
-import { mailboxSeen } from "../ui/app/mailboxSeen";
-import { seenMarkOf } from "../ui/lib/seen";
-import { shownWithSession } from "../ui/lib/attention";
-import { watchNotifications } from "../ui/lib/notify/watch";
+import { seenMarks } from "@/ui/app/sessionViews";
+import { mailboxSeen } from "@/ui/app/mailboxSeen";
+import { seenMarkOf } from "@/ui/lib/seen";
+import { shownWithSession } from "@/ui/lib/attention";
+import { watchNotifications } from "@/ui/lib/notify/watch";
 import { settledAtNodeVia } from "./mailboxItemSettled";
 import { listedSession, sessionKeyOf } from "./fleetStore";
 import { type ReportFailure } from "./actionFailure";

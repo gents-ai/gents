@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 
-import { AllowedFoldersPanel } from "../src/ui/screens/agent/AllowedFoldersPanel";
+import { AllowedFoldersPanel } from "@/ui/screens/agent/AllowedFoldersPanel";
 import { renderIn, testApp } from "./app-fixture";
 
 const list = vi.fn();

@@ -10,28 +10,28 @@ import { Switch } from "@gents/ui/components/switch";
 import {
   ManagedRuntimeAuthorityPicker,
   ManagedRuntimeAuthorityReview,
-} from "@/components/ManagedRuntimeAuthority";
+} from "@/ui/components/ManagedRuntimeAuthority";
 import {
   authoritiesEqual,
   authorityForSelection,
   authorityRefusalText,
   authorityRestartPlan,
   type AuthorityRestartPlan,
-} from "@/lib/managedRuntimeAuthority";
+} from "@/ui/lib/managedRuntimeAuthority";
 import {
   LOGIN_ITEMS_PATH,
   describeManagedServerWait,
   managedServerWaitKind,
-} from "../../../lib/managedServerStartup";
+} from "@/lib/managedServerStartup";
 import { Fact, Group, PathFact, Row, StackedRow } from "./rows";
-import { useApp } from "@/app/AppContext";
-import { useFleet } from "@/hooks/useFleet";
-import { nodeOf, type NodeView } from "../../../hooks/fleetStore";
-import { engineerAgentOf } from "@/lib/engineer";
-import { ManagedRuntimeUnavailableError } from "../../../lib/managedRuntimeReadiness";
-import { useHomeDid, useStartup } from "@/hooks/useClient";
-import { isLocalNode } from "@/lib/firstRun";
-import { errorText } from "../../../lib/errorText";
+import { useApp } from "@/ui/app/AppContext";
+import { useFleet } from "@/ui/hooks/useFleet";
+import { nodeOf, type NodeView } from "@/hooks/fleetStore";
+import { engineerAgentOf } from "@/ui/lib/engineer";
+import { ManagedRuntimeUnavailableError } from "@/lib/managedRuntimeReadiness";
+import { useHomeDid, useStartup } from "@/ui/hooks/useClient";
+import { isLocalNode } from "@/ui/lib/firstRun";
+import { errorText } from "@/lib/errorText";
 
 /** Starting and stopping the local node, for the node page's header. */
 export function useLocalServerRun() {

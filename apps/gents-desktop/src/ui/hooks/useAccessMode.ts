@@ -5,13 +5,13 @@ import type {
   AccessModeState,
 } from "@source-inc/gents-desktop-client";
 
-import { useApp } from "../app/AppContext";
-import { errorText } from "../../lib/errorText";
+import { useApp } from "@/ui/app/AppContext";
+import { errorText } from "@/lib/errorText";
 import {
   type AccessRead,
   type LocalAccess,
   sameEntry,
-} from "../screens/session/accessMode";
+} from "@/ui/screens/session/accessMode";
 
 export type AccessTarget = {
   nodeDid: string;

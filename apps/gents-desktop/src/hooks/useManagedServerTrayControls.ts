@@ -1,17 +1,14 @@
 import { useEffect } from "react";
 import { toast } from "sonner";
 
-import { describeManagedServerWait } from "../lib/managedServerStartup";
+import { describeManagedServerWait } from "@/lib/managedServerStartup";
 import {
   installManagedServerTrayListeners,
   type TrayServer,
-} from "../lib/managedServerTray";
+} from "@/lib/managedServerTray";
 import type { DesktopApp } from "./desktopApp";
-import { inNativeShell, listenToWindow, showAndFocusWindow } from "../lib/nativeShell";
-import {
-  ownsAutomaticRecovery,
-  supportsLocalManagedServer,
-} from "../lib/shellPlatform";
+import { inNativeShell, listenToWindow, showAndFocusWindow } from "@/lib/nativeShell";
+import { ownsAutomaticRecovery, supportsLocalManagedServer } from "@/lib/shellPlatform";
 
 const TRAY_WAIT_TOAST = "managed-server-tray-wait";
 

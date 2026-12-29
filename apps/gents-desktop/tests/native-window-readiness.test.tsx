@@ -1,6 +1,6 @@
 import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useNativeWindowReadiness } from "../src/hooks/useNativeWindowReadiness";
+import { useNativeWindowReadiness } from "@/hooks/useNativeWindowReadiness";
 
 const native = vi.hoisted(() => ({
   mac: true,
@@ -9,7 +9,7 @@ const native = vi.hoisted(() => ({
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: native.invoke }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => native }));
-vi.mock("../src/lib/shellPlatform", () => ({ isMacTauriShell: () => native.mac }));
+vi.mock("@/lib/shellPlatform", () => ({ isMacTauriShell: () => native.mac }));
 
 describe("native window onboarding gate", () => {
   beforeEach(() => {

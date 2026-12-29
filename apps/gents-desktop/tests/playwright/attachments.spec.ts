@@ -150,7 +150,7 @@ test("keeps a saved send's attachment bytes in IndexedDB, past localStorage's qu
   const kept = await page.evaluate(async (module) => {
     const { indexedDbSendAttachments } = (await import(
       /* @vite-ignore */ module
-    )) as typeof import("../../src/hooks/sendAttachments");
+    )) as typeof import("@/hooks/sendAttachments");
     const store = indexedDbSendAttachments();
 
     const large = "QUFB".repeat(1_398_101) + "QQ==";

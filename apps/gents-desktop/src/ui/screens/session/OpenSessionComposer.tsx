@@ -1,13 +1,13 @@
 import { QuestionPanel } from "./QuestionPanel";
-import { MorphProvider, useMorphCard } from "@/lib/morph";
+import { MorphProvider, useMorphCard } from "@/ui/lib/morph";
 import { COMPOSER_FIELD } from "./composerField";
-import { acceptsEscape } from "../activity-status";
+import { acceptsEscape } from "@/ui/screens/activity-status";
 import { AskedChip } from "./AskedChip";
-import { useUnansweredQuestions } from "../../hooks/useSessionQuestions";
+import { useUnansweredQuestions } from "@/ui/hooks/useSessionQuestions";
 import {
   useSelectedSessionFields,
   useSelectedSessionGoal,
-} from "../../hooks/useSelectedSession";
+} from "@/ui/hooks/useSelectedSession";
 import { AttachmentTray, SentAttachments, useAttachmentDraft } from "./attachments";
 import { composerActions } from "./composerActions";
 import { ComposerActionsMenu } from "./ComposerActionsMenu";
@@ -35,19 +35,23 @@ import { Button } from "@gents/ui/components/button";
 import { ComposerReasonBox, composerReason } from "./ComposerReason";
 import { RichComposer } from "@gents/ui/conversation";
 import { cn } from "@gents/ui/lib/utils";
-import { useApp, useView } from "@/app/AppContext";
-import { useFolderOffered, useTurnInFlight, useSelectedNode } from "@/hooks/useClient";
-import { focusDraft, useDraftField, writeAttachments } from "../../../hooks/draftStore";
-import { agentOf } from "@/lib/agents";
-import { placeholderFor } from "@/lib/send-status";
-import { SelectedChatFolder } from "../ChatFolderPicker";
-import { LoadingStatus } from "../LoadingStatus";
-import { SelectedPendingTray, useSessionQueue } from "../PendingTray";
-import { ReplyingTo } from "../ReplyingTo";
-import { Goal, GoalUnavailable } from "../SessionHeader";
-import { goalShown } from "../../../hooks/goalState";
-import { useMentionMenu } from "../useMentionMenu";
-import { useSlashMenu } from "../useSlashMenu";
+import { useApp, useView } from "@/ui/app/AppContext";
+import {
+  useFolderOffered,
+  useTurnInFlight,
+  useSelectedNode,
+} from "@/ui/hooks/useClient";
+import { focusDraft, useDraftField, writeAttachments } from "@/hooks/draftStore";
+import { agentOf } from "@/ui/lib/agents";
+import { placeholderFor } from "@/ui/lib/send-status";
+import { SelectedChatFolder } from "@/ui/screens/ChatFolderPicker";
+import { LoadingStatus } from "@/ui/screens/LoadingStatus";
+import { SelectedPendingTray, useSessionQueue } from "@/ui/screens/PendingTray";
+import { ReplyingTo } from "@/ui/screens/ReplyingTo";
+import { Goal, GoalUnavailable } from "@/ui/screens/SessionHeader";
+import { goalShown } from "@/hooks/goalState";
+import { useMentionMenu } from "@/ui/screens/useMentionMenu";
+import { useSlashMenu } from "@/ui/screens/useSlashMenu";
 import {
   ComposerFooter,
   SessionSubmissionStatus,
@@ -55,7 +59,7 @@ import {
 } from "./composerParts";
 import { ComposerEditContext, lastEditable, useComposerEditing } from "./composerEdit";
 import { sentMessages, useComposerHistory } from "./composerHistory";
-import { selectedIn } from "@/hooks/useSelectedSession";
+import { selectedIn } from "@/ui/hooks/useSelectedSession";
 import { GoalChip, goalCommand, goalIsEditable, useGoalMode } from "./goalMode";
 import { useComposerPress } from "./useComposerPress";
 import { GOAL_COMMAND, useComposerSend } from "./useComposerSend";
@@ -63,15 +67,15 @@ import {
   composerAction,
   type interruptControl,
   type TurnIdentity,
-} from "../../../hooks/turnControl";
-import { useFollowUp } from "@/preferences";
+} from "@/hooks/turnControl";
+import { useFollowUp } from "@/ui/preferences";
 import { GoalDeliveryFeedback } from "./GoalDeliveryFeedback";
-import { WorkflowStrip } from "../WorkflowsSurface";
+import { WorkflowStrip } from "@/ui/screens/WorkflowsSurface";
 import { ChatDeliveryFeedback } from "./ChatDeliveryFeedback";
 import { SelectedAccessMode } from "./AccessModeChip";
 import { ModelChip } from "./ModelChip";
-import { ActiveNodeLabel } from "@/app/ActiveNodeLabel";
-import { chipSkills, withSkillLines } from "@/lib/skillLines";
+import { ActiveNodeLabel } from "@/ui/app/ActiveNodeLabel";
+import { chipSkills, withSkillLines } from "@/ui/lib/skillLines";
 
 /* the one card the composer box and the question panel share (morph.css) */
 const CARD = "[view-transition-class:morph-card]";

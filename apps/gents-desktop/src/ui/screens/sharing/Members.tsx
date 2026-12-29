@@ -1,4 +1,4 @@
-import { useThisAppDid } from "@/hooks/useClient";
+import { useThisAppDid } from "@/ui/hooks/useClient";
 import { useState } from "react";
 import { Button } from "@gents/ui/components/button";
 import {
@@ -6,10 +6,10 @@ import {
   DropdownMenuItem,
 } from "@gents/ui/components/dropdown-menu";
 import { cn } from "@gents/ui/lib/utils";
-import type { SharingMember } from "../../../hooks/sharing";
-import { useSharingActions } from "@/hooks/useSharing";
-import { fullTime } from "../TranscriptMarker";
-import { span, useMinute } from "../time";
+import type { SharingMember } from "@/hooks/sharing";
+import { useSharingActions } from "@/ui/hooks/useSharing";
+import { fullTime } from "@/ui/screens/TranscriptMarker";
+import { span, useMinute } from "@/ui/screens/time";
 import {
   CopyButton,
   DAY_SECONDS,

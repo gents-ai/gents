@@ -4,12 +4,16 @@ import type {
   PackInstallReport,
   PackReviewDocument,
 } from "@source-inc/gents-desktop-client";
-import type { UxPluginRecord } from "@/contrib/plugins-store";
-import type { NodeView } from "../../../hooks/fleetStore";
-import { packOrigin } from "../agent/ListDetail";
-import { nodeDocuments, PACK_KINDS, type PackItem } from "../agent/packContents";
+import type { UxPluginRecord } from "@/ui/contrib/plugins-store";
+import type { NodeView } from "@/hooks/fleetStore";
+import { packOrigin } from "@/ui/screens/agent/ListDetail";
+import {
+  nodeDocuments,
+  PACK_KINDS,
+  type PackItem,
+} from "@/ui/screens/agent/packContents";
 import type { PackPart } from "./model";
-import type { PackReviewRequest } from "@/lib/packReview";
+import type { PackReviewRequest } from "@/ui/lib/packReview";
 
 /** The file a path names, for the review's title. */
 export const fileName = (path: string) => path.slice(path.search(/[^/\\]*$/));

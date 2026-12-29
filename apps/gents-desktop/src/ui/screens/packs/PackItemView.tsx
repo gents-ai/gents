@@ -16,16 +16,16 @@ import type {
   Schedule,
   SkillView,
 } from "@source-inc/gents-desktop-client";
-import { useApp } from "@/app/AppContext";
-import { href } from "@/lib/router";
-import type { PackReviewRequest } from "@/lib/packReview";
-import type { NodeView } from "../../../hooks/fleetStore";
-import { FactRow, LongFactRow } from "../agent/editors";
-import { EventSourceEditor } from "../agent/EventSourcesPanel";
-import { Group, ReadOnlyConfig } from "../agent/rows";
-import { ScheduleEditor } from "../agent/SchedulesPanel";
-import { SkillEditor } from "../agent/SkillsPanel";
-import { kindOf } from "../agent/packContents";
+import { useApp } from "@/ui/app/AppContext";
+import { href } from "@/ui/lib/router";
+import type { PackReviewRequest } from "@/ui/lib/packReview";
+import type { NodeView } from "@/hooks/fleetStore";
+import { FactRow, LongFactRow } from "@/ui/screens/agent/editors";
+import { EventSourceEditor } from "@/ui/screens/agent/EventSourcesPanel";
+import { Group, ReadOnlyConfig } from "@/ui/screens/agent/rows";
+import { ScheduleEditor } from "@/ui/screens/agent/SchedulesPanel";
+import { SkillEditor } from "@/ui/screens/agent/SkillsPanel";
+import { kindOf } from "@/ui/screens/agent/packContents";
 import { shortName } from "./model";
 import {
   docRef,

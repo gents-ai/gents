@@ -9,10 +9,10 @@ import {
   projectStartupPhaseAfterSettingsTimeout,
   shouldAutoStartDesktopClient,
   type DesktopStartupPhase,
-} from "../lib/loadingStatus";
-import { ManagedServerStartupError } from "../lib/managedServerStartup";
-import { singleFlight } from "../lib/reads";
-import { isMobileTauriShell, ownsAutomaticRecovery } from "../lib/shellPlatform";
+} from "@/lib/loadingStatus";
+import { ManagedServerStartupError } from "@/lib/managedServerStartup";
+import { singleFlight } from "@/lib/reads";
+import { isMobileTauriShell, ownsAutomaticRecovery } from "@/lib/shellPlatform";
 import { timingConfig } from "./timing";
 import { createSnapshotPublicationOwner } from "./snapshotPublication";
 import { applyFleetSnapshot, equal, shareUnchanged } from "./fleetStore";
@@ -21,7 +21,7 @@ import { writeSession } from "./sessionStore";
 import type { ShellStores } from "./shellProjection";
 import { createIncompatibleHomeOps } from "./useIncompatibleHome";
 import { clientStatus } from "./clientStore";
-import { errorText } from "../lib/errorText";
+import { errorText } from "@/lib/errorText";
 
 async function delay(ms: number) {
   await new Promise((resolve) => setTimeout(resolve, ms));

@@ -12,14 +12,14 @@ import { ChevronRight, CircleAlert, CircleCheck } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
 import { Spinner } from "@gents/ui/components/spinner";
 import { cn } from "@gents/ui/lib/utils";
-import { Mark } from "@/app/Mark";
-import { Notice } from "@/components/Notice";
-import { CopyButton } from "../Markdown";
-import type { LoadingStepState, StartupStep } from "../../../lib/loadingStatus";
+import { Mark } from "@/ui/app/Mark";
+import { Notice } from "@/ui/components/Notice";
+import { CopyButton } from "@/ui/screens/Markdown";
+import type { LoadingStepState, StartupStep } from "@/lib/loadingStatus";
 import {
   describeManagedServerWait,
   type ManagedServerWait,
-} from "../../../lib/managedServerStartup";
+} from "@/lib/managedServerStartup";
 
 export const SETUP_COMPLETE_DWELL_MS = 2_000;
 export const STEP_DWELL_MS = 800;

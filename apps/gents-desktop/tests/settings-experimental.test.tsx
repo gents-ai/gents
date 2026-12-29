@@ -2,16 +2,16 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { FLAGS, type Flag, type FlagId } from "../src/ui/lib/flags";
-import { flag } from "../src/ui/preferences";
-import { SettingsScreen } from "../src/ui/screens/settings/SettingsScreen";
-import { SETTINGS_SECTIONS } from "../src/ui/screens/settings/sections";
+import { FLAGS, type Flag, type FlagId } from "@/ui/lib/flags";
+import { flag } from "@/ui/preferences";
+import { SettingsScreen } from "@/ui/screens/settings/SettingsScreen";
+import { SETTINGS_SECTIONS } from "@/ui/screens/settings/sections";
 import { renderIn, testApp, withFlags } from "./app-fixture";
 
 /* the shipped list has no flag that applies at launch, so this file adds
    one to cover the relaunch path */
-vi.mock("../src/ui/lib/flags", async (original) => {
-  const real = await original<typeof import("../src/ui/lib/flags")>();
+vi.mock("@/ui/lib/flags", async (original) => {
+  const real = await original<typeof import("@/ui/lib/flags")>();
   const probe: Flag = {
     id: "relaunch-probe",
     name: "Relaunch probe",

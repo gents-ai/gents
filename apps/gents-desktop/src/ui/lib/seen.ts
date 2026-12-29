@@ -1,6 +1,6 @@
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import { useSeenMark, useSeenSince, type SeenMark } from "@/app/sessionViews";
-import { sessionKeyOf } from "../../hooks/fleetStore";
+import { useSeenMark, useSeenSince, type SeenMark } from "@/ui/app/sessionViews";
+import { sessionKeyOf } from "@/hooks/fleetStore";
 import { stateOf } from "./live";
 
 type Seeable = Pick<

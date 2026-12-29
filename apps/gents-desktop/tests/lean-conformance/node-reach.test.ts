@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hostOf, otherDevicesReach } from "../../src/ui/lib/nodeReach";
+import { hostOf, otherDevicesReach } from "@/ui/lib/nodeReach";
 import { loadLeanFamilyCases } from "./leanGenerator";
 
 describe("generated hosts other devices reach", () => {

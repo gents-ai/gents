@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 
 import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
 
-import { MailboxScreen } from "../src/ui/screens/MailboxScreen";
-import { NodeAgentStack } from "../src/ui/screens/NodeBehaviorStack";
+import { MailboxScreen } from "@/ui/screens/MailboxScreen";
+import { NodeAgentStack } from "@/ui/screens/NodeBehaviorStack";
 import { node, renderIn, testApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 

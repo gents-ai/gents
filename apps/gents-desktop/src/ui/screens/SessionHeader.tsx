@@ -1,10 +1,5 @@
 import { useState, type RefObject } from "react";
-import {
-  failureText,
-  goalStatusText,
-  reasonText,
-  sentence,
-} from "../../lib/reasonText";
+import { failureText, goalStatusText, reasonText, sentence } from "@/lib/reasonText";
 import { ChevronDown, Pause, Pencil, Play, Target, Timer, X, Zap } from "lucide-react";
 import type {
   GoalControlAction,
@@ -14,8 +9,8 @@ import type { SessionSummary } from "@source-inc/gents-desktop-client";
 import { Button } from "@gents/ui/components/button";
 import { cn } from "@gents/ui/lib/utils";
 import { Input } from "@gents/ui/components/input";
-import { href } from "@/lib/router";
-import { sessionTask } from "@/lib/session-task";
+import { href } from "@/ui/lib/router";
+import { sessionTask } from "@/ui/lib/session-task";
 import {
   Collapsible,
   CollapsibleContent,
@@ -26,7 +21,7 @@ import { Hint } from "./Hint";
 import { type ParentWork } from "./parentWork";
 import { ArrowUpRight } from "lucide-react";
 import { duration } from "./tool-summary";
-import { toastFailure } from "@/lib/failure";
+import { toastFailure } from "@/ui/lib/failure";
 
 export function ParentLine({ work }: { work: ParentWork }) {
   if (!work.parent) return null;

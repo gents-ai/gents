@@ -1,8 +1,8 @@
 import type { ReviewedEdit, SessionReview } from "@source-inc/gents-desktop-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { pendingUnder } from "../src/hooks/sessionReview";
+import { pendingUnder } from "@/hooks/sessionReview";
 
-type KeptModule = typeof import("../src/ui/app/keptFiles");
+type KeptModule = typeof import("@/ui/app/keptFiles");
 
 const SCOPE = { nodeDid: "did:node", sessionId: "s" };
 const at = (minute: number) =>
@@ -34,7 +34,7 @@ const review: SessionReview = {
 /* one window's copy of the marks: a fresh module over the shared localStorage */
 async function windowOf() {
   vi.resetModules();
-  const kept: KeptModule = await import("../src/ui/app/keptFiles");
+  const kept: KeptModule = await import("@/ui/app/keptFiles");
   return kept;
 }
 

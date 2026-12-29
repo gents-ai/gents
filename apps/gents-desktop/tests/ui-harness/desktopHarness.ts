@@ -1,4 +1,4 @@
-import type { SharingAdapter } from "../../src/hooks/sharing";
+import type { SharingAdapter } from "@/hooks/sharing";
 import {
   createHarnessSharing,
   isSharingScenario,

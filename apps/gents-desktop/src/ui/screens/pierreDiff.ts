@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import { canUseWASM, type HighlighterTypes } from "@pierre/diffs";
 import type { FileDiffOptions } from "@pierre/diffs/react";
-import type { useTheme } from "@/preferences";
+import type { useTheme } from "@/ui/preferences";
 
 /* the highlighted diffs' colours and type follow the app's own tokens */
 export const TOKENS = {

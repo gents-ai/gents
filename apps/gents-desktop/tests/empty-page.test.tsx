@@ -2,8 +2,8 @@ import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { writeDraft } from "../src/hooks/draftStore";
-import { WorkflowsPanel } from "../src/ui/screens/agent/WorkflowsPanel";
+import { writeDraft } from "@/hooks/draftStore";
+import { WorkflowsPanel } from "@/ui/screens/agent/WorkflowsPanel";
 import { node, renderIn, testApp } from "./app-fixture";
 
 afterEach(cleanup);

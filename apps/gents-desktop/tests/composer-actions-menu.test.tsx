@@ -11,14 +11,14 @@ import { MemoryNavProvider } from "@gents/shell";
 import type { DesktopSessionSnapshot } from "@source-inc/gents-desktop-client";
 
 const shell = vi.hoisted(() => ({ folders: true }));
-vi.mock("../src/lib/nativeShell", async (actual) => ({
-  ...(await actual<typeof import("../src/lib/nativeShell")>()),
+vi.mock("@/lib/nativeShell", async (actual) => ({
+  ...(await actual<typeof import("@/lib/nativeShell")>()),
   canPickDirectory: () => shell.folders,
 }));
 
-import { SessionScreen } from "../src/ui/screens/SessionScreen";
-import { composerActions } from "../src/ui/screens/session/composerActions";
-import { ComposerActionsMenu } from "../src/ui/screens/session/ComposerActionsMenu";
+import { SessionScreen } from "@/ui/screens/SessionScreen";
+import { composerActions } from "@/ui/screens/session/composerActions";
+import { ComposerActionsMenu } from "@/ui/screens/session/ComposerActionsMenu";
 import { node, testApp, withApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 

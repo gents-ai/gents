@@ -1,4 +1,4 @@
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -8,7 +8,7 @@ import {
 } from "@source-inc/gents-desktop-client";
 import { Badge } from "@gents/ui/components/badge";
 import { Button } from "@gents/ui/components/button";
-import { setupErrorMessage } from "../../../lib/setupErrors";
+import { setupErrorMessage } from "@/lib/setupErrors";
 import { FactRow } from "./editors";
 import { ConfirmDelete } from "./ListDetail";
 import { Row } from "./rows";
@@ -21,8 +21,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@gents/ui/components/dialog";
-import { RenameDialog } from "../AgentsScreen";
-import { useApp } from "@/app/AppContext";
+import { RenameDialog } from "@/ui/screens/AgentsScreen";
+import { useApp } from "@/ui/app/AppContext";
 import { SUBSCRIPTION } from "./inferenceKinds";
 import { ProviderSignIn } from "./ProviderSignIn";
 

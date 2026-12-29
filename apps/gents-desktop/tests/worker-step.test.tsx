@@ -10,17 +10,17 @@ import type {
   SessionSummary,
 } from "@source-inc/gents-desktop-client";
 
-vi.mock("@/lib/router", () => ({ href: () => "#", navigate: vi.fn() }));
+vi.mock("@/ui/lib/router", () => ({ href: () => "#", navigate: vi.fn() }));
 
-import { isWorkerStep } from "../src/ui/screens/worker-gathering";
-import { WorkerStep, failureLine, workerNow } from "../src/ui/screens/WorkerStep";
+import { isWorkerStep } from "@/ui/screens/worker-gathering";
+import { WorkerStep, failureLine, workerNow } from "@/ui/screens/WorkerStep";
 import {
   NO_WORKERS,
   type Reached,
   type Worker,
   type Workers,
-} from "../src/ui/screens/workers";
-import { WorkerActionsContext } from "../src/ui/screens/WorkerActions";
+} from "@/ui/screens/workers";
+import { WorkerActionsContext } from "@/ui/screens/WorkerActions";
 import { renderIn, testApp } from "./app-fixture";
 
 const render = (ui: ReactElement) => renderIn(testApp(), ui);

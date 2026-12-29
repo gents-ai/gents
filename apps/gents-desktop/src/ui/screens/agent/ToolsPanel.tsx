@@ -1,5 +1,5 @@
 import { supportsLoopback, toolsLabel } from "./automation";
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import type { Tools, AgentTargetDocument } from "@source-inc/gents-desktop-client";
 import { deleteBlocker } from "./dependents";
 import {
@@ -32,8 +32,8 @@ import {
 } from "./ToolGroupControls";
 import { RowMenu } from "./RowMenu";
 import { useCallback, useState } from "react";
-import { useApp } from "@/app/AppContext";
-import { Disclosure } from "../../components/Disclosure";
+import { useApp } from "@/ui/app/AppContext";
+import { Disclosure } from "@/ui/components/Disclosure";
 
 export function newToolsDocument(deployment: NodeView): Tools {
   return {

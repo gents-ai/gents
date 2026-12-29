@@ -8,13 +8,13 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import { SessionsScreen } from "../src/ui/screens/SessionsScreen";
-import { emptyFilter, passes } from "../src/ui/lib/session-filter";
-import { SearchPalette } from "../src/ui/screens/SearchPalette";
-import { listViews, resetListViews } from "../src/ui/app/listViews";
-import { sessionKeyOf } from "../src/hooks/fleetStore";
-import type { Route } from "../src/ui/lib/router";
-import { OPENED_SHOWN } from "../src/ui/lib/session-rows";
+import { SessionsScreen } from "@/ui/screens/SessionsScreen";
+import { emptyFilter, passes } from "@/ui/lib/session-filter";
+import { SearchPalette } from "@/ui/screens/SearchPalette";
+import { listViews, resetListViews } from "@/ui/app/listViews";
+import { sessionKeyOf } from "@/hooks/fleetStore";
+import type { Route } from "@/ui/lib/router";
+import { OPENED_SHOWN } from "@/ui/lib/session-rows";
 import { node, publish, renderRouted, testApp } from "./app-fixture";
 
 const session = (overrides: Partial<SessionSummary>): SessionSummary => ({

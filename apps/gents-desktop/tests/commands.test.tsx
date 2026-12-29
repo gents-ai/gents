@@ -1,11 +1,11 @@
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { registerCommand, type Command } from "../src/ui/commands/commands";
-import { dispatchKey } from "../src/ui/commands/dispatch";
-import { chordText, matches } from "../src/ui/commands/keys";
-import { SearchPalette, openSearch } from "../src/ui/screens/SearchPalette";
-import { Shortcuts } from "../src/ui/screens/Shortcuts";
+import { registerCommand, type Command } from "@/ui/commands/commands";
+import { dispatchKey } from "@/ui/commands/dispatch";
+import { chordText, matches } from "@/ui/commands/keys";
+import { SearchPalette, openSearch } from "@/ui/screens/SearchPalette";
+import { Shortcuts } from "@/ui/screens/Shortcuts";
 import { renderIn, testApp } from "./app-fixture";
 
 const press = (init: KeyboardEventInit & { key: string }, target?: Element) => {

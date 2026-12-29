@@ -9,16 +9,16 @@ import type {
   DesktopOperationsSnapshot,
   RenderedToolCallView,
 } from "@source-inc/gents-desktop-client";
-import { useApp } from "@/app/AppContext";
-import { getSurface } from "@/app/surfaces";
-import { duration } from "@/lib/duration";
-import { dockScopeOf, workspace } from "@/app/workspace";
-import { usePageShown } from "@/lib/visibility";
+import { useApp } from "@/ui/app/AppContext";
+import { getSurface } from "@/ui/app/surfaces";
+import { duration } from "@/ui/lib/duration";
+import { dockScopeOf, workspace } from "@/ui/app/workspace";
+import { usePageShown } from "@/ui/lib/visibility";
 import {
   useSelectedSessionFields,
   useSelectedSessionValue,
   useSessionFacts,
-} from "../hooks/useSelectedSession";
+} from "@/ui/hooks/useSelectedSession";
 
 export type BackgroundCall = {
   key: string;

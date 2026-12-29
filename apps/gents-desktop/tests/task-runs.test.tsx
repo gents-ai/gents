@@ -2,10 +2,10 @@ import { cleanup, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TaskRunSummaryView } from "@source-inc/gents-desktop-client";
 import { renderIn, testApp } from "./app-fixture";
-import { TaskEditor } from "../src/ui/screens/agent/TasksPanel";
+import { TaskEditor } from "@/ui/screens/agent/TasksPanel";
 import { deployment } from "./config-panel-wiring/fixtures";
 
-vi.mock("@/lib/router", () => ({
+vi.mock("@/ui/lib/router", () => ({
   href: (route: { name: string; nodeDid?: string; sessionId?: string }) =>
     route.name === "session" ? `#session/${route.nodeDid}/${route.sessionId}` : "#",
   navigate: vi.fn(),

@@ -3,18 +3,18 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getResolvedThemes, resolveThemes } from "@pierre/diffs";
 
-import { CODE_THEMES } from "../src/ui/lib/codeAppearance";
+import { CODE_THEMES } from "@/ui/lib/codeAppearance";
 import {
   applyChosenAppearance,
   preferences,
   resetPreferences,
   restorePreferences,
-} from "../src/ui/preferences";
-import { AppearancePanel } from "../src/ui/screens/settings/AppearancePanel";
+} from "@/ui/preferences";
+import { AppearancePanel } from "@/ui/screens/settings/AppearancePanel";
 import { renderIn, testApp } from "./app-fixture";
 
 /* jsdom has no constructed style sheets, which the drawn sample needs */
-vi.mock("../src/ui/screens/InlineDiff", () => ({ default: () => null }));
+vi.mock("@/ui/screens/InlineDiff", () => ({ default: () => null }));
 
 const root = document.documentElement;
 

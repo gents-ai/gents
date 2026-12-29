@@ -3,8 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
 import { describe, expect, it, vi } from "vitest";
 
-import { AgentScreen } from "../src/ui/screens/agent/AgentScreen";
-import { navigate } from "../src/ui/lib/router";
+import { AgentScreen } from "@/ui/screens/agent/AgentScreen";
+import { navigate } from "@/ui/lib/router";
 import { node, renderIn, renderRouted, testApp } from "./app-fixture";
 
 describe("switching nodes on the configuration screen", () => {

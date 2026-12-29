@@ -1,4 +1,4 @@
-import type { SendAttachmentStore } from "../src/hooks/sendAttachments";
+import type { SendAttachmentStore } from "@/hooks/sendAttachments";
 
 export function memorySendAttachments(): SendAttachmentStore {
   const records = new Map<string, string[]>();

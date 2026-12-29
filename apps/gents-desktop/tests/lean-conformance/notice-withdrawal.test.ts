@@ -2,14 +2,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createStore } from "zustand/vanilla";
 import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
 
-import type {
-  FleetState,
-  FleetStore,
-  NodeView,
-  SessionKey,
-} from "../../src/hooks/fleetStore";
-import { mailboxSeen, resetMailboxSeen } from "../../src/ui/app/mailboxSeen";
-import { resetSessionViews, seenMarks } from "../../src/ui/app/sessionViews";
+import type { FleetState, FleetStore, NodeView, SessionKey } from "@/hooks/fleetStore";
+import { mailboxSeen, resetMailboxSeen } from "@/ui/app/mailboxSeen";
+import { resetSessionViews, seenMarks } from "@/ui/app/sessionViews";
 import {
   asksNode,
   createWithdrawals,
@@ -20,7 +15,7 @@ import {
   withdrawalDefaults,
   type About,
   type Settled,
-} from "../../src/ui/lib/notify/withdraw";
+} from "@/ui/lib/notify/withdraw";
 import { loadLeanFamilyCases } from "./leanGenerator";
 
 const NODE = "did:key:node";

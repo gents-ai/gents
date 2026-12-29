@@ -6,8 +6,8 @@ import type {
   RuntimeAccessDecisionRequest,
 } from "@source-inc/gents-desktop-client";
 
-import { AgentScreen } from "../src/ui/screens/agent/AgentScreen";
-import { DEVICE_ACCESS_REFRESH_MS } from "../src/ui/screens/agent/SharingPanel";
+import { AgentScreen } from "@/ui/screens/agent/AgentScreen";
+import { DEVICE_ACCESS_REFRESH_MS } from "@/ui/screens/agent/SharingPanel";
 import { node, publish, renderIn, testApp } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 

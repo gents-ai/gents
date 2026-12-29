@@ -6,8 +6,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { unavailableSharing } from "../src/hooks/sharing";
-import { SharedWith } from "../src/ui/screens/SharedWith";
+import { unavailableSharing } from "@/hooks/sharing";
+import { SharedWith } from "@/ui/screens/SharedWith";
 import { node, renderIn, testApp } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 

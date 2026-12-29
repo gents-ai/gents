@@ -3,10 +3,10 @@ import { createRoot } from "react-dom/client";
 import { Button } from "@gents/ui/components/button";
 import { Dialog, DialogContent, DialogTitle } from "@gents/ui/components/dialog";
 import { Sheet, SheetContent, SheetTitle } from "@gents/ui/components/sheet";
-import { useMobileVisualViewport } from "../../src/hooks/useMobileVisualViewport";
-import { useMobileBackSwipe } from "../../src/hooks/useMobileBackSwipe";
-import { EditorSheet } from "../../src/ui/screens/agent/EditorSheet";
-import "../../src/App.css";
+import { useMobileVisualViewport } from "@/hooks/useMobileVisualViewport";
+import { useMobileBackSwipe } from "@/hooks/useMobileBackSwipe";
+import { EditorSheet } from "@/ui/screens/agent/EditorSheet";
+import "@/App.css";
 
 function MobileHarness() {
   const [presses, setPresses] = useState(0);

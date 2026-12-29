@@ -5,11 +5,11 @@ import { Button } from "@gents/ui/components/button";
 import { FieldRow } from "@gents/ui/components/field";
 import { Input } from "@gents/ui/components/input";
 import { Switch } from "@gents/ui/components/switch";
-import { FLAGS } from "@/lib/flags";
-import { SEARCH_FIELD } from "@/lib/textAssist";
-import { preferences, usePreferences, useRelaunchPending } from "@/preferences";
-import { Group } from "../agent/rows";
-import { Hint } from "../Hint";
+import { FLAGS } from "@/ui/lib/flags";
+import { SEARCH_FIELD } from "@/ui/lib/textAssist";
+import { preferences, usePreferences, useRelaunchPending } from "@/ui/preferences";
+import { Group } from "@/ui/screens/agent/rows";
+import { Hint } from "@/ui/screens/Hint";
 
 export function ExperimentalPanel() {
   const settings = usePreferences((p) => p.flags);

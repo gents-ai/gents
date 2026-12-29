@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { shareUnchanged } from "../src/hooks/fleetStore";
+import { shareUnchanged } from "@/hooks/fleetStore";
 
 describe("sharing what a read did not change", () => {
   it("keeps the previous object for every unchanged part, and a new one where it changed", () => {

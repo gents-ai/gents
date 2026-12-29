@@ -1,5 +1,5 @@
-import { FLAGS, type FlagId } from "../../src/ui/lib/flags";
-import { preferences, resetPreferences } from "../../src/ui/preferences";
+import { FLAGS, type FlagId } from "@/ui/lib/flags";
+import { preferences, resetPreferences } from "@/ui/preferences";
 
 /* Imported before the app, whose modules read the experimental features once
    as they load. ?fresh forgets what this browser remembers of earlier visits,

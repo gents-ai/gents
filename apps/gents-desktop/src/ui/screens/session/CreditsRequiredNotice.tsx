@@ -1,10 +1,10 @@
 import { inferenceActivityStatus } from "@source-inc/gents-desktop-chat";
 import { Button } from "@gents/ui/components/button";
-import { useFleet } from "@/hooks/useFleet";
-import { href } from "@/lib/router";
-import { nodeOf } from "../../../hooks/fleetStore";
-import { Notice } from "../../components/Notice";
-import { ProviderLogo } from "../ProviderLogo";
+import { useFleet } from "@/ui/hooks/useFleet";
+import { href } from "@/ui/lib/router";
+import { nodeOf } from "@/hooks/fleetStore";
+import { Notice } from "@/ui/components/Notice";
+import { ProviderLogo } from "@/ui/screens/ProviderLogo";
 
 function useRefusedInference(
   nodeDid: string | null,

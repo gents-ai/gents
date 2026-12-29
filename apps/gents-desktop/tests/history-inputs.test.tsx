@@ -1,6 +1,6 @@
 import { renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useHistoryInputs } from "../src/ui/lib/history-inputs";
+import { useHistoryInputs } from "@/ui/lib/history-inputs";
 
 const history = () => ({
   canBack: true,

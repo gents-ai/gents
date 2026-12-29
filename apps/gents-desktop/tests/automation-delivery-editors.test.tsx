@@ -2,11 +2,11 @@ import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderIn, testApp } from "./app-fixture";
-import { TaskEditor } from "../src/ui/screens/agent/TasksPanel";
-import { TriggerEditor } from "../src/ui/screens/agent/TriggersPanel";
+import { TaskEditor } from "@/ui/screens/agent/TasksPanel";
+import { TriggerEditor } from "@/ui/screens/agent/TriggersPanel";
 import { deployment } from "./config-panel-wiring/fixtures";
 
-vi.mock("@/lib/router", () => ({ href: () => "#", navigate: vi.fn() }));
+vi.mock("@/ui/lib/router", () => ({ href: () => "#", navigate: vi.fn() }));
 afterEach(cleanup);
 
 const harness = () => {

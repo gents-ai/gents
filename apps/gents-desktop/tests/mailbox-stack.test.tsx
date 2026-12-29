@@ -4,8 +4,8 @@ import { expect, it, vi } from "vitest";
 const toast = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast }));
 
-import { CommandKeys } from "../src/ui/commands/dispatch";
-import { MailboxStack } from "../src/ui/screens/MailboxStack";
+import { CommandKeys } from "@/ui/commands/dispatch";
+import { MailboxStack } from "@/ui/screens/MailboxStack";
 import { node, testApp, withApp } from "./app-fixture";
 
 it("says nothing needs the person when ⌘⇧M finds the mailbox empty", () => {

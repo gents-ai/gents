@@ -14,26 +14,26 @@ import type {
   PackSlotProfile,
   PackWireSources,
 } from "@source-inc/gents-desktop-client";
-import { useApp } from "@/app/AppContext";
-import { useWorkingNode } from "@/hooks/useClient";
-import { defaultAgentOf } from "@/lib/agents";
-import type { NodeView } from "../../../hooks/fleetStore";
+import { useApp } from "@/ui/app/AppContext";
+import { useWorkingNode } from "@/ui/hooks/useClient";
+import { defaultAgentOf } from "@/ui/lib/agents";
+import type { NodeView } from "@/hooks/fleetStore";
 import { ChoiceRow } from "./editors";
 import { Group, Row } from "./rows";
 import { WirePackDialog, type WirePackDialogProps } from "./WirePackDialog";
 import { RegistryPack } from "./RegistryPack";
-import { href } from "@/lib/router";
+import { href } from "@/ui/lib/router";
 import { packContents } from "./packContents";
 import { usePackActions } from "./usePackActions";
-import { PackInstallReview } from "../packs/PackInstallReview";
+import { PackInstallReview } from "@/ui/screens/packs/PackInstallReview";
 import { useRegistrySearch } from "./useRegistrySearch";
-import { toastFailure } from "@/lib/failure";
-import { usePackInventory } from "../packs/usePackInventory";
+import { toastFailure } from "@/ui/lib/failure";
+import { usePackInventory } from "@/ui/screens/packs/usePackInventory";
 import {
   readRegistryAccount,
   useRegistryAccount,
   type InstalledPackList,
-} from "../packs/model";
+} from "@/ui/screens/packs/model";
 
 const NO_SOURCES: PackWireSources = { plugins: [], target_packs: [] };
 

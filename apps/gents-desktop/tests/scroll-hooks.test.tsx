@@ -3,14 +3,14 @@ import { useRef } from "react";
 import type { RenderedToolCallView } from "@source-inc/gents-desktop-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { INTENT_MS, useFollowNewest, useScrollEdges } from "../src/ui/lib/scroll";
+import { INTENT_MS, useFollowNewest, useScrollEdges } from "@/ui/lib/scroll";
 import {
   ActivityGroup,
   GroupStateContext,
   useGroupState,
-} from "../src/ui/screens/ActivityGroup";
-import { groupTranscript } from "../src/ui/screens/transcript-groups";
-import { NO_WORKERS } from "../src/ui/screens/workers";
+} from "@/ui/screens/ActivityGroup";
+import { groupTranscript } from "@/ui/screens/transcript-groups";
+import { NO_WORKERS } from "@/ui/screens/workers";
 import { renderIn, testApp } from "./app-fixture";
 
 function Box({

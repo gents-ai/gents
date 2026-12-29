@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RenderedTimelineItem } from "@source-inc/gents-desktop-client";
 import { formatReference, referenceKind } from "@gents/ui/conversation";
-import { recalledParts, sentMessages } from "../src/ui/screens/session/composerHistory";
+import { recalledParts, sentMessages } from "@/ui/screens/session/composerHistory";
 
 const user = (
   requestId: string,

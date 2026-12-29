@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { NodeView } from "../src/hooks/fleetStore";
-import { agentOf, defaultAgentOf } from "../src/ui/lib/agents";
+import type { NodeView } from "@/hooks/fleetStore";
+import { agentOf, defaultAgentOf } from "@/ui/lib/agents";
 
 const node = (nodeDefault: string | null, marked: string) =>
   ({

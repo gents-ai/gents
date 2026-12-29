@@ -2,10 +2,10 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { resetPreferences } from "../src/ui/preferences";
-import { AgentScreen } from "../src/ui/screens/agent/AgentScreen";
-import { historyNote } from "../src/ui/screens/sharing/History";
-import { missingText, resetSharingTab } from "../src/ui/screens/sharing/SharingTabs";
+import { resetPreferences } from "@/ui/preferences";
+import { AgentScreen } from "@/ui/screens/agent/AgentScreen";
+import { historyNote } from "@/ui/screens/sharing/History";
+import { missingText, resetSharingTab } from "@/ui/screens/sharing/SharingTabs";
 import { node, renderIn, testApp, withFlags } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 import {

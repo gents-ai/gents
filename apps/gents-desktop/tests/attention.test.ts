@@ -2,11 +2,11 @@ import { act } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
 
-import { markMenuBar } from "../src/hooks/menuBarMark";
-import type { MenuBarStatus } from "../src/lib/nativeShell";
-import { sessionKeyOf } from "../src/hooks/fleetStore";
-import { mailboxSeen, resetMailboxSeen } from "../src/ui/app/mailboxSeen";
-import { resetSessionViews, seenMarks, sessionViews } from "../src/ui/app/sessionViews";
+import { markMenuBar } from "@/hooks/menuBarMark";
+import type { MenuBarStatus } from "@/lib/nativeShell";
+import { sessionKeyOf } from "@/hooks/fleetStore";
+import { mailboxSeen, resetMailboxSeen } from "@/ui/app/mailboxSeen";
+import { resetSessionViews, seenMarks, sessionViews } from "@/ui/app/sessionViews";
 import { node, publish, testApp } from "./app-fixture";
 
 const NODE = "did:key:z6MkAgent";

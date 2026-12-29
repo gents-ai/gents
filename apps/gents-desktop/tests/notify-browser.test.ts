@@ -13,7 +13,7 @@ it("alerts again when a browser notice takes a tag's place", async () => {
       close() {}
     },
   );
-  const { notifyPlatform } = await import("../src/ui/lib/notify/platform");
+  const { notifyPlatform } = await import("@/ui/lib/notify/platform");
   await notifyPlatform.show({
     title: "Session finished",
     body: "Session a",

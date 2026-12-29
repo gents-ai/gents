@@ -8,14 +8,14 @@ import type {
 import { Button } from "@gents/ui/components/button";
 import { Kbd } from "@gents/ui/components/kbd";
 import { cn } from "@gents/ui/lib/utils";
-import { useApp } from "@/app/AppContext";
-import { toastFailure } from "@/lib/failure";
-import { nodeOf } from "../../../hooks/fleetStore";
-import { useFleet } from "../../hooks/useFleet";
-import { agentName } from "../behavior";
-import { parseQuestion } from "../MailboxQuestion";
-import { Markdown } from "../Markdown";
-import { useMorph } from "@/lib/morph";
+import { useApp } from "@/ui/app/AppContext";
+import { toastFailure } from "@/ui/lib/failure";
+import { nodeOf } from "@/hooks/fleetStore";
+import { useFleet } from "@/ui/hooks/useFleet";
+import { agentName } from "@/ui/screens/behavior";
+import { parseQuestion } from "@/ui/screens/MailboxQuestion";
+import { Markdown } from "@/ui/screens/Markdown";
+import { useMorph } from "@/ui/lib/morph";
 
 /* a field the panel's composer hides as it opens is not one being written in */
 const writingElsewhere = (element: Element | null) =>

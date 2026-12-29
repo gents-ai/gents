@@ -1,6 +1,6 @@
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import type { AgentContext, AgentView } from "@source-inc/gents-desktop-client";
-import { defaultAgentOf } from "@/lib/agents";
+import { defaultAgentOf } from "@/ui/lib/agents";
 
 export const DUPLICATE = "new:duplicate";
 

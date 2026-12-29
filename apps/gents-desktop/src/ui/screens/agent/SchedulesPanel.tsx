@@ -1,4 +1,4 @@
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import { useState } from "react";
 import { deleteBlocker } from "./dependents";
 import { toast } from "sonner";
@@ -26,8 +26,8 @@ import { CrudPanel, sectionRoute, type ItemDraft } from "./CrudPanel";
 import { DeleteButton } from "./ListDetail";
 import { Group } from "./rows";
 import { RowMenu } from "./RowMenu";
-import { toastFailure } from "@/lib/failure";
-import { useApp } from "@/app/AppContext";
+import { toastFailure } from "@/ui/lib/failure";
+import { useApp } from "@/ui/app/AppContext";
 import { tagsInUse } from "./tags";
 
 const INTERVAL = "Interval seconds";

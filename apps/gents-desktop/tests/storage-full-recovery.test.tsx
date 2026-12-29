@@ -6,8 +6,8 @@ import type {
   ManagedServerStatus,
 } from "@source-inc/gents-desktop-client";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
-import { ChatDeliveryFeedback } from "../src/ui/screens/session/ChatDeliveryFeedback";
-import { loadChatDrafts, chatDraftOf, saveChatDraft } from "../src/hooks/chatDrafts";
+import { ChatDeliveryFeedback } from "@/ui/screens/session/ChatDeliveryFeedback";
+import { loadChatDrafts, chatDraftOf, saveChatDraft } from "@/hooks/chatDrafts";
 import { node, renderIn, testApp } from "./app-fixture";
 import { acceptedChat } from "./chat-delivery-fixture";
 import { goalDeliveryStorage } from "./goal-delivery-storage";

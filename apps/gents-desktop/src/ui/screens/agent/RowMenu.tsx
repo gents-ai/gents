@@ -11,10 +11,10 @@ import {
   DropdownMenuTrigger,
 } from "@gents/ui/components/dropdown-menu";
 import { Switch } from "@gents/ui/components/switch";
-import { href, navigate, type Route } from "@/lib/router";
+import { href, navigate, type Route } from "@/ui/lib/router";
 import { ConfirmDelete, NOUNS } from "./ListDetail";
 import type { DeleteBlocker } from "./dependents";
-import { toastFailure } from "@/lib/failure";
+import { toastFailure } from "@/ui/lib/failure";
 
 export function RowMenu({
   name,

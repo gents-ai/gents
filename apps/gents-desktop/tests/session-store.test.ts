@@ -4,11 +4,7 @@ import type {
   DesktopSessionSnapshot,
   RenderedTimelineItem,
 } from "@source-inc/gents-desktop-client";
-import {
-  createSessionStore,
-  holdsRequest,
-  writeSession,
-} from "../src/hooks/sessionStore";
+import { createSessionStore, holdsRequest, writeSession } from "@/hooks/sessionStore";
 
 const user = (requestId: string) =>
   ({

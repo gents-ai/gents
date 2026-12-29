@@ -1,10 +1,10 @@
 import { useLayoutEffect, useMemo, useState } from "react";
 import { FileDiff } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
-import type { SurfaceContext } from "@/app/surfaces";
-import { useSelectedSessionValue } from "@/hooks/useSelectedSession";
-import { useFlag } from "@/preferences";
-import type { SessionScope } from "../../lib/recordedFiles";
+import type { SurfaceContext } from "@/ui/app/surfaces";
+import { useSelectedSessionValue } from "@/ui/hooks/useSelectedSession";
+import { useFlag } from "@/ui/preferences";
+import type { SessionScope } from "@/lib/recordedFiles";
 import {
   changesView,
   preferShown,

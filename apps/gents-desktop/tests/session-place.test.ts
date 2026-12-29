@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { resetSessionViews, sessionViews } from "../src/ui/app/sessionViews";
+import { resetSessionViews, sessionViews } from "@/ui/app/sessionViews";
 
 const at = (offset: number) => ({ key: "row", offset, sequence: 3 });
 
