@@ -178,6 +178,7 @@ pub(super) async fn render_request_context_message(
         creation.cause,
         creation.opening,
         skill_reminders,
+        Some(request.session_id.as_str()),
         Some(&current_time),
     )
     .map(|body| Message::user(format!("<context>\n{body}\n</context>"))))

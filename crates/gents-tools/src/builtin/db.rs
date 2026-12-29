@@ -411,12 +411,6 @@ impl DbTool {
         dash_help: bool,
         options: &Map<String, Value>,
     ) -> Result<String, DbError> {
-        let Some(p2p) = &self.p2p else {
-            return Err(db_error(
-                self.ungranted_domain_message("p2p", "Tools.built_ins.enable_p2p_tool"),
-                self.grant_recovery_for("p2p"),
-            ));
-        };
         if !dash_help && !options.is_empty() {
             let mut help_argv = vec!["help".to_owned(), "p2p".to_owned()];
             help_argv.extend(topic.into_iter().map(str::to_owned));
@@ -431,8 +425,19 @@ impl DbTool {
                 json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "p2p"]}}),
             ));
         }
-        crate::builtin::p2p::help_reply(topic.first().copied(), p2p.mutates_enabled())
-            .map_err(|error| DbError::Refusal(error.to_string()))
+        let mutates = self.p2p.as_ref().is_some_and(P2pTool::mutates_enabled);
+        let reply = crate::builtin::p2p::help_reply(topic.first().copied(), mutates)
+            .map_err(|error| DbError::Refusal(error.to_string()))?;
+        if self.p2p.is_none() {
+            let mut payload: Value = serde_json::from_str(&reply)
+                .map_err(|error| DbError::Refusal(error.to_string()))?;
+            payload["granted"] = json!(false);
+            payload["grant_guidance"] =
+                json!(self.ungranted_domain_message("p2p", "Tools.built_ins.enable_p2p_tool"));
+            return serde_json::to_string(&payload)
+                .map_err(|error| DbError::Refusal(error.to_string()));
+        }
+        Ok(reply)
     }
 
     fn dispatch_help(&self, args: DbParams) -> Result<String, DbError> {
