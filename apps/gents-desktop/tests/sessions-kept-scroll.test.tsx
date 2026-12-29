@@ -1,9 +1,9 @@
 import { act, cleanup, fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import { SessionsScreen } from "../src/ui/screens/SessionsScreen";
-import { resetListViews } from "../src/ui/app/listViews";
-import { navigate, type Route } from "../src/ui/lib/router";
+import { SessionsScreen } from "@/ui/screens/SessionsScreen";
+import { resetListViews } from "@/ui/app/listViews";
+import { navigate, type Route } from "@/ui/lib/router";
 import { node, renderRouted, testApp } from "./app-fixture";
 
 const summary = (nodeDid: string, sessionId: string) =>

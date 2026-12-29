@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { MailboxScreen } from "../src/ui/screens/MailboxScreen";
+import { MailboxScreen } from "@/ui/screens/MailboxScreen";
 import { testApp, withApp } from "./app-fixture";
 
 describe("empty mailbox", () => {

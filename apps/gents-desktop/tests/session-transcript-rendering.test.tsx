@@ -2,11 +2,11 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { DesktopSessionSnapshot } from "@source-inc/gents-desktop-client";
-import { SETTLE_MS } from "../src/ui/screens/stream-reveal";
+import { SETTLE_MS } from "@/ui/screens/stream-reveal";
 
 const markdownRender = vi.hoisted(() => vi.fn());
 
-vi.mock("../src/ui/screens/Markdown", () => ({
+vi.mock("@/ui/screens/Markdown", () => ({
   CopyButton: () => null,
   Markdown: ({ children }: { children: string }) => {
     markdownRender(children);
@@ -14,12 +14,12 @@ vi.mock("../src/ui/screens/Markdown", () => ({
   },
 }));
 
-import { TranscriptPanel } from "../src/ui/screens/Transcript";
-import { ToolBody } from "../src/ui/screens/tool-views";
+import { TranscriptPanel } from "@/ui/screens/Transcript";
+import { ToolBody } from "@/ui/screens/tool-views";
 import { renderIn, testApp } from "./app-fixture";
 import { assistantMessage, liveAssistant, sessionSnapshot } from "./timeline-fixture";
-import { NO_PARENT } from "../src/ui/screens/parentWork";
-import { NO_WORKERS } from "../src/ui/screens/workers";
+import { NO_PARENT } from "@/ui/screens/parentWork";
+import { NO_WORKERS } from "@/ui/screens/workers";
 
 const UNRELATED = {
   workers: NO_WORKERS,

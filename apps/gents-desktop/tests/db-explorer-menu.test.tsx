@@ -2,7 +2,7 @@ import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { SettingsScreen } from "../src/ui/screens/settings/SettingsScreen";
+import { SettingsScreen } from "@/ui/screens/settings/SettingsScreen";
 import { renderIn, testApp } from "./app-fixture";
 
 function renderDeveloper(openDbExplorer?: () => Promise<string>) {

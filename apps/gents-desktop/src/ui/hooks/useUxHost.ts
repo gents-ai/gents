@@ -5,10 +5,10 @@
    here re-renders; the route is kept current through a ref. Called from
    App's reactions leaf. */
 import { useEffect, useRef } from "react";
-import type { DesktopApp, DesktopBridge } from "../../hooks/desktopApp";
-import { nodeOf } from "../../hooks/fleetStore";
-import { fleetNodes } from "@/lib/scope";
-import { href, navigate, useRoute, type Route } from "@/lib/router";
+import type { DesktopApp, DesktopBridge } from "@/hooks/desktopApp";
+import { nodeOf } from "@/hooks/fleetStore";
+import { fleetNodes } from "@/ui/lib/scope";
+import { href, navigate, useRoute, type Route } from "@/ui/lib/router";
 import {
   confirmEvalOAuthLaunch,
   confirmPluginMessage,
@@ -17,30 +17,30 @@ import {
   onWindowFocused,
   pickDirectory,
   revealInFolder,
-} from "../../lib/nativeShell";
-import { openEvalTrialTab, openEvalTrialTabs } from "@/screens/eval/evalTrialTabs";
-import { supportsLocalManagedServer } from "../../lib/shellPlatform";
-import { errorText } from "../../lib/errorText";
+} from "@/lib/nativeShell";
+import { openEvalTrialTab, openEvalTrialTabs } from "@/ui/screens/eval/evalTrialTabs";
+import { supportsLocalManagedServer } from "@/lib/shellPlatform";
+import { errorText } from "@/lib/errorText";
 import { toast } from "sonner";
-import { discoverBundledUxPlugins } from "@/contrib/bundled";
-import { emitClientUpdated } from "@/contrib/events";
-import { installUxHost, type UxHost } from "@/contrib/plugin";
-import { createPluginNotifier, pluginNotifyDefaults } from "@/lib/notify/plugins";
-import { followOtherWindowsDecisions } from "@/contrib/plugins-store";
+import { discoverBundledUxPlugins } from "@/ui/contrib/bundled";
+import { emitClientUpdated } from "@/ui/contrib/events";
+import { installUxHost, type UxHost } from "@/ui/contrib/plugin";
+import { createPluginNotifier, pluginNotifyDefaults } from "@/ui/lib/notify/plugins";
+import { followOtherWindowsDecisions } from "@/ui/contrib/plugins-store";
 import {
   configureUxDoors,
   followOtherWindowsPackChanges,
   followSelectedUxNode,
   rescanRuntimeUxPluginsSoon,
   scanRuntimeUxPlugins,
-} from "@/contrib/runtime-door";
+} from "@/ui/contrib/runtime-door";
 import type {
   DesktopClientUpdatedEvent,
   EvalCatalogDefinitionSummary,
   EvalLaunchRequest,
   EvalProfileOption,
 } from "@source-inc/gents-desktop-client";
-import type { UxEvalLaunchInput } from "@/sandbox/contract";
+import type { UxEvalLaunchInput } from "@/ui/sandbox/contract";
 
 /* the gate on ctx.send and os.openExternal: a plugin posts a turn in the
    user's name, or carries data out of the app in a URL, so either must

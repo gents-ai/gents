@@ -8,17 +8,17 @@ import { useEffect, useState } from "react";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { NavPanel } from "@/app/RailFlyout";
-import { Rail } from "@/app/Rail";
-import { registry } from "@/contrib/registry";
+import { NavPanel } from "@/ui/app/RailFlyout";
+import { Rail } from "@/ui/app/Rail";
+import { registry } from "@/ui/contrib/registry";
 import {
   AGENT_SECTIONS_AREA,
   NAV_AREA,
   type AgentSectionData,
   type AgentSectionProps,
-} from "@/contrib/types";
-import type { NavContext, NavItem } from "@/app/navRegistry";
-import { AgentScreen } from "@/screens/agent/AgentScreen";
+} from "@/ui/contrib/types";
+import type { NavContext, NavItem } from "@/ui/app/navRegistry";
+import { AgentScreen } from "@/ui/screens/agent/AgentScreen";
 import { node, publish, renderIn, testApp } from "./app-fixture";
 
 const disposers: Array<() => void> = [];

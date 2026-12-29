@@ -5,8 +5,8 @@ import {
   movedCredential,
   isPool,
   poolAccounts,
-} from "../src/ui/screens/agent/backendRotation";
-import { isSubscriptionKind } from "../src/ui/screens/agent/inferenceKinds";
+} from "@/ui/screens/agent/backendRotation";
+import { isSubscriptionKind } from "@/ui/screens/agent/inferenceKinds";
 
 const backend = (authKind: string, accountRef: string | null = null) => ({
   authKind,

@@ -1,5 +1,5 @@
 import { expect, gotoHarness, test, type Page } from "./desktopTest";
-import { chatDraftKey, chatDraftOf } from "../../src/hooks/chatDrafts";
+import { chatDraftKey, chatDraftOf } from "@/hooks/chatDrafts";
 
 async function openMailbox(page: Page) {
   const link = page.getByRole("link", { name: /^Mailbox(?:\s+\d+)?$/ });

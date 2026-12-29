@@ -6,8 +6,8 @@ use gents_store::config_client::ConfigAccess;
 impl ConfigCommandTool {
     pub(super) async fn mcp_inventory(&self, limit: usize, cursor: Option<&str>) -> Result<String> {
         anyhow::ensure!(
-            (1..=50).contains(&limit),
-            "--limit must be between 1 and 50"
+            (1..=100).contains(&limit),
+            "--limit must be between 1 and 100"
         );
         let (mut rows, total) = ConfigAccess::transact_local_readonly(
             &self.node,

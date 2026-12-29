@@ -2,7 +2,7 @@ import { StrictMode } from "react";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DesktopApp } from "../src/hooks/desktopApp";
+import type { DesktopApp } from "@/hooks/desktopApp";
 import { publish, renderIn, testApp } from "./app-fixture";
 
 import {
@@ -10,8 +10,8 @@ import {
   type InferenceDiscoveryRequest,
   type ManagedServerStatus,
 } from "@source-inc/gents-desktop-client";
-import { setupErrorMessage } from "../src/lib/setupErrors";
-import { SetupScreen } from "../src/ui/screens/setup/SetupScreen";
+import { setupErrorMessage } from "@/lib/setupErrors";
+import { SetupScreen } from "@/ui/screens/setup/SetupScreen";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 import { createDesktopUiHarness } from "./ui-harness/desktopHarness";
 

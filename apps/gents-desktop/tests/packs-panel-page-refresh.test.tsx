@@ -2,14 +2,14 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PacksPanel } from "../src/ui/screens/agent/PacksPanel";
-import { UxPluginsPanel } from "../src/ui/screens/agent/UxPluginsPanel";
-import { resetUxPluginStore } from "../src/ui/contrib/plugins-store";
+import { PacksPanel } from "@/ui/screens/agent/PacksPanel";
+import { UxPluginsPanel } from "@/ui/screens/agent/UxPluginsPanel";
+import { resetUxPluginStore } from "@/ui/contrib/plugins-store";
 import { renderIn, testApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 
 const scan = vi.hoisted(() => vi.fn(async (_pack: string) => {}));
-vi.mock("../src/ui/contrib/runtime-door", () => ({
+vi.mock("@/ui/contrib/runtime-door", () => ({
   refreshRuntimePackUxPlugins: scan,
 }));
 vi.mock("sonner", () => ({
@@ -148,8 +148,8 @@ describe("pack page discovery", () => {
 
 describe("a node whose pages cannot be read", () => {
   it("shows the reason on a row of the plugins panel", async () => {
-    const door = await vi.importActual<typeof import("../src/ui/contrib/runtime-door")>(
-      "../src/ui/contrib/runtime-door",
+    const door = await vi.importActual<typeof import("@/ui/contrib/runtime-door")>(
+      "@/ui/contrib/runtime-door",
     );
     resetUxPluginStore();
     door.resetRuntimeDoor();

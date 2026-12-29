@@ -514,7 +514,8 @@ fn tool_outcome_state(outcome: &gents_loop::tool_call_lifecycle::ToolOutcome) ->
     match outcome {
         gents_loop::tool_call_lifecycle::ToolOutcome::Completed(_) => "completed",
         gents_loop::tool_call_lifecycle::ToolOutcome::Failed { .. } => "failed",
-        gents_loop::tool_call_lifecycle::ToolOutcome::TimedOut { .. } => "timedOut",
+        gents_loop::tool_call_lifecycle::ToolOutcome::TimedOut { .. }
+        | gents_loop::tool_call_lifecycle::ToolOutcome::CommandTimedOut { .. } => "timedOut",
         gents_loop::tool_call_lifecycle::ToolOutcome::Cancelled => "cancelled",
     }
 }
@@ -1772,18 +1773,14 @@ async fn bash_per_call_timeout_is_a_recoverable_typed_failure_with_metadata() {
     .await;
 
     match outcome {
-        gents_loop::tool_call_lifecycle::ToolOutcome::Failed { class, text, .. } => {
-            assert_eq!(
-                class,
-                gents_loop::tool_call_lifecycle::FailureClass::External
-            );
+        gents_loop::tool_call_lifecycle::ToolOutcome::CommandTimedOut { text } => {
             let meta = compact_exec_meta(&text);
             assert_eq!(meta["ok"], false);
             assert_eq!(meta["status"], "timeout");
             assert_eq!(meta["timed_out"], true);
             assert!(meta["exit_code"].is_null());
         }
-        other => panic!("per-call timeout must be a recoverable typed failure, got {other:?}"),
+        other => panic!("per-call timeout must resolve to CommandTimedOut, got {other:?}"),
     }
 }
 
@@ -1877,13 +1874,9 @@ async fn unrestricted_bash_timeout_kills_descendants_and_returns_promptly() {
             panic!("bash timeout hung while a descendant held its output pipes open");
         }
     };
-    let gents_loop::tool_call_lifecycle::ToolOutcome::Failed {
-        class: gents_loop::tool_call_lifecycle::FailureClass::External,
-        text: output,
-        ..
-    } = outcome
+    let gents_loop::tool_call_lifecycle::ToolOutcome::CommandTimedOut { text: output } = outcome
     else {
-        panic!("background process-tree timeout must be typed failed, got {outcome:?}");
+        panic!("process-tree timeout must resolve to CommandTimedOut, got {outcome:?}");
     };
 
     let meta = compact_exec_meta(&output);
@@ -1920,13 +1913,9 @@ async fn unrestricted_bash_timeout_keeps_output_printed_before_the_timeout() {
     let outcome = nuclei::time::timeout(Duration::from_secs(10), call)
         .await
         .expect("timed-out bash call must return promptly");
-    let gents_loop::tool_call_lifecycle::ToolOutcome::Failed {
-        class: gents_loop::tool_call_lifecycle::FailureClass::External,
-        text: output,
-        ..
-    } = outcome
+    let gents_loop::tool_call_lifecycle::ToolOutcome::CommandTimedOut { text: output } = outcome
     else {
-        panic!("per-call timeout must be a recoverable typed failure, got {outcome:?}");
+        panic!("per-call timeout must resolve to CommandTimedOut, got {outcome:?}");
     };
 
     let meta = compact_exec_meta(&output);
@@ -2818,11 +2807,10 @@ async fn edit_file_batch_refusal_text_names_every_problem_and_where_edits_collid
     let (output, file) = edit_in("gents-edit-batch-refusal-text", content, args).await;
     assert_eq!(
         output.expect_err("refused").to_string(),
-        "edit refused 4 of 5 edits in a.txt; nothing was written.\n\
+        "edit refused 3 of 5 edits in a.txt; nothing was written.\n\
          edits[0]: old_text was not found. Closest match (80% similar) at line 2:\n\
          \x20 your text: b = 9\n\
          \x20 file has:  b = 2\n\
-         edits[1]: replaces text with identical text.\n\
          edits[2] and edits[3] overlap at lines 4-5; merge them into one edit or narrow one of them.\n\
          Resend the whole call with those edits rebuilt from the current content; \
          next call: read {\"path\":\"a.txt\"}"

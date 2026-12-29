@@ -24,17 +24,21 @@ import { Button } from "@gents/ui/components/button";
 import { cn } from "@gents/ui/lib/utils";
 import { toast } from "sonner";
 
-import { copyText } from "@/lib/clipboard";
-import { revealInFolder } from "../../../lib/nativeShell";
+import { copyText } from "@/ui/lib/clipboard";
+import { revealInFolder } from "@/lib/nativeShell";
 import {
   classifyVerdictOutcome,
   type EvalStageStep,
   type LiveTrialSlot,
 } from "./evalTranscriptAdapter";
-import { toastFailure } from "@/lib/failure";
+import { toastFailure } from "@/ui/lib/failure";
 
 export type SharedRunStreamStatus =
-  "connecting" | "live" | "reconnecting" | "complete" | "unavailable";
+  | "connecting"
+  | "live"
+  | "reconnecting"
+  | "complete"
+  | "unavailable";
 
 function formatScoreBp(bp: number | null | undefined): string | null {
   if (typeof bp !== "number") return null;

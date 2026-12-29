@@ -1,14 +1,14 @@
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import { SessionsScreen } from "../src/ui/screens/SessionsScreen";
-import { resetListViews } from "../src/ui/app/listViews";
+import { SessionsScreen } from "@/ui/screens/SessionsScreen";
+import { resetListViews } from "@/ui/app/listViews";
 import { node, publish, renderIn, testApp } from "./app-fixture";
 
 /* every row draws one of these, so it counts the rows' own draws */
 const drawn = vi.hoisted(() => [] as string[]);
-vi.mock("../src/ui/screens/StartedCount", async (original) => ({
-  ...(await original<typeof import("../src/ui/screens/StartedCount")>()),
+vi.mock("@/ui/screens/StartedCount", async (original) => ({
+  ...(await original<typeof import("@/ui/screens/StartedCount")>()),
   StartedCount: ({ session }: { session: SessionSummary }) => {
     drawn.push(session.sessionId);
     return null;

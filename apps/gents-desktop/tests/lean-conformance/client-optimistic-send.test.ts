@@ -5,13 +5,10 @@ import type {
   DesktopSessionSnapshot,
 } from "@source-inc/gents-desktop-client";
 
-import {
-  CHAT_SEND_DEADLINE_MS,
-  observeLandedChatSends,
-} from "../../src/hooks/chatDelivery";
-import { writeSession } from "../../src/hooks/sessionStore";
-import { keepSendDeadlineClock } from "../../src/hooks/sendDeadlineClock";
-import { loadChatDrafts } from "../../src/hooks/chatDrafts";
+import { CHAT_SEND_DEADLINE_MS, observeLandedChatSends } from "@/hooks/chatDelivery";
+import { writeSession } from "@/hooks/sessionStore";
+import { keepSendDeadlineClock } from "@/hooks/sendDeadlineClock";
+import { loadChatDrafts } from "@/hooks/chatDrafts";
 import {
   deliveryAffordances,
   resendRefused,
@@ -20,7 +17,7 @@ import {
   type DeliveryAffordances,
   type KeptRow,
   type SendStatus,
-} from "../../src/hooks/chatDeliveryView";
+} from "@/hooks/chatDeliveryView";
 import { acceptedChat, chatDeliveryFixture } from "../chat-delivery-fixture";
 import { goalDeliveryStorage } from "../goal-delivery-storage";
 import { runLeanGeneratorJson } from "./leanGenerator";

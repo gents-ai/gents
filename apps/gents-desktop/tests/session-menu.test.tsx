@@ -8,24 +8,24 @@ import type {
   SessionSummary,
 } from "@source-inc/gents-desktop-client";
 
-import { SessionsScreen } from "../src/ui/screens/SessionsScreen";
-import { SessionScreen } from "../src/ui/screens/SessionScreen";
-import { resetListViews } from "../src/ui/app/listViews";
-import { resetSessionViews } from "../src/ui/app/sessionViews";
-import { resetPreferences } from "../src/ui/preferences";
-import { sessionMarkdown } from "../src/ui/lib/session-markdown";
-import { closeFind } from "../src/ui/screens/session/find";
-import { MOD } from "../src/ui/screens/shortcutKeys";
-import type { DesktopApp } from "../src/hooks/desktopApp";
-import { href, type Route } from "../src/ui/lib/router";
+import { SessionsScreen } from "@/ui/screens/SessionsScreen";
+import { SessionScreen } from "@/ui/screens/SessionScreen";
+import { resetListViews } from "@/ui/app/listViews";
+import { resetSessionViews } from "@/ui/app/sessionViews";
+import { resetPreferences } from "@/ui/preferences";
+import { sessionMarkdown } from "@/ui/lib/session-markdown";
+import { closeFind } from "@/ui/screens/session/find";
+import { MOD } from "@/ui/screens/shortcutKeys";
+import type { DesktopApp } from "@/hooks/desktopApp";
+import { href, type Route } from "@/ui/lib/router";
 import { node, renderRouted, testApp, withApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 
-vi.mock("../src/ui/screens/Markdown", () => ({
+vi.mock("@/ui/screens/Markdown", () => ({
   CopyButton: () => null,
   Markdown: ({ children }: { children: string }) => <div>{children}</div>,
 }));
-vi.mock("../src/ui/screens/BehaviorPicker", () => ({ AgentPicker: () => null }));
+vi.mock("@/ui/screens/BehaviorPicker", () => ({ AgentPicker: () => null }));
 const toast = vi.hoisted(() => Object.assign(vi.fn(), { error: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
 vi.stubGlobal(

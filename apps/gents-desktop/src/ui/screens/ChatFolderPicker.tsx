@@ -13,13 +13,17 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@gents/ui/components/dropdown-menu";
-import { useApp } from "../app/AppContext";
+import { useApp } from "@/ui/app/AppContext";
 import { Hint } from "./Hint";
-import { useChatFolder, useFolderOffered, useRecentFolders } from "../hooks/useClient";
-import { useHomeFolder } from "../hooks/useHomeFolder";
-import { toastFailure } from "../lib/failure";
-import { distinctNames, pathName, shortPath } from "../lib/paths";
-import { canPickDirectory, pickDirectory } from "../../lib/nativeShell";
+import {
+  useChatFolder,
+  useFolderOffered,
+  useRecentFolders,
+} from "@/ui/hooks/useClient";
+import { useHomeFolder } from "@/ui/hooks/useHomeFolder";
+import { toastFailure } from "@/ui/lib/failure";
+import { distinctNames, pathName, shortPath } from "@/ui/lib/paths";
+import { canPickDirectory, pickDirectory } from "@/lib/nativeShell";
 
 const NONE = "";
 

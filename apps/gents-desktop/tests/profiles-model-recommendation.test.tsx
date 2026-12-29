@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { renderIn, testApp } from "./app-fixture";
 
 import type { InferenceModelRecommendation } from "@source-inc/gents-desktop-client";
-import { ProfilesPanel } from "../src/ui/screens/agent/ProfilesPanel";
+import { ProfilesPanel } from "@/ui/screens/agent/ProfilesPanel";
 import { deployment as fixture } from "./config-panel-wiring/fixtures";
 import { deferred } from "./deferred";
 

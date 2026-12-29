@@ -1,10 +1,10 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
-import { NodeNavigationGuard } from "../src/ui/app/NodeNavigationGuard";
-import { useFollowRoute } from "../src/ui/hooks/useFollowRoute";
-import { href, interceptNavClicks, navigate, type Route } from "../src/ui/lib/router";
-import { writeAttachments, writeDraft } from "../src/hooks/draftStore";
+import { NodeNavigationGuard } from "@/ui/app/NodeNavigationGuard";
+import { useFollowRoute } from "@/ui/hooks/useFollowRoute";
+import { href, interceptNavClicks, navigate, type Route } from "@/ui/lib/router";
+import { writeAttachments, writeDraft } from "@/hooks/draftStore";
 import { node, renderRouted, testApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 

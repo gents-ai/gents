@@ -72,6 +72,27 @@ impl AccountSnapshot {
             .collect()
     }
 
+    /// Every enabled backend that can serve `account`, including both direct
+    /// single-account `NodeOAuth` bindings and `NodeOAuthPool` backends for
+    /// `account.provider`.
+    pub fn account_serving_backends(&self, account: &AccountSummary) -> Vec<&InferenceBackend> {
+        self.backends
+            .iter()
+            .filter(|backend| backend.enabled)
+            .filter(|backend| match backend_account(backend, &self.accounts) {
+                Some(found) => {
+                    found.is_some_and(|found| found.credential_id == account.credential_id)
+                }
+                None => {
+                    matches!(
+                        backend.auth,
+                        gents_documents::BackendAuth::NodeOAuthPool { .. }
+                    ) && backend.provider_kind.oauth_provider() == Some(account.provider.as_str())
+                }
+            })
+            .collect()
+    }
+
     pub fn account_profiles(&self, account: &AccountSummary) -> Vec<String> {
         self.profiles_on(&self.account_backends(account))
     }

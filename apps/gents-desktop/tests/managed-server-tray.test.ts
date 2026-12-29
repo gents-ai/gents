@@ -3,8 +3,8 @@ import type { DesktopApiAdapter } from "@source-inc/gents-desktop-client";
 import {
   installManagedServerTrayListeners,
   MANAGED_SERVER_TRAY_START_EVENT,
-} from "../src/lib/managedServerTray";
-import { trayServerFor } from "../src/hooks/useManagedServerTrayControls";
+} from "@/lib/managedServerTray";
+import { trayServerFor } from "@/hooks/useManagedServerTrayControls";
 import { testApp } from "./app-fixture";
 
 const stopped = {

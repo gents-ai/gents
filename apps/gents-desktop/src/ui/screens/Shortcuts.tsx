@@ -7,23 +7,23 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@gents/ui/components/dialog";
-import { useChosenKeys } from "@/commands/keys";
-import { currentRoute, navigate } from "@/lib/router";
+import { useChosenKeys } from "@/ui/commands/keys";
+import { currentRoute, navigate } from "@/ui/lib/router";
 import { COMMAND_GROUPS, fixedKeys } from "./fixedKeys";
-import { useHomeDid, useSelectedNodeDid } from "@/hooks/useClient";
+import { useHomeDid, useSelectedNodeDid } from "@/ui/hooks/useClient";
 import { ArrowLeft, ArrowRight, BellDot, History, PanelLeft } from "lucide-react";
-import { sidebar } from "@/app/sidebarChange";
-import { useApp } from "@/app/AppContext";
-import { switchToNode } from "@/app/NodeSwitcher";
-import { previousNode } from "../../hooks/activeNode";
-import { sessionBack, sessionForward, stepTo } from "../../hooks/sessionTrail";
-import { seenMarks } from "@/app/sessionViews";
-import { isNew } from "@/lib/seen";
-import { defaultScope, recentInScope, scopeContextOf } from "@/lib/scope";
-import { nodeOf, sessionKeyOf } from "../../hooks/fleetStore";
-import "@/commands/app";
-import { keysOf, useCommand, useCommands, type Command } from "@/commands/commands";
-import { useCommandKeys } from "@/commands/dispatch";
+import { sidebar } from "@/ui/app/sidebarChange";
+import { useApp } from "@/ui/app/AppContext";
+import { switchToNode } from "@/ui/app/NodeSwitcher";
+import { previousNode } from "@/hooks/activeNode";
+import { sessionBack, sessionForward, stepTo } from "@/hooks/sessionTrail";
+import { seenMarks } from "@/ui/app/sessionViews";
+import { isNew } from "@/ui/lib/seen";
+import { defaultScope, recentInScope, scopeContextOf } from "@/ui/lib/scope";
+import { nodeOf, sessionKeyOf } from "@/hooks/fleetStore";
+import "@/ui/commands/app";
+import { keysOf, useCommand, useCommands, type Command } from "@/ui/commands/commands";
+import { useCommandKeys } from "@/ui/commands/dispatch";
 import "./SearchPalette";
 import { ChordCaps, WrittenKeycaps } from "./settings/KeyEditor";
 import { IN_DESKTOP, IS_MAC } from "./shortcutKeys";

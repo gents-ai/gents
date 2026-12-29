@@ -3,10 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { clearCommands, registerCommand } from "../src/ui/commands/commands";
-import { dispatchKey } from "../src/ui/commands/dispatch";
-import { preferences, resetPreferences } from "../src/ui/preferences";
-import { KeyTip } from "../src/ui/screens/session/KeyTip";
+import { clearCommands, registerCommand } from "@/ui/commands/commands";
+import { dispatchKey } from "@/ui/commands/dispatch";
+import { preferences, resetPreferences } from "@/ui/preferences";
+import { KeyTip } from "@/ui/screens/session/KeyTip";
 
 const search = () =>
   registerCommand({

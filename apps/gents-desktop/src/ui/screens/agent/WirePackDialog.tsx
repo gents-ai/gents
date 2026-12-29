@@ -23,8 +23,8 @@ import type {
   PackWireEntry,
   WirePolicyWarning,
 } from "@source-inc/gents-desktop-client";
-import { useApp } from "@/app/AppContext";
-import { useCopied } from "@/lib/clipboard";
+import { useApp } from "@/ui/app/AppContext";
+import { useCopied } from "@/ui/lib/clipboard";
 
 export type WirePackDialogProps = {
   /** the plugin to wire, `<namespace>/<name>` */

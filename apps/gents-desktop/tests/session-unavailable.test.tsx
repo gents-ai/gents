@@ -2,17 +2,17 @@ import { act, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup } from "@testing-library/react";
 import { BridgeInvokeError } from "@source-inc/gents-desktop-client";
-import { OPEN_ON_WAIT_MS } from "../src/hooks/selectionReconcile";
-import { writeSessionLoad } from "../src/hooks/sessionStore";
-import { chat } from "../src/hooks/chatStore";
+import { OPEN_ON_WAIT_MS } from "@/hooks/selectionReconcile";
+import { writeSessionLoad } from "@/hooks/sessionStore";
+import { chat } from "@/hooks/chatStore";
 import {
   SessionUnavailable,
   missingSessionText,
   sessionReport,
   useSessionAbsence,
-} from "../src/ui/screens/session/SessionUnavailable";
-import { useFollowRoute } from "../src/ui/hooks/useFollowRoute";
-import { SessionScreen } from "../src/ui/screens/SessionScreen";
+} from "@/ui/screens/session/SessionUnavailable";
+import { useFollowRoute } from "@/ui/hooks/useFollowRoute";
+import { SessionScreen } from "@/ui/screens/SessionScreen";
 import { node, publish, renderIn, testApp } from "./app-fixture";
 
 const NODE = node().nodeDid;

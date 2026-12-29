@@ -4,8 +4,8 @@ import type {
   AgentIdentityBinding,
 } from "@source-inc/gents-desktop-client";
 
-import type { NodeView } from "../../../hooks/fleetStore";
-import type { ShellActions } from "@/../hooks/shellActions";
+import type { NodeView } from "@/hooks/fleetStore";
+import type { ShellActions } from "@/hooks/shellActions";
 import {
   contextFields,
   freshName,

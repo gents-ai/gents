@@ -2,11 +2,11 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 
-import { resetListViews } from "../src/ui/app/listViews";
-import { href, type Route } from "../src/ui/lib/router";
-import { sessionTask } from "../src/ui/lib/session-task";
-import { StartedByAutomation } from "../src/ui/screens/SessionHeader";
-import { SessionsScreen } from "../src/ui/screens/SessionsScreen";
+import { resetListViews } from "@/ui/app/listViews";
+import { href, type Route } from "@/ui/lib/router";
+import { sessionTask } from "@/ui/lib/session-task";
+import { StartedByAutomation } from "@/ui/screens/SessionHeader";
+import { SessionsScreen } from "@/ui/screens/SessionsScreen";
 import { node, publish, renderRouted, testApp } from "./app-fixture";
 import { createDesktopUiHarness } from "./ui-harness/desktopHarness";
 

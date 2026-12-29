@@ -1,8 +1,8 @@
 import { useStore } from "zustand";
 
-import { sharedStore } from "@/lib/sharedStore";
-import type { SessionScope } from "../../lib/recordedFiles";
-import { isLater } from "../lib/sessionReview";
+import { sharedStore } from "@/ui/lib/sharedStore";
+import type { SessionScope } from "@/lib/recordedFiles";
+import { isLater } from "@/ui/lib/sessionReview";
 
 /** How far a person has reviewed one file of a session on this device: its
     last edit they kept or undid, by tool call, and when the runtime made

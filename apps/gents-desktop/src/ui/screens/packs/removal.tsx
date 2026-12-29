@@ -4,11 +4,11 @@
    tools only when that refusal is the one that stopped it. */
 import { toast } from "sonner";
 import type { PackWireSources } from "@source-inc/gents-desktop-client";
-import type { NodeView } from "../../../hooks/fleetStore";
-import { agentName } from "../behavior";
-import { toolsUsers } from "../agent/ToolsSummary";
-import { packOrigin } from "../agent/ListDetail";
-import { ErrorDetail } from "@/components/ErrorDetail";
+import type { NodeView } from "@/hooks/fleetStore";
+import { agentName } from "@/ui/screens/behavior";
+import { toolsUsers } from "@/ui/screens/agent/ToolsSummary";
+import { packOrigin } from "@/ui/screens/agent/ListDetail";
+import { ErrorDetail } from "@/ui/components/ErrorDetail";
 import { shortName } from "./model";
 
 /** One agent whose tools select some of a pack's plugins. */

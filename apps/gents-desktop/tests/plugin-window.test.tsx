@@ -18,33 +18,33 @@ import type {
   DesktopClientSnapshot,
 } from "@source-inc/gents-desktop-client";
 
-import App from "../src/App";
-import { createUxContext } from "@/contrib/plugin";
+import App from "@/App";
+import { createUxContext } from "@/ui/contrib/plugin";
 import {
   followOtherWindowsDecisions,
   publishUxPlugin,
   patchUxPlugin,
   resetUxPluginStore,
   uxPluginRecords,
-} from "@/contrib/plugins-store";
+} from "@/ui/contrib/plugins-store";
 import {
   configureUxDoors,
   followOtherWindowsPackChanges,
   refreshRuntimePackUxPlugins,
   resetRuntimeDoor,
-} from "@/contrib/runtime-door";
-import { PLUGIN_PAGE_AREA } from "@/contrib/types";
+} from "@/ui/contrib/runtime-door";
+import { PLUGIN_PAGE_AREA } from "@/ui/contrib/types";
 import {
   pluginWindowStart,
   useClosesWhenPluginGone,
   useMainNavigation,
   usePluginWindowOpen,
-} from "@/app/pluginWindow";
-import { useOpenedPlaces } from "@/app/useOpenedPlaces";
-import { paceDefaults } from "@/lib/notify/pace";
-import { buildUxHost, resetUxDoors } from "@/hooks/useUxHost";
-import { href } from "@/lib/router";
-import { PluginPageScreen } from "@/screens/PluginPageScreen";
+} from "@/ui/app/pluginWindow";
+import { useOpenedPlaces } from "@/ui/app/useOpenedPlaces";
+import { paceDefaults } from "@/ui/lib/notify/pace";
+import { buildUxHost, resetUxDoors } from "@/ui/hooks/useUxHost";
+import { href } from "@/ui/lib/router";
+import { PluginPageScreen } from "@/ui/screens/PluginPageScreen";
 import { renderIn, testApp } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 

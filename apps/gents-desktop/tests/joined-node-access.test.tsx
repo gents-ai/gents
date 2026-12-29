@@ -8,8 +8,8 @@ import type {
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 import { publishSnapshot, renderIn, testApp } from "./app-fixture";
 import { deferred } from "./deferred";
-import { preferences } from "../src/ui/preferences";
-import { AgentsScreen } from "../src/ui/screens/AgentsScreen";
+import { preferences } from "@/ui/preferences";
+import { AgentsScreen } from "@/ui/screens/AgentsScreen";
 
 const remote = "did:key:remote-runtime";
 const address = "https://runtime.example/api/v0/graphql";

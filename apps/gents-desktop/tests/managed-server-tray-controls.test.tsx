@@ -2,9 +2,9 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DesktopApiAdapter } from "@source-inc/gents-desktop-client";
 import { testApp } from "./app-fixture";
-import { useManagedServerTrayControls } from "../src/hooks/useManagedServerTrayControls";
-import { MANAGED_SERVER_TRAY_STOP_EVENT } from "../src/lib/managedServerTray";
-import { showAndFocusWindow } from "../src/lib/nativeShell";
+import { useManagedServerTrayControls } from "@/hooks/useManagedServerTrayControls";
+import { MANAGED_SERVER_TRAY_STOP_EVENT } from "@/lib/managedServerTray";
+import { showAndFocusWindow } from "@/lib/nativeShell";
 
 const toastMocks = vi.hoisted(() => ({ error: vi.fn() }));
 vi.mock("sonner", () => ({ toast: toastMocks }));

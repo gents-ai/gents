@@ -3,7 +3,7 @@ import type { InferenceDiscoveryResult } from "@source-inc/gents-desktop-client"
 import {
   currentInferenceDiscovery,
   inferenceDiscoveryKey,
-} from "../src/ui/lib/providerDiscovery";
+} from "@/ui/lib/providerDiscovery";
 
 function result(requestKey: string): InferenceDiscoveryResult {
   return {

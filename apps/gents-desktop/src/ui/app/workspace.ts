@@ -3,9 +3,9 @@ import { useStore } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { createStore } from "zustand/vanilla";
 
-import { useRoute } from "@/lib/router";
-import { browserStorage } from "@/lib/storage";
-import type { Route } from "@/lib/router";
+import { useRoute } from "@/ui/lib/router";
+import { browserStorage } from "@/ui/lib/storage";
+import type { Route } from "@/ui/lib/router";
 import { getSurface } from "./surfaces";
 
 export type DockState = {

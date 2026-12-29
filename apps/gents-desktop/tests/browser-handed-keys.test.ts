@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keyEventOf } from "../src/ui/screens/browser/handedKeys";
+import { keyEventOf } from "@/ui/screens/browser/handedKeys";
 
 describe("a command key handed back from the browser page", () => {
   it("replays a letter with its code and modifiers", () => {

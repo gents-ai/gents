@@ -17,12 +17,14 @@ pub use gents_loop::rendered_request::{
     ASSEMBLY_TRACE_VERSION, CAPTURE_VERSION, CONTEXT_ACCOUNTING_VERSION,
     PROVENANCE_MANIFEST_VERSION,
 };
-#[cfg(feature = "embedded-node")]
-pub use sink::defra_rendered_request_capture_factory_for_agent;
 #[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub use sink::defra_rendered_request_capture_factory_for_signer;
 #[cfg(feature = "embedded-node")]
-pub use sink::DefraRenderedRequestSink;
+pub use sink::{
+    defra_rendered_request_capture_factory_for_agent,
+    defra_rendered_request_capture_factory_for_agent_with_cache, BlockPinCache,
+    DefraRenderedRequestSink,
+};
 
 /// The kind guard keeps the sending call's admission join honest if a caller
 /// wires the wrong capture scope. One-shot captures never join because their

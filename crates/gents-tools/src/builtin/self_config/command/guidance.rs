@@ -117,15 +117,34 @@ impl ConfigCommandTool {
     ) -> (String, Value) {
         let missing = gents_documents::MissingReference::in_error(error);
         let pack_install = self.core.held_grants().pack_install;
+        let rendered_error = gents_protocol::error_chain::ErrorChain(error.as_ref()).to_string();
         let message = missing.map_or_else(
-            || format!("{error:#}"),
+            || rendered_error.clone(),
             |missing| {
                 format!(
-                    "{} Cause: {error:#}",
+                    "{} Cause: {rendered_error}",
                     missing_reference_next_step(missing, deleting, pack_install)
                 )
             },
         );
+        if let Some((slot, _profile_id, compatible_profiles)) =
+            gents_pack::pack::SlotBindingError::incompatible_plugin_slot(error.as_ref())
+        {
+            let next_call = if self.categories.contains("profile") {
+                json!({"argv": ["profile", "list"]})
+            } else {
+                json!({"argv": ["pack", "list"]})
+            };
+            return (
+                message,
+                json!({
+                    "next_call": next_call,
+                    "slot": slot,
+                    "compatible_profiles": compatible_profiles,
+                    "supported_backends": gents_pack::plugin::model_binding::PLUGIN_SLOT_SUPPORTED_PROVIDERS,
+                }),
+            );
+        }
         if let Some(hint) = CommandGuidance::in_error(error) {
             return (message, json!({"next_call":hint.next_call}));
         }

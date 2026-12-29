@@ -1,9 +1,9 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
-import { isWindowsTauriShell } from "../lib/shellPlatform";
-import { WindowControls } from "../ui/app/WindowControls";
-import { Disclosure } from "../ui/components/Disclosure";
-import { useCopied } from "../ui/lib/clipboard";
+import { isWindowsTauriShell } from "@/lib/shellPlatform";
+import { WindowControls } from "@/ui/app/WindowControls";
+import { Disclosure } from "@/ui/components/Disclosure";
+import { useCopied } from "@/ui/lib/clipboard";
 
 /* the details in their own scrolling box, with a way to copy them whole
    for a report */

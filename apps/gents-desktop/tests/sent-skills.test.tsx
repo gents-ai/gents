@@ -1,9 +1,9 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { PendingTray } from "../src/ui/screens/PendingTray";
-import { SentText } from "../src/ui/screens/SkillChips";
+import { PendingTray } from "@/ui/screens/PendingTray";
+import { SentText } from "@/ui/screens/SkillChips";
 
-vi.mock("@/hooks/useClient", () => ({
+vi.mock("@/ui/hooks/useClient", () => ({
   useSelectedNode: () => ({
     skills: [
       { skillId: "review", displayName: "Review", description: "Looks it over" },
@@ -11,7 +11,7 @@ vi.mock("@/hooks/useClient", () => ({
   }),
 }));
 
-vi.mock("../src/ui/hooks/useFleet", () => ({
+vi.mock("@/ui/hooks/useFleet", () => ({
   useFleet: (select: (state: unknown) => unknown) =>
     select({ nodes: {}, byNodeSessionId: {} }),
 }));

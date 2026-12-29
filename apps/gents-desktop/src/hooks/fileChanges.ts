@@ -2,14 +2,14 @@ import { use, useCallback, useEffect } from "react";
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
 import type { DesktopApiAdapter } from "@source-inc/gents-desktop-client";
-import { fileId, forgetUnreachable, queued } from "../lib/fileReads";
+import { fileId, forgetUnreachable, queued } from "@/lib/fileReads";
 import {
   recordedDiff,
   type RecordedDiff,
   type SessionScope,
-} from "../lib/recordedFiles";
-import { useApp } from "../ui/app/AppContext";
-import type { ChangedFile } from "../ui/lib/turnChanges";
+} from "@/lib/recordedFiles";
+import { useApp } from "@/ui/app/AppContext";
+import type { ChangedFile } from "@/ui/lib/turnChanges";
 
 type Fetch = DesktopApiAdapter["fetchToolFileChanges"];
 

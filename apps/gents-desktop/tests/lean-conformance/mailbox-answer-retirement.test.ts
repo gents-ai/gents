@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { mayRetireMailboxAnswer } from "../../src/hooks/mailboxAnswerRetirement";
+import { mayRetireMailboxAnswer } from "@/hooks/mailboxAnswerRetirement";
 import { runLeanGeneratorJson } from "./leanGenerator";
 
 type Observation = NonNullable<Parameters<typeof mayRetireMailboxAnswer>[1]>;
@@ -7,7 +7,8 @@ type Case = {
   name: string;
   binding: Parameters<typeof mayRetireMailboxAnswer>[0];
   observation:
-    (Observation & { item: Observation["item"] & { status: string } }) | null;
+    | (Observation & { item: Observation["item"] & { status: string } })
+    | null;
   currentClient: string;
   retire: boolean;
 };

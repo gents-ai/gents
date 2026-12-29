@@ -6,14 +6,14 @@ import type {
   PendingQueueEntryView,
   PendingTurnView,
 } from "@source-inc/gents-desktop-client";
-import { createChatActions } from "../src/hooks/chatActions";
-import type { ShellProjection } from "../src/hooks/shellProjection";
-import { PendingTray } from "../src/ui/screens/PendingTray";
+import { createChatActions } from "@/hooks/chatActions";
+import type { ShellProjection } from "@/hooks/shellProjection";
+import { PendingTray } from "@/ui/screens/PendingTray";
 import { renderIn, testApp } from "./app-fixture";
 import { moveDisabled, moveItem } from "./pending-tray-menu";
 import { deployment } from "./config-panel-wiring/fixtures";
 import { shellStores } from "./shell-fixture";
-import { writeSession } from "../src/hooks/sessionStore";
+import { writeSession } from "@/hooks/sessionStore";
 import { deferred } from "./deferred";
 import { memorySendAttachments } from "./send-attachments-fixture";
 

@@ -15,27 +15,27 @@ import type {
   RequestAttachment,
 } from "@source-inc/gents-desktop-client";
 
-vi.mock("../src/ui/screens/Markdown", () => ({
+vi.mock("@/ui/screens/Markdown", () => ({
   CopyButton: () => null,
   Markdown: ({ children }: { children: string }) => <div>{children}</div>,
 }));
 
-import { TranscriptPanel } from "../src/ui/screens/Transcript";
-import { SelectedPendingTray } from "../src/ui/screens/PendingTray";
-import { ChatDeliveryFeedback } from "../src/ui/screens/session/ChatDeliveryFeedback";
-import { NO_PARENT } from "../src/ui/screens/parentWork";
-import { NO_WORKERS } from "../src/ui/screens/workers";
-import { useSelectedSession } from "../src/ui/hooks/useSelectedSession";
-import { createChatDelivery } from "../src/hooks/chatDelivery";
+import { TranscriptPanel } from "@/ui/screens/Transcript";
+import { SelectedPendingTray } from "@/ui/screens/PendingTray";
+import { ChatDeliveryFeedback } from "@/ui/screens/session/ChatDeliveryFeedback";
+import { NO_PARENT } from "@/ui/screens/parentWork";
+import { NO_WORKERS } from "@/ui/screens/workers";
+import { useSelectedSession } from "@/ui/hooks/useSelectedSession";
+import { createChatDelivery } from "@/hooks/chatDelivery";
 import {
   chatDraftOf,
   loadChatDrafts,
   saveChatDraft,
   type ChatDraft,
-} from "../src/hooks/chatDrafts";
-import { attachmentMetadata } from "../src/hooks/attachmentMetadata";
-import { writeSession } from "../src/hooks/sessionStore";
-import { sessionDraftKey } from "../src/hooks/shellView";
+} from "@/hooks/chatDrafts";
+import { attachmentMetadata } from "@/hooks/attachmentMetadata";
+import { writeSession } from "@/hooks/sessionStore";
+import { sessionDraftKey } from "@/hooks/shellView";
 import { node, testApp, withApp } from "./app-fixture";
 import { goalDeliveryStorage } from "./goal-delivery-storage";
 import { acceptedChat } from "./chat-delivery-fixture";

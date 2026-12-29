@@ -32,13 +32,17 @@ fn string_list(row: &Value, field: &str) -> Vec<String> {
 mod tests {
     use gents_lean_vocab::families;
     use gents_protocol::operations::p2p::{
-        pairing_connected, pairing_replicating, pairing_subscribed, peer_online, RegistryRefusal,
+        pairing_connected, pairing_replicating, pairing_subscribed, peer_online, peer_row_visible,
+        RegistryRefusal,
     };
 
     #[test]
     fn peer_and_pairing_answers_match_lean() {
         families::peer_operations_peer_online::replay(|i| {
             peer_online(i.reports_online, i.heartbeat_fresh)
+        });
+        families::peer_operations_peer_row_visible::replay(|i| {
+            peer_row_visible(i.online, i.has_online_sibling)
         });
         families::peer_operations_pairing_replicating::replay(|i| {
             pairing_replicating(i.has_addresses, i.all_addresses_applied)

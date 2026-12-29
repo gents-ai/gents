@@ -10,10 +10,10 @@ import {
   SelectValue,
 } from "@gents/ui/components/select";
 import type { ManagedServerAuthorityInput } from "@source-inc/gents-desktop-client";
-import { authoritySummary } from "@/lib/managedRuntimeAuthority";
-import { pickDirectory } from "../../lib/nativeShell";
-import { errorText } from "../../lib/errorText";
-import { InfoTip } from "@/screens/InfoTip";
+import { authoritySummary } from "@/ui/lib/managedRuntimeAuthority";
+import { pickDirectory } from "@/lib/nativeShell";
+import { errorText } from "@/lib/errorText";
+import { InfoTip } from "@/ui/screens/InfoTip";
 
 type ToolCeiling = ManagedServerAuthorityInput["toolCeiling"];
 

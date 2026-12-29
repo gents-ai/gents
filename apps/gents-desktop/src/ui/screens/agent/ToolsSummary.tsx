@@ -1,10 +1,10 @@
 import { supportsLoopback, toolsLabel } from "./automation";
 import { Pencil } from "lucide-react";
 import type { Tools } from "@source-inc/gents-desktop-client";
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import { Button } from "@gents/ui/components/button";
-import { shortPath } from "@/lib/paths";
-import { counted } from "../NodeFacts";
+import { shortPath } from "@/ui/lib/paths";
+import { counted } from "@/ui/screens/NodeFacts";
 import { Summary } from "./AgentCard";
 import { usersOf } from "./behaviorDraft";
 import { UsedByAgents } from "./UsedByAgents";

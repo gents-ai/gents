@@ -7,19 +7,19 @@ import type {
   MailboxItemView,
 } from "@source-inc/gents-desktop-client";
 import { MemoryNavProvider } from "@gents/shell";
-import { SessionScreen } from "../src/ui/screens/SessionScreen";
-import type { DesktopApp } from "../src/hooks/desktopApp";
-import { focusDraft } from "../src/hooks/draftStore";
+import { SessionScreen } from "@/ui/screens/SessionScreen";
+import type { DesktopApp } from "@/hooks/desktopApp";
+import { focusDraft } from "@/hooks/draftStore";
 import { node, publish, testApp, withApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 import { composerText, typeInComposer, typeText } from "./composer-field";
-import { useSessionQuestions } from "../src/ui/hooks/useSessionQuestions";
+import { useSessionQuestions } from "@/ui/hooks/useSessionQuestions";
 
-vi.mock("../src/ui/screens/Markdown", () => ({
+vi.mock("@/ui/screens/Markdown", () => ({
   CopyButton: () => null,
   Markdown: ({ children }: { children: string }) => <div>{children}</div>,
 }));
-vi.mock("../src/ui/screens/BehaviorPicker", () => ({
+vi.mock("@/ui/screens/BehaviorPicker", () => ({
   AgentPicker: () => null,
 }));
 

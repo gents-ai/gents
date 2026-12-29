@@ -12,12 +12,12 @@ import type {
   SessionProvenanceView,
 } from "@source-inc/gents-desktop-client";
 import type { DesktopApiAdapter } from "@source-inc/gents-desktop-client";
-import type { DesktopApp } from "../src/hooks/desktopApp";
+import type { DesktopApp } from "@/hooks/desktopApp";
 import { node, publish, testApp, withApp } from "./app-fixture";
 
-import { workersOf, useSessionProvenance, useWorkers } from "../src/ui/screens/workers";
-import { workerNow } from "../src/ui/screens/WorkerStep";
-import { writeSession } from "../src/hooks/sessionStore";
+import { workersOf, useSessionProvenance, useWorkers } from "@/ui/screens/workers";
+import { workerNow } from "@/ui/screens/WorkerStep";
+import { writeSession } from "@/hooks/sessionStore";
 
 const AGENT = "did:key:parent";
 const PERSON = "did:key:person";

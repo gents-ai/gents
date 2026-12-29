@@ -4,7 +4,7 @@ import type {
   MailboxItemView,
   RenderedToolCallView,
 } from "@source-inc/gents-desktop-client";
-import { FiledQuestion, filedQuestion } from "../src/ui/screens/FiledQuestion";
+import { FiledQuestion, filedQuestion } from "@/ui/screens/FiledQuestion";
 import { node, testApp, withApp } from "./app-fixture";
 
 const payload = JSON.stringify({

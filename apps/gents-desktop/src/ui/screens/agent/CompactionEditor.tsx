@@ -1,7 +1,7 @@
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import { useState } from "react";
 import type { CompactionConfig } from "@source-inc/gents-desktop-client";
-import { useApp } from "@/app/AppContext";
+import { useApp } from "@/ui/app/AppContext";
 import { ChoiceRow, DraftActions, NumberRow, TagsRow, TextRow } from "./editors";
 import { EditorSheet } from "./EditorSheet";
 import {

@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CompactionEditor,
   newCompactionDocument,
-} from "../src/ui/screens/agent/CompactionEditor";
-import { ToolServicesPanel } from "../src/ui/screens/agent/ToolServicesPanel";
+} from "@/ui/screens/agent/CompactionEditor";
+import { ToolServicesPanel } from "@/ui/screens/agent/ToolServicesPanel";
 import { renderIn, testApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 

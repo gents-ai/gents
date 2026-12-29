@@ -4,8 +4,8 @@ import {
   BridgeInvokeError,
   type OwnerToolsRefusal,
 } from "@source-inc/gents-desktop-client";
-import { toastFailure } from "@/lib/failure";
-import { errorText } from "../../../lib/errorText";
+import { toastFailure } from "@/ui/lib/failure";
+import { errorText } from "@/lib/errorText";
 
 export type Problems<T> = Partial<Record<keyof T & string, string>>;
 

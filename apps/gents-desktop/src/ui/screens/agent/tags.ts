@@ -1,4 +1,4 @@
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 
 /** Tags the node's own documents carry, most used first, to offer while one is
     typed. Tags gents writes itself (`gents:…`) aren't for a person to pick. */

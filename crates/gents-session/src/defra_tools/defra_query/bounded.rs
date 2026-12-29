@@ -810,6 +810,10 @@ impl Tool for BoundedQueryTool {
         )
         .map_err(|e| DefraBoundQueryError(anyhow!("failed to serialize query results: {e}")))
     }
+
+    fn into_dyn_error(error: Self::Error) -> gents_loop::tool::ToolError {
+        crate::defra_tools::into_datastore_tool_error(error, |err| &err.0)
+    }
 }
 
 fn validate_exact_match_filter_value(

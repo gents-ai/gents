@@ -7,16 +7,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /* the two door verbs, as the app configures them from its client adapter */
 const call = vi.fn();
 
-import { isUxPluginLive } from "@/contrib/activate";
-import { retireRuntimeUxPlugin } from "@/contrib/loader";
-import { installUxHost, type UxHost } from "@/contrib/plugin";
+import { isUxPluginLive } from "@/ui/contrib/activate";
+import { retireRuntimeUxPlugin } from "@/ui/contrib/loader";
+import { installUxHost, type UxHost } from "@/ui/contrib/plugin";
 import {
   resetUxPluginStore,
   setUxPluginEnabled,
   uxDecisions,
   uxPluginRecords,
-} from "@/contrib/plugins-store";
-import { registry } from "@/contrib/registry";
+} from "@/ui/contrib/plugins-store";
+import { registry } from "@/ui/contrib/registry";
 import {
   configureUxDoors,
   followSelectedUxNode,
@@ -25,9 +25,9 @@ import {
   resetRuntimeDoor,
   scanRuntimeUxPlugins,
   type UxPluginListing,
-} from "@/contrib/runtime-door";
-import { SESSION_HEADER_ACTIONS_AREA } from "@/contrib/types";
-import { resetSdkImportMap } from "@/sdk/runtime";
+} from "@/ui/contrib/runtime-door";
+import { SESSION_HEADER_ACTIONS_AREA } from "@/ui/contrib/types";
+import { resetSdkImportMap } from "@/ui/sdk/runtime";
 import {
   installInProcessSandbox,
   settle,

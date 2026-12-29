@@ -14,12 +14,12 @@ import {
 } from "lucide-react";
 import { AsciiLoader, AsciiProgress } from "@gents/ui/components/ascii-loader";
 import { cn } from "@gents/ui/lib/utils";
-import { focusDraft, writeDraft } from "../../hooks/draftStore";
-import { sessionDraftKey } from "../../hooks/shellView";
-import { duration } from "@/lib/duration";
-import { href, navigate } from "@/lib/router";
-import { compactTokens } from "@/lib/tokens";
-import { useApp } from "../app/AppContext";
+import { focusDraft, writeDraft } from "@/hooks/draftStore";
+import { sessionDraftKey } from "@/hooks/shellView";
+import { duration } from "@/ui/lib/duration";
+import { href, navigate } from "@/ui/lib/router";
+import { compactTokens } from "@/ui/lib/tokens";
+import { useApp } from "@/ui/app/AppContext";
 import { useWorkerAgents, WorkerAgents } from "./WorkerAgents";
 
 export const words = (value: string) => value.replace(/_/g, " ");

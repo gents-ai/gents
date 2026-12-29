@@ -4,7 +4,7 @@ import {
   type FileChangeImages,
   type FileImage,
 } from "@source-inc/gents-desktop-client";
-import type { ChangedFile, FileEdit } from "../ui/lib/turnChanges";
+import type { ChangedFile, FileEdit } from "@/ui/lib/turnChanges";
 
 /** Match core's retained-image limit before allocating decoded bytes for verification. */
 const MAX_IMAGE_BYTES = 1024 * 1024;

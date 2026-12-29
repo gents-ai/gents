@@ -1,8 +1,8 @@
 import { act, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { unavailableSharing } from "../src/hooks/sharing";
-import { useSharing } from "../src/ui/hooks/useSharing";
+import { unavailableSharing } from "@/hooks/sharing";
+import { useSharing } from "@/ui/hooks/useSharing";
 import { renderIn, testApp } from "./app-fixture";
 import { createDesktopUiHarness } from "./ui-harness/desktopHarness";
 import {

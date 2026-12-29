@@ -164,7 +164,8 @@ test.describe("desktop live browser smoke", () => {
       const liveAssistantObserved = page.waitForFunction(
         () => {
           const witness = Reflect.get(window, "__gentsLiveAssistantWitness") as
-            { observed?: boolean; maxTextLength?: number } | undefined;
+            | { observed?: boolean; maxTextLength?: number }
+            | undefined;
           return Boolean(witness?.observed && (witness.maxTextLength ?? 0) > 0);
         },
         undefined,

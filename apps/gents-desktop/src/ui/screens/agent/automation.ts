@@ -1,12 +1,12 @@
-import type { NodeView } from "../../../hooks/fleetStore";
-import { agentReadiness } from "@/lib/agent-readiness";
+import type { NodeView } from "@/hooks/fleetStore";
+import { agentReadiness } from "@/ui/lib/agent-readiness";
 import type {
   EventSource,
   Schedule,
   Tools,
   TriggerView,
 } from "@source-inc/gents-desktop-client";
-import { agentOf } from "@/lib/agents";
+import { agentOf } from "@/ui/lib/agents";
 
 const DAYS = [
   "Sunday",
@@ -77,7 +77,8 @@ export const lastRunFailed = (t: Pick<TriggerView, "lastStatus">) =>
   t.lastStatus === "error" || t.lastStatus === "failed";
 
 export type Readiness =
-  { ok: true; note: string | null } | { ok: false; reason: string };
+  | { ok: true; note: string | null }
+  | { ok: false; reason: string };
 
 export function triggerReadiness(deployment: NodeView, t: TriggerView): Readiness {
   const cfg = t.config;

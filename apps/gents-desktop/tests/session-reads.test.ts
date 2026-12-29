@@ -10,13 +10,13 @@ import type {
   SessionLiveDeltaView,
   SessionRowsView,
 } from "@source-inc/gents-desktop-client";
-import { projectSessionLoadingStatus } from "../src/lib/loadingStatus";
+import { projectSessionLoadingStatus } from "@/lib/loadingStatus";
 import { BridgeInvokeError } from "@source-inc/gents-desktop-client";
-import { setTimingForTests } from "../src/hooks/timing";
-import { createSessionReads } from "../src/hooks/sessionReads";
-import { createSelectionStore } from "../src/hooks/selectionStore";
-import { createSessionStore, readSession } from "../src/hooks/sessionStore";
-import { useHeldRows } from "../src/ui/lib/useHeldRows";
+import { setTimingForTests } from "@/hooks/timing";
+import { createSessionReads } from "@/hooks/sessionReads";
+import { createSelectionStore } from "@/hooks/selectionStore";
+import { createSessionStore, readSession } from "@/hooks/sessionStore";
+import { useHeldRows } from "@/ui/lib/useHeldRows";
 import { deferred } from "./deferred";
 
 type Deferred<T> = ReturnType<typeof deferred<T>>;

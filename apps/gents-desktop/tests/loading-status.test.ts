@@ -8,7 +8,7 @@ import {
 import {
   projectSessionLoadingStatus,
   projectStartupLoadingStatus,
-} from "../src/lib/loadingStatus";
+} from "@/lib/loadingStatus";
 
 describe("startup loading projection", () => {
   it("reports only lifecycle-owned startup work", () => {

@@ -64,6 +64,19 @@ pub enum StateDirDisposition {
     RetainForDiagnostics,
 }
 
+/// Lean: `ToolPolicy.PluginServiceLifecycle.StaleRunDirAction`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StaleRunDirAction {
+    SkipLocked,
+    SkipUnsafeProcess,
+    TerminateProcessAndRemove,
+    RemoveOnly,
+}
+
+/// Lean: `ToolPolicy.PluginServiceLifecycle.diagnosticRunDirLimit`.
+pub const DIAGNOSTIC_RUN_DIR_LIMIT: usize = 4;
+
 /// Lean: `ToolPolicy.PluginServiceLifecycle.prepareDecision`.
 pub fn prepare_decision(
     phase: RuntimePhase,
@@ -112,6 +125,31 @@ pub fn state_dir_disposition(clean_retirement: bool) -> StateDirDisposition {
     }
 }
 
+/// Lean: `ToolPolicy.PluginServiceLifecycle.staleRunDirAction`.
+pub fn stale_run_dir_action(
+    lock_acquired: bool,
+    has_recorded_process: bool,
+    process_matches_identity: bool,
+    safe_own_group: bool,
+) -> StaleRunDirAction {
+    if !lock_acquired {
+        StaleRunDirAction::SkipLocked
+    } else if has_recorded_process && process_matches_identity {
+        if safe_own_group {
+            StaleRunDirAction::TerminateProcessAndRemove
+        } else {
+            StaleRunDirAction::SkipUnsafeProcess
+        }
+    } else {
+        StaleRunDirAction::RemoveOnly
+    }
+}
+
+/// Lean: `ToolPolicy.PluginServiceLifecycle.retainedDiagnosticRunDirs`.
+pub fn retained_diagnostic_run_dirs<T>(newest_first: &[T]) -> &[T] {
+    &newest_first[..newest_first.len().min(DIAGNOSTIC_RUN_DIR_LIMIT)]
+}
+
 #[cfg(test)]
 mod conformance {
     use super::*;
@@ -147,5 +185,26 @@ mod conformance {
         gents_lean_vocab::families::tool_policy_plugin_service_lifecycle_state_dir_disposition::replay::<
             StateDirDisposition,
         >(|i| state_dir_disposition(i.clean_retirement));
+    }
+
+    #[test]
+    fn stale_run_dir_action_conforms_to_lean() {
+        gents_lean_vocab::families::tool_policy_plugin_service_lifecycle_stale_run_dir_action::replay::<
+            StaleRunDirAction,
+        >(|i| {
+            stale_run_dir_action(
+                i.lock_acquired,
+                i.has_recorded_process,
+                i.process_matches_identity,
+                i.safe_own_group,
+            )
+        });
+    }
+
+    #[test]
+    fn retained_diagnostic_run_dirs_conforms_to_lean() {
+        gents_lean_vocab::families::tool_policy_plugin_service_lifecycle_retained_diagnostic_run_dirs_cases::replay(|i| {
+            retained_diagnostic_run_dirs(&i.newest_first).to_vec()
+        });
     }
 }

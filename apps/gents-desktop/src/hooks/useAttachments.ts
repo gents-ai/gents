@@ -12,8 +12,8 @@ import type {
   AttachmentReference,
   RequestAttachment,
 } from "@source-inc/gents-desktop-client";
-import { useApp, useView } from "../ui/app/AppContext";
-import { inNativeShell, listenFileDrop, pickFiles } from "../lib/nativeShell";
+import { useApp, useView } from "@/ui/app/AppContext";
+import { inNativeShell, listenFileDrop, pickFiles } from "@/lib/nativeShell";
 import { writeAttachments, type DraftAttachment } from "./draftStore";
 
 const EMPTY: DraftAttachment[] = [];

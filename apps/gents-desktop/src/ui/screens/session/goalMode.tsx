@@ -1,8 +1,8 @@
 import { useState, type KeyboardEvent } from "react";
 import { Target, X } from "lucide-react";
 import type { GoalControlView } from "@source-inc/gents-desktop-client";
-import { GOAL_STALE_HOLD, type GoalShown } from "../../../hooks/goalState";
-import type { SlashCommand } from "../useSlashMenu";
+import { GOAL_STALE_HOLD, type GoalShown } from "@/hooks/goalState";
+import type { SlashCommand } from "@/ui/screens/useSlashMenu";
 
 /** A met or removed goal can be replaced; the runtime refuses to replace any
     other, and starts no goal while the session is busy. */
