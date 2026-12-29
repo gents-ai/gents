@@ -3,9 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { InstalledPack } from "@source-inc/gents-desktop-client";
 
-import { AgentCard } from "../src/ui/screens/agent/AgentCard";
-import { PacksPanel } from "../src/ui/screens/agent/PacksPanel";
-import { PacksScreen } from "../src/ui/screens/PacksScreen";
+import { AgentCard } from "@/ui/screens/agent/AgentCard";
+import { PacksPanel } from "@/ui/screens/agent/PacksPanel";
+import { PacksScreen } from "@/ui/screens/PacksScreen";
 import {
   readRegistryAccount,
   rememberPacksAuthor,
@@ -13,8 +13,8 @@ import {
   rememberPacksView,
   resetInstalledPacks,
   useRegistryAccount,
-} from "../src/ui/screens/packs/model";
-import { resetDefaultPacks } from "../src/ui/screens/packs/useDefaultPacks";
+} from "@/ui/screens/packs/model";
+import { resetDefaultPacks } from "@/ui/screens/packs/useDefaultPacks";
 import { deferred } from "./deferred";
 import { renderIn, testApp } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
@@ -22,7 +22,7 @@ import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }),
 }));
-vi.mock("../src/ui/contrib/runtime-door", () => ({
+vi.mock("@/ui/contrib/runtime-door", () => ({
   refreshRuntimePackUxPlugins: async () => {},
 }));
 

@@ -10,11 +10,11 @@ import {
   reasonText,
   sentence,
   withoutCommandHints,
-} from "../src/lib/reasonText";
-import { Notice } from "../src/ui/components/Notice";
-import { Goal } from "../src/ui/screens/SessionHeader";
-import { toolSummary } from "../src/ui/screens/tool-summary";
-import { ToolBody } from "../src/ui/screens/tool-views";
+} from "@/lib/reasonText";
+import { Notice } from "@/ui/components/Notice";
+import { Goal } from "@/ui/screens/SessionHeader";
+import { toolSummary } from "@/ui/screens/tool-summary";
+import { ToolBody } from "@/ui/screens/tool-views";
 
 describe("a notice", () => {
   it("is a status for information and an alert for warnings and errors", () => {

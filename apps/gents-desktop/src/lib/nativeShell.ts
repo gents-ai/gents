@@ -6,7 +6,7 @@ import { homeDir } from "@tauri-apps/api/path";
 import { getCurrentWindow, Window } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import type { ZoomAction } from "../ui/lib/zoom";
+import type { ZoomAction } from "@/ui/lib/zoom";
 
 export const inNativeShell = () =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;

@@ -3,12 +3,12 @@ import { ArrowUpRight, Play } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@gents/ui/components/button";
 import { cn } from "@gents/ui/lib/utils";
-import { href, navigate } from "@/lib/router";
-import { toastFailure } from "@/lib/failure";
-import { useApp } from "@/app/AppContext";
-import type { NodeView } from "../../../hooks/fleetStore";
-import { Hint } from "../Hint";
-import { useMinute, when } from "../time";
+import { href, navigate } from "@/ui/lib/router";
+import { toastFailure } from "@/ui/lib/failure";
+import { useApp } from "@/ui/app/AppContext";
+import type { NodeView } from "@/hooks/fleetStore";
+import { Hint } from "@/ui/screens/Hint";
+import { useMinute, when } from "@/ui/screens/time";
 import { AutomationMenu } from "./AutomationMenu";
 import { MANUAL, runInWords, runsOf, type Automation } from "./model";
 

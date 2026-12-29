@@ -1,18 +1,14 @@
 import { act, fireEvent, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
-import { listViews, useListViews } from "../src/ui/app/listViews";
-import { isListed, SECTIONS } from "../src/ui/screens/agent/sections";
-import { mailboxSeen, resetMailboxSeen } from "../src/ui/app/mailboxSeen";
+import { listViews, useListViews } from "@/ui/app/listViews";
+import { isListed, SECTIONS } from "@/ui/screens/agent/sections";
+import { mailboxSeen, resetMailboxSeen } from "@/ui/app/mailboxSeen";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
-import { useExclusivePopover } from "../src/ui/hooks/useExclusivePopover";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
 import { afterEach, describe, expect, it } from "vitest";
 
-import {
-  CustomizeNavDialog,
-  NavMenu,
-  openCustomizeNav,
-} from "../src/ui/app/CustomizeNav";
+import { CustomizeNavDialog, NavMenu, openCustomizeNav } from "@/ui/app/CustomizeNav";
 import {
   APP_FOOTER_ROWS,
   APP_NAV_ROWS,
@@ -22,8 +18,8 @@ import {
   drawNavRows,
   NAV_STATUS,
   useNavFooter,
-} from "../src/ui/app/navLayout";
-import { NavPanel } from "../src/ui/app/RailFlyout";
+} from "@/ui/app/navLayout";
+import { NavPanel } from "@/ui/app/RailFlyout";
 import {
   DEFAULT_NAV_LAYOUT,
   preferences,
@@ -32,8 +28,8 @@ import {
   useNavMode,
   restorePreferences,
   resetPreferences,
-} from "../src/ui/preferences";
-import { sessionKeyOf } from "../src/hooks/fleetStore";
+} from "@/ui/preferences";
+import { sessionKeyOf } from "@/hooks/fleetStore";
 import { deployment } from "./config-panel-wiring/fixtures";
 import { node, renderIn, testApp } from "./app-fixture";
 

@@ -1,8 +1,8 @@
 import { screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeploymentView } from "@source-inc/gents-desktop-client";
-import { AgentCard } from "../src/ui/screens/agent/AgentCard";
-import { resetInstalledPacks } from "../src/ui/screens/packs/model";
+import { AgentCard } from "@/ui/screens/agent/AgentCard";
+import { resetInstalledPacks } from "@/ui/screens/packs/model";
 import { renderIn, testApp } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 

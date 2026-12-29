@@ -10,8 +10,8 @@ import {
 import userEvent from "@testing-library/user-event";
 import { Toaster } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { selection } from "../src/hooks/selectionStore";
-import { href, type Route } from "../src/ui/lib/router";
+import { selection } from "@/hooks/selectionStore";
+import { href, type Route } from "@/ui/lib/router";
 import {
   publishSnapshot,
   renderIn,
@@ -21,27 +21,24 @@ import {
 } from "./app-fixture";
 
 import type { DesktopClientSnapshot } from "@source-inc/gents-desktop-client";
-import { AgentPanel } from "../src/ui/screens/agent/AgentPanel";
-import { AgentEditor } from "../src/ui/screens/agent/BehaviorEditor";
-import { AgentsPanel } from "../src/ui/screens/agent/BehaviorsPanel";
-import { newAgentView } from "../src/ui/screens/agent/behaviorDraft";
-import { ContextsPanel } from "../src/ui/screens/agent/ContextsPanel";
-import { EventSourcesPanel } from "../src/ui/screens/agent/EventSourcesPanel";
-import { InferencePanel } from "../src/ui/screens/agent/InferencePanel";
-import { useAccounts } from "../src/ui/hooks/useProviders";
-import {
-  ProfileEditor,
-  newProfileDocument,
-} from "../src/ui/screens/agent/ProfileEditor";
-import { ProfilesPanel } from "../src/ui/screens/agent/ProfilesPanel";
-import { ProfileSheet } from "../src/ui/screens/agent/ProfileSheet";
-import { SetupScreen } from "../src/ui/screens/setup/SetupScreen";
-import { SchedulesPanel } from "../src/ui/screens/agent/SchedulesPanel";
-import { SkillsPanel } from "../src/ui/screens/agent/SkillsPanel";
-import { TasksPanel } from "../src/ui/screens/agent/TasksPanel";
-import { ToolServicesPanel } from "../src/ui/screens/agent/ToolServicesPanel";
-import { ToolsPanel } from "../src/ui/screens/agent/ToolsPanel";
-import { TriggersPanel } from "../src/ui/screens/agent/TriggersPanel";
+import { AgentPanel } from "@/ui/screens/agent/AgentPanel";
+import { AgentEditor } from "@/ui/screens/agent/BehaviorEditor";
+import { AgentsPanel } from "@/ui/screens/agent/BehaviorsPanel";
+import { newAgentView } from "@/ui/screens/agent/behaviorDraft";
+import { ContextsPanel } from "@/ui/screens/agent/ContextsPanel";
+import { EventSourcesPanel } from "@/ui/screens/agent/EventSourcesPanel";
+import { InferencePanel } from "@/ui/screens/agent/InferencePanel";
+import { useAccounts } from "@/ui/hooks/useProviders";
+import { ProfileEditor, newProfileDocument } from "@/ui/screens/agent/ProfileEditor";
+import { ProfilesPanel } from "@/ui/screens/agent/ProfilesPanel";
+import { ProfileSheet } from "@/ui/screens/agent/ProfileSheet";
+import { SetupScreen } from "@/ui/screens/setup/SetupScreen";
+import { SchedulesPanel } from "@/ui/screens/agent/SchedulesPanel";
+import { SkillsPanel } from "@/ui/screens/agent/SkillsPanel";
+import { TasksPanel } from "@/ui/screens/agent/TasksPanel";
+import { ToolServicesPanel } from "@/ui/screens/agent/ToolServicesPanel";
+import { ToolsPanel } from "@/ui/screens/agent/ToolsPanel";
+import { TriggersPanel } from "@/ui/screens/agent/TriggersPanel";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 
 type MockApi = Record<string, ReturnType<typeof vi.fn>>;

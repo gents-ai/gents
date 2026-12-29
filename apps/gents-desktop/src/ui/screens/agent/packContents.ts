@@ -1,4 +1,4 @@
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import { toolsLabel } from "./automation";
 import { packOrigin } from "./ListDetail";
 

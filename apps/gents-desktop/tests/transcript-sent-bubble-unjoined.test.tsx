@@ -2,7 +2,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DesktopClientSnapshot } from "@source-inc/gents-desktop-client";
 
-vi.mock("../src/ui/screens/Markdown", () => ({
+vi.mock("@/ui/screens/Markdown", () => ({
   CopyButton: () => null,
   Markdown: ({ children }: { children: string }) => <div>{children}</div>,
 }));
@@ -10,8 +10,8 @@ vi.mock("../src/ui/screens/Markdown", () => ({
 const rowsView = vi.hoisted(() => ({
   mode: "joined" as "joined" | "apart" | "denied",
 }));
-vi.mock("../src/ui/lib/useHeldRows", async (original) => {
-  const actual = await original<typeof import("../src/ui/lib/useHeldRows")>();
+vi.mock("@/ui/lib/useHeldRows", async (original) => {
+  const actual = await original<typeof import("@/ui/lib/useHeldRows")>();
   return {
     useHeldRows: (...args: Parameters<typeof actual.useHeldRows>) => {
       const rows = actual.useHeldRows(...args);
@@ -29,12 +29,12 @@ vi.mock("../src/ui/lib/useHeldRows", async (original) => {
   };
 });
 
-import { TranscriptPanel } from "../src/ui/screens/Transcript";
-import { ChatDeliveryFeedback } from "../src/ui/screens/session/ChatDeliveryFeedback";
-import { NO_PARENT } from "../src/ui/screens/parentWork";
-import { NO_WORKERS } from "../src/ui/screens/workers";
-import { useSelectedSession } from "../src/ui/hooks/useSelectedSession";
-import { chatDraftOf, saveChatDraft } from "../src/hooks/chatDrafts";
+import { TranscriptPanel } from "@/ui/screens/Transcript";
+import { ChatDeliveryFeedback } from "@/ui/screens/session/ChatDeliveryFeedback";
+import { NO_PARENT } from "@/ui/screens/parentWork";
+import { NO_WORKERS } from "@/ui/screens/workers";
+import { useSelectedSession } from "@/ui/hooks/useSelectedSession";
+import { chatDraftOf, saveChatDraft } from "@/hooks/chatDrafts";
 import { node, testApp, withApp } from "./app-fixture";
 import { goalDeliveryStorage } from "./goal-delivery-storage";
 import { sessionSnapshot } from "./timeline-fixture";

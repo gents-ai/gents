@@ -7,7 +7,7 @@ import {
   orderItems,
   triageOf,
   waiting,
-} from "@/screens/mailbox-triage";
+} from "@/ui/screens/mailbox-triage";
 
 const NOW = Date.parse("2026-09-25T12:00:00Z");
 const min = (n: number) => new Date(NOW + n * 60_000).toISOString();

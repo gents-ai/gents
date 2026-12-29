@@ -1,15 +1,15 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { sidebar, useSidebarMorph } from "../src/ui/app/sidebarChange";
-import { useNavResize } from "../src/ui/app/useNavResize";
-import { useMorphCard } from "../src/ui/lib/morph";
+import { sidebar, useSidebarMorph } from "@/ui/app/sidebarChange";
+import { useNavResize } from "@/ui/app/useNavResize";
+import { useMorphCard } from "@/ui/lib/morph";
 import {
   preferences,
   resetPreferences,
   sidebarMode,
   usePreferences,
-} from "../src/ui/preferences";
+} from "@/ui/preferences";
 
 /* the names each transition saw, as it began */
 let named: string[][] = [];

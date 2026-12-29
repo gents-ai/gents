@@ -4,8 +4,13 @@ import type { RenderedToolCallView } from "@source-inc/gents-desktop-client";
 import { Button } from "@gents/ui/components/button";
 import { cn } from "@gents/ui/lib/utils";
 import { ToolStep, ToolSteps } from "@gents/ui/conversation";
-import { messagePlaces, useOpeningAmong } from "@/app/messagePlaces";
-import { holdRow, scrollViewport, useFollowNewest, useScrollEdges } from "@/lib/scroll";
+import { messagePlaces, useOpeningAmong } from "@/ui/app/messagePlaces";
+import {
+  holdRow,
+  scrollViewport,
+  useFollowNewest,
+  useScrollEdges,
+} from "@/ui/lib/scroll";
 import {
   Collapsible,
   CollapsibleContent,
@@ -41,10 +46,10 @@ import {
   type GroupMember,
   type TranscriptEntry,
 } from "./transcript-groups";
-import { useSelectedNode } from "@/hooks/useClient";
-import { useNow } from "@/lib/clock";
-import { duration } from "@/lib/duration";
-import { groupTook, runningSince } from "@/lib/turnWorked";
+import { useSelectedNode } from "@/ui/hooks/useClient";
+import { useNow } from "@/ui/lib/clock";
+import { duration } from "@/ui/lib/duration";
+import { groupTook, runningSince } from "@/ui/lib/turnWorked";
 import { Hint } from "./Hint";
 
 function Step({

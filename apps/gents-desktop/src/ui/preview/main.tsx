@@ -2,19 +2,19 @@
    desktop's User bridge, whether in a native webview or under CDP. */
 import ReactDOM from "react-dom/client";
 
-import { inNativeShell, invokePreview } from "../../lib/nativeShell";
+import { inNativeShell, invokePreview } from "@/lib/nativeShell";
 
-import { installUxHost, type UxDataCallResult, type UxHost } from "@/contrib/plugin";
-import { loadRuntimeUxPlugin, probeId, sandboxHostOf } from "@/contrib/loader";
+import { installUxHost, type UxDataCallResult, type UxHost } from "@/ui/contrib/plugin";
+import { loadRuntimeUxPlugin, probeId, sandboxHostOf } from "@/ui/contrib/loader";
 import {
   setUxPluginEnabled,
   uxPluginRecords,
   type UxDeclaredContributions,
-} from "@/contrib/plugins-store";
-import { PluginPagePane, pluginPages } from "@/contrib/react/plugin-page";
-import { capturePreviewConsole } from "@/sandbox/preview-console";
-import type { PreviewConsoleEntry } from "@/sandbox/protocol";
-import "../../App.css";
+} from "@/ui/contrib/plugins-store";
+import { PluginPagePane, pluginPages } from "@/ui/contrib/react/plugin-page";
+import { capturePreviewConsole } from "@/ui/sandbox/preview-console";
+import type { PreviewConsoleEntry } from "@/ui/sandbox/protocol";
+import "@/App.css";
 
 interface Binding {
   listing: string | null;

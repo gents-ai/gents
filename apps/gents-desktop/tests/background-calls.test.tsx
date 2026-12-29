@@ -16,10 +16,10 @@ import type {
   RenderedTimelineItem,
   RenderedToolCallView,
 } from "@source-inc/gents-desktop-client";
-import { messagePlaces } from "@/app/messagePlaces";
-import { registerSurface } from "@/app/surfaces";
-import { workspace } from "@/app/workspace";
-import { writeSession } from "../src/hooks/sessionStore";
+import { messagePlaces } from "@/ui/app/messagePlaces";
+import { registerSurface } from "@/ui/app/surfaces";
+import { workspace } from "@/ui/app/workspace";
+import { writeSession } from "@/hooks/sessionStore";
 import {
   backgroundCalls,
   crlf,
@@ -29,18 +29,18 @@ import {
   resetBackgroundPlaces,
   rowStateOf,
   useBackgroundCalls,
-} from "../src/ui/screens/background";
-import { BackgroundButton } from "../src/ui/screens/BackgroundButton";
-import { BackgroundSurface } from "../src/ui/screens/BackgroundCalls";
-import { openTerminal } from "../src/ui/screens/terminal";
-import { BackgroundToolButton } from "../src/ui/screens/BackgroundToolButton";
-import { StartedSessionsButton } from "../src/ui/screens/StartedSessionsButton";
+} from "@/ui/screens/background";
+import { BackgroundButton } from "@/ui/screens/BackgroundButton";
+import { BackgroundSurface } from "@/ui/screens/BackgroundCalls";
+import { openTerminal } from "@/ui/screens/terminal";
+import { BackgroundToolButton } from "@/ui/screens/BackgroundToolButton";
+import { StartedSessionsButton } from "@/ui/screens/StartedSessionsButton";
 import { node, testApp, withApp } from "./app-fixture";
 
 const writes = vi.hoisted(() => [] as { data: string; reset: boolean }[]);
 const reading = vi.hoisted(() => ({ above: 0 }));
 const findInOutput = vi.hoisted(() => vi.fn(() => true));
-vi.mock("../src/ui/screens/terminal", () => ({
+vi.mock("@/ui/screens/terminal", () => ({
   openTerminal: vi.fn(async () => ({
     write: (data: string, reset: boolean) => writes.push({ data, reset }),
     linesAbove: () => reading.above,

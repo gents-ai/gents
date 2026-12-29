@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { Waypoints } from "lucide-react";
 
-import { devicesOf } from "../../hooks/deviceAccess";
-import type { NodeView } from "../../hooks/fleetStore";
-import { useApp } from "@/app/AppContext";
-import { useThisAppDid } from "@/hooks/useClient";
-import { showsOperatorAccess } from "@/lib/nodeConnection";
-import { href } from "@/lib/router";
-import { SHARING_SECTION } from "@/lib/sharingSection";
+import { devicesOf } from "@/hooks/deviceAccess";
+import type { NodeView } from "@/hooks/fleetStore";
+import { useApp } from "@/ui/app/AppContext";
+import { useThisAppDid } from "@/ui/hooks/useClient";
+import { showsOperatorAccess } from "@/ui/lib/nodeConnection";
+import { href } from "@/ui/lib/router";
+import { SHARING_SECTION } from "@/ui/lib/sharingSection";
 import { Hint } from "./Hint";
 
 /** how many devices may use a node besides this app, let in from Sharing or

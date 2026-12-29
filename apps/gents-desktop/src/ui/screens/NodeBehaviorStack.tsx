@@ -1,11 +1,11 @@
 import { useShallow } from "zustand/react/shallow";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import type { NodeView } from "../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import { cn } from "@gents/ui/lib/utils";
-import { useHomeDid } from "@/hooks/useClient";
-import { nodeOf } from "../../hooks/fleetStore";
-import { useFleet } from "@/hooks/useFleet";
-import { isWorkingNode, nodeDidOf } from "@/lib/nodes";
+import { useHomeDid } from "@/ui/hooks/useClient";
+import { nodeOf } from "@/hooks/fleetStore";
+import { useFleet } from "@/ui/hooks/useFleet";
+import { isWorkingNode, nodeDidOf } from "@/ui/lib/nodes";
 import { NodeAvatar, nodeAvatarOf } from "./AgentAvatar";
 import { AgentHoverCard, NodeHoverCard } from "./HoverCards";
 import { AgentInitials } from "./parts";

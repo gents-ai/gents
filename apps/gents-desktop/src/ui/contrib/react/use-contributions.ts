@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from "react";
-import { registry } from "../registry";
-import type { Contribution } from "../types";
+import { registry } from "@/ui/contrib/registry";
+import type { Contribution } from "@/ui/contrib/types";
 
 /* the resolved contributions for one area; re-renders only when that area
    mutates */

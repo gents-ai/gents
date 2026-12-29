@@ -1,9 +1,9 @@
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import { useEffect, useState } from "react";
 import { deleteBlocker } from "./dependents";
 import { ArrowLeft } from "lucide-react";
 import type { AgentContext } from "@source-inc/gents-desktop-client";
-import { href, type Route } from "@/lib/router";
+import { href, type Route } from "@/ui/lib/router";
 import {
   AreaRow,
   ChipsRow,
@@ -25,8 +25,8 @@ import { Group, NameLinks } from "./rows";
 import { someNames } from "./behaviorDraft";
 import { contextOrigin, forgetContextOrigins } from "./contextOrigin";
 import { RowMenu } from "./RowMenu";
-import { agentOf } from "@/lib/agents";
-import { useApp } from "@/app/AppContext";
+import { agentOf } from "@/ui/lib/agents";
+import { useApp } from "@/ui/app/AppContext";
 import { tagsInUse } from "./tags";
 
 const USERS_SHOWN = 8;

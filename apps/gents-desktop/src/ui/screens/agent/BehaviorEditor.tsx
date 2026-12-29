@@ -1,4 +1,4 @@
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import { deleteBlocker } from "./dependents";
 import { useRef, useState } from "react";
 import type { AgentContext, AgentView } from "@source-inc/gents-desktop-client";
@@ -12,11 +12,11 @@ import {
   AlertDialogTitle,
 } from "@gents/ui/components/alert-dialog";
 import { Button } from "@gents/ui/components/button";
-import type { AccessPart } from "../parts";
+import type { AccessPart } from "@/ui/screens/parts";
 import { DraftActions } from "./editors";
 import { focusFirstProblem, newId, useDraft } from "./draft";
 import { ConfirmDelete, DeleteButton } from "./ListDetail";
-import { useApp } from "@/app/AppContext";
+import { useApp } from "@/ui/app/AppContext";
 import {
   contextFields,
   EMPTY,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { deployment } from "./config-panel-wiring/fixtures";
-import { ENGINEER_AGENT_TAG, engineerAgentOf } from "../src/ui/lib/engineer";
+import { ENGINEER_AGENT_TAG, engineerAgentOf } from "@/ui/lib/engineer";
 
 describe("engineerAgentOf", () => {
   it("picks the tagged Engineer over the default agent", () => {

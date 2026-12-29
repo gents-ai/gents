@@ -1,6 +1,6 @@
 import type { DesktopApiAdapter } from "@source-inc/gents-desktop-client";
 import type { ClientStore } from "./clientStore";
-import type { SettledAtNode } from "../ui/lib/notify/withdraw";
+import type { SettledAtNode } from "@/ui/lib/notify/withdraw";
 
 /** Asks the node that holds an item whether it was answered, dismissed or
     expired, reading it as a mailbox answer's retirement does

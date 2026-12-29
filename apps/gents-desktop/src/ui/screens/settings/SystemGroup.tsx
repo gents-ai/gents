@@ -4,10 +4,10 @@ import {
   runOnStartup,
   setMenuBarShown,
   setRunOnStartup,
-} from "../../../lib/nativeShell";
-import { isDesktopTauriShell, isMacTauriShell } from "../../../lib/shellPlatform";
-import { SwitchRow } from "../agent/editors";
-import { Group } from "../agent/rows";
+} from "@/lib/nativeShell";
+import { isDesktopTauriShell, isMacTauriShell } from "@/lib/shellPlatform";
+import { SwitchRow } from "@/ui/screens/agent/editors";
+import { Group } from "@/ui/screens/agent/rows";
 
 /** How the app sits in the system, in the desktop shells. Only the macOS
     shell keeps a menu bar icon the person can do without, since the Dock

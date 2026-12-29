@@ -6,9 +6,9 @@ import type {
   DesktopApiAdapter,
   DesktopClientSnapshot,
 } from "@source-inc/gents-desktop-client";
-import { createChatActions } from "../src/hooks/chatActions";
-import { applyFleetSnapshot } from "../src/hooks/fleetStore";
-import type { ShellProjection } from "../src/hooks/shellProjection";
+import { createChatActions } from "@/hooks/chatActions";
+import { applyFleetSnapshot } from "@/hooks/fleetStore";
+import type { ShellProjection } from "@/hooks/shellProjection";
 import { admittingProjection, shellStores } from "./shell-fixture";
 import { memorySendAttachments } from "./send-attachments-fixture";
 

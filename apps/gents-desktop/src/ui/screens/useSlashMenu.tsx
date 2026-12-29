@@ -8,8 +8,8 @@ import {
 import { skillCard } from "./SkillChips";
 import type { AgentContext, SkillView } from "@source-inc/gents-desktop-client";
 import { effectiveContextSkills } from "@source-inc/gents-desktop-chat";
-import { noteSlash, rankSlash, recentSlash } from "../lib/slashRecent";
-import { chipSkills, withSkillLines } from "../lib/skillLines";
+import { noteSlash, rankSlash, recentSlash } from "@/ui/lib/slashRecent";
+import { chipSkills, withSkillLines } from "@/ui/lib/skillLines";
 
 export type SlashCommand = { id: "goal"; description: string; disabled?: boolean };
 

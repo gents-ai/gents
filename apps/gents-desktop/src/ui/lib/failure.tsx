@@ -1,7 +1,7 @@
 import { toast } from "sonner";
 
-import { plainFailure, wasShown, type ReportFailure } from "../../hooks/actionFailure";
-import { ErrorDetail } from "@/components/ErrorDetail";
+import { plainFailure, wasShown, type ReportFailure } from "@/hooks/actionFailure";
+import { ErrorDetail } from "@/ui/components/ErrorDetail";
 
 /* long enough to open Details; sonner holds it while the pointer is on it */
 const DETAIL_MS = 10_000;

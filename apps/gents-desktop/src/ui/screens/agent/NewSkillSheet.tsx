@@ -1,4 +1,4 @@
-import type { NodeView } from "../../../hooks/fleetStore";
+import type { NodeView } from "@/hooks/fleetStore";
 import { useState } from "react";
 import { Button } from "@gents/ui/components/button";
 import {
@@ -20,8 +20,8 @@ import { Textarea } from "@gents/ui/components/textarea";
 import { newId } from "./draft";
 import { ClearTextButton, ImportTextButton } from "./editors";
 import { SKILL_FILE_TYPES, useSkillFileImport } from "./skillFile";
-import { useApp } from "@/app/AppContext";
-import { errorText } from "../../../lib/errorText";
+import { useApp } from "@/ui/app/AppContext";
+import { errorText } from "@/lib/errorText";
 
 const slug = (s: string) =>
   s

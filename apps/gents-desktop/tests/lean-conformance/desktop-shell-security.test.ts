@@ -2,14 +2,14 @@ import { afterEach, expect, it, vi } from "vitest";
 
 const invoke = vi.hoisted(() => vi.fn(async () => undefined));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
-import { buildUxHost } from "../../src/ui/hooks/useUxHost";
+import { buildUxHost } from "@/ui/hooks/useUxHost";
 import { node, testApp } from "../app-fixture";
 import {
   configureUxDoors,
   resetRuntimeDoor,
   scanRuntimeUxPlugins,
-} from "@/contrib/runtime-door";
-import { resetUxPluginStore, setUxPluginEnabled } from "@/contrib/plugins-store";
+} from "@/ui/contrib/runtime-door";
+import { resetUxPluginStore, setUxPluginEnabled } from "@/ui/contrib/plugins-store";
 import { runLeanGeneratorJson } from "./leanGenerator";
 
 type Cases = {

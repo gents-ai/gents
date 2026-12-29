@@ -4,8 +4,8 @@ import {
   listenToWindow,
   OPEN_PLACE_EVENT,
   type OpenPlace,
-} from "../../lib/nativeShell";
-import { navigate, parseRoute, type Route } from "../lib/router";
+} from "@/lib/nativeShell";
+import { navigate, parseRoute, type Route } from "@/ui/lib/router";
 
 /** This view goes where another window sent it: the place a clicked
     notification was about, opened in the view the person used last. The

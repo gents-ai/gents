@@ -2,7 +2,7 @@ import { useState } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { ManagedRuntimeAuthorityPicker } from "../src/ui/components/ManagedRuntimeAuthority";
+import { ManagedRuntimeAuthorityPicker } from "@/ui/components/ManagedRuntimeAuthority";
 import type { ManagedServerAuthorityInput } from "@source-inc/gents-desktop-client";
 
 function Harness({

@@ -3,18 +3,18 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DesktopSessionSnapshot } from "@source-inc/gents-desktop-client";
 import { MemoryNavProvider } from "@gents/shell";
-import { SessionScreen } from "../src/ui/screens/SessionScreen";
-import { chat } from "../src/hooks/chatStore";
+import { SessionScreen } from "@/ui/screens/SessionScreen";
+import { chat } from "@/hooks/chatStore";
 import { node, testApp, withApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 import { composerText } from "./composer-field";
 
 vi.mock("sonner", () => ({ toast: vi.fn() }));
-vi.mock("../src/ui/screens/Markdown", () => ({
+vi.mock("@/ui/screens/Markdown", () => ({
   CopyButton: () => null,
   Markdown: ({ children }: { children: string }) => <div>{children}</div>,
 }));
-vi.mock("../src/ui/screens/BehaviorPicker", () => ({ AgentPicker: () => null }));
+vi.mock("@/ui/screens/BehaviorPicker", () => ({ AgentPicker: () => null }));
 beforeEach(() => {
   vi.stubGlobal(
     "IntersectionObserver",

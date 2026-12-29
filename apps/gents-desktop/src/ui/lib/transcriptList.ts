@@ -30,7 +30,7 @@ import {
 import { INTENT_MS, inScrollbar, scrollKeyOf } from "./scroll";
 import { isReaderScroll, shouldLandAtTop } from "./scrollAttribution";
 import { REST_MS, STILL_FRAMES, viewRests } from "./viewRest";
-import { reducedMotion } from "@/motion";
+import { reducedMotion } from "@/ui/motion";
 
 /* where a row is read from: the reader's eye sits this far below the top */
 const READING_LINE_PX = 72;

@@ -19,9 +19,9 @@ import {
   DropdownMenuTrigger,
 } from "@gents/ui/components/dropdown-menu";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
-import { href, navigate } from "@/lib/router";
-import type { SessionRow } from "@/lib/session-rows";
-import { sessionKeyOf } from "../../hooks/fleetStore";
+import { href, navigate } from "@/ui/lib/router";
+import type { SessionRow } from "@/ui/lib/session-rows";
+import { sessionKeyOf } from "@/hooks/fleetStore";
 import {
   CONTEXT_MENU,
   DROPDOWN_MENU,

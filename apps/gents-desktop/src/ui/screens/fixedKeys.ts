@@ -1,5 +1,5 @@
-import type { CommandGroup } from "@/commands/commands";
-import { isMacTauriShell } from "../../lib/shellPlatform";
+import type { CommandGroup } from "@/ui/commands/commands";
+import { isMacTauriShell } from "@/lib/shellPlatform";
 import { IS_MAC, MOD } from "./shortcutKeys";
 
 export const COMMAND_GROUPS: CommandGroup[] = [

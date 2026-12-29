@@ -1,8 +1,8 @@
 import { Terminal } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
 import { cn } from "@gents/ui/lib/utils";
-import { dockScopeOf, useDockFor } from "@/app/workspace";
-import { Hint } from "@/screens/Hint";
+import { dockScopeOf, useDockFor } from "@/ui/app/workspace";
+import { Hint } from "@/ui/screens/Hint";
 import { useBackgroundCount } from "./background";
 
 const SURFACE = "background";

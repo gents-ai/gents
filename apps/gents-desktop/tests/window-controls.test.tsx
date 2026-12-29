@@ -2,9 +2,9 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { AppShell } from "../src/ui/app/AppShell";
+import { AppShell } from "@/ui/app/AppShell";
 import { renderIn, testApp } from "./app-fixture";
-import { WindowControls } from "../src/ui/app/WindowControls";
+import { WindowControls } from "@/ui/app/WindowControls";
 
 const controls = vi.hoisted(() => ({
   closeWindow: vi.fn(),
@@ -13,11 +13,11 @@ const controls = vi.hoisted(() => ({
   onMaximizedChange: vi.fn(),
 }));
 
-vi.mock("../src/lib/nativeShell", async (actual) => ({
-  ...(await actual<typeof import("../src/lib/nativeShell")>()),
+vi.mock("@/lib/nativeShell", async (actual) => ({
+  ...(await actual<typeof import("@/lib/nativeShell")>()),
   ...controls,
 }));
-vi.mock("../src/lib/shellPlatform", () => ({
+vi.mock("@/lib/shellPlatform", () => ({
   headerIsWindowBar: () => true,
   isMacTauriShell: () => false,
   isWindowsTauriShell: () => true,

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
-import type { SharingState } from "../../hooks/sharing";
-import { useApp } from "../app/AppContext";
+import type { SharingState } from "@/hooks/sharing";
+import { useApp } from "@/ui/app/AppContext";
 
 export type SharingView =
   | { status: "loading" }

@@ -3,17 +3,17 @@ import {
   productTelemetryStatus,
   setProductTelemetry,
   type ProductTelemetryStatus,
-} from "../../../lib/nativeShell";
-import type { FollowUp, SentTurnPlacement } from "@/preferences";
+} from "@/lib/nativeShell";
+import type { FollowUp, SentTurnPlacement } from "@/ui/preferences";
 import {
   preferences,
   useFollowUp,
   usePreferences,
   useSentTurnPlacement,
-} from "@/preferences";
-import { MOD } from "../shortcutKeys";
-import { ChoiceRow, SwitchRow } from "../agent/editors";
-import { Group, Row } from "../agent/rows";
+} from "@/ui/preferences";
+import { MOD } from "@/ui/screens/shortcutKeys";
+import { ChoiceRow, SwitchRow } from "@/ui/screens/agent/editors";
+import { Group, Row } from "@/ui/screens/agent/rows";
 import { NodesGroup } from "./NodesGroup";
 import { SystemGroup } from "./SystemGroup";
 

@@ -11,10 +11,10 @@ import { BridgeInvokeError } from "@source-inc/gents-desktop-client";
 import {
   UNREGISTERED_READ_MS,
   startClientObservation,
-} from "../../src/hooks/clientObservation";
-import { BURST_MS } from "../../src/hooks/projectionController";
-import { waitingRereadDelay } from "../../src/hooks/sessionReads";
-import { readSession, writeSession } from "../../src/hooks/sessionStore";
+} from "@/hooks/clientObservation";
+import { BURST_MS } from "@/hooks/projectionController";
+import { waitingRereadDelay } from "@/hooks/sessionReads";
+import { readSession, writeSession } from "@/hooks/sessionStore";
 import { node, testApp } from "../app-fixture";
 import { sessionSnapshot, userMessage } from "../timeline-fixture";
 import {
@@ -22,7 +22,7 @@ import {
   selectionMatches,
   type SessionLoadState,
   type SessionLoadingStatus,
-} from "../../src/lib/loadingStatus";
+} from "@/lib/loadingStatus";
 import { runLeanGeneratorJson } from "./leanGenerator";
 
 type Blocker = {

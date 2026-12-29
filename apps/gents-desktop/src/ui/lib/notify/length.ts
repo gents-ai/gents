@@ -2,8 +2,8 @@ import {
   runtimeConnectionBlocksAdmission,
   type SessionSummary,
 } from "@source-inc/gents-desktop-client";
-import type { FleetState, SessionKey } from "../../../hooks/fleetStore";
-import { stateOf } from "../live";
+import type { FleetState, SessionKey } from "@/hooks/fleetStore";
+import { stateOf } from "@/ui/lib/live";
 import type { NotifyKind } from "./events";
 
 /** The setting "Only after working longer than", in seconds, that the person

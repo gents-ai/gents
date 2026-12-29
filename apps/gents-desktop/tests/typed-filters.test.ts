@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { offeredFilters, readQuery, withFilter } from "../src/ui/lib/typedFilters";
+import { offeredFilters, readQuery, withFilter } from "@/ui/lib/typedFilters";
 
 describe("filters typed into search", () => {
   it.each([

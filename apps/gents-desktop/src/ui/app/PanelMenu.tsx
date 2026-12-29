@@ -10,7 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "@gents/ui/components/dropdown-menu";
 import { cn } from "@gents/ui/lib/utils";
-import { Hint } from "@/screens/Hint";
+import { Hint } from "@/ui/screens/Hint";
 import { useSurfaces } from "./surfaces";
 import { dockView, inScope } from "./dock-scope";
 import { useDock } from "./workspace";

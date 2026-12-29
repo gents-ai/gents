@@ -6,7 +6,7 @@ import { createDesktopApiAdapter } from "@source-inc/gents-desktop-client";
 import { createMemoryTransport } from "@source-inc/gents-desktop-client/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { buildUxHost } from "../src/ui/hooks/useUxHost";
+import { buildUxHost } from "@/ui/hooks/useUxHost";
 import { node, publishSnapshot, testApp } from "./app-fixture";
 
 /* the transport under the client's adapter: every bridge command the host

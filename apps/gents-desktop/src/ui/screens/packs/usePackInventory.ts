@@ -1,8 +1,8 @@
 import { useCallback, useEffect } from "react";
-import { useApp } from "@/app/AppContext";
-import { useHomeDid } from "@/hooks/useClient";
-import { isLocalNode } from "@/lib/firstRun";
-import type { NodeView } from "../../../hooks/fleetStore";
+import { useApp } from "@/ui/app/AppContext";
+import { useHomeDid } from "@/ui/hooks/useClient";
+import { isLocalNode } from "@/ui/lib/firstRun";
+import type { NodeView } from "@/hooks/fleetStore";
 import { readInstalledPacks, useNodeInstalledPacks } from "./model";
 
 export function usePackInventory(node: NodeView | null) {

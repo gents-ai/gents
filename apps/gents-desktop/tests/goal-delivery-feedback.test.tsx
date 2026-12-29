@@ -4,12 +4,12 @@ import type {
   GoalControlRequest,
   GoalSubmissionRecovery,
 } from "@source-inc/gents-desktop-client";
-import { GoalDeliveryFeedback } from "../src/ui/screens/session/GoalDeliveryFeedback";
-import { retainGoalDraft, saveGoalDraft } from "../src/hooks/goalDrafts";
+import { GoalDeliveryFeedback } from "@/ui/screens/session/GoalDeliveryFeedback";
+import { retainGoalDraft, saveGoalDraft } from "@/hooks/goalDrafts";
 import { appliedGoalResult } from "./goal-delivery-fixture";
 import { goalDeliveryStorage } from "./goal-delivery-storage";
-import { goalDraftKey, loadGoalDrafts } from "../src/hooks/goalDrafts";
-import { navigate } from "../src/ui/lib/router";
+import { goalDraftKey, loadGoalDrafts } from "@/hooks/goalDrafts";
+import { navigate } from "@/ui/lib/router";
 import { node, publishSnapshot, testApp, withApp } from "./app-fixture";
 import { toast } from "sonner";
 import { act } from "@testing-library/react";
@@ -19,8 +19,8 @@ import type {
 } from "@source-inc/gents-desktop-client";
 
 vi.mock("sonner", () => ({ toast: { info: vi.fn() } }));
-vi.mock("@/lib/router", async (original) => ({
-  ...(await original<typeof import("../src/ui/lib/router")>()),
+vi.mock("@/ui/lib/router", async (original) => ({
+  ...(await original<typeof import("@/ui/lib/router")>()),
   navigate: vi.fn(),
 }));
 beforeEach(() => {

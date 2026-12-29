@@ -6,17 +6,17 @@ import type {
   DesktopClientSnapshot,
   RequestAttachment,
 } from "@source-inc/gents-desktop-client";
-import { createChatDelivery } from "../src/hooks/chatDelivery";
+import { createChatDelivery } from "@/hooks/chatDelivery";
 import {
   chatDraftKey,
   chatDraftPayload,
   chatDraftRequest,
   loadChatDrafts,
   pruneChatDraftAttachments,
-} from "../src/hooks/chatDrafts";
-import { sendStatus } from "../src/hooks/chatDeliveryView";
-import { createChatStore } from "../src/hooks/chatStore";
-import type { SendAttachmentStore } from "../src/hooks/sendAttachments";
+} from "@/hooks/chatDrafts";
+import { sendStatus } from "@/hooks/chatDeliveryView";
+import { createChatStore } from "@/hooks/chatStore";
+import type { SendAttachmentStore } from "@/hooks/sendAttachments";
 import { shellStores } from "./shell-fixture";
 import { acceptedChat } from "./chat-delivery-fixture";
 import { deferred } from "./deferred";

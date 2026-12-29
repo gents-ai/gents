@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import type { KeyboardEvent, PointerEvent } from "react";
 
-import { NAV_WIDTH, preferences } from "@/preferences";
+import { NAV_WIDTH, preferences } from "@/ui/preferences";
 import { sidebar } from "./sidebarChange";
 
 /** the rail's column, which a sidebar dragged narrow enough gives way to */

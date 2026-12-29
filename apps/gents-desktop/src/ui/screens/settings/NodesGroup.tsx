@@ -14,16 +14,21 @@ import {
   ComboboxTrigger,
 } from "@gents/ui/components/combobox";
 import { cn } from "@gents/ui/lib/utils";
-import { useHomeDid } from "@/hooks/useClient";
-import { useExclusivePopover } from "@/hooks/useExclusivePopover";
-import { useFleet } from "@/hooks/useFleet";
-import type { NodeView } from "../../../hooks/fleetStore";
-import { isLocalNode } from "@/lib/firstRun";
-import { fleetNodes } from "@/lib/scope";
-import { SEARCH_FIELD } from "@/lib/textAssist";
-import { preferences, useHiddenAgents, useHiddenNodes, useOpenOn } from "@/preferences";
-import { Group, Row, StackedRow } from "../agent/rows";
-import { NodeAvatar, nodeAvatarOf } from "../AgentAvatar";
+import { useHomeDid } from "@/ui/hooks/useClient";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
+import { useFleet } from "@/ui/hooks/useFleet";
+import type { NodeView } from "@/hooks/fleetStore";
+import { isLocalNode } from "@/ui/lib/firstRun";
+import { fleetNodes } from "@/ui/lib/scope";
+import { SEARCH_FIELD } from "@/ui/lib/textAssist";
+import {
+  preferences,
+  useHiddenAgents,
+  useHiddenNodes,
+  useOpenOn,
+} from "@/ui/preferences";
+import { Group, Row, StackedRow } from "@/ui/screens/agent/rows";
+import { NodeAvatar, nodeAvatarOf } from "@/ui/screens/AgentAvatar";
 import { AppIdentityRow } from "./AppIdentityRow";
 import { StartFreshRow } from "./StartFreshRow";
 

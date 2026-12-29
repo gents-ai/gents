@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { SavedRuntimeView } from "@source-inc/gents-desktop-client/generated/SavedRuntimeView";
 
-import { continueLabel } from "../src/lib/remoteNodes";
+import { continueLabel } from "@/lib/remoteNodes";
 
 const peer = (
   label: string,

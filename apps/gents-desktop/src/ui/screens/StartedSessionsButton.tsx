@@ -2,9 +2,9 @@ import { SquareStack } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { Button } from "@gents/ui/components/button";
 import { cn } from "@gents/ui/lib/utils";
-import { dockScopeOf, useDockFor } from "@/app/workspace";
-import { Hint } from "@/screens/Hint";
-import { startedUnderId, useFleet, workersOfId } from "../hooks/useFleet";
+import { dockScopeOf, useDockFor } from "@/ui/app/workspace";
+import { Hint } from "@/ui/screens/Hint";
+import { startedUnderId, useFleet, workersOfId } from "@/ui/hooks/useFleet";
 import { startedCount } from "./StartedCount";
 import { useWorkerAgents, WorkerAgents } from "./WorkerAgents";
 

@@ -42,7 +42,7 @@ import { isGentsUxPlugin } from "./contract";
 import { capturePageAudit } from "./audit.mjs";
 import { capturePreviewConsole } from "./preview-console";
 import { IMPORT_TIMEOUT_MS, rewriteSpecifiers, unsupportedImports } from "./module";
-import { markReducedMotion } from "../motion";
+import { markReducedMotion } from "@/ui/motion";
 import {
   FRAME_RENDERED_AREAS,
   type Appearance,
@@ -53,7 +53,7 @@ import {
   type WireContribution,
 } from "./protocol";
 import { setToastSink } from "./toast";
-import type { Route } from "@/lib/router";
+import type { Route } from "@/ui/lib/router";
 
 export interface FramePort {
   post: (message: FrameToHost) => void;

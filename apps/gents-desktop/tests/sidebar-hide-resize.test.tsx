@@ -1,9 +1,9 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { useNavResize } from "../src/ui/app/useNavResize";
-import { Shortcuts } from "../src/ui/screens/Shortcuts";
-import { preferences, resetPreferences, usePreferences } from "../src/ui/preferences";
+import { useNavResize } from "@/ui/app/useNavResize";
+import { Shortcuts } from "@/ui/screens/Shortcuts";
+import { preferences, resetPreferences, usePreferences } from "@/ui/preferences";
 import { renderIn, testApp } from "./app-fixture";
 
 afterEach(() => act(() => resetPreferences()));

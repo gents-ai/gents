@@ -1,6 +1,6 @@
 import type { ReviewedEdit, SessionReview } from "@source-inc/gents-desktop-client";
 import { describe, expect, it } from "vitest";
-import { pendingCommands, pendingFiles, withUndoNote } from "@/lib/sessionReview";
+import { pendingCommands, pendingFiles, withUndoNote } from "@/ui/lib/sessionReview";
 
 const edit = (toolCallDocId: string, sessionId = "s"): ReviewedEdit => ({
   toolCallDocId,

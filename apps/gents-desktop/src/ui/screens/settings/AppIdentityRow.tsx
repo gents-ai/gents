@@ -1,6 +1,6 @@
-import { useThisAppDid } from "@/hooks/useClient";
-import { Row } from "../agent/rows";
-import { CopyButton, shortDid } from "../sharing/parts";
+import { useThisAppDid } from "@/ui/hooks/useClient";
+import { Row } from "@/ui/screens/agent/rows";
+import { CopyButton, shortDid } from "@/ui/screens/sharing/parts";
 
 /** The DID nodes know this app by, shown once it is known. */
 export function AppIdentityRow() {
