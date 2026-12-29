@@ -1,5 +1,8 @@
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
+use gents_protocol::document_query::{
+    fields::agent_tool_call as tool_fields, Direction, Filter, Query, Rendered, Selection,
+};
 use gents_protocol::message::{AssistantContent, Message};
 use gents_protocol::transcript::{present_message, PersistedMessagePresentation};
 use serde::{Deserialize, Serialize};
@@ -18,6 +21,26 @@ pub struct TraceToolSelection {
     pub doc_id: String,
     pub request_id: String,
     pub request_doc_id: String,
+}
+
+pub fn trace_tool_selection_query(
+    request_doc_id: Option<&str>,
+    session_id: Option<&str>,
+    limit: u64,
+) -> Rendered {
+    let mut query = Query::select(
+        Selection::doc_id()
+            .field(tool_fields::REQUEST_DOC_ID)
+            .field(tool_fields::REQUEST_ID),
+    )
+    .order_by(tool_fields::STARTED_AT, Direction::Desc)
+    .limit(limit);
+    if let Some(doc_id) = request_doc_id {
+        query = query.filter(Filter::eq(tool_fields::REQUEST_DOC_ID, doc_id));
+    } else if let Some(session_id) = session_id {
+        query = query.filter(Filter::eq(tool_fields::SESSION_ID, session_id));
+    }
+    query.render()
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]

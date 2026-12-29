@@ -1,27 +1,6 @@
 [
   {
     "read": {
-      "path": "crates/gents-cli/src/commands/trace.rs",
-      "collection": "AgentToolCall",
-      "arguments": "$GENTS_filter$ order:{started_at:DESC}, limit:$GENTS_0$"
-    },
-    "bindings": [
-      {
-        "filter": "filter: {request_doc_id: {_eq: \"probe\"}},",
-        "0": "1"
-      },
-      {
-        "filter": "",
-        "0": "1"
-      },
-      {
-        "filter": "filter: {session_id: {_eq: \"probe\"}},",
-        "0": "1"
-      }
-    ]
-  },
-  {
-    "read": {
       "path": "crates/gents-host/src/http/prometheus/store.rs",
       "collection": "$GENTS_collection$",
       "arguments": "filter: { request_doc_id: { _eq: \"$GENTS_request_doc_id$\" }, node_did: { _eq: \"$GENTS_node_did$\" }, $GENTS_field$: { _ne: null } }, order: { $GENTS_field$: DESC }, limit: 1"

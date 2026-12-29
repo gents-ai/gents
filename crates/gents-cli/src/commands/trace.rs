@@ -19,13 +19,11 @@ use gents_observe::observe::run_timeline_fetch::{
 };
 use gents_observe::observe::trace_export::{
     analyze_request_failure, analyze_tool_call_with_persisted_outcome, extract_raw_tool_call_json,
-    latency_ms, raw_message_json, resolve_selected_tool, AmyToolCallTraceRecord,
-    TraceToolSelection,
+    latency_ms, raw_message_json, resolve_selected_tool, trace_tool_selection_query,
+    AmyToolCallTraceRecord, TraceToolSelection,
 };
 use gents_protocol::adapter_projection_kind::AdapterProjectionKind;
-use gents_protocol::document_query::{
-    fields::agent_tool_call as tool_fields, Direction, Filter, Query, Rendered, Selection,
-};
+use gents_protocol::document_query::Rendered;
 use gents_protocol::tool_call::ToolCallState;
 use gents_store::graphql::escape_graphql_string;
 use serde::de::DeserializeOwned;
@@ -421,19 +419,11 @@ async fn export_records(
     } else {
         None
     };
-    let mut query = Query::select(
-        Selection::doc_id()
-            .field(tool_fields::REQUEST_DOC_ID)
-            .field(tool_fields::REQUEST_ID),
-    )
-    .order_by(tool_fields::STARTED_AT, Direction::Desc)
-    .limit(args.limit as u64);
-    if let Some(doc_id) = requested.as_deref() {
-        query = query.filter(Filter::eq(tool_fields::REQUEST_DOC_ID, doc_id));
-    } else if let Some(session_id) = args.session_id.as_deref() {
-        query = query.filter(Filter::eq(tool_fields::SESSION_ID, session_id));
-    }
-    let rendered = query.render();
+    let rendered = trace_tool_selection_query(
+        requested.as_deref(),
+        args.session_id.as_deref(),
+        args.limit as u64,
+    );
     let calls: Vec<TraceToolSelection> =
         load_strict_rows(access, "AgentToolCall", &rendered).await?;
     let mut records = Vec::with_capacity(calls.len());
@@ -703,7 +693,10 @@ mod tests {
         use gents_inference::test_support::scripted_backend::{
             ScriptedBackend, StreamChunk, StreamPlan, StreamResponse,
         };
-        use gents_protocol::document_query::{Create, Input};
+        use gents_protocol::document_query::{
+            fields::agent_tool_call as tool_fields, Create, Direction, Filter, Input, Query,
+            Selection,
+        };
         use gents_protocol::graphql::extract_mutation_doc_id;
         use gents_store::test_support::read_when_changed;
 
