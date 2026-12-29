@@ -172,7 +172,10 @@ where
                         .context("executable UTF-8")?
                         .to_owned(),
                 );
-                if args.last().and_then(plist::Value::as_string) != Some(SYSTEM_LOG_FLAG) {
+                if !args
+                    .iter()
+                    .any(|arg| arg.as_string() == Some(SYSTEM_LOG_FLAG))
+                {
                     args.push(plist::Value::String(SYSTEM_LOG_FLAG.to_owned()));
                 }
                 if let Some(replacement_env) = replacement {

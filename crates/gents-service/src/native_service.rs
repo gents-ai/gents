@@ -827,9 +827,20 @@ where
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => return Err(error).context("reading the installed native service"),
         };
+        let rendered = render(self.platform, config)?;
+        let rendered = if self.platform == NativeServicePlatform::Macos {
+            preserve_launchd_arguments(
+                rendered,
+                installed.as_deref().or(carried),
+                &config.executable,
+                &config.home,
+            )?
+        } else {
+            rendered
+        };
         let contents = environment::apply(
             self.platform,
-            render(self.platform, config)?,
+            rendered,
             installed.as_deref().or(carried),
             replacement,
         )?;
@@ -1012,12 +1023,18 @@ where
         self.ensure_owned_definition(&installed)?;
         let mut config = installed_config(self.platform, &self.config, &installed)?;
         config.stderr_path = self.config.stderr_path.clone();
-        let contents = environment::apply(
-            self.platform,
-            render(self.platform, &config)?,
-            Some(&installed),
-            None,
-        )?;
+        let rendered = render(self.platform, &config)?;
+        let rendered = if self.platform == NativeServicePlatform::Macos {
+            preserve_launchd_arguments(
+                rendered,
+                Some(&installed),
+                &config.executable,
+                &config.home,
+            )?
+        } else {
+            rendered
+        };
+        let contents = environment::apply(self.platform, rendered, Some(&installed), None)?;
         Ok(Some((installed, contents)))
     }
 
@@ -1926,15 +1943,133 @@ fn installed_home(platform: NativeServicePlatform, definition: &[u8]) -> Result<
     Ok(PathBuf::from(home))
 }
 
+const INVALID_LAUNCHD_INVOCATION: &str =
+    "launchd definition is not a Gents foreground server invocation";
+
+pub(super) struct LaunchdInvocation {
+    pub(super) arguments: Vec<String>,
+    pub(super) executable: String,
+    pub(super) home: String,
+}
+
 fn launchd_home(plist: &str) -> Result<String> {
-    launchd_arguments(plist).map(|mut values| values.swap_remove(3))
+    parse_launchd_invocation(plist).map(|invocation| invocation.home)
 }
 
 fn launchd_executable(plist: &str) -> Result<String> {
-    launchd_arguments(plist).map(|mut values| values.swap_remove(0))
+    parse_launchd_invocation(plist).map(|invocation| invocation.executable)
 }
 
+#[cfg(test)]
 fn launchd_arguments(plist: &str) -> Result<Vec<String>> {
+    parse_launchd_invocation(plist).map(|invocation| invocation.arguments)
+}
+
+fn is_valid_long_flag_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    matches!(
+        (bytes.first(), bytes.last()),
+        (Some(first), Some(last))
+            if first.is_ascii_alphanumeric() && last.is_ascii_alphanumeric()
+    ) && bytes
+        .iter()
+        .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'-')
+        && !name.contains("--")
+}
+
+fn is_boolean_server_flag(name: &str) -> bool {
+    matches!(
+        name,
+        "system-log"
+            | "no-keychain-prompts"
+            | "report-database-time"
+            | "enable-lsp"
+            | "enable-mcp"
+            | "apply-prune"
+    )
+}
+
+fn validate_known_server_flag_value(name: &str, value: &str) -> Result<()> {
+    let invalid = match name {
+        "tool-ceiling" => !matches!(value, "meta-only" | "readonly" | "readwrite"),
+        "bash-mode" => !matches!(value, "off" | "workspace-write" | "unrestricted"),
+        "p2p-transport" => crate::args::P2pTransportArg::parse_strict(value).is_err(),
+        _ => false,
+    };
+    if invalid {
+        bail!("{INVALID_LAUNCHD_INVOCATION}");
+    }
+    Ok(())
+}
+
+pub(super) fn parse_launchd_program_arguments(values: &[&str]) -> Result<LaunchdInvocation> {
+    let Some(executable) = values.first().copied().filter(|path| !path.is_empty()) else {
+        bail!("{INVALID_LAUNCHD_INVOCATION}");
+    };
+    let flags = match values.get(1..) {
+        Some(["server", rest @ ..]) => rest,
+        Some(["runtime", "server", rest @ ..]) => rest,
+        _ => bail!("{INVALID_LAUNCHD_INVOCATION}"),
+    };
+    let mut home: Option<&str> = None;
+    let mut index = 0usize;
+    while index < flags.len() {
+        let token = flags[index];
+        let Some(flag_body) = token.strip_prefix("--") else {
+            bail!("{INVALID_LAUNCHD_INVOCATION}");
+        };
+        if let Some((name, value)) = flag_body.split_once('=') {
+            if !is_valid_long_flag_name(name) || is_boolean_server_flag(name) {
+                bail!("{INVALID_LAUNCHD_INVOCATION}");
+            }
+            if name == "home" {
+                if value.is_empty() || value.starts_with('-') || home.is_some() {
+                    bail!("{INVALID_LAUNCHD_INVOCATION}");
+                }
+                home = Some(value);
+            } else {
+                validate_known_server_flag_value(name, value)?;
+            }
+            index += 1;
+            continue;
+        }
+        if !is_valid_long_flag_name(flag_body) {
+            bail!("{INVALID_LAUNCHD_INVOCATION}");
+        }
+        if flag_body == "home" {
+            let Some(value) = flags.get(index + 1).copied() else {
+                bail!("{INVALID_LAUNCHD_INVOCATION}");
+            };
+            if value.is_empty() || value.starts_with('-') || home.is_some() {
+                bail!("{INVALID_LAUNCHD_INVOCATION}");
+            }
+            home = Some(value);
+            index += 2;
+            continue;
+        }
+        if is_boolean_server_flag(flag_body) {
+            index += 1;
+            continue;
+        }
+        index += 1;
+        if let Some(next) = flags.get(index).copied() {
+            if !next.starts_with("--") {
+                validate_known_server_flag_value(flag_body, next)?;
+                index += 1;
+            }
+        }
+    }
+    let Some(home) = home else {
+        bail!("{INVALID_LAUNCHD_INVOCATION}");
+    };
+    Ok(LaunchdInvocation {
+        arguments: values.iter().copied().map(str::to_owned).collect(),
+        executable: executable.to_owned(),
+        home: home.to_owned(),
+    })
+}
+
+fn parse_launchd_invocation(plist: &str) -> Result<LaunchdInvocation> {
     let value = plist::Value::from_reader_xml(std::io::Cursor::new(plist.as_bytes()))
         .context("parsing launchd property list")?;
     let dictionary = value
@@ -1955,28 +2090,58 @@ fn launchd_arguments(plist: &str) -> Result<Vec<String>> {
                 .context("launchd argument is not a string")
         })
         .collect::<Result<Vec<_>>>()?;
-    if values.get(1).copied() != Some("server")
-        || values.get(2).copied() != Some("--home")
-        || !matches!(
-            &values[3..],
-            [_] | [_, SYSTEM_LOG_FLAG]
-                | [_, NO_KEYCHAIN_PROMPTS_FLAG]
-                | [_, NO_KEYCHAIN_PROMPTS_FLAG, SYSTEM_LOG_FLAG]
-                | [_, REGISTRY_FLAG, _]
-                | [_, REGISTRY_FLAG, _, SYSTEM_LOG_FLAG]
-                | [_, REGISTRY_FLAG, _, NO_KEYCHAIN_PROMPTS_FLAG]
-                | [
-                    _,
-                    REGISTRY_FLAG,
-                    _,
-                    NO_KEYCHAIN_PROMPTS_FLAG,
-                    SYSTEM_LOG_FLAG
-                ]
-        )
-    {
-        bail!("launchd definition is not a Gents foreground server invocation");
+    parse_launchd_program_arguments(&values)
+}
+
+fn preserve_launchd_arguments(
+    rendered: String,
+    previous: Option<&[u8]>,
+    target_executable: &Path,
+    target_home: &Path,
+) -> Result<String> {
+    let Some(previous) = previous else {
+        return Ok(rendered);
+    };
+    let text = std::str::from_utf8(previous).context("native service definition is not UTF-8")?;
+    let mut args = parse_launchd_invocation(text)?.arguments;
+    let executable = target_executable
+        .to_str()
+        .context("executable path is not valid UTF-8")?
+        .to_owned();
+    let home = target_home
+        .to_str()
+        .context("home path is not valid UTF-8")?
+        .to_owned();
+    args[0] = executable;
+    let mut index = 1usize;
+    while index < args.len() {
+        if args[index] == "--home" {
+            if let Some(slot) = args.get_mut(index + 1) {
+                *slot = home.clone();
+            }
+            break;
+        }
+        if args[index].starts_with("--home=") {
+            args[index] = format!("--home={home}");
+            break;
+        }
+        index += 1;
     }
-    Ok(values.into_iter().map(str::to_owned).collect())
+    if !args.iter().any(|arg| arg == SYSTEM_LOG_FLAG) {
+        args.push(SYSTEM_LOG_FLAG.to_owned());
+    }
+    let mut value = plist::Value::from_reader_xml(std::io::Cursor::new(rendered.as_bytes()))
+        .context("parsing rendered launchd property list")?;
+    let dictionary = value
+        .as_dictionary_mut()
+        .context("rendered launchd definition root is not a dictionary")?;
+    dictionary.insert(
+        "ProgramArguments".to_owned(),
+        plist::Value::Array(args.into_iter().map(plist::Value::String).collect()),
+    );
+    let mut out = Vec::new();
+    value.to_writer_xml(&mut out)?;
+    String::from_utf8(out).context("encoding launchd property list as UTF-8")
 }
 
 /// The installed definition's own settings, so a refresh by another installer
@@ -1992,9 +2157,9 @@ fn installed_config(
         NativeServicePlatform::Macos => {
             let value = plist::Value::from_reader_xml(std::io::Cursor::new(text.as_bytes()))
                 .context("parsing launchd property list")?;
-            let arguments = launchd_arguments(text)?;
-            installed.executable = PathBuf::from(&arguments[0]);
-            installed.home = PathBuf::from(&arguments[3]);
+            let invocation = parse_launchd_invocation(text)?;
+            installed.executable = PathBuf::from(invocation.executable);
+            installed.home = PathBuf::from(invocation.home);
             let dictionary = value
                 .as_dictionary()
                 .context("launchd definition root is not a dictionary")?;
