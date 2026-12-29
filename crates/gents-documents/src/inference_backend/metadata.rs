@@ -222,7 +222,13 @@ pub(crate) async fn write_backend_metadata_in_txn(
         (_, None) => {}
     }
 
-    let node_doc = crate::registered_node_doc_in_txn(txn, &metadata.node_did).await?;
+    let node_doc = match txn
+        .registered_runtime_node_doc_id(&metadata.node_did)
+        .await?
+    {
+        Some(node_doc) => node_doc,
+        None => crate::registered_node_doc_in_txn(txn, &metadata.node_did).await?,
+    };
     let node_doc_escaped = gents_store::graphql::escape_graphql_string(&node_doc);
     let node = gents_store::graphql::escape_graphql_string(&metadata.node_did);
     let backend = gents_store::graphql::escape_graphql_string(&metadata.backend_id);
@@ -273,6 +279,7 @@ pub(crate) async fn write_backend_metadata_in_txn(
         );
         Ok(changed)
     } else {
+        let node_doc = crate::registered_node_doc_in_txn(txn, &metadata.node_did).await?;
         input["_nodeID"] = serde_json::Value::String(node_doc.clone());
         input["creation_nonce"] = serde_json::Value::String(uuid::Uuid::new_v4().to_string());
         let response = txn.execute_client_signed_create(

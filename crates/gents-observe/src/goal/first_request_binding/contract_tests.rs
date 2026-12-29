@@ -106,6 +106,13 @@ async fn generated_first_request_bindings_commit_exact_physical_roots() {
         let access = db.client_access(&user);
         let agent_doc = access.transact_write("test.first_binding.agent", |txn| {
             Box::pin(async {
+                let node_created = txn.execute_client_signed_create(
+                    "mutation($input: NodeMutationInputArg!) {create_Node(input: $input) {_docID}}",
+                    &serde_json::json!({"input": {"node_did": signer.did()}}),
+                    gents_protocol::schemas::NODE,
+                ).await?;
+                let node_doc = gents_store::graphql::created_doc_id(&node_created, "Node")?;
+                txn.add_actor_relationship("Node", &node_doc, "runtime_reader", &identity::Did::new(signer.did())?).await?;
                 let created = txn.execute_client_signed_create(
                     "mutation($input: AgentMutationInputArg!) {create_Agent(input: $input) {_docID}}",
                     &serde_json::json!({"input": {"node_did": signer.did(), "agent_did": agent.did(),
@@ -113,6 +120,7 @@ async fn generated_first_request_bindings_commit_exact_physical_roots() {
                     gents_protocol::schemas::AGENT,
                 ).await?;
                 let doc = gents_store::graphql::created_doc_id(&created, "Agent")?;
+                txn.add_resource_relationship("Agent", &doc, "parent", "nodes", &node_doc).await?;
                 txn.add_actor_relationship("Agent", &doc, "executor", &identity::Did::new(agent.did())?).await?;
                 Ok::<_, anyhow::Error>(doc)
             })
