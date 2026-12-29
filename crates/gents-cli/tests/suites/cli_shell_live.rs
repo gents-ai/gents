@@ -296,12 +296,7 @@ fn press(shell: &Session, keys: &[&str]) -> Result<()> {
 async fn the_shell_opens_on_setup_without_a_model_and_wakes_when_one_is_added() -> Result<()> {
     const DOWN: &str = "\x1b[B";
     const REPLY_TEXT: &str = "pong from the stand-in";
-    let live = start_on(
-        "http://127.0.0.1:9/v1".to_owned(),
-        "no-model".to_owned(),
-        false,
-    )
-    .await?;
+    let live = start_on("http://127.0.0.1:9/v1".to_owned(), "no-model".to_owned()).await?;
     let home = live.home.clone();
     nuclei::task::spawn_blocking(move || {
         let model =

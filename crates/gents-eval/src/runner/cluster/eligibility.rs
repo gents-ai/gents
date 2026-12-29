@@ -1862,28 +1862,27 @@ mod tests {
             );
         }
 
-        for (label, expect_entry) in [(
+        let (label, expect_entry) = (
             "agents-expect-delegates",
             json!({
                 "agent_did": "lead",
                 "delegates": { "targets": "targets", "agents": ["specialist"] }
             }),
-        )] {
-            let mut c = plain_case(label);
-            c["stages"][0]["checks"] = json!([{
-                "check": "crew_spec_match",
-                "tier": "acceptance",
-                "params": crew_agents_params(expect_entry)
-            }]);
-            let def = base_definition(json!({}), c);
-            assert!(
-                matches!(
-                    classify_case(&def, &def.cases[0], &EligibilityContext::default()),
-                    EligibilityDecision::Dedicated { .. }
-                ),
-                "{label} must classify as Dedicated"
-            );
-        }
+        );
+        let mut c = plain_case(label);
+        c["stages"][0]["checks"] = json!([{
+            "check": "crew_spec_match",
+            "tier": "acceptance",
+            "params": crew_agents_params(expect_entry)
+        }]);
+        let def = base_definition(json!({}), c);
+        assert!(
+            matches!(
+                classify_case(&def, &def.cases[0], &EligibilityContext::default()),
+                EligibilityDecision::Dedicated { .. }
+            ),
+            "{label} must classify as Dedicated"
+        );
 
         let mut pooled_case = plain_case("off-absent-empty-delegates-and-script-plugin");
         pooled_case["stages"][0]["checks"] = json!([{

@@ -29,6 +29,8 @@
 (* GREEN `MCSeenStoreWindows` (under the premise).                         *)
 (* RED `MCSeenStoreWindowsWholeListWrite` (a change saves the copy without *)
 (* reading storage first, dropping another window's mark).                 *)
+(* RED `MCSeenStoreWindowsStaleRead` (`CurrentRead = FALSE`: a stale read  *)
+(* drops another window's mark).                                           *)
 (***************************************************************************)
 EXTENDS Naturals
 
@@ -79,7 +81,6 @@ Keep(w, value) ==
 
 SetMark(w, s, m) ==
   /\ left[w] > 0
-  /\ own[w][s] # m
   /\ left' = [left EXCEPT ![w] = @ - 1]
   /\ LET fresh == Fresh(w)
          next == [fresh EXCEPT ![s] = m]

@@ -304,6 +304,21 @@ where
     oldest_first(approvals)
 }
 
+/// Whether `request` belongs to neither an open session nor a tracked subagent
+/// of an open session, so it must surface via `Update::GlobalPrompts`.
+pub(super) fn is_unclaimed(
+    request: &Request,
+    open: &rapidhash::RapidHashSet<String>,
+    parents: &rapidhash::RapidHashMap<String, String>,
+) -> bool {
+    request.session_id.as_deref().is_none_or(|session| {
+        !open.contains(session)
+            && !parents
+                .get(session)
+                .is_some_and(|parent| open.contains(parent))
+    })
+}
+
 /// `session`'s tool `approvals`, oldest first.
 pub(super) fn prompts(approvals: &[Request], session: &str) -> Vec<Prompt> {
     prompts_where(
@@ -681,14 +696,7 @@ mod tests {
 
         let unclaimed = prompts_where(
             &approvals,
-            |request| {
-                request.session_id.as_deref().is_none_or(|session| {
-                    !open.contains(session)
-                        && !parents
-                            .get(session)
-                            .is_some_and(|parent| open.contains(parent))
-                })
-            },
+            |request| is_unclaimed(request, &open, &parents),
             |request| {
                 Some(super::super::approvals::PromptOrigin {
                     agent: Some("Reviewer".to_owned()),

@@ -213,7 +213,13 @@ test.describe("nav modes", { tag: OWN_VIEWPORT }, () => {
     await page.evaluate(() =>
       localStorage.setItem(
         "gents-preferences",
-        JSON.stringify({ state: { nav: "expanded" }, version: 1 }),
+        JSON.stringify({
+          state: {
+            nav: "expanded",
+            keys: { "page.sessions": [{ key: "2", mod: true, shift: true }] },
+          },
+          version: 1,
+        }),
       ),
     );
     await page.reload();

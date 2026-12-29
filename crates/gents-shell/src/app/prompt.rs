@@ -4,13 +4,15 @@ use ratatui::layout::Rect;
 
 use super::bang::SHELL_PLACEHOLDER;
 use super::changes::diff_rows;
+use super::layers::LayerKind;
 use super::markdown::Look;
 use super::picks::DiffRead;
 use super::transcript::{clip, elapsed, ChatLine, MarkedRows, Tab, ToolState};
 use super::{App, Pane};
 use crate::draw::panel::{self, Panel};
 use crate::draw::spinner::{self, ELAPSED_AFTER, FILL_EVERY, SPIN_EVERY};
-use crate::sample::{RunState, Running, Tone};
+use crate::layout::{layout, Right, Screen};
+use crate::sample::{RunState, Running, Tone, View};
 use crate::source::{Answer, ApprovalChoice, Connection, Intent, Prompt};
 
 /// The second choice of an approval whose answer is never remembered: it keeps its place, so 3
@@ -310,20 +312,54 @@ impl App {
         self.clipboard.take()
     }
 
-    /// Records the approval prompt identity currently rendered on screen
+    /// Records every approval prompt identity whose choices were drawn on
+    /// screen within `area` (Lean `ClientShell.ApprovalKeyGuard`).
+    pub fn note_rendered_prompts_for(&mut self, area: Rect) {
+        self.rendered_prompts.clear();
+        let Screen::Shell(panes) = layout(area.width, area.height, self.wanted()) else {
+            return;
+        };
+        if self.layers.is_empty() && self.panel_area(panes.agent).is_some() {
+            if let Some(prompt) = self.active_prompts().first() {
+                self.rendered_prompts.push(prompt.item.clone());
+            }
+        }
+        let sidebar_visible = match self.layers.last() {
+            None => matches!(panes.right, Right::Sidebar(_)) && !self.expanded_open(),
+            Some(top) => top.kind == LayerKind::Sidebar,
+        };
+        if sidebar_visible
+            && self.view == View::Subagent
+            && self.tabs[self.active].prompts.is_empty()
+        {
+            if let Some(prompt) = self
+                .subagent
+                .as_ref()
+                .and_then(|shown| shown.prompts.first())
+            {
+                if !self.rendered_prompts.iter().any(|id| id == &prompt.item) {
+                    self.rendered_prompts.push(prompt.item.clone());
+                }
+            }
+        }
+    }
+
+    /// Records every approval prompt identity drawn at `self.size`
     /// (Lean `ClientShell.ApprovalKeyGuard`).
     pub fn note_rendered_prompt(&mut self) {
-        self.rendered_prompt = self.answered().map(|prompt| prompt.item.clone());
+        self.note_rendered_prompts_for(Rect::new(0, 0, self.size.0, self.size.1));
     }
 
     fn prompt_render_match(&self) -> PromptRenderMatch {
         let Some(active) = self.answered() else {
             return PromptRenderMatch::NoActivePrompt;
         };
-        match self.rendered_prompt.as_deref() {
-            None => PromptRenderMatch::Unrendered,
-            Some(rendered) if rendered == active.item => PromptRenderMatch::SamePrompt,
-            Some(_) => PromptRenderMatch::DifferentPrompt,
+        if self.rendered_prompts.is_empty() {
+            PromptRenderMatch::Unrendered
+        } else if self.rendered_prompts.iter().any(|id| id == &active.item) {
+            PromptRenderMatch::SamePrompt
+        } else {
+            PromptRenderMatch::DifferentPrompt
         }
     }
 
@@ -495,7 +531,7 @@ mod tests {
     use crate::app::{App, Mode, Pane};
     use crate::draw::panel::Panel;
     use crate::keys::KeySet::{self, Emacs, Regular, Vim};
-    use crate::sample::Tone;
+    use crate::sample::{Tone, View};
     use crate::source::{Answer, ApprovalChoice, Intent, Prompt, Update};
     use crate::testing::{connected, find, numbered, press, screen, sent};
 
@@ -787,6 +823,7 @@ mod tests {
         sub.session = Some("sub-1".to_string());
         sub.prompts = vec![approval("sub-p1", Some(COVERS), false)];
         app.subagent = Some(sub);
+        app.view = View::Subagent;
         app.tabs[0].sidebar = true;
         app.focus = Pane::Sidebar;
         app.note_rendered_prompt();
@@ -799,5 +836,42 @@ mod tests {
         );
         press(&mut app, "1");
         assert_eq!(sent(&intended), [approve("sub-p1", ApprovalChoice::Allow)]);
+    }
+
+    #[test]
+    fn too_small_window_draws_no_approval_panel_and_drops_keypress() {
+        let (mut app, intended) = showing(Regular, vec![approval("a1", Some(COVERS), false)]);
+        app.size = (crate::layout::MIN_W - 1, crate::layout::MIN_H);
+        app.note_rendered_prompt();
+        press(&mut app, "1");
+        assert!(
+            sent(&intended).is_empty(),
+            "approval not drawn on a too-small window must drop keypresses"
+        );
+    }
+
+    #[test]
+    fn both_drawn_global_and_subagent_panels_authorize_on_focus_switch() {
+        let (mut app, intended) = showing(Regular, Vec::new());
+        app.apply(Update::GlobalPrompts(vec![approval(
+            "global-a",
+            Some(COVERS),
+            false,
+        )]));
+        let mut sub = crate::app::transcript::Tab::new_session();
+        sub.session = Some("sub-1".to_string());
+        sub.prompts = vec![approval("sub-p1", Some(COVERS), false)];
+        app.subagent = Some(sub);
+        app.view = View::Subagent;
+        app.tabs[0].sidebar = true;
+        app.focus = Pane::Sidebar;
+        app.note_rendered_prompt();
+        // Both global-a (main panel) and sub-p1 (docked subagent panel) were drawn.
+        app.focus = Pane::Panel;
+        press(&mut app, "1");
+        assert_eq!(
+            sent(&intended),
+            [approve("global-a", ApprovalChoice::Allow)]
+        );
     }
 }

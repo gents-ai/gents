@@ -8,8 +8,9 @@ import { browserStorage } from "./storage";
     one localStorage key. A window hears another's save only afterwards, as a
     `storage` event, so its copy can be behind: a change applies to the copy
     caught up with what storage holds now (`join`, as for a save heard from
-    another window), and a copy holding what storage lacks saves it back
-    (`tla/SeenStoreWindows.tla`).
+    another window), and a copy holding what storage lacks saves it back.
+    `tla/SeenStoreWindows.tla` checks `sessionViews` marks catching up with
+    storage before saving (`MarkStays`, `MarksSpread`).
 
     Rehydrating is synchronous over this synchronous storage, so a change
     reads and saves within one task. Storage left as this window last read or

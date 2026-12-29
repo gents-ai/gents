@@ -2156,15 +2156,7 @@ impl Source {
         }
         let global = work::prompts_where(
             &approvals,
-            |request| {
-                request.session_id.as_deref().is_none_or(|session| {
-                    !self.open.contains(session)
-                        && !self
-                            .parents
-                            .get(session)
-                            .is_some_and(|parent| self.open.contains(parent))
-                })
-            },
+            |request| work::is_unclaimed(request, &self.open, &self.parents),
             |request| Some(self.prompt_origin(request)),
         );
         if self.told_global != global {
@@ -2680,9 +2672,17 @@ impl Source {
             .iter()
             .filter(|child| child.caused_by_scope.session_id == session);
         let mut rows = Vec::new();
+        let mut parents_changed = false;
         for child in own {
             let parent = session.to_string();
-            self.parents.insert(child.scope.session_id.clone(), parent);
+            if self
+                .parents
+                .insert(child.scope.session_id.clone(), parent.clone())
+                .as_deref()
+                != Some(parent.as_str())
+            {
+                parents_changed = true;
+            }
             rows.push(items::subagent(child, &self.agents, &self.told_agents));
         }
         let changed = self.children.get(session) != Some(&rows);
@@ -2692,6 +2692,9 @@ impl Source {
                 session: session.to_string(),
                 rows: self.running(session),
             });
+        }
+        if parents_changed {
+            self.tell_prompts();
         }
     }
 
@@ -4423,48 +4426,11 @@ mod tests {
     ) {
         let (mut source, told, _watched, _dirs) = without_runtime().await;
         let home = tempfile::tempdir().unwrap();
-        let docs = home.path().join("docs");
-        std::fs::create_dir_all(&docs).unwrap();
-        let file = docs.join("notes.txt");
-        std::fs::write(&file, "notes").unwrap();
-        let target = file.canonicalize().unwrap();
-        let write_req = |id: &str, session: Option<&str>| {
-            let req = gents_session::plugin_approval::Request::new(
-                "team/notes",
-                &gents_documents::plugin_allowed::Resolved {
-                    target: target.clone(),
-                    is_dir: false,
-                },
-                gents_protocol::operations::pack::BindAccess::ReadWrite,
-                session.map(str::to_owned),
-            );
-            let mut val = serde_json::to_value(&req).unwrap();
-            val["id"] = id.into();
-            let q = gents_session::plugin_approval::queue_dir(home.path());
-            std::fs::create_dir_all(&q).unwrap();
-            std::fs::write(
-                q.join(format!("{id}.json")),
-                serde_json::to_vec(&val).unwrap(),
-            )
-            .unwrap();
-        };
-        write_req("parent1", Some("s-parent"));
-        write_req("sub1", Some("s-sub"));
-        assert_eq!(
-            gents_session::plugin_approval::pending_requests(home.path())
-                .unwrap()
-                .len(),
-            2
-        );
+        approvals::tests::write_question_for(home.path(), "parent1", Some("s-parent"), 0);
+        approvals::tests::write_question_for(home.path(), "sub1", Some("s-sub"), 0);
         let approvals = approvals::follow(home.path());
         let mut watch = approvals.watch();
-        let ceiling = gents_store::test_support::STALL_CEILING;
-        drop(
-            nuclei::time::timeout(ceiling, watch.wait_for(|reqs| reqs.len() == 2))
-                .await
-                .expect("approvals watch stalled")
-                .expect("watch open"),
-        );
+        let _ = approvals::tests::shown(&mut watch, |reqs| reqs.len() == 2).await;
         source.approvals = Some(approvals);
         source.open.insert("s-parent".to_owned());
         source

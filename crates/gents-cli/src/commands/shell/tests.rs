@@ -1633,7 +1633,7 @@ async fn with_no_agent_or_prompt_the_shell_opens_as_before() {
         })
         .await;
 
-    assert_eq!(applied.len(), 6, "{applied:?}");
+    assert_eq!(applied.len(), 5, "{applied:?}");
     assert_eq!(shell.quiet().await, None, "nothing else was queued");
     assert_eq!(app.tabs[0].agent_id, did("a"));
     assert_eq!(app.notice, None);
@@ -6452,6 +6452,7 @@ async fn asked_to_edit(
     let shown =
         |update: &Update| matches!(update, Update::Prompts { prompts, .. } if !prompts.is_empty());
     shell.apply_through(&mut app, shown).await;
+    app.note_rendered_prompt();
     (node, shell, app, intended, home, id, asking)
 }
 

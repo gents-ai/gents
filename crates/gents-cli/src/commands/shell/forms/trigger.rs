@@ -648,7 +648,7 @@ mod tests {
                 "event_sources": [{
                     "node_did": "owner",
                     "event_source_id": "evsrc-abc",
-                    "display_name": "When a AgentSession is changed",
+                    "display_name": "When an AgentSession is changed",
                     "source_collection": "AgentSession",
                 }],
                 "triggers": [{

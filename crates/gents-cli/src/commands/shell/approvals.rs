@@ -222,7 +222,7 @@ fn waiting(home: &Path, id: &str) -> anyhow::Result<Request> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     fn asked(home: &Path, session: Option<&str>) -> Option<String> {
@@ -308,7 +308,7 @@ mod tests {
         assert_eq!(told, ["settled first1", "asked second"]);
     }
 
-    async fn shown(
+    pub(in super::super) async fn shown(
         watching: &mut watch::Receiver<Vec<Request>>,
         when: impl FnMut(&Vec<Request>) -> bool,
     ) -> Vec<Request> {
@@ -356,7 +356,12 @@ mod tests {
         );
     }
 
-    fn write_question_for(home: &Path, id: &str, session: Option<&str>, age_ms: u64) {
+    pub(in super::super) fn write_question_for(
+        home: &Path,
+        id: &str,
+        session: Option<&str>,
+        age_ms: u64,
+    ) {
         let folder = home.join("docs");
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("notes.txt"), "notes").unwrap();

@@ -132,7 +132,7 @@ describe("the startup node", () => {
 
     const moved = launch("did:key:vega", withoutVega());
     bindNav({ route: { name: "sessions" } } as unknown as Nav);
-    bindNav({ route: { name: "sessions" } } as unknown as Nav);
+    bindNav({ route: { name: "agents" } } as unknown as Nav);
     bindNav(null);
     moved.arrive(fleet());
     expect(moved.at()).toBe(HOME);

@@ -189,8 +189,9 @@ pub struct App {
     pub active: usize,
     /// Open approvals not claimed by any open session or its tracked subagents.
     pub global_prompts: Vec<crate::source::Prompt>,
-    /// The approval prompt identity last rendered on screen (Lean `ClientShell.ApprovalKeyGuard`).
-    rendered_prompt: Option<String>,
+    /// Approval prompt identities whose choices were drawn on the last screen
+    /// frame (Lean `ClientShell.ApprovalKeyGuard`).
+    rendered_prompts: Vec<String>,
     /// The subagent the Subagent view shows, from the active tab's running rows. Held only
     /// while that view is the sidebar's.
     pub subagent: Option<Tab>,
@@ -372,7 +373,7 @@ impl App {
             tabs: Vec::new(),
             active: 0,
             global_prompts: Vec::new(),
-            rendered_prompt: None,
+            rendered_prompts: Vec::new(),
             subagent: None,
             before_subagent: (false, View::Diff),
             diff: None,
