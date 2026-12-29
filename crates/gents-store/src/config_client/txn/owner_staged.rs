@@ -652,13 +652,26 @@ impl ConfigApplyTxn<'_> {
                 doc_id: cursor_key,
             });
         };
+        let existing_query = {
+            use gents_protocol::document_query::{
+                fields::event_source_cursor as fields, Filter, Query, Selection,
+            };
+            Query::select(
+                Selection::doc_id()
+                    .field(fields::CURSOR_KEY)
+                    .field(fields::OWNER_DID)
+                    .field(fields::CONSUMER)
+                    .field(fields::SOURCE_COLLECTION)
+                    .field(fields::AFTER),
+            )
+            .filter(Filter::eq(fields::CURSOR_KEY, &cursor_key))
+            .limit(2)
+            .render()
+        };
         let existing = self
             .execute_local_response_with_actor(
-                &format!(
-                    r#"{{ EventSourceCursor(filter: {{cursor_key: {{_eq: "{}"}}}}, limit: 2) {{ _docID consumer after }} }}"#,
-                    escape_graphql_string(&cursor_key),
-                ),
-                None,
+                &existing_query.document,
+                Some(existing_query.variables),
                 Some(runtime.clone()),
                 None,
             )
@@ -675,15 +688,24 @@ impl ConfigApplyTxn<'_> {
         match existing_rows {
             [] => {}
             [row] => {
-                if let Some(doc_id) = row["_docID"].as_str().filter(|id| !id.is_empty()) {
-                    let after = row["after"]
-                        .as_str()
-                        .unwrap_or(seed.after.as_str())
-                        .to_owned();
-                    return Ok(EventCursorSeedOutcome::Staged {
-                        doc_id: doc_id.to_owned(),
-                        after,
-                    });
+                use serde::Deserialize as _;
+                let matches_seed = row["owner_did"].as_str() == Some(seed.owner_did.as_str())
+                    && row["source_collection"].as_str() == Some(seed.source_collection.as_str())
+                    && gents_protocol::event_delivery::EventConsumer::deserialize(&row["consumer"])
+                        .ok()
+                        .as_ref()
+                        == Some(&seed.consumer);
+                if matches_seed {
+                    if let Some(doc_id) = row["_docID"].as_str().filter(|id| !id.is_empty()) {
+                        let after = row["after"]
+                            .as_str()
+                            .unwrap_or(seed.after.as_str())
+                            .to_owned();
+                        return Ok(EventCursorSeedOutcome::Staged {
+                            doc_id: doc_id.to_owned(),
+                            after,
+                        });
+                    }
                 }
             }
             _ => {

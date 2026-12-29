@@ -385,33 +385,72 @@ pub async fn load_for_source(
     consumer: &EventConsumer,
     collection: &str,
 ) -> Result<Option<CursorRecord>> {
+    use gents_protocol::document_query::{
+        fields::event_source_cursor as fields, Filter, Query, Selection,
+    };
+
     let key = consumer.cursor_key(owner, collection);
-    let response = txn.execute_configuration(owner, &format!("{{ EventSourceCursor(filter: {{cursor_key: {{_eq: \"{}\"}}}}, limit: 2) {{ _docID cursor_key owner_did consumer source_collection after }} }}", escape_graphql_string(&key)), &["EventSourceCursor"]).await?;
+    let rendered = Query::select(
+        Selection::doc_id()
+            .field(fields::CURSOR_KEY)
+            .field(fields::OWNER_DID)
+            .field(fields::CONSUMER)
+            .field(fields::SOURCE_COLLECTION)
+            .field(fields::AFTER),
+    )
+    .filter(Filter::eq(fields::CURSOR_KEY, &key))
+    .limit(2)
+    .render();
+    let (response, contained) = txn
+        .admitted_rendered(owner, &rendered, &["EventSourceCursor"])
+        .await?;
     let rows = response["data"]["EventSourceCursor"]
         .as_array()
         .context("cursor query omitted rows")?;
-    anyhow::ensure!(rows.len() <= 1, "arrival cursor must resolve uniquely");
-    if let Some(row) = rows.first() {
+    let mut records = Vec::with_capacity(rows.len());
+    for row in rows {
         let doc_id = row["_docID"]
             .as_str()
             .context("arrival cursor lacks document ID")?
             .to_owned();
-        let mut value = row.clone();
-        value
-            .as_object_mut()
-            .context("cursor must be an object")?
-            .remove("_docID");
-        let cursor: EventSourceCursor =
-            serde_json::from_value(value).context("invalid persisted arrival cursor")?;
-        anyhow::ensure!(
-            cursor.owner_did == owner
-                && &cursor.consumer == consumer
-                && cursor.source_collection == collection,
-            "arrival cursor scope disagrees with its key"
-        );
-        return Ok(Some(CursorRecord { doc_id, cursor }));
+        let decode = || -> Result<EventSourceCursor> {
+            let mut value = row.clone();
+            value
+                .as_object_mut()
+                .context("cursor must be an object")?
+                .remove("_docID");
+            let cursor: EventSourceCursor =
+                serde_json::from_value(value).context("invalid persisted arrival cursor")?;
+            anyhow::ensure!(
+                cursor.cursor_key == key
+                    && cursor.owner_did == owner
+                    && &cursor.consumer == consumer
+                    && cursor.source_collection == collection,
+                "arrival cursor scope disagrees with its key"
+            );
+            Ok(cursor)
+        };
+        match decode() {
+            Ok(cursor) => records.push(CursorRecord { doc_id, cursor }),
+            Err(error)
+                if contained.contains(&doc_id)
+                    || (txn.is_client()
+                        && !txn
+                            .documents_owned_by_actor("EventSourceCursor", &[doc_id.clone()])
+                            .await?
+                            .contains(&doc_id)) =>
+            {
+                tracing::warn!(
+                    doc_id = %doc_id,
+                    error = %format!("{error:#}"),
+                    "leaving out a contained arrival cursor that does not decode"
+                );
+            }
+            Err(error) => return Err(error),
+        }
     }
-    Ok(None)
+    anyhow::ensure!(records.len() <= 1, "arrival cursor must resolve uniquely");
+    Ok(records.into_iter().next())
 }
 
 pub(crate) fn seed_after(head: Option<&str>) -> String {
