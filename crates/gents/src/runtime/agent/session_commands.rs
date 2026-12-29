@@ -268,6 +268,27 @@ pub(crate) async fn run_session_command_reconciler_with_agents(
     run_session_command_reconciler_observing(node, identity, cancel, changes, ticks, agents).await
 }
 
+fn has_unswept_agent(
+    agents: Option<
+        &nuclei::sync::watch::Receiver<
+            Arc<gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot>,
+        >,
+    >,
+    swept: &BTreeSet<String>,
+) -> bool {
+    agents.is_some_and(|snapshot| {
+        snapshot
+            .borrow()
+            .watcher_identities()
+            .map(|identities| {
+                identities
+                    .iter()
+                    .any(|identity| !swept.contains(identity.did()))
+            })
+            .unwrap_or(true)
+    })
+}
+
 pub(crate) async fn run_session_command_reconciler_observing<S, T>(
     node: Arc<EmbeddedNode>,
     identity: Arc<dyn NodeIdentity>,
@@ -558,19 +579,7 @@ where
                 anyhow::ensure!(tick.is_some(), "session command sweep clock closed");
                 ids.append(&mut failed);
                 goal_retry_now = true;
-                let discovered = match &agents {
-                    Some(snapshot) => snapshot
-                        .borrow()
-                        .watcher_identities()
-                        .map(|identities| {
-                            identities
-                                .iter()
-                                .any(|identity| !covered_goal_agents.contains(identity.did()))
-                        })
-                        .unwrap_or(true),
-                    None => false,
-                };
-                if discovered {
+                if has_unswept_agent(agents.as_ref(), &covered_goal_agents) {
                     goal_owed = SweepOwed::RetryOwed;
                 }
                 let cause = if subscription_open {
@@ -595,7 +604,12 @@ where
                 }
             }, if agents_open => {
                 if changed {
-                    goal_sweep_owed = true;
+                    if has_unswept_agent(agents.as_ref(), &covered_goal_agents) {
+                        goal_owed = SweepOwed::RetryOwed;
+                        let age = classify_sweep_age(last_goal_sweep.elapsed());
+                        goal_sweep_now |= decide_sweep(SweepCause::Tick, goal_owed, age)
+                            == SweepDecision::RunFull;
+                    }
                     Some(Sweep::Unverified)
                 } else {
                     agents_open = false;
