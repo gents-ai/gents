@@ -1,13 +1,13 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::time::Duration;
 
 use anyhow::Result;
 use futures::FutureExt;
 use gents_observe::goal::operator_resume::support::Fixture;
 use gents_store::config_client::count_statements;
 use gents_store::identity::NodeIdentity;
+use gents_store::test_support::STALL_CEILING;
 use gents_tools::session_index::{SWEEP_QUIET_WINDOW, SWEEP_SAFETY_WINDOW};
 use nuclei::sync::{CancellationToken, Notify};
 use serde_json::json;
@@ -95,7 +95,7 @@ impl Reconciler {
     async fn reach_wait(&mut self) {
         let waiting = self.waiting.clone();
         let run = &mut self.run;
-        nuclei::time::timeout(Duration::from_secs(10), async move {
+        nuclei::time::timeout(STALL_CEILING, async move {
             nuclei::select! {
                 result = run => panic!("reconciler stopped before its wait: {result:?}"),
                 () = waiting.notified() => {}

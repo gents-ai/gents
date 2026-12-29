@@ -404,7 +404,7 @@ pub async fn reconcile_goal_observations_with_identities(
             let (sessions, needs_full) =
                 resolve_changed_for_agent(access, identity.did(), agent.did(), &mut unresolved)
                     .await?;
-            agent_sessions[idx] = sessions;
+            agent_sessions[idx].extend(sessions);
             if needs_full {
                 agent_full[idx] = true;
             }

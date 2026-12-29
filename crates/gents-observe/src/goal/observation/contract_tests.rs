@@ -808,5 +808,31 @@ async fn event_for_one_agent_does_not_sweep_other_agents_or_open_write_txns_when
     assert_eq!(session_counts.transactions("goal.project_observation"), 0);
     assert_eq!(session_counts.mutations(), 0);
 
+    // A retried session is still projected when another agent's document changed.
+    f.agent_access()
+        .write(
+            "test.goal_obs.bump_goal",
+            &format!(
+                r#"mutation {{ update_Goal(docID: "{}", input: {{ objective: "retried objective" }}) {{ _docID }} }}"#,
+                escape_graphql_string(&f.goal.doc_id)
+            ),
+        )
+        .await
+        .unwrap();
+    let agents = vec![f.agent.clone(), other_agent];
+    let retried = vec![session(&f).await.session.session_id];
+    let (res, retry_counts) =
+        gents_store::config_client::count_statements(reconcile_goal_observations_with_identities(
+            &f.node,
+            &identity,
+            &agents,
+            false,
+            &session_changed,
+            &retried,
+        ))
+        .await;
+    res.unwrap();
+    assert_eq!(retry_counts.transactions("goal.project_observation"), 1);
+
     f.node.shutdown().await.expect("node shutdown");
 }
