@@ -51,6 +51,8 @@ pub(crate) async fn dispatch(command: P2pCommand, edge: &edge::Edge) -> Result<(
             P2pEnrollmentCommand::RemoveDevice(args) => {
                 enrollment_admin::device_membership(args, false).await
             }
+            P2pEnrollmentCommand::Offer(args) => enrollment_admin::enrollment_offer(args).await,
+            P2pEnrollmentCommand::Request(args) => enrollment_admin::enrollment_request(args).await,
             P2pEnrollmentCommand::Pending(args) => {
                 enrollment_admin::pending_enrollments(args).await
             }

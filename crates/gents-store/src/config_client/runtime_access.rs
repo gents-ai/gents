@@ -16,6 +16,8 @@ pub enum RuntimeAccessError {
         "the client access request expired before the runtime retained it; request access again"
     )]
     ExpiredUnretained,
+    #[error("the client access request expired before it was approved")]
+    Expired,
     #[error("the runtime returned HTTP {0} for the client access operation")]
     Status(net::http::StatusCode),
     #[error("sending the client access operation")]
@@ -126,6 +128,7 @@ impl GraphqlEndpoint {
             net::http::StatusCode::GONE if path == REQUEST_PATH => {
                 Err(RuntimeAccessError::ExpiredUnretained)
             }
+            net::http::StatusCode::GONE if path == DECIDE_PATH => Err(RuntimeAccessError::Expired),
             status if status.is_success() => Ok(response.json().await?),
             status => Err(RuntimeAccessError::Status(status)),
         }

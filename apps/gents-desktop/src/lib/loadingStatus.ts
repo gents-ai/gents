@@ -218,10 +218,16 @@ export function selectionMatches(
 }
 
 export type SessionLoadingLayer =
-  "localDatabase" | "sessionSync" | "sync" | "runtime" | "inference";
+  | "localDatabase"
+  | "sessionSync"
+  | "sync"
+  | "runtime"
+  | "inference";
 
 export type SessionLoadingAction =
-  "retryLocal" | "reloadSession" | "configureInference";
+  | "retryLocal"
+  | "reloadSession"
+  | "configureInference";
 
 export type SessionLoadingStatus = {
   layer: SessionLoadingLayer;

@@ -181,12 +181,8 @@ fn print_pairings_table(rows: &[Pairing]) -> Result<()> {
                 } else {
                     row.transport_peer_ids.join(",")
                 },
-                row.node_did.clone().unwrap_or_else(|| "-".to_string()),
-                if row.profiles.is_empty() {
-                    "-".to_string()
-                } else {
-                    row.profiles.join(",")
-                },
+                row.peer_did.clone().unwrap_or_else(|| "-".to_string()),
+                profiles_cell(row),
                 yes_no(row.connected),
                 yes_no(row.subscribed),
                 yes_no(row.replicating),
@@ -207,6 +203,29 @@ fn print_pairings_table(rows: &[Pairing]) -> Result<()> {
     }
     stdout.flush().context("flushing p2p pairings table")?;
     Ok(())
+}
+
+fn profiles_cell(row: &Pairing) -> String {
+    let mut parts = row.profiles.clone();
+    if !row.overlay_collections.is_empty() {
+        let label = if row.overlay_profiles.is_empty() {
+            "overlay".to_string()
+        } else {
+            row.overlay_profiles.join(",")
+        };
+        parts.push(format!("{label}({})", row.overlay_collections.join(",")));
+    } else {
+        for profile in &row.overlay_profiles {
+            if !parts.contains(profile) {
+                parts.push(profile.clone());
+            }
+        }
+    }
+    if parts.is_empty() {
+        "-".to_string()
+    } else {
+        parts.join(",")
+    }
 }
 
 fn lease_cell(lease: Option<&PairingLease>) -> String {
@@ -247,11 +266,14 @@ mod tests {
         Pairing {
             peer_id: peer_id.to_owned(),
             transport_peer_ids: Vec::new(),
+            peer_did: None,
             node_did: None,
             actor_did: None,
             collections: Vec::new(),
             replicator_addresses: Vec::new(),
             profiles: Vec::new(),
+            overlay_collections: Vec::new(),
+            overlay_profiles: Vec::new(),
             template: None,
             created_at: None,
             updated_at: None,
@@ -265,6 +287,21 @@ mod tests {
             subscribed: false,
             replicating: false,
         }
+    }
+
+    #[test]
+    fn profiles_cell_surfaces_base_profiles_and_active_overlays() {
+        let mut pairing = route("peer-1", None);
+        pairing.node_did = Some("did:key:local-owner".into());
+        pairing.peer_did = Some("did:key:remote-peer".into());
+        pairing.profiles = vec!["discovery".into()];
+        pairing.overlay_profiles = vec!["app_collections".into()];
+        pairing.overlay_collections = vec!["Notes".into(), "Tasks".into()];
+        assert_eq!(
+            profiles_cell(&pairing),
+            "discovery,app_collections(Notes,Tasks)"
+        );
+        assert_eq!(pairing.peer_did.as_deref(), Some("did:key:remote-peer"));
     }
 
     #[test]

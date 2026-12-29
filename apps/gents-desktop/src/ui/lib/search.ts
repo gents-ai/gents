@@ -3,7 +3,12 @@ import type { SessionSummary } from "@source-inc/gents-desktop-client";
 import type { Route } from "./router";
 
 export type SearchKind =
-  "node" | "session" | "agent" | "automation" | "setting" | "action";
+  | "node"
+  | "session"
+  | "agent"
+  | "automation"
+  | "setting"
+  | "action";
 
 type Icon = ComponentType<{ className?: string }>;
 

@@ -29,17 +29,19 @@ enrollment ACP is unchanged by application pairing. Unverified rows can only mak
 structure Revision where
   sequence : Nat
   active : Bool
+  memberPeer : String
   issuedAt : Nat
   expiresAt : Nat
   deriving DecidableEq, Repr
 
 /-- The enrollment an overlay was applied under, recorded on the overlay by
-`pairings_apply`: the network, the peer's member DID and the authorization
-sequence then current. Applying again rebinds it to the then-current
-generation. -/
+`pairings_apply`: the network, the peer's member DID, transport peer ID, and
+the authorization sequence then current. Applying again rebinds it to the
+then-current generation. -/
 structure Binding where
   network : String
   member : String
+  peer : String
   sequence : Nat
   deriving DecidableEq, Repr
 
@@ -48,6 +50,7 @@ it to the reconciler. -/
 structure Current where
   network : String
   member : String
+  memberPeer : String
   sequence : Nat
   deriving DecidableEq, Repr
 
@@ -78,11 +81,14 @@ enrollment and apply a pairing. The binding guarantees that application data
 flows after an enrollment ends only if someone writes the pairing again; it does
 not guarantee a fresh decision by the User. -/
 def bindingCurrent (history : List Revision) (b : Binding) (c : Current) : Bool :=
-  b.network == c.network && b.member == c.member && decide (b.sequence ≤ c.sequence) &&
+  b.network == c.network && b.member == c.member && b.peer == c.memberPeer &&
+    decide (b.sequence ≤ c.sequence) &&
     (List.range' b.sequence (c.sequence + 1 - b.sequence)).all
       (fun k => history.any (·.sequence == k)) &&
     history.all fun r =>
-      !inWindow b c r || (r.active && (r.sequence == b.sequence || continues history r))
+      !inWindow b c r ||
+        (r.active && r.memberPeer == b.peer &&
+          (r.sequence == b.sequence || continues history r))
 
 /-- What the reconciler reads for one overlay before it may contribute.
 
@@ -197,6 +203,18 @@ theorem revocation_in_window_ends_binding (history : List Revision) (b : Binding
   have hr := h.2 r mem
   simp [window, revoked] at hr
 
+/-- A transport peer-ID rotation anywhere from the bound sequence up to the
+current one ends the binding. -/
+theorem peer_rotation_in_window_ends_binding (history : List Revision) (b : Binding) (c : Current)
+    (r : Revision) (mem : r ∈ history) (window : inWindow b c r = true)
+    (rotated : r.memberPeer ≠ b.peer) :
+    bindingCurrent history b c = false := by
+  apply Bool.eq_false_iff.mpr
+  intro h
+  simp only [bindingCurrent, Bool.and_eq_true, List.all_eq_true] at h
+  have hr := h.2 r mem
+  simp [window, rotated] at hr
+
 /-- An approval issued at or after its predecessor's expiry is a new enrollment,
 not a renewal, and ends the binding. -/
 theorem lapse_in_window_ends_binding (history : List Revision) (b : Binding) (c : Current)
@@ -214,24 +232,28 @@ theorem lapse_in_window_ends_binding (history : List Revision) (b : Binding) (c 
   simp [pred, Nat.not_lt.mpr lapsed] at hp'
 
 /-- How an enrollment bound at `b` can end: a revocation at or after the bound
-sequence, or a later approval issued at or after its predecessor expired. -/
+sequence, a peer-ID rotation at or after the bound sequence, or a later
+approval issued at or after its predecessor expired. -/
 def EndedBy (history : List Revision) (b : Binding) (r : Revision) : Prop :=
   r ∈ history ∧ b.sequence ≤ r.sequence ∧
     (r.active = false ∨
+      r.memberPeer ≠ b.peer ∨
       (r.sequence ≠ b.sequence ∧
         ∃ p ∈ history, p.sequence + 1 = r.sequence ∧ p.expiresAt ≤ r.issuedAt))
 
-/-- Once an enrollment ended, by revocation or by lapse, no later history and no
-later current generation revive an overlay bound to it: history only grows
-(premise on `Revision`), so the ending revision stays in every later window. -/
+/-- Once an enrollment ended, by revocation, peer-ID rotation, or lapse, no
+later history and no later current generation revive an overlay bound to it:
+history only grows (premise on `Revision`), so the ending revision stays in
+every later window. -/
 theorem ended_binding_never_revives (history : List Revision) (b : Binding) (r : Revision)
     (ended : EndedBy history b r) (later : List Revision) (grows : history ⊆ later)
     (c : Current) (reaches : r.sequence ≤ c.sequence) :
     bindingCurrent later b c = false := by
   obtain ⟨mem, lower, how⟩ := ended
   have window : inWindow b c r = true := by simp [inWindow, lower, reaches]
-  rcases how with revoked | ⟨later_seq, p, hp, pred, lapsed⟩
+  rcases how with revoked | rotated | ⟨later_seq, p, hp, pred, lapsed⟩
   · exact revocation_in_window_ends_binding later b c r (grows mem) window revoked
+  · exact peer_rotation_in_window_ends_binding later b c r (grows mem) window rotated
   · exact lapse_in_window_ends_binding later b c p r (grows hp) (grows mem) window later_seq pred
       lapsed
 
@@ -239,32 +261,43 @@ theorem other_member_ends_binding (history : List Revision) (b : Binding) (c : C
     (h : b.member ≠ c.member) : bindingCurrent history b c = false := by
   simp [bindingCurrent, h]
 
+theorem other_peer_ends_binding (history : List Revision) (b : Binding) (c : Current)
+    (h : b.peer ≠ c.memberPeer) : bindingCurrent history b c = false := by
+  simp [bindingCurrent, h]
+
 theorem other_network_ends_binding (history : List Revision) (b : Binding) (c : Current)
     (h : b.network ≠ c.network) : bindingCurrent history b c = false := by
   simp [bindingCurrent, h]
 
-def approval (sequence issuedAt expiresAt : Nat) : Revision :=
-  { sequence, active := true, issuedAt, expiresAt }
+def approval (sequence issuedAt expiresAt : Nat) (memberPeer : String := "peer-1") : Revision :=
+  { sequence, active := true, memberPeer, issuedAt, expiresAt }
 
-def revocation (sequence issuedAt : Nat) : Revision :=
-  { sequence, active := false, issuedAt, expiresAt := issuedAt }
+def revocation (sequence issuedAt : Nat) (memberPeer : String := "peer-1") : Revision :=
+  { sequence, active := false, memberPeer, issuedAt, expiresAt := issuedAt }
 
 theorem renewal_keeps_binding :
-    bindingCurrent [approval 1 0 100, approval 2 90 200] ⟨"net", "member", 1⟩ ⟨"net", "member", 2⟩ = true := by
+    bindingCurrent [approval 1 0 100, approval 2 90 200]
+      ⟨"net", "member", "peer-1", 1⟩ ⟨"net", "member", "peer-1", 2⟩ = true := by
+  decide
+
+theorem peer_rotation_ends_binding :
+    bindingCurrent [approval 1 0 100 "peer-1", approval 2 90 200 "peer-2"]
+      ⟨"net", "member", "peer-1", 1⟩ ⟨"net", "member", "peer-2", 2⟩ = false := by
   decide
 
 theorem reapproval_after_revoke_ends_binding :
     bindingCurrent [approval 1 0 100, revocation 2 50, approval 3 60 200]
-      ⟨"net", "member", 1⟩ ⟨"net", "member", 3⟩ = false := by
+      ⟨"net", "member", "peer-1", 1⟩ ⟨"net", "member", "peer-1", 3⟩ = false := by
   decide
 
 theorem reapproval_after_expiry_ends_binding :
-    bindingCurrent [approval 1 0 100, approval 2 150 300] ⟨"net", "member", 1⟩ ⟨"net", "member", 2⟩ = false := by
+    bindingCurrent [approval 1 0 100, approval 2 150 300]
+      ⟨"net", "member", "peer-1", 1⟩ ⟨"net", "member", "peer-1", 2⟩ = false := by
   decide
 
 theorem rebinding_after_reapproval_is_current :
     bindingCurrent [approval 1 0 100, revocation 2 50, approval 3 60 200]
-      ⟨"net", "member", 3⟩ ⟨"net", "member", 3⟩ = true := by
+      ⟨"net", "member", "peer-1", 3⟩ ⟨"net", "member", "peer-1", 3⟩ = true := by
   decide
 
 end PairingReconcile.OverlayBinding

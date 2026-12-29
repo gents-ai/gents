@@ -1116,6 +1116,7 @@ async fn recorded_measurements_match_the_lean_model() {
                         configuration_fingerprint: prior
                             .revision
                             .map(|revision| probe_configuration_fingerprint(&account(revision))),
+                        credential_id: None,
                     },
                 )
                 .await;
@@ -1136,6 +1137,7 @@ async fn recorded_measurements_match_the_lean_model() {
             &node,
             &backend,
             event,
+            None,
             None,
             ProbeEnv {
                 now: Utc::now(),
