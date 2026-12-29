@@ -70,31 +70,14 @@ impl FieldPath {
         self.field == field && self.fallback_field.is_none()
     }
 
+    pub(crate) fn matches_fallback(&self, field: &str, fallback: &str) -> bool {
+        self.field == field && self.fallback_field.as_deref() == Some(fallback)
+    }
+
     pub(crate) fn resolve(&self, mut lookup: impl FnMut(&str) -> Option<Value>) -> Option<Value> {
         let actual = lookup(&self.field);
         match &self.fallback_field {
             Some(fallback) if actual.as_ref().is_none_or(Value::is_null) => lookup(fallback),
-            Some(fallback)
-                if self.field == "datastore.defra_query_collections"
-                    && fallback == "datastore.enable_defra_query"
-                    && actual
-                        .as_ref()
-                        .is_some_and(|value| value.as_array().is_some_and(Vec::is_empty)) =>
-            {
-                let fallback_value = lookup(fallback);
-                // Runtime checks `!enable_defra_query` before `defra_query_collections.is_empty()`
-                // (and defaults `enable_defra_query` to `false`), so an empty allowlist with
-                // `enable_defra_query` false or null/absent means `EndpointScope::none()`, whereas
-                // `enable_defra_query: true` + `[]` means `EndpointScope::all()` and must stay `[]`.
-                if matches!(
-                    fallback_value,
-                    None | Some(Value::Null | Value::Bool(false))
-                ) {
-                    fallback_value
-                } else {
-                    actual
-                }
-            }
             _ => actual,
         }
     }
@@ -351,32 +334,6 @@ mod tests {
                 verdict.feedback
             );
         }
-    }
-
-    #[test]
-    fn empty_array_fallback_does_not_apply_to_unrelated_fields() {
-        let params = json!({"name":"items","expect":[{"field":"items","fallback_field":"enabled","equals":[]}]});
-        let verdict = CapturedFieldsMatch.evaluate(
-            &params,
-            &stage(vec![json!({"items": [], "enabled": false})]),
-        );
-        assert_eq!(
-            verdict.score_bp,
-            Some(10_000),
-            "unrelated empty array must not fall back to boolean false: {:?}",
-            verdict.feedback
-        );
-
-        let false_expect = json!({"name":"items","expect":[{"field":"items","fallback_field":"enabled","equals":false}]});
-        let verdict = CapturedFieldsMatch.evaluate(
-            &false_expect,
-            &stage(vec![json!({"items": [], "enabled": false})]),
-        );
-        assert_eq!(
-            verdict.score_bp,
-            Some(0),
-            "unrelated empty array must evaluate as [] rather than fallback_field"
-        );
     }
 
     #[test]

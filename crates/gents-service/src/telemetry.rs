@@ -69,10 +69,7 @@ fn with_default_transport_noise_filters(filter: EnvFilter) -> EnvFilter {
         "p2p=warn",
         "defra_pinc=warn",
         "pinc=warn",
-        // Mute #5172: defradb.rs (a70117b) logs a spurious
-        // `Non-array primary relation is missing its FK field` warning at
-        // 30-96 lines/s for `AgentSession.filed_under` even though the join
-        // runs in Primary mode.
+        // Upstream defradb.rs emits spurious FK-join warnings on primary AgentSession.filed_under joins.
         "query::plan::type_join::join_side=error",
     ];
     // Equal-specificity directives added later replace earlier ones. Parse the

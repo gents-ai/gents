@@ -443,4 +443,37 @@ private def effectWakeTrace : Option Bool := do
 theorem background_plugin_effect_wake_notification_regressions :
     effectWakeTrace = some true := by native_decide
 
+structure WakeNotificationInput where
+  background : Bool
+  terminal : Bool
+  replay : Bool
+  changed : Bool
+  deriving ToJson
+
+private def wakeNotificationAccepted (background terminal replay changed : Bool) : Bool := Id.run do
+  let base := if background then
+      let receipted := (ToolDelivery.publishPluginReceipt backgroundRunning 601 receipt).toOption.getD backgroundRunning
+      if terminal then closeChild receipted .complete else receipted
+    else if terminal then completedChild else running
+  let notice := effectWakeNotification 710 1 "tool-notification-601"
+  let binding := ToolDelivery.Cases.wakeBinding notice
+  let before := if replay then
+      (ToolDelivery.publishWakeNotification base 601 binding notice).toOption.getD base
+    else base
+  let candidate := if changed then
+      effectWakeNotification 711 2 "tool-notification-601-dup"
+    else notice
+  return succeeds (ToolDelivery.publishWakeNotification before 601
+    (ToolDelivery.Cases.wakeBinding candidate) candidate)
+
+@[conformance_family]
+def wakeNotifications : Family WakeNotificationInput Bool where
+  inputs :=
+    [ { background := true, terminal := true, replay := false, changed := false }
+    , { background := true, terminal := true, replay := true, changed := false }
+    , { background := true, terminal := true, replay := true, changed := true }
+    , { background := false, terminal := true, replay := false, changed := false }
+    , { background := true, terminal := false, replay := false, changed := false } ]
+  model := fun i => wakeNotificationAccepted i.background i.terminal i.replay i.changed
+
 end Conformance.PluginEffects

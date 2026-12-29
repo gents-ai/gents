@@ -567,22 +567,23 @@ async fn finish_tool_call_read(
                 call.lifecycle_state
             )
         })?;
+    let delivery_rows: Vec<&gents_protocol::output::rows::TranscriptMessageRow> = headers
+        .iter()
+        .filter(|row| {
+            matches!(
+                &row.message.publication,
+                MessagePublication::ToolDelivery { tool_call_doc_id: named }
+                    if named == tool_call_doc_id
+            )
+        })
+        .collect();
     if call.plugin_parent_tool_call_doc_id.is_some() {
-        let delivery_rows: Vec<&gents_protocol::output::rows::TranscriptMessageRow> = headers
-            .iter()
-            .filter(|row| {
-                matches!(
-                    &row.message.publication,
-                    MessagePublication::ToolDelivery { tool_call_doc_id: named }
-                        if named == tool_call_doc_id
-                )
-            })
-            .collect();
         validate_plugin_effect_deliveries(
             &delivery_rows,
             tool_call_doc_id,
             call.await_mode.as_deref(),
             lifecycle_state,
+            call.terminal_output.as_ref(),
         )?;
         let request_doc_id = call
             .request_doc_id
@@ -681,16 +682,6 @@ async fn finish_tool_call_read(
         )
     })?;
 
-    let delivery_rows: Vec<&gents_protocol::output::rows::TranscriptMessageRow> = headers
-        .iter()
-        .filter(|row| {
-            matches!(
-                &row.message.publication,
-                MessagePublication::ToolDelivery { tool_call_doc_id: named }
-                    if named == tool_call_doc_id
-            )
-        })
-        .collect();
     let replies: Vec<&gents_protocol::output::rows::TranscriptMessageRow> = delivery_rows
         .iter()
         .copied()
@@ -1292,40 +1283,52 @@ pub fn is_invocation_reply(header: &TranscriptMessage, tool_call_doc_id: &str) -
 fn is_background_completion_notification(
     header: &TranscriptMessage,
     tool_call_doc_id: &str,
+    terminal_output: &gents_protocol::output::PresentedPayload,
 ) -> bool {
-    header
-        .completion_notice()
-        .is_some_and(|notice| notice.tool_call_doc_id == tool_call_doc_id)
+    let Some(notice) = header.completion_notice() else {
+        return false;
+    };
+    let [MessageBlock::Text { text }] = header.blocks.as_slice() else {
+        return false;
+    };
+    notice.tool_call_doc_id == tool_call_doc_id
+        && header.outcome == OutputOutcome::Complete
+        && header.request_doc_id.is_some()
+        && text.output == terminal_output.output
 }
 
-/// Plugin effects never have a native `MessageBlock::ToolCall` in the
-/// transcript, so they must never publish a `MessageBlock::ToolResult`
-/// invocation reply. Background plugin effects (e.g., `script` invoking
-/// `tools.workflow` or `tools.agent`) legitimately publish at most one user
-/// text background-completion notification after reaching a terminal state.
 pub(crate) fn validate_plugin_effect_deliveries(
     delivery_rows: &[&gents_protocol::output::rows::TranscriptMessageRow],
     tool_call_doc_id: &str,
     await_mode: Option<&str>,
     lifecycle_state: ToolCallState,
+    terminal_output: Option<&gents_protocol::output::PresentedPayload>,
 ) -> Result<()> {
     if delivery_rows.is_empty() {
         return Ok(());
     }
-    let has_non_notification = delivery_rows
-        .iter()
-        .any(|row| !is_background_completion_notification(&row.message, tool_call_doc_id));
     anyhow::ensure!(
-        !has_non_notification && await_mode == Some("background"),
+        await_mode == Some("background"),
         "plugin effect must not publish a transcript invocation reply"
     );
     anyhow::ensure!(
         lifecycle_state.is_terminal(),
         "nonterminal plugin effect must not publish a background completion notification"
     );
+    let terminal_output = terminal_output.ok_or_else(|| {
+        anyhow!("plugin effect without terminal output must not publish a completion notification")
+    })?;
     anyhow::ensure!(
         delivery_rows.len() <= 1,
         "background plugin effect must not duplicate its completion notification"
+    );
+    anyhow::ensure!(
+        is_background_completion_notification(
+            &delivery_rows[0].message,
+            tool_call_doc_id,
+            terminal_output,
+        ),
+        "plugin effect must not publish a transcript invocation reply"
     );
     Ok(())
 }
@@ -1653,17 +1656,17 @@ mod plugin_effect_delivery_tests {
     use gents_protocol::rendering::{tool_completion_presentation, NOTIFICATION_SUMMARY_BYTES};
     use gents_protocol::tool_call::ToolCallState;
 
-    fn sample_payload() -> PresentedPayload {
+    fn sample_payload(close_doc_id: &str) -> PresentedPayload {
         PresentedPayload {
             output: PayloadRef {
-                close_doc_id: "seg-1".into(),
+                close_doc_id: close_doc_id.into(),
                 stream: 0,
             },
             presentation: PayloadPresentation::Full,
         }
     }
 
-    fn framed_notification_payload() -> PresentedPayload {
+    fn framed_notification_payload(close_doc_id: &str) -> PresentedPayload {
         let (_, parts) = tool_completion_presentation(
             "plugin-effect:parent:1",
             "workflow",
@@ -1674,7 +1677,7 @@ mod plugin_effect_delivery_tests {
         );
         PresentedPayload {
             output: PayloadRef {
-                close_doc_id: "seg-1".into(),
+                close_doc_id: close_doc_id.into(),
                 stream: 0,
             },
             presentation: PayloadPresentation::Composed { parts },
@@ -1694,7 +1697,7 @@ mod plugin_effect_delivery_tests {
                 session_id: "session".into(),
                 node_did: "did:key:agent".into(),
                 requester_did: None,
-                request_doc_id: Some("req-1".into()),
+                request_doc_id: Some("wake-req-1".into()),
                 publication: MessagePublication::ToolDelivery {
                     tool_call_doc_id: tool_call_doc_id.into(),
                 },
@@ -1711,26 +1714,45 @@ mod plugin_effect_delivery_tests {
     #[test]
     fn background_plugin_effect_allows_single_terminal_text_notification_only() {
         let doc = "effect-doc-1";
+        let terminal_output = sample_payload("seg-1");
         let canonical_key = background_completion_notification_message_key(doc, "tool");
         let notification = delivery_row(
             doc,
             canonical_key.clone(),
             vec![MessageBlock::Text {
-                text: framed_notification_payload(),
+                text: framed_notification_payload("seg-1"),
+            }],
+        );
+        let mut partial_outcome = notification.clone();
+        partial_outcome.message.outcome = OutputOutcome::Partial;
+        let mut missing_request = notification.clone();
+        missing_request.message.request_doc_id = None;
+        let wrong_segment = delivery_row(
+            doc,
+            canonical_key.clone(),
+            vec![MessageBlock::Text {
+                text: framed_notification_payload("seg-other"),
+            }],
+        );
+        let other_doc_notice = delivery_row(
+            "effect-doc-other",
+            background_completion_notification_message_key("effect-doc-other", "tool"),
+            vec![MessageBlock::Text {
+                text: framed_notification_payload("seg-1"),
             }],
         );
         let unframed_text = delivery_row(
             doc,
             canonical_key.clone(),
             vec![MessageBlock::Text {
-                text: sample_payload(),
+                text: sample_payload("seg-1"),
             }],
         );
         let wrong_key_text = delivery_row(
             doc,
             format!("session:unrelated:{doc}"),
             vec![MessageBlock::Text {
-                text: framed_notification_payload(),
+                text: framed_notification_payload("seg-1"),
             }],
         );
         let invocation_reply = delivery_row(
@@ -1741,33 +1763,52 @@ mod plugin_effect_delivery_tests {
                 id: "plugin-effect:parent:1".into(),
                 call_id: None,
                 parts: vec![ToolResultPart::Text {
-                    text: sample_payload(),
+                    text: sample_payload("seg-1"),
                 }],
             }],
         );
 
-        // No deliveries: valid for both foreground and background.
-        validate_plugin_effect_deliveries(&[], doc, Some("foreground"), ToolCallState::Completed)
-            .unwrap();
-        validate_plugin_effect_deliveries(&[], doc, Some("background"), ToolCallState::Running)
-            .unwrap();
+        validate_plugin_effect_deliveries(
+            &[],
+            doc,
+            Some("foreground"),
+            ToolCallState::Completed,
+            Some(&terminal_output),
+        )
+        .unwrap();
+        validate_plugin_effect_deliveries(
+            &[],
+            doc,
+            Some("background"),
+            ToolCallState::Running,
+            None,
+        )
+        .unwrap();
 
-        // Single terminal canonical completion notice on a background plugin effect: valid.
         validate_plugin_effect_deliveries(
             &[&notification],
             doc,
             Some("background"),
             ToolCallState::Completed,
+            Some(&terminal_output),
         )
         .unwrap();
 
-        // Unframed/malformed user-text ToolDelivery messages are rejected.
-        for bad in [&unframed_text, &wrong_key_text, &invocation_reply] {
+        for bad in [
+            &partial_outcome,
+            &missing_request,
+            &wrong_segment,
+            &other_doc_notice,
+            &unframed_text,
+            &wrong_key_text,
+            &invocation_reply,
+        ] {
             let err = validate_plugin_effect_deliveries(
                 &[bad],
                 doc,
                 Some("background"),
                 ToolCallState::Completed,
+                Some(&terminal_output),
             )
             .unwrap_err();
             assert!(
@@ -1777,12 +1818,26 @@ mod plugin_effect_delivery_tests {
             );
         }
 
-        // Foreground plugin effect must never carry any ToolDelivery.
+        let err = validate_plugin_effect_deliveries(
+            &[&notification],
+            doc,
+            Some("background"),
+            ToolCallState::Cancelled,
+            None,
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("without terminal output must not publish"),
+            "{err:#}"
+        );
+
         let err = validate_plugin_effect_deliveries(
             &[&notification],
             doc,
             Some("foreground"),
             ToolCallState::Completed,
+            Some(&terminal_output),
         )
         .unwrap_err();
         assert!(
@@ -1791,12 +1846,12 @@ mod plugin_effect_delivery_tests {
             "{err:#}"
         );
 
-        // Non-terminal background plugin effect must not carry a completion notification.
         let err = validate_plugin_effect_deliveries(
             &[&notification],
             doc,
             Some("background"),
             ToolCallState::Running,
+            None,
         )
         .unwrap_err();
         assert!(
@@ -1805,12 +1860,12 @@ mod plugin_effect_delivery_tests {
             "{err:#}"
         );
 
-        // Duplicate background completion notifications are rejected.
         let err = validate_plugin_effect_deliveries(
             &[&notification, &notification],
             doc,
             Some("background"),
             ToolCallState::Completed,
+            Some(&terminal_output),
         )
         .unwrap_err();
         assert!(err.to_string().contains("must not duplicate"), "{err:#}");

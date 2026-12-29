@@ -302,6 +302,7 @@ async fn validate_derived_completed_read(
             &tool.doc_id,
             tool.row.await_mode.as_deref(),
             lifecycle_state,
+            tool.row.terminal_output.as_ref(),
         )?;
         if let Some(payload) = &tool.row.terminal_output {
             anyhow::ensure!(

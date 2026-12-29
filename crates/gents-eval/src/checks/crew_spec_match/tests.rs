@@ -736,34 +736,28 @@ fn defra_query_collections_empty_array_respects_enable_defra_query_fallback() {
     let locked_or_foo = params(r#"^(null|false|\["Foo"\])$"#);
 
     for (datastore, expect_note_pass, expect_foo_pass) in [
-        // Disabled with explicit empty allowlist -> EndpointScope::none() in runtime.
         (
             json!({"enable_defra_query": false, "defra_query_collections": []}),
             true,
             true,
         ),
-        // Enabled with empty allowlist -> EndpointScope::all() (wide open!) in runtime.
         (
             json!({"enable_defra_query": true, "defra_query_collections": []}),
             false,
             false,
         ),
-        // Null/absent enable_defra_query defaults to false -> EndpointScope::none() in runtime.
         (
             json!({"enable_defra_query": null, "defra_query_collections": []}),
             true,
             true,
         ),
         (json!({"defra_query_collections": []}), true, true),
-        // Disabled with null allowlist -> falls back to false.
         (
             json!({"enable_defra_query": false, "defra_query_collections": null}),
             true,
             true,
         ),
-        // Enabled with null/absent allowlist -> falls back to true (wide open -> fails).
         (json!({"enable_defra_query": true}), false, false),
-        // Enabled with explicit collection allowlist -> evaluates the allowlist itself.
         (
             json!({"enable_defra_query": true, "defra_query_collections": ["Foo"]}),
             false,
