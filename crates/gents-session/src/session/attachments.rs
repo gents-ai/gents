@@ -74,6 +74,7 @@ async fn create(
         .execute_client_signed_create(
             "mutation($input: AttachmentMutationInputArg!) { create_Attachment(input: $input) { _docID } }",
             &serde_json::json!({"input": {
+                "_filed_underID": session_doc_id,
                 "session_doc_id": session_doc_id,
                 "digest": key.digest,
                 "size": key.size,
@@ -139,7 +140,7 @@ fn stored(
 ) -> Rendered {
     Query::select(selection)
         .filter(
-            Filter::eq(fields::SESSION_DOC_ID, session_doc_id)
+            Filter::eq(fields::FILED_UNDER_ID, session_doc_id)
                 .and(Filter::eq(fields::DIGEST, key.digest.as_str())),
         )
         .limit(1)

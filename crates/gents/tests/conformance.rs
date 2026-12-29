@@ -2,7 +2,6 @@ use std::time::Duration;
 
 use rapidhash::RapidHashSet;
 
-use gents::defra_node::Node as EmbeddedNode;
 use gents_inference::admission::InferenceCall;
 use gents_inference::llm::message::{
     AssistantContent, Message, Text, ToolCall, ToolFunction, ToolResult, ToolResultContent,

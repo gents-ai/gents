@@ -34,7 +34,11 @@ import {
 import { toastFailure } from "@/ui/lib/failure";
 
 export type SharedRunStreamStatus =
-  "connecting" | "live" | "reconnecting" | "complete" | "unavailable";
+  | "connecting"
+  | "live"
+  | "reconnecting"
+  | "complete"
+  | "unavailable";
 
 function formatScoreBp(bp: number | null | undefined): string | null {
   if (typeof bp !== "number") return null;

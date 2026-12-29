@@ -16,8 +16,8 @@ describe("navigate", () => {
         <Bind />
       </MemoryNavProvider>,
     );
-    act(() => navigate({ name: "mailbox" }));
-    act(() => navigate({ name: "mailbox" }));
+    act(() => navigate({ name: "packs" }));
+    act(() => navigate({ name: "packs" }));
     act(() => nav!.back());
     expect(nav!.route).toEqual({ name: "sessions" });
     expect(nav!.canBack).toBe(false);

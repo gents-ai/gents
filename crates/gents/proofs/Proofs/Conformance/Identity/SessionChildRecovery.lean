@@ -24,7 +24,7 @@ structure RecoveryOutput where
 
 def recoveryCases : List RecoveryInput :=
   let agent := some "agent"
-  let start := beginParentPublication
+  let start := fileSessionChild true true
   [{ name := "complete", committed := start.committed, parentGranted := start.parentGranted
      parentLinked := start.parentLinked, owner := agent, creator := agent, actor := agent
      grant := true, mark := true },

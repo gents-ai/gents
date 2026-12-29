@@ -238,7 +238,7 @@ fn document_install_args(
             graphql: None,
             node_did: None,
         },
-        output: crate::cli::output_format::OutputFormat::Json,
+        output: crate::cli::output_format::JsonOutputFormat::Json,
         force_rebind_concrete_did: false,
         registry: None,
         drift: PackDriftArgs::default(),

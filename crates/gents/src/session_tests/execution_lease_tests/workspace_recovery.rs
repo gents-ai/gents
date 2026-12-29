@@ -219,7 +219,8 @@ async fn expired_execution_recovers_one_goal_successor_that_reopens_existing_wor
     access
         .write(
             "test.workspace_recovery_parent",
-            &create.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows_as(&access, &create.graphql_mutation().unwrap())
+                .await,
         )
         .await
         .unwrap();
@@ -306,6 +307,20 @@ async fn expired_execution_recovers_one_goal_successor_that_reopens_existing_wor
     assert_eq!(
         request_row(&access, &parent.doc_id).await.lifecycle_state,
         Some(RequestLifecycleState::Failed)
+    );
+    let refused = gents_session::workspace::resolve_request_workspace_overlay_with_identity(
+        &node,
+        agent.as_ref(),
+        &parent,
+        owner.execution_generation().unwrap(),
+        false,
+        Some(dir.path()),
+    )
+    .await
+    .expect_err("an ended request is given no workspace");
+    assert!(
+        gents_session::request::lifecycle::ExecutionOwnershipLost::occurs_in(&refused),
+        "{refused:#}"
     );
     let recovered_output = output_segment_snapshot(&access, &parent.doc_id).await;
     assert!(recovered_output

@@ -4,6 +4,7 @@ use gents_protocol::node_readiness::is_behavior_unavailable_rejection;
 use gents_protocol::provider_limit::ProviderLimitVerdict;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
+use gents_protocol::session::filed_under_filter;
 use serde::{Deserialize, Serialize};
 
 use gents_documents::{ConfigReferences, InferenceBackend};
@@ -224,10 +225,13 @@ fn named(backend: &InferenceBackend, serving: ServingAccount) -> BlockedAccount 
 pub async fn blocked_turn(
     access: &ConfigAccess,
     node_did: &str,
+    session_id: &str,
     request_id: &str,
 ) -> Result<Option<BlockedTurn>> {
     let (accounts, references, request, call) =
-        stopped_request(access, node_did, request_id).await?;
+        stopped_request(access, node_did, session_id, request_id)
+            .await?
+            .with_context(|| format!("request {request_id:?} not found"))?;
     Ok(blocked_turn_from(
         &references,
         &accounts,
@@ -236,34 +240,43 @@ pub async fn blocked_turn(
     ))
 }
 
+/// `None` when the session holds no such request.
 pub(crate) async fn stopped_request(
     access: &ConfigAccess,
     node_did: &str,
+    session_id: &str,
     request_id: &str,
-) -> Result<(
-    Vec<AccountSummary>,
-    ConfigReferences,
-    AgentRequestRow,
-    Option<FailedCall>,
-)> {
+) -> Result<
+    Option<(
+        Vec<AccountSummary>,
+        ConfigReferences,
+        AgentRequestRow,
+        Option<FailedCall>,
+    )>,
+> {
     let accounts = list_accounts(access, node_did).await?;
-    let (references, request, call) = access
+    let stopped = access
         .transact_readonly("blocked_turn.request", |txn| {
             Box::pin(async move {
                 let filter = format!(
-                    r#"request_id: {{ _eq: "{}" }}"#,
+                    r#"{}, request_id: {{ _eq: "{}" }}"#,
+                    filed_under_filter(node_did, session_id),
                     escape_graphql_string(request_id)
                 );
-                let request = requests_in_txn(txn, node_did, &filter)
+                let Some(request) = requests_in_txn(txn, node_did, &filter)
                     .await?
                     .into_iter()
                     .next()
-                    .with_context(|| format!("request {request_id:?} not found"))?;
-                stopped_in_txn(txn, node_did, request).await
+                else {
+                    return Ok(None);
+                };
+                stopped_in_txn(txn, node_did, session_id, request)
+                    .await
+                    .map(Some)
             })
         })
         .await?;
-    Ok((accounts, references, request, call))
+    Ok(stopped.map(|(references, request, call)| (accounts, references, request, call)))
 }
 
 pub async fn blocked_goal_turn(
@@ -298,15 +311,12 @@ pub(crate) async fn goal_stopped_in_txn(
     else {
         return Ok(None);
     };
-    let filter = format!(
-        r#"session_id: {{ _eq: "{}" }}"#,
-        escape_graphql_string(session_id)
-    );
+    let filter = filed_under_filter(node_did, session_id);
     let requests = requests_in_txn(txn, node_did, &filter).await?;
     let Some(request) = crate::goal::latest_goal_request(&goal, &requests).cloned() else {
         return Ok(None);
     };
-    let (references, request, call) = stopped_in_txn(txn, node_did, request).await?;
+    let (references, request, call) = stopped_in_txn(txn, node_did, session_id, request).await?;
     Ok(Some((goal, references, request, call)))
 }
 
@@ -337,9 +347,10 @@ async fn requests_in_txn(
 async fn stopped_in_txn(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,
+    session_id: &str,
     request: AgentRequestRow,
 ) -> Result<(ConfigReferences, AgentRequestRow, Option<FailedCall>)> {
-    let call = last_failed_call_in_txn(txn, node_did, &request.request_id).await?;
+    let call = last_failed_call_in_txn(txn, node_did, session_id, &request.request_id).await?;
     let references = ConfigReferences::load_in_txn(txn, node_did).await?;
     Ok((references, request, call))
 }
@@ -349,14 +360,16 @@ async fn stopped_in_txn(
 pub async fn last_failed_call_in_txn(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,
+    session_id: &str,
     request_id: &str,
 ) -> Result<Option<FailedCall>> {
     let request_id = escape_graphql_string(request_id);
+    let filed_under = filed_under_filter(node_did, session_id);
     let node_did = escape_graphql_string(node_did);
     let query = format!(
         r#"{{
             InferenceCall(
-                filter: {{ node_did: {{ _eq: "{node_did}" }}, request_id: {{ _eq: "{request_id}" }}, call_state: {{ _eq: "failed" }} }},
+                filter: {{ node_did: {{ _eq: "{node_did}" }}, {filed_under}, request_id: {{ _eq: "{request_id}" }}, call_state: {{ _eq: "failed" }} }},
                 order: [{{ ended_at: DESC }}, {{ attempt: DESC }}],
                 limit: 1
             ) {{ backend_id agent_did call_kind failure_reason provider_limit provider_limit_resets_at queued_at started_at }}

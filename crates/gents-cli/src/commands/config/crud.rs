@@ -6,7 +6,7 @@ use gents_session::operations::document;
 use gents_store::collection::Collection;
 use serde_json::{json, Value};
 
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::{JsonOutputFormat, TableJsonOutputFormat};
 use crate::cli::{ConfigListArgs, ConfigShowArgs};
 use crate::config_writes::ConfigAccess;
 use crate::request_helpers::resolve_dual_id;
@@ -89,20 +89,16 @@ pub(super) async fn config_list(spec: ConfigDocumentSpec, args: ConfigListArgs) 
     .await?;
     let rows = query_collection_sorted(&access, spec, &node_did).await?;
 
-    match args.output.ensure_supported(
-        &format!("config {} list", spec.noun),
-        &[OutputFormat::Table, OutputFormat::Json],
-    )? {
-        OutputFormat::Json => print_json(&json!({
+    match args.output {
+        TableJsonOutputFormat::Json => print_json(&json!({
             "collection": spec.collection.graphql_type(),
             "count": rows.len(),
             "items": rows,
         })),
-        OutputFormat::Table => {
+        TableJsonOutputFormat::Table => {
             print_list_table(spec, &rows);
             Ok(())
         }
-        _ => unreachable!("ensure_supported restricts config list output formats"),
     }
 }
 
@@ -128,20 +124,13 @@ pub(super) async fn config_show(spec: ConfigDocumentSpec, args: ConfigShowArgs) 
         }
     }
 
-    match args
-        .output
-        .ensure_supported(&format!("config {} show", spec.noun), &[OutputFormat::Json])?
-    {
-        OutputFormat::Json => print_json(&row),
-        _ => unreachable!("ensure_supported restricts config show output formats"),
+    match args.output {
+        JsonOutputFormat::Json => print_json(&row),
     }
 }
 
 pub(super) async fn config_rm(spec: ConfigDocumentSpec, args: ConfigShowArgs) -> Result<()> {
     let id = resolve_config_id(spec, &args)?;
-    let output = args
-        .output
-        .ensure_supported(&format!("config {} rm", spec.noun), &[OutputFormat::Json])?;
     let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref())
         .await
         .with_context(|| format!("resolving access for config {} rm", spec.noun))?;
@@ -154,13 +143,12 @@ pub(super) async fn config_rm(spec: ConfigDocumentSpec, args: ConfigShowArgs) ->
     )
     .await?;
     let receipt = delete_document(&access, &node_did, spec.target()?, &id).await?;
-    match output {
-        OutputFormat::Json => print_json(&json!({
+    match args.output {
+        JsonOutputFormat::Json => print_json(&json!({
             "collection": spec.collection.graphql_type(),
             "id": id,
             "deleted": receipt.targets.len(),
         })),
-        _ => unreachable!("ensure_supported restricts config rm output formats"),
     }
 }
 
@@ -239,11 +227,12 @@ pub(crate) async fn query_collection(
                     .physical_doc_id
                     .clone()
                     .context("backend has no physical ID")?;
-                let mut value = serde_json::to_value(row.metadata.into_backend()?)?;
-                value
-                    .as_object_mut()
-                    .context("backend must be an object")?
-                    .insert("_docID".into(), Value::String(doc_id));
+                let backend = row.metadata.into_backend()?;
+                let enabled = backend.enabled;
+                let mut value = serde_json::to_value(backend)?;
+                let object = value.as_object_mut().context("backend must be an object")?;
+                object.insert("_docID".into(), Value::String(doc_id));
+                object.insert("enabled".into(), Value::Bool(enabled));
                 Ok(value)
             })
             .collect::<Result<Vec<_>>>()?
@@ -562,20 +551,34 @@ mod tests {
             node.clone(),
             identity::Did::new(node.node_identity_did().context("fixture Node identity")?)?,
         );
-        for owner in ["owner-a", "owner-b"] {
+        let owners = ["owner-a", "owner-b"].map(|name| {
+            let key = gents_store::test_support::test_identity(name);
+            gents_store::identity::NodeIdentity::did(&key).to_owned()
+        });
+        let [owner_a, owner_b] = [owners[0].as_str(), owners[1].as_str()];
+        for owner in [owner_a, owner_b] {
+            gents_documents::test_support::bootstrap_signed_test_node(&access, owner).await;
+            let node_doc = access
+                .transact_readonly("test.backend.node", |txn| {
+                    Box::pin(async move {
+                        gents_documents::registered_node_doc_in_txn(txn, owner).await
+                    })
+                })
+                .await?;
             access.write("test.backend.metadata", &format!(
-                r#"mutation {{ create_InferenceBackendMetadata(input: {{node_did: "{owner}", backend_id: "same", name: "{owner}", provider_kind: "OpenAiCompatible", endpoint: "http://127.0.0.1:9/v1", auth_kind: "credential", credential_id: "private-ref", credential_version: "version"}}) {{_docID}} }}"#
+                r#"mutation {{ create_InferenceBackendMetadata(input: {{_nodeID: "{node_doc}", node_did: "{owner}", backend_id: "same", name: "{owner}", provider_kind: "OpenAiCompatible", endpoint: "http://127.0.0.1:9/v1", auth_kind: "credential", credential_id: "private-ref", credential_version: "version"}}) {{_docID}} }}"#
             )).await?;
         }
-        let rows = query_collection(&access, BACKEND_SPEC, "owner-a", None).await?;
+        let rows = query_collection(&access, BACKEND_SPEC, owner_a, None).await?;
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0]["name"], "owner-a");
+        assert_eq!(rows[0]["name"], owner_a);
+        assert_eq!(rows[0]["enabled"], json!(true));
         assert_eq!(rows[0]["auth"]["kind"], "credential");
         assert!(rows[0]["_docID"].as_str().is_some());
         assert!(!rows[0].to_string().contains("secret"));
-        let exact = load_one(&access, BACKEND_SPEC, "owner-b", "same").await?;
-        assert_eq!(exact["name"], "owner-b");
-        assert!(load_one(&access, BACKEND_SPEC, "owner-a", "missing")
+        let exact = load_one(&access, BACKEND_SPEC, owner_b, "same").await?;
+        assert_eq!(exact["name"], owner_b);
+        assert!(load_one(&access, BACKEND_SPEC, owner_a, "missing")
             .await
             .is_err());
         node.shutdown().await?;

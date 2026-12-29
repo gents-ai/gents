@@ -133,13 +133,38 @@ mod background_tool_query_tests {
     fn runtime_liveness_decodes_native_names_and_keeps_product_names() {
         let view: RuntimeLivenessView = serde_json::from_value(serde_json::json!({
             "expired_processing_count": 0,
-            "requests": [],
+            "requests": [{
+                "request_id": "req-unobserved",
+                "claimed_at": "2026-11-04T00:00:00Z",
+                "deadline": null,
+                "deadline_expired": false,
+                "deadline_age_ms": null,
+                "last_progress_at": null,
+                "last_progress_age_ms": null,
+                "progress_observation": "unavailable",
+                "request_hop": 0,
+                "caused_by_parent_request_id": null,
+                "caused_by_trigger_kind": null
+            }],
             "active_tool_calls": [],
             "active_native_executors_available": true,
             "active_native_executors": [{ "id": 7, "pid": 42, "argv0": "runtime-task", "tool_name": "Bash", "started_at": "2026-11-04T00:00:00Z", "age_ms": 10 }]
         })).unwrap();
+        assert_eq!(view.requests[0].last_progress_age_ms, None);
+        assert_eq!(
+            view.requests[0].progress_observation,
+            Some(crate::types::ProgressObservationView::Unavailable)
+        );
         assert_eq!(view.active_native_executors[0].pid, 42);
         let product = serde_json::to_value(view).unwrap();
+        assert_eq!(
+            product["requests"][0].get("lastProgressAgeMs"),
+            Some(&serde_json::Value::Null)
+        );
+        assert_eq!(
+            product["requests"][0].get("progressObservation"),
+            Some(&serde_json::json!("unavailable"))
+        );
         assert_eq!(product["activeNativeExecutors"][0]["toolName"], "Bash");
         assert!(product.get("active_native_executors").is_none());
     }

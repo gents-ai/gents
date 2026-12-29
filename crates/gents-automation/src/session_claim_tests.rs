@@ -197,7 +197,11 @@ async fn insert_pending_request_with_trigger(
             let mutation = &mutation;
             let agent = &agent;
             Box::pin(async move {
-                let response = txn.execute_local_response(mutation).await?;
+                let response = txn
+                    .execute_local_response(
+                        &gents_store::test_support::filed_rows_in_txn(txn, mutation).await,
+                    )
+                    .await?;
                 let request =
                     gents_session::request::watcher::agent_request_from_mutation_response(
                         &response,
@@ -206,6 +210,22 @@ async fn insert_pending_request_with_trigger(
                     .ok_or_else(|| anyhow::anyhow!("created request receipt missing"))?;
                 txn.add_actor_relationship("AgentRequest", &request.doc_id, "working_agent", agent)
                     .await?;
+                let session =
+                    gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
+                        txn, owner, session_id,
+                    )
+                    .await?
+                    .ok_or_else(|| anyhow::anyhow!("the request's session is not visible"))?;
+                let opened_here = txn
+                    .documents_owned_by_actor("AgentSession", std::slice::from_ref(&session.doc_id))
+                    .await?
+                    .contains(&session.doc_id);
+                if opened_here {
+                    gents_session::test_support::grant_session_worker_in_txn(
+                        txn, owner, session_id, agent,
+                    )
+                    .await?;
+                }
                 Ok::<_, anyhow::Error>(request)
             })
         })
@@ -221,7 +241,7 @@ async fn seed_trigger_fires(node: &Arc<EmbeddedNode>, receipts: Vec<serde_json::
                 for receipt in receipts {
                     txn.execute_with_variables(
                         "mutation($input: TriggerFireMutationInputArg!) { create_TriggerFire(input: $input) { _docID } }",
-                        &serde_json::json!({"input": receipt}),
+                        &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "TriggerFire", serde_json::json!(receipt)).await}),
                     )
                     .await?;
                 }
@@ -254,7 +274,8 @@ async fn create_fixture_request(
     access
         .transact_write("test.fixture_signed_request", |txn| {
             Box::pin(async move {
-                let response = txn.execute(mutation).await?;
+                let filed = gents_store::test_support::filed_rows_in_txn(txn, mutation).await;
+                let response = txn.execute(&filed).await?;
                 let doc = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
                 txn.add_actor_relationship(
                     "AgentRequest",
@@ -820,7 +841,8 @@ async fn session_claim_ordering_goal_assignment_and_budget_scenarios() {
             .transact_write("test.finish_prior_assignment", |txn| {
                 let finish = &finish;
                 Box::pin(async move {
-                    txn.execute(finish).await?;
+                    txn.execute(&gents_store::test_support::filed_rows_in_txn(txn, finish).await)
+                        .await?;
                     Ok::<_, anyhow::Error>(())
                 })
             })

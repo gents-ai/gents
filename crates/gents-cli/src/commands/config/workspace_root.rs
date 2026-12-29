@@ -6,7 +6,7 @@ use gents_protocol::operations::workspace_root::{
 use gents_protocol::operations::StringUpdate;
 use serde_json::json;
 
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::{JsonOutputFormat, TableJsonOutputFormat};
 use crate::cli::*;
 use crate::commands::refusal::Refusal;
 use crate::request_helpers::resolve_dual_id;
@@ -38,14 +38,11 @@ pub(super) async fn workspace_root_list(args: ConfigListArgs) -> Result<()> {
         .iter()
         .map(serde_json::to_value)
         .collect::<Result<Vec<_>, _>>()?;
-    match args.output.ensure_supported(
-        "config workspace-root list",
-        &[OutputFormat::Table, OutputFormat::Json],
-    )? {
-        OutputFormat::Json => {
+    match args.output {
+        TableJsonOutputFormat::Json => {
             print_json(&json!({"collection":"WorkspaceRoot","count":rows.len(),"items":rows}))
         }
-        OutputFormat::Table => {
+        TableJsonOutputFormat::Table => {
             super::crud::print_workspace_root_readers_table(
                 &roots
                     .iter()
@@ -71,7 +68,6 @@ pub(super) async fn workspace_root_list(args: ConfigListArgs) -> Result<()> {
             );
             Ok(())
         }
-        _ => unreachable!("validated output"),
     }
 }
 
@@ -82,15 +78,15 @@ pub(super) async fn workspace_root_show(args: ConfigShowArgs) -> Result<()> {
         args.id.as_deref(),
         args.id_flag.as_deref(),
     )?;
-    args.output
-        .ensure_supported("config workspace-root show", &[OutputFormat::Json])?;
     let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
     let root = gents_session::surface_root::root_publication::show_workspace_root_with_readers(
         &access, &id,
     )
     .await
     .map_err(refused(WorkspaceRootVerb::Show))?;
-    print_json(&root)
+    match args.output {
+        JsonOutputFormat::Json => print_json(&root),
+    }
 }
 
 pub(super) async fn workspace_root_set(args: WorkspaceRootUpsertArgs) -> Result<()> {
@@ -149,19 +145,96 @@ pub(super) async fn workspace_root_revoke_reader(args: WorkspaceRootReaderArgs) 
     change_reader(args, ReaderChange::Revoke).await
 }
 
-pub(super) async fn workspace_root_rm(args: ConfigShowArgs) -> Result<()> {
-    let root_path = resolve_dual_id(
-        "workspace root",
-        "--id",
-        args.id.as_deref(),
-        args.id_flag.as_deref(),
-    )?;
-    args.output
-        .ensure_supported("config workspace-root rm", &[OutputFormat::Json])?;
-    let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
-    let removed =
-        gents_session::surface_root::root_publication::remove_workspace_root(&access, &root_path)
+async fn remove_target(
+    access: &crate::config_writes::ConfigAccess,
+    target: &str,
+    explicit_path: bool,
+) -> std::result::Result<
+    gents_protocol::operations::workspace_root::WorkspaceRootRemoved,
+    WorkspaceRootError,
+> {
+    if explicit_path || std::path::Path::new(target).is_absolute() {
+        gents_session::surface_root::root_publication::remove_workspace_root(access, target).await
+    } else {
+        gents_session::surface_root::root_publication::remove_workspace_root_by_doc_id(
+            access, target,
+        )
+        .await
+    }
+}
+
+pub(super) async fn workspace_root_rm(args: WorkspaceRootRmArgs) -> Result<()> {
+    let (target, explicit_path) = match args.path.as_deref() {
+        Some(path) => (path_text(path)?.to_owned(), true),
+        None => (
+            resolve_dual_id(
+                "workspace root",
+                "--id",
+                args.show.id.as_deref(),
+                args.show.id_flag.as_deref(),
+            )?,
+            false,
+        ),
+    };
+    let (access, _) =
+        resolve_config_access(args.show.home.as_deref(), args.show.graphql.as_deref()).await?;
+    let result = remove_target(&access, &target, explicit_path)
+        .await
+        .map_err(refused(WorkspaceRootVerb::Remove));
+    crate::close_offline_access(access).await;
+    let removed = result?;
+    match args.show.output {
+        JsonOutputFormat::Json => {
+            print_json(&json!({ "deleted": 1, "root_path": removed.root_path }))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[nuclei::test]
+    async fn workspace_root_rm_deletes_atomically_by_doc_id_or_path() -> Result<()> {
+        let client = gents_host::test_support::ClientHome::new().await;
+        let first_dir = tempfile::tempdir()?;
+        let first_path = std::fs::canonicalize(first_dir.path())?;
+        let first_str = first_path.to_str().context("utf8 temp path")?;
+        let first = gents_session::surface_root::root_publication::publish_workspace_root(
+            &client.access,
+            &WorkspaceRootPublish {
+                node_did: client.node_did().to_owned(),
+                root_path: first_str.to_owned(),
+                display_name: StringUpdate::Omitted,
+                enabled: EnabledUpdate::Enable,
+                reader_agents: Vec::new(),
+            },
+        )
+        .await?;
+
+        let removed_by_doc = remove_target(&client.access, &first.doc_id, false).await?;
+        assert_eq!(removed_by_doc.doc_id, first.doc_id);
+        assert_eq!(removed_by_doc.root_path, first.root_path);
+        assert!(remove_target(&client.access, &first.doc_id, false)
             .await
-            .map_err(refused(WorkspaceRootVerb::Remove))?;
-    print_json(&json!({ "deleted": 1, "root_path": removed.root_path }))
+            .is_err());
+
+        let second_dir = tempfile::tempdir()?;
+        let second_path = std::fs::canonicalize(second_dir.path())?;
+        let second_str = second_path.to_str().context("utf8 temp path")?;
+        let second = gents_session::surface_root::root_publication::publish_workspace_root(
+            &client.access,
+            &WorkspaceRootPublish {
+                node_did: client.node_did().to_owned(),
+                root_path: second_str.to_owned(),
+                display_name: StringUpdate::Omitted,
+                enabled: EnabledUpdate::Enable,
+                reader_agents: Vec::new(),
+            },
+        )
+        .await?;
+        let removed_by_path = remove_target(&client.access, &second.root_path, true).await?;
+        assert_eq!(removed_by_path.root_path, second.root_path);
+        Ok(())
+    }
 }

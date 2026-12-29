@@ -1,5 +1,5 @@
 use super::*;
-use crate::args::{OutputFormat, PackDriftArgs, PackInstallArgs, ScopeArgs};
+use crate::args::{JsonOutputFormat, PackDriftArgs, PackInstallArgs, ScopeArgs};
 use crate::test_support::{assets_pack_dir, fixture_dir, initialized_home};
 use gents_pack::pack::HomePackInstall;
 use serde_json::json;
@@ -28,7 +28,7 @@ async fn install(home: &Path, package: String) -> anyhow::Result<Value> {
         bind_agents: Vec::new(),
         preview: false,
         scope: scope(home),
-        output: OutputFormat::Json,
+        output: JsonOutputFormat::Json,
         force_rebind_concrete_did: false,
         registry: None,
         drift: PackDriftArgs::default(),

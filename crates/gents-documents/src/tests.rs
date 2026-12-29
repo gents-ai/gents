@@ -139,7 +139,6 @@ fn surface_tool_decl_update_roundtrips_and_normalizes_empty_key_fields() {
 #[test]
 fn validate_rejects_write_tool_with_empty_tool_name() {
     let decls = vec![WriteToolDecl {
-        notification: None,
         tool_name: "   ".to_string(),
         collection: "ActionRequest".to_string(),
         description: String::new(),
@@ -160,7 +159,6 @@ fn validate_rejects_write_tool_with_empty_tool_name() {
 fn validate_rejects_invalid_write_tool_collection_identifiers() {
     for collection in ["  ", "ActionRequest) { _docID } mutation {"] {
         let decls = vec![WriteToolDecl {
-            notification: None,
             tool_name: "request_action".to_string(),
             collection: collection.to_string(),
             description: String::new(),
@@ -184,7 +182,6 @@ fn validate_rejects_invalid_write_tool_collection_identifiers() {
 fn validate_rejects_invalid_write_tool_field_identifiers() {
     for field_name in ["  ", "title: \"escaped\""] {
         let decls = vec![WriteToolDecl {
-            notification: None,
             tool_name: "request_action".to_string(),
             collection: "ActionRequest".to_string(),
             description: String::new(),
@@ -211,7 +208,6 @@ fn validate_rejects_invalid_write_tool_field_identifiers() {
 #[test]
 fn validate_rejects_model_provided_requester_identity() {
     let mut decl = WriteToolDecl {
-        notification: None,
         tool_name: "write_gate".to_string(),
         collection: "GraphGate".to_string(),
         description: String::new(),
@@ -237,7 +233,6 @@ fn validate_rejects_model_provided_requester_identity() {
 #[test]
 fn validate_rejects_duplicate_write_tool_names() {
     let decl = |collection: &str| WriteToolDecl {
-        notification: None,
         tool_name: "request_action".to_string(),
         collection: collection.to_string(),
         description: String::new(),
@@ -259,7 +254,6 @@ fn validate_rejects_duplicate_write_tool_names() {
 fn validate_accepts_well_formed_write_tools() {
     let decls = vec![
         WriteToolDecl {
-            notification: None,
             tool_name: "request_action".to_string(),
             collection: "ActionRequest".to_string(),
             description: "Request an action".to_string(),
@@ -272,7 +266,6 @@ fn validate_accepts_well_formed_write_tools() {
             key_fields: None,
         },
         WriteToolDecl {
-            notification: None,
             tool_name: "log_note".to_string(),
             collection: "Note".to_string(),
             description: String::new(),
@@ -304,7 +297,6 @@ fn write_tool_output_obligation_round_trips_and_rejects_zero_minimum() {
     assert_eq!(serde_json::to_value(&decl).unwrap(), value);
 
     let decls = vec![WriteToolDecl {
-        notification: None,
         output_obligation: Some(WriteToolOutputObligation {
             scope: WriteToolOutputObligationScope::Trigger,
             minimum_writes: 0,
@@ -333,7 +325,6 @@ fn dynamic_output_obligation_requires_a_model_provided_required_field() {
         }],
     ] {
         let decls = vec![WriteToolDecl {
-            notification: None,
             tool_name: "write_result".to_string(),
             collection: "Result".to_string(),
             description: String::new(),
@@ -355,7 +346,6 @@ fn dynamic_output_obligation_requires_a_model_provided_required_field() {
 #[test]
 fn validate_rejects_write_tool_name_colliding_with_builtin() {
     let decls = vec![WriteToolDecl {
-        notification: None,
         tool_name: "read".to_string(),
         collection: "AuditLog".to_string(),
         description: String::new(),
@@ -382,7 +372,6 @@ fn validate_rejects_write_tool_name_colliding_with_builtin() {
 #[test]
 fn validate_rejects_write_tool_name_colliding_with_db() {
     let decls = vec![WriteToolDecl {
-        notification: None,
         tool_name: "db".to_string(),
         collection: "AuditLog".to_string(),
         description: String::new(),
@@ -399,7 +388,6 @@ fn validate_rejects_write_tool_name_colliding_with_db() {
 #[test]
 fn validate_rejects_write_tool_name_colliding_with_cli_tool() {
     let decls = vec![WriteToolDecl {
-        notification: None,
         tool_name: "rg".to_string(),
         collection: "AuditLog".to_string(),
         description: String::new(),
@@ -423,7 +411,6 @@ fn validate_rejects_write_tool_name_colliding_with_cli_tool() {
 #[test]
 fn validate_rejects_duplicate_field_names_within_decl() {
     let decls = vec![WriteToolDecl {
-        notification: None,
         tool_name: "request_action".to_string(),
         collection: "ActionRequest".to_string(),
         description: String::new(),
@@ -713,7 +700,6 @@ fn write_tool_fill_grammar_is_exact_and_runtime_fields_cannot_be_required() {
     }
 
     let decls = vec![WriteToolDecl {
-        notification: None,
         tool_name: "write_result".into(),
         collection: "Result".into(),
         description: String::new(),

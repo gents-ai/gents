@@ -239,8 +239,8 @@ impl ConfigCommandTool {
         cursor: Option<&str>,
     ) -> Result<String> {
         anyhow::ensure!(
-            (1..=50).contains(&limit),
-            "--limit must be between 1 and 50"
+            (1..=100).contains(&limit),
+            "--limit must be between 1 and 100"
         );
         if matches!(
             target,

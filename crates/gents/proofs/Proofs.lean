@@ -7,6 +7,8 @@ import Proofs.Store.Identity.RelationshipReplay
 import Proofs.Store.Identity.DetachedGrantFence
 import Proofs.Store.Identity.RuntimeActorAuthority
 import Proofs.Store.Identity.PackIdentity
+import Proofs.Store.Identity.ParentAlternatives
+import Proofs.Store.Identity.ConfigurationCreateGates
 import Proofs.Shared.Basic
 import Proofs.Shared.ToolPolicy.CommandVerbs
 import Proofs.Automation.Process
@@ -55,6 +57,7 @@ import Proofs.Observe.FileInventory
 import Proofs.Observe.RetrySummary
 import Proofs.Observe.DatasetExport
 import Proofs.Observe.ReviewUndo
+import Proofs.Observe.TraceExport
 import Proofs.Session.SessionQueue.Properties
 import Proofs.Session.SessionQueue.Interrupt
 import Proofs.Session.SessionQueue.NaturalFinish
@@ -106,7 +109,6 @@ import Proofs.ToolCalls.PluginJob.TargetResolution
 import Proofs.ToolCalls.PluginJob.RecoveryTrace
 import Proofs.ToolCalls.Background.Observation
 import Proofs.Automation.GoalAutomation.ReadinessGate
-import Proofs.Automation.Mailbox
 import Proofs.Session.Client
 import Proofs.Clients.ClientShell
 import Proofs.Clients.Voice
@@ -120,6 +122,7 @@ import Proofs.Tools.SchemaCollections
 import Proofs.Tools.SkillPointer
 import Proofs.P2P.Operations
 import Proofs.P2P.Enrollment.RouteFence
+import Proofs.P2P.Enrollment.TerminalDelivery
 import Proofs.Clients.ServiceLifecycle
 import Proofs.Session.ToolExecution
 import Proofs.Runtime.CompletionRetry
@@ -221,6 +224,5 @@ import Proofs.Tools.ExternalImport
 import Proofs.Tools.SourceInstall
 import Proofs.Store.Identity.Tenant
 import Proofs.Store.Identity.TenantEnrollment
-import Proofs.Store.Identity.TenantMailbox
 import Proofs.Tools.SelfConfig.TenantToolsCeiling
 import Proofs.Automation.EventDelivery.TenantProbe

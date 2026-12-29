@@ -13,7 +13,7 @@ pub async fn load_goals_for_session(
             Goal(
                 filter: {{
                     node_did: {{ _eq: "{node_did}" }},
-                    session_id: {{ _eq: "{session_id}" }}
+                    filed_under: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{session_id}" }} }}, session_id: {{ _eq: "{session_id}" }}
                 }},
                 order: [{{ created_at: ASC }}, {{ goal_id: ASC }}]
             ) {{ {GOAL_FIELDS} }}
@@ -68,7 +68,7 @@ pub async fn load_canonical_goal_in_txn(
         .filter(
             Filter::eq(fields::NODE_DID, node_did)
                 .and(Filter::eq(fields::SESSION_ID, session_id))
-                .and(Filter::eq(fields::SESSION_DOC_ID, &session.doc_id)),
+                .and(Filter::eq(fields::FILED_UNDER_ID, &session.doc_id)),
         )
         .render();
     let response = txn.run(&rendered).await?;

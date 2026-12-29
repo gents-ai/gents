@@ -20,6 +20,8 @@ pub struct CausedSession {
     pub latest: AgentRequestRow,
 }
 
+/// The sessions `roots` started, and those they started in turn, each proven by
+/// the Agent of the session it is started from ([`lineage`]).
 pub async fn load_caused_sessions_as(
     access: &ConfigAccess,
     roots: &[SessionScope],
@@ -80,6 +82,7 @@ async fn view(
 ) -> Result<Option<CausedSession>> {
     let Some(session) = load_session(
         access,
+        &link.scope.node_did,
         &link.scope.session_id,
         link.scope.requester_did.as_deref(),
     )

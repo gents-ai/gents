@@ -2,8 +2,6 @@ pub use gents_observe::client_inference::{AgentView, InferenceBackendView, NodeV
 
 use serde::Serialize;
 
-use gents_protocol::row::MailboxItemRow;
-
 use super::bootstrap::DesktopBootstrapSummary;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -289,92 +287,6 @@ pub struct SessionSummary {
     pub cwd: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub struct MailboxItemView {
-    pub item_id: String,
-    pub item_key: String,
-    pub requester_did: String,
-    pub node_did: String,
-    pub status: String,
-    pub kind: String,
-    pub action: String,
-    pub title: String,
-    pub summary: Option<String>,
-    pub payload: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
-    pub question_hash: Option<String>,
-    pub source_kind: String,
-    pub source_id: String,
-    pub session_id: Option<String>,
-    pub request_id: Option<String>,
-    pub cause_doc_id: Option<String>,
-    pub target_node_did: String,
-    pub target_agent_did: String,
-    pub expected_collection: Option<String>,
-    pub parent_item_id: Option<String>,
-    pub deadline_at: Option<String>,
-    pub created_at: String,
-}
-
-/// An exact native item read; absence from the open mailbox is not closure.
-#[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub struct MailboxItemObservation {
-    pub item: MailboxItemView,
-    pub terminal: bool,
-}
-
-impl From<&MailboxItemRow> for MailboxItemView {
-    fn from(row: &MailboxItemRow) -> Self {
-        Self {
-            item_id: row.doc_id.clone(),
-            item_key: row.item_key.clone(),
-            requester_did: row.requester_did.clone(),
-            node_did: row.node_did.clone(),
-            status: row.status.clone(),
-            kind: row.kind.clone(),
-            action: row.action.clone(),
-            title: row.title.clone(),
-            summary: row.summary.clone(),
-            payload: row.payload.clone(),
-            question_hash: row
-                .payload
-                .as_deref()
-                .filter(|payload| {
-                    row.kind == "ask"
-                        && row.action == "start_request"
-                        && gents_protocol::mailbox_question::question_requires_reply_receipt(
-                            payload,
-                        )
-                })
-                .and_then(|payload| {
-                    gents_protocol::mailbox_question::question_source_hash(
-                        &row.title,
-                        row.summary.as_deref(),
-                        payload,
-                        row.request_id.as_deref(),
-                    )
-                    .ok()
-                }),
-            source_kind: row.source_kind.clone(),
-            source_id: row.source_id.clone(),
-            session_id: row.session_id.clone(),
-            request_id: row.request_id.clone(),
-            cause_doc_id: row.cause_doc_id.clone(),
-            target_node_did: row.target_node_did.clone(),
-            target_agent_did: row.target_agent_did.clone(),
-            expected_collection: row.expected_collection.clone(),
-            parent_item_id: row.parent_item_id.clone(),
-            deadline_at: row.deadline_at.clone(),
-            created_at: row.created_at.clone(),
-        }
-    }
-}
-
 /// Why the native chat write fence refuses this deployment, with the next
 /// action that reopens it (`ClientChatReadiness.Cause` and `nextAction`).
 #[derive(Debug, Clone, Serialize)]
@@ -431,7 +343,6 @@ pub struct DeploymentView {
     pub event_sources: Vec<EventSource>,
     pub triggers: Vec<TriggerView>,
     pub sessions: Vec<SessionSummary>,
-    pub mailbox_items: Vec<MailboxItemView>,
 }
 
 #[derive(Debug, Clone, Serialize)]

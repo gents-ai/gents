@@ -59,7 +59,6 @@ pub fn engineer_subject(command_execution: SubjectCommandExecution) -> Result<Su
         display_name,
         description,
         tags,
-        surface,
         own_target,
     } = default_engineer_documents(NODE_DID, &agent_did, TOOLS_ID, CONTEXT_ID);
     let prompt = context
@@ -80,7 +79,6 @@ pub fn engineer_subject(command_execution: SubjectCommandExecution) -> Result<Su
         }],
         "contexts": [context],
         "tools": [document(&tools)?, document(&wide_open_tools_document(NODE_DID))?],
-        "datastore_tool_surfaces": [document(&surface)?],
         "agent_targets": [document(&own_target)?],
     });
     let manifest = json!({

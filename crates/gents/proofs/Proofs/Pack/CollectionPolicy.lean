@@ -7,7 +7,7 @@ collections to them via `@policy(id: "$<policy_name>", resource: "<resource>")`.
 
 Rules owned here:
 1. A pack collection may never bind to a built-in runtime policy (`$household`,
-   `$mailbox`, `$client_journal`, `$tool_file_change`, or any built-in runtime
+   `$client_journal`, `$tool_file_change`, or any built-in runtime
    policy ID). Runtime policies govern runtime collections only; pack policies
    stay inside `Identity.ApplicationPolicy`.
 2. A pack collection may never bind to an arbitrary literal `@policy(id: "...")`

@@ -7,13 +7,11 @@ import { interruptControl } from "@/hooks/turnControl";
 import {
   projectRuntimeConnectionStatus,
   runtimeConnectionBlocksAdmission,
-  type MailboxItemView,
   type SessionSummary,
 } from "@source-inc/gents-desktop-client";
 
 import {
   firstNode,
-  nodeKeyOf,
   nodeOrFirst,
   sessionKeyOf,
   type NodeView,
@@ -32,7 +30,6 @@ import { isWorkingNode, workingNode } from "@/ui/lib/nodes";
 import {
   defaultScope,
   fleetNodes,
-  mailboxInScope,
   newestFirst,
   scopeContextOf,
   sessionsInScope,
@@ -84,17 +81,6 @@ export function useNodeConfigReadOnly(node: NodeView): string | null {
     return `Read-only here: ${connectionLine(name, projectRuntimeConnectionStatus(node.runtimeConnection))}.`;
   if (read) return null;
   return `Read-only here: this app couldn’t read ${name}’s configuration. Ask its owner to check this device’s access.`;
-}
-
-export function useSelectedNodeMailboxItem(
-  itemId: string | null | undefined,
-): MailboxItemView | null {
-  const nodeDid = useApp().stores.selection.use.nodeDid();
-  return useFleet((state) => {
-    const node = nodeOrFirst(state, nodeDid);
-    if (!node || !itemId) return null;
-    return state.mailboxOf[nodeKeyOf(node)]?.find((m) => m.itemId === itemId) ?? null;
-  });
 }
 
 export function useWorkingNode(): NodeView | null {
@@ -155,10 +141,6 @@ export function useInScope<T>(pick: (ctx: ScopeContext) => T): T {
   );
 }
 
-export function useMailboxCount() {
-  return useInScope((ctx) => mailboxInScope(defaultScope("mailbox"), ctx).length);
-}
-
 export function useNavSessions(limit: number) {
   const keys = usePinnedSessions();
   const filter = useListViews((views) => views.recentFilter);
@@ -209,14 +191,6 @@ export function useRecentFolders() {
   const { stores } = useApp();
   const folders = useStore(stores.chat, (state) => state.folders);
   return useMemo(() => recentFolders(folders), [folders]);
-}
-
-export function useMailboxCause() {
-  const { stores } = useApp();
-  const route = stores.selection.use.mailboxRoute();
-  const agentDid = useSelectedAgentDid();
-  const sessionId = stores.selection.use.sessionId();
-  return route ? { itemId: route.itemId, agentDid: agentDid ?? "", sessionId } : null;
 }
 
 export function useStartup() {

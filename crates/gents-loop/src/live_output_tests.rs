@@ -75,7 +75,7 @@ fn whole(raw: &str) -> CapturedChannel<'_> {
     CapturedChannel {
         raw,
         rendered: raw,
-        shown: 0..raw.len(),
+        shown: CapturedShown::Single(0..raw.len()),
     }
 }
 
@@ -149,7 +149,7 @@ async fn command_layouts_reconstruct_their_exact_text() {
         CapturedChannel {
             raw: "",
             rendered: "",
-            shown: 0..0,
+            shown: CapturedShown::Single(0..0),
         },
     )
     .await;
@@ -185,7 +185,7 @@ async fn suffix_channels_select_only_the_retained_tail() {
         CapturedChannel {
             raw: stdout,
             rendered: &shown,
-            shown: start..stdout.len(),
+            shown: CapturedShown::Single(start..stdout.len()),
         },
         whole(""),
     )
@@ -195,15 +195,68 @@ async fn suffix_channels_select_only_the_retained_tail() {
     let mismatched = CapturedChannel {
         raw: stdout,
         rendered: "unrelated",
-        shown: start..stdout.len(),
+        shown: CapturedShown::Single(start..stdout.len()),
     };
     assert!(channel_plan(&mismatched, true).is_err());
     let interior = CapturedChannel {
         raw: stdout,
         rendered: "that",
-        shown: 5..9,
+        shown: CapturedShown::Single(5..9),
     };
     assert!(channel_plan(&interior, true).is_err());
+
+    let head_tail_raw = "first \"line\"\nmiddle skipped line\nlast line é";
+    let truncated = crate::truncation::truncate(
+        head_tail_raw,
+        crate::truncation::TruncationMode::HeadTail,
+        &crate::truncation::TruncationLimits {
+            max_bytes: 24,
+            max_lines: usize::MAX,
+        },
+    );
+    assert!(truncated.truncated);
+    let ht_text = format!("head\nstdout:\n{}\nstderr:\n(empty)", truncated.text);
+    let ht_rendered = prepared(
+        CommandPresentationLayout::Labeled {
+            head: "head\n",
+            json_string: false,
+        },
+        &ht_text,
+        CapturedChannel {
+            raw: head_tail_raw,
+            rendered: &truncated.text,
+            shown: CapturedShown::HeadTail {
+                head_end: truncated.head_end,
+                tail_start: truncated.tail_start,
+            },
+        },
+        whole(""),
+    )
+    .await;
+    assert_eq!(ht_rendered, ht_text);
+
+    let json_metadata = r#"{"ok":true}"#;
+    let ht_json = format!(
+        r#"{{"stdout":{},"stderr":"","ok":true}}"#,
+        serde_json::to_string(&truncated.text).unwrap()
+    );
+    let ht_json_rendered = prepared(
+        CommandPresentationLayout::JsonObject {
+            metadata_json: json_metadata,
+        },
+        &ht_json,
+        CapturedChannel {
+            raw: head_tail_raw,
+            rendered: &truncated.text,
+            shown: CapturedShown::HeadTail {
+                head_end: truncated.head_end,
+                tail_start: truncated.tail_start,
+            },
+        },
+        whole(""),
+    )
+    .await;
+    assert_eq!(ht_json_rendered, ht_json);
 }
 
 #[test]

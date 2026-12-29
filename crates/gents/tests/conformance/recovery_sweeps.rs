@@ -119,16 +119,31 @@ async fn live_startup_lease_expiry_converges_inference_rows_through_periodic_reg
             0
         );
         let registry = gents_toolcalls::call::hook::background_executions::BackgroundExecutionRegistry::default();
-        let live =
-            gents_toolcalls::call::periodic_recovery::run_periodic_recovery_sweeps_with_identities(
-                &db.node,
-                db.node_identity.did(),
-                std::slice::from_ref(&agent),
-                &registry,
-                &gents_observe::goal::session_message::SessionGoals,
-            )
-            .await
-            .expect("live periodic recovery");
+        let run_split_lanes = || async {
+            let mut runs = Vec::new();
+            if let Some(lease_run) =
+                gents_toolcalls::call::periodic_recovery::run_request_lease_recovery_sweep_with_identities(
+                    &db.node,
+                    db.node_identity.did(),
+                    std::slice::from_ref(&agent),
+                )
+                .await
+            {
+                runs.push(lease_run);
+            }
+            runs.extend(
+                gents_toolcalls::call::periodic_recovery::run_periodic_sibling_recovery_sweeps_with_identities(
+                    &db.node,
+                    db.node_identity.did(),
+                    std::slice::from_ref(&agent),
+                    &registry,
+                    &gents_observe::goal::session_message::SessionGoals,
+                )
+                .await,
+            );
+            runs
+        };
+        let live = run_split_lanes().await;
         assert!(
             live.iter().all(|run| run.is_noop()),
             "live lease must preserve both rows: {live:?}"
@@ -153,16 +168,7 @@ async fn live_startup_lease_expiry_converges_inference_rows_through_periodic_reg
                 json!({"execution_lease_expires_at": RECOVERY_CREATED_AT}),
             )
             .await;
-        let repaired =
-            gents_toolcalls::call::periodic_recovery::run_periodic_recovery_sweeps_with_identities(
-                &db.node,
-                db.node_identity.did(),
-                std::slice::from_ref(&agent),
-                &registry,
-                &gents_observe::goal::session_message::SessionGoals,
-            )
-            .await
-            .expect("expired periodic recovery");
+        let repaired = run_split_lanes().await;
         assert!(
             repaired.iter().any(|run| !run.is_noop()),
             "expired pair requires recovery"
@@ -182,16 +188,7 @@ async fn live_startup_lease_expiry_converges_inference_rows_through_periodic_reg
         assert!(!gents_inference::admission::call_state_holds_backend_slot(
             &call.call_state
         ));
-        let second =
-            gents_toolcalls::call::periodic_recovery::run_periodic_recovery_sweeps_with_identities(
-                &db.node,
-                db.node_identity.did(),
-                std::slice::from_ref(&agent),
-                &registry,
-                &gents_observe::goal::session_message::SessionGoals,
-            )
-            .await
-            .expect("second periodic recovery");
+        let second = run_split_lanes().await;
         assert!(
             second.iter().all(|run| run.is_noop()),
             "recovery must be idempotent: {second:?}"
@@ -370,8 +367,13 @@ async fn insert_scoped_inference_call(
 ) {
     let now = support::agent_requests::canonical_now();
     let call_id = format!("{request_id}-call");
+    let session_doc = actors
+        .session_doc(session_id)
+        .await
+        .expect("inference call session");
     let mutation = format!(
         r#"mutation {{ add_InferenceCall(input: {{
+            _filed_underID: "{}",
             call_id: "{}", runtime_instance_id: "runtime-recovery-test",
             request_id: "{}", request_doc_id: "{}", session_id: "{}", call_seq: 1,
             backend_id: "{}", agent_did: "{}", node_did: "{}",
@@ -380,6 +382,7 @@ async fn insert_scoped_inference_call(
             queue_depth_at_enqueue: 0, controller_generation: 0,
             backend_config_fingerprint: "test"
         }}) {{ _docID }} }}"#,
+        escape_graphql_string(&session_doc),
         escape_graphql_string(&call_id),
         escape_graphql_string(request_id),
         escape_graphql_string(request_doc_id),
@@ -391,10 +394,6 @@ async fn insert_scoped_inference_call(
         escape_graphql_string(&now),
         escape_graphql_string(&now),
     );
-    let session_doc = actors
-        .session_doc(session_id)
-        .await
-        .expect("inference call session");
     actors
         .agent_access
         .transact_write("test.recovery_sweeps.inference_call", |txn| {

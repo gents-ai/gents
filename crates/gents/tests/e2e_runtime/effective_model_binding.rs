@@ -8,14 +8,14 @@ use serde_json::Value;
 
 use crate::support::accepted_turn::boot_prepared_accepted_turn;
 use crate::support::live_inference::wait_for_request_terminal;
-use crate::support::signed_mailbox::{prepare_signed_mailbox_turn, SignedMailboxTurn};
+use crate::support::signed_turn::{prepare_signed_turn, SignedTurn};
 use crate::support::trial_store;
 use gents_inference::test_support::scripted_backend::StreamChunk;
 
 const BACKEND_ID: &str = "effective-binding-backend";
 const MODEL: &str = "effective-binding-model";
 
-async fn request_row(turn: &SignedMailboxTurn, request_id: &str) -> Value {
+async fn request_row(turn: &SignedTurn, request_id: &str) -> Value {
     let query = format!(
         r#"{{AgentRequest(filter: {{request_id: {{_eq: "{}"}}}}, limit: 2) {{
             lifecycle_state
@@ -37,7 +37,7 @@ async fn request_row(turn: &SignedMailboxTurn, request_id: &str) -> Value {
     rows[0].clone()
 }
 
-async fn select_effort_and_tier(turn: &SignedMailboxTurn, effort: &str, tier: &str) {
+async fn select_effort_and_tier(turn: &SignedTurn, effort: &str, tier: &str) {
     let profile_id = format!("{}:profile", turn.agent.did());
     let profile = serde_json::json!({
         "node_did": turn.node_did,
@@ -75,7 +75,7 @@ async fn a_claimed_request_records_the_settings_its_dispatch_bound() {
     let session_id = "effective-binding-session";
     let request_id = "effective-binding-request";
     let prompt = "effective-binding-prompt";
-    let (prepared, turn) = prepare_signed_mailbox_turn(
+    let (prepared, turn) = prepare_signed_turn(
         &db,
         BACKEND_ID,
         MODEL,
@@ -180,7 +180,7 @@ async fn profile_model_line_changes_on_the_next_request_in_the_same_session() {
 
     let db = trial_store("profile-model-line").await;
     let session = "profile-line-session";
-    let (prepared, turn) = prepare_signed_mailbox_turn(
+    let (prepared, turn) = prepare_signed_turn(
         &db,
         BACKEND_ID,
         MODEL,

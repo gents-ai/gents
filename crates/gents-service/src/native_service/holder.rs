@@ -116,10 +116,10 @@ pub(super) fn launchd_record(print: &str) -> ServiceRecord {
     ServiceRecord {
         definition,
         home: arguments.and_then(|arguments| {
-            arguments
-                .windows(2)
-                .find(|pair| pair[0] == "--home")
-                .map(|pair| PathBuf::from(&pair[1]))
+            let refs: Vec<&str> = arguments.iter().map(String::as_str).collect();
+            parse_launchd_program_arguments(&refs)
+                .ok()
+                .map(|invocation| PathBuf::from(invocation.home))
         }),
     }
 }

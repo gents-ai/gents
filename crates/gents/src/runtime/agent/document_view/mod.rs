@@ -1,3 +1,6 @@
+mod admission;
+#[cfg(test)]
+mod admission_tests;
 mod apply;
 mod automation;
 mod load;
@@ -243,6 +246,8 @@ impl DocumentRuntimeView {
 
 #[cfg(test)]
 mod account_event_tests;
+#[cfg(test)]
+mod session_filing_tests;
 #[cfg(test)]
 mod tests;
 

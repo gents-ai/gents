@@ -21,6 +21,7 @@ pub fn enrollment_root(provider: DocumentAcp) -> EnrollmentRoot {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnrollmentRequest {
     Offer,
+    Request,
     Decision,
     Pending,
 }

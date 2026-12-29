@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
+use gents_store::collection::Collection;
 use gents_store::config_client::{ConfigAccess, NodePermission};
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::NodeIdentity;
@@ -14,6 +15,7 @@ use super::templates::{
 pub struct RevisionFact {
     pub sequence: u64,
     pub active: bool,
+    pub member_peer: String,
     pub issued_at: i64,
     pub expires_at: i64,
 }
@@ -22,6 +24,7 @@ pub struct RevisionFact {
 pub struct OverlayBinding {
     pub network_id: String,
     pub member_did: String,
+    pub member_peer: String,
     pub sequence: u64,
 }
 
@@ -29,6 +32,7 @@ pub struct OverlayBinding {
 pub struct CurrentAuthorization {
     pub network_id: String,
     pub member_did: String,
+    pub member_peer: String,
     pub sequence: u64,
 }
 
@@ -40,6 +44,7 @@ pub fn binding_is_current(
     let current_sequence = current.sequence;
     if binding.network_id != current.network_id
         || binding.member_did != current.member_did
+        || binding.member_peer != current.member_peer
         || binding.sequence > current_sequence
     {
         return false;
@@ -52,6 +57,7 @@ pub fn binding_is_current(
                 binding.sequence <= revision.sequence && revision.sequence <= current_sequence;
             !in_window
                 || (revision.active
+                    && revision.member_peer == binding.member_peer
                     && (revision.sequence == binding.sequence
                         || history.iter().all(|previous| {
                             previous.sequence + 1 != revision.sequence
@@ -150,14 +156,16 @@ impl OverlayRecord {
         let binding = match (
             row["enrollment_network_id"].as_str(),
             row["enrollment_member_did"].as_str(),
+            row["peer_id"].as_str(),
             row["enrollment_sequence"].as_u64(),
         ) {
-            (Some(network), Some(member), Some(sequence))
-                if !network.is_empty() && !member.is_empty() =>
+            (Some(network), Some(member), Some(peer), Some(sequence))
+                if !network.is_empty() && !member.is_empty() && !peer.is_empty() =>
             {
                 Some(OverlayBinding {
                     network_id: network.to_owned(),
                     member_did: member.to_owned(),
+                    member_peer: peer.to_owned(),
                     sequence,
                 })
             }
@@ -259,7 +267,7 @@ async fn member_revisions(
     member_did: &str,
 ) -> anyhow::Result<Vec<RevisionFact>> {
     let query = format!(
-        r#"{{ NetworkAuthorizationRevision(filter: {{network_id: {{_eq: "{}"}}, member_did: {{_eq: "{}"}}}}) {{ sequence kind issued_at authorization_expires_at }} }}"#,
+        r#"{{ NetworkAuthorizationRevision(filter: {{network_id: {{_eq: "{}"}}, member_did: {{_eq: "{}"}}}}) {{ sequence kind member_peer issued_at authorization_expires_at }} }}"#,
         escape_graphql_string(network_id),
         escape_graphql_string(member_did)
     );
@@ -286,6 +294,10 @@ async fn member_revisions(
                     Some("revoked") => false,
                     other => anyhow::bail!("unknown revision kind {other:?}"),
                 },
+                member_peer: row["member_peer"]
+                    .as_str()
+                    .ok_or_else(|| anyhow::anyhow!("revision has no member_peer"))?
+                    .to_owned(),
                 issued_at: time("issued_at")?,
                 expires_at: time("authorization_expires_at")?,
             })
@@ -300,24 +312,46 @@ enum AuthorAuthority {
     Holds,
 }
 
+/// The one admitted configuration row of `node_did` that `id` names.
+async fn configured_row(
+    access: &ConfigAccess,
+    node_did: &str,
+    collection: Collection,
+    id: &str,
+    fields: &str,
+) -> anyhow::Result<Option<Value>> {
+    let name = collection.graphql_type();
+    let response = access
+        .execute_configuration(
+            node_did,
+            &format!(
+                r#"{{ {name}(filter: {{{}: {{_eq: "{}"}}, node_did: {{_eq: "{}"}}}}) {{ _docID tenant_id {fields} }} }}"#,
+                collection.unique_field(),
+                escape_graphql_string(id),
+                escape_graphql_string(node_did)
+            ),
+            &[name],
+        )
+        .await?;
+    let mut rows = gents_protocol::graphql::graphql_rows_from_response(&response, name);
+    Ok(rows.pop().filter(|_| rows.is_empty()))
+}
+
 async fn author_authority(
     access: &ConfigAccess,
     node_did: &str,
     runtime: Option<&dyn NodeIdentity>,
     author: &str,
 ) -> anyhow::Result<AuthorAuthority> {
-    let agents = access
-        .execute(&format!(
-            r#"{{ Agent(filter: {{agent_did: {{_eq: "{}"}}, node_did: {{_eq: "{}"}}}}) {{ _docID enabled context_id creation_nonce }} }}"#,
-            escape_graphql_string(author),
-            escape_graphql_string(node_did)
-        ))
-        .await?;
-    let agents = agents["data"]["Agent"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    let [agent] = agents.as_slice() else {
+    let Some(agent) = configured_row(
+        access,
+        node_did,
+        Collection::Agent,
+        author,
+        "enabled context_id creation_nonce",
+    )
+    .await?
+    else {
         return Ok(AuthorAuthority::NotAgent);
     };
     if agent["enabled"].as_bool() == Some(false) {
@@ -338,42 +372,31 @@ async fn author_authority(
     let Some(context_id) = agent["context_id"].as_str().filter(|id| !id.is_empty()) else {
         return Ok(AuthorAuthority::LacksGrant);
     };
-    let contexts = access
-        .execute(&format!(
-            r#"{{ AgentContext(filter: {{context_id: {{_eq: "{}"}}, node_did: {{_eq: "{}"}}}}) {{ _docID node_did context_id tools_id }} }}"#,
-            escape_graphql_string(context_id),
-            escape_graphql_string(node_did)
-        ))
-        .await?;
-    let contexts = contexts["data"]["AgentContext"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    let [context] = contexts.as_slice() else {
+    let Some(context) = configured_row(
+        access,
+        node_did,
+        Collection::AgentContext,
+        context_id,
+        "tools_id",
+    )
+    .await?
+    else {
         return Ok(AuthorAuthority::LacksGrant);
     };
-    let Some(tools_id) = context[gents_store::collection::Collection::Tools.unique_field()]
+    let Some(tools_id) = context[Collection::Tools.unique_field()]
         .as_str()
         .filter(|id| !id.is_empty())
         .map(str::to_owned)
     else {
         return Ok(AuthorAuthority::LacksGrant);
     };
-    let tools = access
-        .execute(&format!(
-            r#"{{ Tools(filter: {{tools_id: {{_eq: "{}"}}, node_did: {{_eq: "{}"}}}}) {{ _docID }} }}"#,
-            escape_graphql_string(&tools_id),
-            escape_graphql_string(node_did)
-        ))
-        .await?;
-    let tools = tools["data"]["Tools"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    let ([tools], Some(context_doc)) = (tools.as_slice(), context["_docID"].as_str()) else {
+    let Some(tools) = configured_row(access, node_did, Collection::Tools, &tools_id, "").await?
+    else {
         return Ok(AuthorAuthority::LacksGrant);
     };
-    let Some(tools_doc) = tools["_docID"].as_str() else {
+    let (Some(tools_doc), Some(context_doc)) =
+        (tools["_docID"].as_str(), context["_docID"].as_str())
+    else {
         return Ok(AuthorAuthority::LacksGrant);
     };
     let source = gents_store::local::tool_permission_projection::tool_source(
@@ -415,6 +438,7 @@ pub async fn operator_pairing_statuses(access: &ConfigAccess) -> anyhow::Result<
                             .map(|revision| CurrentAuthorization {
                                 network_id: binding.network_id.clone(),
                                 member_did: binding.member_did.clone(),
+                                member_peer: revision.member_peer,
                                 sequence: revision.sequence,
                             })
                     }

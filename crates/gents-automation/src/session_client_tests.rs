@@ -659,7 +659,7 @@ async fn http_client_creates_session_and_grants_only_its_selected_agent() {
             Box::pin(async move {
                 let response = txn.execute_client_signed_create(
                     "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
-                    &serde_json::json!({"input": {"node_did": node_did, "session_id": "legacy-http-session", "requester_did": requester, "agent_did": agent, "created_at": "2026-11-04T00:00:00Z", "relationships_pending": true}}),
+                    &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!({"node_did": node_did, "session_id": "legacy-http-session", "requester_did": requester, "agent_did": agent, "created_at": "2026-11-04T00:00:00Z", "relationships_pending": true})).await}),
                     gents_protocol::schemas::AGENT_SESSION,
                 ).await?;
                 Ok::<_, anyhow::Error>(gents_store::graphql::created_doc_id(&response, "AgentSession")?)

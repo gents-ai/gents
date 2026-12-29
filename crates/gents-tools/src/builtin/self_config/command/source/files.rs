@@ -185,7 +185,7 @@ impl ConfigCommandTool {
                             let Some(text) = file.document.text else {
                                 return Ok(Edit::Asset);
                             };
-                            let BatchOutcome::Applied { result } =
+                            let BatchOutcome::Applied { result, .. } =
                                 decide_batch(&text, &[match_edit(&text, request)])
                             else {
                                 return Ok(Edit::Refused);

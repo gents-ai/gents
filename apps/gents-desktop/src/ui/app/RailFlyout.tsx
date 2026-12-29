@@ -33,23 +33,19 @@ import { sameFilter } from "@/ui/lib/session-filter";
 import { navRowState, type NavContext } from "./navRegistry";
 import {
   drawNavRows,
-  mailboxGroupOf,
   useNavFooter,
   useNavRows,
   useNavSections,
   type NavRow,
   type NavSection,
 } from "./navLayout";
-import { useMailboxList } from "@/ui/screens/MailboxStack";
 import { NavMenu } from "./CustomizeNav";
 import { useKeysHint } from "@/ui/commands/commands";
 import { NavScroll } from "./NavScroll";
-import { NavMailbox } from "./NavMailbox";
 import { NavNodes } from "./NavNodes";
 import { ContribBoundary } from "@/ui/contrib/react/boundary";
 import { ICON_PART } from "./sidebarChange";
 import {
-  useMailboxCount,
   useNodeCount,
   useOnline,
   useNavSessions,
@@ -159,9 +155,7 @@ export function NavPanel({
   const shellMorph = useMorph();
   const { part } = morphIcons ? shellMorph : stillMorph;
   const online = useOnline();
-  const mailboxCount = useMailboxCount();
-  const { sections, recent: recentCount, listed } = useNavSections();
-  const { groups: mailboxGroups } = useMailboxList("");
+  const { sections, recent: recentCount } = useNavSections();
   const { pinned, recent, recentCandidates } = useNavSessions(recentCount);
   const recentFiltered = useListViews(
     (views) => !sameFilter(views.recentFilter, recentDefault),
@@ -173,7 +167,6 @@ export function NavPanel({
   const rows = useNavRows();
   const footer = useNavFooter();
   const navContext: NavContext = {
-    mailboxCount,
     selectedNodeDid: selected?.nodeDid ?? null,
   };
   /* a row a UX plugin contributed is drawn like the app's own; its
@@ -209,23 +202,6 @@ export function NavPanel({
   /* a section, or nothing while it has nothing to list, so a divider
      beside it isn't drawn either */
   const drawSection = (section: NavSection): ReactNode => {
-    const group = mailboxGroupOf(section.id);
-    if (group) {
-      /* every item, a decision before what went wrong before what's worth
-         a look before what's done, so the few shown are those that most
-         need the person */
-      const found =
-        group === "all"
-          ? {
-              key: group,
-              label: "Mailbox",
-              items: mailboxGroups.flatMap((g) => g.items),
-            }
-          : mailboxGroups.find((g) => g.key === group);
-      return found && found.items.length > 0 ? (
-        <NavMailbox key={section.id} group={found} limit={listed(section.id)} />
-      ) : null;
-    }
     if (section.id === "node-list")
       return nodeCount > 1 ? (
         <NavNodes key="node-list" route={route} current={selected?.nodeDid ?? null} />

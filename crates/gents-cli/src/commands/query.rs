@@ -31,8 +31,15 @@ pub(crate) fn params_from_args(args: &QueryArgs) -> Result<(DefraQueryParams, Co
         Some(raw) => Some(serde_json::from_str::<Value>(raw).context("parsing --filter as JSON")?),
         None => None,
     };
+    let collection = args
+        .collection
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_default()
+        .to_owned();
     let params = DefraQueryParams {
-        collection: args.collection.clone(),
+        collection,
         filter,
         fields: args.fields.clone(),
         limit: args.limit,
@@ -46,17 +53,19 @@ pub(crate) fn params_from_args(args: &QueryArgs) -> Result<(DefraQueryParams, Co
 }
 
 pub(crate) async fn query(args: QueryArgs) -> Result<()> {
+    let home = args.home.clone();
+    let graphql = args.graphql.clone();
+    let (command, scope) = command_from_args(args)?;
     let (access, _) = crate::resolve_config_access_for(
-        args.home.as_deref(),
-        args.graphql.as_deref(),
+        home.as_deref(),
+        graphql.as_deref(),
         Some("gents utils data query"),
     )
     .await?;
-    let (command, scope) = command_from_args(args)?;
     let output =
-        gents_session::defra_tools::defra_query::execute_command(&access, &command, &scope).await?;
+        gents_session::defra_tools::defra_query::execute_command(&access, &command, &scope).await;
     crate::close_offline_access(access).await;
-    print_json(&output)?;
+    print_json(&output?)?;
     Ok(())
 }
 
@@ -68,6 +77,9 @@ fn command_from_args(
 )> {
     let (params, scope) = params_from_args(&args)?;
     let mut command: gents_session::defra_tools::defra_query::QueryParams = params.into();
+    if command.collection.as_deref().is_some_and(str::is_empty) {
+        command.collection = None;
+    }
     if let Some(verb) = args.verb {
         command.argv = vec![verb.clone()];
         if verb == "fields" || verb == "count" {
@@ -77,6 +89,12 @@ fn command_from_args(
             command.collection = None;
             command.options.clear();
         }
+    }
+    let verb = command.argv.first().map(String::as_str).unwrap_or("find");
+    if !matches!(verb, "fields" | "help") && command.collection.is_none() {
+        anyhow::bail!(
+            "--collection is required for `gents utils data query {verb}`; run `gents utils data query fields` to list visible collections"
+        );
     }
     if let Some(mode) = args.mode {
         command.options.insert("mode".into(), json!(mode));
@@ -219,7 +237,7 @@ mod tests {
             offset: None,
             home: None,
             graphql: Some("http://127.0.0.1:1/api/v0/graphql".into()),
-            collection: EVAL_VERDICT_NAME.into(),
+            collection: Some(EVAL_VERDICT_NAME.into()),
             fields,
             filter: None,
             field_page: None,
@@ -227,6 +245,45 @@ mod tests {
             limit: None,
             allow_collections: Vec::new(),
         }
+    }
+
+    #[test]
+    fn query_fields_without_collection_passes_none_for_discovery() {
+        use crate::cli::args::{Cli, Command, DataCommand, UtilsCommand};
+        use clap::Parser;
+        let cli = Cli::try_parse_from(["gents", "utils", "data", "query", "fields"]).unwrap();
+        let Some(Command::Utils {
+            command:
+                UtilsCommand::Data {
+                    command: DataCommand::Query(args),
+                },
+        }) = cli.command
+        else {
+            panic!("expected query")
+        };
+        let (command, _) = command_from_args(args).unwrap();
+        assert_eq!(command.argv, ["fields"]);
+        assert_eq!(command.collection, None);
+        assert!(!command.options.contains_key("fields"));
+    }
+
+    #[test]
+    fn query_find_without_collection_gives_cli_error_not_llm_tool_syntax() {
+        use crate::cli::args::{Cli, Command, DataCommand, UtilsCommand};
+        use clap::Parser;
+        let cli = Cli::try_parse_from(["gents", "utils", "data", "query", "find"]).unwrap();
+        let Some(Command::Utils {
+            command:
+                UtilsCommand::Data {
+                    command: DataCommand::Query(args),
+                },
+        }) = cli.command
+        else {
+            panic!("expected query")
+        };
+        let error = command_from_args(args).unwrap_err().to_string();
+        assert!(error.contains("gents utils data query fields"), "{error}");
+        assert!(!error.contains(r#"db {"argv""#), "{error}");
     }
 
     #[nuclei::test]

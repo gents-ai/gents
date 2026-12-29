@@ -34,22 +34,6 @@ pub(super) fn ensure_unique_timeline_request_ids(rows: &[TimelineRequestRow]) ->
     Ok(())
 }
 
-pub(super) fn timeline_session_ids(requests: &[TimelineRequestRow]) -> Vec<String> {
-    requests
-        .iter()
-        .filter_map(|request| {
-            request
-                .session_id
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(ToOwned::to_owned)
-        })
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect()
-}
-
 pub(super) fn timeline_request_doc_ids(requests: &[TimelineRequestRow]) -> Result<Vec<String>> {
     let doc_ids = requests
         .iter()

@@ -72,8 +72,10 @@ async fn seeded_projection_node(
     let seed = access
         .write(
             "test.edit_projection_row",
-            &format!(
-                r#"mutation {{
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                &format!(
+                    r#"mutation {{
                 create_AgentRequest(input: {{
                     request_id: "{request_id}",
                     purpose: "normal",
@@ -87,7 +89,9 @@ async fn seeded_projection_node(
                     created_at: "2026-10-14T00:00:00Z"
                 }}) {{ _docID }}
             }}"#
-            ),
+                ),
+            )
+            .await,
         )
         .await
         .expect("seed projection row");
@@ -162,7 +166,9 @@ async fn incomplete_or_foreign_edit_projection_keeps_store_and_receipt() {
     let seed = access
         .write(
             "test.foreign_edit_projection_row",
-            r#"mutation {
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                r#"mutation {
                 create_AgentRequest(input: {
                     request_id: "foreign-projection-row",
                     purpose: "normal",
@@ -176,6 +182,8 @@ async fn incomplete_or_foreign_edit_projection_keeps_store_and_receipt() {
                     created_at: "2026-10-14T00:00:00Z"
                 }) { _docID }
             }"#,
+            )
+            .await,
         )
         .await
         .expect("seed foreign row");

@@ -30,7 +30,7 @@ fn applied(content: &str, req: &EditRequest<'_>) -> (Strategy, usize, String) {
     };
     let replacements = splices.len();
     match decide_batch(content, &[matched]) {
-        BatchOutcome::Applied { result } => (strategy, replacements, result),
+        BatchOutcome::Applied { result, .. } => (strategy, replacements, result),
         other => panic!("expected applied, got {other:?}"),
     }
 }
@@ -109,6 +109,20 @@ fn edit_match_noop_is_reported_not_applied() {
 }
 
 #[test]
+fn edit_match_mixed_noop_and_real_skips_noop_and_applies_real() {
+    let content = "alpha\nbeta\ngamma\n";
+    let real = match_edit(content, &ladder_req("alpha", "ALPHA", false));
+    let noop = match_edit(content, &ladder_req("beta", "beta", false));
+    assert_eq!(
+        decide_batch(content, &[real, noop]),
+        BatchOutcome::Applied {
+            result: "ALPHA\nbeta\ngamma\n".to_owned(),
+            skipped_noops: vec![1],
+        }
+    );
+}
+
+#[test]
 fn edit_match_overlapping_windows_apply_disjoint_selection() {
     let content = "a \na \na ";
     let (_, replacements, result) = applied(content, &ladder_req("a\na", "", true));
@@ -171,7 +185,7 @@ fn edit_match_merge_tail_splice_touches_the_next_line() {
     );
     let second = match_edit(content, &ladder_req("c", "C", false));
     assert!(matches!(decide_batch(content, &[first, second]),
-        BatchOutcome::Applied { result } if result == "a\nBC\nd\n"));
+        BatchOutcome::Applied { result, .. } if result == "a\nBC\nd\n"));
 }
 
 #[test]

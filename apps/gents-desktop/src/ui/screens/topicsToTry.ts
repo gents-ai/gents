@@ -33,7 +33,7 @@ export const TOPICS_TO_TRY: TopicToTry[] = [
     icon: Zap,
     title: "Have agents act on their own",
     blurb:
-      "An agent can run on a schedule, or whenever something new lands in a collection. What it finds, and anything it needs from you, waits in your Mailbox.",
+      "An agent can run on a schedule, or whenever something new lands in a collection, and records what it finds in a session.",
     prompts: [
       "Whenever an issue is filed in my tracker, have an agent triage it: set a priority and say why",
       "Every weekday at 9, tell me what my agents did yesterday and what needs my answer",

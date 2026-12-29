@@ -13,7 +13,8 @@ use super::reconstruct::{
 };
 use gents_protocol::output::rows::{
     decode_output_segment_row, decode_scoped_request_output_segments,
-    decode_transcript_message_row, AGENT_MESSAGE_FIELDS, AGENT_OUTPUT_SEGMENT_FIELDS,
+    decode_transcript_message_row, filed_request_output_segments_query, RequestOutputScope,
+    AGENT_MESSAGE_FIELDS, AGENT_OUTPUT_SEGMENT_FIELDS,
 };
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 
@@ -104,12 +105,14 @@ impl<'a, 'txn> TxnCanonicalReader<'a, 'txn> {
 
     pub async fn preload_request_output_segments(
         &mut self,
+        session_id: &str,
         request_doc_ids: &[String],
     ) -> Result<()> {
         super::reconstruct::preload_request_output_segments(
             ReadAccess::Txn(self.txn),
             request_doc_ids,
             self.node_did,
+            session_id,
             self.requester_did,
             &mut self.cache,
         )
@@ -124,17 +127,16 @@ impl<'a, 'txn> TxnCanonicalReader<'a, 'txn> {
     ) -> Result<Vec<gents_protocol::output::rows::OutputSegmentRow>> {
         let rows = cached_request_rows(
             ReadAccess::Txn(self.txn),
-            request_doc_id,
-            self.node_did,
+            RequestOutputScope {
+                node_did: self.node_did,
+                session_id,
+                request_doc_id,
+            },
             self.requester_did,
             &mut self.cache,
         )
         .await?;
-        Ok(rows
-            .for_source(source)
-            .filter(|row| row.segment.session_id == session_id)
-            .cloned()
-            .collect())
+        Ok(rows.for_source(source).cloned().collect())
     }
 
     pub(crate) async fn load_source(
@@ -145,19 +147,23 @@ impl<'a, 'txn> TxnCanonicalReader<'a, 'txn> {
     ) -> Result<Vec<gents_protocol::output::rows::OutputSegmentRow>> {
         let rows = source_rows(
             ReadAccess::Txn(self.txn),
-            request_doc_id,
+            RequestOutputScope {
+                node_did: self.node_did,
+                session_id,
+                request_doc_id,
+            },
             source,
-            self.node_did,
             self.requester_did,
         )
         .await?;
-        self.cache
-            .sources
-            .insert((request_doc_id.to_owned(), source.clone()), rows.clone());
-        Ok(rows
-            .into_iter()
-            .filter(|row| row.segment.session_id == session_id)
-            .collect())
+        self.cache.sources.insert(
+            (
+                (session_id.to_owned(), request_doc_id.to_owned()),
+                source.clone(),
+            ),
+            rows.clone(),
+        );
+        Ok(rows)
     }
 
     /// DefraDB transaction reads are snapshots with read-your-writes. Only
@@ -214,13 +220,18 @@ impl<'a, 'txn> TxnCanonicalReader<'a, 'txn> {
                 && header.message.requester_did.as_deref() == self.requester_did,
             "created canonical rows crossed their authorized scope"
         );
-        if let Some(rows) = self.cache.sources.get_mut(&(
+        let request = (
+            output.segment.session_id.clone(),
             output.segment.request_doc_id.clone(),
-            output.segment.source.clone(),
-        )) {
+        );
+        if let Some(rows) = self
+            .cache
+            .sources
+            .get_mut(&(request.clone(), output.segment.source.clone()))
+        {
             rows.push(output.clone());
         }
-        if let Some(rows) = self.cache.requests.get_mut(&output.segment.request_doc_id) {
+        if let Some(rows) = self.cache.requests.get_mut(&request) {
             Arc::make_mut(rows).push(output);
         }
         self.cache.headers.clear();
@@ -322,15 +333,13 @@ pub async fn load_canonical_message_from_node(
 #[cfg(any(test, feature = "test-fixtures"))]
 pub async fn load_canonical_payload_from_access(
     access: &ConfigAccess,
-    request_doc_id: &str,
-    node_did: &str,
+    request: RequestOutputScope<'_>,
     requester_did: Option<&str>,
     reference: &PayloadRef,
 ) -> Result<gents_protocol::output::reconstruction::ReconstructedStream> {
     load_canonical_payload(
         ReadAccess::Config(access),
-        request_doc_id,
-        node_did,
+        request,
         requester_did,
         reference,
         None,
@@ -340,16 +349,14 @@ pub async fn load_canonical_payload_from_access(
 
 pub(crate) async fn load_canonical_payload_with_access(
     access: &ConfigAccess,
-    request_doc_id: &str,
-    node_did: &str,
+    request: RequestOutputScope<'_>,
     requester_did: Option<&str>,
     reference: &PayloadRef,
     expected_source: &OutputSource,
 ) -> Result<gents_protocol::output::reconstruction::ReconstructedStream> {
     load_canonical_payload(
         ReadAccess::Config(access),
-        request_doc_id,
-        node_did,
+        request,
         requester_did,
         reference,
         Some(expected_source),
@@ -359,16 +366,14 @@ pub(crate) async fn load_canonical_payload_with_access(
 
 pub(crate) async fn load_canonical_payload_in_txn(
     txn: &ConfigApplyTxn<'_>,
-    request_doc_id: &str,
-    node_did: &str,
+    request: RequestOutputScope<'_>,
     requester_did: Option<&str>,
     reference: &PayloadRef,
     expected_source: &gents_protocol::output::OutputSource,
 ) -> Result<gents_protocol::output::reconstruction::ReconstructedStream> {
     load_canonical_payload(
         ReadAccess::Txn(txn),
-        request_doc_id,
-        node_did,
+        request,
         requester_did,
         reference,
         Some(expected_source),
@@ -378,30 +383,30 @@ pub(crate) async fn load_canonical_payload_in_txn(
 
 async fn load_canonical_payload(
     access: ReadAccess<'_, '_>,
-    request_doc_id: &str,
-    node_did: &str,
+    request: RequestOutputScope<'_>,
     requester_did: Option<&str>,
     reference: &PayloadRef,
     expected_source: Option<&gents_protocol::output::OutputSource>,
 ) -> Result<gents_protocol::output::reconstruction::ReconstructedStream> {
     anyhow::ensure!(
-        !request_doc_id.trim().is_empty(),
+        !request.request_doc_id.trim().is_empty(),
         "canonical payload request id is blank"
     );
     let rows = if let Some(expected_source) = expected_source {
-        source_rows(
-            access,
-            request_doc_id,
-            expected_source,
-            node_did,
-            requester_did,
-        )
-        .await?
+        source_rows(access, request, expected_source, requester_did).await?
     } else {
-        let values = access
-            .request_segment_values(request_doc_id, "load_canonical_payload")
+        let response = access
+            .query(
+                &filed_request_output_segments_query(request),
+                "load_canonical_payload",
+            )
             .await?;
-        decode_scoped_request_output_segments(&values, node_did, None, requester_did)?
+        decode_scoped_request_output_segments(
+            rows_value(&response, "AgentOutputSegment")?,
+            request.node_did,
+            Some(request.session_id),
+            requester_did,
+        )?
     };
     if let Some(expected_source) = expected_source {
         anyhow::ensure!(
@@ -476,18 +481,21 @@ pub async fn load_output_segment_in_txn(
     session_id: &str,
     requester_did: Option<&str>,
 ) -> Result<gents_protocol::output::rows::OutputSegmentRow> {
-    let row = segment_document(ReadAccess::Txn(txn), doc_id, node_did, requester_did).await?;
-    anyhow::ensure!(
-        row.segment.session_id == session_id,
-        "canonical output segment {doc_id} crossed exact session scope"
-    );
-    Ok(row)
+    segment_document(
+        ReadAccess::Txn(txn),
+        doc_id,
+        node_did,
+        session_id,
+        requester_did,
+    )
+    .await
 }
 
 /// One source's segments in a write transaction, read through the
 /// `(request_doc_id, source)` index. Scope fields beside `request_doc_id` in
 /// the filter let the planner pick a scope field's index instead, which scans
-/// every segment the node owns, so scope is checked on the decoded rows.
+/// every segment the node owns, so scope is checked on the decoded rows; the
+/// filed session has no index on segments and leaves the request index chosen.
 pub async fn load_source_rows_in_txn(
     txn: &ConfigApplyTxn<'_>,
     request_doc_id: &str,
@@ -496,15 +504,15 @@ pub async fn load_source_rows_in_txn(
     session_id: &str,
     requester_did: Option<&str>,
 ) -> Result<Vec<gents_protocol::output::rows::OutputSegmentRow>> {
-    Ok(source_rows(
+    source_rows(
         ReadAccess::Txn(txn),
-        request_doc_id,
+        RequestOutputScope {
+            node_did,
+            session_id,
+            request_doc_id,
+        },
         source,
-        node_did,
         requester_did,
     )
-    .await?
-    .into_iter()
-    .filter(|row| row.segment.session_id == session_id)
-    .collect())
+    .await
 }

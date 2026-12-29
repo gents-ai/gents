@@ -1,7 +1,5 @@
 import {
   Bot,
-  CircleHelp,
-  Inbox,
   Plug,
   FileText,
   PenLine,
@@ -12,7 +10,6 @@ import {
 } from "lucide-react";
 import type { ComponentType } from "react";
 import type { RenderedToolCallView } from "@source-inc/gents-desktop-client";
-import { mailboxFiling } from "./tool-summary";
 
 type Glyph = ComponentType<{ className?: string }>;
 
@@ -34,8 +31,6 @@ const BY_KIND: Record<string, Glyph> = {
 
 function toolGlyph(tool: RenderedToolCallView): Glyph {
   const name = (tool.toolName ?? "").split(".").pop() ?? "";
-  if (name === "mailbox" && tool.presentation.kind === "generic")
-    return mailboxFiling(tool.presentation.input).kind === "ask" ? CircleHelp : Inbox;
   return BY_NAME[name] ?? BY_KIND[tool.presentation.kind] ?? Wrench;
 }
 

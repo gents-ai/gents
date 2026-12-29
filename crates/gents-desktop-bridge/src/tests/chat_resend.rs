@@ -16,11 +16,6 @@ fn resend(node_did: &str, session_id: &str, request_id: &str) -> ChatSendRequest
         captured_context: None,
         attachments: None,
         delivery: None,
-        caused_by_source_doc_id: Some("closed-question".into()),
-        answer: Some(gents_protocol::mailbox_question::MailboxQuestionAnswer {
-            option_ids: vec!["yes".into()],
-            ..Default::default()
-        }),
         cwd: Some("/gents-test/removed-chat-folder".into()),
     }
 }
@@ -66,7 +61,7 @@ async fn a_resend_of_a_landed_request_confirms_before_any_new_send_check() {
         .await
         .unwrap_err();
     assert!(
-        format!("{refused:#}").contains("MailboxItem not found"),
+        format!("{refused:#}").contains("The chat folder must be an existing folder"),
         "a new send still runs its checks: {refused:#}"
     );
     served.shutdown().await;
@@ -80,8 +75,6 @@ async fn a_landed_send_refuses_changed_authored_content_under_the_same_identity(
         agent_did: Some(served.agent.agent_did.clone()),
         content: "Original authored message".into(),
         cwd: None,
-        answer: None,
-        caused_by_source_doc_id: None,
         ..resend(&node, "bound-session", "bound")
     };
     let first = send_chat_message(&served.core, request.clone())
@@ -133,8 +126,6 @@ async fn a_landed_send_refuses_changed_authored_content_under_the_same_identity(
         agent_did: Some(served.agent.agent_did.clone()),
         content: "Folder-bound message".into(),
         cwd: Some(folder_path),
-        answer: None,
-        caused_by_source_doc_id: None,
         ..resend(&node, "bound-folder-session", "bound-folder")
     };
     let landed_folder = send_chat_message(&served.core, with_folder.clone())
@@ -187,8 +178,6 @@ async fn a_signed_capture_at_the_editor_limit_binds_even_its_last_character() {
         agent_did: Some(served.agent.agent_did.clone()),
         captured_context: Some(vec![capture.clone()]),
         cwd: None,
-        answer: None,
-        caused_by_source_doc_id: None,
         ..resend(served.node_did(), "capture-session", "capture")
     };
     let first = send_chat_message(&served.core, request.clone())

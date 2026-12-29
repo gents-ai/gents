@@ -12,6 +12,12 @@ use gents_store::graphql::escape_graphql_string;
 
 const WAKE_SCAN_LIMIT: usize = 1024;
 const NOTIFICATION_SCAN_LIMIT: usize = 4096;
+/// Lean `BackgroundCompletion.Diagnostics.retainedSettledLimit`.
+const RETAINED_SETTLED_EPOCHS: usize = 16;
+
+fn is_zero(value: &usize) -> bool {
+    *value == 0
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BackgroundCompletionDiagnostics {
@@ -23,7 +29,138 @@ pub struct BackgroundCompletionDiagnostics {
     pub stranded_notifications: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub oldest_pending_age_seconds: Option<i64>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub omitted_settled_epochs: usize,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub epoch_counts_by_state: BTreeMap<String, usize>,
     pub epochs: Vec<BackgroundCompletionEpochDiagnostic>,
+}
+
+/// Lean `BackgroundCompletion.Diagnostics.EpochDisposition`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EpochDisposition {
+    Acknowledged,
+    AcknowledgedBySuccessor,
+    Active,
+    RetryScheduled,
+    Pending,
+    Exhausted,
+    RetryIneligibleNotLatest,
+    RetryBackoff,
+    Interrupted,
+    Superseded,
+    TerminalUnacknowledged,
+}
+
+impl EpochDisposition {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Acknowledged => "acknowledged",
+            Self::AcknowledgedBySuccessor => "acknowledged_by_successor",
+            Self::Active => "active",
+            Self::RetryScheduled => "retry_scheduled",
+            Self::Pending => "pending",
+            Self::Exhausted => "exhausted",
+            Self::RetryIneligibleNotLatest => "retry_ineligible_not_latest",
+            Self::RetryBackoff => "retry_backoff",
+            Self::Interrupted => "interrupted",
+            Self::Superseded => "superseded",
+            Self::TerminalUnacknowledged => "terminal_unacknowledged",
+        }
+    }
+
+    pub fn is_stranded(self) -> bool {
+        matches!(
+            self,
+            Self::Exhausted | Self::RetryIneligibleNotLatest | Self::TerminalUnacknowledged
+        )
+    }
+
+    pub fn is_settled(self) -> bool {
+        matches!(
+            self,
+            Self::Acknowledged
+                | Self::AcknowledgedBySuccessor
+                | Self::Interrupted
+                | Self::Superseded
+        )
+    }
+
+    pub fn counts_as_pending(self) -> bool {
+        !self.is_settled()
+    }
+}
+
+/// Lean `BackgroundCompletion.Diagnostics.classifyEpoch`.
+pub fn classify_epoch(
+    acknowledged: bool,
+    completed_in_chain: bool,
+    latest_state: Option<RequestLifecycleState>,
+    retry_count_gt_zero: bool,
+    budget_exhausted: bool,
+    is_latest: bool,
+) -> EpochDisposition {
+    if acknowledged && completed_in_chain {
+        EpochDisposition::Acknowledged
+    } else if acknowledged {
+        EpochDisposition::AcknowledgedBySuccessor
+    } else {
+        match latest_state {
+            Some(
+                RequestLifecycleState::Claimed
+                | RequestLifecycleState::Processing
+                | RequestLifecycleState::WaitingForBackend
+                | RequestLifecycleState::ResumingBackend,
+            ) => EpochDisposition::Active,
+            Some(
+                RequestLifecycleState::Pending | RequestLifecycleState::WorkspaceBindingPending,
+            ) => {
+                if retry_count_gt_zero {
+                    EpochDisposition::RetryScheduled
+                } else {
+                    EpochDisposition::Pending
+                }
+            }
+            Some(RequestLifecycleState::Failed) => {
+                if budget_exhausted {
+                    EpochDisposition::Exhausted
+                } else if !is_latest {
+                    EpochDisposition::RetryIneligibleNotLatest
+                } else {
+                    EpochDisposition::RetryBackoff
+                }
+            }
+            Some(RequestLifecycleState::Interrupted) => EpochDisposition::Interrupted,
+            Some(RequestLifecycleState::Superseded) => EpochDisposition::Superseded,
+            Some(RequestLifecycleState::Completed | RequestLifecycleState::Dead) | None => {
+                EpochDisposition::TerminalUnacknowledged
+            }
+        }
+    }
+}
+
+/// Lean `BackgroundCompletion.Diagnostics.retainEpochs`.
+pub fn retain_epochs<T, F>(entries: Vec<T>, is_settled: F) -> (Vec<T>, usize)
+where
+    F: Fn(&T) -> bool,
+{
+    let mut kept = Vec::with_capacity(entries.len());
+    let mut settled_kept = 0usize;
+    let mut omitted_settled = 0usize;
+    for entry in entries {
+        if is_settled(&entry) {
+            if settled_kept < RETAINED_SETTLED_EPOCHS {
+                settled_kept += 1;
+                kept.push(entry);
+            } else {
+                omitted_settled += 1;
+            }
+        } else {
+            kept.push(entry);
+        }
+    }
+    (kept, omitted_settled)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,7 +235,7 @@ async fn load_background_completion_diagnostics_scoped(
                         .context("diagnostics omitted wakes")?,
                 )
                 .context("decoding background completion wakes")?;
-                let notifications: Vec<NotificationRow> = if session_id.is_some() {
+                let notifications: Vec<NotificationRow> = if let Some(session_id) = session_id {
                     let wake_doc_ids = wakes
                         .iter()
                         .filter(|wake| {
@@ -113,6 +250,7 @@ async fn load_background_completion_diagnostics_scoped(
                     } else {
                         let notifications_query = notification_query(
                             node_did,
+                            session_id,
                             wake_doc_ids.into_iter().collect::<Vec<_>>().as_slice(),
                         );
                         let response = txn.execute(&notifications_query).await?;
@@ -179,8 +317,8 @@ fn diagnostics_query(node_did: &str, session_id: Option<&str>) -> String {
     let session_filter = session_id
         .map(|session_id| {
             format!(
-                "session_id: {{ _eq: \"{}\" }},",
-                escape_graphql_string(session_id)
+                r#"session_id: {{ _eq: "{session}" }}, filed_under: {{ node_did: {{ _eq: "{escaped_node_did}" }}, session_id: {{ _eq: "{session}" }} }},"#,
+                session = escape_graphql_string(session_id)
             )
         })
         .unwrap_or_default();
@@ -213,7 +351,8 @@ fn diagnostics_query(node_did: &str, session_id: Option<&str>) -> String {
     )
 }
 
-fn notification_query(node_did: &str, request_doc_ids: &[&str]) -> String {
+fn notification_query(node_did: &str, session_id: &str, request_doc_ids: &[&str]) -> String {
+    let filed = gents_protocol::session::filed_under_filter(node_did, session_id);
     let node_did = escape_graphql_string(node_did);
     let request_doc_ids = request_doc_ids
         .iter()
@@ -224,7 +363,7 @@ fn notification_query(node_did: &str, request_doc_ids: &[&str]) -> String {
         r#"{{
             notifications: AgentMessage(filter: {{
                 node_did: {{ _eq: "{node_did}" }},
-                request_doc_id: {{ _in: [{request_doc_ids}] }},
+                request_doc_id: {{ _in: [{request_doc_ids}] }}, {filed},
                 message_key: {{ _like: "background-completion-notification:%" }}
             }}, order: {{ created_at: DESC }}, limit: {NOTIFICATION_SCAN_LIMIT}) {{
                 message_key request_doc_id
@@ -324,6 +463,8 @@ fn summarize(
             || scanned_notifications >= NOTIFICATION_SCAN_LIMIT,
         ..Default::default()
     };
+    let mut classified_epochs: Vec<(EpochDisposition, BackgroundCompletionEpochDiagnostic)> =
+        Vec::new();
     for (root_request_id, mut chain) in wakes_by_root {
         chain.sort_by(|left, right| wake_rank(left).cmp(&wake_rank(right)));
         let latest = chain.last().expect("wake chain is non-empty");
@@ -373,32 +514,28 @@ fn summarize(
                 )
             })
             .flatten();
-        let state = if acknowledged && completed_in_chain {
-            "acknowledged"
-        } else if acknowledged {
-            "acknowledged_by_successor"
-        } else if request_active(latest) {
-            "active"
-        } else if request_pending(latest) && retry_count > 0 {
-            "retry_scheduled"
-        } else if request_pending(latest) {
-            "pending"
-        } else if latest_failed && retry_count >= max_retries {
-            "exhausted"
-        } else if latest_failed && !retry_is_latest {
-            "retry_ineligible_not_latest"
-        } else if latest_failed {
-            "retry_backoff"
+        let disposition = classify_epoch(
+            acknowledged,
+            completed_in_chain,
+            wake_lifecycle_state(latest),
+            retry_count > 0,
+            retry_count >= max_retries,
+            retry_is_latest,
+        );
+        let state = disposition.as_str();
+        let stranded = pending_notification_count > 0 && disposition.is_stranded();
+        let pending_age_seconds = if disposition.counts_as_pending() {
+            pending_age_seconds
         } else {
-            "terminal_unacknowledged"
+            None
         };
-        let stranded = pending_notification_count > 0
-            && matches!(
-                state,
-                "exhausted" | "retry_ineligible_not_latest" | "terminal_unacknowledged"
-            );
+        let counted_pending = if disposition.counts_as_pending() {
+            pending_notification_count
+        } else {
+            0
+        };
 
-        diagnostics.pending_notifications += pending_notification_count;
+        diagnostics.pending_notifications += counted_pending;
         diagnostics.acknowledged_notifications += acknowledged_notification_count;
         diagnostics.stranded_notifications += usize::from(stranded) * pending_notification_count;
         diagnostics.oldest_pending_age_seconds =
@@ -407,9 +544,13 @@ fn summarize(
                 (None, Some(age)) => Some(age),
                 (current, None) => current,
             };
-        diagnostics
-            .epochs
-            .push(BackgroundCompletionEpochDiagnostic {
+        *diagnostics
+            .epoch_counts_by_state
+            .entry(state.to_string())
+            .or_default() += 1;
+        classified_epochs.push((
+            disposition,
+            BackgroundCompletionEpochDiagnostic {
                 root_request_id: root_request_id.clone(),
                 active_request_id: latest.request_id.clone(),
                 session_id: latest.session_id.clone().expect("validated session_id"),
@@ -443,14 +584,22 @@ fn summarize(
                 created_at: latest.created_at.clone(),
                 claimed_at: latest.claimed_at.clone(),
                 terminalized_at: latest.terminalized_at.clone(),
-            });
+            },
+        ));
     }
-    diagnostics.epochs.sort_by(|left, right| {
+    classified_epochs.sort_by(|(_, left), (_, right)| {
         right
             .pending_age_seconds
             .cmp(&left.pending_age_seconds)
+            .then_with(|| right.created_at.cmp(&left.created_at))
             .then_with(|| left.root_request_id.cmp(&right.root_request_id))
     });
+    let (kept_epochs, omitted_settled_epochs) =
+        retain_epochs(classified_epochs, |(disposition, _)| {
+            disposition.is_settled()
+        });
+    diagnostics.epochs = kept_epochs.into_iter().map(|(_, epoch)| epoch).collect();
+    diagnostics.omitted_settled_epochs = omitted_settled_epochs;
     diagnostics
 }
 
@@ -506,17 +655,6 @@ fn request_completed(wake: &AgentRequestRow) -> bool {
 
 fn request_failed(wake: &AgentRequestRow) -> bool {
     wake_lifecycle_state(wake) == Some(RequestLifecycleState::Failed)
-}
-
-fn request_pending(wake: &AgentRequestRow) -> bool {
-    wake_lifecycle_state(wake) == Some(RequestLifecycleState::Pending)
-}
-
-fn request_active(wake: &AgentRequestRow) -> bool {
-    matches!(
-        wake_lifecycle_state(wake),
-        Some(RequestLifecycleState::Claimed | RequestLifecycleState::Processing)
-    )
 }
 
 fn parse_time(value: Option<&str>) -> Option<DateTime<Utc>> {
@@ -592,7 +730,7 @@ mod tests {
         assert!(query.contains("session_id: { _eq: \"session\\\"one\" },"));
         assert!(!query.contains("notifications: AgentMessage"));
 
-        let notifications = notification_query("did:agent:amy", &["doc\"id"]);
+        let notifications = notification_query("did:agent:amy", "session", &["doc\"id"]);
         assert!(notifications.contains("request_doc_id: { _in: [\"doc\\\"id\"] }"));
         assert!(notifications
             .contains("message_key: { _like: \"background-completion-notification:%\" }"));
@@ -839,21 +977,13 @@ mod tests {
         let (builder, runtime) = gents_store::test_support::keyed_node_builder();
         let node = std::sync::Arc::new(builder.build().await?);
         gents_store::test_support::acp_policies::install_identity_acp_policies(&node).await?;
-        node.add_collection(
-            &gents_protocol::schemas::HomePolicyIds::node_store()
-                .render(gents_protocol::schemas::AGENT_REQUEST),
-        )
-        .await?;
-        node.add_collection(
-            &gents_protocol::schemas::HomePolicyIds::node_store()
-                .render(gents_protocol::schemas::AGENT_MESSAGE),
-        )
-        .await?;
-        node.add_collection(
-            &gents_protocol::schemas::HomePolicyIds::node_store()
-                .render(gents_protocol::schemas::AGENT_REQUEST_RETRY_BUDGET),
-        )
-        .await?;
+        for schema in [
+            gents_protocol::schemas::AGENT_REQUEST,
+            gents_protocol::schemas::AGENT_MESSAGE,
+            gents_protocol::schemas::AGENT_REQUEST_RETRY_BUDGET,
+        ] {
+            gents_store::test_support::register_with_related(&node, schema).await?;
+        }
         let access = ConfigAccess::local(node.clone());
         let owner = runtime.did();
         let mut failed = serde_json::json!({
@@ -876,10 +1006,14 @@ mod tests {
             let created = access
                 .write(
                     "test.diagnostic.request",
-                    &format!(
-                        "mutation {{ create_AgentRequest(input:{}){{_docID}} }}",
-                        gents_protocol::graphql::graphql_input_literal(&value)?
-                    ),
+                    &gents_store::test_support::filed_rows_as(
+                        &access,
+                        &format!(
+                            "mutation {{ create_AgentRequest(input:{}){{_docID}} }}",
+                            gents_protocol::graphql::graphql_input_literal(&value)?
+                        ),
+                    )
+                    .await,
                 )
                 .await?;
             if value["request_id"] == "wake" {
@@ -898,10 +1032,10 @@ mod tests {
             3,
         )
         .await?;
-        access.write("test.diagnostic.notification", &format!("mutation {{ create_AgentMessage(input:{}){{_docID}} }}", gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
+        access.write("test.diagnostic.notification", &gents_store::test_support::filed_rows_as(&access, &format!("mutation {{ create_AgentMessage(input:{}){{_docID}} }}", gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
             "node_did":owner,"session_id":"shared-session","message_key":"background-completion-notification:child:agent",
             "request_doc_id":wake_doc_id,"role":"user","sequence":1,"created_at":"2026-08-12T00:00:01Z"
-        }))?)).await?;
+        }))?)).await).await?;
         let diagnostics = load_background_completion_diagnostics(&access, owner).await?;
         assert_eq!(diagnostics.epochs.len(), 1);
         assert_eq!(diagnostics.epochs[0].state, "retry_backoff");
@@ -917,10 +1051,14 @@ mod tests {
         access
             .write(
                 "test.diagnostic.later_turn",
-                &format!(
-                    "mutation {{ create_AgentRequest(input:{}){{_docID}} }}",
-                    gents_protocol::graphql::graphql_input_literal(&failed)?
-                ),
+                &gents_store::test_support::filed_rows_as(
+                    &access,
+                    &format!(
+                        "mutation {{ create_AgentRequest(input:{}){{_docID}} }}",
+                        gents_protocol::graphql::graphql_input_literal(&failed)?
+                    ),
+                )
+                .await,
             )
             .await?;
         let diagnostics = load_background_completion_diagnostics(&access, owner).await?;
@@ -932,5 +1070,71 @@ mod tests {
         assert_eq!(diagnostics.epochs[0].next_retry_at, None);
         assert_eq!(diagnostics.stranded_notifications, 1);
         Ok(())
+    }
+
+    #[test]
+    fn epoch_classifier_and_predicates_conform_to_lean() {
+        gents_lean_vocab::families::background_completion_diagnostics_classify_epoch::replay::<
+            EpochDisposition,
+            RequestLifecycleState,
+        >(|i| {
+            classify_epoch(
+                i.acknowledged,
+                i.completed_in_chain,
+                Some(i.latest_state),
+                i.retry_count_gt_zero,
+                i.budget_exhausted,
+                i.is_latest,
+            )
+        });
+        gents_lean_vocab::families::background_completion_diagnostics_is_stranded::replay::<
+            EpochDisposition,
+        >(|i| i.epoch_disposition.is_stranded());
+        gents_lean_vocab::families::background_completion_diagnostics_is_settled::replay::<
+            EpochDisposition,
+        >(|i| i.epoch_disposition.is_settled());
+        gents_lean_vocab::families::background_completion_diagnostics_counts_as_pending::replay::<
+            EpochDisposition,
+        >(|i| i.d.counts_as_pending());
+    }
+
+    #[test]
+    fn epoch_retention_conforms_to_lean() {
+        gents_lean_vocab::families::background_diagnostics_epoch_retention::replay(|i| {
+            let (kept, omitted_settled) =
+                retain_epochs(i.entries.iter().collect(), |entry| entry.settled);
+            gents_lean_vocab::families::background_diagnostics_epoch_retention::RetainedEpochs {
+                kept_ids: kept.into_iter().map(|entry| entry.id).collect(),
+                omitted_settled: omitted_settled as u64,
+            }
+        });
+    }
+
+    #[test]
+    fn interrupted_and_superseded_wakes_are_settled_not_stranded() {
+        let now = DateTime::parse_from_rfc3339("2026-08-12T00:00:06Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let interrupted = wake("wake-int", None, "interrupted", 0);
+        let superseded = wake("wake-sup", None, "superseded", 0);
+        let notifications = vec![
+            notification("wake-int", "child-int"),
+            notification("wake-sup", "child-sup"),
+        ];
+        let diagnostics = summarize(
+            vec![interrupted, superseded],
+            notifications,
+            head("wake-sup"),
+            budget(&["wake-int", "wake-sup"], 3),
+            now,
+        );
+        assert_eq!(diagnostics.stranded_notifications, 0);
+        assert_eq!(diagnostics.pending_notifications, 0);
+        let states: BTreeSet<&str> = diagnostics
+            .epochs
+            .iter()
+            .map(|epoch| epoch.state.as_str())
+            .collect();
+        assert_eq!(states, BTreeSet::from(["interrupted", "superseded"]));
     }
 }

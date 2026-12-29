@@ -274,7 +274,7 @@ pub(crate) async fn run_session_command_reconciler_observing<S, T>(
     cancel: CancellationToken,
     mut changes: S,
     mut ticks: T,
-    agents: Option<
+    mut agents: Option<
         nuclei::sync::watch::Receiver<
             Arc<gents_automation::triggers::runtime_snapshot::ActiveRuntimeSnapshot>,
         >,
@@ -299,6 +299,7 @@ where
         goal_sources.insert(collection.collection_id, source);
     }
     let mut subscription_open = true;
+    let mut agents_open = agents.is_some();
     let mut deferred: RapidHashMap<(CommandKind, String, Option<String>), DateTime<Utc>> =
         RapidHashMap::new();
     let mut ids = Vec::new();
@@ -587,6 +588,20 @@ where
                     Sweep::Unverified
                 })
             }
+            changed = async {
+                match agents.as_mut() {
+                    Some(rx) => rx.changed().await.is_ok(),
+                    None => std::future::pending().await,
+                }
+            }, if agents_open => {
+                if changed {
+                    goal_sweep_owed = true;
+                    Some(Sweep::Unverified)
+                } else {
+                    agents_open = false;
+                    None
+                }
+            }
             _ = nuclei::time::sleep(retry.unwrap_or_default()), if retry.is_some() => {
                 let now = Utc::now();
                 ids.extend(deferred.iter().filter(|(_, at)| **at <= now).map(|(id, _)| id.clone()));
@@ -677,7 +692,7 @@ mod tests {
             txn.add_resource_relationship("Agent", &agent_doc, "parent", "nodes", &node_doc).await?;
             txn.add_actor_relationship("Agent", &agent_doc, "executor", &::identity::Did::new(agent.did())?).await?;
             let response = txn.execute_client_signed_create("mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
-                &serde_json::json!({"input": {"session_id": "session", "node_did": identity.did(), "requester_did": user.did(), "agent_did": agent.did(), "created_at": "2026-10-10T00:00:00Z", "relationships_pending":false}}), gents_protocol::schemas::AGENT_SESSION).await?;
+                &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!({"session_id": "session", "node_did": identity.did(), "requester_did": user.did(), "agent_did": agent.did(), "created_at": "2026-10-10T00:00:00Z", "relationships_pending":false})).await}), gents_protocol::schemas::AGENT_SESSION).await?;
             let session = gents_store::graphql::created_doc_id(&response, "AgentSession")?;
             txn.add_resource_relationship("AgentSession", &session, "parent", "agents", &agent_doc).await?;
             txn.add_actor_relationship("AgentSession", &session, "working_agent", &::identity::Did::new(agent.did())?).await?;
@@ -715,7 +730,7 @@ mod tests {
                 let response = txn.execute_client_signed_create("mutation($input: AgentSessionGoalControlMutationInputArg!) { create_AgentSessionGoalControl(input: $input) { _docID } }",
                     &serde_json::json!({"input": {"command_id": id, "node_did":identity.did(),
                         "requester_did": user.did(), "agent_did": agent.did(),
-                        "session_id": "session", "session_doc_id": session_doc_id, "intent_json":intent}}), gents_protocol::schemas::AGENT_SESSION_GOAL_CONTROL).await?;
+                        "session_id": "session", "_filed_underID": session_doc_id, "session_doc_id": session_doc_id, "intent_json":intent}}), gents_protocol::schemas::AGENT_SESSION_GOAL_CONTROL).await?;
                 let doc = gents_store::graphql::created_doc_id(&response, "AgentSessionGoalControl")?;
                 txn.add_resource_relationship("AgentSessionGoalControl", &doc, "parent", "sessions", &session_doc_id).await?;
                 txn.add_actor_relationship("AgentSessionGoalControl", &doc, "working_agent", &::identity::Did::new(agent.did())?).await?;

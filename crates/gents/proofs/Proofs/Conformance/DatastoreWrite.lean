@@ -79,7 +79,6 @@ def toolCall : Family Input Output where
 structure UpdateDeclarationInput where
   collection : String
   managed : Bool
-  mailbox : Bool
   fields : List Field
   keys : List String
   deriving ToJson
@@ -87,29 +86,28 @@ structure UpdateDeclarationInput where
 @[conformance_family]
 def updateDeclaration : Family UpdateDeclarationInput Bool where
   inputs :=
-    [ ⟨"Ticket", false, false, [⟨"status", true, .caller⟩], []⟩
-    , ⟨"Ticket", false, false, [⟨"status", false, .literal⟩], []⟩
-    , ⟨"Ticket", false, false, [⟨"status", true, .literal⟩], []⟩
-    , ⟨"Ticket", false, false, [⟨"run_id", true, .correlation⟩], []⟩
-    , ⟨"Ticket", false, false, [⟨"requester_did", false, .caller⟩], []⟩
-    , ⟨"Ticket", false, false, [⟨"requester_did", false, .literal⟩], []⟩
-    , ⟨"Ticket", false, false, [⟨"requester_did", false, .correlation⟩], []⟩
-    , ⟨"Ticket", false, false, [⟨"requester_did", false, .sourceField⟩], []⟩
-    , ⟨"Ticket", false, false, [⟨"status", true, .caller⟩], ["ticket_id"]⟩
-    , ⟨"Ticket", false, false, [⟨"ticket_id", false, .caller⟩, ⟨"status", true, .caller⟩], ["ticket_id"]⟩
-    , ⟨"Ticket", false, false, [⟨"ticket_id", false, .correlation⟩, ⟨"status", false, .literal⟩], ["ticket_id"]⟩
-    , ⟨"Ticket", false, false, [], []⟩
-    , ⟨"Ticket", false, false, [⟨"ticket_id", true, .caller⟩], ["ticket_id"]⟩
-    , ⟨"Ticket", false, false, [⟨"status", true, .caller⟩], ["ticket_id", "ticket_id"]⟩
-    , ⟨"Ticket", false, false, [⟨"_docID", true, .caller⟩, ⟨"status", true, .caller⟩], []⟩
-    , ⟨"Ticket", false, false, [⟨"_signer", true, .caller⟩, ⟨"status", true, .caller⟩], []⟩
-    , ⟨"Ticket", false, false, [⟨"status", true, .caller⟩], ["_docID"]⟩
-    , ⟨"Ticket", false, false, [⟨"status", true, .caller⟩], ["_signer"]⟩
-    , ⟨"Ticket", false, false, [⟨"status", true, .caller⟩, ⟨"status", false, .caller⟩], []⟩
-    , ⟨"EvalRun", false, false, [⟨"status", true, .caller⟩], []⟩
-    , ⟨"Agent", true, false, [⟨"status", true, .caller⟩], []⟩
-    , ⟨"MailboxItem", true, true, [⟨"status", true, .caller⟩], []⟩ ]
-  model := fun d => Update.wellFormedDeclaration d.collection d.managed d.mailbox d.fields d.keys
+    [ ⟨"Ticket", false, [⟨"status", true, .caller⟩], []⟩
+    , ⟨"Ticket", false, [⟨"status", false, .literal⟩], []⟩
+    , ⟨"Ticket", false, [⟨"status", true, .literal⟩], []⟩
+    , ⟨"Ticket", false, [⟨"run_id", true, .correlation⟩], []⟩
+    , ⟨"Ticket", false, [⟨"requester_did", false, .caller⟩], []⟩
+    , ⟨"Ticket", false, [⟨"requester_did", false, .literal⟩], []⟩
+    , ⟨"Ticket", false, [⟨"requester_did", false, .correlation⟩], []⟩
+    , ⟨"Ticket", false, [⟨"requester_did", false, .sourceField⟩], []⟩
+    , ⟨"Ticket", false, [⟨"status", true, .caller⟩], ["ticket_id"]⟩
+    , ⟨"Ticket", false, [⟨"ticket_id", false, .caller⟩, ⟨"status", true, .caller⟩], ["ticket_id"]⟩
+    , ⟨"Ticket", false, [⟨"ticket_id", false, .correlation⟩, ⟨"status", false, .literal⟩], ["ticket_id"]⟩
+    , ⟨"Ticket", false, [], []⟩
+    , ⟨"Ticket", false, [⟨"ticket_id", true, .caller⟩], ["ticket_id"]⟩
+    , ⟨"Ticket", false, [⟨"status", true, .caller⟩], ["ticket_id", "ticket_id"]⟩
+    , ⟨"Ticket", false, [⟨"_docID", true, .caller⟩, ⟨"status", true, .caller⟩], []⟩
+    , ⟨"Ticket", false, [⟨"_signer", true, .caller⟩, ⟨"status", true, .caller⟩], []⟩
+    , ⟨"Ticket", false, [⟨"status", true, .caller⟩], ["_docID"]⟩
+    , ⟨"Ticket", false, [⟨"status", true, .caller⟩], ["_signer"]⟩
+    , ⟨"Ticket", false, [⟨"status", true, .caller⟩, ⟨"status", false, .caller⟩], []⟩
+    , ⟨"EvalRun", false, [⟨"status", true, .caller⟩], []⟩
+    , ⟨"Agent", true, [⟨"status", true, .caller⟩], []⟩ ]
+  model := fun d => Update.wellFormedDeclaration d.collection d.managed d.fields d.keys
 
 structure UpdateCallInput where
   collection : String

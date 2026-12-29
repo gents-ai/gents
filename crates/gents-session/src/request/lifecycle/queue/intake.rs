@@ -19,7 +19,7 @@ pub(crate) async fn pending_queue_in_txn(
 ) -> Result<(Vec<AgentRequestRow>, Vec<String>)> {
     let rendered = {
         use gents_protocol::document_query::{
-            fields::agent_request as fields, Filter, Query, Selection,
+            fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
         };
         Query::select(
             Selection::owned(gents_protocol::request_admission::SIGNED_REQUEST_FIELDS)
@@ -27,6 +27,7 @@ pub(crate) async fn pending_queue_in_txn(
         )
         .filter(Filter::eq(fields::NODE_DID, node_did))
         .filter(Filter::eq(fields::SESSION_ID, session_id))
+        .filter(filed_under_session(node_did, session_id))
         .filter(Filter::eq(fields::PURPOSE, "normal"))
         .filter(Filter::eq(
             fields::LIFECYCLE_STATE,

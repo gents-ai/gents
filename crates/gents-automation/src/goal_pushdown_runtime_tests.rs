@@ -225,7 +225,7 @@ impl GoalFixture {
                 });
                 let created = txn.execute_with_variables(
                     "mutation($input: InferenceCallMutationInputArg!) { create_InferenceCall(input: $input) { _docID } }",
-                    &serde_json::json!({"input": input}),
+                    &gents_store::test_support::filed_under(&input, session_doc),
                 ).await?;
                 let doc = gents_store::graphql::created_doc_id(&created, "InferenceCall")?;
                 txn.add_resource_relationship("InferenceCall", &doc, "parent", "sessions", session_doc).await?;
@@ -256,6 +256,7 @@ impl GoalFixture {
                 let response = txn.execute_with_variables(
                     "mutation($input: InferenceCallMutationInputArg!) {create_InferenceCall(input: $input) {_docID}}",
                     &serde_json::json!({"input": {
+                        "_filed_underID": session_doc,
                         "call_id": call.call_id, "node_did": node_did, "request_id": request_id,
                         "request_doc_id": request_doc, "session_id": session, "agent_did": agent_did,
                         "backend_id": format!("{agent_did}:backend"), "call_seq": 1,
@@ -776,6 +777,7 @@ async fn publish_owned_terminal_activity(
         let escaped = &escaped;
         Box::pin(async move {
             let mut variables = output_segment_create_variables(segment)?;
+            variables["input"]["_filed_underID"] = serde_json::json!(session_doc);
             variables["input"]["session_doc_id"] = serde_json::json!(session_doc);
             variables["input"]["agent_did"] = serde_json::json!(agent.did());
             variables["input"]["creator_did"] = serde_json::json!(agent.did());
@@ -800,6 +802,7 @@ async fn publish_owned_terminal_activity(
                 created_at: chrono::Utc::now().to_rfc3339(),
             };
             let mut variables = transcript_message_create_variables(&message)?;
+            variables["input"]["_filed_underID"] = serde_json::json!(session_doc);
             variables["input"]["session_doc_id"] = serde_json::json!(session_doc);
             variables["input"]["agent_did"] = serde_json::json!(agent.did());
             variables["input"]["creator_did"] = serde_json::json!(agent.did());
@@ -1146,7 +1149,7 @@ async fn seed_lineage_parent(
                 });
                 let result = txn.execute_with_variables(
                     "mutation($input: AgentToolCallMutationInputArg!) {create_AgentToolCall(input:$input) {_docID}}",
-                    &serde_json::json!({"input": input}),
+                    &gents_store::test_support::filed_under(&input, session_doc),
                 ).await?;
                 let doc = gents_store::graphql::created_doc_id(&result, "AgentToolCall")?;
                 txn.add_resource_relationship("AgentToolCall", &doc, "parent", "sessions", session_doc).await?;
@@ -2541,7 +2544,7 @@ async fn scenario_foreign_collisions_and_restart_recovery(f: &GoalFixture) {
     assert_eq!(children[0].session_id, s1);
     f.clear_goal(s1).await;
 
-    // foreign_retry_key_collision_is_rejected_instead_of_reused
+    // foreign_retry_key_collision_cannot_preempt_owned_goal_continuation
     let s2 = "foreign-retry-collision";
     f.seed_recovery_parent(s2, "parent-owned-retry-collision", "completed")
         .await;
@@ -2549,7 +2552,7 @@ async fn scenario_foreign_collisions_and_restart_recovery(f: &GoalFixture) {
         f.agent_access(),
         f.did(),
         s2,
-        Some("Reject foreign retry keys"),
+        Some("Ignore foreign retry keys"),
         Some(GoalStatus::Active),
         None,
         None,
@@ -2567,14 +2570,11 @@ async fn scenario_foreign_collisions_and_restart_recovery(f: &GoalFixture) {
     );
     create_visible_foreign_collision(f, "foreign-retry-collision", Some(&retry_key)).await;
     let (mut source, _tx) = f.ready_source().await;
-    assert_settles_without_fire(
-        &mut source,
-        "a conflicting retry key must not be reported as an owned continuation",
-    )
-    .await;
-    assert!(goal_children_in_session(f.agent_access(), s2)
-        .await
-        .is_empty());
+    next_intent(&mut source, "owned continuation despite foreign retry_key").await;
+    let children = goal_children_in_session(f.agent_access(), s2).await;
+    assert_eq!(children.len(), 1);
+    assert_eq!(children[0].retry_key.as_deref(), Some(retry_key.as_str()));
+    assert_eq!(children[0].session_id, s2);
     f.clear_goal(s2).await;
 
     // restart_reconcile_does_not_duplicate_a_goal_continuation
@@ -2887,7 +2887,7 @@ async fn scenario_token_budget_wrapup_and_failed_wrapup_retries(f: &GoalFixture)
             });
             let result = txn.execute_with_variables(
                 "mutation($input: InferenceCallMutationInputArg!) {create_InferenceCall(input: $input) {_docID}}",
-                &serde_json::json!({"input": input}),
+                &gents_store::test_support::filed_under(&input, session_doc_id),
             ).await?;
             let doc = gents_store::graphql::created_doc_id(&result, "InferenceCall")?;
             txn.add_resource_relationship("InferenceCall", &doc, "parent", "sessions", session_doc_id).await?;

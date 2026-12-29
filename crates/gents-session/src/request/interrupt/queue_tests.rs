@@ -37,6 +37,7 @@ async fn latch(access: &ConfigAccess, parent: &AgentRequest) -> Option<String> {
         access,
         &parent.request_id,
         &parent.node_did,
+        &parent.session_id,
         parent.requester_did.as_deref(),
     )
     .await

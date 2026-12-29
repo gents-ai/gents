@@ -266,7 +266,7 @@ async fn seeded_replay_of_a_folded_turn_keeps_authored_input_through_checkpoint_
         assert_eq!(
             gents_session::session::provider_context_reduction::load_unconsumed_for_request(
                 &agent_access,
-                &head.doc_id
+                gents_protocol::output::rows::RequestOutputScope { node_did: &head.node_did, session_id: &head.session_id, request_doc_id: &head.doc_id }
             )
             .await
             .unwrap()
@@ -329,7 +329,7 @@ async fn seeded_replay_of_a_folded_turn_keeps_authored_input_through_checkpoint_
             assert!(
                 gents_session::session::provider_context_reduction::load_unconsumed_for_request(
                     &agent_access,
-                    &head.doc_id
+                    gents_protocol::output::rows::RequestOutputScope { node_did: &head.node_did, session_id: &head.session_id, request_doc_id: &head.doc_id }
                 )
                 .await
                 .unwrap()

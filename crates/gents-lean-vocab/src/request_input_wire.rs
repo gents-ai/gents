@@ -14,7 +14,7 @@ const CAPTURE_FIELDS: [(&str, &str); 3] = [
     ("workspace_uri", "workspaceUri"),
 ];
 const ATTACHMENT_FIELDS: [(&str, &str); 1] = [("media_type", "mediaType")];
-const UNMODELED_FIELDS: [&str; 3] = ["session_creation", "started_by", "question_reply"];
+const UNMODELED_FIELDS: [&str; 2] = ["session_creation", "started_by"];
 const LIST_FIELDS: [&str; 3] = ["selected_skill_ids", "captured_context", "attachments"];
 const OPTIONAL_FIELDS: [&str; 7] = [
     "cwd",

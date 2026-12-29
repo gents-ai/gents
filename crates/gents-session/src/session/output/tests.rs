@@ -160,6 +160,7 @@ fn authored_segments(
 
 async fn create_authored_header(
     node: &EmbeddedNode,
+    session_doc: &str,
     request_doc_id: &str,
     key: &str,
     sequence: u32,
@@ -194,7 +195,11 @@ async fn create_authored_header(
     create_doc(
         node,
         gents_protocol::output::rows::CREATE_AGENT_MESSAGE_MUTATION,
-        gents_protocol::output::rows::transcript_message_create_variables(&header).unwrap(),
+        gents_store::test_support::filed_under(
+            &gents_protocol::output::rows::transcript_message_create_variables(&header).unwrap()
+                ["input"],
+            session_doc,
+        ),
         "create_AgentMessage",
     )
     .await
@@ -213,6 +218,9 @@ async fn late_delivered_segments_match_the_lean_reads() {
         .await;
         let node = db.node.clone();
         let request = "doc-scan-gap";
+        let session_doc =
+            gents_store::test_support::bare_session(&node, "did:test:test", "session-scan-gap")
+                .await;
         let mut headers = vec![None; case.input.messages.len()];
         let mut cache = ReadCache {
             reuse_node_scans: true,
@@ -231,14 +239,24 @@ async fn late_delivered_segments_match_the_lean_reads() {
                     let doc = create_doc(
                         &node,
                         CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-                        output_segment_create_variables(&segment).unwrap(),
+                        gents_store::test_support::filed_under(
+                            &output_segment_create_variables(&segment).unwrap()["input"],
+                            &session_doc,
+                        ),
                         "create_AgentOutputSegment",
                     )
                     .await;
                     if step.ordinal as usize + 1 == parts.len() {
                         headers[index] = Some(
-                            create_authored_header(&node, request, &key, index as u32 + 1, doc)
-                                .await,
+                            create_authored_header(
+                                &node,
+                                &session_doc,
+                                request,
+                                &key,
+                                index as u32 + 1,
+                                doc,
+                            )
+                            .await,
                         );
                     }
                 }

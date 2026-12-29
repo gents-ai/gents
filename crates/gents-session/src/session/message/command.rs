@@ -291,6 +291,16 @@ impl AgentToolParams {
                 }))
             }
             AgentVerb::Message => {
+                if self
+                    .options
+                    .get("title")
+                    .is_some_and(|value| !value.is_null())
+                {
+                    return Err(AgentCommandError::new(
+                        "/options/title",
+                        "option 'title' is only valid for agent new (to name a new session), not agent message (which sends to an existing session); omit 'title' and resend agent message, or use agent new to start a new titled session",
+                    ));
+                }
                 reject_unknown_options(
                     &self.options,
                     &["session_id", "message", "prompt", "task", "delivery"],
@@ -555,6 +565,13 @@ mod tests {
             parse_agent_command_str(r#"{"argv":["message","sess-1","check status"]}"#).unwrap_err();
         assert_eq!(extra_msg.path, "/argv");
         assert!(extra_msg.message.contains("options.message"), "{extra_msg}");
+
+        let title_on_msg = parse_agent_command_str(
+            r#"{"argv":["message","sess-1"],"options":{"message":"hi","title":"bad"}}"#,
+        )
+        .unwrap_err();
+        assert_eq!(title_on_msg.path, "/options/title");
+        assert!(title_on_msg.message.contains("agent new"), "{title_on_msg}");
 
         let string_task = parse_agent_command_str(
             r#"{"argv":["new","helper"],"options":{"task":"do the work"}}"#,

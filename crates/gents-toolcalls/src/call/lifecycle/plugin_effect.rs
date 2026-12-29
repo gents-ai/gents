@@ -168,7 +168,7 @@ impl ToolCallLifecycle {
                     let session_doc_id = escape_graphql_string(&raw_session_doc_id);
                     let selected_agent = escape_graphql_string(&selected_agent);
                     let created = txn.execute(&format!(r#"mutation {{ create_AgentToolCall(input: {{
-                        session_doc_id: "{session_doc_id}", agent_did: "{selected_agent}", creator_did: "{selected_agent}", parent_linked: {inline_linked},
+                        _filed_underID: "{session_doc_id}", session_doc_id: "{session_doc_id}", agent_did: "{selected_agent}", creator_did: "{selected_agent}", parent_linked: {inline_linked},
                         tool_call_key: "{}", tool_call_id: "{}", tool_name: "{}", request_id: "{}",
                         request_doc_id: "{}", session_id: "{}", node_did: "{}", {}
                         message_sequence: {sequence}, deadline_at: "{}", status: "pending", lifecycle_state: "pending",
@@ -319,7 +319,7 @@ impl ToolCallLifecycle {
             .request_doc_id
             .as_deref()
             .context("stopped plugin parent lacks request binding")?;
-        let scope = gents_protocol::session::session_scope_filter(
+        let filed_scope = gents_protocol::session::filed_session_scope_filter(
             &self.node_did,
             &self.session_id,
             self.requester_did.as_deref(),
@@ -328,7 +328,7 @@ impl ToolCallLifecycle {
         let rows = self
             .access()?
             .execute(&format!(
-                r#"{{ AgentToolCall(filter: {{ {scope}, request_doc_id: {{ _eq: "{}" }},
+                r#"{{ AgentToolCall(filter: {{ {filed_scope}, request_doc_id: {{ _eq: "{}" }},
                     plugin_parent_tool_call_doc_id: {{ _eq: "{}" }},
                     lifecycle_state: {{ _in: {nonterminal} }},
                     await_mode: {{ _eq: "foreground" }} }}) {{ _docID }} }}"#,
@@ -522,7 +522,11 @@ pub(super) async fn arguments_in_txn(
         tool_call_doc_id: child.to_owned(),
     };
     let query = gents_protocol::output::rows::source_output_segments_query(
-        &binding.request_doc_id,
+        gents_protocol::output::rows::RequestOutputScope {
+            node_did: &binding.node_did,
+            session_id: &binding.session_id,
+            request_doc_id: &binding.request_doc_id,
+        },
         &source,
     )?;
     let response = txn.execute(&query).await?;
@@ -560,13 +564,13 @@ pub(super) async fn publish_receipt_in_txn(
         text.len() <= MAX_PAYLOAD_BYTES,
         "plugin receipt exceeds its payload bound"
     );
-    let scope = gents_protocol::session::session_scope_filter(
+    let filed_scope = gents_protocol::session::filed_session_scope_filter(
         &binding.node_did,
         &binding.session_id,
         binding.requester_did.as_deref(),
     );
     let rows = txn.execute(&format!(r#"{{ AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }},
-        {scope}, request_doc_id: {{ _eq: "{}" }}, plugin_parent_tool_call_doc_id: {{ _eq: "{}" }},
+        {filed_scope}, request_doc_id: {{ _eq: "{}" }}, plugin_parent_tool_call_doc_id: {{ _eq: "{}" }},
         plugin_effect_ordinal: {{ _eq: {} }}, tool_call_id: {{ _eq: "{}" }}, tool_name: {{ _eq: "{}" }},
         lifecycle_state: {{ _eq: "running" }}, await_mode: {{ _eq: "background" }} }}, limit: 2) {{ deadline_at }} }}"#,
         escape_graphql_string(&binding.tool_doc_id), escape_graphql_string(&binding.request_doc_id),
@@ -597,7 +601,11 @@ pub(super) async fn publish_receipt_in_txn(
     .await?;
     let source = receipt_source(&binding.session_id, &binding.tool_doc_id);
     let query = gents_protocol::output::rows::source_output_segments_query(
-        &binding.request_doc_id,
+        gents_protocol::output::rows::RequestOutputScope {
+            node_did: &binding.node_did,
+            session_id: &binding.session_id,
+            request_doc_id: &binding.request_doc_id,
+        },
         &source,
     )?;
     let response = txn.execute(&query).await?;

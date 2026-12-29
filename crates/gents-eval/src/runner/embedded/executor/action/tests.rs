@@ -386,8 +386,11 @@ async fn a_failed_or_denied_callback_invocation_fails_delivery_observation() {
     );
     access.write("test.callback", &create_cb).await.unwrap();
 
+    let agent =
+        gents_session::test_support::ensure_fixture_agent(&access, &node_did_str, "did:key:agent")
+            .await;
     let create = format!(
-        r#"mutation {{ create_CallbackInvocation(input: {{ invocation_id: "inv-1", owner_node_did: "{node_did}", agent_did: "did:key:agent", agent_doc_id: "agent-doc", callback_id: "cb-1", configuration_generation: "gen-1", idempotency_key: "idem-key-1", lifecycle_state: "failed", attempts: 1, action_journal: "[]", error: "transient 503", created_at: "2026-06-01T00:00:00Z" }}) {{ _docID }} }}"#
+        r#"mutation {{ create_CallbackInvocation(input: {{ _agentID: "{agent}", invocation_id: "inv-1", owner_node_did: "{node_did}", agent_did: "did:key:agent", callback_id: "cb-1", configuration_generation: "gen-1", idempotency_key: "idem-key-1", lifecycle_state: "failed", attempts: 1, action_journal: "[]", error: "transient 503", created_at: "2026-06-01T00:00:00Z" }}) {{ _docID }} }}"#
     );
     let created = access
         .write("test.callback_invocation", &create)

@@ -82,6 +82,7 @@ pub(super) async fn enrollment_decision_handler(
                 "state": outcome.state,
                 "decision_doc_id": outcome.decision_doc_id,
                 "revision_doc_id": outcome.revision_doc_id,
+                "authorization_sequence": outcome.authorization_sequence,
                 "delivery_pending": outcome.delivery_pending,
                 "administration_removal_pending": outcome.administration_removal_pending,
             })),
@@ -112,6 +113,27 @@ pub(super) async fn enrollment_pending_handler(
     };
     match service.query(&command).await {
         Ok(result) => (StatusCode::OK, axum::Json(result)).into_response(),
+        Err(error) => (
+            crate::http::enrollment::refusal_status(&error),
+            axum::Json(json!({"error": error.to_string()})),
+        )
+            .into_response(),
+    }
+}
+
+pub(super) async fn enrollment_request_handler(
+    State(state): State<RuntimeHttpState>,
+    axum::Json(command): axum::Json<gents_protocol::enrollment::EnrollmentCandidateRequestCommand>,
+) -> Response {
+    let Some(service) = state.enrollment_decisions.read().await.clone() else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            axum::Json(json!({"error": "enrollment authority is not ready"})),
+        )
+            .into_response();
+    };
+    match service.submit_request(&command).await {
+        Ok(request) => (StatusCode::OK, axum::Json(request)).into_response(),
         Err(error) => (
             crate::http::enrollment::refusal_status(&error),
             axum::Json(json!({"error": error.to_string()})),

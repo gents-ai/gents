@@ -56,4 +56,26 @@ reconcileDecision_table ==
 reconcileDecision(phase, installed) ==
   reconcileDecision_table[<<phase, installed>>]
 
+\* Lean `ToolPolicy.PluginServiceLifecycle.staleRunDirAction`.
+staleRunDirAction_table ==
+  ((((<<FALSE, FALSE, FALSE, FALSE>> :> "skip_locked"
+      @@ <<FALSE, FALSE, FALSE, TRUE>> :> "skip_locked")
+     @@ (<<FALSE, FALSE, TRUE, FALSE>> :> "skip_locked"
+         @@ <<FALSE, FALSE, TRUE, TRUE>> :> "skip_locked"))
+    @@ ((<<FALSE, TRUE, FALSE, FALSE>> :> "skip_locked"
+         @@ <<FALSE, TRUE, FALSE, TRUE>> :> "skip_locked")
+        @@ (<<FALSE, TRUE, TRUE, FALSE>> :> "skip_locked"
+            @@ <<FALSE, TRUE, TRUE, TRUE>> :> "skip_locked")))
+   @@ (((<<TRUE, FALSE, FALSE, FALSE>> :> "remove_only"
+         @@ <<TRUE, FALSE, FALSE, TRUE>> :> "remove_only")
+        @@ (<<TRUE, FALSE, TRUE, FALSE>> :> "remove_only"
+            @@ <<TRUE, FALSE, TRUE, TRUE>> :> "remove_only"))
+       @@ ((<<TRUE, TRUE, FALSE, FALSE>> :> "remove_only"
+            @@ <<TRUE, TRUE, FALSE, TRUE>> :> "remove_only")
+           @@ (<<TRUE, TRUE, TRUE, FALSE>> :> "skip_unsafe_process"
+               @@ <<TRUE, TRUE, TRUE, TRUE>> :> "terminate_process_and_remove"))))
+
+staleRunDirAction(lock_acquired, has_recorded_process, process_matches_identity, safe_own_group) ==
+  staleRunDirAction_table[<<lock_acquired, has_recorded_process, process_matches_identity, safe_own_group>>]
+
 ====

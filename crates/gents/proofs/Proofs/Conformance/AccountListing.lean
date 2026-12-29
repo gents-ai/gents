@@ -36,4 +36,19 @@ def listing : Conformance.Family Input Listing where
   model := fun i =>
     { selected := summaryFields, identity := identityOf i.accountEmail i.accountId i.key }
 
+structure StatusInput where
+  enabled : Bool
+  probeCredentialsRequired : Bool
+  probeSubscriptionNotEntitled : Bool
+  deriving Lean.ToJson
+
+@[conformance_family]
+def status : Conformance.Family StatusInput String where
+  inputs := [false, true].flatMap fun enabled =>
+    [false, true].flatMap fun probeCredentialsRequired =>
+      [false, true].map fun probeSubscriptionNotEntitled =>
+        { enabled, probeCredentialsRequired, probeSubscriptionNotEntitled }
+  model := fun i =>
+    accountStatus i.enabled i.probeCredentialsRequired i.probeSubscriptionNotEntitled
+
 end AccountListing.Contracts

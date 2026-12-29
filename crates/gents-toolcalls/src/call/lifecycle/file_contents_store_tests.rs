@@ -2,7 +2,7 @@ use gents_protocol::file_changes::{FileEncoding, StoredFileImage, ToolFileChange
 use gents_protocol::session::SessionScope;
 use gents_session::file_contents::tests::edit;
 use gents_session::file_contents::{resolve, store, ContentReader};
-use gents_store::config_client::ConfigAccess;
+use gents_store::identity::NodeIdentity as _;
 use gents_store::node_scope::ContextCalls as _;
 
 #[nuclei::test]
@@ -19,9 +19,11 @@ async fn observations_in_one_session_have_separate_file_documents_and_read_back_
     .unwrap();
     let scope = SessionScope {
         node_did: admission.node_did.clone(),
-        session_id: "session-a".into(),
-        requester_did: Some("did:key:requester".into()),
+        session_id: "session-file-contents-history".into(),
+        requester_did: Some(admission.requester_identity.did().into()),
     };
+    let access = admission.tool.access().unwrap();
+    let agent: identity::Did = access.actor_did().unwrap().parse().unwrap();
     let first = edit("tool-1", None, b"fn a() {}\n");
     let second = edit("tool-2", Some(b"fn a() {}\n"), b"fn a() {}\nfn b() {}\n");
     let binary = edit(
@@ -32,18 +34,13 @@ async fn observations_in_one_session_have_separate_file_documents_and_read_back_
     let mut stored = Vec::new();
     for changes in [&first, &second, &binary] {
         stored.push(
-            ConfigAccess::transact_local_idempotent(
-                &admission.node,
-                None,
-                gents_store::config_client::IdempotentTransactionRetry::Standard,
-                "test.file_contents.store",
-                |txn| {
-                    let (scope, changes) = (scope.clone(), changes.clone());
-                    Box::pin(async move { store(txn, &scope, &changes).await })
-                },
-            )
-            .await
-            .unwrap(),
+            access
+                .transact_write("test.file_contents.store", |txn| {
+                    let scope = &scope;
+                    Box::pin(async move { store(txn, scope, changes).await })
+                })
+                .await
+                .unwrap(),
         );
     }
     let documents: Vec<_> = stored
@@ -58,11 +55,10 @@ async fn observations_in_one_session_have_separate_file_documents_and_read_back_
         None,
     )
     .unwrap();
-    use gents_store::identity::NodeIdentity;
     admission
         .node
         .add_dac_actor_relationship_by(
-            &admission.node_did,
+            agent.as_str(),
             "ToolFileContent",
             &documents[0],
             "reader",
@@ -104,7 +100,6 @@ async fn observations_in_one_session_have_separate_file_documents_and_read_back_
     assert_eq!(version(&stored[2].changes[0].after).1, FileEncoding::Blob);
     assert_eq!(version(&stored[2].changes[0].before).1, FileEncoding::Text);
 
-    let access = ConfigAccess::local(admission.node.clone());
     let mut aliased = stored[1].clone();
     let mut second_path = aliased.changes[0].clone();
     second_path.path = "another/path.rs".into();
@@ -160,34 +155,26 @@ async fn concurrent_edits_of_one_path_keep_observation_documents_distinct() {
     .unwrap();
     let scope = SessionScope {
         node_did: admission.node_did.clone(),
-        session_id: "session-a".into(),
-        requester_did: None,
+        session_id: "session-file-contents-concurrent".into(),
+        requester_did: Some(admission.requester_identity.did().into()),
     };
-    let write = |changes: ToolFileChanges| {
-        let (node, scope) = (admission.node.clone(), scope.clone());
-        async move {
-            ConfigAccess::transact_local_idempotent(
-                &node,
-                None,
-                gents_store::config_client::IdempotentTransactionRetry::Standard,
-                "test.file_contents.concurrent",
-                |txn| {
-                    let (scope, changes) = (scope.clone(), changes.clone());
-                    Box::pin(async move { store(txn, &scope, &changes).await })
-                },
-            )
+    let access = admission.tool.access().unwrap();
+    let write = async |changes: &ToolFileChanges| {
+        access
+            .transact_write("test.file_contents.concurrent", |txn| {
+                let scope = &scope;
+                Box::pin(async move { store(txn, scope, changes).await })
+            })
             .await
-        }
     };
     let left = edit("tool-left", None, b"left\n");
     let right = edit("tool-right", None, b"right\n");
-    let (stored_left, stored_right) = nuclei::join!(write(left.clone()), write(right.clone()));
+    let (stored_left, stored_right) = nuclei::join!(write(&left), write(&right));
     let (stored_left, stored_right) = (stored_left.unwrap(), stored_right.unwrap());
     assert_ne!(
         stored_left.changes[0].content_doc_id,
         stored_right.changes[0].content_doc_id
     );
-    let access = ConfigAccess::local(admission.node.clone());
     assert_eq!(
         resolve(ContentReader::Access(&access), &scope, stored_left)
             .await

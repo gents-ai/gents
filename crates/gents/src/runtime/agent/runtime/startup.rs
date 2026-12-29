@@ -77,10 +77,16 @@ pub(in crate::runtime::agent) async fn run_agent(
     agent: Gents,
     external_shutdown: watch::Receiver<bool>,
 ) -> Result<()> {
+    let schema_check_started = std::time::Instant::now();
     agent.backend_admission.validate(&agent.node).await?;
     gents_store::schema::catalog::ensure_runtime_owned(agent.node.clone())
         .await
         .context("ensure runtime schemas")?;
+    tracing::info!(
+        stage = "runtime_schema_check",
+        elapsed_ms = u64::try_from(schema_check_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "agent startup stage completed"
+    );
     let (runtime_status_owner, runtime_status) = RuntimeStatusHandle::start(
         agent.node.clone(),
         agent.node_did().to_string(),
@@ -306,6 +312,7 @@ async fn resolve_startup_until_with_prior(
             return Err(error);
         }
     };
+    let snapshot_started = std::time::Instant::now();
     let publication_wait = deadline.saturating_duration_since(nuclei::time::Instant::now());
     let mut attempt_deadline = deadline;
     let mut attempt = 0u32;
@@ -333,6 +340,14 @@ async fn resolve_startup_until_with_prior(
             }
         }
     };
+    tracing::info!(
+        stage = "snapshot_resolve",
+        attempts = attempt + 1,
+        runnable_agents = resolved_snapshot.agents.len(),
+        unavailable_agents = resolved_snapshot.unavailable_agents.len(),
+        elapsed_ms = u64::try_from(snapshot_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "agent startup stage completed"
+    );
     if resolved_snapshot
         .unavailable_agents
         .values()
@@ -340,6 +355,7 @@ async fn resolve_startup_until_with_prior(
     {
         runtime_status.request_publication_recovery();
     }
+    let recovery_started = std::time::Instant::now();
     let recovery_report = run_and_record_recovery(
         &agent.node,
         agent.node_did(),
@@ -365,6 +381,13 @@ async fn resolve_startup_until_with_prior(
         agent.plugins().home(),
     )
     .await;
+    tracing::info!(
+        stage = "startup_recovery",
+        recovered_total = recovery_report.counts.total_recovered(),
+        recovery_errors = recovery_report.errors.len(),
+        elapsed_ms = u64::try_from(recovery_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "agent startup stage completed"
+    );
     agent.record_startup_recovery(recovery_report.clone());
     for (agent_did, reason) in &agent.unavailable_agents {
         tracing::warn!(
@@ -375,6 +398,124 @@ async fn resolve_startup_until_with_prior(
         );
     }
     Ok((control_subscription, resolved_snapshot, recovery_report))
+}
+
+async fn sweep_scratch_on_startup(node: &Arc<defra_node::Node>, home: &std::path::Path) {
+    let home_dir = home.to_path_buf();
+    let opened = nuclei::task::spawn_blocking(move || {
+        if !home_dir
+            .join(gents_store::local::home::SCRATCH_DIR_NAME)
+            .is_dir()
+        {
+            return Ok(None);
+        }
+        let root = gents_store::local::scratch::ScratchRoot::open(&home_dir)?;
+        let current_pid = std::process::id();
+        let _ = root.release_exited(|holder| {
+            let Some(pid) = gents_store::local::scratch::parse_runtime_holder_pid(holder) else {
+                return false;
+            };
+            if pid == current_pid {
+                return false;
+            }
+            #[cfg(unix)]
+            {
+                let pid_i32 = i32::try_from(pid).unwrap_or(-1);
+                if pid_i32 <= 0 {
+                    return true;
+                }
+                let rc = unsafe { libc::kill(pid_i32, 0) };
+                rc != 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = pid;
+                false
+            }
+        });
+        root.request_all()?;
+        Ok::<_, gents_store::local::scratch::ScratchError>(Some(root))
+    })
+    .await;
+    let root = match opened {
+        Ok(Some(root)) => root,
+        Ok(None) => return,
+        Err(error) => {
+            tracing::warn!(%error, "could not prepare scratch directory for startup sweep");
+            return;
+        }
+    };
+    let Some(node_did) = node.node_identity_did().and_then(|did| did.parse().ok()) else {
+        return;
+    };
+    let access = gents_store::config_client::ConfigAccess::local_as(node.clone(), node_did);
+    match root
+        .sweep_owned(|class, key| {
+            let access = access.clone();
+            async move {
+                match class {
+                    gents_store::local::scratch::ScratchClass::Source => {
+                        use gents_protocol::document_query::{
+                            fields::source_workspace, Query, Selection,
+                        };
+                        let query = Query::<source_workspace::Doc>::select(Selection::doc_id())
+                            .doc_id(key)
+                            .render();
+                        match access.read_for_decision(&query).await {
+                            // A visible workspace is positively live so its
+                            // abandoned `attempts/` build dirs are cleared
+                            // while keeping `sealed/`. An empty ACP read cannot
+                            // distinguish deletion from a workspace owned by
+                            // another household node or not yet replicated, so
+                            // fail safe to `Unknown` rather than deleting
+                            // `sealed/`.
+                            Ok(response) => match response
+                                .pointer("/data/SourceWorkspace")
+                                .and_then(serde_json::Value::as_array)
+                            {
+                                Some(rows) if !rows.is_empty() => {
+                                    gents_store::local::scratch::OwnerLiveness::Live
+                                }
+                                Some(_) | None => {
+                                    gents_store::local::scratch::OwnerLiveness::Unknown
+                                }
+                            },
+                            Err(_) => gents_store::local::scratch::OwnerLiveness::Unknown,
+                        }
+                    }
+                    gents_store::local::scratch::ScratchClass::Preview => {
+                        gents_store::local::scratch::OwnerLiveness::Unknown
+                    }
+                }
+            }
+        })
+        .await
+    {
+        Ok(report) => {
+            let removed = report
+                .passes
+                .iter()
+                .filter(|pass| pass.disposition == gents_store::local::scratch::Disposition::Remove)
+                .count();
+            let cleared = report
+                .passes
+                .iter()
+                .filter(|pass| {
+                    pass.disposition == gents_store::local::scratch::Disposition::ClearTmp
+                })
+                .count();
+            if removed > 0 || cleared > 0 {
+                tracing::info!(
+                    removed,
+                    cleared,
+                    "swept stale scratch directories on startup"
+                );
+            }
+        }
+        Err(error) => {
+            tracing::warn!(%error, "scratch startup sweep encountered an error");
+        }
+    }
 }
 
 async fn run_agent_owned(
@@ -407,13 +548,26 @@ async fn run_agent_owned(
     .with_registry_url(agent.registry_url().map(str::to_owned))
     .with_usage_cache(agent.usage_cache().clone())
     .with_native_executables(agent.native_executables().clone());
+    let agent_startup_started = std::time::Instant::now();
+    let backend_probe_started = std::time::Instant::now();
     registry::probe_and_promote_enabled_backends(&agent.node).await;
+    tracing::info!(
+        stage = "backend_probe",
+        elapsed_ms = u64::try_from(backend_probe_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "agent startup stage completed"
+    );
 
     let (control_subscription, resolved_snapshot, recovery_report) = nuclei::select! {
         biased;
         _ = external_shutdown.changed() => return Ok(()),
         resolved = resolve_startup(&agent, &tool_runtime, &runtime_status, prior_run) => resolved?,
     };
+    // Sweep scratch directories only after `resolve_startup` has run startup
+    // process recovery (reaping independently grouped child processes from any
+    // crashed prior runtime) per `Scratch.lean`.
+    if let Some(home) = agent.plugins().home() {
+        sweep_scratch_on_startup(&agent.node, home).await;
+    }
     lifecycle
         .startup_recovered(recovery_report.stuck_or_failed())
         .await?;
@@ -457,6 +611,7 @@ async fn run_agent_owned(
             observer: agent.startup_build_failure_observer.clone(),
             budget: agent.startup_readiness.build_failure_budget,
         });
+    let bootstrap_started = std::time::Instant::now();
     let generation_supervisor = GenerationSupervisor::bootstrap(
         resolved_snapshot,
         admission_registry.clone(),
@@ -499,6 +654,13 @@ async fn run_agent_owned(
             )),
         };
     }
+    tracing::info!(
+        stage = "supervisor_bootstrap",
+        elapsed_ms = u64::try_from(bootstrap_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        total_elapsed_ms =
+            u64::try_from(agent_startup_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "agent startup stage completed"
+    );
     // A snapshot's dispatchers hold its slots' request channels open, and a
     // retired slot exits only once they close: the watch takes the only
     // startup copy, so replacing it releases generation 1.

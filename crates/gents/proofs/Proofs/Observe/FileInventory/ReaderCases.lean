@@ -56,7 +56,7 @@ def cases : List SelectionCase :=
   , ⟨"shared_missing_capture_is_not_empty_complete", {shared with projections := []},
       .selected 0 0 1 false⟩
   , ⟨"shared_unreadable_projection_owner_is_not_trusted", {shared with projections :=
-      [{projection 1 with scope := {scope with requester := canonicalSource.requester}, owner := ""}]}, .rejected⟩
+      [{projection 1 with scope := {scope with requester := canonicalSource.requester}, owner := ""}]}, .selected 0 0 1 false⟩
   , ⟨"shared_projection_cannot_impersonate_the_reader", {shared with projections :=
       [{projection 1 with scope := scope}]}, .rejected⟩ ]
 

@@ -504,23 +504,24 @@ pub const fn request_bindable(state: RequestLifecycleState) -> bool {
     !state.is_terminal()
 }
 
-/// Admits the request's workspace binding and activates the request in one
-/// transaction (`WorkspaceStaging.tla`). A request that ended while it was
-/// staged gets no binding and stays ended.
+/// Admits the request's workspace binding and writes the request in one
+/// transaction (`WorkspaceStaging.tla`), which activates a staged request. A
+/// request that ended gets no binding and stays ended: the answer is whether the
+/// request holds the workspace it names.
 pub async fn materialize_workspace_binding(
     node: &std::sync::Arc<EmbeddedNode>,
     request_id: &str,
     request_doc_id: &str,
     agent_identity: &dyn gents_store::identity::NodeIdentity,
     lineage: &WorkspaceLineage,
-) -> Result<()> {
+) -> Result<bool> {
     let Some(workspace_id) = lineage
         .workspace_id
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
     else {
-        return Ok(());
+        return Ok(true);
     };
     let principal_did = agent_identity.did();
     let access = completion_access(node, agent_identity, principal_did)?;
@@ -582,7 +583,7 @@ pub async fn materialize_workspace_binding(
                     .lifecycle_state
                     .context("workspace binding request is missing its lifecycle state")?;
                 if !request_bindable(state) {
-                    return Ok(());
+                    return Ok(false);
                 }
                 let response = txn
                     .execute(&super::overlay::isolated_workspace_record_query(
@@ -673,7 +674,7 @@ pub async fn materialize_workspace_binding(
                 } else {
                     false
                 };
-                match admit_workspace_binding(
+                let created = match admit_workspace_binding(
                     super::binding::BindingWorkspace {
                         workspace_id,
                         owner_node_did: &workspace.owner_node_did,
@@ -686,7 +687,7 @@ pub async fn materialize_workspace_binding(
                     authority.may_write_git_metadata(),
                     release_previous,
                 )? {
-                    AdmitBinding::Reuse(_) => {}
+                    AdmitBinding::Reuse(_) => false,
                     AdmitBinding::Create { binding, release } => {
                         if matches!(
                             authority,
@@ -749,16 +750,18 @@ pub async fn materialize_workspace_binding(
                             )
                             .await?;
                         }
+                        true
                     }
-                }
-                if state == RequestLifecycleState::WorkspaceBindingPending {
-                    crate::request::lifecycle::materialize::activate_workspace_bound_in_txn(
+                };
+                if created || state == RequestLifecycleState::WorkspaceBindingPending {
+                    crate::request::lifecycle::materialize::write_workspace_bound_in_txn(
                         txn,
                         request_doc_id,
+                        state,
                     )
                     .await?;
                 }
-                Ok(())
+                Ok(true)
             })
         })
         .await
@@ -863,15 +866,27 @@ pub(super) async fn load_repository_with_access(
     repository_id: &str,
     node_did: &str,
 ) -> Result<RepositoryPlacementRef> {
-    let response = access
-        .execute(&repository_query(repository_id, node_did))
+    let mut response = access
+        .execute_configuration(
+            node_did,
+            &repository_query(repository_id, node_did),
+            &["RepositoryPlacement"],
+        )
         .await?;
+    for row in response["data"]["RepositoryPlacement"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_object_mut)
+    {
+        row.remove("_docID");
+    }
     selected_repository(decode_access_rows(&response, "RepositoryPlacement")?)
 }
 
 fn repository_query(repository_id: &str, node_did: &str) -> String {
     format!(
-        r#"{{ RepositoryPlacement(filter: {{repository_id: {{_eq:"{}"}},node_did: {{_eq:"{}"}}}},limit:2) {{repository_id node_did host_path enabled}} }}"#,
+        r#"{{ RepositoryPlacement(filter: {{repository_id: {{_eq:"{}"}},node_did: {{_eq:"{}"}}}},limit:2) {{_docID repository_id node_did host_path enabled}} }}"#,
         escape_graphql_string(repository_id),
         escape_graphql_string(node_did)
     )

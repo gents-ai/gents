@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -8,6 +8,7 @@ use nuclei::sync::oneshot;
 
 use crate::request::hooks::effect::{Access, DocRef, Effect, Manifest, Row, Write};
 use crate::request::hooks::hook::{Hook, Outcome, Query};
+use crate::request::hooks::registry::RequestTerminal;
 use crate::request::hooks::stage::{ApplyFailure, HookError, Host};
 use crate::request::interrupt::InterruptChangeFeed;
 use crate::session::output::replay_request::{ReplayRequestFacts, ReplayRequestReader};
@@ -337,6 +338,57 @@ where
             value: value.clone(),
             effects: effects.clone(),
         }
+    }
+}
+
+/// A terminal plugin that refuses its staging, so that it is owed, until
+/// [`Self::accept`], and then records each event it stages.
+pub(crate) struct TerminalRecorder {
+    manifest: Manifest,
+    refusing: AtomicBool,
+    events: Mutex<Vec<RequestTerminal>>,
+}
+
+impl TerminalRecorder {
+    pub(crate) fn refusing() -> Self {
+        Self {
+            manifest: Manifest {
+                name: "terminal-recorder",
+                owns: Vec::new(),
+                bound: 0,
+                history: Vec::new(),
+            },
+            refusing: AtomicBool::new(true),
+            events: Mutex::default(),
+        }
+    }
+
+    pub(crate) fn accept(&self) {
+        self.refusing.store(false, Ordering::SeqCst);
+    }
+
+    pub(crate) fn events(&self) -> Vec<RequestTerminal> {
+        self.events.lock().unwrap().clone()
+    }
+}
+
+impl Hook<RequestTerminal> for TerminalRecorder {
+    type Value = ();
+
+    fn manifest(&self) -> &Manifest {
+        &self.manifest
+    }
+
+    fn reads(&self, _event: &RequestTerminal) -> Vec<Query> {
+        Vec::new()
+    }
+
+    fn decide(&self, event: &RequestTerminal, _rows: &[Vec<Row>]) -> Outcome<()> {
+        if self.refusing.load(Ordering::SeqCst) {
+            return Outcome::Refuse("not accepting".into());
+        }
+        self.events.lock().unwrap().push(event.clone());
+        Outcome::proceed(())
     }
 }
 

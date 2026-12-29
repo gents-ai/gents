@@ -6,12 +6,7 @@
    the contributed footer rows, then Nodes. */
 import { useMemo, type ComponentType, type ReactNode } from "react";
 import {
-  CircleCheck,
-  CircleHelp,
-  CircleX,
-  Flag,
   History,
-  Inbox,
   Package,
   Pin,
   Play,
@@ -27,11 +22,9 @@ import {
   isOn,
   usePreferences,
   useNavLayout,
-  type ListedCount,
   type NavLayout,
   type RecentCount,
 } from "@/ui/preferences";
-import { TRIAGE, type Triage } from "@/ui/screens/mailbox-triage";
 import {
   isListed,
   SECTIONS,
@@ -113,17 +106,6 @@ export const APP_NAV_ROWS: readonly NavRow[] = [
     own: true,
   },
   {
-    id: "mailbox",
-    label: "Mailbox",
-    command: "mailbox.stack",
-    icon: <Inbox className="size-4" />,
-    to: { name: "mailbox" },
-    active: (route) => route.name === "mailbox",
-    count: (ctx) => ctx.mailboxCount,
-    placement: "primary",
-    own: true,
-  },
-  {
     id: "packs",
     label: "Packs",
     command: "page.packs",
@@ -163,7 +145,7 @@ export type Arrangeable = { id: string; label: string; optional?: boolean };
 
 /** the panel's lists of sessions; the rail has no room for them */
 export type NavSection = Arrangeable & {
-  id: "pinned" | "recent" | "node-list" | MailboxSection;
+  id: "pinned" | "recent" | "node-list";
   icon: ReactNode;
   /** what the section belongs to, for sections that only make sense as
       part of something larger */
@@ -172,30 +154,6 @@ export type NavSection = Arrangeable & {
 
 /** a family of entries, offered together and named where each is listed */
 export type EntryGroup = { id: string; label: string; icon: ReactNode };
-
-const MAILBOX_GROUP: EntryGroup = {
-  id: "mailbox",
-  label: "Mailbox",
-  icon: <Inbox className="size-4" />,
-};
-
-/** a mailbox category, listed under the Mailbox page's name for it, or
-    every open item */
-export type MailboxSection = `mailbox-${Triage | "all"}`;
-
-const MAILBOX_ICONS: Record<Triage, ReactNode> = {
-  decide: <CircleHelp className="size-4" />,
-  wrong: <CircleX className="size-4" />,
-  look: <Flag className="size-4" />,
-  done: <CircleCheck className="size-4" />,
-};
-
-export const mailboxGroupOf = (id: string): Triage | "all" | null =>
-  id === "mailbox-all"
-    ? "all"
-    : id.startsWith("mailbox-")
-      ? (TRIAGE.find((t) => `mailbox-${t.key}` === id)?.key ?? null)
-      : null;
 
 export const NAV_SECTIONS: readonly NavSection[] = [
   { id: "pinned", label: "Pinned", icon: <Pin className="size-4" /> },
@@ -207,26 +165,10 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     icon: <Waypoints className="size-4" />,
     optional: true,
   },
-  {
-    id: "mailbox-all",
-    label: "All",
-    icon: <Inbox className="size-4" />,
-    optional: true,
-    group: MAILBOX_GROUP,
-  },
-  ...TRIAGE.map((t): NavSection => ({
-    id: `mailbox-${t.key}`,
-    label: t.label,
-    icon: MAILBOX_ICONS[t.key],
-    optional: true,
-    group: MAILBOX_GROUP,
-  })),
 ];
 
 export const DEFAULT_RECENT: RecentCount = 8;
-export const DEFAULT_LISTED: ListedCount = 5;
 
-/** the sections the panel draws, in order, and how many recent sessions */
 /** the panel's sections and the person's dividers between them, in
     default order */
 export function useNavSectionCandidates(): (NavSection | NavDivider)[] {
@@ -237,8 +179,6 @@ export function useNavSectionCandidates(): (NavSection | NavDivider)[] {
 export function useNavSections(): {
   sections: (NavSection | NavDivider)[];
   recent: RecentCount;
-  /** how many items a mailbox section lists */
-  listed: (id: string) => ListedCount;
 } {
   const layout = useNavLayout();
   const candidates = useNavSectionCandidates();
@@ -247,7 +187,6 @@ export function useNavSections(): {
       .filter(({ shown }) => shown)
       .map(({ row }) => row),
     recent: layout.recent ?? DEFAULT_RECENT,
-    listed: (id) => layout.listed?.[id] ?? DEFAULT_LISTED,
   };
 }
 

@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use gents_protocol::session::SESSION_SCOPE_FIELDS;
+use gents_protocol::session::{FILED_UNDER_ID, SESSION_SCOPE_FIELDS};
 
 use super::*;
 use gents_protocol::goal_names::GOAL_TRIGGER_KIND;
@@ -45,15 +45,28 @@ pub(super) fn manifest() -> Manifest {
     }
 }
 
+fn session_read(node_did: &str, session_id: &str) -> Query {
+    Query::select("AgentSession", SESSION_SCOPE_FIELDS)
+        .eq("node_did", node_did)
+        .eq("session_id", session_id)
+        .limit(2)
+}
+
+/// Whether a row read with [`FILED_UNDER_ID`] is filed under `session`,
+/// decided before the row is decoded.
+fn filed_under(row: &Row, session: &SessionOwnerRow) -> bool {
+    row.value
+        .get(FILED_UNDER_ID)
+        .and_then(serde_json::Value::as_str)
+        == Some(session.doc_id.as_str())
+}
+
 /// The session row and the session's Goal rows: the reads from which the
 /// canonical Goal of a session is resolved without a second round.
 pub(super) fn canonical_goal_reads(node_did: &str, session_id: &str) -> [Query; 2] {
     [
-        Query::select("AgentSession", SESSION_SCOPE_FIELDS)
-            .eq("node_did", node_did)
-            .eq("session_id", session_id)
-            .limit(2),
-        Query::select("Goal", format!("{GOAL_FIELDS} session_doc_id"))
+        session_read(node_did, session_id),
+        Query::select("Goal", format!("{GOAL_FIELDS} {FILED_UNDER_ID}"))
             .eq("node_did", node_did)
             .eq("session_id", session_id),
     ]
@@ -84,12 +97,7 @@ pub(super) fn canonical_goal<'a>(
     };
     let mut canonical = Vec::new();
     for row in goals {
-        if row
-            .value
-            .get("session_doc_id")
-            .and_then(serde_json::Value::as_str)
-            != Some(session.doc_id.as_str())
-        {
+        if !filed_under(row, &session) {
             continue;
         }
         let goal: GoalDocument = serde_json::from_value(row.value.clone())
@@ -188,6 +196,7 @@ impl PauseOnHalt {
             }),
             crate::triggers::lifecycle_hooks::settle_goal_outcomes(
                 &goal.node_did,
+                &goal.session_id,
                 &goal.goal_id,
                 paused.status.as_str(),
                 &event.at,
@@ -236,8 +245,11 @@ impl RestageOnResume {
         if state.status != GoalStatus::Paused {
             return Ok(Vec::new());
         }
+        let session = canonical_session(&event.session_id, sessions)?
+            .context("the resumed session is not visible")?;
         let requests = requests
             .iter()
+            .filter(|row| filed_under(row, &session))
             .map(|row| serde_json::from_value::<AgentRequestRow>(row.value.clone()))
             .collect::<std::result::Result<Vec<_>, _>>()
             .context("decoding the session's requests")?;
@@ -308,11 +320,17 @@ impl Hook<SessionResume> for RestageOnResume {
         vec![
             session,
             goals,
-            Query::select("AgentRequest", request_head::request_selection_fields())
-                .eq("node_did", event.node_did.clone())
-                .eq("session_id", event.session_id.clone())
-                .order_by("created_at", Direction::Descending)
-                .order_by("request_id", Direction::Descending),
+            Query::select(
+                "AgentRequest",
+                format!(
+                    "{} {FILED_UNDER_ID}",
+                    request_head::request_selection_fields()
+                ),
+            )
+            .eq("node_did", event.node_did.clone())
+            .eq("session_id", event.session_id.clone())
+            .order_by("created_at", Direction::Descending)
+            .order_by("request_id", Direction::Descending),
         ]
     }
 
@@ -430,8 +448,14 @@ impl ClaimFence {
             bail!("Goal claim fence was not shown its declared rows");
         };
         let goal = canonical_goal(&request.session_id, sessions, goals)?.map(|(goal, _)| goal);
+        let session = canonical_session(&request.session_id, sessions)?;
         let requests = requests
             .iter()
+            .filter(|row| {
+                session
+                    .as_ref()
+                    .is_some_and(|session| filed_under(row, session))
+            })
             .map(|row| serde_json::from_value::<AgentRequestRow>(row.value.clone()))
             .collect::<std::result::Result<Vec<_>, _>>()?;
         if client_goal {
@@ -496,7 +520,10 @@ impl Hook<ClaimCandidate> for ClaimFence {
             goals,
             Query::select(
                 "AgentRequest",
-                gents_protocol::request_admission::SIGNED_REQUEST_FIELDS,
+                format!(
+                    "{} {FILED_UNDER_ID}",
+                    gents_protocol::request_admission::SIGNED_REQUEST_FIELDS
+                ),
             )
             .eq("node_did", request.node_did.clone())
             .eq("session_id", request.session_id.clone()),
@@ -629,6 +656,7 @@ impl TaskGoalAssignment {
             );
             effects.push(crate::triggers::lifecycle_hooks::settle_goal_outcomes(
                 &goal.node_did,
+                &goal.session_id,
                 &goal.goal_id,
                 &goal.status,
                 at,
@@ -645,6 +673,7 @@ impl TaskGoalAssignment {
                 let mut value = serde_json::json!({
                     "goal_id": deterministic_goal_id(&request.node_did, &request.session_id),
                     "session_id": request.session_id,
+                    "_filed_underID": session.doc_id,
                     "session_doc_id": session.doc_id,
                     "agent_did": session.session.agent_did,
                     "creator_did": creator,
@@ -747,6 +776,7 @@ impl TaskGoalAssignment {
         ));
         effects.push(crate::triggers::lifecycle_hooks::settle_goal_outcomes(
             &assigned.node_did,
+            &assigned.session_id,
             &assigned.goal_id,
             "Task Goal assignment replaced",
             at,
@@ -934,13 +964,18 @@ impl AssignmentScope {
     fn retained(event: &QueueScopeAsk, rows: &[Vec<Row>]) -> Result<Vec<GoalDocument>> {
         match rows {
             [] => Ok(Vec::new()),
-            [history] => request_assignment::latest_assignment_goals(
-                &history::assignment_versions_from_rows(
-                    &event.node_did,
-                    &event.session_id,
-                    history,
-                )?,
-            ),
+            [sessions, history] => {
+                let Some(session) = canonical_session(&event.session_id, sessions)? else {
+                    return Ok(Vec::new());
+                };
+                request_assignment::latest_assignment_goals(
+                    &history::assignment_versions_from_rows(
+                        &event.node_did,
+                        &event.session_id,
+                        history.iter().filter(|row| filed_under(row, &session)),
+                    )?,
+                )
+            }
             _ => bail!("Goal queue scope was not shown its declared rows"),
         }
     }
@@ -988,10 +1023,10 @@ impl Hook<QueueScopeAsk> for AssignmentScope {
             &Self::assignments(event, Vec::new()),
             &event.asked,
         ) {
-            vec![history::assignment_history_read(
-                &event.node_did,
-                &event.session_id,
-            )]
+            vec![
+                session_read(&event.node_did, &event.session_id),
+                history::assignment_history_read(&event.node_did, &event.session_id),
+            ]
         } else {
             Vec::new()
         }
@@ -1029,6 +1064,8 @@ pub fn register(registry: &mut Registry) {
     }));
 }
 
+#[cfg(test)]
+mod canonical_goal_tests;
 #[cfg(test)]
 mod goal_assignment_wakes_tests;
 #[cfg(test)]
