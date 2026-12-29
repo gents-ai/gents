@@ -31,6 +31,16 @@ class ValidatorEndpoints(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "Duplicate loopback port 4000"):
                 self.network.initialize()
 
+    def test_unconfirmed_grant_must_remain_invisible_on_both_survivors(self):
+        self.network.children = {2: Mock(), 3: Mock()}
+        transaction = "0x" + "a" * 64
+        timeout = CompletedProcess([], 1, "", f"receipt for {transaction} not available after 10 attempts")
+        with patch.object(self.network, "client_command", return_value=timeout), patch.object(
+            self.network, "client", side_effect=lambda index, group, *args: None if group == "tx" else {"allowed": index == 3}
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Validator 3.*access"):
+                self.network.write_without_quorum(3, "signer", ("policy", "collection", "doc"), "reader")
+
     def test_outage_requires_a_live_matching_endpoint_with_a_stable_head(self):
         self.network.chain = 9001
         self.network.urls = ["http://127.0.0.1:4000"]
