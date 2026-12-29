@@ -137,26 +137,38 @@ def measure(manifest, manifest_dir, root, llvm_cov, inventory=None):
     return report(inventory, runs)
 
 
+def overlaps(selection, run):
+    tests = selection.get(run.binary)
+    return tests is not None and (run.test is None or None in tests or run.test in tests)
+
+
 def report(inventory, runs):
     ordered = sorted(runs, key=lambda run: (run.seconds, run.binary, run.test or ""))
     uncovered = Coverage(inventory.functions.copy(), inventory.lines.copy())
     candidates = []
+    retained = {}
+    replaced = {}
     for index, run in enumerate(ordered):
         uncovered.functions.difference_update(run.coverage.functions)
         uncovered.lines.difference_update(run.coverage.lines)
         if not run.coverage.functions and not run.coverage.lines:
+            continue
+        if overlaps(retained, run) or overlaps(replaced, run):
             continue
         cheaper = next(
             (
                 other for other in ordered[:index]
                 if other.seconds < run.seconds
                 and not (other.binary == run.binary and (other.test is None or run.test is None))
+                and not overlaps(replaced, other)
                 and run.coverage.functions <= other.coverage.functions
                 and run.coverage.lines <= other.coverage.lines
             ),
             None,
         )
         if cheaper is not None:
+            retained.setdefault(cheaper.binary, set()).add(cheaper.test)
+            replaced.setdefault(run.binary, set()).add(run.test)
             candidates.append({
                 "binary": run.binary,
                 "test": run.test,
