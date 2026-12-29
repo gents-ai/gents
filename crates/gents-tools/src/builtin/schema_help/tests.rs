@@ -705,6 +705,39 @@ async fn schema_recovery_help_and_grant_are_independent_of_config() {
             .await
             .is_ok());
     }
+    for missing_intent in [
+        json!({"argv":["collection","get"],"target_id":"Missing"}),
+        json!({"argv":["collection","preview","update"],"target_id":"Missing","options":{"patch":[{"op":"add","path":"/Missing/Fields/-","value":{"Name":"x","Kind":"String"}}]}}),
+        json!({"argv":["collection","preview","empty"],"target_id":"Missing"}),
+        json!({"argv":["collection","preview","remove"],"target_id":"Missing"}),
+    ] {
+        let error = call_raw(&tool, missing_intent.clone()).await.unwrap_err();
+        let body: Value = serde_json::from_str(&error).unwrap();
+        let msg = body["error"].as_str().unwrap();
+        assert!(
+            msg.contains("Missing") && msg.contains("not found"),
+            "{missing_intent}: {body}"
+        );
+        assert_eq!(
+            body["recovery"]["args"],
+            json!({"argv": ["schema", "collection", "list"]}),
+            "{missing_intent}: {body}"
+        );
+        assert!(call_raw(&tool, body["recovery"]["args"].clone())
+            .await
+            .is_ok());
+    }
+    let unknown_inventory_msg = collection_not_found_message("Missing", None);
+    assert!(
+        unknown_inventory_msg.contains("Missing")
+            && !unknown_inventory_msg.contains("no application collections are installed"),
+        "{unknown_inventory_msg}"
+    );
+    let truncated_msg = collection_not_found_message("Missing", Some((&["Alpha".to_owned()], 3)));
+    assert!(
+        truncated_msg.contains("Alpha") && truncated_msg.contains("(and 3 more)"),
+        "{truncated_msg}"
+    );
     let selection = ResolvedToolSelection {
         enable_self_config: true,
         self_config_categories: Some(vec!["automation".into()]),

@@ -889,7 +889,7 @@ pub(super) fn page(resource: &str) -> Option<Page> {
         "tools" => Page {
             what: "an agent's Tools: what it may use, in groups (tools grant).",
             commands: &["tools get|update|preview update  options.agent (default: the invoking agent); set/clear: groups"],
-            notes: "A group in set replaces that whole group: read it with tools get and send back what you keep. Under WorkspaceRoot policy, enabling host tools (host.files, host.bash, host.cli, or integrations.lsp) requires setting set.host.root to an admitted absolute workspace path (a sibling of host.files and host.bash, never inside host.files; inspect your own tools get for an admitted root). Selecting host tools and a root does not grant the selected Agent access to a published WorkspaceRoot covering that path. Only a User (the Node owner or an administrator) grants it, from their own client: gents config workspace-root grant-reader --path PUBLISHED_ROOT --agent-did AGENT_DID, where PUBLISHED_ROOT is the published root's path, not a descendant. No config or policy call grants it; agent create returns host_root_access with the exact command to give the User. A set that would drop existing settings is refused and names them; options.allow-drop with the group names drops them on purpose. Tools that more than one agent reaches are refused by default; options.shared = \"acknowledge\" edits them for every agent that selects them, and the receipt lists those agents and the new sha256. The acknowledgement waives only the sharing refusal: a shared edit still needs the agent catalog grant (category node). host.bash.mode selects bash (Off by default); execution_mode, argv prefixes and background_enabled only constrain it. For one approved write command use mode Unrestricted with allowed_argv_prefixes holding only that prefix; the process ceiling still applies. integrations.plugins[].job lets a plugin that declares job: true run job steps within its ceiling; absent means non-job verbs only, and a job-capable plugin is called by its plugin name — the name in its namespace/name coordinate — as a model tool. Its bounds, defaults and policy: [\"tools\",\"update\",\"--help\",\"integrations\"]; native document authorization governs updates.",
+            notes: "A group in set replaces that whole group: read it with tools get and send back what you keep. Under WorkspaceRoot policy, enabling host tools (host.files, host.bash, host.cli, or integrations.lsp) requires setting set.host.root to an admitted absolute workspace path (a sibling of host.files and host.bash, never inside host.files; inspect your own tools get for an admitted root). Selecting host tools and a root does not grant the selected Agent access to a published WorkspaceRoot covering that path. Only a User (the Node owner or an administrator) grants it, from their own client: gents config workspace-root grant-reader --path PUBLISHED_ROOT --agent-did AGENT_DID, where PUBLISHED_ROOT is the published root's path, not a descendant. No config or policy call grants it; agent create returns host_root_access with the exact command to give the User. A set that would drop existing settings is refused and names them; options.allow_drop with the group names drops them on purpose. Tools that more than one agent reaches are refused by default; options.shared = \"acknowledge\" edits them for every agent that selects them, and the receipt lists those agents and the new sha256. The acknowledgement waives only the sharing refusal: a shared edit still needs the agent catalog grant (category node). host.bash.mode selects bash (Off by default); execution_mode, argv prefixes and background_enabled only constrain it. For one approved write command use mode Unrestricted with allowed_argv_prefixes holding only that prefix; the process ceiling still applies. integrations.plugins[].job lets a plugin that declares job: true run job steps within its ceiling; absent means non-job verbs only, and a job-capable plugin is called by its plugin name — the name in its namespace/name coordinate — as a model tool. Its bounds, defaults and policy: [\"tools\",\"update\",\"--help\",\"integrations\"]; native document authorization governs updates.",
             next: "verify saved Tools restrictions and runtime_effective with agent get, then test in a fresh session of that agent.",
         },
         "profile" => Page {
@@ -939,16 +939,16 @@ pub(super) fn page(resource: &str) -> Option<Page> {
             next: "read back to confirm the targets are gone.",
         },
         "policy" => Page {
-            what: "node permissions, document relationships and permissions, and document access policies, acting as this agent (policy has no list verb; use policy get, or db schema collection get NAME for collection @policy bindings).",
+            what: "node permissions, document relationships and permissions, and document access policies, acting as this agent. policy check answers document permissions for this agent only; to inspect another subject's direct relationships on a document (direct tuples only — not inherited, owner, or admin effective permissions), use policy get --collection C --doc D (or policy check with --relation). policy has no list or preview verb; use policy get, or db schema collection get NAME for collection @policy bindings.",
             commands: &[
-                "policy get  options: subject (self or an agent DID), collection and doc to list a document's relationships",
-                "policy check  options: subject, and permission NAME (a node permission, or a relation or permission of this Node's document such as manage_agents), or collection, doc and relation or permission",
+                "policy get  options: subject (self or an agent DID), collection and doc to list a document's direct relationships only (does not evaluate owner, implied-relation, or admin effective permissions)",
+                "policy check  options: subject, and permission NAME — e.g. node permissions (read-document, add-dac-policy, add-dac-relation), Node document permissions/relations (manage_agents, nodes#administrator), or application document permissions (read, update, delete) with --collection C --doc D (this agent only; for another subject's direct relationships use policy get --collection C --doc D or --relation)",
                 "policy explain  same options as check; when denied, names the grant that would allow it",
-                "policy grant | revoke  same options as check; acts as this agent",
+                "policy grant | revoke  same options as check; acts as this agent (no preview verb — applies directly)",
                 "policy create  options.definition: {name, resources: [{name, relations: [{name, types, manages?}], permissions: [{name, relations, parents?: [{relation, permission}]}]}]}",
             ],
             notes: "Tools decide which collections an agent may reach; a document @policy and policy grant enforce which documents each identity reads or changes across every tool. Before promising sharing limits, check `db` help `schema collections policy` and `p2p scope`, and verify every restriction with both an allowed and a denied identity.\nDelegation is held-bounded: you can grant or revoke only what you hold, never admin-class permissions (bypass-dac, NAC relation changes, enable/disable/purge) and never a wildcard subject. Reading another identity's node permissions needs NacStatus or admin. Subjects are DIDs; display names are not resolved. You can revoke what you can grant, except a relation of an AgentSession. Receipts give the answer, the access after the change, the call that undoes it, and assumptions.\ncreate: each resource declares read, update and delete; types are actor, a resource, or RESOURCE->RELATION; manages? (optional) lists co-relations of the same resource that can grant/revoke it, never permissions; owner (document creator) is implicit, never declare it or put \"owner\" in permissions[].relations.",
-            next: "policy get to see what you hold; policy check --permission NAME to test one permission.",
+            next: "policy get to see what you hold (or policy get --collection C --doc D for direct document relationships); policy check --permission NAME (e.g. read-document, add-dac-policy, manage_agents) to test one permission.",
         },
         "page" => Page {
             what: "a desktop page held on this node: one ES module, optional CSS and datastore grants. Use compiled ESM for page create/update. Source pages, ux lint/preview and pack build compile TypeScript/JSX with oxc.",
@@ -1540,10 +1540,34 @@ mod pack_page_tests {
             "`script`",
             "do not shell out to the `gents` CLI",
             "`~/.gents/` internals",
+            "DatastoreToolSurface",
+            "`workflow` (via `script`, when `gents/dynamic_workflows` is enabled)",
+            "probe or smoke-test rows",
         ] {
             assert!(
                 prompt.contains(phrase),
                 "engineer.md missing {phrase:?}: {prompt}"
+            );
+        }
+    }
+
+    #[test]
+    fn policy_help_leads_with_self_only_check_and_example_permissions() {
+        let policy = super::page("policy").expect("policy help page");
+        assert!(
+            policy
+                .what
+                .contains("policy check answers document permissions for this agent only")
+                && policy.what.contains("direct relationships")
+                && policy.what.contains("policy get --collection C --doc D"),
+            "{}",
+            policy.what
+        );
+        let commands_text = policy.commands.join("\n");
+        for example in ["read-document", "add-dac-policy", "manage_agents"] {
+            assert!(
+                commands_text.contains(example),
+                "policy help commands missing example {example:?}: {commands_text}"
             );
         }
     }
