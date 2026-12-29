@@ -52,10 +52,22 @@ def score(record):
     empty = repeated = 0
     tool_calls = []
     results_per_turn = []
+    prefixes, users, cached, reductions = [], [], [], []
+    previous = previous_keys = None
     for turn, call in enumerate(calls, 1):
         output = call.get("output") or {}
         tool_calls.append(sum(len(item.get("tool_calls", [])) for item in output.get("wire", [])))
         messages = call["request"]["messages"]
+        retained = 0
+        for old, new in zip(previous or [], messages):
+            if old != new:
+                break
+            retained += 1
+        prefixes.append(None if previous is None else retained)
+        reductions.append(None if previous is None else call["reduction_keys"] != previous_keys)
+        previous, previous_keys = messages, call["reduction_keys"]
+        users.append(any(message["role"] == "user" for message in messages))
+        cached.append((call.get("usage") or {}).get("cached_input_tokens"))
         searches = []
         for message in messages:
             if message["role"] == "assistant":
@@ -91,6 +103,10 @@ def score(record):
         "evidence": {"A": NOTES[0] in evidence, "B": NOTES[1] in evidence},
         "first_turn_with_both": first_evidence,
         "tool_calls_per_turn": tool_calls,
+        "retained_prefix_messages": prefixes,
+        "user_message_present": users,
+        "reduction_changed": reductions,
+        "cached_input_tokens_per_turn": cached,
         "search_results_per_turn": results_per_turn,
         "distinct_versions": len(versions),
         "empty_searches": empty,
