@@ -350,6 +350,13 @@ pub static ORDINARY_INDEXES: &[OrdinaryIndex<'static>] = &[
             desc("request_id"),
         ],
     },
+    // Every session has an interrupt record, so the sweep for recent interrupts
+    // must not read them all.
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::AGENT_SESSION_INTERRUPT_NAME,
+        name: "AgentSessionInterrupt_node_interrupted",
+        fields: &[asc("node_did"), desc("interrupted_at")],
+    },
     OrdinaryIndex {
         collection: gents_protocol::schemas::TRIGGER_FIRE_NAME,
         name: "TriggerFire_owner_emit_created",
