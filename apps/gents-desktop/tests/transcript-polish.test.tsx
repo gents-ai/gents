@@ -452,6 +452,7 @@ describe("activity status", () => {
       )?.label;
     expect(label([current, edit])).toBe("Editing file…");
     expect(label([shell])).toBe("Running command…");
+    expect(label([{ ...shell, statusKind: "success" }])).toBe("Working…");
     expect(label([shell], "waiting")).toBe("Waiting for command…");
     expect(label([shell], "awaiting_provider")).toBe("Waiting for provider…");
     expect(label([shell, current])).toBe("Running 2 tools…");

@@ -1,11 +1,12 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AgentScreen } from "@/ui/screens/agent/AgentScreen";
-import { navigate } from "@/ui/lib/router";
+import { interceptNavClicks, navigate } from "@/ui/lib/router";
 import { node, renderIn, renderRouted, testApp } from "./app-fixture";
+import { createDesktopUiHarness } from "./ui-harness/desktopHarness";
 
 describe("switching nodes on the configuration screen", () => {
   it("drops a draft opened on the previous node", async () => {
@@ -72,6 +73,47 @@ describe("moving within the configuration screen", () => {
     } finally {
       scrolled.restore();
     }
+  });
+});
+
+describe("opening a document from its section", () => {
+  /* the app's own links, on the documents the UI harness starts with */
+  let stopLinks = () => {};
+  beforeEach(() => void (stopLinks = interceptNavClicks()));
+  afterEach(() => stopLinks());
+  async function openSection(section: string) {
+    const { adapter } = createDesktopUiHarness();
+    const snapshot = await adapter.fetchDesktopSnapshot();
+    const { nodeDid } = snapshot.client!.deployments[0]!;
+    return renderRouted(
+      testApp({ api: adapter, snapshot }),
+      { name: "agent", nodeDid, section },
+      (route) =>
+        route.name === "agent" ? (
+          <TooltipProvider>
+            <AgentScreen
+              nodeDid={route.nodeDid}
+              section={route.section}
+              item={route.item}
+            />
+          </TooltipProvider>
+        ) : null,
+    );
+  }
+
+  it("opens a provider's backend from its profile count", async () => {
+    const { nav } = await openSection("profiles");
+    await userEvent.click(screen.getByRole("button", { name: "1 profile" }));
+    expect(nav().route).toMatchObject({ item: "backend-openai" });
+    expect(screen.getByRole("combobox", { name: "Tags" })).toBeVisible();
+  });
+
+  it("opens a skill in its editor, with the tools it depends on", async () => {
+    await openSection("skills");
+    await userEvent.click(screen.getByRole("link", { name: /Fleet summary/ }));
+    expect(screen.getByRole("textbox", { name: "Tool dependencies" })).toBeVisible();
+    expect(screen.getByText("mcp-observability.fleet_status")).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Tags" })).toBeVisible();
   });
 });
 

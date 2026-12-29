@@ -19,25 +19,25 @@ export const WEBKIT_DESKTOP_SPEC_PATTERN =
 /* Optional per-spec median CPU-seconds sampled on hosted ubuntu-latest CI
    runners (runs 52166276838, 52165433688, 52167513388). Membership always
    comes from scanning tests/playwright/*.spec.ts; unmeasured specs fall back
-   to fallbackSpecWeight and deleted specs here are ignored. */
+   to fallbackSpecWeight and deleted specs here are ignored. A spec that loses
+   tests keeps its sampled weight times the share of its time that is left. */
 export const MEASURED_SPEC_WEIGHTS: Readonly<Record<string, SpecWeight>> = {
   "active-node.spec.ts": { webkit: 0, chromium: 16 },
   "attachments.spec.ts": { webkit: 21, chromium: 79 },
   "browser-see-through.spec.ts": { webkit: 0, chromium: 8 },
-  "chat-delivery.spec.ts": { webkit: 0, chromium: 46 },
+  "chat-delivery.spec.ts": { webkit: 0, chromium: 23 },
   "composer-chips.spec.ts": { webkit: 59, chromium: 140 },
-  "composer-history.spec.ts": { webkit: 36, chromium: 149 },
-  "composer-no-autocorrect.spec.ts": { webkit: 0, chromium: 12 },
-  "desktop-first-run.spec.ts": { webkit: 0, chromium: 156 },
-  "desktop-shell.spec.ts": { webkit: 0, chromium: 357 },
+  "composer-history.spec.ts": { webkit: 26, chromium: 107 },
+  "desktop-first-run.spec.ts": { webkit: 0, chromium: 54 },
+  "desktop-shell.spec.ts": { webkit: 0, chromium: 269 },
   "desktop-window-size.spec.ts": { webkit: 0, chromium: 78 },
   "editor-sheet-wheel.spec.ts": { webkit: 17, chromium: 20 },
-  "goal-delivery.spec.ts": { webkit: 0, chromium: 44 },
+  "goal-delivery.spec.ts": { webkit: 0, chromium: 22 },
   "long-transcript.spec.ts": { webkit: 0, chromium: 15 },
   "mobile-interactions.spec.ts": { webkit: 29, chromium: 40 },
   "onboarding-layout.spec.ts": { webkit: 9, chromium: 14 },
   "own-viewport-guard.spec.ts": { webkit: 0, chromium: 8 },
-  "panel-picker.spec.ts": { webkit: 0, chromium: 9 },
+  "panel-picker.spec.ts": { webkit: 0, chromium: 6 },
   "plugin-window-packs.spec.ts": { webkit: 15, chromium: 79 },
   "remote-config-readonly.spec.ts": { webkit: 0, chromium: 10 },
   "sessions-window.spec.ts": { webkit: 32, chromium: 88 },
@@ -47,15 +47,12 @@ export const MEASURED_SPEC_WEIGHTS: Readonly<Record<string, SpecWeight>> = {
   "sidebar-narrow.spec.ts": { webkit: 0, chromium: 18 },
   "storage-recovery.spec.ts": { webkit: 0, chromium: 12 },
   "text-selection.spec.ts": { webkit: 0, chromium: 13 },
-  "transcript-compaction.spec.ts": { webkit: 4, chromium: 14 },
-  "transcript-day-markers.spec.ts": { webkit: 3, chromium: 11 },
   "transcript-dock.spec.ts": { webkit: 73, chromium: 41 },
   "transcript-find-cost.spec.ts": { webkit: 0, chromium: 0 },
   "transcript-find.spec.ts": { webkit: 36, chromium: 35 },
   "transcript-follow.spec.ts": { webkit: 123, chromium: 67 },
   "transcript-group-header.spec.ts": { webkit: 39, chromium: 18 },
   "transcript-intent.spec.ts": { webkit: 60, chromium: 0 },
-  "transcript-notices.spec.ts": { webkit: 30, chromium: 61 },
   "transcript-older-pages.spec.ts": { webkit: 96, chromium: 40 },
   "transcript-open-at-message.spec.ts": { webkit: 17, chromium: 11 },
   "transcript-return.spec.ts": { webkit: 24, chromium: 12 },
@@ -67,7 +64,7 @@ export const MEASURED_SPEC_WEIGHTS: Readonly<Record<string, SpecWeight>> = {
   "transcript-turns.spec.ts": { webkit: 44, chromium: 27 },
   "transcript-wheel.spec.ts": { webkit: 21, chromium: 16 },
   "transcript-window.spec.ts": { webkit: 86, chromium: 30 },
-  "turn-changes.spec.ts": { webkit: 54, chromium: 184 },
+  "turn-changes.spec.ts": { webkit: 41, chromium: 139 },
   "ux-sandbox.spec.ts": { webkit: 24, chromium: 62 },
 };
 

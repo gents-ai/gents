@@ -765,6 +765,129 @@ describe("add another account", () => {
   );
 });
 
+describe("choosing a model in setup", () => {
+  /* a node that is up, with `provider` chosen */
+  async function choose(provider: ProviderId) {
+    const harness = createDesktopUiHarness({ scenario: "empty-fleet" });
+    const { nodeDid } = await harness.adapter.initLocalStandardRuntime({
+      label: "Forge",
+      dangerouslyOverwrite: false,
+      reset: false,
+    });
+    const { api, app } = setup({}, harness);
+    const onDone = vi.fn();
+    renderIn(
+      app,
+      <SetupScreen initialStep="inference" nodeDid={nodeDid} onDone={onDone} />,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId(`setup-provider-${provider}`));
+    return { api, onDone, user };
+  }
+  const connect = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole("button", { name: "Connect and find models" }));
+    await user.click(
+      await screen.findByRole("option", { name: "GLM-5.3-Flash-NVFP4" }),
+    );
+  };
+  const savedProfile = (api: DesktopApiAdapter) =>
+    vi.mocked(api.applyConfigComponents).mock.calls.at(-1)![0].document
+      .inference_profiles?.[0];
+
+  it("starts a Claude model at its own token limits and saves the effort chosen", async () => {
+    const { api, onDone, user } = await choose("anthropic");
+    await user.click(await screen.findByRole("option", { name: "claude-sonnet-5" }));
+    expect(screen.getByTestId("inference-settings-later")).toHaveTextContent(
+      "Reasoning effort high",
+    );
+    expect(screen.queryByRole("combobox", { name: "Reasoning effort" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Advanced settings" }));
+    await user.click(screen.getByRole("combobox", { name: "Reasoning effort" }));
+    await user.click(await screen.findByRole("option", { name: "xhigh" }));
+    expect(screen.getByLabelText("Context window")).toHaveValue(1_000_000);
+    expect(screen.getByLabelText("Max output tokens")).toHaveValue(64_000);
+    await user.click(screen.getByTestId("setup-save-inference"));
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(savedProfile(api)).toMatchObject({
+      model_name: "claude-sonnet-5",
+      reasoning_effort: "xhigh",
+      context_window: 1_000_000,
+      max_output_tokens: 64_000,
+    });
+  });
+
+  it("refuses a Codex context window past the model's limit, and saves one at it", async () => {
+    const { api, onDone, user } = await choose("openai");
+    const sol = () => screen.findByRole("option", { name: "gpt-5.6-sol" });
+    await user.click(await sol());
+    expect(screen.queryByRole("listbox", { name: "Advertised models" })).toBeNull();
+    expect(
+      screen.queryByRole("textbox", { name: "Search advertised models" }),
+    ).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Advanced settings" }));
+    await user.click(screen.getByRole("combobox", { name: "Reasoning effort" }));
+    await user.click(await screen.findByRole("option", { name: "high" }));
+    expect(screen.getByRole("region", { name: "Model selection" })).toHaveTextContent(
+      "max output set by the provider",
+    );
+    await user.click(screen.getByRole("button", { name: "Change model" }));
+    expect(screen.getByRole("listbox", { name: "Advertised models" })).toBeVisible();
+    await user.click(await sol());
+    await user.click(screen.getByRole("button", { name: "Advanced settings" }));
+    const context = screen.getByLabelText(/Context window/);
+    expect(context).toHaveValue(272_000);
+    expect(context).toHaveAttribute("max", "872000");
+    await user.clear(context);
+    await user.type(context, "872001");
+    await user.click(screen.getByTestId("setup-save-inference"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Context window must be between 1 and 872000",
+    );
+    expect(api.applyConfigComponents).not.toHaveBeenCalled();
+    expect(onDone).not.toHaveBeenCalled();
+    await user.clear(context);
+    await user.type(context, "872000");
+    await user.click(screen.getByTestId("setup-save-inference"));
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(savedProfile(api)).toMatchObject({
+      model_name: "gpt-5.6-sol",
+      context_window: 872_000,
+    });
+  });
+
+  it("drops the model and its defaults when another provider is chosen", async () => {
+    const { user } = await choose("local");
+    await connect(user);
+    expect(screen.getByRole("region", { name: "Model defaults" })).toBeVisible();
+    await user.click(screen.getByTestId("setup-provider-openrouter"));
+    expect(screen.queryByRole("region", { name: "Model defaults" })).toBeNull();
+    expect(screen.getByLabelText("API key")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Connect and find models" }),
+    ).toBeDisabled();
+    await user.click(screen.getByTestId("setup-provider-local"));
+    expect(screen.getByRole("textbox", { name: "Endpoint" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Choose a model" })).toBeNull();
+    expect(screen.queryByTestId("setup-save-inference")).toBeNull();
+  });
+
+  it("keeps the model chosen when a save fails, and saves it on the next try", async () => {
+    const { api, onDone, user } = await choose("local");
+    vi.mocked(api.applyConfigComponents).mockRejectedValueOnce(
+      new Error("The agent could not save inference. Please retry."),
+    );
+    await connect(user);
+    await user.click(screen.getByTestId("setup-save-inference"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The agent could not save inference",
+    );
+    expect(onDone).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Change model" })).toBeVisible();
+    await user.click(screen.getByTestId("setup-save-inference"));
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+  });
+});
+
 describe("setup save", () => {
   it("completes on the first click when readiness arrives after five seconds", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
