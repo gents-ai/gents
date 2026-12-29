@@ -18,7 +18,7 @@ def export(turns, answer):
                  for message in messages if message["tool_call_id"] not in previous_ids]
         previous_ids.update(message["tool_call_id"] for message in messages)
         history = [{"role": "assistant", "tool_calls": tools}, *messages]
-        calls.append({"capture_scope": "inference.1", "request": {"messages": history}})
+        calls.append({"capture_scope": "inference.1", "reduction_keys": [], "request": {"messages": history}})
     for previous, current in zip(calls, calls[1:]):
         previous["output"] = {"wire": current["request"]["messages"][:1]}
     transcript = {"calls": calls, "model_turns": len(calls),
@@ -80,6 +80,22 @@ class MemoryBenchmarkTests(unittest.TestCase):
         record = export([[]], benchmark.EXPECTED)
         record["stages"][0]["transcript"]["final_output"]["wire"][0]["role"] = "tool"
         self.assertFalse(any(benchmark.score(record)["answers"].values()))
+
+    def test_continuation_measures_rewrites_without_exposing_prompt_text(self):
+        record = export([[], [], []], {})
+        calls = record["stages"][0]["transcript"]["calls"]
+        user = {"role": "user", "content": "private question"}
+        calls[0]["request"]["messages"] = [user]
+        calls[1]["request"]["messages"].insert(0, user)
+        calls[1]["usage"] = {"cached_input_tokens": 0}
+        calls[2]["reduction_keys"] = ["compact"]
+        calls[2]["usage"] = {"cached_input_tokens": 15}
+        result = benchmark.score(record)
+        self.assertEqual(result["retained_prefix_messages"], [None, 1, 0])
+        self.assertEqual(result["reduction_changed"], [None, False, True])
+        self.assertEqual(result["user_message_present"], [True, True, False])
+        self.assertEqual(result["cached_input_tokens_per_turn"], [None, 0, 15])
+        self.assertNotIn("private question", json.dumps(result))
 
     def test_refuse_redacted_or_partial_history(self):
         record = export([[], []], {})
