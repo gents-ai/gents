@@ -1,10 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryNavProvider } from "@gents/shell";
 import type {
   DesktopApiAdapter,
   DesktopClientSnapshot,
   DesktopSessionSnapshot,
+  SessionForkBeforeRequest,
 } from "@source-inc/gents-desktop-client";
 
 import { createChatActions } from "@/hooks/chatActions";
@@ -19,6 +20,7 @@ import { shellStores } from "./shell-fixture";
 import { pendingUserTurn, userMessage } from "./timeline-fixture";
 import { composerText } from "./composer-field";
 import { memorySendAttachments } from "./send-attachments-fixture";
+import { goalDeliveryStorage } from "./goal-delivery-storage";
 
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock("@/ui/screens/Markdown", () => ({
@@ -93,14 +95,18 @@ const branchButtons = () => screen.getAllByRole("button", { name: "Fork" });
 describe("edit an earlier message in a new branch", () => {
   it("forks before the message and opens the branch with its text in the composer", async () => {
     navigate.mockClear();
-    const fork = vi.fn().mockResolvedValue({ nodeDid: NODE, sessionId: "branch" });
+    const fork = vi.fn(async (request: SessionForkBeforeRequest) => ({
+      nodeDid: NODE,
+      sessionId: request.childSessionId,
+    }));
     const { app } = screenApp(fork);
 
     fireEvent.click(branchButtons()[1]!);
+    const branch = fork.mock.calls[0][0].childSessionId;
     await waitFor(() =>
       expect(navigate).toHaveBeenCalledWith({
         name: "session",
-        sessionId: "branch",
+        sessionId: branch,
         nodeDid: NODE,
       }),
     );
@@ -111,13 +117,13 @@ describe("edit an earlier message in a new branch", () => {
       clientDid: CLIENT,
       childSessionId: expect.any(String),
     });
-    expect(app.drafts.getState().drafts[sessionDraftKey(NODE, "branch")]).toBe(
+    expect(app.drafts.getState().drafts[sessionDraftKey(NODE, branch)]).toBe(
       "second ask",
     );
 
     act(() => {
-      app.stores.selection.setState({ sessionId: "branch" });
-      writeSession(app.stores.session, heldSession({ sessionId: "branch" }));
+      app.stores.selection.setState({ sessionId: branch });
+      writeSession(app.stores.session, heldSession({ sessionId: branch }));
     });
     const composer = screen.getByLabelText("Message");
     expect(composerText(composer)).toBe("second ask");
@@ -130,7 +136,7 @@ describe("edit an earlier message in a new branch", () => {
   it("disables the action while the fork is in flight", async () => {
     let resolve!: (result: { nodeDid: string; sessionId: string }) => void;
     const fork = vi.fn(
-      () =>
+      (_request: SessionForkBeforeRequest) =>
         new Promise((done) => {
           resolve = done;
         }),
@@ -139,7 +145,9 @@ describe("edit an earlier message in a new branch", () => {
 
     fireEvent.click(branchButtons()[0]!);
     await waitFor(() => expect(branchButtons()[0]).toBeDisabled());
-    await act(async () => resolve({ nodeDid: NODE, sessionId: "branch" }));
+    await act(async () =>
+      resolve({ nodeDid: NODE, sessionId: fork.mock.calls[0][0].childSessionId }),
+    );
     expect(branchButtons()[0]).toBeEnabled();
   });
 
@@ -200,6 +208,9 @@ describe("edit an earlier message in a new branch", () => {
 });
 
 describe("forkBeforeMessage", () => {
+  beforeEach(() => vi.stubGlobal("localStorage", goalDeliveryStorage()));
+  afterEach(() => vi.unstubAllGlobals());
+
   function harness(forkSessionBeforeMessage: ReturnType<typeof vi.fn>) {
     const stores = shellStores({ selection: { nodeDid: NODE, sessionId: "source" } });
     stores.client.setState({
@@ -223,7 +234,7 @@ describe("forkBeforeMessage", () => {
     return { actions, stores, reportFailure, refreshSnapshot };
   }
 
-  it("asks again for the same branch after a failure, and a fresh one after success", async () => {
+  it("recovers the same branch after a lost reply and reload, then starts a fresh one", async () => {
     const fork = vi
       .fn()
       .mockRejectedValueOnce(new Error("reply lost"))
@@ -231,25 +242,66 @@ describe("forkBeforeMessage", () => {
         nodeDid: NODE,
         sessionId: request.childSessionId,
       }));
-    const { actions, stores, reportFailure, refreshSnapshot } = harness(fork);
+    const { actions, reportFailure } = harness(fork);
 
     await expect(actions.forkBeforeMessage("source", "message-2")).rejects.toThrow(
       "reply lost",
     );
     expect(reportFailure).toHaveBeenCalledWith("Couldn’t start a branch: reply lost");
-    const recovered = await actions.forkBeforeMessage("source", "message-2");
-    const another = await actions.forkBeforeMessage("source", "message-2");
+    const reopened = harness(fork);
+    const recovered = await reopened.actions.forkBeforeMessage("source", "message-2");
+    const another = await reopened.actions.forkBeforeMessage("source", "message-2");
 
     const destinations = fork.mock.calls.map(([request]) => request.childSessionId);
     expect(destinations[1]).toBe(destinations[0]);
     expect(destinations[2]).not.toBe(destinations[0]);
     expect(recovered.sessionId).toBe(destinations[0]);
-    expect(stores.chat.getState().folders).toMatchObject({
+    expect(reopened.stores.chat.getState().folders).toMatchObject({
       source: "/work/project",
       [recovered.sessionId]: "/work/project",
       [another.sessionId]: "/work/project",
     });
-    expect(refreshSnapshot).toHaveBeenCalledTimes(2);
+    expect(reopened.refreshSnapshot).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps a lost fork reply scoped to its original client and message", async () => {
+    const fork = vi.fn().mockRejectedValue(new Error("reply lost"));
+    const { actions, stores } = harness(fork);
+    await expect(actions.forkBeforeMessage("source", "message-2")).rejects.toThrow();
+    await expect(actions.forkBeforeMessage("source", "message-1")).rejects.toThrow();
+    stores.client.setState({
+      snapshot: { client: { clientDid: "another-client" } } as DesktopClientSnapshot,
+    });
+    await expect(actions.forkBeforeMessage("source", "message-2")).rejects.toThrow();
+    const children = fork.mock.calls.map(([request]) => request.childSessionId);
+    expect(new Set(children).size).toBe(3);
+  });
+
+  it("retains the original destination after a mismatched reply", async () => {
+    const fork = vi
+      .fn()
+      .mockResolvedValueOnce({ nodeDid: NODE, sessionId: "another-branch" })
+      .mockImplementation(async (request: SessionForkBeforeRequest) => ({
+        nodeDid: NODE,
+        sessionId: request.childSessionId,
+      }));
+    const { actions, stores } = harness(fork);
+    await expect(actions.forkBeforeMessage("source", "message-2")).rejects.toThrow();
+    expect(stores.chat.getState().folders).toEqual({ source: "/work/project" });
+    await harness(fork).actions.forkBeforeMessage("source", "message-2");
+    expect(fork.mock.calls[1][0]).toEqual(fork.mock.calls[0][0]);
+  });
+
+  it("refuses to dispatch when the destination cannot be saved", async () => {
+    const fork = vi.fn();
+    const { actions } = harness(fork);
+    vi.spyOn(localStorage, "setItem").mockImplementationOnce(() => {
+      throw new Error("Storage is full");
+    });
+    await expect(actions.forkBeforeMessage("source", "message-2")).rejects.toThrow(
+      "Storage is full",
+    );
+    expect(fork).not.toHaveBeenCalled();
   });
 
   it("refuses without a running desktop client", async () => {
