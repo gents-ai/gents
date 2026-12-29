@@ -56,7 +56,6 @@ pub struct MessageSendInput {
     pub input: RequestInput<RequestAttachment>,
     pub delivery: DeliveryChoice,
     pub valid_until: Option<DateTime<Utc>>,
-    pub mailbox_item_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -73,7 +72,6 @@ pub struct MessageSendBody {
     pub input: RequestInput<RequestAttachment>,
     pub delivery: DeliveryChoice,
     pub valid_until: Option<DateTime<Utc>>,
-    pub mailbox_item_id: Option<String>,
 }
 
 impl MessageSendInput {
@@ -90,7 +88,6 @@ impl MessageSendInput {
                 input: self.input,
                 delivery: self.delivery,
                 valid_until: self.valid_until,
-                mailbox_item_id: self.mailbox_item_id,
             },
         )
     }
@@ -290,37 +287,6 @@ pub struct BacklogStopReceipt {
     /// same call continues.
     pub more: bool,
 }
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MailboxCauseRefusal {
-    NotOneItem,
-    Closed,
-    NotCompose,
-    OtherAgent,
-    OtherRequester,
-    OtherSession,
-}
-
-impl MailboxCauseRefusal {
-    fn describe(self) -> &'static str {
-        match self {
-            Self::NotOneItem => "it does not identify exactly one item",
-            Self::Closed => "the item is no longer open",
-            Self::NotCompose => "the item does not ask for a message",
-            Self::OtherAgent => "the item is addressed to another agent",
-            Self::OtherRequester => "the item belongs to another requester",
-            Self::OtherSession => "the item belongs to another session",
-        }
-    }
-}
-
-impl std::fmt::Display for MailboxCauseRefusal {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(self.describe())
-    }
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum RequestOperationError {
     #[error("{0} is required")]
@@ -346,11 +312,6 @@ pub enum RequestOperationError {
         session_id: String,
         session_agent: String,
         requested: String,
-    },
-    #[error("mailbox item {item_id} cannot cause this message: {refusal}")]
-    MailboxCause {
-        item_id: String,
-        refusal: MailboxCauseRefusal,
     },
     #[error("request {request_id} was not found on node {node_did}")]
     NotFound {
@@ -474,7 +435,6 @@ impl RequestOperationError {
             Self::NoDefaultAgent { .. } => "no_default_agent",
             Self::AgentUnavailable { .. } => "agent_unavailable",
             Self::SessionAgentMismatch { .. } => "session_agent_mismatch",
-            Self::MailboxCause { .. } => "mailbox_cause",
             Self::NotFound { .. } => "request_not_found",
             Self::Ambiguous { .. } => "request_ambiguous",
             Self::ReissueParentState { .. } => "reissue_parent_state",
@@ -517,9 +477,6 @@ impl RequestOperationError {
             Self::NoDefaultAgent { .. }
             | Self::AgentUnavailable { .. }
             | Self::SessionAgentMismatch { .. } => NextCall::List { resource: "agent" },
-            Self::MailboxCause { .. } => NextCall::List {
-                resource: "mailbox",
-            },
             Self::ConflictingActiveRequests { .. }
             | Self::ReissueNotLatest { .. }
             | Self::NotFound { .. }

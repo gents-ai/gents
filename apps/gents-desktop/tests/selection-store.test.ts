@@ -2,57 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { createSelectionStore, selection } from "@/hooks/selectionStore";
 
-const route = {
-  itemId: "item-1",
-  nodeDid: "node-a",
-  agentDid: "engineer",
-  sessionId: "session-1",
-};
-
 describe("the selection store", () => {
-  it("holds a mailbox route while the selection is the one it set up", () => {
-    const store = createSelectionStore();
-    selection.openMailboxRoute(store, route);
-    expect(store.getState()).toMatchObject({
-      nodeDid: "node-a",
-      agentDid: "engineer",
-      sessionId: "session-1",
-      mailboxRoute: route,
-    });
-    expect(store.getState().composingFor).toBe("node-a");
-
-    selection.settleAgent(store, "engineer");
-    expect(store.getState().mailboxRoute).toEqual(route);
-  });
-
-  it.each([
-    [
-      "another agent settles",
-      (s: ReturnType<typeof createSelectionStore>) =>
-        selection.settleAgent(s, "writer"),
-    ],
-    [
-      "the person picks an agent",
-      (s: ReturnType<typeof createSelectionStore>) =>
-        selection.selectAgent(s, "writer"),
-    ],
-    [
-      "the person picks a node",
-      (s: ReturnType<typeof createSelectionStore>) => selection.selectNode(s, "node-b"),
-    ],
-    [
-      "a retried request moves session",
-      (s: ReturnType<typeof createSelectionStore>) =>
-        selection.settleSession(s, "session-2"),
-    ],
-  ])("lets go of a mailbox route when %s", (_, move) => {
-    const store = createSelectionStore();
-    selection.openMailboxRoute(store, route);
-    move(store);
-    expect(store.getState().mailboxRoute).toBeNull();
-    expect(store.getState().composingFor).toBeNull();
-  });
-
   it("advances the intent on navigation, so an older async result is dropped", () => {
     const store = createSelectionStore({ nodeDid: "node-a" });
     const captured = selection.captureIntent(store);

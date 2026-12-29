@@ -1078,7 +1078,7 @@ mod embedded_tenant {
             {
                 if matches!(
                     rel.relation.as_str(),
-                    "tenant_owner" | "administrator" | "member" | "mailbox_recipient"
+                    "tenant_owner" | "administrator" | "member"
                 ) && rel.subject.starts_with("did:")
                 {
                     actors.insert(rel.subject);
@@ -1301,41 +1301,6 @@ mod embedded_tenant {
         Ok(())
     }
 
-    /// Observe a tenant's active registration, designated `tenants#mailbox_recipient`
-    /// actors holding `tenants#read`, and active `tenants#tenant_owner` actors
-    /// (`Identity.TenantMailbox.resolveMailboxRecipientFromAcp`).
-    pub async fn observe_tenant_mailbox_candidates(
-        node: &Arc<EmbeddedNode>,
-        node_did: &str,
-        tenant_id: &str,
-        caller_access: &ConfigAccess,
-    ) -> Result<(bool, Vec<String>, Vec<String>), TenantError> {
-        if !is_tenant_active(node, node_did, tenant_id).await? {
-            return Ok((false, Vec::new(), Vec::new()));
-        }
-        let Some(tenant_doc_id) = find_tenant_doc_id(caller_access, node_did, tenant_id).await?
-        else {
-            return Ok((false, Vec::new(), Vec::new()));
-        };
-        let runtime = parse_did(node_did)?;
-        let runtime_access = ConfigAccess::local_as(Arc::clone(node), runtime);
-        let rels = runtime_access
-            .list_document_relationships("Tenant", &tenant_doc_id)
-            .await?;
-        let mut designated = Vec::new();
-        let mut owners = Vec::new();
-        for rel in rels {
-            if rel.relation == "mailbox_recipient" {
-                if actor_tenant_active(node, node_did, &rel.subject, Some(tenant_id)).await? {
-                    designated.push(rel.subject);
-                }
-            } else if rel.relation == "tenant_owner" {
-                owners.push(rel.subject);
-            }
-        }
-        Ok((true, designated, owners))
-    }
-
     /// Typed outcome of [`enroll_managed_tenant_agent_member`].
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub enum ManagedAgentEnrollment {
@@ -1440,8 +1405,8 @@ pub use embedded_tenant::{
     actor_holds_node_update, actor_holds_shared_backend_use, actor_tenant_active,
     agent_dispatch_tenant_active, enroll_managed_tenant_agent_member, enroll_tenant_member,
     enroll_tenant_member_receipt, grant_shared_backend_to_actor, grant_shared_backend_to_tenant,
-    is_node_tier_actor, is_tenant_active, observe_tenant_mailbox_candidates, reactivate_tenant,
-    resolve_actor_tenants, resolve_agent_tenant_binding, resolve_agent_tier, revoke_tenant_member,
+    is_node_tier_actor, is_tenant_active, reactivate_tenant, resolve_actor_tenants,
+    resolve_agent_tenant_binding, resolve_agent_tier, revoke_tenant_member,
     revoke_tenant_member_receipt, suspend_tenant, AgentTenantTier, ManagedAgentEnrollment,
     TenantEnrollmentReceipt,
 };

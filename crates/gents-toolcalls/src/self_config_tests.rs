@@ -1026,34 +1026,6 @@ async fn datastore_preview_create_and_sparse_edit_use_owned_patch_path() {
     )
     .await
     .unwrap();
-    let mut mailbox_args = json!({
-        "argv":["datastore","preview","create"],
-        "target_id":"host-attention",
-        "options":{"mailbox":{"identity":{"mode":"condition","key":"host-health"},"kind":"flag","action":"ack"}},
-        "set":{"enabled":true}
-    });
-    let mailbox_preview: Value =
-        serde_json::from_str(&config_request(&tools, mailbox_args.clone()).await.unwrap()).unwrap();
-    assert_eq!(mailbox_preview["committed"], false);
-    assert!(config_call(&tools, &["datastore", "get", "host-attention"])
-        .await
-        .is_err());
-    mailbox_args["argv"] = json!(["datastore", "create"]);
-    config_request(&tools, mailbox_args).await.unwrap();
-    let mailbox_created: Value = serde_json::from_str(
-        &config_call(&tools, &["datastore", "get", "host-attention"])
-            .await
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(
-        mailbox_created["document"]["entries"]["entries"][0]["tool_name"],
-        "mailbox"
-    );
-    assert_eq!(
-        mailbox_created["document"]["entries"]["entries"][0]["notification"]["identity"]["key"],
-        "host-health"
-    );
     assert_eq!(
         serde_json::from_str::<Value>(&named_preview).unwrap(),
         serde_json::from_str::<Value>(&preview).unwrap()
@@ -1947,14 +1919,6 @@ async fn config_targets_owned_working_agent_for_all_bound_documents() {
         .unwrap();
     assert!(shapes.contains("Tools.agents: {\"enabled\""), "{shapes}");
     assert!(shapes.contains("target_ids"), "{shapes}");
-
-    let mailbox_help = config_call(&tools, &["datastore", "create", "--help"])
-        .await
-        .unwrap();
-    assert!(
-        mailbox_help.contains("{\"key\":\"monitor-summary\",\"mode\":\"condition\"}"),
-        "{mailbox_help}"
-    );
 
     let backend_patch = format!("backend_id=\"{working_did}:backend\"");
     let mut create_profile_args = vec![

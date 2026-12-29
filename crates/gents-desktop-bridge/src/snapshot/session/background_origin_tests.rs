@@ -123,7 +123,7 @@ async fn persisted_background_inputs_keep_origin_across_transcript_windows() {
         )
         .await
         .unwrap();
-        let items = render_transcript_rows(&ClientStore::default(), &page, "origin");
+        let items = render_transcript_rows(&page, "origin");
         assert_eq!(items.len(), 4);
         for (item, (expected, notification)) in
             items

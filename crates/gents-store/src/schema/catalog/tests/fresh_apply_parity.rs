@@ -29,7 +29,6 @@ const CLIENT_AUTHORED_COLLECTIONS: &[&str] = &[
     gents_protocol::schemas::AGENT_SESSION_GOAL_RECEIPT_NAME,
     gents_protocol::schemas::AGENT_TOOL_CONTROL_NAME,
     gents_protocol::schemas::NODE_DIRECTORY_ENTRY_NAME,
-    gents_protocol::schemas::MAILBOX_ITEM_NAME,
 ];
 
 fn current_sdl(name: &str) -> &'static str {
@@ -133,9 +132,8 @@ async fn client_authored_collections_stay_fresh_apply_compatible() {
 async fn identity_policy_catalog_matches_applied_schemas() {
     use gents_protocol::schemas::{
         BuiltInPolicy, HomePolicyIds, ALL, ALL_COLLECTION_NAMES, CLIENT_JOURNAL_POLICY_RESOURCE,
-        IDENTITY_POLICY_BINDINGS, MAILBOX_ITEM, MAILBOX_ITEM_NAME, MAILBOX_POLICY_RESOURCE,
-        PENDING_CHAT_SUBMISSION, PENDING_CHAT_SUBMISSION_NAME, RUNTIME_ALL,
-        RUNTIME_COLLECTION_NAMES,
+        IDENTITY_POLICY_BINDINGS, PENDING_CHAT_SUBMISSION, PENDING_CHAT_SUBMISSION_NAME,
+        RUNTIME_ALL, RUNTIME_COLLECTION_NAMES,
     };
 
     let node = fresh_node().await;
@@ -201,15 +199,6 @@ async fn identity_policy_catalog_matches_applied_schemas() {
     assert_eq!(journal_policy.id, ids.id(BuiltInPolicy::ClientJournal));
     assert_eq!(journal_policy.resource_name, CLIENT_JOURNAL_POLICY_RESOURCE);
     assert!(!journal.is_branchable);
-
-    node.add_collection(&ids.render(MAILBOX_ITEM))
-        .await
-        .expect("mailbox schema");
-    let mailbox = node.get_collection(MAILBOX_ITEM_NAME).unwrap().unwrap();
-    let mailbox_policy = mailbox.policy.expect("mailbox policy binding");
-    assert_eq!(mailbox_policy.id, ids.id(BuiltInPolicy::Mailbox));
-    assert_eq!(mailbox_policy.resource_name, MAILBOX_POLICY_RESOURCE);
-    assert!(!mailbox.is_branchable);
 
     node.shutdown().await.unwrap();
 }

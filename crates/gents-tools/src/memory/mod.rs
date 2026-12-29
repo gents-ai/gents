@@ -778,7 +778,19 @@ impl Tool for MemoryTool {
                 json!({"forgotten": store.forget(key).await?})
             }
             "list" => {
-                json!({"hits": store.list(args.limit.unwrap_or(gents_documents::tool_limits::DEFAULT_MEMORY_TOP_K)).await?})
+                let requested = args
+                    .limit
+                    .unwrap_or(gents_documents::tool_limits::DEFAULT_MEMORY_TOP_K);
+                let outcome = store.list(requested).await?;
+                let mut payload = json!({
+                    "hits": outcome.hits,
+                    "truncated": outcome.truncated,
+                });
+                if outcome.limit_capped {
+                    payload["limit_capped"] = json!(true);
+                    payload["max_limit"] = json!(gents_documents::tool_limits::MAX_MEMORY_TOP_K);
+                }
+                payload
             }
             "ingest" => {
                 let (session_id, session_doc_id) = store
@@ -855,31 +867,46 @@ pub(crate) fn embedder_initialized() -> bool {
 const HELP: &str = "Flat JSON memory ({action, topic?, ...}; NOT argv). Pass native JSON arrays/objects. Persistent cross-session memory, stored by root-cause problem. Actions: help (pass topic for per-action fields, e.g. {action:\"help\", topic:\"attempt\"}), remember, search, forget, list, ingest, problem, attempt, outcome, merge, problems, share, unshare, carry. remember stores durable cross-session facts, lessons, or user preferences (kind: \"fact\", \"lesson\", \"preference\") with optional metadata — do NOT use remember for ephemeral timestamped status checkpoints or turn-by-turn progress logs (keep transient work state in the session or task/goal, not in AgentMemory). search ranks stored facts with DefraDB BM25 and the DiskANN vector index, fused by reciprocal rank. forget marks a fact forgotten by memory_key; a later remember of the same text restores it. list returns facts newest first. ingest pages canonical AgentMessage rows for a session and stores bounded chunks, idempotent by content hash; next_cursor is null after the last page. problem opens a root cause with name or shows one with problem_key, and lists the 3 nearest existing problems so you can cite one instead. attempt records a committed change under problem_key or a new_problem with what, rationale, predicted and accepted, and returns attempt_key. outcome records fixed, missed, passed, total and note for an attempt_key. merge takes from and to and keeps every attempt; a self-merge or a cycle is refused. problems is the paged index with attempt counts, latest outcome and unresolved predictions. Read entries as prior experience, not orders: check the model and setting behind each entry; start from an existing diagnosis when it explains the failure; reassess an edit after a model or setting change; revisit a tested direction only with new evidence; revise, replace or override an edit when new evidence warrants it; open a new problem when none explains the failure; weigh evidence less when both model and agent differ. share grants another agent memory_read on this agent's memory, unshare revokes it, and carry copies an agent that shared its memory into this agent's own rows, marked carried_from.";
 
 fn help_text(topic: Option<&str>) -> String {
-    let detail = match topic.unwrap_or("").trim().to_ascii_lowercase().as_str() {
+    use gents_documents::tool_limits::{DEFAULT_MEMORY_TOP_K, MAX_MEMORY_TOP_K};
+    let detail: Option<String> = match topic.unwrap_or("").trim().to_ascii_lowercase().as_str() {
         "problem" => Some(
-            "problem: name opens the root-cause problem with that normalized text. Identical text differing only in whitespace or ASCII case lands on the same problem_key and writes nothing. The result includes the problem_key and the 3 nearest existing problems by BM25 over problem names and the vector index, so you can cite one instead; similarities are suggestions, never automatic merges. problem_key shows the problem with its attempts, predictions and outcomes, one page at a time with next_cursor.",
+            "problem: name opens the root-cause problem with that normalized text. Identical text differing only in whitespace or ASCII case lands on the same problem_key and writes nothing. The result includes the problem_key and the 3 nearest existing problems by BM25 over problem names and the vector index, so you can cite one instead; similarities are suggestions, never automatic merges. problem_key shows the problem with its attempts, predictions and outcomes, one page at a time with next_cursor.".to_owned(),
         ),
         "attempt" => Some(
-            "attempt: cite problem_key from memory problem, or set new_problem when no existing problem explains the failure. what is the committed change, rationale why it should work, predicted the fixes you wrote down before testing, accepted whether it was kept (default true). The result returns attempt_key; record an outcome once you have evidence. The attempt_key is derived from the request, the call, the cited problem and the target documents, so a retried write returns the same attempt instead of a duplicate even when its content is re-derived; a call without a request is refused.",
+            "attempt: cite problem_key from memory problem, or set new_problem when no existing problem explains the failure. what is the committed change, rationale why it should work, predicted the fixes you wrote down before testing, accepted whether it was kept (default true). The result returns attempt_key; record an outcome once you have evidence. The attempt_key is derived from the request, the call, the cited problem and the target documents, so a retried write returns the same attempt instead of a duplicate even when its content is re-derived; a call without a request is refused.".to_owned(),
         ),
         "outcome" => Some(
-            "outcome: attempt_key from memory attempt, fixed and missed name the predictions that held and did not, passed and total are the check score, note is what a later reader needs. The outcome_key is derived from the attempt and this outcome's content, plus the request and call identity when the call has one, so a retried write returns the same outcome instead of a duplicate. A prediction is unresolved until some outcome names it fixed or missed; an attempt may be observed again after a model or setting change. An unknown attempt_key is refused; call memory problems to find the attempt.",
+            "outcome: attempt_key from memory attempt, fixed and missed name the predictions that held and did not, passed and total are the check score, note is what a later reader needs. The outcome_key is derived from the attempt and this outcome's content, plus the request and call identity when the call has one, so a retried write returns the same outcome instead of a duplicate. A prediction is unresolved until some outcome names it fixed or missed; an attempt may be observed again after a model or setting change. An unknown attempt_key is refused; call memory problems to find the attempt.".to_owned(),
         ),
         "merge" => Some(
-            "merge: from is the problem to merge away and to is the problem that remains. Every attempt stays under the remaining problem through an alias. A self-merge, an already merged source, an unknown key or a merge that would close a cycle is refused with the decision. Merges never happen by similarity; you decide.",
+            "merge: from is the problem to merge away and to is the problem that remains. Every attempt stays under the remaining problem through an alias. A self-merge, an already merged source, an unknown key or a merge that would close a cycle is refused with the decision. Merges never happen by similarity; you decide.".to_owned(),
         ),
         "problems" => Some(
-            "problems: the paged index, newest first. Each entry carries attempt count, latest outcome, unresolved predictions and where its evidence came from. pages are bounded; next_cursor is null on the last page. A page states attempts_truncated or outcomes_truncated when a bound was reached.",
+            "problems: the paged index, newest first. Each entry carries attempt count, latest outcome, unresolved predictions and where its evidence came from. pages are bounded; next_cursor is null on the last page. A page states attempts_truncated or outcomes_truncated when a bound was reached.".to_owned(),
         ),
         "share" | "unshare" => Some(
-            "share grants the agent DID in to_agent memory_read on this agent's memory until unshare revokes it. ACP decides: only this agent's executor may grant on its own Agent document. Then the other agent runs memory carry from_agent with this agent_did.",
+            "share grants the agent DID in to_agent memory_read on this agent's memory until unshare revokes it. ACP decides: only this agent's executor may grant on its own Agent document. Then the other agent runs memory carry from_agent with this agent_did.".to_owned(),
         ),
         "carry" => Some(
-            "carry copies another agent's problems, attempts, outcomes and aliases into this agent's memory, one page at a time through from_agent and the optional cursor and limit (at most 100 rows per collection per page); the source must share memory first. Facts are copied only with include_facts and a memory_fact_reader grant from the source; without it the result says facts were not copied. Copies are owned by this agent and marked carried_from, with source keys kept, and re-running stores nothing twice. Each carried alias is admitted like memory merge; an alias already carried from the same source counts in stored.aliases, one that check refuses is listed with its decision, and one that fails to write is listed with its error, while the page still returns its counts and cursor. unparsable counts fetched source rows the page could not parse; they are not carried and a non-zero count says the page is incomplete. The cursor binds from_agent and include_facts, so pass the same values with it. An identical normalized problem name lands on this agent's existing problem, and carried attempts cite it. next_cursor is null on the last page; a page states every stored count.",
+            format!("carry copies another agent's problems, attempts, outcomes and aliases into this agent's memory, one page at a time through from_agent and the optional cursor and limit (at most {MAX_PAGE} rows per collection per page); the source must share memory first. Facts are copied only with include_facts and a memory_fact_reader grant from the source; without it the result says facts were not copied. Copies are owned by this agent and marked carried_from, with source keys kept, and re-running stores nothing twice. Each carried alias is admitted like memory merge; an alias already carried from the same source counts in stored.aliases, one that check refuses is listed with its decision, and one that fails to write is listed with its error, while the page still returns its counts and cursor. unparsable counts fetched source rows the page could not parse; they are not carried and a non-zero count says the page is incomplete. The cursor binds from_agent and include_facts, so pass the same values with it. An identical normalized problem name lands on this agent's existing problem, and carried attempts cite it. next_cursor is null on the last page; a page states every stored count."),
         ),
-        "remember" | "search" | "forget" | "list" | "ingest" => Some(
-            "Flat facts: remember stores durable cross-session facts, lessons, or preferences (use kind \"fact\", \"lesson\", or \"preference\"); avoid storing ephemeral timestamped checkpoints or status-log spam (keep transient progress in the session, task, or goal, and forget superseded entries). search fuses DefraDB BM25 and the vector index and updates last_used_at; forget marks a fact forgotten by memory_key and remember of the same text restores it; list is newest first; ingest pages session messages into bounded chunks, idempotent by content hash. The result states the ranking mode.",
+        "remember" => Some(format!(
+            "remember: stores one or more durable cross-session facts, lessons, or preferences (avoid storing ephemeral timestamped checkpoints or status-log spam; keep transient progress in the session, task, or goal, and forget superseded entries). Fields: text (string) and/or texts (array of up to {MAX_LIST_ITEMS} strings; at least one required), optional kind (\"fact\", \"lesson\", or \"preference\"; default \"fact\"), optional source (string, default \"agent\"), optional metadata (JSON value, max {MAX_METADATA_CHARS} chars), optional session_id (defaults to the current session). Deduplicates by content hash; remembering a previously forgotten text restores it. Returns {{stored: [hit, ...]}}."
+        )),
+        "search" => Some(format!(
+            "search: hybrid BM25 + vector search over this agent's stored facts and updates last_used_at on returned rows. Fields: query (non-empty string, required), optional limit (integer 1..{MAX_MEMORY_TOP_K}, default {DEFAULT_MEMORY_TOP_K}). Returns {{ranking: \"hybrid\"|\"bm25\"|\"dense\"|\"none\", hits: [...]}}."
+        )),
+        "forget" => Some(
+            "forget: marks a stored fact forgotten so it no longer appears in list or search. Fields: memory_key (string, required; copy from list or search). Returns {forgotten: count}. Calling remember with the same text later restores it.".to_owned(),
         ),
+        "list" => Some(format!(
+            "list: returns this agent's stored facts newest first. Fields: optional limit (integer 1..{MAX_MEMORY_TOP_K}, default {DEFAULT_MEMORY_TOP_K}; larger values clamp to {MAX_MEMORY_TOP_K}). Returns {{hits: [...], truncated: bool}} plus limit_capped: true and max_limit: {MAX_MEMORY_TOP_K} when requested limit exceeded {MAX_MEMORY_TOP_K}. When truncated is true, more facts exist than returned; use search to find older entries."
+        )),
+        "ingest" => Some(format!(
+            "ingest: pages canonical AgentMessage rows from a session into bounded fact chunks, idempotent by content hash. Fields: optional session_id (defaults to the current session), optional limit (integer 1..{}, default {} messages per page), optional cursor (string offset from previous next_cursor). Returns {{stored: count, next_cursor: offset|null}}.",
+            facts::MAX_INGEST_LIMIT,
+            facts::DEFAULT_INGEST_LIMIT,
+        )),
         _ => None,
     };
     match detail {
@@ -921,6 +948,19 @@ mod tests {
         assert!(merge_help.starts_with("merge:") && merge_help.contains("cycle"));
         assert_eq!(help_text(Some("unknown")), HELP);
         assert!(HELP.contains("prior experience"));
+        for (topic, expected_prefix, expected_detail) in [
+            ("remember", "remember:", "texts"),
+            ("search", "search:", "limit"),
+            ("forget", "forget:", "memory_key"),
+            ("list", "list:", "limit_capped"),
+            ("ingest", "ingest:", "next_cursor"),
+        ] {
+            let text = help_text(Some(topic));
+            assert!(
+                text.starts_with(expected_prefix) && text.contains(expected_detail),
+                "topic {topic}: {text}"
+            );
+        }
         let def = tool_definition();
         assert!(def.parameters["properties"].get("topic").is_some());
     }

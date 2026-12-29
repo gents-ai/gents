@@ -28,12 +28,10 @@ after may be held back though it worked longer. -/
 namespace ClientShell.NotifyLength
 
 /-- What an event the app tells about is: a session's turn that finished or
-failed, a question an agent asked, or a new mailbox item. -/
+failed. -/
 inductive Kind where
   | finished
   | failed
-  | question
-  | mailbox
   deriving DecidableEq, Repr
 
 /-- What the view before this one says of when a session's current stretch of
@@ -87,16 +85,16 @@ def ranOf (known : Known) (held : Option Nat) (before now : Nat) : Option Nat :=
 session worked, in milliseconds, or at most that long (`ranOf`); `none` when
 the app cannot tell.
 
-Only a finished turn is held back: a failure or a question needs the person
-however soon it came, and a mailbox item is not a turn. A turn whose length is
-unknown is told rather than guessed short. A turn of exactly the minimum did
-not work longer than it, so it is held back; Off holds nothing back. -/
+Only a finished turn is held back: a failure needs the person however soon it
+came. A turn whose length is unknown is told rather than guessed short. A turn
+of exactly the minimum did not work longer than it, so it is held back; Off
+holds nothing back. -/
 def heldBack (kind : Kind) (minimum : Nat) (ran : Option Nat) : Bool :=
   match kind, ran with
   | .finished, some ms => decide (0 < minimum ∧ ms ≤ minimum * 1000)
   | _, _ => false
 
-/-- Failures, questions and mailbox items are never held back. -/
+/-- Failures are never held back. -/
 theorem only_a_finished_turn_is_held_back (kind : Kind) (minimum : Nat) (ran : Option Nat) :
     heldBack kind minimum ran = true → kind = .finished := by
   cases kind <;> cases ran <;> simp [heldBack]

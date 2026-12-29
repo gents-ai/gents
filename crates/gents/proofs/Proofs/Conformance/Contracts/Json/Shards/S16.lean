@@ -16,7 +16,6 @@ import Proofs.Conformance.HomeReach
 import Proofs.Conformance.Hooks
 import Proofs.Conformance.Identity.AgentCreationReceipt
 import Proofs.Conformance.Identity.SessionInterruptAccess
-import Proofs.Conformance.MailboxReply
 import Proofs.Conformance.OperatorPaths
 import Proofs.Conformance.ProviderViewCallKeys
 import Proofs.Conformance.RootCandidates.StartupDegraded

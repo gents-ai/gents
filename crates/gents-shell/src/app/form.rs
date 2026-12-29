@@ -540,13 +540,13 @@ mod tests {
         find(&screen(app), text).is_some()
     }
 
-    /// Vim's `g s` and `g m` are typed text in a form.
+    /// Vim's `g s` is typed text in a form.
     #[test]
-    fn the_session_and_mailbox_keys_leave_an_open_form_as_typed() {
+    fn the_session_keys_leave_an_open_form_as_typed() {
         let cases = [
-            (Regular, "", ["ctrl-o", "ctrl-y"]),
-            (Emacs, "", ["ctrl-x b", "ctrl-x m"]),
-            (Emacs, "ctrl-x ?", ["ctrl-x b", "ctrl-x m"]),
+            (Regular, "", ["ctrl-o"]),
+            (Emacs, "", ["ctrl-x b"]),
+            (Emacs, "ctrl-x ?", ["ctrl-x b"]),
         ];
         for (set, over, keys) in cases {
             for key in keys {

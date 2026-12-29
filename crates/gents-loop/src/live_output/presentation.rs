@@ -105,11 +105,17 @@ pub enum CommandPresentationLayout<'a> {
     Labeled { head: &'a str, json_string: bool },
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CapturedShown {
+    Single(std::ops::Range<usize>),
+    HeadTail { head_end: usize, tail_start: usize },
+}
+
 #[derive(Debug, Clone)]
 pub struct CapturedChannel<'a> {
     pub raw: &'a str,
     pub rendered: &'a str,
-    pub shown: std::ops::Range<usize>,
+    pub shown: CapturedShown,
 }
 
 #[derive(Clone)]
@@ -134,6 +140,50 @@ pub(super) fn channel_plan(
         rendered,
         shown,
     } = channel;
+    let shown = match shown {
+        CapturedShown::HeadTail {
+            head_end,
+            tail_start,
+        } => {
+            if !(*head_end <= *tail_start
+                && *tail_start <= raw.len()
+                && raw.is_char_boundary(*head_end)
+                && raw.is_char_boundary(*tail_start))
+            {
+                return Err(LiveOutputError::InvalidTruncationRange);
+            }
+            let head_kept = &raw[..*head_end];
+            let tail_kept = &raw[*tail_start..];
+            if !rendered.starts_with(head_kept) {
+                return Err(LiveOutputError::TruncationPrefixMismatch);
+            }
+            if !rendered[head_kept.len()..].ends_with(tail_kept) {
+                return Err(LiveOutputError::TruncationSuffixMismatch);
+            }
+            let middle = &rendered[head_kept.len()..rendered.len() - tail_kept.len()];
+            let mut parts = Vec::new();
+            if !head_kept.is_empty() {
+                parts.push(ChannelPart::Range {
+                    start: 0,
+                    end: *head_end as u64,
+                });
+            }
+            if !middle.is_empty() {
+                parts.push(ChannelPart::Literal(middle.to_owned()));
+            }
+            if !tail_kept.is_empty() {
+                parts.push(ChannelPart::Range {
+                    start: *tail_start as u64,
+                    end: raw.len() as u64,
+                });
+            }
+            if parts.is_empty() && empty_marker {
+                parts.push(ChannelPart::Literal("(empty)".to_owned()));
+            }
+            return Ok(parts);
+        }
+        CapturedShown::Single(range) => range,
+    };
     if !(shown.start <= shown.end
         && shown.end <= raw.len()
         && raw.is_char_boundary(shown.start)

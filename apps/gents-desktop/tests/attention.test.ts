@@ -1,11 +1,10 @@
 import { act } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
+import type { SessionSummary } from "@source-inc/gents-desktop-client";
 
 import { markMenuBar } from "@/hooks/menuBarMark";
 import type { MenuBarStatus } from "@/lib/nativeShell";
 import { sessionKeyOf } from "@/hooks/fleetStore";
-import { mailboxSeen, resetMailboxSeen } from "@/ui/app/mailboxSeen";
 import { resetSessionViews, seenMarks, sessionViews } from "@/ui/app/sessionViews";
 import { node, publish, testApp } from "./app-fixture";
 
@@ -29,53 +28,8 @@ const session = (
     title: sessionId,
   }) as SessionSummary;
 
-const question = (itemId: string, sessionId: string): MailboxItemView =>
-  ({
-    itemId,
-    nodeDid: NODE,
-    targetNodeDid: NODE,
-    sessionId,
-    kind: "ask",
-    action: "start_request",
-    status: "open",
-    title: "Which colour?",
-    payload: JSON.stringify({
-      version: 2,
-      prompt: "Which colour?",
-      options: [
-        { id: "red", label: "Red" },
-        { id: "blue", label: "Blue" },
-      ],
-      multi_select: false,
-      allow_free_text: false,
-      optional: false,
-    }),
-    createdAt: later(),
-  }) as MailboxItemView;
-
-const note = (
-  itemId: string,
-  kind = "flag",
-  sessionId: string | null = null,
-): MailboxItemView =>
-  ({
-    itemId,
-    nodeDid: NODE,
-    targetNodeDid: NODE,
-    sessionId,
-    kind,
-    action: "review",
-    status: "open",
-    title: "Worth a look",
-    payload: null,
-    createdAt: later(),
-  }) as MailboxItemView;
-
 /** an app whose main window tells the menu bar, and what it told */
-function watched(
-  fleet: { sessions?: SessionSummary[]; mailboxItems?: MailboxItemView[] },
-  speaks = true,
-) {
+function watched(fleet: { sessions?: SessionSummary[] }, speaks = true) {
   const app = testApp({ deployments: [node({ nodeDid: NODE, ...fleet })] });
   const tell = vi.fn(async (_status: MenuBarStatus) => {});
   const stop = markMenuBar(app.stores, { speaks: () => speaks, tell });
@@ -126,9 +80,8 @@ describe("the menu bar mark", () => {
         session("s3", "running"),
         archived,
       ],
-      mailboxItems: [question("q1", "s3"), note("i1"), note("i2", "finished")],
     });
-    expect(sent()).toEqual([told(4, 1)]);
+    expect(sent()).toEqual([told(2, 1)]);
   });
 
   it("clears once the failed session is on screen", () => {
@@ -137,93 +90,13 @@ describe("the menu bar mark", () => {
     expect(sent()).toEqual([told(1), told(0)]);
   });
 
-  it("lights for a question, and clears once its session is on screen", () => {
-    const { app, sent } = watched({
-      sessions: [session("s1", "completed")],
-      mailboxItems: [question("q1", "s1")],
-    });
-    expect(sent()).toEqual([told(1)]);
-    show(app, "s1");
-    expect(sent()).toEqual([told(1), told(0)]);
-    expect(mailboxSeen.state().opened).toHaveLength(1);
-  });
-
-  it("stays dark for a question asked in the session on screen", () => {
-    const { app, sent } = watched({ sessions: [session("s1", "completed")] });
-    show(app, "s1");
-    act(() =>
-      publish(app, [
-        node({
-          nodeDid: NODE,
-          sessions: [session("s1", "completed")],
-          mailboxItems: [question("q1", "s1")],
-        }),
-      ]),
-    );
-    expect(sent()).toEqual([told(0)]);
-  });
-
-  it("lights for a new mailbox item, and clears once it is opened", () => {
-    const item = note("i1");
-    const { sent } = watched({ mailboxItems: [item] });
-    expect(sent()).toEqual([told(1)]);
-    act(() => mailboxSeen.open([item]));
-    expect(sent()).toEqual([told(1), told(0)]);
-  });
-
-  it("never lights for a notice that work finished", () => {
-    const { sent } = watched({ mailboxItems: [note("i1", "finished", "s1")] });
-    expect(sent()).toEqual([told(0)]);
-  });
-
-  it("clears once a failed session is on screen with its failure notice, but not its gate", () => {
-    const failure = note("i1", "failed", "s1");
-    const gate = note("i2", "gate", "s1");
-    const { app, sent } = watched({
-      sessions: [session("s1", "failed")],
-      mailboxItems: [failure],
-    });
-    expect(sent()).toEqual([told(1)]);
-    show(app, "s1");
-    expect(sent()).toEqual([told(1), told(0)]);
-
-    act(() =>
-      publish(app, [
-        node({
-          nodeDid: NODE,
-          sessions: [session("s1", "failed")],
-          mailboxItems: [failure, gate],
-        }),
-      ]),
-    );
-    expect(sent()).toEqual([told(1), told(0), told(1)]);
-  });
-
-  it("counts a failed session and its gate as two, since showing it opens no gate", () => {
-    const { sent } = watched({
-      sessions: [session("s1", "failed")],
-      mailboxItems: [note("i1", "gate", "s1")],
-    });
-    expect(sent()).toEqual([told(2)]);
-  });
-
-  it("counts a question a session asked as one with its session", () => {
-    const { sent } = watched({
-      sessions: [session("s1", "completed")],
-      mailboxItems: [question("q1", "s1"), question("q2", "s1")],
-    });
-    expect(sent()).toEqual([told(1)]);
-  });
-
-  it("hears nothing from another window's write that changed no mark or item", () => {
+  it("hears nothing from another window's write that changed no mark", () => {
     const failed = session("s1", "failed");
-    watched({ sessions: [failed], mailboxItems: [note("i1")] });
+    watched({ sessions: [failed] });
     const marks = vi.fn();
-    const opened = vi.fn();
-    const stops = [seenMarks.follow(marks), mailboxSeen.follow(opened)];
+    const stop = seenMarks.follow(marks);
     act(() => {
-      for (const key of ["gents-session-views", "gents-mailbox-seen"])
-        window.dispatchEvent(new StorageEvent("storage", { key }));
+      window.dispatchEvent(new StorageEvent("storage", { key: "gents-session-views" }));
     });
     /* a reading place another window saved */
     act(() => sessionViews.setPlace("s1", { key: "row", offset: 0, sequence: 1 }));
@@ -234,9 +107,8 @@ describe("the menu bar mark", () => {
       window.dispatchEvent(new StorageEvent("storage", { key: "gents-session-views" }));
     });
     expect(sessionViews.placeOf("s1")).toEqual({ key: "row", offset: 0, sequence: 1 });
-    for (const stop of stops) stop();
+    stop();
     expect(marks).not.toHaveBeenCalled();
-    expect(opened).not.toHaveBeenCalled();
   });
 
   it("clears when another window shows the failed session", () => {
@@ -251,25 +123,6 @@ describe("the menu bar mark", () => {
     localStorage.setItem("gents-session-views", elsewhere!);
     act(() => {
       window.dispatchEvent(new StorageEvent("storage", { key: "gents-session-views" }));
-    });
-    expect(sent()).toEqual([told(1), told(0), told(1), told(0)]);
-  });
-
-  it("clears when another window opens the item", () => {
-    const item = note("i1");
-    const { sent } = watched({ mailboxItems: [item] });
-    /* what another window keeps once it opened the item */
-    act(() => mailboxSeen.open([item]));
-    const elsewhere = localStorage.getItem("gents-mailbox-seen");
-    act(() => {
-      resetMailboxSeen();
-      mailboxSeen.start(new Date().toISOString());
-    });
-    expect(sent()).toEqual([told(1), told(0), told(1)]);
-
-    localStorage.setItem("gents-mailbox-seen", elsewhere!);
-    act(() => {
-      window.dispatchEvent(new StorageEvent("storage", { key: "gents-mailbox-seen" }));
     });
     expect(sent()).toEqual([told(1), told(0), told(1), told(0)]);
   });

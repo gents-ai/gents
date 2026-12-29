@@ -173,11 +173,15 @@ pub(super) async fn render_request_context_message(
         tool_config.max_instruction_chars(),
     );
     let current_time = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    let context_session_id =
+        (!gents_protocol::trigger_delivery::session_id_carries_tenant_scope(&request.session_id))
+            .then_some(request.session_id.as_str());
     Ok(gents_session::request::context::request_context_body(
         instructions,
         creation.cause,
         creation.opening,
         skill_reminders,
+        context_session_id,
         Some(&current_time),
     )
     .map(|body| Message::user(format!("<context>\n{body}\n</context>"))))

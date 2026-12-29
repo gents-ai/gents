@@ -8,8 +8,9 @@ import { browserStorage } from "./storage";
     one localStorage key. A window hears another's save only afterwards, as a
     `storage` event, so its copy can be behind: a change applies to the copy
     caught up with what storage holds now (`join`, as for a save heard from
-    another window), and a copy holding what storage lacks saves it back
-    (`tla/SeenStoreWindows.tla`).
+    another window), and a copy holding what storage lacks saves it back.
+    `tla/SeenStoreWindows.tla` checks `sessionViews` marks catching up with
+    storage before saving (`MarkStays`, `MarksSpread`).
 
     Rehydrating is synchronous over this synchronous storage, so a change
     reads and saves within one task. Storage left as this window last read or
@@ -78,19 +79,6 @@ export function sharedStore<T extends object>(spec: {
     },
     reset: () => store.setState(spec.initial(), true),
   };
-}
-
-/** A list several windows only add to, latest first, and what storage holds,
-    as one (Lean `SeenMerge.openedJoin`): storage's list keeps its order, what
-    only this copy holds follows it, and the first `kept` stay. At the cap
-    what only this copy holds is cut first, even where it is newer. */
-export function joinList(
-  own: readonly string[],
-  stored: readonly string[],
-  kept: number,
-): string[] {
-  const held = new Set(stored);
-  return [...stored, ...own.filter((key) => !held.has(key))].slice(0, kept);
 }
 
 /** The earlier of two times, either missing. */

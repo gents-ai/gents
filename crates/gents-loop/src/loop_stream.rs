@@ -2010,7 +2010,8 @@ fn owned_loop_stream(
                 if let Some(gate) = config.output_obligation_gate.as_ref() {
                     let unmet = gate.unmet().await.map_err(|error| {
                         StreamingError::Completion(CompletionError::ProviderError(format!(
-                            "checking output obligations failed: {}", ErrorChain(&error)
+                            "checking output obligations failed: {}",
+                            ErrorChain(&error)
                         )))
                     })?;
                     if !unmet.is_empty() {
@@ -2045,8 +2046,27 @@ fn owned_loop_stream(
                         stop_reason: wrap_up.then_some(LoopStopReason::TurnBudget),
                         reply,
                     });
-                    match decision.await.map_err(|error| StreamingError::Completion(CompletionError::ProviderError(format!("finish acknowledgment dropped: {error}"))))?
-                        .map_err(|error| StreamingError::Completion(CompletionError::ProviderError(format!("finish or intake failed: {}", ErrorChain(&error)))))? {
+                    match decision
+                        .await
+                        .map_err(|error| {
+                            StreamingError::Completion(CompletionError::ProviderError(format!(
+                                "finish acknowledgment dropped: {error}"
+                            )))
+                        })?
+                        .map_err(|error| {
+                            if matches!(error, StreamProcessorError::NaturalFinish(_)) {
+                                StreamingError::Completion(CompletionError::ProviderError(format!(
+                                    "finish or intake failed: {}",
+                                    ErrorChain(&error)
+                                )))
+                            } else {
+                                StreamingError::Completion(CompletionError::publication_failed(
+                                    "finish or intake failed",
+                                    error,
+                                ))
+                            }
+                        })?
+                    {
                         FinishOrIntake::Finished => {
                             yield OwnedLoopItem::Output(LoopStreamItem::Final {
                                 text: turn_text.clone(),
@@ -2156,10 +2176,10 @@ async fn receive_publication(
             )))
         })?
         .map_err(|error| {
-            StreamingError::Completion(CompletionError::ProviderError(format!(
-                "steering publication failed: {}",
-                ErrorChain(&error)
-            )))
+            StreamingError::Completion(CompletionError::publication_failed(
+                "steering publication failed",
+                error,
+            ))
         })
 }
 

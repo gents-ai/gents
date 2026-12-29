@@ -32,7 +32,7 @@ const defaults: Preferences = {
   openOn: null,
   hiddenNodes: [],
   hiddenAgents: [],
-  notify: { finished: true, failed: true, question: true, mailbox: true },
+  notify: { finished: true, failed: true },
   notifyMinSeconds: 0,
   notifyOffered: false,
   pluginNotify: [],
@@ -95,7 +95,7 @@ describe("preferences read back from storage", () => {
       openOn: null,
       hiddenNodes: [],
       hiddenAgents: [],
-      notify: { finished: true, failed: true, question: true, mailbox: true },
+      notify: { finished: true, failed: true },
       notifyMinSeconds: 0,
       notifyOffered: false,
       pluginNotify: [],
@@ -255,26 +255,14 @@ describe("list views read back from storage", () => {
     });
   });
 
-  it("discards obsolete per-list node picks and mailbox kinds, keeping the mailbox tab", () => {
+  it("discards obsolete per-list node picks", () => {
     expect(
       restoreListViews({
         sessionNodes: ["a"],
-        mailboxNodes: ["b"],
-        mailboxKinds: ["failed", 1],
-        mailboxTab: "wrong",
-        mailboxOpen: { nodeDid: null, itemId: "kept", at: 0, where: "/mailbox" },
-        mailboxQuery: "kept",
       }),
     ).toEqual({
       sessionFilter: emptyFilter,
       recentFilter: recentDefault,
-      mailboxTab: "wrong",
-      mailboxOpen: null,
-      mailboxQuery: null,
     });
-  });
-
-  it("restores an unknown mailbox tab as all of it", () => {
-    expect(restoreListViews({ mailboxTab: "someday" }).mailboxTab).toBe("all");
   });
 });

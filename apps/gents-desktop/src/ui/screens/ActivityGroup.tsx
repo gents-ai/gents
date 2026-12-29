@@ -25,7 +25,6 @@ import { ScrollArea } from "@gents/ui/components/scroll-area";
 import { Spinner } from "@gents/ui/components/spinner";
 import { AgentMark } from "./parts";
 import { Markdown } from "./Markdown";
-import { FiledQuestion, filedQuestion } from "./FiledQuestion";
 import { ToolBody } from "./tool-views";
 import {
   isWorkerStep,
@@ -91,7 +90,6 @@ function Step({
       ? diffTally(p.diff)
       : null;
   const status = stepStatus(tool);
-  const asked = filedQuestion(tool);
   const outcome =
     status === "failed" || status === "stopped" ? summary.secondary : null;
   return (
@@ -120,11 +118,7 @@ function Step({
           {open ? (
             /* find counts a step's output on its own */
             <div data-find-part={`step:${tool.itemKey}`} className="contents">
-              {asked ? (
-                <FiledQuestion itemId={asked.itemId} question={asked.question} />
-              ) : (
-                <ToolBody tool={tool} />
-              )}
+              <ToolBody tool={tool} />
             </div>
           ) : null}
         </>

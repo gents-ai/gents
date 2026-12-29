@@ -83,7 +83,7 @@ def score(record):
 
     output = transcript.get("final_output") or {}
     wire = output.get("wire", [])
-    answer = decode(wire[-1].get("content")) if wire else None
+    answer = decode(wire[-1].get("content")) if wire and wire[-1].get("role") == "assistant" else None
     if not isinstance(answer, dict):
         answer = {}
     return {

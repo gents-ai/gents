@@ -185,7 +185,7 @@ pub fn help_patch_contracts(resource: Option<&str>) -> Value {
             patch_contract(
                 SelfConfigTarget::Schedule,
                 json!({
-                    "display_name":"string|null","cadence":"{kind:interval,interval_secs:positive integer}|{kind:cron,expression:string,timezone:string,missed_run_policy?:latest_only}","tags":"array<string>; default []"
+                    "display_name":"string|null","cadence":"{kind:interval,interval_secs:positive integer}|{kind:cron,expression:string,timezone:string,missed_run_policy?:latest_only}|{kind:once,at:RFC 3339 timestamp}","tags":"array<string>; default []"
                 }),
             ),
             patch_contract(

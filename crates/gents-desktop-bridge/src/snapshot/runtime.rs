@@ -11,9 +11,9 @@ use gents_protocol::row::{
 use super::super::types::{
     normalize_optional, AgentContext, AgentEnvironmentView, AgentReadinessStatusView,
     AgentReadinessUnknownReasonView, AgentUnavailableReasonView, AgentView, DeploymentView,
-    DesktopRuntimeSnapshot, InferenceProfile, MailboxItemView, NodeReadinessSourceView,
-    NodeReadinessView, RuntimeView, SessionSummary, SkillView, TaskRecentRunsView,
-    TaskRunSummaryView, TaskView, Tools, TriggerView,
+    DesktopRuntimeSnapshot, InferenceProfile, NodeReadinessSourceView, NodeReadinessView,
+    RuntimeView, SessionSummary, SkillView, TaskRecentRunsView, TaskRunSummaryView, TaskView,
+    Tools, TriggerView,
 };
 use super::runtime_tasks::{recent_runs_for_task_views, session_summaries, task_run_histories};
 
@@ -49,18 +49,6 @@ pub async fn build_runtime_snapshot(core: &ClientRuntime) -> DesktopRuntimeSnaps
                     .cloned(),
             );
             let node_row = store.nodes.iter().find(|row| row.node_did == peer.node_did);
-            let mailbox_items = store
-                .mailbox_items
-                .iter()
-                .filter(|row| {
-                    row.node_did == peer.node_did
-                        && gents_session::operations::mailbox::serves_stored(
-                            gents_protocol::operations::mailbox::MailboxListScope::Waiting,
-                            &row.status,
-                        )
-                })
-                .map(MailboxItemView::from)
-                .collect::<Vec<_>>();
             let inference = gents_observe::client_inference::InferenceSetupState::project(
                 &store,
                 &peer.node_did,
@@ -301,7 +289,6 @@ pub async fn build_runtime_snapshot(core: &ClientRuntime) -> DesktopRuntimeSnaps
                 event_sources,
                 triggers,
                 sessions,
-                mailbox_items,
             }
         })
         .collect::<Vec<_>>();

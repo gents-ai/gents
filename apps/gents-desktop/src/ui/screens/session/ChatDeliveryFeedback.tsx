@@ -1,7 +1,4 @@
-import type {
-  ChatSendRequest,
-  MailboxItemView,
-} from "@source-inc/gents-desktop-client";
+import type { ChatSendRequest } from "@source-inc/gents-desktop-client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useStore } from "zustand";
@@ -30,7 +27,6 @@ import { useSendDeadlineClock } from "@/hooks/sendDeadlineClock";
 import { heldFor, sessionHoldsRequest, useSessionValue } from "@/hooks/sessionStore";
 
 function description(draft: ChatDraft) {
-  if (draft.mailbox) return draft.mailbox.summary;
   try {
     const request = chatDraftRequest(draft);
     return [
@@ -52,33 +48,21 @@ function keepsFiles(draft: ChatDraft) {
   }
 }
 
-export function ChatDeliveryFeedback({
-  mailboxItem,
-}: {
-  mailboxItem?: MailboxItemView;
-}) {
+export function ChatDeliveryFeedback() {
   const { actions, stores } = useApp();
   const clientDid = useStore(
     stores.client,
     (state) => state.snapshot?.client?.clientDid ?? null,
   );
-  const selectedNode = stores.selection.use.nodeDid();
-  const selectedSession = stores.selection.use.sessionId();
-  const nodeDid = mailboxItem?.targetNodeDid ?? selectedNode;
-  const sessionId = mailboxItem ? mailboxItem.sessionId : selectedSession;
+  const nodeDid = stores.selection.use.nodeDid();
+  const sessionId = stores.selection.use.sessionId();
   const entries = stores.chat.use.chatDrafts();
   const readError = stores.chat.use.chatDraftError();
   const sending = stores.chat.use.sending();
   const now = useSendDeadlineClock(stores.chat);
   const draws = stores.chat.use.transcriptDraws();
   const storing = stores.chat.use.storingSend();
-  const kept = chatDraftsFor(
-    entries,
-    clientDid,
-    nodeDid,
-    sessionId,
-    mailboxItem?.itemId ?? null,
-  );
+  const kept = chatDraftsFor(entries, clientDid, nodeDid, sessionId);
   const connected = useStore(
     stores.client,
     (state) =>
@@ -89,20 +73,15 @@ export function ChatDeliveryFeedback({
     .filter((draft) => draft.locallyRetained && keepsFiles(draft))
     .map((draft) => draft.requestId)
     .join("\n");
-  const itemId = mailboxItem?.itemId;
   // A runtime can refuse the files of a message this device kept for it. Only
   // sending it again says so, once each time the runtime connects.
   useEffect(() => {
     if (!connected || !waiting) return;
     for (const requestId of waiting.split("\n"))
-      void (
-        itemId
-          ? actions.retryMailboxAnswer(itemId, requestId)
-          : actions.retryChatMessage(requestId)
-      ).catch(() => {});
-  }, [actions, connected, waiting, itemId]);
+      void actions.retryChatMessage(requestId).catch(() => {});
+  }, [actions, connected, waiting]);
   const held = useSessionValue(stores.session, (state) =>
-    !mailboxItem && heldFor(state.session, sessionId, nodeDid)
+    heldFor(state.session, sessionId, nodeDid)
       ? kept
           .filter((draft) => sessionHoldsRequest(state, draft.requestId))
           .map((draft) => draft.requestId)
@@ -111,7 +90,6 @@ export function ChatDeliveryFeedback({
   );
 
   const shownElsewhere = (draft: ChatDraft, status: SendStatus) => {
-    if (mailboxItem || draft.mailbox) return false;
     if (
       drawnInTranscript(draft, nodeDid, sessionId) &&
       (draft.requestId === storing ||
@@ -254,25 +232,17 @@ function SavedMessage({
   }, []);
   const [busy, setBusy] = useState<"retry" | "discard" | null>(null);
   const [error, setError] = useState("");
-  const noun = draft.mailbox ? "answer" : "message";
-  const shown = deliveryAffordances(
-    status,
-    draft.mailbox !== undefined,
-    resendRefused(draft),
-  );
+  const shown = deliveryAffordances(status, resendRefused(draft));
   async function retry() {
     if (busy || disabled) return;
     const intent = actions.captureComposeIntent();
     setBusy("retry");
     setError("");
     try {
-      const result = draft.mailbox
-        ? await actions.retryMailboxAnswer(
-            draft.mailbox.itemId,
-            draft.requestId,
-            () => mounted.current,
-          )
-        : await actions.retryChatMessage(draft.requestId, () => mounted.current);
+      const result = await actions.retryChatMessage(
+        draft.requestId,
+        () => mounted.current,
+      );
       if (
         mounted.current &&
         actions.acceptsComposeIntent(intent) &&
@@ -294,10 +264,8 @@ function SavedMessage({
     setBusy("discard");
     setError("");
     try {
-      const { handed, unasked } = draft.mailbox
-        ? await actions.discardMailboxAnswer(draft.mailbox.itemId, draft.requestId)
-        : await actions.discardChatMessage(draft.requestId);
-      if (handed && !draft.mailbox) handBack(drafts, draft, handed);
+      const { handed, unasked } = await actions.discardChatMessage(draft.requestId);
+      if (handed) handBack(drafts, draft, handed);
       if (unasked)
         toast.info(
           `Taken back. If it had already reached ${runtimeName(stores, draft.nodeDid)}, it will still show in its session there.`,
@@ -314,22 +282,18 @@ function SavedMessage({
     <Notice
       tone={failed ? "destructive" : "info"}
       role="status"
-      aria-label={draft.mailbox ? "Saved answer" : "Saved message"}
+      aria-label="Saved message"
       className="my-2"
       title={
         shown.view === "sending" || busy === "retry"
-          ? `Sending the ${noun}…`
+          ? "Sending the message…"
           : shown.view === "delivered"
-            ? draft.mailbox
-              ? "Answer sent"
-              : "Message sent"
-            : draft.mailbox
-              ? "The answer wasn't sent"
-              : "The message wasn't sent"
+            ? "Message sent"
+            : "The message wasn't sent"
       }
       details={details ? description(draft) : undefined}
       detailsText={details}
-      detailsLabel={details ? `Saved ${noun}` : undefined}
+      detailsLabel={details ? "Saved message" : undefined}
       actions={
         <>
           {shown.retry && (
@@ -339,7 +303,7 @@ function SavedMessage({
               disabled={busy !== null || disabled}
               onClick={() => void retry()}
             >
-              {busy === "retry" ? "Sending…" : `Retry ${noun}`}
+              {busy === "retry" ? "Sending…" : "Retry message"}
             </Button>
           )}
           {shown.discard && (
@@ -349,7 +313,7 @@ function SavedMessage({
               disabled={busy !== null || disabled}
               onClick={() => void discard()}
             >
-              {busy === "discard" ? "Taking back…" : `Discard ${noun}`}
+              {busy === "discard" ? "Taking back…" : "Discard message"}
             </Button>
           )}
         </>
@@ -357,14 +321,15 @@ function SavedMessage({
     >
       {failed && !shown.retry && (
         <p>
-          {`This account can't post in this session. Ask the node's owner for access, or discard the ${noun}.`}
+          This account can't post in this session. Ask the node's owner for access, or
+          discard the message.
         </p>
       )}
       {failed && shown.retry && (
         <p>
           {draft.failure
             ? errorWords(draft.failure.message)
-            : `No reply arrived for this ${noun}.`}{" "}
+            : "No reply arrived for this message."}{" "}
           Retry sends it again; it is never sent twice.
         </p>
       )}

@@ -33,8 +33,7 @@ pub enum KeyCtx {
     Filter,
     Menu,
     SearchLine,
-    /// A panel has the keys: a prompt in the conversation, the shown mailbox item, or a
-    /// subagent's question that takes no typed text.
+    /// A panel has the keys: an approval prompt in the conversation or a subagent's approval.
     Panel,
 }
 
@@ -75,8 +74,6 @@ pub enum Action {
     PrevPane,
     /// The jump bar with only its sessions.
     SwitchSession,
-    /// The Mailbox list takes the keys, as the jump bar's Mailbox entry gives them.
-    OpenMailbox,
     NextSession,
     PrevSession,
     NewSession,
@@ -85,8 +82,7 @@ pub enum Action {
     ToggleSidebar,
     /// ctrl-l: opens or closes the newest line others open under, in the active tab.
     ToggleNewest,
-    /// `]` (forward) or `[`: the next or previous mailbox item while its view has the keys, else
-    /// in vim `ToggleSidebar` or `ToggleSessions`.
+    /// `]` (forward) or `[` in vim: `ToggleSidebar` or `ToggleSessions`.
     Bracket(bool),
     OpenBar,
     /// `ctrl-p` in vim outside lists: the jump bar, or up while the slash list is open.
@@ -114,8 +110,6 @@ pub enum Action {
     SecondAct,
     /// `.` in a menu: the selected row's further acts.
     More,
-    /// `o`: the shown mailbox item's session.
-    OpenSession,
     /// ← or → (right) outside a line: the right panel's diff a third of its width sideways.
     Sideways(bool),
     /// home or end (true) outside a line: the diff's first column, or its longest row's end.
@@ -258,7 +252,6 @@ impl Keymap {
                 'T' => Action::PrevSession,
                 'g' => Action::Top,
                 's' => Action::SwitchSession,
-                'm' => Action::OpenMailbox,
                 _ => Action::None,
             },
             Prefix::CtrlW => match c {
@@ -275,7 +268,6 @@ impl Keymap {
             Prefix::CtrlX => match c {
                 'o' => Action::NextPane,
                 'b' => Action::SwitchSession,
-                'm' => Action::OpenMailbox,
                 'n' => Action::NextSession,
                 'p' => Action::PrevSession,
                 't' => Action::NewSession,
@@ -333,7 +325,6 @@ impl Keymap {
             'r' if emacs && ctx == KeyCtx::SearchLine => Action::SearchPrev,
             'f' if regular && matches!(ctx, KeyCtx::Input | KeyCtx::Panel) => Action::OpenSearch,
             'o' if regular => Action::SwitchSession,
-            'y' if regular => Action::OpenMailbox,
             't' if regular => Action::NewSession,
             'b' if regular => Action::ToggleSessions,
             'r' if regular => Action::ToggleSidebar,
@@ -375,7 +366,6 @@ impl Keymap {
             (KeyCtx::Normal, 'G') => Action::Bottom,
             (KeyCtx::Normal | KeyCtx::Menu, 's') if self.set == KeySet::Vim => Action::Stop,
             (KeyCtx::Normal | KeyCtx::Menu, 'd') => Action::SecondAct,
-            (KeyCtx::Normal | KeyCtx::Menu, 'o') => Action::OpenSession,
             (KeyCtx::Menu, '.') => Action::More,
             (KeyCtx::Normal, ':') => Action::OpenBar,
             (KeyCtx::Menu, ':') if self.set == KeySet::Vim => Action::OpenBar,
@@ -496,7 +486,7 @@ mod tests {
         (Menu, "ctrl-p", A::Prev), (Filter, "ctrl-p", A::Prev), (SearchLine, "ctrl-p", A::Prev),
         (Normal, "enter", A::Submit), (Normal, "esc", A::Back), (Normal, "ctrl-g", A::Back), (Normal, "ctrl-c", A::Interrupt),
         (Normal, "n", A::SearchNext), (Normal, "N", A::SearchPrev), (Normal, "y", A::None), (Normal, "a", A::None), (Normal, "2", A::None), (Normal, "s", A::Stop),
-        (Normal, "d", A::SecondAct), (Normal, "o", A::OpenSession), (Menu, "o", A::OpenSession),
+        (Normal, "d", A::SecondAct),
         (Input, "x", A::Insert('x')), (Input, "T", A::Insert('T')), (Input, "/", A::Insert('/')), (Input, "bs", A::Backspace), (Input, "enter", A::Submit), (Input, "esc", A::Back),
         (Input, "tab", A::Complete), (Input, "ctrl-c", A::Interrupt), (Input, "ctrl-w", A::DeleteWord), (Input, "ctrl-n", A::Next), (Input, "left", A::CursorLeft),
         (Input, "right", A::CursorRight), (Input, "home", A::Home), (Input, "end", A::End), (Input, "del", A::Delete),
@@ -515,10 +505,10 @@ mod tests {
         (Normal, "shift-enter", A::Submit), (Normal, "ctrl-j", A::None), (Normal, "alt-left", A::None), (Normal, "super-left", A::None), (Normal, "ctrl-bs", A::None),
         (Normal, "g g", A::Top), (Normal, "G", A::Bottom), (Input, "G", A::Insert('G')), (Menu, "G", A::None),
         (Normal, "ctrl-l", A::ToggleNewest),
-        (Normal, "g s", A::SwitchSession), (Normal, "g m", A::OpenMailbox), (Normal, "ctrl-w w", A::NextPane), (Menu, "ctrl-w w", A::NextPane), (Filter, "ctrl-w w", A::NextPane),
+        (Normal, "g s", A::SwitchSession), (Normal, "ctrl-w w", A::NextPane), (Menu, "ctrl-w w", A::NextPane), (Filter, "ctrl-w w", A::NextPane),
         (Normal, "f6", A::NextPane), (Normal, "shift-f6", A::PrevPane), (Normal, "f1", A::OpenBar), (Input, "f6", A::NextPane), (Input, "f1", A::OpenBar),
         (SearchLine, "shift-enter", A::Submit), (SearchLine, "ctrl-m", A::Submit),
-        (Panel, "j", A::Next), (Panel, "k", A::Prev), (Panel, "1", A::Choose(1)), (Panel, "9", A::Choose(9)), (Panel, "d", A::SecondAct), (Panel, "o", A::OpenSession),
+        (Panel, "j", A::Next), (Panel, "k", A::Prev), (Panel, "1", A::Choose(1)), (Panel, "9", A::Choose(9)), (Panel, "d", A::SecondAct),
         (Panel, "]", A::Bracket(true)), (Panel, "[", A::Bracket(false)), (Panel, "i", A::EnterInput), (Panel, "y", A::None), (Panel, "esc", A::Back), (Panel, "enter", A::Submit),
         (Panel, "g t", A::NextSession), (Panel, "ctrl-w l", A::MoveFocus(Dir::Right)), (Panel, "ctrl-p", A::Palette), (Panel, "0", A::Choose(0)),
     ];
@@ -568,7 +558,6 @@ mod tests {
         (Menu, "ctrl-u", A::None), (Menu, "alt-b", A::None), (Menu, "alt-f", A::None),
         (Input, "alt-<", A::Top), (Input, "alt->", A::Bottom), (Input, "<", A::Insert('<')),
         (Input, "ctrl-x b", A::SwitchSession), (Menu, "ctrl-x b", A::SwitchSession), (Filter, "ctrl-x b", A::SwitchSession),
-        (Input, "ctrl-x m", A::OpenMailbox), (Menu, "ctrl-x m", A::OpenMailbox), (Filter, "ctrl-x m", A::OpenMailbox),
         (SearchLine, "shift-enter", A::Submit), (SearchLine, "ctrl-m", A::Submit),
         (Panel, "ctrl-g", A::Back), (Panel, "esc", A::Back), (Panel, "x", A::Insert('x')), (Panel, "j", A::Insert('j')), (Panel, "ctrl-x o", A::NextPane), (Panel, "ctrl-s", A::OpenSearch),
         (Panel, "d", A::Insert('d')), (Panel, "o", A::Insert('o')), (Panel, "]", A::Insert(']')), (Panel, "[", A::Insert('[')),
@@ -583,7 +572,6 @@ mod tests {
         (SearchLine, "down", A::SearchNext), (SearchLine, "up", A::SearchPrev), (SearchLine, "enter", A::SearchNext), (SearchLine, "shift-enter", A::SearchPrev),
         (SearchLine, "ctrl-m", A::SearchNext), (SearchLine, "esc", A::Back), (SearchLine, "x", A::Insert('x')),
         (Input, "ctrl-o", A::SwitchSession), (Menu, "ctrl-o", A::SwitchSession), (Filter, "ctrl-o", A::SwitchSession),
-        (Input, "ctrl-y", A::OpenMailbox), (Menu, "ctrl-y", A::OpenMailbox), (Filter, "ctrl-y", A::OpenMailbox),
         (Input, "alt-o", A::None), (Menu, "alt-o", A::None), (Filter, "alt-o", A::None),
         (Input, "ctrl-t", A::NewSession), (Input, "ctrl-pgdn", A::NextSession), (Input, "ctrl-pgup", A::PrevSession), (Menu, "ctrl-pgdn", A::NextSession),
         (Input, "ctrl-b", A::ToggleSessions), (Input, "ctrl-r", A::ToggleSidebar), (Menu, "ctrl-b", A::ToggleSessions), (Menu, "ctrl-r", A::ToggleSidebar),
@@ -649,7 +637,7 @@ mod tests {
         assert_eq!(map_all(&mut map, Normal, "ctrl-w esc"), [A::None, A::None]);
         assert_eq!(
             map_all(&mut map, Normal, "ctrl-x o j"),
-            [A::None, A::OpenSession, A::Next]
+            [A::None, A::None, A::Next]
         );
 
         let mut map = Keymap::new(KeySet::Emacs);

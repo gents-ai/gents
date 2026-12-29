@@ -605,40 +605,14 @@ async fn wait_for_observed_goal_root(actors: &RequestActors, session: &str) {
 }
 
 #[nuclei::test(threads = 2)]
-async fn blocked_goal_with_mailbox_question_resumes_only_for_bound_user_message_and_completes_without_deadlock(
-) {
-    use gents_documents::mailbox_write_decl::{
-        canonical_mailbox_write_decl, MailboxAction, MailboxKind, MailboxNotificationPolicy,
-    };
-    use gents_documents::{
-        BuiltInTools, DatastoreToolSurfaceDocument, DatastoreTools, SurfaceToolDecl, Tools,
-    };
-    use gents_protocol::mailbox_question::{
-        MailboxQuestion, MailboxQuestionOption, MAILBOX_QUESTION_VERSION,
-    };
+async fn blocked_goal_resumes_only_for_bound_user_message_and_completes_without_deadlock() {
+    use gents_documents::{BuiltInTools, Tools};
     use gents_protocol::operations::request::{DeliveryChoice, MessageSendInput};
-    use gents_store::collection::Collection;
 
     const OPENING_MARKER: &str = "provision-december-starter-kits";
     const UNTAGGED_MARKER: &str = "untagged-side-question";
     const ANSWER_MARKER: &str = "confirm-mia-contractor-kit";
 
-    let question = MailboxQuestion {
-        version: MAILBOX_QUESTION_VERSION,
-        prompt: "Should Mia receive the contractor starter kit?".into(),
-        options: ["yes", "no"]
-            .map(|id| MailboxQuestionOption {
-                id: id.into(),
-                label: id.into(),
-                description: None,
-                prompt: None,
-            })
-            .to_vec(),
-        multi_select: false,
-        allow_free_text: true,
-        optional: None,
-        recommended_order: None,
-    };
     let plans = vec![
         StreamPlan::current_authored_user(
             OPENING_MARKER,
@@ -668,21 +642,6 @@ async fn blocked_goal_with_mailbox_question_resumes_only_for_bound_user_message_
                             "options": {
                                 "status": "blocked",
                                 "reason": "Need confirmation on Mia's contractor kit."
-                            }
-                        })
-                        .to_string(),
-                    )],
-                ),
-                StreamResponse::streams(
-                    OPENING_MARKER,
-                    vec![StreamChunk::tool_call(
-                        "mailbox-ask-1",
-                        "mailbox",
-                        serde_json::json!({
-                            "argv": ["ask"],
-                            "options": {
-                                "title": "Confirm Mia's kit",
-                                "question": question
                             }
                         })
                         .to_string(),
@@ -733,14 +692,8 @@ async fn blocked_goal_with_mailbox_question_resumes_only_for_bound_user_message_
     ];
 
     let backend = ScriptedBackend::start_with_plans(MODEL, plans).unwrap();
-    let db = trial_store("goal-resume-mailbox-deadlock").await;
+    let db = trial_store("goal-resume-deadlock").await;
     let actors = builder_actors(&db, BACKEND, backend.endpoint(), MODEL, 1).await;
-    let mut declaration = canonical_mailbox_write_decl();
-    declaration.notification = Some(MailboxNotificationPolicy {
-        kind: MailboxKind::Ask,
-        action: MailboxAction::StartRequest,
-        ..Default::default()
-    });
     crate::support::fixtures::configure_agent_tools_as(
         &actors.fixture.access,
         actors.node_did(),
@@ -748,38 +701,22 @@ async fn blocked_goal_with_mailbox_question_resumes_only_for_bound_user_message_
         None,
         Tools {
             node_did: actors.node_did().into(),
-            tools_id: "goal-resume-mailbox-tools".into(),
+            tools_id: "goal-resume-tools".into(),
             built_ins: Some(BuiltInTools {
                 enable_goal_tools: Some(true),
                 enable_goal_creation: Some(true),
                 ..Default::default()
             }),
-            datastore: Some(DatastoreTools {
-                datastore_tool_surface_ids: Some(vec!["goal-resume-mailbox".into()]),
-                ..Default::default()
-            }),
             ..Default::default()
         },
-        vec![(
-            Collection::DatastoreToolSurface,
-            serde_json::to_value(DatastoreToolSurfaceDocument {
-                surface_id: "goal-resume-mailbox".into(),
-                node_did: actors.node_did().into(),
-                display_name: None,
-                enabled: true,
-                entries: Some(vec![SurfaceToolDecl::Create(declaration)]),
-                created_at: None,
-                tags: vec![],
-            })
-            .unwrap(),
-        )],
+        vec![],
     )
     .await;
 
     let runtime = crate::support::live_inference::boot_live_agent(&db, db.node_identity.clone())
         .await
         .unwrap();
-    let session = "goal-resume-mailbox-session";
+    let session = "goal-resume-session";
 
     let opening = gents::operations::request::send(
         &actors.fixture.access,
@@ -833,24 +770,6 @@ async fn blocked_goal_with_mailbox_question_resumes_only_for_bound_user_message_
     assert_eq!(
         observed_goal.assignment_root_request_doc_id.as_deref(),
         Some(opening.request_doc_id.as_str())
-    );
-
-    let mailbox_items = actors
-        .fixture
-        .access
-        .read_data(&format!(
-            r#"{{ MailboxItem(filter: {{ session_id: {{ _eq: "{}" }}, status: {{ _eq: "open" }} }}) {{ _docID request_id kind }} }}"#,
-            escape_graphql_string(session)
-        ))
-        .await;
-    assert_eq!(
-        mailbox_items["MailboxItem"].as_array().unwrap().len(),
-        1,
-        "expected the open mailbox ask question on Request #1: {mailbox_items}"
-    );
-    assert_eq!(
-        mailbox_items["MailboxItem"][0]["request_id"],
-        opening.request_id
     );
 
     submit_user_request(

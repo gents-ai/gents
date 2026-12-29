@@ -28,6 +28,7 @@ structure Input where
   hasUnacknowledgedNotifications : Bool
   parentFailed : Bool
   explicitlyResumed : Bool
+  usageLimitStanding : Bool
   deriving ToJson
 
 structure Output where
@@ -40,31 +41,44 @@ def sweep : Family Input Output where
   inputs :=
     [ { retryCount := 4, maxRetries := 6, elapsedSeconds := 0
         sessionExists := true, sessionOpen := true, isSessionHead := true
-        hasUnacknowledgedNotifications := true, parentFailed := false, explicitlyResumed := false }
+        hasUnacknowledgedNotifications := true, parentFailed := false, explicitlyResumed := false
+        usageLimitStanding := false }
     , { retryCount := 4, maxRetries := 6, elapsedSeconds := 3600
         sessionExists := true, sessionOpen := true, isSessionHead := true
-        hasUnacknowledgedNotifications := true, parentFailed := false, explicitlyResumed := false }
+        hasUnacknowledgedNotifications := true, parentFailed := false, explicitlyResumed := false
+        usageLimitStanding := false }
+    , { retryCount := 4, maxRetries := 6, elapsedSeconds := 3600
+        sessionExists := true, sessionOpen := true, isSessionHead := true
+        hasUnacknowledgedNotifications := true, parentFailed := false, explicitlyResumed := false
+        usageLimitStanding := true }
     , { retryCount := 6, maxRetries := 6, elapsedSeconds := 3600
         sessionExists := true, sessionOpen := true, isSessionHead := true
-        hasUnacknowledgedNotifications := true, parentFailed := false, explicitlyResumed := false }
+        hasUnacknowledgedNotifications := true, parentFailed := false, explicitlyResumed := false
+        usageLimitStanding := false }
     , { retryCount := 0, maxRetries := 6, elapsedSeconds := 3600
         sessionExists := false, sessionOpen := true, isSessionHead := true
-        hasUnacknowledgedNotifications := true, parentFailed := false, explicitlyResumed := false }
+        hasUnacknowledgedNotifications := true, parentFailed := false, explicitlyResumed := false
+        usageLimitStanding := false }
     , { retryCount := 0, maxRetries := 6, elapsedSeconds := 3600
         sessionExists := true, sessionOpen := false, isSessionHead := true
-        hasUnacknowledgedNotifications := true, parentFailed := false, explicitlyResumed := false }
+        hasUnacknowledgedNotifications := true, parentFailed := false, explicitlyResumed := false
+        usageLimitStanding := false }
     , { retryCount := 0, maxRetries := 6, elapsedSeconds := 3600
         sessionExists := true, sessionOpen := true, isSessionHead := false
-        hasUnacknowledgedNotifications := true, parentFailed := false, explicitlyResumed := false }
+        hasUnacknowledgedNotifications := true, parentFailed := false, explicitlyResumed := false
+        usageLimitStanding := false }
     , { retryCount := 0, maxRetries := 6, elapsedSeconds := 3600
         sessionExists := true, sessionOpen := true, isSessionHead := true
-        hasUnacknowledgedNotifications := false, parentFailed := false, explicitlyResumed := false }
+        hasUnacknowledgedNotifications := false, parentFailed := false, explicitlyResumed := false
+        usageLimitStanding := false }
     , { retryCount := 0, maxRetries := 6, elapsedSeconds := 3600
         sessionExists := true, sessionOpen := true, isSessionHead := true
-        hasUnacknowledgedNotifications := true, parentFailed := true, explicitlyResumed := false }
+        hasUnacknowledgedNotifications := true, parentFailed := true, explicitlyResumed := false
+        usageLimitStanding := false }
     , { retryCount := 0, maxRetries := 6, elapsedSeconds := 3600
         sessionExists := true, sessionOpen := true, isSessionHead := true
-        hasUnacknowledgedNotifications := true, parentFailed := true, explicitlyResumed := true }
+        hasUnacknowledgedNotifications := true, parentFailed := true, explicitlyResumed := true
+        usageLimitStanding := false }
     ]
   model := fun i =>
     let row : WakeSweepRow :=
@@ -78,7 +92,8 @@ def sweep : Family Input Output where
         isSessionHead := i.isSessionHead
         hasUnacknowledgedNotifications := i.hasUnacknowledgedNotifications
         parentFailed := i.parentFailed
-        explicitlyResumed := i.explicitlyResumed }
+        explicitlyResumed := i.explicitlyResumed
+        usageLimitStanding := i.usageLimitStanding }
     let decision := redriveSweepDecision row
     { decision, rowsUnchanged := decision != .redriven }
 
@@ -94,6 +109,7 @@ structure BatchRowInput where
   hasUnacknowledgedNotifications : Bool
   parentFailed : Bool
   explicitlyResumed : Bool
+  usageLimitStanding : Bool
   deriving ToJson
 
 structure BatchInput where
@@ -117,13 +133,14 @@ private def toSweepRow (row : BatchRowInput) : WakeSweepRow :=
     isSessionHead := row.isSessionHead
     hasUnacknowledgedNotifications := row.hasUnacknowledgedNotifications
     parentFailed := row.parentFailed
-    explicitlyResumed := row.explicitlyResumed }
+    explicitlyResumed := row.explicitlyResumed
+    usageLimitStanding := row.usageLimitStanding }
 
 private def dueRow (sessionId : Nat) : BatchRowInput :=
   { sessionId, retryCount := 0, maxRetries := 6, elapsedSeconds := 3600
     pendingSibling := false, sessionExists := true, sessionOpen := true
     isSessionHead := true, hasUnacknowledgedNotifications := true
-    parentFailed := false, explicitlyResumed := false }
+    parentFailed := false, explicitlyResumed := false, usageLimitStanding := false }
 
 @[conformance_family]
 def batchSelection : Family BatchInput BatchOutput where
@@ -136,6 +153,7 @@ def batchSelection : Family BatchInput BatchOutput where
           , { dueRow 4 with hasUnacknowledgedNotifications := false }
           , { dueRow 5 with parentFailed := true }
           , { dueRow 6 with retryCount := 6 }
+          , { dueRow 7 with usageLimitStanding := true }
           , dueRow 99
           ] }
     , { limit := 2

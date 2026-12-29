@@ -176,7 +176,7 @@ pub(super) fn bounded_tool_result_with_presentation(
         );
     }
     let selected_bytes = truncated.returned_bytes as u64;
-    let (literal, range) = match mode {
+    let parts = match mode {
         TruncationMode::Head => {
             let selected = &truncated.text[..truncated.returned_bytes];
             if !raw_result.starts_with(selected) {
@@ -189,13 +189,15 @@ pub(super) fn bounded_tool_result_with_presentation(
                     }),
                 );
             }
-            (
-                truncated.text[truncated.returned_bytes..].to_string(),
+            vec![
                 PresentationPart::OutputRange {
                     start_byte: 0,
                     end_byte: selected_bytes,
                 },
-            )
+                PresentationPart::Literal {
+                    text: truncated.text[truncated.returned_bytes..].to_string(),
+                },
+            ]
         }
         TruncationMode::Tail => {
             let selected = &truncated.text[truncated.text.len() - truncated.returned_bytes..];
@@ -209,18 +211,49 @@ pub(super) fn bounded_tool_result_with_presentation(
                     }),
                 );
             };
-            (
-                truncated.text[..truncated.text.len() - truncated.returned_bytes].to_string(),
+            vec![
+                PresentationPart::Literal {
+                    text: truncated.text[..truncated.text.len() - truncated.returned_bytes]
+                        .to_string(),
+                },
                 PresentationPart::OutputRange {
                     start_byte: start as u64,
                     end_byte: (start + selected.len()) as u64,
                 },
-            )
+            ]
         }
-    };
-    let parts = match mode {
-        TruncationMode::Head => vec![range, PresentationPart::Literal { text: literal }],
-        TruncationMode::Tail => vec![PresentationPart::Literal { text: literal }, range],
+        TruncationMode::HeadTail => {
+            let head = &raw_result[..truncated.head_end];
+            let tail = &raw_result[truncated.tail_start..];
+            if !(truncated.text.starts_with(head) && truncated.text[head.len()..].ends_with(tail)) {
+                return (
+                    truncated.text.clone(),
+                    Some(PayloadPresentation::Composed {
+                        parts: vec![PresentationPart::Literal {
+                            text: truncated.text,
+                        }],
+                    }),
+                );
+            }
+            let middle = truncated.text[head.len()..truncated.text.len() - tail.len()].to_string();
+            let mut parts = Vec::new();
+            if !head.is_empty() {
+                parts.push(PresentationPart::OutputRange {
+                    start_byte: 0,
+                    end_byte: truncated.head_end as u64,
+                });
+            }
+            if !middle.is_empty() {
+                parts.push(PresentationPart::Literal { text: middle });
+            }
+            if !tail.is_empty() {
+                parts.push(PresentationPart::OutputRange {
+                    start_byte: truncated.tail_start as u64,
+                    end_byte: raw_result.len() as u64,
+                });
+            }
+            parts
+        }
     };
     (
         truncated.text,
