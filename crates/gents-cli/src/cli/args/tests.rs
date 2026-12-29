@@ -846,3 +846,32 @@ fn runtime_client_access_commands_parse() {
         Cli::try_parse_from(argv).unwrap_or_else(|err| panic!("failed to parse {argv:?}: {err}"));
     }
 }
+
+#[test]
+fn a_run_folder_is_absolute_exists_and_needs_a_printed_message() {
+    let root = tempfile::tempdir().expect("temporary folder");
+    let folder = root.path().join("work");
+    std::fs::create_dir(&folder).expect("create the run folder");
+    let file = root.path().join("file");
+    std::fs::write(&file, "").expect("create a file");
+    let parse = |args: &[&std::ffi::OsStr]| Cli::try_parse_from(args).map(|cli| cli.cwd);
+    let print = |cwd: &std::path::Path| {
+        parse(&[
+            "gents".as_ref(),
+            "-p".as_ref(),
+            "hi".as_ref(),
+            "--cwd".as_ref(),
+            cwd.as_ref(),
+        ])
+    };
+
+    let expected = std::fs::canonicalize(&folder).expect("canonical run folder");
+    assert_eq!(
+        print(&folder.join("../work")).expect("--cwd parses"),
+        expected.to_str().map(str::to_owned)
+    );
+    assert!(print(&root.path().join("missing")).is_err());
+    assert!(print(&file).is_err());
+    assert!(parse(&["gents".as_ref(), "--cwd".as_ref(), folder.as_ref()]).is_err());
+    assert_eq!(parse(&["gents".as_ref()]).expect("no options parse"), None);
+}
