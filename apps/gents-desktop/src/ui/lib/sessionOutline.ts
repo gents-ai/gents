@@ -75,3 +75,23 @@ export function messageAt(messages: readonly OutlineMessage[], sequence: number)
   }
   return Math.max(0, low - 1);
 }
+
+/* enough for the lines a preview shows */
+const REPLY_CHARS = 600;
+
+/** The last thing the agent said in each turn whose end is among `rows`, by
+    the number of the message that began the turn. */
+export function repliesAmong(
+  rows: readonly RenderedTimelineItem[],
+  messages: readonly OutlineMessage[],
+): Map<number, string> {
+  const replies = new Map<number, string>();
+  for (const row of rows) {
+    if (row.kind !== "assistantMessage" || row.sequence === null) continue;
+    const said = row.content?.trim();
+    const began = messages[messageAt(messages, row.sequence)];
+    if (said && began && began.sequence < row.sequence)
+      replies.set(began.sequence, said.slice(0, REPLY_CHARS));
+  }
+  return replies;
+}

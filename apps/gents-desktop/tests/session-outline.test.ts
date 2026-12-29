@@ -1,9 +1,11 @@
+import type { RenderedTimelineItem } from "@source-inc/gents-desktop-client";
 import { describe, expect, it } from "vitest";
 
 import {
   mergeOutline,
   messageAt,
   outlineOf,
+  repliesAmong,
   previewText,
   sameOutline,
   type OutlineMessage,
@@ -73,4 +75,25 @@ it("finds the message whose turn holds a row", () => {
   expect(
     [0, 10, 19, 20, 29, 30, Infinity].map((at) => messageAt(messages, at)),
   ).toEqual([0, 0, 0, 1, 1, 2, 2]);
+});
+
+describe("the replies among a session's rows", () => {
+  const said = (sequence: number | null, content: string | null) =>
+    ({ kind: "assistantMessage", sequence, content }) as RenderedTimelineItem;
+  const sent = [10, 20, 30].map((sequence) => ({ sequence, text: "", sentAt: null }));
+
+  it("are the last thing said in each turn", () => {
+    const rows = [said(11, "Looking"), said(15, " Fixed "), said(21, "Yes")];
+    expect([...repliesAmong(rows, sent)]).toEqual([
+      [10, "Fixed"],
+      [20, "Yes"],
+    ]);
+  });
+
+  it("leave out what came before the first message, and rows without words", () => {
+    expect(repliesAmong([said(5, "Welcome")], sent).size).toBe(0);
+    const rows = [said(12, "Ok"), said(13, "  "), said(14, null), said(null, "Live")];
+    expect([...repliesAmong(rows, sent)]).toEqual([[10, "Ok"]]);
+    expect(repliesAmong([said(1, "Hi")], []).size).toBe(0);
+  });
 });

@@ -1,12 +1,5 @@
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  within,
-} from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const app = vi.hoisted(() => ({ api: {} as Record<string, unknown> }));
 vi.mock("@/ui/app/AppContext", () => ({ useApp: () => app }));
@@ -37,7 +30,31 @@ const messages = (count: number): OutlineMessage[] =>
     sentAt: `time ${i}`,
   }));
 
-function draw(count: number, reading: () => number | null = () => Infinity) {
+const HEIGHT = 300;
+type Rows = { kind: string; sequence: number; content: string }[];
+const said = (sequence: number, content: string) => ({
+  kind: "assistantMessage",
+  sequence,
+  content,
+});
+/* each message's turn ends with one reply, five numbers after it */
+const replies = (count: number): Rows =>
+  messages(count).map(({ sequence }, i) => said(sequence + 5, `**Reply** ${i}`));
+const reads = (rows: Rows) =>
+  vi.fn(async (window: { kind: string; sequence?: number }, limit = 40) => ({
+    unreadable: null,
+    rows: rows
+      .filter(({ sequence }) => window.kind === "tip" || sequence < window.sequence!)
+      .slice(-limit),
+  }));
+
+function draw(
+  count: number,
+  {
+    reading = () => Infinity,
+    load = vi.fn(async () => null),
+  }: { reading?: () => number | null; load?: (...args: never[]) => unknown } = {},
+) {
   const scroller = document.createElement("div");
   render(
     <SessionTimeline
@@ -46,158 +63,203 @@ function draw(count: number, reading: () => number | null = () => Infinity) {
       messages={messages(count)}
       scroller={scroller}
       reading={reading}
+      loadRows={load as never}
     />,
   );
+  const strip = screen.queryByRole("slider", { name: "Your messages" });
+  if (strip)
+    strip.getBoundingClientRect = () =>
+      ({ top: 0, height: HEIGHT, left: 0, width: 28 }) as DOMRect;
   return scroller;
 }
-const ticks = () =>
-  within(
-    within(screen.getByRole("navigation", { name: "Your messages" })).getAllByRole(
-      "list",
-    )[0]!,
-  ).getAllByRole("button");
+const strip = () => screen.getByRole("slider", { name: "Your messages" });
+const card = () => screen.queryByTestId("session-timeline-preview");
+const dashes = () => [...strip().children];
+const current = () => dashes().findIndex((dash) => dash.hasAttribute("data-current"));
+const key = (name: string) => fireEvent.keyDown(strip(), { key: name });
+/* `down` is how far along the strip, from 0 to 1 */
+const point = (down: number, init = {}) =>
+  fireEvent.pointerMove(strip(), { clientY: down * HEIGHT, ...init });
+const rest = () => act(async () => void (await vi.advanceTimersByTimeAsync(100)));
 
 describe("the session timeline", () => {
+  beforeEach(() => void vi.useFakeTimers());
+
   it("stays away until there are three messages", () => {
     draw(2);
-    expect(screen.queryByRole("navigation")).toBeNull();
+    expect(screen.queryByRole("slider")).toBeNull();
     cleanup();
     draw(3);
-    expect(ticks()).toHaveLength(3);
+    expect(dashes()).toHaveLength(3);
   });
 
   it("marks the message being read, soon after a scroll", () => {
-    vi.useFakeTimers();
-    let at = Infinity;
-    const scroller = draw(5, () => at);
-    expect(ticks()[4]).toHaveAttribute("aria-current", "location");
+    let at: number | null = Infinity;
+    const scroller = draw(5, { reading: () => at });
+    expect(current()).toBe(4);
     at = 25;
     fireEvent.scroll(scroller);
     act(() => void vi.runAllTimers());
-    expect(ticks()[2]).toHaveAttribute("aria-current", "location");
-    expect(ticks()[4]).not.toHaveAttribute("aria-current");
-  });
-
-  it("keeps the mark while the view is on its way", () => {
-    vi.useFakeTimers();
-    let at: number | null = 25;
-    const scroller = draw(5, () => at);
+    expect(current()).toBe(2);
+    expect(strip()).toHaveAttribute("aria-valuetext", "Message 2");
+    /* and keeps the mark while the view is on its way */
     at = null;
     fireEvent.scroll(scroller);
     act(() => void vi.runAllTimers());
-    expect(ticks()[2]).toHaveAttribute("aria-current", "location");
+    expect(current()).toBe(2);
   });
 
-  it("is one stop for Tab, and the arrows move along it", () => {
+  it("has a dash for each message up to thirty, and reaches every one past that", async () => {
+    draw(30);
+    expect(dashes()).toHaveLength(30);
+    cleanup();
+    draw(300);
+    expect(dashes()).toHaveLength(30);
+    expect(current()).toBe(29);
+    point(0);
+    await rest();
+    for (const [down, message] of [
+      [0, 0],
+      [0.5, 150],
+      [0.5034, 151],
+      [0.999, 299],
+    ] as const) {
+      point(down);
+      expect(card()).toHaveTextContent(`Message ${message}`);
+    }
+  });
+
+  it("shows the message pointed at with its reply's words, once the pointer stays", async () => {
+    draw(5, { load: reads(replies(5)) });
+    point(0.5);
+    expect(card()).toBeNull();
+    await rest();
+    expect(card()).toHaveTextContent("Message 2Reply 2at time 2");
+    fireEvent.pointerLeave(strip());
+    expect(card()).toBeNull();
+  });
+
+  it("opens nothing for a pointer crossing it, or selecting text past it", async () => {
     draw(5);
-    const stops = () => ticks().filter((tick) => tick.tabIndex === 0);
-    expect(stops()).toEqual([ticks()[4]]);
-    act(() => ticks()[4]!.focus());
-    fireEvent.keyDown(ticks()[4]!, { key: "ArrowUp" });
-    expect(ticks()[3]).toHaveFocus();
-    expect(stops()).toEqual([ticks()[3]]);
-    expect(screen.getByTestId("session-timeline-preview")).toHaveTextContent(
-      "Message 3",
-    );
-    fireEvent.keyDown(ticks()[3]!, { key: "Home" });
-    fireEvent.keyDown(ticks()[0]!, { key: "ArrowUp" });
-    expect(ticks()[0]).toHaveFocus();
-    act(() => ticks()[0]!.blur());
-    expect(screen.queryByTestId("session-timeline-preview")).toBeNull();
+    point(0.5);
+    fireEvent.pointerLeave(strip());
+    await rest();
+    expect(card()).toBeNull();
+    point(0.5, { buttons: 1 });
+    await rest();
+    expect(card()).toBeNull();
+    /* a press that began on it is meant */
+    fireEvent.pointerDown(strip());
+    point(0.5, { buttons: 1 });
+    await rest();
+    expect(card()).toBeInTheDocument();
   });
 
-  it("writes out only the time of the message shown, and describes its tick with it", () => {
-    draw(60);
-    expect(written).not.toHaveBeenCalled();
-    act(() => ticks()[7]!.focus());
-    expect(ticks()[7]).toHaveAccessibleDescription("at time 7");
-    expect(ticks()[8]).not.toHaveAccessibleDescription();
-    expect(new Set(written.mock.calls.flat())).toEqual(new Set(["time 7"]));
-  });
-
-  it("opens the message a tick stands for", () => {
-    draw(5);
-    fireEvent.click(screen.getByRole("button", { name: "Message 1" }));
+  it("goes to the message shown, though a click's own place is rounded", async () => {
+    draw(300);
+    point(0.5034);
+    await rest();
+    expect(card()).toHaveTextContent("Message 151");
+    fireEvent.pointerDown(strip(), { clientY: 0.5034 * HEIGHT, buttons: 1 });
+    fireEvent.click(strip(), { clientY: 150 });
     expect(openAt).toHaveBeenCalledWith({
       sessionId: "s",
       nodeDid: "did:node",
-      sequence: 10,
+      sequence: 1510,
     });
   });
 
-  it("has a tick for each message up to sixty, then one for a few in a row", () => {
+  it("goes to the message tapped, and to the one reached with the arrows when no pointer is there", () => {
+    draw(5);
+    const at = { clientY: 0.3 * HEIGHT, pointerType: "touch" };
+    fireEvent.pointerDown(strip(), { ...at, buttons: 1 });
+    fireEvent.pointerUp(strip(), at);
+    fireEvent.pointerLeave(strip(), at);
+    fireEvent.click(strip());
+    expect(openAt).toHaveBeenLastCalledWith(expect.objectContaining({ sequence: 10 }));
+    key("End");
+    key("ArrowUp");
+    fireEvent.click(strip());
+    expect(openAt).toHaveBeenLastCalledWith(expect.objectContaining({ sequence: 30 }));
+  });
+
+  it("moves by one message with the arrows, goes with Enter, and closes with Escape", async () => {
+    draw(300, { reading: () => 50, load: reads(replies(300)) });
+    key("ArrowUp");
+    expect(strip()).toHaveAttribute("aria-valuetext", "Message 4");
+    key("ArrowDown");
+    key("ArrowDown");
+    await rest();
+    expect(strip()).toHaveAttribute("aria-valuetext", "Message 6");
+    expect(strip()).toHaveAccessibleDescription("Reply 6 at time 6");
+    key("Enter");
+    expect(openAt).toHaveBeenCalledWith(expect.objectContaining({ sequence: 60 }));
+    key("End");
+    key("ArrowDown");
+    expect(strip()).toHaveAttribute("aria-valuetext", "Message 299");
+    expect(strip()).toHaveAttribute("aria-valuenow", "1");
+    key("Home");
+    key("ArrowUp");
+    expect(strip()).toHaveAttribute("aria-valuetext", "Message 0");
+    expect(strip()).toHaveAttribute("aria-valuenow", "300");
+    key("Escape");
+    expect(card()).toBeNull();
+  });
+
+  it("writes out only the time of the message shown", async () => {
     draw(60);
-    expect(ticks()).toHaveLength(60);
-    cleanup();
-    draw(300);
-    expect(ticks()).toHaveLength(60);
-    expect(ticks()[1]).toHaveAccessibleName("Messages 6 to 10");
-    expect(ticks()[59]).toHaveAttribute("aria-current", "location");
+    expect(written).not.toHaveBeenCalled();
+    key("Home");
+    expect(new Set(written.mock.calls.flat())).toEqual(new Set(["time 0"]));
   });
 
-  it("lists the messages a tick stands for, and opens the one pressed", () => {
-    draw(300);
-    fireEvent.pointerEnter(ticks()[1]!);
-    const card = screen.getByTestId("session-timeline-preview");
-    const rows = within(card).getAllByRole("button");
-    expect(rows.map((row) => row.textContent)).toEqual(
-      [5, 6, 7, 8, 9].map((n) => `Message ${n}`),
-    );
-    fireEvent.click(rows[2]!);
-    expect(openAt).toHaveBeenCalledWith(expect.objectContaining({ sequence: 70 }));
-    expect(screen.queryByTestId("session-timeline-preview")).toBeNull();
+  it("reads one page for messages close together, and none twice", async () => {
+    const load = reads(replies(300));
+    draw(300, { load });
+    for (const down of [0.5, 0.497, 0.494, 0.5]) {
+      point(down);
+      await rest();
+    }
+    expect(card()).toHaveTextContent("Message 150Reply 150");
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledWith({ kind: "before", sequence: 1510 }, 40);
   });
 
-  it("keeps a card while the pointer crosses other ticks on its way there", () => {
-    vi.useFakeTimers();
-    draw(300);
-    const card = () => screen.getByTestId("session-timeline-preview");
-    fireEvent.pointerEnter(ticks()[1]!, { clientX: 8 });
-    fireEvent.pointerMove(ticks()[1]!, { clientX: 8 });
-    fireEvent.pointerEnter(ticks()[2]!, { clientX: 16 });
-    fireEvent.pointerEnter(card());
-    act(() => void vi.runAllTimers());
-    expect(card()).toHaveTextContent("Message 5");
-    /* one it stops on is meant, and so is one straight below */
-    fireEvent.pointerEnter(ticks()[2]!, { clientX: 16 });
-    act(() => void vi.runAllTimers());
-    expect(card()).toHaveTextContent("Message 10");
-    fireEvent.pointerMove(ticks()[2]!, { clientX: 16 });
-    fireEvent.pointerEnter(ticks()[3]!, { clientX: 16 });
-    expect(card()).toHaveTextContent("Message 15");
+  it("reads for where the pointer is, not for all it passed", async () => {
+    const load = reads(replies(300));
+    draw(300, { load });
+    for (let step = 1; step < 10; step += 1) point(step / 10);
+    await rest();
+    expect(load.mock.calls.map(([window]) => window.sequence)).toEqual([310, 2710]);
+    expect(card()).toHaveTextContent("Message 270Reply 270");
   });
 
-  it("moves by one message with the arrows, from one card to the next", () => {
-    draw(300, () => 50);
-    act(() => ticks()[1]!.focus());
-    fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
-    expect(document.activeElement).toHaveTextContent("Message 4");
-    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
-    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
-    expect(document.activeElement).toHaveTextContent("Message 6");
-    fireEvent.keyDown(document.activeElement!, { key: "End" });
-    expect(document.activeElement).toHaveTextContent("Message 299");
+  it("asks for the last turn's reply each time, as it may still be going", async () => {
+    const rows = [said(45, "Working on it")];
+    const load = reads(rows);
+    draw(5, { load });
+    point(0.99);
+    await rest();
+    expect(load).toHaveBeenCalledWith({ kind: "tip" }, 40);
+    expect(card()).toHaveTextContent("Working on it");
+    rows.push(said(47, "Done"));
+    fireEvent.pointerLeave(strip());
+    point(0.99);
+    await rest();
+    expect(card()).toHaveTextContent("Message 4Done");
   });
 
-  it("closes a card with Escape, back on its tick", () => {
-    draw(300);
-    act(() => ticks()[59]!.focus());
-    fireEvent.keyDown(document.activeElement!, { key: "ArrowUp" });
-    expect(document.activeElement).toHaveTextContent("Message 298");
-    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
-    expect(screen.queryByTestId("session-timeline-preview")).toBeNull();
-    expect(ticks()[59]).toHaveFocus();
-  });
-
-  it("shows a last message left on its own as a tick of one", () => {
-    draw(61);
-    expect(ticks()).toHaveLength(31);
-    expect(ticks()[30]).toHaveAccessibleName("Message 60");
-    act(() => ticks()[30]!.focus());
-    fireEvent.keyDown(ticks()[30]!, { key: "ArrowUp" });
-    expect(document.activeElement).toHaveTextContent("Message 59");
-    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
-    expect(ticks()[30]).toHaveFocus();
+  it("goes without a reply it can't read, and asks again next time", async () => {
+    const load = vi.fn().mockRejectedValueOnce(new Error("no"));
+    load.mockImplementation(reads(replies(5)));
+    draw(5, { load });
+    point(0.1);
+    await rest();
+    expect(card()).toHaveTextContent("Message 0at time 0");
+    fireEvent.pointerLeave(strip());
+    point(0.1);
+    await rest();
+    expect(card()).toHaveTextContent("Message 0Reply 0");
   });
 });
 

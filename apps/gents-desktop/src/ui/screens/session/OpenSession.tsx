@@ -73,7 +73,13 @@ export function OpenSession() {
   const phase = useView((view) => view.shellProjection.workflow.kind);
   const {
     stores,
-    actions: { interruptRequest, stopTurn, renameSession, loadSessionContextDetails },
+    actions: {
+      interruptRequest,
+      stopTurn,
+      renameSession,
+      loadSessionContextDetails,
+      loadSessionRows,
+    },
   } = useApp();
   const inFlight = useTurnInFlight();
   const selectedNodeDid = useSelectedNodeDid();
@@ -242,6 +248,7 @@ export function OpenSession() {
                 messages={sent}
                 scroller={scroller}
                 reading={owner.reading}
+                loadRows={loadSessionRows}
               />
             )}
             <div
