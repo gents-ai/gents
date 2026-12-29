@@ -74,8 +74,7 @@ runs:
           | sudo tee /etc/apt/apt.conf.d/90browser-dependencies >/dev/null
 
     # The system packages download in parallel (install-browser-deps.sh). The
-    # limits keep a slow install from spending the suite's time, and let what
-    # did arrive be saved.
+    # limits keep a slow install from spending the suite's time.
     - name: Install Playwright browsers
       shell: bash
       working-directory: apps/gents-desktop
@@ -91,11 +90,12 @@ runs:
         fi
         timeout 10m npx playwright install "${browsers[@]}"
 
-    # Saved as soon as the install ends, even when it or a later step fails,
-    # so one runner's cold download warms the next run's.
+    # Only a finished install is saved: a saved copy is never replaced, so a
+    # partial one would be restored by every run until its key changes. It is
+    # saved here, before the suite runs, so a failed test still leaves one.
     - name: Save the browser packages and browsers
       if: >-
-        always() && inputs.save == 'true' && runner.environment == 'github-hosted' &&
+        inputs.save == 'true' && runner.environment == 'github-hosted' &&
         steps.browser-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v5.0.5
       with:
