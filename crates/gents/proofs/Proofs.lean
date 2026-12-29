@@ -120,6 +120,7 @@ import Proofs.Tools.SchemaCollections
 import Proofs.Tools.SkillPointer
 import Proofs.P2P.Operations
 import Proofs.P2P.Enrollment.RouteFence
+import Proofs.P2P.Enrollment.TerminalDelivery
 import Proofs.Clients.ServiceLifecycle
 import Proofs.Session.ToolExecution
 import Proofs.Runtime.CompletionRetry

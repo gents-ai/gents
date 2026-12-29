@@ -136,6 +136,7 @@ pub(super) fn schedules(documents: &[Value]) -> Vec<MenuRow> {
                 .as_str()
                 .unwrap_or_default()
                 .to_string(),
+            Some("once") => format!("once {}", cadence["at"].as_str().unwrap_or_default()),
             _ => format!("every {}s", cadence["interval_secs"]),
         };
         plain(Doc::Schedule, schedule, &meta)
@@ -414,6 +415,9 @@ pub(super) fn cadence_in_words(cadence: &Value) -> String {
             _ if secs % 60 == 0 => format!("Every {}", plural(secs / 60, "minute")),
             _ => format!("Every {}", plural(secs, "second")),
         };
+    }
+    if cadence["kind"] == "once" {
+        return format!("Once at {}", cadence["at"].as_str().unwrap_or_default());
     }
     let expression = cadence["expression"].as_str().unwrap_or_default();
     let parts: Vec<_> = expression.split_whitespace().collect();
