@@ -500,12 +500,19 @@
     "read": {
       "path": "crates/gents-tools/src/native/session_history/discovery.rs",
       "collection": "AgentMessage",
-      "arguments": "filter: {$GENTS_0$$GENTS_bounds$},order: {sequence: ASC},limit: $GENTS_1$"
+      "arguments": "filter: {$GENTS_0$$GENTS_bounds$},order: {sequence: $GENTS_order$},limit: $GENTS_1$"
     },
     "bindings": [
       {
         "0": "@session",
         "bounds": ", sequence: {_lt: 100}",
+        "order": "ASC",
+        "1": "100"
+      },
+      {
+        "0": "@session",
+        "bounds": ", sequence: {_le: 100}",
+        "order": "DESC",
         "1": "100"
       }
     ]
@@ -974,13 +981,13 @@
     "read": {
       "path": "crates/gents-tools/src/memory/facts.rs",
       "collection": "AgentMemory",
-      "arguments": "filter: {_and: [{agent_did: {_eq: \"$GENTS_agent$\"}}, {_agentID: {_eq: \"$GENTS_doc$\"}}, {forgotten_at: {_eq: null}}]}, order: [{created_at: DESC}], limit: $GENTS_limit$"
+      "arguments": "filter: {_and: [{agent_did: {_eq: \"$GENTS_agent$\"}}, {_agentID: {_eq: \"$GENTS_doc$\"}}, {forgotten_at: {_eq: null}}]}, order: [{created_at: DESC}], limit: $GENTS_fetch_limit$"
     },
     "bindings": [
       {
         "agent": "probe",
         "doc": "probe",
-        "limit": "10"
+        "fetch_limit": "10"
       }
     ]
   },

@@ -478,20 +478,27 @@ impl DefraSessionHook {
         .await
         {
             Ok(Ok(plan)) => plan,
-            Ok(Err(message)) => refuse!(
-                FailureClass::ArgumentInvalid,
-                invalid_tool_arguments_payload(
-                    tool_name,
-                    if delivery == gents_session::session::message::AgentMessageDelivery::Steer
-                        && target.node_did != caller.node_did
-                    {
-                        "/delivery"
-                    } else {
-                        "/task"
-                    },
-                    message
-                )
-            ),
+            Ok(Err(refusal)) => match refusal {
+                gents_session::session::message::PlanRefusal::CrossRuntimeDeliveryUnsupported => {
+                    refuse!(
+                        FailureClass::ServiceUnavailable,
+                        service_unavailable_payload(
+                            tool_name,
+                            if create { "/agent" } else { "/session_id" },
+                            refusal.to_string(),
+                            false
+                        )
+                    )
+                }
+                gents_session::session::message::PlanRefusal::SessionStopped => refuse!(
+                    FailureClass::ArgumentInvalid,
+                    invalid_tool_arguments_payload(tool_name, "/session_id", refusal.to_string())
+                ),
+                gents_session::session::message::PlanRefusal::GoalRequiresIdleSession => refuse!(
+                    FailureClass::ArgumentInvalid,
+                    invalid_tool_arguments_payload(tool_name, "/task", refusal.to_string())
+                ),
+            },
             Err(error) if create => {
                 tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(error.as_ref()), "agent_new target planning failed");
                 if native_permission_denied(&error) {

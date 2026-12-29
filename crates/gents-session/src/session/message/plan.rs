@@ -9,6 +9,16 @@ use gents_store::config_client::ConfigAccess;
 
 use super::{AgentMessageDelivery, Delivery, RenderedBody, SessionMessageGoals};
 
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum PlanRefusal {
+    #[error("cross-runtime agent delivery requires the authenticated HTTP delivery path, which is not available yet")]
+    CrossRuntimeDeliveryUnsupported,
+    #[error("session is stopped; use agent_resume before sending another message")]
+    SessionStopped,
+    #[error("a Task that declares a Goal requires an idle session")]
+    GoalRequiresIdleSession,
+}
+
 pub struct MessageContent<'a> {
     pub rendered: RenderedBody,
     pub title: Option<&'a str>,
@@ -152,7 +162,7 @@ pub async fn plan(
     content: MessageContent<'_>,
     interrupt: bool,
     signer: &gents_store::identity::ManagedAgentSigner,
-) -> Result<Result<Plan, String>> {
+) -> Result<Result<Plan, PlanRefusal>> {
     plan_with_delivery(
         node,
         goals,
@@ -178,13 +188,11 @@ pub async fn plan_with_delivery(
     content: MessageContent<'_>,
     delivery: AgentMessageDelivery,
     signer: &gents_store::identity::ManagedAgentSigner,
-) -> Result<Result<Plan, String>> {
+) -> Result<Result<Plan, PlanRefusal>> {
     let MessageContent { rendered, title } = content;
     let request_id = uuid::Uuid::new_v4().to_string();
     if target.node_did != cause.caller_node_did {
-        return Ok(Err(
-            "cross-runtime agent delivery requires the authenticated HTTP delivery path, which is not available yet".to_owned(),
-        ));
+        return Ok(Err(PlanRefusal::CrossRuntimeDeliveryUnsupported));
     }
     if crate::session::session_is_stopped(
         node,
@@ -195,9 +203,7 @@ pub async fn plan_with_delivery(
     )
     .await?
     {
-        return Ok(Err(
-            "session is stopped; use agent_resume before sending another message".to_owned(),
-        ));
+        return Ok(Err(PlanRefusal::SessionStopped));
     }
     let access = ConfigAccess::local_as(node.clone(), identity::Did::new(&cause.caller_agent_did)?);
     let active = match crate::request::interrupt::active_session_request_with_access(
@@ -254,9 +260,7 @@ pub async fn plan_with_delivery(
     );
     let write = if let Some((objective, token_budget, limits)) = rendered.goal {
         if active.is_some() {
-            return Ok(Err(
-                "a Task that declares a Goal requires an idle session".to_owned()
-            ));
+            return Ok(Err(PlanRefusal::GoalRequiresIdleSession));
         }
         let create = crate::request::lifecycle::build_session_message_request(
             cause,

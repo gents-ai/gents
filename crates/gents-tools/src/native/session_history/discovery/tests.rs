@@ -456,6 +456,84 @@ async fn transcript_search_reconstructs_canonical_text_and_pages_hits() {
     .await;
     assert_eq!(second["messages"][0]["sequence"], 2);
     assert!(second["next_cursor"].is_null());
+
+    let tail_one = call(
+        &tool,
+        json!({"argv":["transcript","work"],"options":{"limit":1,"tail":true}}),
+    )
+    .await;
+    assert_eq!(tail_one["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(tail_one["messages"][0]["sequence"], 2, "{tail_one}");
+    assert_eq!(tail_one["has_older"], json!(true), "{tail_one}");
+    assert_eq!(tail_one["older_to_sequence"], json!(1), "{tail_one}");
+    assert!(tail_one["next_cursor"].is_null(), "{tail_one}");
+
+    let tail_all = call(
+        &tool,
+        json!({"argv":["transcript","work"],"options":{"limit":6,"tail":true}}),
+    )
+    .await;
+    let seqs: Vec<u64> = tail_all["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|msg| msg["sequence"].as_u64().unwrap())
+        .collect();
+    assert_eq!(
+        seqs,
+        vec![1, 2],
+        "tail returns chronological order: {tail_all}"
+    );
+    assert!(tail_all.get("has_older").is_none(), "{tail_all}");
+
+    let tail_cursor_err = Tool::call(
+        &tool,
+        serde_json::from_value(json!({
+            "argv": ["transcript", "work"],
+            "options": {"tail": true, "cursor": first["next_cursor"]}
+        }))
+        .unwrap(),
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(
+        tail_cursor_err.contains("tail cannot be combined with cursor"),
+        "{tail_cursor_err}"
+    );
+
+    seed(&node, owner.did(), None, "long-tail", "Long Tail", false).await;
+    let oversized = "a".repeat(9_000);
+    for (sequence, text) in [(1, oversized.as_str()), (2, "newest reply")] {
+        gents_session::session::import_history_observation(
+            &node,
+            gents_session::session::HistoryObservation {
+                request_id: "long-tail-request",
+                session_id: "long-tail",
+                node_did: owner.did(),
+                requester_did: None,
+                text,
+                message_key_suffix: &format!("long-tail-{sequence}"),
+                sequence,
+                tool_call: None,
+            },
+        )
+        .await;
+    }
+    let long_tail = call(
+        &tool,
+        json!({"argv":["transcript","long-tail"],"options":{"limit":6,"tail":true}}),
+    )
+    .await;
+    let msgs = long_tail["messages"].as_array().unwrap();
+    assert_eq!(msgs.len(), 2, "{long_tail}");
+    assert_eq!(msgs[0]["sequence"], 1);
+    assert_eq!(msgs[0]["text_complete"], json!(false), "{long_tail}");
+    assert_eq!(msgs[1]["sequence"], 2);
+    assert_eq!(msgs[1]["text"], json!("newest reply"), "{long_tail}");
+    assert!(long_tail["next_cursor"].is_null(), "{long_tail}");
+
     node.shutdown().await.expect("shut down test node");
 }
 
