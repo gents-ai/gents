@@ -15,7 +15,7 @@ described at [docs.gents.xyz](https://docs.gents.xyz) instead.
 - **Git with HTTPS access to GitHub** — DefraDB dependencies are public, pinned
   revisions.
 - **Lean** (proofs only) — [`elan`](https://github.com/leanprover/elan).
-- **Desktop app** (optional) — Node.js 22+ with `npm`, and the
+- **Desktop app** (optional) — Node.js 22.12+ with `npm`, and the
   [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/). On
   Debian/Ubuntu: `apt-get install libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev`.
   To build without the GTK toolchain, use

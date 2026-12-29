@@ -15,15 +15,7 @@ vi.mock("@/ui/screens/BehaviorPicker", () => ({
   AgentPicker: () => <button type="button">Agent</button>,
 }));
 
-beforeEach(() => {
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
-});
+beforeEach(() => {});
 
 const OLD_NODE_DID = deployment.nodeDid;
 const NEW_NODE_DID = "did:key:z6MkReplacedLocalHome";

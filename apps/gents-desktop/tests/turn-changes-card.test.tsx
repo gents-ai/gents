@@ -37,8 +37,9 @@ describe("a turn's change card", () => {
         <TurnChanges scope={SCOPE} turn="t" files={[file(1)]} />
       ));
     const review = () => screen.queryByRole("button", { name: /^Review$/ });
-    show().unmount();
+    const off = show();
     expect(review()).toBeNull();
+    off.unmount();
     withFlags({ "review-changes": true });
     show();
     expect(review()).not.toBeNull();

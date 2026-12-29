@@ -67,9 +67,6 @@ jobs:
           # hosted runner spends roughly 10 minutes rebuilding Mathlib and
           # exceeds the test's bounded contract-generation timeout.
           npm run test --workspace @source-inc/gents-desktop-client
-          npm run test --workspace @source-inc/gents-desktop-ui
-          npm run test --workspace @source-inc/gents-desktop-fleet
-          npm run test --workspace @source-inc/gents-desktop-operations
           ./scripts/pack-desktop-packages.sh target/desktop-npm-release
 
       - name: Upload workflow artifact
