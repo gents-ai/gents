@@ -1,7 +1,7 @@
 //! Where the account's other devices reach this device of a shared home.
 //!
 //! The device's node listens on a port the system picked at the home's first
-//! start, on loopback or on the interface the host states. The home keeps
+//! start, or the one a joining device's request named, on loopback or on the interface the host states. The home keeps
 //! the listener its node bound and lists the device at it, or at the address
 //! the host states the others dial instead, as through a forwarder. A start
 //! that finds the kept port held by another program waits for it when the
@@ -9,7 +9,8 @@
 //! port named once the wait is over; any other home asks for the kept port
 //! without looking first, and when its node is refused it starts once more
 //! on a new port, which it keeps and lists from then on (`HomeReach` in the
-//! Lean model). A home on an external cluster runs no node, so it keeps and
+//! Lean model). So does the home a joining device creates, whose request named its
+//! port long before its node binds it. A home on an external cluster runs no node, so it keeps and
 //! lists no listener.
 
 use std::net::{IpAddr, SocketAddr};
@@ -96,22 +97,16 @@ pub(crate) fn restarts_fresh(asked: Port, dialed: bool) -> bool {
     asked == Port::Kept && !dialed
 }
 
-/// After a start of the home at `data`, for the device whose Node is `own`,
-/// was refused the listener it asked for: whether the open starts its node
-/// once more on a port the system picks. A home that kept no port asked for
-/// one the system picks.
-pub(crate) fn restarts_fresh_after_refusal(data: &Path, own: &str) -> Result<bool> {
-    let Some(deployment) = recorded_deployment(data)? else {
-        return Ok(false);
-    };
-    if !runs_shared_node(&deployment.connection) {
-        return Ok(false);
-    }
+/// After a start of the home `deployment` describes, for the device whose
+/// Node is `own`, was refused the listener it asked for: whether its node
+/// starts once more on a port the system picks. A home that kept no port asked
+/// for one the system picks.
+pub(crate) fn restarts_fresh_after_refusal(deployment: &Deployment, own: &str) -> bool {
     let asked = match deployment.listen {
         Some(_) => Port::Kept,
         None => Port::Fresh,
     };
-    Ok(restarts_fresh(asked, dialed(&deployment, own)))
+    runs_shared_node(&deployment.connection) && restarts_fresh(asked, dialed(deployment, own))
 }
 
 /// `HomeReach.waitDelayMs`.

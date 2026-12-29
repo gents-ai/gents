@@ -24,6 +24,7 @@ use crate::session::{
     resume_session_with_access, stop_session_with_access, SessionControlError,
     SessionExecutionWitness,
 };
+use crate::views::{FiledSessions, SessionRow};
 
 fn required(field: &'static str, value: &str) -> Result<(), SessionOperationError> {
     if value.trim().is_empty() {
@@ -40,30 +41,30 @@ fn require_ref(reference: &SessionRef) -> Result<(), SessionOperationError> {
 async fn read_sessions(
     access: &ConfigAccess,
     input: &SessionListInput,
-) -> Result<Vec<AgentSession>, SessionOperationError> {
+) -> Result<Vec<SessionRow>, SessionOperationError> {
     access
         .read_view(&crate::views::SessionList {
             input: input.clone(),
         })
         .await
-        .map(|rows| rows.into_iter().map(|row| row.session).collect())
         .map_err(SessionOperationError::passthrough_error)
 }
 
 async fn request_counts(
     access: &ConfigAccess,
-    sessions: &[AgentSession],
+    sessions: FiledSessions,
 ) -> Result<RapidHashMap<SessionScope, u64>, SessionOperationError> {
     let mut counts = RapidHashMap::new();
     if sessions.is_empty() {
         return Ok(counts);
     }
-    let scopes: Vec<SessionScope> = sessions.iter().map(SessionScope::from).collect();
-    for row in crate::views::load_request_scopes(access, &scopes)
+    for row in crate::views::load_request_scopes(access, &sessions)
         .await
         .map_err(SessionOperationError::passthrough_error)?
     {
-        *counts.entry(row.scope()).or_insert(0) += 1;
+        if let Some(scope) = sessions.session_of(&row) {
+            *counts.entry(scope.clone()).or_insert(0) += 1;
+        }
     }
     Ok(counts)
 }
@@ -73,16 +74,14 @@ pub async fn list(
     input: &SessionListInput,
 ) -> Result<Vec<SessionEntry>, SessionOperationError> {
     let sessions = read_sessions(access, input).await?;
-    let counts = request_counts(access, &sessions).await?;
-    let turns = crate::views::turns::load_turn_reports(
-        access,
-        sessions.iter().map(SessionScope::from).collect(),
-    )
-    .await
-    .map_err(SessionOperationError::passthrough_error)?;
+    let filed = FiledSessions::of(&sessions);
+    let counts = request_counts(access, filed.clone()).await?;
+    let turns = crate::views::turns::load_turn_reports(access, filed)
+        .await
+        .map_err(SessionOperationError::passthrough_error)?;
     let entries: Vec<SessionEntry> = sessions
         .into_iter()
-        .map(|session| {
+        .map(|SessionRow { session, .. }| {
             let scope = SessionScope::from(&session);
             let turn_report = turns
                 .get(&(scope.node_did.clone(), scope.session_id.clone()))
@@ -135,9 +134,55 @@ async fn resolve(
 ) -> Result<AgentSession, SessionOperationError> {
     require_ref(reference)?;
     exactly_one(
-        read_sessions(access, &selector(reference)).await?,
+        read_sessions(access, &selector(reference))
+            .await?
+            .into_iter()
+            .map(|row| row.session)
+            .collect(),
         reference,
     )
+}
+
+pub(crate) async fn session_doc_id(
+    access: &ConfigAccess,
+    reference: &SessionRef,
+) -> Result<String, SessionOperationError> {
+    let session = resolve(access, reference).await?;
+    use gents_protocol::document_query::{
+        fields::agent_session as fields, session_scope, Query, Selection,
+    };
+    let rendered = Query::<fields::Doc>::select(Selection::<fields::Doc>::doc_id())
+        .filter(session_scope(
+            &session.node_did,
+            &session.session_id,
+            session.requester_did.as_deref(),
+        ))
+        .limit(2)
+        .render();
+    let response = access
+        .read(&rendered)
+        .await
+        .map_err(SessionOperationError::passthrough_error)?;
+    let rows = response
+        .pointer("/data/AgentSession")
+        .and_then(serde_json::Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut ids = rows
+        .into_iter()
+        .filter_map(|row| row["_docID"].as_str().map(str::to_owned))
+        .collect::<Vec<_>>();
+    match ids.len() {
+        1 => Ok(ids.remove(0)),
+        0 => Err(SessionOperationError::NotFound {
+            node_did: reference.node_did.clone(),
+            session_id: reference.session_id.clone(),
+        }),
+        _ => Err(SessionOperationError::Ambiguous {
+            node_did: reference.node_did.clone(),
+            session_id: reference.session_id.clone(),
+        }),
+    }
 }
 
 async fn load_outstanding_background_work(

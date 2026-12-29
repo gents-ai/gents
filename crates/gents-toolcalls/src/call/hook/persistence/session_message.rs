@@ -123,7 +123,7 @@ where
 {
     error
         .config_client_error()
-        .is_some_and(|error| error.is_permission_denied())
+        .is_some_and(|error| error.is_permission_denied() || error.is_create_refused())
 }
 
 type SessionMessagePhase<T> = anyhow::Result<Result<T, SessionMessageRefusal>>;

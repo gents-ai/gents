@@ -55,9 +55,14 @@ fn segment(payload: &str) -> OutputSegment {
 }
 
 async fn create(node: &EmbeddedNode, value: &OutputSegment) -> QueryResponse {
+    let variables = crate::test_support::filed_create_variables(
+        node,
+        CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
+        output_segment_create_variables(value).unwrap(),
+    )
+    .await;
     node.execute_request(
-        QueryRequest::new(CREATE_AGENT_OUTPUT_SEGMENT_MUTATION)
-            .with_variables(output_segment_create_variables(value).unwrap()),
+        QueryRequest::new(CREATE_AGENT_OUTPUT_SEGMENT_MUTATION).with_variables(variables),
     )
     .await
 }
@@ -110,6 +115,7 @@ async fn canonical_segment_genesis_is_immutable_under_concurrent_and_repeated_cr
     );
     ensure_runtime_schemas(&node).await?;
     let original = segment("original");
+    crate::test_support::bare_session(&node, &original.node_did, &original.session_id).await;
 
     let (first, second) = nuclei::join!(create(&node, &original), create(&node, &original));
     let first_id = created_id(&first)?;
@@ -333,6 +339,7 @@ async fn a_doc_id_list_reads_only_the_live_documents_it_names() -> Result<()> {
     use gents_schemas::fields::agent_request as request;
     let node = Arc::new(crate::test_support::node_builder().build().await?);
     ensure_runtime_schemas(&node).await?;
+    let session = crate::test_support::bare_session(&node, "did:test:node", "held").await;
     let mut ids = Vec::new();
     for request_id in ["live", "deleted"] {
         let created = run_rendered(
@@ -340,6 +347,7 @@ async fn a_doc_id_list_reads_only_the_live_documents_it_names() -> Result<()> {
             Create::new(
                 Input::new()
                     .set(request::NODE_DID, "did:test:node")
+                    .set(request::FILED_UNDER_ID, session.as_str())
                     .set(request::REQUEST_ID, request_id),
             )
             .render(),
@@ -392,17 +400,36 @@ async fn a_doc_id_list_reads_only_the_live_documents_it_names() -> Result<()> {
     fails the read of the others. Each actor here reads only what it
     created. */
     use crate::identity::NodeIdentity as _;
-    let as_actor = |name: &str| {
-        defra_core::RequestContext::default().with_identity(Some(
-            crate::test_support::test_identity(name).did().to_owned(),
-        ))
-    };
+    let did_of = |name: &str| crate::test_support::test_identity(name).did().to_owned();
+    let as_actor =
+        |name: &str| defra_core::RequestContext::default().with_identity(Some(did_of(name)));
     let (owner, reader) = (as_actor("owner"), as_actor("reader"));
     let mut created = Vec::new();
-    for (actor, request_id) in [(&owner, "owned"), (&reader, "readable")] {
+    for (name, actor, request_id) in [("owner", &owner, "owned"), ("reader", &reader, "readable")] {
+        let mut session = String::new();
+        for (collection, relation) in [("Agent", ""), ("AgentSession", "_agentID")] {
+            let parent = match relation {
+                "" => String::new(),
+                relation => format!(r#"{relation}: "{session}", session_id: "{name}","#),
+            };
+            let response = node
+                .execute_request_as(
+                    actor,
+                    QueryRequest::new(format!(
+                        r#"mutation {{ create_{collection}(input: {{ {parent} node_did: "did:test:node", agent_did: "{name}" }}) {{ _docID }} }}"#
+                    )),
+                )
+                .await?;
+            ensure!(!response.has_errors(), "{:?}", response.errors);
+            session = crate::graphql::created_doc_id(
+                &serde_json::json!({ "data": response.data }),
+                collection,
+            )?;
+        }
         let rendered = Create::new(
             Input::new()
                 .set(request::NODE_DID, "did:test:node")
+                .set(request::FILED_UNDER_ID, session.as_str())
                 .set(request::REQUEST_ID, request_id),
         )
         .render();

@@ -149,6 +149,7 @@ export type {
   MCPServiceHealthView,
   McpServiceProbeResult,
   NativeExecutorStatusView,
+  ProgressObservationView,
   RuntimeLivenessView,
   LinkedSessionView,
   SessionProvenanceView,

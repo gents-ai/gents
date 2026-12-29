@@ -180,7 +180,8 @@ struct CausedRequest {
     lifecycle_state: Option<String>,
 }
 
-/// The requests the row's live own children caused, by retry key.
+/// The requests the row's live own children caused, by retry key. The acting
+/// Agent staged them itself; another writer's row carrying the key is no child.
 async fn caused_requests(
     txn: &ConfigApplyTxn<'_>,
     job: &StepRow,
@@ -214,8 +215,13 @@ async fn caused_requests(
             .context("caused request query omitted rows")?,
     )
     .context("decoding caused requests")?;
+    let doc_ids: Vec<String> = rows.iter().map(|row| row.doc_id.clone()).collect();
+    let own = txn
+        .documents_owned_by_actor("AgentRequest", &doc_ids)
+        .await?;
     Ok(rows
         .into_iter()
+        .filter(|row| own.contains(&row.doc_id))
         .map(|row| (row.retry_key.clone(), row))
         .collect())
 }
@@ -601,6 +607,10 @@ pub(crate) async fn resume_target_in_txn(
                     .field(fields::JOB_PIN),
             )
             .filter(Filter::eq(fields::SESSION_ID, &owner.session_id))
+            .filter(gents_protocol::document_query::filed_under_session(
+                &owner.node_did,
+                &owner.session_id,
+            ))
             .render(),
         )
         .await?;
@@ -803,7 +813,7 @@ mod tests {
                 let response = txn
                     .execute_with_variables(
                         "mutation($input: AgentRequestMutationInputArg!) {create_AgentRequest(input:$input){_docID}}",
-                        &json!({ "input": value }),
+                        &json!({ "input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!(value)).await}),
                     )
                     .await?;
                 Ok::<_, anyhow::Error>(gents_protocol::graphql::extract_mutation_doc_id(&response, "AgentRequest")?)

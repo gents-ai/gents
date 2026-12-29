@@ -685,6 +685,10 @@ fn schema_install_recovery_matches_lean() {
 
 lean_map!(LeanSessionError => SessionOperationError {
     FieldRequired => SessionOperationError::FieldRequired("session_id"),
+    InvalidDid => SessionOperationError::InvalidDid {
+        field: "subject_did",
+        value: "not-a-did".into(),
+    },
     IdentityRequired => SessionOperationError::IdentityRequired,
     NotFound => SessionOperationError::NotFound {
         node_did: "did:key:n".into(),

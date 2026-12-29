@@ -166,7 +166,7 @@ async fn process_command_with_clock(
                     .field(fields::agent_session_goal_receipt::RECEIPT_JSON)
                     .field(fields::agent_session_goal_receipt::RELATIONSHIPS_PENDING),
             )
-            .filter(Filter::eq(fields::agent_session_goal_receipt::COMMAND_DOC_ID, doc_id))
+            .filter(Filter::eq(fields::agent_session_goal_receipt::CONTROL_ID, doc_id))
             .limit(2);
             let response = txn.run(&QuerySet::new().plain(&control).plain(&receipt).render()).await?;
             let rows: Vec<CommandRow> = serde_json::from_value(response["data"]["AgentSessionGoalControl"].clone())?;
@@ -187,7 +187,7 @@ async fn process_command_with_clock(
             anyhow::ensure!(owner.as_str() == command.requester_did,
                 "goal command author differs from its native owner");
             let twins = txn.run(&Query::select(Selection::doc_id().field(fields::agent_session_goal_control::COMMAND_ID))
-                .filter(Filter::eq(fields::agent_session_goal_control::NODE_DID, &row.node_did)
+                .filter(gents_protocol::document_query::filed_under_session(&row.node_did, &row.session_id).and(Filter::eq(fields::agent_session_goal_control::NODE_DID, &row.node_did))
                     .and(Filter::eq(fields::agent_session_goal_control::REQUESTER_DID, &row.requester_did)))
                 .render()).await?;
             let twins = twins["data"]["AgentSessionGoalControl"].as_array().context("missing goal command identity query")?;
@@ -282,7 +282,7 @@ async fn process_command_with_clock(
             receipt.validate_for(&command)?;
             let written = txn.execute_with_variables(
                 "mutation($input: AgentSessionGoalReceiptMutationInputArg!) { create_AgentSessionGoalReceipt(input: $input) { _docID } }",
-                &serde_json::json!({"input": {"command_doc_id": row.doc_id, "command_id": command.command_id, "receipt_json": serde_json::to_string(&receipt)?, "relationships_pending": true}}),
+                &serde_json::json!({"input": {"_controlID": row.doc_id, "command_doc_id": row.doc_id, "command_id": command.command_id, "receipt_json": serde_json::to_string(&receipt)?, "relationships_pending": true}}),
             ).await?;
             let receipt_doc = gents_store::graphql::created_doc_id(&written, "AgentSessionGoalReceipt")?;
             Ok((None, Some((receipt_doc, command.requester_did))))

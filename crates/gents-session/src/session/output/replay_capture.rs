@@ -31,29 +31,40 @@ pub(super) fn replay_capture_key(
 }
 
 /// Batched `capture_key` read for the pass's selected coordinates: one chunked
-/// `_in` statement instead of one per candidate, with rows grouped per key so
-/// a key with zero or multiple rows still leaves its turn without evidence,
-/// never an error. Rows are queried by the exact key only: a contradictory row
-/// under a key must be detected, not filtered away.
+/// `_in` statement per session instead of one per candidate, with rows grouped
+/// per key so a key with zero or multiple rows still leaves its turn without
+/// evidence, never an error. Rows are queried by the exact key and the session
+/// they are filed under only: a contradictory row of that session must be
+/// detected, not filtered away.
 pub(super) async fn load_replay_capture_rows(
     access: ReadAccess<'_, '_>,
     selected: &[SelectedReplayCandidate],
 ) -> Result<BTreeMap<String, Vec<serde_json::Value>>> {
-    let mut keys = Vec::new();
+    let mut keys: BTreeMap<(&str, &str), Vec<&str>> = BTreeMap::new();
     for item in selected {
-        if !keys.contains(&item.capture_key) {
-            keys.push(item.capture_key.clone());
+        let session_keys = keys.entry((&item.node_did, &item.session_id)).or_default();
+        if !session_keys.contains(&item.capture_key.as_str()) {
+            session_keys.push(&item.capture_key);
+        }
+    }
+    let mut batches = Vec::new();
+    for (session, keys) in &keys {
+        for chunk in
+            keys.chunks(gents_inference::rendered_request::commits::FIELD_COMMIT_ALIAS_BATCH)
+        {
+            batches.push((*session, chunk));
         }
     }
     let mut rows: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
-    for chunk in keys.chunks(gents_inference::rendered_request::commits::FIELD_COMMIT_ALIAS_BATCH) {
+    for ((node_did, session_id), chunk) in batches {
+        let filed_under = gents_protocol::session::filed_under_filter(node_did, session_id);
         let filter = chunk
             .iter()
             .map(|key| format!("\"{}\"", gents_store::graphql::escape_graphql_string(key)))
             .collect::<Vec<_>>()
             .join(", ");
         let query = format!(
-            r#"{{ RenderedRequest(filter: {{ capture_key: {{ _in: [{filter}] }} }}) {{ capture_key capture_version request_doc_id request_commit_cid request_id session_id node_did requester_did capture_scope turn_index attempt source request_json provenance_json }} }}"#
+            r#"{{ RenderedRequest(filter: {{ capture_key: {{ _in: [{filter}] }}, {filed_under} }}) {{ capture_key capture_version request_doc_id request_commit_cid request_id session_id node_did requester_did capture_scope turn_index attempt source request_json provenance_json }} }}"#
         );
         #[cfg(test)]
         let _ = CAPTURE_ROW_QUERIES

@@ -1,11 +1,17 @@
 use super::*;
-use crate::test_support::lineage_fixtures::{seed_lineage_case, started_node, FIXTURE_DID};
+use crate::test_support::lineage_fixtures::{
+    create_started_session, fixture_key, fixture_session, fixture_signer, open_session,
+    seed_lineage_case, session_reference, started_node, FIXTURE_DID,
+};
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::session::SessionProvenance;
+use gents_store::identity::NodeIdentity as _;
 use serde_json::json;
 
 async fn create(node: &EmbeddedNode, mutation: String, collection: &str) -> String {
-    let response = node.execute(&mutation).await;
+    let response = node
+        .execute(&gents_store::test_support::filed_rows(node, &mutation).await)
+        .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
     gents_store::graphql::single_mutation_document(&response, &format!("create_{collection}"))
         .unwrap()
@@ -262,19 +268,70 @@ fn lineage_seed(input: &gents_lean_vocab::families::session_origin_lineage::Line
     json!({ "rows": rows })
 }
 
+type ModelSession = gents_lean_vocab::families::session_origin_lineage::SessionInput;
+
+/// The key of the Agent a case names, `lead` being the fixture signer.
+fn agent_key(name: &str) -> gents_store::identity::KeyIdentity {
+    match name {
+        "lead" => fixture_signer(),
+        name => fixture_key(name.as_bytes()[0]),
+    }
+}
+
+/// Who opened `session`: the requester that signed its receipt, else the User.
+fn opener(session: &ModelSession) -> gents_store::identity::KeyIdentity {
+    agent_key(session.signer.as_deref().unwrap_or("lead"))
+}
+
+/// Writes the case's sessions that no request row names, each opened by the
+/// signer of its receipt.
+async fn seed_sessions(
+    node: &EmbeddedNode,
+    input: &gents_lean_vocab::families::session_origin_lineage::LineageInput,
+) {
+    let by_id = |id: &str| input.sessions.iter().find(|one| one.id == id).unwrap();
+    for session in &input.sessions {
+        if input.requests.iter().any(|row| row.session == session.id) {
+            continue;
+        }
+        let signer = opener(session);
+        let mut row = fixture_session(signer.did(), &session.id);
+        row.node_did = FIXTURE_DID.into();
+        row.agent_did = agent_key(&session.agent).did().into();
+        let Some(starter) = &session.starter else {
+            open_session(node, &row, None).await;
+            continue;
+        };
+        let mut source = session_reference(FIXTURE_DID, starter);
+        source.requester_did = Some(opener(by_id(starter)).did().into());
+        create_started_session(
+            node,
+            &signer,
+            row,
+            source,
+            "bae-parent",
+            "bae-opening",
+            gents_protocol::session::SessionCreationCause::AgentNew,
+        )
+        .await;
+    }
+}
+
 #[nuclei::test]
 async fn session_lineage_matches_the_lean_partition() {
     for case in gents_lean_vocab::families::session_origin_lineage::cases() {
         let db = started_node("session-lineage-matches-the-lean-partition").await;
         let node = db.node.clone();
         seed_lineage_case(&node, &lineage_seed(&case.input), FIXTURE_DID).await;
+        seed_sessions(&node, &case.input).await;
         let access = ConfigAccess::local(node.clone());
         let mut views = Vec::new();
         for session in &case.input.scopes {
+            let named = case.input.sessions.iter().find(|one| one.id == *session);
             let scope = SessionScope {
                 node_did: FIXTURE_DID.into(),
                 session_id: session.clone(),
-                requester_did: Some(FIXTURE_DID.into()),
+                requester_did: Some(opener(named.unwrap()).did().into()),
             };
             let found = lineage(&access, &scope).await.unwrap();
             views.push(
@@ -293,8 +350,7 @@ async fn session_lineage_matches_the_lean_partition() {
 }
 
 /// The recorded opening request is read by the session's exact scope: a
-/// session with the same label on another node is never read, and the
-/// label-only read is ambiguous there.
+/// session with the same label on another node is never read.
 #[nuclei::test]
 async fn recorded_opening_reads_the_exact_session_scope() {
     let node_db = gents_store::test_support::TestStore::start(
@@ -320,9 +376,12 @@ async fn recorded_opening_reads_the_exact_session_scope() {
         recorded_opening(&access, &scope("missing")).await.unwrap(),
         None
     );
-    assert!(load_session(&access, "child", Some("did:test:node"))
-        .await
-        .is_err());
+    for node_did in ["did:test:node", "did:test:peer"] {
+        let own = load_session(&access, node_did, "child", None)
+            .await
+            .unwrap();
+        assert_eq!(own.unwrap().node_did, node_did);
+    }
     node.shutdown().await.expect("shut down test node");
 }
 

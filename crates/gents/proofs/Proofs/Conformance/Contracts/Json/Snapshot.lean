@@ -36,6 +36,7 @@ import Proofs.Conformance.MemoryExperience
 import Proofs.Conformance.SessionRecall
 import Proofs.Conformance.ExternalImport
 import Proofs.Conformance.DatasetExport
+import Proofs.Conformance.TraceExport
 import Proofs.Conformance.NodePort
 import Proofs.Conformance.NodeReach
 import Proofs.Conformance.ClientShellPackReview

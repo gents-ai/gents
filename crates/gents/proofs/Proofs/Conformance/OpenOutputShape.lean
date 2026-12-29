@@ -1,3 +1,4 @@
+import Proofs.Session.CanonicalOutput.FiledRecords
 import Proofs.Session.CanonicalOutput.OpenShape
 import Proofs.Session.CanonicalOutput.TailAppend
 import Proofs.Conformance.Family
@@ -210,5 +211,41 @@ def planToolAppend : Family TailAppendInput TailAppendOutput where
         ⟨1, .tool 1⟩ (.tool input.writer) input.createdAt input.payloadBytes with
     | .ok plan => { plan := some plan, error := none }
     | .error err => { plan := none, error := some err }
+
+structure FiledInput where
+  session : Nat := 1
+  record : RecordInput
+  deriving Lean.ToJson
+
+/-- A closed source of one text flush, whose closing record is `id`. -/
+def closedText (session id : Nat) (payload : String) : List FiledInput :=
+  [ { session, record := flush (id + 1) 0 payload },
+    { session,
+      record := { id, ordinal := none, runs := [], payload := "", close := true } } ]
+
+def FiledInput.filed (input : FiledInput) : Filed :=
+  let segment := input.record.segment
+  { session := input.session,
+    record := if input.record.close then
+        { segment with close := some (.closed .complete 1 [3]) }
+      else segment }
+
+/-- The text closure 10 names. Its session's records decide it; the records of
+session 2 carry the same request and source. -/
+@[conformance_family]
+def filedText : Family (List FiledInput) (Option String) where
+  inputs := [
+    closedText 1 10 "one",
+    closedText 1 10 "one" ++ closedText 2 20 "two",
+    closedText 2 20 "two" ++ closedText 1 10 "one",
+    closedText 1 10 "one" ++ closedText 1 20 "two",
+    closedText 1 10 "one" ++ [{ session := 2, record := flush 30 0 "two" }],
+    closedText 1 10 "one" ++ [{ session := 1, record := flush 30 0 "two" }],
+    [{ session := 2, record := flush 30 0 "two" }] ++ (closedText 1 10 "one").drop 1
+  ]
+  model := fun records =>
+    match reconstructFiled (records.map FiledInput.filed) ⟨10, 0⟩ with
+    | .ok (_, bytes) => String.fromUTF8? (ByteArray.mk bytes.toArray)
+    | .error _ => none
 
 end Conformance.OpenOutputShape

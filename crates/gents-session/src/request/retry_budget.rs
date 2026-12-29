@@ -115,7 +115,8 @@ pub async fn write_pin(
     let access = ConfigAccess::local_runtime(node, runtime)
         .map_err(|error| RetryBudgetError::Write(anyhow::Error::from(error)))?;
     let mutation = format!(
-        r#"mutation {{ create_{PIN_COLLECTION}(input: {{ request_doc_id: "{}", node_did: "{}", max_retries: {max_retries}, signature: "{signature}" }}) {{ _docID }} }}"#,
+        r#"mutation {{ create_{PIN_COLLECTION}(input: {{ _requestID: "{}", request_doc_id: "{}", node_did: "{}", max_retries: {max_retries}, signature: "{signature}" }}) {{ _docID }} }}"#,
+        escape_graphql_string(request_doc_id),
         escape_graphql_string(request_doc_id),
         escape_graphql_string(node_did),
     );
@@ -149,7 +150,7 @@ fn pins_query(node_did: &str, request_doc_ids: &[&str]) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     format!(
-        r#"{{ {PIN_COLLECTION}(filter: {{ request_doc_id: {{ _in: [{ids}] }}, node_did: {{ _eq: "{}" }} }}) {{ request_doc_id max_retries signature }} }}"#,
+        r#"{{ {PIN_COLLECTION}(filter: {{ _requestID: {{ _in: [{ids}] }}, node_did: {{ _eq: "{}" }} }}) {{ _requestID max_retries signature }} }}"#,
         escape_graphql_string(node_did),
     )
 }
@@ -167,7 +168,7 @@ fn accepted_pins(
         .flatten()
     {
         let (Some(request_doc_id), Some(value), Some(signature)) = (
-            row["request_doc_id"].as_str(),
+            row["_requestID"].as_str(),
             row["max_retries"].as_i64(),
             row["signature"].as_str(),
         ) else {

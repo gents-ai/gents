@@ -8,81 +8,96 @@ use rapidhash::{HashSetExt, RapidHashSet};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use super::access::{rows_value, ReadAccess, ReadCache, RequestOutputRows};
+use super::access::{rows_value, ReadAccess, ReadCache, RequestKey, RequestOutputRows};
 use super::headers::{load_header, validate_origin_chain, OriginWalk};
 use super::ReconstructedScopedMessage;
 #[cfg(any(test, feature = "test-fixtures"))]
 use super::{record_request_output_scan, SOURCE_OUTPUT_QUERIES};
 use gents_protocol::output::rows::{
-    decode_output_segment_row, decode_scoped_request_output_segments, AGENT_OUTPUT_SEGMENT_FIELDS,
+    decode_output_segment_row, decode_scoped_request_output_segments,
+    filed_request_output_segments_query, RequestOutputScope, AGENT_OUTPUT_SEGMENT_FIELDS,
 };
+
+async fn scan_request_rows(
+    access: ReadAccess<'_, '_>,
+    request: RequestOutputScope<'_>,
+    requester_did: Option<&str>,
+) -> Result<Arc<RequestOutputRows>> {
+    #[cfg(any(test, feature = "test-fixtures"))]
+    record_request_output_scan();
+    let response = access
+        .query(
+            &filed_request_output_segments_query(request),
+            "load_output_source",
+        )
+        .await?;
+    let rows = decode_scoped_request_output_segments(
+        rows_value(&response, "AgentOutputSegment")?,
+        request.node_did,
+        Some(request.session_id),
+        requester_did,
+    )?;
+    Ok(Arc::new(RequestOutputRows::from(rows)))
+}
+
+fn request_key(request: RequestOutputScope<'_>) -> RequestKey {
+    (
+        request.session_id.to_owned(),
+        request.request_doc_id.to_owned(),
+    )
+}
 
 pub(super) async fn cached_request_rows(
     access: ReadAccess<'_, '_>,
-    request_doc_id: &str,
-    node_did: &str,
+    request: RequestOutputScope<'_>,
     requester_did: Option<&str>,
     cache: &mut ReadCache,
 ) -> Result<Arc<RequestOutputRows>> {
-    if let Some(rows) = cache.requests.get(request_doc_id) {
+    let key = request_key(request);
+    if let Some(rows) = cache.requests.get(&key) {
         return Ok(Arc::clone(rows));
     }
-    #[cfg(any(test, feature = "test-fixtures"))]
-    record_request_output_scan();
-    let values = access
-        .request_segment_values(request_doc_id, "load_output_source")
-        .await?;
-    let rows = decode_scoped_request_output_segments(&values, node_did, None, requester_did)?;
-    let rows = Arc::new(RequestOutputRows::from(rows));
-    cache
-        .requests
-        .insert(request_doc_id.to_owned(), Arc::clone(&rows));
+    let rows = scan_request_rows(access, request, requester_did).await?;
+    cache.requests.insert(key, Arc::clone(&rows));
     Ok(rows)
 }
 
 async fn request_rows(
     access: ReadAccess<'_, '_>,
-    request_doc_id: &str,
-    node_did: &str,
+    request: RequestOutputScope<'_>,
     requester_did: Option<&str>,
     cache: &ReadCache,
-    local: &mut BTreeMap<String, Arc<RequestOutputRows>>,
+    local: &mut BTreeMap<RequestKey, Arc<RequestOutputRows>>,
 ) -> Result<Arc<RequestOutputRows>> {
-    if let Some(rows) = cache
-        .requests
-        .get(request_doc_id)
-        .or_else(|| local.get(request_doc_id))
-    {
+    let key = request_key(request);
+    if let Some(rows) = cache.requests.get(&key).or_else(|| local.get(&key)) {
         return Ok(Arc::clone(rows));
     }
-    #[cfg(any(test, feature = "test-fixtures"))]
-    record_request_output_scan();
-    let values = access
-        .request_segment_values(request_doc_id, "load_output_source")
-        .await?;
-    let rows = decode_scoped_request_output_segments(&values, node_did, None, requester_did)?;
-    let rows = Arc::new(RequestOutputRows::from(rows));
-    local.insert(request_doc_id.to_owned(), Arc::clone(&rows));
+    let rows = scan_request_rows(access, request, requester_did).await?;
+    local.insert(key, Arc::clone(&rows));
     Ok(rows)
 }
 
 pub(super) async fn source_rows(
     access: ReadAccess<'_, '_>,
-    request_doc_id: &str,
+    request: RequestOutputScope<'_>,
     source: &OutputSource,
-    node_did: &str,
     requester_did: Option<&str>,
 ) -> Result<Vec<gents_protocol::output::rows::OutputSegmentRow>> {
     #[cfg(any(test, feature = "test-fixtures"))]
     let _ = SOURCE_OUTPUT_QUERIES
         .try_with(|queries| queries.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
-    let query = gents_protocol::output::rows::source_output_segments_query(request_doc_id, source)?;
+    let query = gents_protocol::output::rows::source_output_segments_query(request, source)?;
     let response = access.query(&query, "load_output_source").await?;
-    let values = rows_value(&response, "AgentOutputSegment")?;
-    let rows = decode_scoped_request_output_segments(values, node_did, None, requester_did)?
-        .into_iter()
-        .filter(|row| row.segment.source == *source)
-        .collect::<Vec<_>>();
+    let rows = decode_scoped_request_output_segments(
+        rows_value(&response, "AgentOutputSegment")?,
+        request.node_did,
+        Some(request.session_id),
+        requester_did,
+    )?
+    .into_iter()
+    .filter(|row| row.segment.source == *source)
+    .collect::<Vec<_>>();
     #[cfg(any(test, feature = "test-fixtures"))]
     super::record_source_read(
         rows.len(),
@@ -95,12 +110,15 @@ pub(super) async fn segment_document(
     access: ReadAccess<'_, '_>,
     doc_id: &str,
     node_did: &str,
+    session_id: &str,
     requester_did: Option<&str>,
 ) -> Result<gents_protocol::output::rows::OutputSegmentRow> {
-    let query = gents_protocol::output::rows::output_segment_document_query(doc_id);
+    let query =
+        gents_protocol::output::rows::output_segment_document_query(node_did, session_id, doc_id);
     let response = access.query(&query, "load_output_segment_document").await?;
     let values = rows_value(&response, "AgentOutputSegment")?;
-    let mut rows = decode_scoped_request_output_segments(values, node_did, None, requester_did)?;
+    let mut rows =
+        decode_scoped_request_output_segments(values, node_did, Some(session_id), requester_did)?;
     anyhow::ensure!(
         rows.len() == 1,
         "canonical output segment {doc_id} has no unique authorized row"
@@ -118,9 +136,11 @@ pub(super) async fn preload_request_output_segments(
     access: ReadAccess<'_, '_>,
     request_doc_ids: &[String],
     node_did: &str,
+    session_id: &str,
     requester_did: Option<&str>,
     cache: &mut ReadCache,
 ) -> Result<()> {
+    let filed_under = gents_protocol::session::filed_under_filter(node_did, session_id);
     let distinct = request_doc_ids
         .iter()
         .cloned()
@@ -141,7 +161,7 @@ pub(super) async fn preload_request_output_segments(
             .collect::<Vec<_>>()
             .join(", ");
         let query = format!(
-            r#"{{ AgentOutputSegment(filter: {{ request_doc_id: {{ _in: [{filter}] }} }}) {{ {AGENT_OUTPUT_SEGMENT_FIELDS} }} }}"#
+            r#"{{ AgentOutputSegment(filter: {{ request_doc_id: {{ _in: [{filter}] }}, {filed_under} }}) {{ {AGENT_OUTPUT_SEGMENT_FIELDS} }} }}"#
         );
         #[cfg(any(test, feature = "test-fixtures"))]
         record_request_output_scan();
@@ -151,7 +171,7 @@ pub(super) async fn preload_request_output_segments(
         let rows = decode_scoped_request_output_segments(
             rows_value(&response, "AgentOutputSegment")?,
             node_did,
-            None,
+            Some(session_id),
             requester_did,
         )?;
         let allowed = chunk.iter().cloned().collect::<BTreeSet<_>>();
@@ -169,7 +189,7 @@ pub(super) async fn preload_request_output_segments(
         }
         for request_doc_id in chunk {
             cache.requests.insert(
-                request_doc_id.clone(),
+                (session_id.to_owned(), request_doc_id.clone()),
                 Arc::new(RequestOutputRows::from(
                     grouped.remove(request_doc_id).unwrap_or_default(),
                 )),
@@ -179,17 +199,26 @@ pub(super) async fn preload_request_output_segments(
     Ok(())
 }
 
+/// `session_id` is the session of the header that first published these
+/// references; its records are filed there.
 pub(super) async fn load_referenced_segments(
     access: ReadAccess<'_, '_>,
     header: &gents_protocol::output::rows::TranscriptMessageRow,
     request_hint: Option<&str>,
     node_did: &str,
+    session_id: &str,
     requester_did: Option<&str>,
     cache: &mut ReadCache,
 ) -> Result<Vec<gents_protocol::output::rows::OutputSegmentRow>> {
     let requester = requester_did
         .map(|did| format!(r#""{}""#, gents_store::graphql::escape_graphql_string(did)))
         .unwrap_or_else(|| "null".into());
+    let filed_under = gents_protocol::session::filed_under_filter(node_did, session_id);
+    let scope = |request_doc_id| RequestOutputScope {
+        node_did,
+        session_id,
+        request_doc_id,
+    };
     let close_ids = header
         .message
         .payload_references()
@@ -199,7 +228,7 @@ pub(super) async fn load_referenced_segments(
     let mut local = BTreeMap::new();
     let hinted = match request_hint {
         Some(request) if !cache.source_reads && !close_ids.is_empty() => {
-            Some(request_rows(access, request, node_did, requester_did, cache, &mut local).await?)
+            Some(request_rows(access, scope(request), requester_did, cache, &mut local).await?)
         }
         _ => None,
     };
@@ -215,7 +244,7 @@ pub(super) async fn load_referenced_segments(
             continue;
         }
         let query = format!(
-            r#"{{ AgentOutputSegment(filter: {{ _docID: {{ _eq: "{}" }}, node_did: {{ _eq: "{}" }}, requester_did: {{ _eq: {requester} }} }}, limit: 2) {{ {AGENT_OUTPUT_SEGMENT_FIELDS} }} }}"#,
+            r#"{{ AgentOutputSegment(filter: {{ _docID: {{ _eq: "{}" }}, node_did: {{ _eq: "{}" }}, requester_did: {{ _eq: {requester} }}, {filed_under} }}, limit: 2) {{ {AGENT_OUTPUT_SEGMENT_FIELDS} }} }}"#,
             gents_store::graphql::escape_graphql_string(&close_id),
             gents_store::graphql::escape_graphql_string(node_did)
         );
@@ -228,12 +257,13 @@ pub(super) async fn load_referenced_segments(
         );
     }
     for closure in &closures {
+        let key = request_key(scope(&closure.segment.request_doc_id));
         if cache
             .requests
-            .get(&closure.segment.request_doc_id)
+            .get(&key)
             .is_some_and(|rows| rows.with_doc_id(&closure.doc_id).next().is_none())
         {
-            cache.requests.remove(&closure.segment.request_doc_id);
+            cache.requests.remove(&key);
         }
     }
     let mut sources = Vec::new();
@@ -250,27 +280,29 @@ pub(super) async fn load_referenced_segments(
     // of one physical ID must reach the shared integrity checker, not become
     // last-writer-wins here. Exact duplicates are harmless to reconstruction.
     let mut records = Vec::new();
-    for (request_doc_id, source) in sources {
+    for (request_doc_id, source) in &sources {
         if cache.source_reads {
-            if let Some(rows) = cache.sources.get(&(request_doc_id.clone(), source.clone())) {
+            if let Some(rows) = cache
+                .sources
+                .get(&(request_key(scope(request_doc_id)), source.clone()))
+            {
                 records.extend(rows.iter().cloned());
             } else {
                 records.extend(
-                    source_rows(access, &request_doc_id, &source, node_did, requester_did).await?,
+                    source_rows(access, scope(request_doc_id), source, requester_did).await?,
                 );
             }
             continue;
         }
         let rows = request_rows(
             access,
-            &request_doc_id,
-            node_did,
+            scope(request_doc_id),
             requester_did,
             cache,
             &mut local,
         )
         .await?;
-        records.extend(rows.for_source(&source).cloned());
+        records.extend(rows.for_source(source).cloned());
     }
     // A transaction has a fixed view; a node read may still be receiving
     // additional facts, so reuse its scan only within one opted-in pass.
@@ -304,7 +336,8 @@ async fn load_fork_copies(
     }
     let session_id = &header.message.session_id;
     let filter = logicals.into_iter().collect::<Vec<_>>().join(", ");
-    let scope = gents_protocol::session::session_scope_filter(node_did, session_id, requester_did);
+    let scope =
+        gents_protocol::session::filed_session_scope_filter(node_did, session_id, requester_did);
     let query = format!(
         r#"{{ AgentOutputSegment(filter: {{ {scope}, request_doc_id: {{ _in: [{filter}] }} }}) {{ {AGENT_OUTPUT_SEGMENT_FIELDS} }} }}"#
     );
@@ -454,6 +487,7 @@ pub(super) async fn reconstruct_scoped_message_with_facts(
         &header,
         request_hint.as_deref(),
         node_did,
+        &origin.message.session_id,
         requester_did,
         cache,
     )
@@ -464,8 +498,8 @@ pub(super) async fn reconstruct_scoped_message_with_facts(
             .iter()
             .map(|row| &row.segment.request_doc_id)
             .chain(request_hint.as_ref())
-            .filter(|request| reused.contains(*request))
-            .cloned()
+            .map(|request| (origin.message.session_id.clone(), request.clone()))
+            .filter(|request| reused.contains(request))
             .collect::<BTreeSet<_>>();
         if error.is_incomplete() && !stale.is_empty() {
             for request in &stale {
@@ -476,6 +510,7 @@ pub(super) async fn reconstruct_scoped_message_with_facts(
                 &header,
                 request_hint.as_deref(),
                 node_did,
+                &origin.message.session_id,
                 requester_did,
                 cache,
             )

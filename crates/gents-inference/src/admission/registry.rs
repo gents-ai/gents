@@ -274,8 +274,36 @@ impl AdmissionRegistry {
                     Arc::clone(&self.inner.node),
                     runtime_did,
                 );
+                let node_query = format!(
+                    r#"{{ Node(filter: {{ node_did: {{ _eq: "{}" }} }}, limit: 2) {{ _docID }} }}"#,
+                    gents_store::graphql::escape_graphql_string(context.node_did()),
+                );
+                let node_resp = runtime_access.execute(&node_query).await.map_err(|error| {
+                    AdmissionError(format!(
+                        "failed to resolve node {} for shared backend use check: {error}",
+                        context.node_did()
+                    ))
+                })?;
+                let node_rows =
+                    gents_protocol::graphql::graphql_rows_from_response(&node_resp, "Node");
+                let node_doc_id = match node_rows.as_slice() {
+                    [row] => row
+                        .get("_docID")
+                        .and_then(serde_json::Value::as_str)
+                        .filter(|id| !id.is_empty())
+                        .map(str::to_owned),
+                    _ => None,
+                };
+                let Some(node_doc_id) = node_doc_id else {
+                    return Err(AdmissionError(format!(
+                        "SharedBackendDenied: node {} is unavailable for backend {} check",
+                        context.node_did(),
+                        pending.backend_id
+                    )));
+                };
                 let backend_query = format!(
-                    r#"{{ InferenceBackendMetadata(filter: {{ node_did: {{ _eq: "{}" }}, backend_id: {{ _eq: "{}" }} }}, limit: 1) {{ _docID }} }}"#,
+                    r#"{{ InferenceBackendMetadata(filter: {{ _nodeID: {{ _eq: "{}" }}, node_did: {{ _eq: "{}" }}, backend_id: {{ _eq: "{}" }} }}, limit: 2) {{ _docID }} }}"#,
+                    gents_store::graphql::escape_graphql_string(&node_doc_id),
                     gents_store::graphql::escape_graphql_string(context.node_did()),
                     gents_store::graphql::escape_graphql_string(&pending.backend_id),
                 );
@@ -289,14 +317,18 @@ impl AdmissionRegistry {
                                 pending.backend_id
                             ))
                         })?;
-                let backend_doc_id = gents_protocol::graphql::graphql_rows_from_response(
+                let backend_rows = gents_protocol::graphql::graphql_rows_from_response(
                     &backend_resp,
                     "InferenceBackendMetadata",
-                )
-                .first()
-                .and_then(|row| row.get("_docID"))
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned);
+                );
+                let backend_doc_id = match backend_rows.as_slice() {
+                    [row] => row
+                        .get("_docID")
+                        .and_then(serde_json::Value::as_str)
+                        .filter(|id| !id.is_empty())
+                        .map(str::to_owned),
+                    _ => None,
+                };
                 let Some(backend_doc_id) = backend_doc_id else {
                     return Err(AdmissionError(format!(
                         "SharedBackendDenied: backend {} not found for tenant agent {}",

@@ -8,8 +8,9 @@ use gents_store::config_client::ConfigAccess;
 use serde_json::Value;
 
 use crate::args::{
-    JobPromoteArgs, OutputFormat, PackAccountArgs, PackDriftArgs, PackInstallArgs, PackLoginArgs,
-    PackRemoveArgs, PackUpdateArgs, PackWireArgs, PluginBindArgs, PluginUnbindArgs, ScopeArgs,
+    JobPromoteArgs, JsonOutputFormat, PackAccountArgs, PackDriftArgs, PackInstallArgs,
+    PackLoginArgs, PackRemoveArgs, PackUpdateArgs, PackWireArgs, PluginBindArgs, PluginUnbindArgs,
+    ScopeArgs, TextJsonOutputFormat,
 };
 use crate::pack as command;
 
@@ -107,7 +108,7 @@ pub async fn install(home: PathBuf, change: PackInstall) -> Result<Value, PackCh
         bind_agents: Vec::new(),
         preview,
         scope: scope(home),
-        output: OutputFormat::Json,
+        output: JsonOutputFormat::Json,
         force_rebind_concrete_did: false,
         registry,
         drift: drift(edited),
@@ -204,7 +205,7 @@ pub async fn promote(
         name,
         agent,
         registry: None,
-        output: OutputFormat::Json,
+        output: TextJsonOutputFormat::Json,
     })
     .await
 }
@@ -242,6 +243,7 @@ pub async fn dynamic_workflows(home: PathBuf) -> Result<Value> {
             .expect("a group has a run");
         let agent_did = gents_session::session::origin::load_session(
             &access,
+            &latest.scope.node_did,
             &latest.session_id,
             latest.scope.requester_did.as_deref(),
         )

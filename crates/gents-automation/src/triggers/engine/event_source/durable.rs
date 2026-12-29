@@ -547,16 +547,6 @@ impl EventSource {
                     }
                     continue;
                 }
-                if !event_delivery::callback_result_ready(
-                    &access,
-                    &trigger.source_collection,
-                    doc_id,
-                )
-                .await?
-                {
-                    blocked_checkpoint = true;
-                    continue;
-                }
                 let observed_auth_rev =
                     gents_store::subscription_source::current_auth_rev(&self.node);
                 let suppressed = self.is_suppressed_at_rev(

@@ -7,7 +7,7 @@ use super::{
     ConfigExportArgs, ConfigMcpCommand, ConfigScheduleCommand, ConfigTriggerCommand,
     ConfigValidateArgs, InferenceProfileCommand, PackCommand,
 };
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::{JsonOutputFormat, TableJsonOutputFormat};
 use crate::{CONFIG_EXPORT_AFTER_HELP, TOOLS_AFTER_HELP};
 
 #[derive(Subcommand)]
@@ -371,8 +371,8 @@ pub(crate) struct ConfigListArgs {
     pub(crate) home: Option<PathBuf>,
     #[arg(long)]
     pub(crate) graphql: Option<String>,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Table)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = TableJsonOutputFormat::Table)]
+    pub(crate) output: TableJsonOutputFormat,
 }
 
 #[derive(clap::Args)]
@@ -385,8 +385,8 @@ pub(crate) struct ConfigShowArgs {
     pub(crate) home: Option<PathBuf>,
     #[arg(long)]
     pub(crate) graphql: Option<String>,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = JsonOutputFormat::Json)]
+    pub(crate) output: JsonOutputFormat,
 }
 
 #[derive(clap::Args)]

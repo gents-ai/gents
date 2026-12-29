@@ -1,5 +1,6 @@
-type AgentSessionGoalControl @policy(id: "$household", resource: "goal_controls") {
-    command_id: String @index(unique: true) @immutable
+type AgentSessionGoalControl @governed(root: "gents") @policy(id: "$household", resource: "goal_controls") @index(fields: ["command_id", "_filed_underID"], unique: true) {
+    filed_under: AgentSession @immutable @policy(relation: "parent")
+    command_id: String @index @immutable
     requester_did: String @index @immutable
     requester_peer_id: String @immutable
     node_did: String @index @immutable

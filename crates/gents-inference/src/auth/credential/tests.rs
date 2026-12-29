@@ -257,7 +257,6 @@ async fn account_fields_are_kept_when_a_row_is_stored_again() {
     .await;
     let _binding = crate::test_support::default_agent(&db).await;
     let node = db.node.clone();
-    let access = super::rows::runtime_credential_access(&node, db.node_identity.did()).unwrap();
     let connected_at = DateTime::<Utc>::from_timestamp(1_700_000_000, 0).unwrap();
     let mut credential = sample_credential();
     credential.doc_id = None;
@@ -265,7 +264,7 @@ async fn account_fields_are_kept_when_a_row_is_stored_again() {
     credential.credential_id = oauth_credential_id(&credential.node_did, &credential.provider);
     credential.account_ref = Some("acct-b".to_string());
     credential.connected_at = Some(connected_at);
-    upsert_oauth_credential_on(&access, &credential)
+    upsert_oauth_credential_on(&db.user_access, &credential)
         .await
         .unwrap();
 
@@ -279,7 +278,7 @@ async fn account_fields_are_kept_when_a_row_is_stored_again() {
     credential.account_ref = None;
     credential.connected_at = None;
     credential.access_token = "access-rotated".to_string();
-    upsert_oauth_credential_on(&access, &credential)
+    upsert_oauth_credential_on(&db.user_access, &credential)
         .await
         .unwrap();
 

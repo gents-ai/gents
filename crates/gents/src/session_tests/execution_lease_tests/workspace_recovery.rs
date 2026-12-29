@@ -219,7 +219,8 @@ async fn expired_execution_recovers_one_goal_successor_that_reopens_existing_wor
     access
         .write(
             "test.workspace_recovery_parent",
-            &create.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows_as(&access, &create.graphql_mutation().unwrap())
+                .await,
         )
         .await
         .unwrap();

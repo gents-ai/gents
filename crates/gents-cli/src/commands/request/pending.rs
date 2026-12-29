@@ -5,7 +5,7 @@ use crate::cli::args::{
     RequestEditPendingArgs, RequestPendingArgs, RequestPendingMutationArgs,
     RequestRemovePendingArgs, RequestReorderPendingArgs,
 };
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::TextJsonOutputFormat;
 use crate::{print_json, resolve_request_content};
 use gents_service::home_state::resolve_graphql_endpoint;
 use gents_service::home_state::resolve_node_did;
@@ -50,12 +50,9 @@ pub(super) async fn request_pending(args: RequestPendingArgs) -> Result<()> {
         &requester,
     )
     .await?;
-    match args.output.ensure_supported(
-        "utils debug request pending",
-        &[OutputFormat::Text, OutputFormat::Json],
-    )? {
-        OutputFormat::Json => print_json(&serde_json::to_value(&snapshot)?)?,
-        OutputFormat::Text => {
+    match args.output {
+        TextJsonOutputFormat::Json => print_json(&serde_json::to_value(&snapshot)?)?,
+        TextJsonOutputFormat::Text => {
             let mut output = std::io::stdout().lock();
             use std::io::Write;
             if snapshot.entries.is_empty() {
@@ -75,7 +72,6 @@ pub(super) async fn request_pending(args: RequestPendingArgs) -> Result<()> {
                 )?;
             }
         }
-        _ => unreachable!("validated output format"),
     }
     Ok(())
 }
@@ -95,10 +91,7 @@ async fn apply_pending_edit(
         >,
     >,
 ) -> Result<()> {
-    let output = args.scope.output.ensure_supported(
-        "pending message edit",
-        &[OutputFormat::Text, OutputFormat::Json],
-    )?;
+    let output = args.scope.output;
     let (access, node, signer) = pending_scope(&args.scope).await?;
     let receipt = gents_session::request::lifecycle::submit_pending_user_edit(
         &access,
@@ -114,8 +107,8 @@ async fn apply_pending_edit(
     )
     .await?;
     match output {
-        OutputFormat::Json => print_json(&serde_json::to_value(&receipt)?)?,
-        OutputFormat::Text => {
+        TextJsonOutputFormat::Json => print_json(&serde_json::to_value(&receipt)?)?,
+        TextJsonOutputFormat::Text => {
             use std::io::Write;
             let mut output = std::io::stdout().lock();
             if receipt.request_doc_ids.is_empty() {
@@ -125,7 +118,6 @@ async fn apply_pending_edit(
                 writeln!(output, "{physical}  {request}")?;
             }
         }
-        _ => unreachable!("validated output format"),
     }
     Ok(())
 }

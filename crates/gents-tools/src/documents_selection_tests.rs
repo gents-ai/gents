@@ -40,6 +40,8 @@ async fn modeled_skill_selection_and_revocation_follow_native_source_edges() -> 
     }
     let previous_policy = gents_protocol::schemas::BuiltInPolicy::Household.placeholder();
     for schema in [
+        gents_protocol::schemas::NODE,
+        gents_protocol::schemas::TENANT_REGISTRATION,
         gents_protocol::schemas::AGENT,
         gents_protocol::schemas::AGENT_CONTEXT,
         gents_protocol::schemas::TOOLS,

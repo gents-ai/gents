@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use clap::{Subcommand, ValueEnum};
 
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::TableJsonOutputFormat;
 
 #[derive(Subcommand)]
 pub(crate) enum P2pCommand {
@@ -250,8 +250,8 @@ pub(crate) struct P2pNetworkListArgs {
     pub(crate) home: Option<PathBuf>,
     #[arg(long)]
     pub(crate) graphql: Option<String>,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Table)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = TableJsonOutputFormat::Table)]
+    pub(crate) output: TableJsonOutputFormat,
 }
 
 #[derive(Debug, clap::Args)]
@@ -275,8 +275,8 @@ pub(crate) enum P2pTemplatesCommand {
 
 #[derive(clap::Args)]
 pub(crate) struct P2pTemplatesListArgs {
-    #[arg(long, value_enum, default_value_t = OutputFormat::Table)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = TableJsonOutputFormat::Table)]
+    pub(crate) output: TableJsonOutputFormat,
 }
 
 #[derive(Subcommand)]
@@ -394,8 +394,8 @@ pub(crate) struct P2pPairingsListArgs {
     pub(crate) home: Option<PathBuf>,
     #[arg(long)]
     pub(crate) graphql: Option<String>,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Table)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = TableJsonOutputFormat::Table)]
+    pub(crate) output: TableJsonOutputFormat,
 }
 
 #[derive(clap::Args)]

@@ -390,7 +390,13 @@ impl ClientRuntime {
             gents_session::operations::request::recover_send(&access, &self.node_identity, &route)
                 .await?;
         Ok(message.is_some()
-            || gents_observe::goal::holds_session_goal_control(&access, submission_id).await?)
+            || gents_observe::goal::holds_session_goal_control(
+                &access,
+                node_did,
+                session_id,
+                submission_id,
+            )
+            .await?)
     }
 
     pub(super) async fn deliver_authored_record(

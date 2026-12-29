@@ -195,7 +195,7 @@ impl Fixture {
                         let response = txn
                             .execute_with_variables(
                                 "mutation($input: InferenceCallMutationInputArg!) { create_InferenceCall(input: $input) {_docID} }",
-                                &json!({"input": call}),
+                                &gents_store::test_support::filed_under(call, session_doc),
                             )
                             .await?;
                         let doc = gents_store::graphql::created_doc_id(&response, "InferenceCall")?;

@@ -248,11 +248,14 @@ async fn target_refusal_stands_in_txn(
 pub async fn request_usage_limit_standing_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     node_did: &str,
+    session_id: &str,
     agent_did: &str,
     request_doc_id: &str,
     now: DateTime<Utc>,
 ) -> Result<bool, gents_store::config_client::ConfigClientError> {
-    use gents_protocol::document_query::{fields::inference_call, Filter, Query, Selection};
+    use gents_protocol::document_query::{
+        fields::inference_call, filed_under_session, Filter, Query, Selection,
+    };
 
     let failed_query = Query::select(
         Selection::new()
@@ -265,6 +268,7 @@ pub async fn request_usage_limit_standing_in_txn(
             .field(inference_call::QUEUED_AT),
     )
     .filter(Filter::eq(inference_call::NODE_DID, node_did))
+    .filter(filed_under_session(node_did, session_id))
     .filter(Filter::eq(inference_call::REQUEST_DOC_ID, request_doc_id))
     .filter(Filter::eq(inference_call::CALL_STATE, "failed"))
     .filter(Filter::not_null(inference_call::QUEUED_AT))

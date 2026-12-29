@@ -275,16 +275,16 @@ async fn seed_metadata(
         .context("metadata Node")?
         .to_owned();
     access.transact_write("test.registry.seed_metadata", |txn| {
-        let input = input.clone();
+        let mut input = input.clone();
         let did = did.clone();
         Box::pin(async move {
+            input["_nodeID"] = gents_documents::registered_node_doc_in_txn(txn, &did).await?.into();
             let response = txn.execute_client_signed_create(
                 "mutation($input: InferenceBackendMetadataMutationInputArg!) { create_InferenceBackendMetadata(input: $input) { _docID } }",
                 &serde_json::json!({"input": input}),
                 gents_protocol::schemas::INFERENCE_BACKEND_METADATA,
             ).await?;
-            let doc = gents_protocol::graphql::extract_mutation_doc_id(&response, "InferenceBackendMetadata")?;
-            gents_documents::publish_node_child_in_txn(txn, "InferenceBackendMetadata", &doc, &did).await?;
+            gents_protocol::graphql::extract_mutation_doc_id(&response, "InferenceBackendMetadata")?;
             Ok::<(), anyhow::Error>(())
         })
     }).await

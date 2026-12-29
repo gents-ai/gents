@@ -232,8 +232,8 @@ where
         })
 }
 
-/// Arms both receipt sources before each snapshot, as the subscription owner
-/// requires, and verifies every candidate through `read_receipt`.
+/// Arms the intent's subscription before each snapshot, as the subscription
+/// owner requires, and verifies the published receipt through `read_receipt`.
 async fn observe(
     access: &ConfigAccess,
     node_did: &str,
@@ -253,12 +253,6 @@ async fn observe(
         ))
         .await
         .map_err(|error| unconfirmed(error.into()))?;
-    let mut claims = access
-        .subscribe(&format!(
-            r#"subscription {{ AgentToolControlClaim(filter: {{ intent_doc_id: {{ _eq: "{escaped}" }} }}) {{ _docID }} }}"#
-        ))
-        .await
-        .map_err(|error| unconfirmed(error.into()))?;
     loop {
         match super::read_receipt(
             access,
@@ -275,11 +269,7 @@ async fn observe(
                 return Err(unconfirmed(error))
             }
         }
-        let event = nuclei::select! {
-            event = controls.recv() => event,
-            event = claims.recv() => event,
-        };
-        match event {
+        match controls.recv().await {
             Ok(Some(_)) => {}
             Ok(None) => {
                 return Err(unconfirmed(anyhow::anyhow!(

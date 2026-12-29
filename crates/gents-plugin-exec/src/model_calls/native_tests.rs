@@ -1,6 +1,6 @@
 use super::*;
 use gents_documents::test_support::{desired_state_fixtures::config, SignedHome};
-use gents_inference::auth::credential::{upsert_oauth_credential, OAuthCredential};
+use gents_inference::auth::credential::{upsert_oauth_credential_on, OAuthCredential};
 use gents_inference::clients::chatgpt_codex::CHATGPT_CODEX_PROVIDER;
 use gents_inference::test_support::scripted_backend::{
     ScriptedBackend, StreamChunk, StreamResponse,
@@ -73,7 +73,7 @@ async fn codex_login(home: &SignedHome) -> Result<()> {
         "fixture".into(),
         chrono::Utc::now(),
     );
-    upsert_oauth_credential(&home.node, &credential).await?;
+    upsert_oauth_credential_on(&home.user_access, &credential).await?;
     Ok(())
 }
 

@@ -10,6 +10,21 @@ use gents_toolcalls::call::lifecycle::admission_fixture::{
 };
 use gents_toolcalls::call::lifecycle::ToolCallLifecycle;
 
+/// Installs a second Agent as the Node's owner, who alone may add its backend.
+async fn install_general_agent(
+    admission: &gents_toolcalls::call::lifecycle::admission_fixture::PublishedAdmission,
+) {
+    let binding =
+        gents_store::identity::provision_agent_identity(admission.runtime.as_ref()).unwrap();
+    gents_inference::test_support::install_test_agent_binding_with_access(
+        &admission.node_did,
+        "general",
+        &binding,
+        &admission.client,
+    )
+    .await;
+}
+
 #[nuclei::test]
 async fn completed_turn_with_live_goal_hands_off_a_non_complete_reason() {
     let PublishedSessionMessage {
@@ -31,7 +46,7 @@ async fn completed_turn_with_live_goal_hands_off_a_non_complete_reason() {
     let node = &admission.node;
     let did = &admission.node_did;
     let tool_doc_id = admission.tool.doc_id().unwrap().to_owned();
-    gents_inference::test_support::install_test_agent(node, did, "general").await;
+    install_general_agent(&admission).await;
     // The caused session carries an active Goal: a finished turn with a
     // live assignment is not assignment success.
     gents_observe::goal::seed_goal_from_access(
@@ -137,7 +152,7 @@ async fn completed_turn_without_a_goal_hands_off_assignment_absent() {
     let node = &admission.node;
     let did = &admission.node_did;
     let tool_doc_id = admission.tool.doc_id().unwrap().to_owned();
-    gents_inference::test_support::install_test_agent(node, did, "general").await;
+    install_general_agent(&admission).await;
     gents_toolcalls::call::lifecycle::admission_fixture::complete_child_managed_verified(
         node,
         &caused_request_id,
@@ -207,7 +222,7 @@ async fn completed_turn_with_complete_goal_is_the_reasonless_success_form() {
     let node = &admission.node;
     let did = &admission.node_did;
     let tool_doc_id = admission.tool.doc_id().unwrap().to_owned();
-    gents_inference::test_support::install_test_agent(node, did, "general").await;
+    install_general_agent(&admission).await;
     gents_observe::goal::seed_goal_from_access(
         &admission.tool.access().unwrap(),
         did,
@@ -298,7 +313,7 @@ async fn crash_before_notice_redrive_renders_the_persisted_assignment_reason() {
     let did = &admission.node_did;
     let tool_doc_id = admission.tool.doc_id().unwrap().to_owned();
     let session_id = admission.tool.session_id().to_owned();
-    gents_inference::test_support::install_test_agent(node, did, "general").await;
+    install_general_agent(&admission).await;
     let goal_session_id =
         caused_session_id(&admission.tool.access().unwrap(), &caused_request_doc_id).await;
     gents_observe::goal::seed_goal_from_access(

@@ -45,6 +45,53 @@ fn assert_stored_versions(stored: &Value) {
     }
 }
 
+/// `rows` another actor created about `call`, each its collection and what it
+/// says beyond the call's session, which the call's Agent may read.
+async fn file_captures(
+    author: &gents_store::config_client::ConfigAccess,
+    call: &gents_toolcalls::call::lifecycle::ToolCallLifecycle,
+    rows: &[(&str, Value)],
+) -> Vec<String> {
+    let agent = call.actor();
+    let mut foreign = Vec::new();
+    for (collection, says) in rows {
+        let mut input = serde_json::json!({
+            "tool_call_doc_id": call.doc_id().unwrap(), "session_id": call.session_id(),
+            "node_did": call.node_did(), "requester_did": call.requester_did(),
+        });
+        input
+            .as_object_mut()
+            .unwrap()
+            .extend(says.as_object().unwrap().clone());
+        let input = serde_json::json!({ "input": input });
+        let id = author
+            .transact_write("test.capture.foreign", |txn| {
+                let input = &input;
+                Box::pin(async move {
+                    let response = txn
+                        .execute_client_signed_create(
+                            &format!("mutation($input: {collection}MutationInputArg!) {{ create_{collection}(input: $input) {{ _docID }} }}"),
+                            input,
+                            match *collection {
+                                "ToolFileChange" => gents_protocol::schemas::TOOL_FILE_CHANGE,
+                                "ToolFileContent" => gents_protocol::schemas::TOOL_FILE_CONTENT,
+                                _ => gents_protocol::schemas::TOOL_FILE_INVENTORY,
+                            },
+                        )
+                        .await?;
+                    let id = gents_store::graphql::created_doc_id(&response, collection)?;
+                    txn.add_actor_relationship(collection, &id, "reader", agent)
+                        .await?;
+                    Ok::<_, anyhow::Error>(id)
+                })
+            })
+            .await
+            .unwrap();
+        foreign.push(id);
+    }
+    foreign
+}
+
 #[nuclei::test]
 async fn readonly_receipts_commit_without_images_and_survive_terminal_retry() {
     use gents_loop::tool_call_lifecycle::runtime::{call_tool_managed, ToolOutcome};
@@ -106,6 +153,13 @@ async fn readonly_receipts_commit_without_images_and_survive_terminal_retry() {
     replay.stage_deferred_writes(registry.deferred_writes(&doc_id).await);
     gents_toolcalls::call::lifecycle::delivery::fail_next_terminal_for_test(&doc_id);
     gents_toolcalls::call::lifecycle::file_inventory::fail_next_publication(&doc_id);
+    let says = |request: &str| {
+        (
+            "ToolFileInventory",
+            serde_json::json!({"request_doc_id": request, "changes": {"not": "a list"}}),
+        )
+    };
+    let foreign = file_captures(&admission.client, &call, &[says("one"), says("two")]).await;
     call.complete(&output).await.unwrap();
     replay.complete(&output).await.unwrap();
     let row = call.access().unwrap().execute(&format!(
@@ -114,6 +168,10 @@ async fn readonly_receipts_commit_without_images_and_survive_terminal_retry() {
     )).await.unwrap()["data"].clone();
     assert!(row["ToolFileChange"].as_array().unwrap().is_empty());
     let rows = row["ToolFileInventory"].as_array().unwrap();
+    let (theirs, rows): (Vec<_>, Vec<_>) = rows
+        .iter()
+        .partition(|row| foreign.iter().any(|id| row["_docID"] == id.as_str()));
+    assert_eq!(theirs.len(), foreign.len(), "the Agent reads them");
     assert_eq!(rows.len(), 1, "retry and replay must retain one witness");
     assert_eq!(rows[0]["verified_unchanged"], true);
     assert_eq!(rows[0]["request_doc_id"], call.request_doc_id().unwrap());
@@ -177,6 +235,26 @@ async fn maximum_images_survive_the_terminal_transaction_and_scoped_read() {
         .await
         .unwrap();
     call.stage_deferred_writes(registry.deferred_writes(&doc_id).await);
+    let request = call.request_doc_id().unwrap().to_owned();
+    let content = serde_json::json!({
+        "root": std::fs::canonicalize(root.path()).unwrap(), "path": "maximum.txt",
+    });
+    file_captures(
+        &admission.client,
+        &call,
+        &[
+            (
+                "ToolFileChange",
+                serde_json::json!({"request_doc_id": request, "file_changes": {"not": "changes"}}),
+            ),
+            (
+                "ToolFileChange",
+                serde_json::json!({"request_doc_id": request}),
+            ),
+            ("ToolFileContent", content),
+        ],
+    )
+    .await;
     call.complete(&output).await.unwrap();
     let retained = gents_session::tool_call::query::result::load_tool_call_file_changes(
         &call.access().unwrap(),

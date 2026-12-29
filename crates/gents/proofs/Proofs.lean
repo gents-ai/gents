@@ -7,6 +7,8 @@ import Proofs.Store.Identity.RelationshipReplay
 import Proofs.Store.Identity.DetachedGrantFence
 import Proofs.Store.Identity.RuntimeActorAuthority
 import Proofs.Store.Identity.PackIdentity
+import Proofs.Store.Identity.ParentAlternatives
+import Proofs.Store.Identity.ConfigurationCreateGates
 import Proofs.Shared.Basic
 import Proofs.Shared.ToolPolicy.CommandVerbs
 import Proofs.Automation.Process
@@ -55,6 +57,7 @@ import Proofs.Observe.FileInventory
 import Proofs.Observe.RetrySummary
 import Proofs.Observe.DatasetExport
 import Proofs.Observe.ReviewUndo
+import Proofs.Observe.TraceExport
 import Proofs.Session.SessionQueue.Properties
 import Proofs.Session.SessionQueue.Interrupt
 import Proofs.Session.SessionQueue.NaturalFinish

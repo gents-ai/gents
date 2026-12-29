@@ -50,7 +50,7 @@ async fn generated_interrupt_drain_preserves_foreign_owner_and_requester_queues(
             node, Some(root), "test.interrupt.scope_fixture", |txn| { let (value, agent) = (value.clone(), agent.clone()); Box::pin(async move {
                 let response = txn.execute_with_variables(
                     "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                    &json!({"input": value}),
+                    &json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!(value)).await}),
                 ).await?;
                 let doc = gents_protocol::graphql::extract_mutation_doc_id(&response, "AgentRequest")?;
                 txn.add_actor_relationship("AgentRequest", &doc, "working_agent", &::identity::Did::new(&agent)?).await?;
@@ -77,7 +77,7 @@ async fn generated_interrupt_drain_preserves_foreign_owner_and_requester_queues(
             node, Some(root), "test.interrupt.scope_session", |txn| { let agent = agent.clone(); Box::pin(async move {
                 let response = txn.execute_with_variables(
                     "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
-                    &json!({"input": {"node_did": owner, "session_id": session, "agent_did": agent, "created_at": "2026-09-01T00:00:00Z"}}),
+                    &json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!({"node_did": owner, "session_id": session, "agent_did": agent, "created_at": "2026-09-01T00:00:00Z"})).await}),
                 ).await?;
                 let doc = gents_protocol::graphql::extract_mutation_doc_id(&response, "AgentSession")?;
                 txn.add_actor_relationship("AgentSession", &doc, "working_agent", &::identity::Did::new(&agent)?).await?;
@@ -265,7 +265,7 @@ async fn logical_interrupt_latches_only_as_the_signed_working_agent() {
             Box::pin(async move {
                 let response = txn.execute_with_variables(
                     "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                    &json!({"input": value}),
+                    &json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!(value)).await}),
                 ).await?;
                 let doc = gents_protocol::graphql::extract_mutation_doc_id(&response, "AgentRequest")?;
                 txn.add_actor_relationship("AgentRequest", &doc, "working_agent", &::identity::Did::new(&agent_did)?).await?;

@@ -268,7 +268,7 @@ async fn claim_inner(
                     let receipt = signed_receipt(intent, gents_protocol::process_control::ToolControlReceiptOutcome::Rejected, &signer).await?;
                     txn.execute_with_variables(
                         "mutation($input: AgentToolControlClaimMutationInputArg!) { create_AgentToolControlClaim(input: $input) { _docID } }",
-                        &serde_json::json!({"input": {"intent_doc_id": intent.doc_id, "intent_json": intent.intent_json, "agent_did": agent.as_str(), "receipt_json": receipt, "settled": true}}),
+                        &serde_json::json!({"input": {"_filed_underID": intent.session_doc_id, "intent_doc_id": intent.doc_id, "intent_json": intent.intent_json, "agent_did": agent.as_str(), "receipt_json": receipt, "settled": true}}),
                     ).await?;
                     txn.execute_with_variables(
                         &format!(r#"mutation($input: AgentToolControlMutationInputArg!) {{ update_AgentToolControl(docID: "{}", input: $input) {{ _docID }} }}"#, escape_graphql_string(doc_id)),
@@ -286,7 +286,7 @@ async fn claim_inner(
                 }
                 let created = txn.execute_with_variables(
                     "mutation($input: AgentToolControlClaimMutationInputArg!) { create_AgentToolControlClaim(input: $input) { _docID } }",
-                    &serde_json::json!({"input": {"intent_doc_id": intent.doc_id, "intent_json": intent.intent_json, "agent_did": agent.as_str(), "settled": false}}),
+                    &serde_json::json!({"input": {"_filed_underID": intent.session_doc_id, "intent_doc_id": intent.doc_id, "intent_json": intent.intent_json, "agent_did": agent.as_str(), "settled": false}}),
                 ).await?;
                 {
                     use gents_protocol::document_query::{fields::agent_tool_control as fields, Input, Update};

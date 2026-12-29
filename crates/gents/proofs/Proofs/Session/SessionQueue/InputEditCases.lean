@@ -8,6 +8,8 @@ def authority : Authority := ⟨true,true,true,.requester,true⟩
 def command : Command := ⟨10,20,some 1,1,10,[2],0,1,[replacement 3 2]⟩
 def state : State := ⟨initial [pending 2],[]⟩
 
+/-- `otherSession` turns to another session's queue; receipts are held per session, so
+none of the first session's is found there. -/
 inductive Step where
   | apply (now : Nat) (authority : Authority) (command : Command)
   | loseReceipts
@@ -17,7 +19,7 @@ def Step.run (s : State) : Step → State
   | .apply now a c => (InputEdit.apply s.queue.scope now a c s).1
   | .loseReceipts => { s with receipts := [] }
   | .otherSession session =>
-      { s with queue := { state.queue with scope := { state.queue.scope with session } } }
+      { queue := { state.queue with scope := { state.queue.scope with session } }, receipts := [] }
 
 structure Case where
   name : String
@@ -46,15 +48,15 @@ def cases : List Case :=
       {authority with commandIdentityUnique := false},2⟩
   , ⟨"observed_collision_preserves_prior_receipt",applied,command,
       {authority with commandIdentityUnique := false},2⟩
-  , ⟨"cross_session_collision_preserves_prior_receipt",applied ++ [.otherSession 901],
-      {command with digest := 21},{authority with commandIdentityUnique := false},2⟩
+  , ⟨"other_session_same_command_id_applied",applied ++ [.otherSession 901],
+      {command with digest := 21},authority,2⟩
   ]
 
 def run (c : Case) := apply c.before.queue.scope c.now c.authority c.command c.before
 example : (cases.map fun c => (run c).2.map (·.outcome)) =
     [some .applied,some .rejected,
      some .rejected,none,some .rejected,some .rejected,some .rejected,
-     some .rejected,some .applied,some .applied,none,none,none,none] := by native_decide
+     some .rejected,some .applied,some .applied,none,none,none,some .applied] := by native_decide
 
 structure ClientObservationCase where
   name : String

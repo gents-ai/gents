@@ -290,6 +290,9 @@ fn range_reads(keys: &UniqueKeys, file: &str, base: usize, unit: &str) -> Vec<St
     if unit.contains("_count(") {
         reasons.push("count".to_owned());
     }
+    if unit.contains(".first_owned_rows(") {
+        reasons.push("order".to_owned());
+    }
     reasons
 }
 
