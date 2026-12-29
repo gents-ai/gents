@@ -8,6 +8,15 @@ use crate::enrollment::AuthorizationLeaseState;
 /// the account-signed certificate).
 pub const ACCOUNT_RECOVERY_PATH: &str = "/devices/recovery";
 
+/// HTTP path on a serving runtime for operator-authorized P2P registry
+/// self-registration (`PeerRegistry` is `@branchable`, so the runtime commits
+/// collection-level history on its own embedded node).
+pub const PEER_REGISTRY_REGISTER_PATH: &str = "/p2p/network/register";
+
+/// HTTP path on a serving runtime for operator-authorized P2P registry
+/// self-deregistration.
+pub const PEER_REGISTRY_DEREGISTER_PATH: &str = "/p2p/network/deregister";
+
 /// Structured receipt returned after a surviving backup is recovered with the
 /// account key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,18 +92,34 @@ pub struct RegisteredPeer {
 }
 
 /// This node's own registry row, as the runtime reports the node.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RegistryRegistration {
     /// `None` when the runtime reported no P2P peer ID.
+    #[serde(default)]
     pub peer_id: Option<String>,
     pub node_did: String,
+    #[serde(default)]
     pub listen_addresses: Vec<String>,
+    #[serde(default)]
     pub display_name: Option<String>,
+    #[serde(default)]
     pub templates: Vec<String>,
+    #[serde(default)]
     pub network_id: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// Request payload for deregistering this node's own registry row over the
+/// runtime HTTP endpoint.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegistryDeregistration {
+    pub peer_id: String,
+    #[serde(default)]
+    pub node_did: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegistryRegistered {
     pub peer_id: String,
     pub node_did: String,
@@ -104,7 +129,7 @@ pub struct RegistryRegistered {
     pub addresses: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegistryDeregistered {
     pub peer_id: String,
     pub removed_count: usize,
