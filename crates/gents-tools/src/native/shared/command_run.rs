@@ -202,12 +202,12 @@ pub async fn run_command(
     }
     if output.metadata.ok {
         Ok(rendered)
+    } else if output.metadata.timed_out {
+        Err(ToolError::command_timed_out(rendered))
     } else {
-        let class = if output.metadata.timed_out {
-            FailureClass::External
-        } else {
-            FailureClass::ToolReturnedError
-        };
-        Err(ToolError::reported_failure(class, rendered))
+        Err(ToolError::reported_failure(
+            FailureClass::ToolReturnedError,
+            rendered,
+        ))
     }
 }

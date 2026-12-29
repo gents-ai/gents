@@ -1501,7 +1501,7 @@ async fn crud_help_exposes_parameters_for_the_named_resource_and_verb() {
     let list = config_call(&tools, &["sampling", "list", "--help"])
         .await
         .unwrap();
-    assert!(list.contains("options.cursor") && list.contains("1..50"));
+    assert!(list.contains("options.cursor") && list.contains("1..100"));
     for resource in [
         "session",
         "request",

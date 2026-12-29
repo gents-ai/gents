@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use super::RuntimeHttpState;
 use crate::http::fleet::load_fleet_snapshot;
-use crate::http::fleet_slots::load_fleet_slot_snapshot;
+use crate::http::fleet_slots::load_fleet_slot_snapshot_with_health;
 use crate::http::healthz::render_healthz_payload;
 use crate::http::mcp_pool::load_mcp_pool_snapshot;
 use crate::http::prometheus::store::{
@@ -215,11 +215,21 @@ pub(super) async fn fleet_slots_handler(
             Ok(reader) => reader,
             Err(refused) => return *refused,
         };
-    crate::http::private_reader::private(fleet_slots_response(&reader).await)
+    let local_health = match &state.backend_health {
+        Some(health) => Some((state.node_did.as_str(), health.snapshot().await)),
+        None => None,
+    };
+    crate::http::private_reader::private(fleet_slots_response(&reader, local_health).await)
 }
 
-async fn fleet_slots_response(reader: &gents_store::config_client::GraphqlEndpoint) -> Response {
-    match load_fleet_slot_snapshot(reader).await {
+async fn fleet_slots_response(
+    reader: &gents_store::config_client::GraphqlEndpoint,
+    local_health: Option<(
+        &str,
+        rapidhash::RapidHashMap<String, gents_inference::backends::health::BackendHealthSnapshot>,
+    )>,
+) -> Response {
+    match load_fleet_slot_snapshot_with_health(reader, local_health).await {
         Ok(snapshot) => (StatusCode::OK, axum::Json(snapshot)).into_response(),
         Err(error) => (
             StatusCode::INTERNAL_SERVER_ERROR,

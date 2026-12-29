@@ -21,7 +21,8 @@ const current = (page: Page) =>
       .querySelector('[data-testid="transcript-panel"]')!
       .closest<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
     const range = [...(CSS.highlights.get("find-current") ?? [])][0] as
-      Range | undefined;
+      | Range
+      | undefined;
     if (!range) return null;
     const rect = range.getBoundingClientRect();
     const view = scroller.getBoundingClientRect();
@@ -180,7 +181,8 @@ test("a group find opened folds again when the match leaves it, and the view hol
         .querySelector('[data-testid="transcript-panel"]')!
         .closest<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
       const range = [...(CSS.highlights.get("find-current") ?? [])][0] as
-        Range | undefined;
+        | Range
+        | undefined;
       return range
         ? Math.round(
             range.getBoundingClientRect().top - scroller.getBoundingClientRect().top,
@@ -221,7 +223,8 @@ test("stepping through steps' titles and their open input moves the mark every t
   const mark = () =>
     page.evaluate(() => {
       const range = [...(CSS.highlights.get("find-current") ?? [])][0] as
-        Range | undefined;
+        | Range
+        | undefined;
       if (!range) return null;
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       let i = 0;
@@ -279,7 +282,8 @@ test("stepping back into a step that draws fewer matches than its data visits ea
   const mark = () =>
     page.evaluate(() => {
       const range = [...(CSS.highlights.get("find-current") ?? [])][0] as
-        Range | undefined;
+        | Range
+        | undefined;
       const part = range?.startContainer.parentElement?.closest("[data-find-part]");
       return range
         ? `${part?.getAttribute("data-find-part") ?? ""}:${range.startOffset}`

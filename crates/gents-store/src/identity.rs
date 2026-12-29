@@ -47,6 +47,7 @@ pub use enrollment_approval::{
 pub use enrollment_authority::{EnrollmentAuthorityLookupError, EnrollmentAuthorizationLookup};
 #[cfg(feature = "embedded-node")]
 pub(crate) use enrollment_gate::client_access_gate;
+#[cfg(feature = "embedded-node")]
 pub use enrollment_gate::enrollment_decision_gate;
 #[cfg(all(test, feature = "vera"))]
 pub(crate) use enrollment_grant::NativeTuples;

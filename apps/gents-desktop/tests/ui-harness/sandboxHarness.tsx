@@ -115,7 +115,8 @@ function PageSurface() {
 
 function ChipSurface() {
   const chip = registry.getArea(TRANSCRIPT_DIRECTIVE_AREA)[0]?.data as
-    TranscriptDirectiveContribution | undefined;
+    | TranscriptDirectiveContribution
+    | undefined;
   if (!chip) return null;
   return (
     <>

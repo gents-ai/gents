@@ -382,6 +382,7 @@ fn enrollment_root_matches_the_lean_model() {
 #[serde(rename_all = "snake_case")]
 enum EnrollmentRequest {
     Offer,
+    Request,
     Decision,
     Pending,
 }
@@ -402,6 +403,7 @@ fn enrollment_matches_the_lean_model() {
     >(|input| {
         let request = match input.enrollment_request {
             EnrollmentRequest::Offer => super::EnrollmentRequest::Offer,
+            EnrollmentRequest::Request => super::EnrollmentRequest::Request,
             EnrollmentRequest::Decision => super::EnrollmentRequest::Decision,
             EnrollmentRequest::Pending => super::EnrollmentRequest::Pending,
         };

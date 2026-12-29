@@ -28,7 +28,8 @@ import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 const shell = vi.hoisted(() => ({
   picked: null as string | null,
   drop: null as
-    null | ((event: { type: string; paths?: string[]; x: number; y: number }) => void),
+    | null
+    | ((event: { type: string; paths?: string[]; x: number; y: number }) => void),
 }));
 vi.mock("@/lib/nativeShell", async (original) => ({
   ...(await original<typeof import("@/lib/nativeShell")>()),

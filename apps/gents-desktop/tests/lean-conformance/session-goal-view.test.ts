@@ -45,7 +45,8 @@ type FoldCase = {
   reads: ModeledRead[];
   session: number;
   expected_shown:
-    { kind: "pending" | "unread" } | { kind: "current" | "stale"; view: ModeledView };
+    | { kind: "pending" | "unread" }
+    | { kind: "current" | "stale"; view: ModeledView };
   expected_offered: {
     next: SessionGoalNextAction;
     revision: GoalRevision | null;
