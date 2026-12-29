@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DeploymentView } from "@source-inc/gents-desktop-client";
 import { packPreviewKey, type PackReviewRequest } from "@/ui/lib/packReview";
-import { pathFor, parseRoute, type Route } from "@/ui/lib/router";
+import { navigate, pathFor, parseRoute, type Route } from "@/ui/lib/router";
 import { resetPreferences } from "@/ui/preferences";
 import { PacksScreen } from "@/ui/screens/PacksScreen";
 import {
@@ -148,6 +148,32 @@ afterEach(() => {
 });
 
 describe("a pack's page before it's installed", () => {
+  it("keeps a local preview and its documents off a remote node", async () => {
+    const remoteDid = "did:key:remote";
+    const installPack = bridge();
+    const app = testApp({
+      api: {
+        listInstalledPacks: async () => ({ packs: [] }),
+        packInfo: async () => ({ latest: "2.0.0", versions: [] }),
+        installPack,
+      },
+      snapshot: {
+        bootstrap,
+        client: { deployments: [node, { ...node, nodeDid: remoteDid, local: false }] },
+      },
+    });
+    const review = packPreviewKey({ package: "acme/docs", source: "link" });
+    renderRouted(app, { name: "packs", review }, routed);
+    expect(await screen.findByText("Writer")).toBeInTheDocument();
+    act(() => app.actions.selectNode(remoteDid));
+    expect(screen.queryByText("Writer")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
+    act(() => navigate({ name: "packs", review, doc: "Agent:writer" }));
+    expect(screen.getByRole("link", { name: "Back to pack" })).toBeInTheDocument();
+    expect(screen.queryByTestId("pack-item-view")).toBeNull();
+    expect(previews(installPack)).toHaveLength(1);
+  });
+
   it("shows what a registry pack would add, nested as an installed pack's is", async () => {
     const installPack = bridge();
     show(installPack, { name: "packs", item: "acme/docs" });
