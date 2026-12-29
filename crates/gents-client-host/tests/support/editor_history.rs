@@ -22,6 +22,15 @@ pub struct ProfileEvidence(std::path::PathBuf);
 
 #[cfg(feature = "editor-e2e")]
 impl ProfileEvidence {
+    const DIAGNOSTICS: [&'static str; 6] = [
+        "runtime.log",
+        "runtime.err",
+        "client-host.log",
+        "editor.log",
+        "editor-history-seed-progress.json",
+        "editor-history-seed-failure.json",
+    ];
+
     pub fn from_env(root: &Path) -> Result<Option<Self>> {
         if std::env::var("GENTS_VSCODE_HISTORY_PROFILE").as_deref() != Ok("1") {
             return Ok(None);
@@ -67,6 +76,13 @@ impl ProfileEvidence {
                 "complete":false, "nativeComplete":false, "phase":"native-setup-or-seeding",
             }))?,
         )?;
+        for name in Self::DIAGNOSTICS {
+            match std::fs::remove_file(artifacts.join(name)) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
         Ok(Self(artifacts))
     }
 
@@ -88,14 +104,7 @@ impl ProfileEvidence {
                     "native-setup-or-seeding"
                 });
                 std::fs::write(&path, serde_json::to_vec_pretty(&report)?)?;
-                for name in [
-                    "runtime.log",
-                    "runtime.err",
-                    "client-host.log",
-                    "editor.log",
-                    "editor-history-seed-progress.json",
-                    "editor-history-seed-failure.json",
-                ] {
+                for name in Self::DIAGNOSTICS {
                     let source = root.join(name);
                     if source.exists() {
                         std::fs::copy(source, self.0.join(name))?;
@@ -666,7 +675,10 @@ fn history_profile_replaces_stale_success_before_seeding_and_preserves_failure()
     let root = tempfile::tempdir()?;
     let report = artifacts.path().join("editor-history-profile.json");
     std::fs::write(&report, r#"{"complete":true,"seededTurns":120}"#)?;
+    let stale = artifacts.path().join("editor-history-seed-failure.json");
+    std::fs::write(&stale, "previous failure")?;
     let evidence = ProfileEvidence::begin(artifacts.path().to_owned())?;
+    assert!(!stale.exists());
     let started: Value = serde_json::from_slice(&std::fs::read(&report)?)?;
     assert_eq!(started["complete"], false);
     assert!(started.get("seededTurns").is_none());

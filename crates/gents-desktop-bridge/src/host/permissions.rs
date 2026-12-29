@@ -134,6 +134,10 @@ pub(crate) async fn state(
 
 /// What a write made for one chat must find, beyond the revision it read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    not(any(feature = "tauri-host", test)),
+    expect(dead_code, reason = "only the desktop commands select a chat entry")
+)]
 pub(crate) enum ChatEntry {
     /// The entry the revision was read from: the folder default the chat
     /// follows (`inherited`), or the chat's own. A default and a chat's first
@@ -154,6 +158,7 @@ pub(crate) async fn save(
 /// Saves the mode of one chat. The folder default is never written: the
 /// request must name a chat, and the entry it read must still be the one
 /// that governs the chat.
+#[cfg(feature = "tauri-host")]
 pub(crate) async fn save_for_chat(
     core: &ClientRuntime,
     request: WorkspacePermissionsSaveRequest,
@@ -250,6 +255,7 @@ pub(crate) async fn forget_commands(
 
 /// Forgets the commands one chat's own entry remembers. What the folder
 /// default remembers is left alone, also for a chat that follows it.
+#[cfg(feature = "tauri-host")]
 pub(crate) async fn forget_commands_for_chat(
     core: &ClientRuntime,
     request: WorkspacePermissionsForgetCommandsRequest,
@@ -353,6 +359,7 @@ async fn target(
 }
 
 /// The chat a request names, for the writes that are made only for a chat.
+#[cfg(any(feature = "tauri-host", test))]
 pub(crate) fn chat(request: &WorkspacePermissionsRequest) -> Result<&str, BridgeError> {
     session_label(request).ok_or_else(|| {
         BridgeError::new(
