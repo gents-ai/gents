@@ -582,6 +582,27 @@ impl ClientClaimAdmission {
                 named("update"),
             )
             .await?;
+        let reply_permission = match request.requester_did.as_deref() {
+            Some(requester) if requester != retained.signer_did => {
+                let requester_did = identity::Did::new(requester)?;
+                txn.actor_holds_document_permission(
+                    &subject,
+                    "AgentSession",
+                    &[session_doc.to_owned()],
+                    named("reply"),
+                )
+                .await?
+                    && txn
+                        .actor_holds_document_permission(
+                            &requester_did,
+                            "Agent",
+                            &[agent_doc.to_owned()],
+                            named("invoke"),
+                        )
+                        .await?
+            }
+            _ => false,
+        };
         let agent_permission = txn
             .actor_holds_document_permission(
                 &subject,
@@ -594,8 +615,7 @@ impl ClientClaimAdmission {
             || !owner_matches
             || !session_matches
             || !agent_matches
-            || !session_permission
-            || !agent_permission
+            || !((session_permission && agent_permission) || reply_permission)
         {
             return Ok(Denied);
         }

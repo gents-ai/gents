@@ -162,17 +162,10 @@ async fn run_session_case(check_child: bool) {
                 )
                 .await;
                 if let Err(error) = &result {
-                    // A client-signed relationship change reports the
-                    // native refusal as the endpoint's client-error status.
-                    let refused = error.is_permission_denied()
-                        || matches!(
-                            error,
-                            gents_store::config_client::ConfigClientError::DocumentRelationshipStatus {
-                                status,
-                                ..
-                            } if status.is_client_error()
-                        );
-                    assert!(refused, "step {index} {actor} {action}: {error:#}");
+                    assert!(
+                        error.is_permission_denied(),
+                        "step {index} {actor} {action}: {error:#}"
+                    );
                 }
                 result.is_ok()
             }

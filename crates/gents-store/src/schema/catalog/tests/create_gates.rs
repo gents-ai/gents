@@ -111,3 +111,25 @@ fn a_fixture_files_the_rows_of_every_collection_a_session_parents() {
     assert!(!filed.is_empty());
     assert_eq!(filed, bound);
 }
+
+#[test]
+fn session_access_grants_stay_session_gated_on_both_v1_and_transport_v2() {
+    for yaml in [
+        gents_protocol::schemas::AGENT_OWNERSHIP_POLICY,
+        gents_protocol::schemas::AGENT_OWNERSHIP_POLICY_TRANSPORT_V2,
+    ] {
+        let parsed = acp::policy_yaml::parse_policy_yaml(yaml).unwrap();
+        let policy = acp::policy_yaml::build_policy(&parsed, 0).unwrap();
+        let resource = policy
+            .get_resource("session_access_grants")
+            .expect("session_access_grants resource");
+        assert_eq!(
+            resource.collection_create.as_deref(),
+            Some("session->manage_access")
+        );
+    }
+    let v2_sdl = HomePolicyIds::embedded_vera_transport_v2()
+        .render(gents_protocol::schemas::SESSION_ACCESS_GRANT);
+    assert!(v2_sdl.contains(r#"filed_under: AgentSession @immutable @policy(relation: "session")"#));
+    assert!(!v2_sdl.contains(gents_protocol::schemas::PUBLISHER_NODE_ID_FIELD));
+}

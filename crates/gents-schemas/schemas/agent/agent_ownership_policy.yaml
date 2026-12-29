@@ -480,19 +480,47 @@ resources:
         expr: memory_fact_reader + administrator + parent->delete + tenant_parent->delete
       - name: memory_write
         expr: executor + administrator + parent->delete + tenant_parent->delete
+  - name: session_access_grants
+    relations:
+      - name: session
+        types: [sessions]
+      - name: reader
+        types: [actor]
+      - name: writer
+        types: [actor]
+    permissions:
+      - name: read
+        expr: reader + writer + session->manage_access
+      - name: update
+        expr: writer + session->manage_access
+      - name: delete
+        expr: writer
+    collection:
+      create: session->manage_access
   - name: sessions
     relations:
       - name: parent
         types: [agents]
       - name: reader
         types: [actor]
+      - name: replier
+        types: [actor]
       - name: working_agent
         types: [actor]
       - name: archive
         types: [agents->archive_worker]
+      - name: reader_manager
+        types: [nodes->owner, nodes->administrator, agents->administrator]
+        manages: [reader, replier]
     permissions:
       - name: read
-        expr: reader + working_agent + archive + parent->session_read
+        expr: reader + replier + working_agent + archive + parent->session_read
+      - name: reply
+        expr: replier
+      - name: manage_access
+        expr: reader_manager
+      - name: deliver
+        expr: replier + working_agent + archive + parent->session_admin
       - name: update
         expr: working_agent + archive + parent->session_admin
       - name: interrupt
@@ -519,7 +547,7 @@ resources:
       - name: delete
         expr: parent->session_admin + session->delete
     collection:
-      create: session->update
+      create: session->deliver
   - name: request_retry_budgets
     relations:
       - name: parent

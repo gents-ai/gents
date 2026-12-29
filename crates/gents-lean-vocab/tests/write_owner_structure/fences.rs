@@ -119,6 +119,11 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "UniqueIndex(PeerPairingDesired(peer_id)): a route for a peer is created only under the unique peer_id, otherwise updated by document id",
     ),
     (
+        "crates/gents-session/src/operations/session_access/local.rs::grant_in_txn",
+        1,
+        "CommonWrite(AgentSession): each grant or revocation loads the target session by _docID and touches it via touch_session_in_txn in the same transaction",
+    ),
+    (
         "crates/gents-session/src/request/lifecycle/backend_wait.rs::park_in_txn",
         1,
         "SingleWriter(the request's execution lease holder starts its foreground tool calls and parks the request; the park is a filtered update on the request's lifecycle state)",

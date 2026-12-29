@@ -273,6 +273,36 @@ fn init_fork_home(
     Ok((mock_endpoint, node_did_from_init(&init)?))
 }
 
+#[test]
+fn offline_session_access_writes_point_to_the_serving_runtime() -> Result<()> {
+    let tempdir = tempfile::tempdir()?;
+    let home_dir = tempdir.path().join("home");
+    let (_mock_endpoint, node_did) = init_fork_home(&home_dir)?;
+    for operation in ["grant", "revoke"] {
+        let stderr = run_cli_failure_stderr(
+            &home_dir,
+            &[
+                "sessions",
+                "access",
+                operation,
+                "--session",
+                "any-session",
+                "--did",
+                &node_did,
+                "--role",
+                "reader",
+            ],
+        )?;
+        assert!(
+            stderr.contains("gents runtime server") && stderr.contains("--graphql"),
+            "{stderr}"
+        );
+    }
+    let grants = run_cli_json(&home_dir, &["sessions", "access", "list"])?;
+    assert_eq!(grants["count"], 0);
+    Ok(())
+}
+
 fn fork_an_unknown_session(home_dir: &std::path::Path, node_did: &str) -> Result<String> {
     run_cli_failure_stderr(
         home_dir,
