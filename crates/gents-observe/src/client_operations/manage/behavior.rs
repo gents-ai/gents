@@ -46,26 +46,29 @@ pub async fn upsert_agent_with_publication_on(
     )
     .await
     .map_err(agent_failure)?;
-    let _enrollment_gate = gents_store::identity::lock_client_access_gate_for_access(access).await;
-    let result = access
-        .transact_write_with_agent_publication("desktop.agent.save", observer, |txn| {
-            let (admission, binding, ceiling) = (&admission, &binding, &ceiling);
-            Box::pin(async move {
-                put_in_txn(
-                    txn,
-                    owner,
-                    admission,
-                    document,
-                    Some(binding.clone()),
-                    context_patch,
-                    ceiling,
-                )
-                .await
-                .map_err(agent_failure)?;
-                Ok(())
+    let result = {
+        let _enrollment_gate =
+            gents_store::identity::lock_client_access_gate_for_access(access).await;
+        access
+            .transact_write_with_agent_publication("desktop.agent.save", observer, |txn| {
+                let (admission, binding, ceiling) = (&admission, &binding, &ceiling);
+                Box::pin(async move {
+                    put_in_txn(
+                        txn,
+                        owner,
+                        admission,
+                        document,
+                        Some(binding.clone()),
+                        context_patch,
+                        ceiling,
+                    )
+                    .await
+                    .map_err(agent_failure)?;
+                    Ok(())
+                })
             })
-        })
-        .await;
+            .await
+    };
     match result {
         Ok(()) => Ok(()),
         Err(error) => {

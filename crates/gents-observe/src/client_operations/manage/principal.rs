@@ -176,27 +176,29 @@ pub async fn patch_config_components_on(
     )],
 ) -> Result<()> {
     let admission = observe_agent_patches(access, node_did, patches).await?;
-    let _enrollment_gate = if patches.iter().any(|(target, _, _)| {
-        matches!(
-            target,
-            gents_documents::patch::SelfConfigTarget::Agent
-                | gents_documents::patch::SelfConfigTarget::AgentContext
-                | gents_documents::patch::SelfConfigTarget::Tools
-                | gents_documents::patch::SelfConfigTarget::AgentTarget
-        )
-    }) {
-        Some(gents_store::identity::lock_client_access_gate_for_access(access).await)
-    } else {
-        None
-    };
-    let result = access
-        .transact_write("desktop.config.components.patch", |txn| {
-            let admission = admission.as_ref();
-            Box::pin(async move {
-                patch_config_components_in_txn(txn, node_did, admission, patches).await
+    let result = {
+        let _enrollment_gate = if patches.iter().any(|(target, _, _)| {
+            matches!(
+                target,
+                gents_documents::patch::SelfConfigTarget::Agent
+                    | gents_documents::patch::SelfConfigTarget::AgentContext
+                    | gents_documents::patch::SelfConfigTarget::Tools
+                    | gents_documents::patch::SelfConfigTarget::AgentTarget
+            )
+        }) {
+            Some(gents_store::identity::lock_client_access_gate_for_access(access).await)
+        } else {
+            None
+        };
+        access
+            .transact_write("desktop.config.components.patch", |txn| {
+                let admission = admission.as_ref();
+                Box::pin(async move {
+                    patch_config_components_in_txn(txn, node_did, admission, patches).await
+                })
             })
-        })
-        .await;
+            .await
+    };
     match result {
         Ok(()) => Ok(()),
         Err(error) => {
