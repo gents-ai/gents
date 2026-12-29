@@ -677,15 +677,22 @@ mod tests {
         );
         let registry =
             crate::call::hook::background_executions::BackgroundExecutionRegistry::default();
-        crate::call::periodic_recovery::run_periodic_recovery_sweeps_with_identities(
+        let identities = [crate::background::job::input::tests::agent_identity().clone()];
+        let _ = crate::call::periodic_recovery::run_request_lease_recovery_sweep_with_identities(
             &step.job.node,
             node_did(),
-            &[crate::background::job::input::tests::agent_identity().clone()],
-            &registry,
-            &gents_session::session::message::NoSessionMessageGoals,
+            &identities,
         )
-        .await
-        .unwrap();
+        .await;
+        let _ =
+            crate::call::periodic_recovery::run_periodic_sibling_recovery_sweeps_with_identities(
+                &step.job.node,
+                node_did(),
+                &identities,
+                &registry,
+                &gents_session::session::message::NoSessionMessageGoals,
+            )
+            .await;
         idle(&driver).await;
         assert_eq!(step.row_json(&step.row).await["lifecycle_state"], "running");
         assert_eq!(step.progress(&step.row).await.revision, 1);

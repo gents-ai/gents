@@ -102,7 +102,7 @@ describe("flags read back from storage", () => {
     openOn: null,
     hiddenNodes: [],
     hiddenAgents: [],
-    notify: { finished: true, failed: true, question: true, mailbox: true },
+    notify: { finished: true, failed: true },
     notifyMinSeconds: 0,
     notifyOffered: false,
     pluginNotify: [],

@@ -20,7 +20,7 @@ and lengths on either side of each minimum and exactly on it. -/
 @[conformance_family]
 def turns : Conformance.Family Event Bool where
   inputs :=
-    [Kind.finished, .failed, .question, .mailbox].flatMap fun kind =>
+    [Kind.finished, .failed].flatMap fun kind =>
       [0, 30, 60, 300].flatMap fun minimum =>
         [none, some 0, some 29999, some 30000, some 30001, some 59999, some 60000,
           some 60001, some 299999, some 300000, some 300001].map fun ran =>

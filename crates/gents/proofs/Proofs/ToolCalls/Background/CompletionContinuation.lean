@@ -1,3 +1,4 @@
+import Proofs.Inference.InferenceCall.UsageRefusal
 import Proofs.Session.SessionQueue.Properties.Executable
 import Proofs.Session.AgentSession
 import Proofs.Session.Request.State
@@ -994,6 +995,7 @@ structure WakeSweepRow where
   hasUnacknowledgedNotifications : Bool := true
   parentFailed : Bool := false
   explicitlyResumed : Bool := false
+  usageLimitStanding : Bool := false
   deriving DecidableEq, Repr
 
 def WakeSweepRow.failedWake (row : WakeSweepRow) : FailedWake :=
@@ -1009,7 +1011,10 @@ def WakeSweepRow.failedWake (row : WakeSweepRow) : FailedWake :=
     parentFailed := row.parentFailed
     explicitlyResumed := row.explicitlyResumed }
 
-/-- Finite-domain redrive decision table shared with TLA+ and Rust. -/
+/-- Finite-domain redrive decision table shared with TLA+ and Rust.
+A standing provider usage limit (`InferenceCall.UsageRefusal.stands`) defers
+automated redrive without burning retry budget until the limit resets or a
+later completion clears it. -/
 def redriveCandidateEligible
     (budgetOpen : Bool)
     (sessionExists : Bool)
@@ -1019,25 +1024,27 @@ def redriveCandidateEligible
     (parentFailed : Bool)
     (explicitlyResumed : Bool)
     (pendingSibling : Bool)
-    (backoffDue : Bool) : RedriveDecision :=
+    (backoffDue : Bool)
+    (usageLimitStanding : Bool) : RedriveDecision :=
   if !budgetOpen || !sessionExists || !sessionOpen || !isSessionHead ||
       !hasUnacknowledgedNotifications || (parentFailed && !explicitlyResumed) then
     .ineligible
   else if pendingSibling then
     .coalesced
-  else if !backoffDue then
+  else if usageLimitStanding || !backoffDue then
     .deferred
   else
     .redriven
 
 /-- The sweep checks full eligibility (budget, open existing session, session
 head, unacknowledged notifications, parent not failed unless resumed), then a
-standing same-key wake, then the persisted backoff measured from the terminal
-time; only a due eligible wake is redriven. -/
+standing same-key wake, then a standing provider usage limit or persisted
+backoff measured from the terminal time; only a due eligible wake with no
+standing provider usage limit is redriven. -/
 def redriveSweepDecision (row : WakeSweepRow) : RedriveDecision :=
   if ¬ CanRedriveWake row.failedWake then .ineligible
   else if row.pendingSibling then .coalesced
-  else if row.elapsedSeconds < wakeRetryDelaySeconds row.retryCount then .deferred
+  else if row.usageLimitStanding || row.elapsedSeconds < wakeRetryDelaySeconds row.retryCount then .deferred
   else .redriven
 
 theorem redriveSweepDecision_eq_candidate_eligible (row : WakeSweepRow) :
@@ -1051,13 +1058,38 @@ theorem redriveSweepDecision_eq_candidate_eligible (row : WakeSweepRow) :
         row.parentFailed
         row.explicitlyResumed
         row.pendingSibling
-        (decide (wakeRetryDelaySeconds row.retryCount ≤ row.elapsedSeconds)) := by
-  rcases row with ⟨sid, rc, mr, es, ps, se, so, ih, hu, pf, er⟩
-  unfold redriveSweepDecision redriveCandidateEligible CanRedriveWake WakeSweepRow.failedWake
-  by_cases hrc : rc < mr <;>
-    cases se <;> cases so <;> cases ih <;> cases hu <;> cases pf <;> cases er <;> cases ps <;>
-    by_cases hdue : es < wakeRetryDelaySeconds rc <;>
-    simp_all [Nat.not_lt, Nat.not_le]
+        (decide (wakeRetryDelaySeconds row.retryCount ≤ row.elapsedSeconds))
+        row.usageLimitStanding := by
+  rcases row with ⟨sid, rc, mr, es, ps, se, so, ih, hu, pf, er, ul⟩
+  have hcan :
+      CanRedriveWake
+        ({ sessionId := sid, retryCount := rc, maxRetries := mr, elapsedSeconds := es
+         , pendingSibling := ps, sessionExists := se, sessionOpen := so, isSessionHead := ih
+         , hasUnacknowledgedNotifications := hu, parentFailed := pf, explicitlyResumed := er
+         , usageLimitStanding := ul } : WakeSweepRow).failedWake ↔
+      (rc < mr ∧ se = true ∧ so = true ∧ ih = true ∧ hu = true ∧ (pf = false ∨ er = true)) := by
+    simp [CanRedriveWake, WakeSweepRow.failedWake]
+  have hgate :
+      (!decide (rc < mr) || !se || !so || !ih || !hu || (pf && !er)) =
+      !decide (rc < mr ∧ se = true ∧ so = true ∧ ih = true ∧ hu = true ∧ (pf = false ∨ er = true)) := by
+    by_cases hrc : rc < mr <;> cases se <;> cases so <;> cases ih <;> cases hu <;> cases pf <;> cases er <;> simp [hrc]
+  unfold redriveSweepDecision redriveCandidateEligible
+  rw [hgate]
+  by_cases hcond : rc < mr ∧ se = true ∧ so = true ∧ ih = true ∧ hu = true ∧ (pf = false ∨ er = true)
+  · have hcanTrue : CanRedriveWake
+        ({ sessionId := sid, retryCount := rc, maxRetries := mr, elapsedSeconds := es
+         , pendingSibling := ps, sessionExists := se, sessionOpen := so, isSessionHead := ih
+         , hasUnacknowledgedNotifications := hu, parentFailed := pf, explicitlyResumed := er
+         , usageLimitStanding := ul } : WakeSweepRow).failedWake := hcan.mpr hcond
+    rw [if_neg (not_not.mpr hcanTrue), decide_eq_true hcond]
+    cases ps <;> cases ul <;> by_cases hdue : es < wakeRetryDelaySeconds rc <;>
+      simp [hdue, Nat.not_lt, Nat.not_le]
+  · have hcanFalse : ¬ CanRedriveWake
+        ({ sessionId := sid, retryCount := rc, maxRetries := mr, elapsedSeconds := es
+         , pendingSibling := ps, sessionExists := se, sessionOpen := so, isSessionHead := ih
+         , hasUnacknowledgedNotifications := hu, parentFailed := pf, explicitlyResumed := er
+         , usageLimitStanding := ul } : WakeSweepRow).failedWake := fun h => hcond (hcan.mp h)
+    simp [hcanFalse, decide_eq_false hcond]
 
 def dedupBySession (seen : List SessionId) : List WakeSweepRow → List WakeSweepRow
   | [] => []
@@ -1130,5 +1162,75 @@ theorem failed_background_wake_without_pending_sibling_obeys_persisted_backoff :
 theorem a_due_wake_is_redriven :
     redriveSweepDecision { retryCount := 4, maxRetries := 6, elapsedSeconds := wakeRetryDelaySeconds 4, pendingSibling := false } = .redriven := by
   decide
+
+theorem standing_usage_limit_defers_redrive
+    (row : WakeSweepRow)
+    (h_can : CanRedriveWake row.failedWake)
+    (h_no_sibling : row.pendingSibling = false)
+    (h_limit : row.usageLimitStanding = true) :
+    redriveSweepDecision row = .deferred := by
+  simp [redriveSweepDecision, h_can, h_no_sibling, h_limit]
+
+theorem standing_usage_limit_never_redrives
+    (row : WakeSweepRow) (h_limit : row.usageLimitStanding = true) :
+    redriveSweepDecision row ≠ .redriven := by
+  unfold redriveSweepDecision
+  split
+  · simp
+  · split
+    · simp
+    · simp [h_limit]
+
+/-- A standing provider usage refusal (`InferenceCall.UsageRefusal.stands`)
+defers background wake redrive without burning retry budget until the reported
+reset passes or a later completion clears the limit. -/
+theorem standing_usage_refusal_defers_redrive_until_reset
+    (row : WakeSweepRow) (now reset queuedAt : Time)
+    (h_can : CanRedriveWake row.failedWake)
+    (h_no_sibling : row.pendingSibling = false)
+    (h_before_reset : now < reset) :
+    redriveSweepDecision
+      { row with usageLimitStanding :=
+          InferenceCall.UsageRefusal.stands now ⟨queuedAt, some reset⟩ none } = .deferred := by
+  have hstands : InferenceCall.UsageRefusal.stands now ⟨queuedAt, some reset⟩ none = true := by
+    simp [InferenceCall.UsageRefusal.stands, h_before_reset]
+  have hcan' : CanRedriveWake
+      ({ row with usageLimitStanding :=
+          InferenceCall.UsageRefusal.stands now ⟨queuedAt, some reset⟩ none }).failedWake := h_can
+  exact standing_usage_limit_defers_redrive _ hcan' h_no_sibling hstands
+
+theorem passed_usage_limit_reset_unblocks_redrive
+    (row : WakeSweepRow) (now reset queuedAt : Time) (lastCompletion : Option Time)
+    (h_can : CanRedriveWake row.failedWake)
+    (h_no_sibling : row.pendingSibling = false)
+    (h_due : wakeRetryDelaySeconds row.retryCount ≤ row.elapsedSeconds)
+    (h_passed : reset ≤ now) :
+    redriveSweepDecision
+      { row with usageLimitStanding :=
+          InferenceCall.UsageRefusal.stands now ⟨queuedAt, some reset⟩ lastCompletion } = .redriven := by
+  have hclear := InferenceCall.UsageRefusal.a_passed_reset_clears now reset queuedAt lastCompletion h_passed
+  have hcan' : CanRedriveWake
+      ({ row with usageLimitStanding :=
+          InferenceCall.UsageRefusal.stands now ⟨queuedAt, some reset⟩ lastCompletion }).failedWake := h_can
+  unfold redriveSweepDecision
+  rw [if_neg (not_not.mpr hcan')]
+  simp [h_no_sibling, hclear, Nat.not_lt.mpr h_due]
+
+theorem later_completion_clears_usage_limit_deferral
+    (row : WakeSweepRow) (now completed : Time) (refusal : InferenceCall.UsageRefusal.Refusal)
+    (h_can : CanRedriveWake row.failedWake)
+    (h_no_sibling : row.pendingSibling = false)
+    (h_due : wakeRetryDelaySeconds row.retryCount ≤ row.elapsedSeconds)
+    (h_after : refusal.queuedAt < completed) :
+    redriveSweepDecision
+      { row with usageLimitStanding :=
+          InferenceCall.UsageRefusal.stands now refusal (some completed) } = .redriven := by
+  have hclear := InferenceCall.UsageRefusal.a_later_completion_clears now refusal completed h_after
+  have hcan' : CanRedriveWake
+      ({ row with usageLimitStanding :=
+          InferenceCall.UsageRefusal.stands now refusal (some completed) }).failedWake := h_can
+  unfold redriveSweepDecision
+  rw [if_neg (not_not.mpr hcan')]
+  simp [h_no_sibling, hclear, Nat.not_lt.mpr h_due]
 
 end BackgroundCompletion

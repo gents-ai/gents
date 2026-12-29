@@ -213,10 +213,6 @@ pub fn current_capabilities() -> BTreeMap<String, u64> {
         (NATIVE_STARTUP_FENCE_CAPABILITY, 1),
         (PACK_SERVICE_LIFECYCLE_CAPABILITY, 1),
         (
-            "mailbox_question",
-            u64::from(crate::mailbox_question::MAILBOX_QUESTION_VERSION),
-        ),
-        (
             "request_input",
             u64::from(crate::request_input::REQUEST_INPUT_CONTRACT_VERSION),
         ),

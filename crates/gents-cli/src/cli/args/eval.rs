@@ -197,8 +197,8 @@ pub(crate) enum EvalCommand {
     #[command(
         about = "Write the Engineer `gents init --engineer` makes as an eval subject pack",
         long_about = "Write the Engineer `gents init --engineer` makes on a fresh home as an \
-                      eval subject pack: its prompt, its Tools document, its self-config grant, \
-                      its mailbox surface and its own AgentTarget, from the code init runs. A \
+                      eval subject pack: its prompt, its Tools document, its self-config grant \
+                      and its own AgentTarget, from the code init runs. A \
                       trial installs the definition's core packs on it as init installs them."
     )]
     Subject(EvalSubjectArgs),

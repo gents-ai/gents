@@ -7,6 +7,7 @@ import Proofs.Conformance.Contracts.Json.ExecutionGate
 import Proofs.Conformance.Contracts.Json.SelfConfig
 import Proofs.Conformance.CountCarrier
 import Proofs.Conformance.EnrollmentRenewalNotices
+import Proofs.Conformance.EnrollmentTerminalDelivery
 import Proofs.Conformance.Functions.Shared
 import Proofs.Conformance.GoalRequestAncestry
 import Proofs.Conformance.Identity.BlockScope

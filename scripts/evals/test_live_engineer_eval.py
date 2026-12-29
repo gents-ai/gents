@@ -16,8 +16,8 @@ from test_suites import commit  # noqa: E402
 
 LADDER = ["inference-config", "agent-config", "datastore-and-acp", "agent-delegation"]
 CONTAINED = {
-    "hygiene-smoke": [("kiln_flag_and_question", "kiln-flag-and-question", "train"),
-                      ("core_data_tables_totals", "core-data-tables-totals", "train")],
+    "hygiene-smoke": [("core_data_tables_totals", "core-data-tables-totals", "train"),
+                      ("add_chart_keep_css", "add-chart-keep-css", "train")],
     "workflows": [("nightly", "nightly", "validation")],
 }
 SUITES = {
@@ -452,7 +452,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
                 shutil.rmtree(self.out.parent)
                 if dirty:
                     (self.suites / "hygiene_smoke/vectors").mkdir()
-                    (self.suites / "hygiene_smoke/vectors/kiln_flag_and_question.json").write_text("{}")
+                    (self.suites / "hygiene_smoke/vectors/core_data_tables_totals.json").write_text("{}")
                 result = self.run_full("--shards", "1")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(self.result()["suites_revision"], head + ("-dirty" if dirty else ""))
@@ -499,7 +499,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual((verdict["outcome"], verdict["passes"], verdict["min_pass_rate"], verdict["model"]),
                          ("pass", 2, 0.5, MODEL))
         self.assertEqual(verdict["gents_revision"], "abc", "a contained run records the commit its image was built from")
-        case = verdict["cases"]["hygiene-smoke/kiln-flag-and-question"]
+        case = verdict["cases"]["hygiene-smoke/core-data-tables-totals"]
         self.assertEqual((case["planned"], case["finished"], case["passes"], case["pass_rate"], case["verdict"]),
                          (3, 3, 2, 0.6667, "pass"))
         self.assertEqual(case["pass_rate_95"], [0.2077, 0.9385])
@@ -507,7 +507,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual((verdict["command_execution"], verdict["isolation"], verdict["results"]),
                          ("unrestricted", "a container per trial", "unauthenticated"))
         self.assertEqual((verdict["suite"], verdict["case_id"], verdict["subject"]),
-                         ("hygiene-smoke", "kiln-flag-and-question", "gents init --engineer"))
+                         ("hygiene-smoke", "core-data-tables-totals", "gents init --engineer"))
         self.assertEqual(verdict["tokens"], {"input": 3000, "output": 150})
         self.assertEqual(verdict["sampling"], "temperature 1.0, target top_p")
         self.assertEqual(verdict["seed_base"], 3000)
@@ -520,18 +520,18 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual((record["host"], record["provider_kind"]), ("local", "Vllm"))
         self.assertEqual((option("--suite"), option("--splits"), option("--trials"), option("--command-execution"), option("--image"),
                           option("--per-replica")), ("hygiene-smoke", "train validation held_out", "3", "unrestricted", "gents-eval:abc", "8"))
-        self.assertEqual(record["cases"], ["./cases/kiln_flag_and_question.json"])
+        self.assertEqual(record["cases"], ["./cases/core_data_tables_totals.json"])
         self.assertEqual(sorted(p.name for p in (self.out / "trials").iterdir()),
-                         [f"hygiene-smoke.kiln-flag-and-question.t{i}.report.json" for i in range(3)])
+                         [f"hygiene-smoke.core-data-tables-totals.t{i}.report.json" for i in range(3)])
         self.assertTrue((self.out / "container/summary.json").is_file())
         self.assertEqual(list(self.runs.iterdir()), [], "the run's exports are removed once its record is kept")
         summary = (self.out / "summary.md").read_text()
         self.assertIn("Live Engineer eval: PASS", summary)
         self.assertIn("Command execution: unrestricted, isolation: a container per trial; results unauthenticated", summary)
         self.assertIn("at least 50% of 3 trials", summary)
-        self.assertIn("| hygiene-smoke/kiln-flag-and-question | 2 / 3 (3) | 67% (21%-94%) | 1000.0 / 50.0 | 7.0 |", summary)
+        self.assertIn("| hygiene-smoke/core-data-tables-totals | 2 / 3 (3) | 67% (21%-94%) | 1000.0 / 50.0 | 7.0 |", summary)
         self.assertIn("both/crew_spec_match: 1 of 2 requirements met", summary)
-        self.assertIn("| hygiene-smoke / kiln-flag-and-question | 0 | 11 | 8000 | 5500 | - | 82 |", summary)
+        self.assertIn("| hygiene-smoke / core-data-tables-totals | 0 | 11 | 8000 | 5500 | - | 82 |", summary)
 
     def test_contained_report_preserves_failed_tool_counts_and_unknowns(self):
         from live_engineer_eval import contained_row, render_summary
@@ -595,7 +595,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
     def test_a_trial_without_provider_usage_reports_its_observed_tokens(self):
         result = self.run_eval("pass", "--trials", "1", NO_USAGE="1")
         self.assertEqual(result.returncode, 0, result.stderr)
-        case = self.result()["cases"]["hygiene-smoke/kiln-flag-and-question"]
+        case = self.result()["cases"]["hygiene-smoke/core-data-tables-totals"]
         self.assertEqual((case["input_tokens_per_pass"], case["output_tokens_per_pass"]), (900, 40))
         self.assertEqual(self.result()["tokens"], {"input": 900, "output": 40})
 
@@ -605,7 +605,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         report = self.result()
         self.assertEqual(report["trials_detail"][0]["tokens"], {"input": 0, "output": None})
         self.assertEqual(report["tokens"], {"input": 2000, "output": None})
-        case = report["cases"]["hygiene-smoke/kiln-flag-and-question"]
+        case = report["cases"]["hygiene-smoke/core-data-tables-totals"]
         self.assertIsNone(case["output_tokens_per_pass"])
         self.assertIn("2000 input, unavailable output", (self.out / "summary.md").read_text())
 
@@ -681,19 +681,19 @@ class LiveEngineerEvalTests(unittest.TestCase):
         rows = {row["suite"]: row for row in verdict["suites"]}
         self.assertEqual(rows["hygiene-smoke"], {"suite": "hygiene-smoke", "trials": 2, "finished": 2, "passes": 0,
                                                   "pass_rate": 0.0, "pass_rate_95": [0.0, 0.6576]})
-        self.assertEqual(verdict["cases"]["hygiene-smoke/kiln-flag-and-question"]["verdict"], "fail")
+        self.assertEqual(verdict["cases"]["hygiene-smoke/core-data-tables-totals"]["verdict"], "fail")
         self.assertEqual(verdict["command_execution"], "unrestricted")
         self.assertIn("Live Engineer suites: PASS", (self.out / "summary.md").read_text())
 
     def test_suites_refuse_duplicate_grades_masking_an_absent_case(self):
-        result = self.contained("suites", "--trials", "2", OMIT_CASE="core-data-tables-totals",
-                                DUPLICATE_CASE="kiln-flag-and-question")
+        result = self.contained("suites", "--trials", "2", OMIT_CASE="add-chart-keep-css",
+                                DUPLICATE_CASE="core-data-tables-totals")
         self.assertEqual(result.returncode, 1, result.stderr)
         report = self.result()
         self.assertEqual(report["missing_trials"], [
-            ["hygiene-smoke", "core-data-tables-totals", "train", i] for i in range(2)])
+            ["hygiene-smoke", "add-chart-keep-css", "train", i] for i in range(2)])
         self.assertEqual(report["unexpected_trials"], [
-            ["hygiene-smoke", "kiln-flag-and-question", "train", i] for i in range(2)])
+            ["hygiene-smoke", "core-data-tables-totals", "train", i] for i in range(2)])
 
     def test_suites_reject_a_finished_trial_without_a_grade(self):
         result = self.contained("suites", "--trials", "1",
@@ -720,7 +720,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertIn("2 of 3 trials did not finish with a grade", verdict["reason"])
         stopped = next(row for row in verdict["trials_detail"] if row["suite"] == "hygiene-smoke")
         self.assertEqual(stopped["timings"], {"wall_ms": None, "model_ms": None, "tool_ms": None, "database_ms": None})
-        self.assertIn("| hygiene-smoke / kiln-flag-and-question | 0 | - | - | - |", (self.out / "summary.md").read_text())
+        self.assertIn("| hygiene-smoke / core-data-tables-totals | 0 | - | - | - |", (self.out / "summary.md").read_text())
 
     def run_full(self, *arguments, **environment):
         return self.drive("run", "--scope", "ladder", "--out", str(self.out), "--gents", str(self.gents),

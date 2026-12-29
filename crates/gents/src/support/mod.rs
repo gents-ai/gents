@@ -17,7 +17,7 @@ pub mod interrupt;
 pub mod live_inference;
 pub mod ports;
 
-pub mod signed_mailbox;
+pub mod signed_turn;
 pub mod snapshots;
 
 pub const NODE_DID: &str = "did:test:test";

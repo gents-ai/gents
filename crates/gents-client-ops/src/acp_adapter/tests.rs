@@ -5,11 +5,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use gents::client_test_support::ServedRuntimeHome;
-use gents_documents::mailbox_write_decl::{
-    canonical_mailbox_write_decl, MailboxAction, MailboxKind, MailboxNotificationPolicy,
-};
 use gents_documents::plugin_allowed::Resolved;
-use gents_documents::{DatastoreToolSurfaceDocument, SurfaceToolDecl};
 use gents_inference::test_support::scripted_backend::{
     ScriptedBackend, StreamPlan, StreamResponse,
 };
@@ -63,14 +59,10 @@ fn backend() -> ScriptedBackend {
                 vec![
                     StreamResponse::tool_call(
                         "tool-note-1",
-                        "mailbox",
-                        json!({
-                            "argv": ["flag"],
-                            "options": {"title": "Harbour note", "summary": "North quay clear"},
-                        })
-                        .to_string(),
+                        "sessions",
+                        json!({"argv": ["list"]}).to_string(),
                     ),
-                    StreamResponse::text("Filed the harbour note."),
+                    StreamResponse::text("Listed the harbour sessions."),
                 ],
             ),
             plan(
@@ -104,29 +96,10 @@ impl AcpHarness {
             .publish_delegating_agents(backend.endpoint(), MODEL)
             .await;
         let node_did = runtime.node_did();
-        let mut declaration = canonical_mailbox_write_decl();
-        declaration.notification = Some(MailboxNotificationPolicy {
-            kind: MailboxKind::Flag,
-            action: MailboxAction::Ack,
-            ..Default::default()
-        });
         runtime
             .apply_as_user(
                 "test.acp_adapter.default_agent",
                 vec![
-                    (
-                        Collection::DatastoreToolSurface,
-                        serde_json::to_value(DatastoreToolSurfaceDocument {
-                            surface_id: "notes".into(),
-                            node_did: node_did.into(),
-                            display_name: None,
-                            enabled: true,
-                            entries: Some(vec![SurfaceToolDecl::Create(declaration)]),
-                            created_at: None,
-                            tags: vec![],
-                        })
-                        .unwrap(),
-                    ),
                     (
                         Collection::DefaultAgentSelection,
                         json!({
@@ -139,7 +112,7 @@ impl AcpHarness {
                         json!({
                             "node_did": node_did,
                             "tools_id": "lead-tools",
-                            "datastore": {"datastore_tool_surface_ids": ["notes"]},
+                            "built_ins": {"enable_session_history_tool": true},
                         }),
                     ),
                 ],
@@ -603,7 +576,7 @@ async fn initialize_prompt_streaming_and_session_load_replay() {
         updates_three
             .iter()
             .any(|n| n["params"]["update"]["sessionUpdate"] == "tool_call"
-                && n["params"]["update"]["title"] == "mailbox"),
+                && n["params"]["update"]["title"] == "sessions"),
         "expected tool_call notification in {updates_three:?}"
     );
     let streamed_three: String = updates_three
@@ -611,7 +584,7 @@ async fn initialize_prompt_streaming_and_session_load_replay() {
         .filter(|n| n["params"]["update"]["sessionUpdate"] == "agent_message_chunk")
         .filter_map(|n| n["params"]["update"]["content"]["text"].as_str())
         .collect();
-    assert_eq!(streamed_three, "Filed the harbour note.");
+    assert_eq!(streamed_three, "Listed the harbour sessions.");
 
     client.close_stdin().await;
 
@@ -642,14 +615,14 @@ async fn initialize_prompt_streaming_and_session_load_replay() {
         vec![
             "The harbour has twelve berths.",
             "High tide is at noon.",
-            "Filed the harbour note.",
+            "Listed the harbour sessions.",
         ]
     );
     let replayed_tool = replayed
         .iter()
         .find(|n| {
             n["params"]["update"]["sessionUpdate"] == "tool_call"
-                && n["params"]["update"]["title"] == "mailbox"
+                && n["params"]["update"]["title"] == "sessions"
         })
         .expect("replayed tool_call present");
     assert!(

@@ -591,7 +591,6 @@ mod tests {
                 "previous_run_unclean": false,
                 "recovered_any": false,
                 "recovery_failed": false,
-                "notice_emitted": false,
                 "counts": {
                     "tool_calls_recovered": 0,
                     "requests_recovered": 0,
@@ -616,7 +615,6 @@ mod tests {
             "previous_run_unclean": true,
             "recovered_any": false,
             "recovery_failed": false,
-            "notice_emitted": true,
             "counts": {
                 "tool_calls_recovered": 0,
                 "requests_recovered": 0,

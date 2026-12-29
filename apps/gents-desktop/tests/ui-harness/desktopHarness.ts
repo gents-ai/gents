@@ -342,9 +342,6 @@ export type DesktopUiHarnessScenario =
   | "active-nodes"
   | "empty-fleet"
   | "bridge-unavailable"
-  | "mailbox-overflow"
-  | "mailbox-question"
-  | "mailbox-many"
   | "active-turn"
   | "coding"
   | "mobile-performance"
@@ -635,182 +632,6 @@ export function createDesktopUiHarness(
       ...deployment,
       inferenceBackends: [],
       inferenceProfiles: [],
-    };
-  }
-  if (scenario === "mailbox-question") {
-    deployment = {
-      ...deployment,
-      mailboxItems: [
-        {
-          itemId: "mailbox-question",
-          itemKey: "mailbox-question",
-          requesterDid: "did:key:desktop-harness",
-          nodeDid: NODE_DID,
-          status: "open",
-          kind: "ask",
-          action: "start_request",
-          title: "Choose a workspace",
-          summary: null,
-          payload: JSON.stringify({
-            version: 1,
-            prompt: "Where should this run?",
-            options: [
-              { id: "local", label: "This computer" },
-              { id: "remote", label: "Remote host" },
-            ],
-            multi_select: true,
-            allow_free_text: true,
-          }),
-          sourceKind: "session",
-          sourceId: "session-intro",
-          sessionId: "session-intro",
-          requestId: null,
-          causeDocId: null,
-          targetNodeDid: NODE_DID,
-          targetAgentDid: DEFAULT_AGENT_DID,
-          expectedCollection: null,
-          parentItemId: null,
-          deadlineAt: null,
-          createdAt: STARTED_AT,
-        },
-      ],
-    };
-  }
-  if (scenario === "mailbox-many") {
-    const base = {
-      requesterDid: "did:key:desktop-harness",
-      nodeDid: NODE_DID,
-      status: "open",
-      sourceKind: "session",
-      sourceId: "session-intro",
-      sessionId: "session-intro",
-      requestId: null,
-      causeDocId: null,
-      targetNodeDid: NODE_DID,
-      targetAgentDid: DEFAULT_AGENT_DID,
-      expectedCollection: null,
-      parentItemId: null,
-      deadlineAt: null,
-    };
-    const at = (minutesAgo: number) =>
-      new Date(Date.now() - minutesAgo * 60_000).toISOString();
-    deployment = {
-      ...deployment,
-      mailboxItems: [
-        {
-          ...base,
-          itemId: "many-colour",
-          itemKey: "many-colour",
-          kind: "ask",
-          action: "start_request",
-          title: "Button colour",
-          summary:
-            "The settings page has a primary **Save** button that is the same grey as the secondary actions, so people miss it. I can restyle it now; the colour is the one choice I can't make for you.",
-          payload: JSON.stringify({
-            version: 1,
-            prompt: "Which colour should the button be?",
-            options: [
-              { id: "red", label: "Red" },
-              { id: "blue", label: "Blue" },
-              { id: "green", label: "Green" },
-            ],
-            multi_select: false,
-            allow_free_text: true,
-          }),
-          createdAt: at(4),
-        },
-        {
-          ...base,
-          itemId: "many-workspace",
-          itemKey: "many-workspace",
-          kind: "ask",
-          action: "start_request",
-          title: "Choose a workspace",
-          summary: null,
-          payload: JSON.stringify({
-            version: 1,
-            prompt: "Where should this run?",
-            options: [
-              {
-                id: "local",
-                label: "This computer",
-                description: "Uses the folder you picked",
-              },
-              { id: "remote", label: "Remote host" },
-            ],
-            multi_select: true,
-            allow_free_text: true,
-          }),
-          createdAt: at(9),
-        },
-        {
-          ...base,
-          itemId: "many-failed",
-          itemKey: "many-failed",
-          kind: "failed",
-          action: "ack",
-          title: "Nightly build failed",
-          summary:
-            "The build stopped at the test step.\n\n`cargo test -p gents` exited with 101 after 14 minutes.",
-          payload: null,
-          createdAt: at(22),
-        },
-        {
-          ...base,
-          itemId: "many-flag",
-          itemKey: "many-flag",
-          kind: "flag",
-          action: "ack",
-          title: "Disk is nearly full",
-          summary: "The node's data folder has 2 GB left.",
-          payload: null,
-          createdAt: at(41),
-        },
-        {
-          ...base,
-          itemId: "many-finished",
-          itemKey: "many-finished",
-          kind: "finished",
-          action: "ack",
-          title: "Refactor landed",
-          summary: "Split the mailbox card into a row and a dialog.",
-          payload: null,
-          createdAt: at(65),
-        },
-      ],
-    };
-  }
-  if (scenario === "mailbox-overflow") {
-    deployment = {
-      ...deployment,
-      mailboxItems: [
-        {
-          itemId: "mailbox-mobile",
-          itemKey: "mailbox-mobile-key",
-          requesterDid: "did:key:z6MkRequesterWithAnUnbrokenIdentifierForMobile",
-          nodeDid: NODE_DID,
-          status: "open",
-          kind: "notification",
-          action: "ack",
-          title:
-            "LongUnbrokenMailboxTitleThatMustWrapInsideTheMobileSidebarInsteadOfClippingActions",
-          summary: "A mailbox item with adversarial mobile-width content.",
-          payload: JSON.stringify({
-            url: "https://example.invalid/a/very/long/unbroken/payload/path/that/must/stay/inside/the/sidebar",
-          }),
-          sourceKind: "AgentRequest",
-          sourceId: "request_01JZ6Q0Y5Q7V0MOBILE_SOURCE_IDENTIFIER_WITHOUT_BREAKS",
-          sessionId: "session-intro",
-          requestId: "request-intro",
-          causeDocId: null,
-          targetNodeDid: NODE_DID,
-          targetAgentDid: DEFAULT_AGENT_DID,
-          expectedCollection: "AgentResponse",
-          parentItemId: null,
-          deadlineAt: null,
-          createdAt: STARTED_AT,
-        },
-      ],
     };
   }
   let removed = false;
@@ -1521,29 +1342,6 @@ export function createDesktopUiHarness(
     }, 0);
   }
 
-  /* an item filed after the app started, so it reads as new */
-  if (scenario === "mailbox-many")
-    window.setTimeout(() => {
-      deployment = {
-        ...deployment,
-        mailboxItems: [
-          {
-            ...deployment.mailboxItems[0]!,
-            itemId: "many-deploy",
-            itemKey: "many-deploy",
-            kind: "finished",
-            action: "ack",
-            title: "Deploy to staging finished",
-            summary: "All 412 checks passed; staging runs the new build.",
-            payload: null,
-            createdAt: new Date().toISOString(),
-          },
-          ...deployment.mailboxItems,
-        ],
-      };
-      notify("store");
-    }, 2500);
-
   function notifyBurst(reason: string, count: number, responseOnly = false) {
     updateEvents += count;
     window.setTimeout(() => {
@@ -1656,7 +1454,6 @@ export function createDesktopUiHarness(
           },
         ],
         sessions: scenario === "search" ? remoteSearchSessions() : [],
-        mailboxItems: [],
       });
     }
     const freshHome = scenario === "empty-fleet" && !provisioned;
@@ -2453,9 +2250,7 @@ export function createDesktopUiHarness(
       };
     },
     async sendChatMessage(request) {
-      const content = request.answer
-        ? "Question answer received"
-        : request.content.trim();
+      const content = request.content.trim();
       if (!content && !request.attachments?.length) {
         throw new Error("message content is required");
       }
@@ -2608,26 +2403,6 @@ export function createDesktopUiHarness(
         syncSessions();
         notify("store");
       }
-    },
-    async observeMailboxItem() {
-      throw new Error("Native mailbox observation is unavailable in this harness");
-    },
-    async startMailboxRequest(itemId) {
-      const item = deployment.mailboxItems.find((entry) => entry.itemId === itemId);
-      if (!item) {
-        throw new Error(`mailbox item ${itemId} not found`);
-      }
-      return item;
-    },
-    async dismissMailboxItem(itemId) {
-      deployment = {
-        ...deployment,
-        mailboxItems: deployment.mailboxItems.map((item) =>
-          item.itemId === itemId ? { ...item, status: "dismissed" } : item,
-        ),
-      };
-      notify("store");
-      return undefined;
     },
     async applyConfigComponents(request) {
       const doc = request.document;
@@ -4441,7 +4216,6 @@ function createDeployment(): DeploymentView {
     inferenceExecution: [],
     agentTargets: [],
     datastoreToolSurfaces: [],
-    mailboxItems: [],
     sessions: [],
   };
 }
@@ -4640,9 +4414,6 @@ function normalizeScenario(value?: string | null): DesktopUiHarnessScenario {
     case "active-nodes":
     case "empty-fleet":
     case "bridge-unavailable":
-    case "mailbox-overflow":
-    case "mailbox-question":
-    case "mailbox-many":
     case "active-turn":
     case "coding":
     case "mobile-performance":

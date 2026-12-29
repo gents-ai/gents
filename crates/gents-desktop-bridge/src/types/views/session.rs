@@ -2,16 +2,6 @@ use serde::Serialize;
 
 use super::operations::DerivedCancelCauseView;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
-#[serde(rename_all = "camelCase")]
-pub struct QuestionReplyView {
-    pub source_doc_id: String,
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
-    pub answer: Option<gents_protocol::mailbox_question::MailboxQuestionAnswer>,
-}
-
 /// Observed physical request ownership; absent lifecycle facts remain unknown.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
@@ -26,9 +16,6 @@ pub struct RequestTurnView {
 #[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct MessageView {
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
-    pub question_reply: Option<QuestionReplyView>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub started_goal_id: Option<String>,
@@ -433,9 +420,6 @@ pub struct PendingQueueEntryView {
 #[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PendingTurnView {
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
-    pub question_reply: Option<QuestionReplyView>,
     pub request_id: String,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     #[cfg_attr(feature = "typegen", ts(optional = nullable))]
@@ -488,9 +472,6 @@ pub struct RequestOutcomeView {
 pub enum RenderedTimelineItem {
     #[serde(rename_all = "camelCase")]
     UserMessage {
-        #[serde(skip_serializing_if = "Option::is_none", default)]
-        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
-        question_reply: Option<QuestionReplyView>,
         #[serde(skip_serializing_if = "Option::is_none", default)]
         #[cfg_attr(feature = "typegen", ts(optional = nullable))]
         started_goal_id: Option<String>,
@@ -587,9 +568,6 @@ pub enum RenderedTimelineItem {
     },
     #[serde(rename_all = "camelCase")]
     PendingUserTurn {
-        #[serde(skip_serializing_if = "Option::is_none", default)]
-        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
-        question_reply: Option<QuestionReplyView>,
         item_key: String,
         request_id: String,
         #[serde(skip_serializing_if = "Option::is_none", default)]

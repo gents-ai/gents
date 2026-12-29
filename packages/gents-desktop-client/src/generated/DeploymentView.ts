@@ -12,7 +12,6 @@ import type { InferenceBackendView } from "./InferenceBackendView.js";
 import type { InferenceExecution } from "./InferenceExecution.js";
 import type { InferenceProfile } from "./InferenceProfile.js";
 import type { InferenceSampling } from "./InferenceSampling.js";
-import type { MailboxItemView } from "./MailboxItemView.js";
 import type { Node } from "./Node.js";
 import type { NodeReadinessView } from "./NodeReadinessView.js";
 import type { NodeView } from "./NodeView.js";
@@ -25,4 +24,4 @@ import type { ToolServiceRegistry } from "./ToolServiceRegistry.js";
 import type { Tools } from "./Tools.js";
 import type { TriggerView } from "./TriggerView.js";
 
-export type DeploymentView = { local: boolean, label: string, nodeDid: string, graphql: string | null, runtimeConnection: string | null, chatSafe: boolean, chatRefusal: ChatRefusalView | null, operatorAccess: boolean, node: NodeView, nodeConfig: Node | null, agentConfigs: Array<Agent>, runtime: RuntimeView | null, nodeReadiness: NodeReadinessView, agents: Array<AgentView>, agentEnvironments: Array<AgentEnvironmentView>, inferenceBackends: Array<InferenceBackendView>, inferenceProfiles: Array<InferenceProfile>, inferenceSampling: Array<InferenceSampling>, inferenceExecution: Array<InferenceExecution>, contexts: Array<AgentContext>, compactions: Array<CompactionConfig>, tools: Array<Tools>, toolServiceRegistries: Array<ToolServiceRegistry>, agentTargets: Array<AgentTargetDocument>, datastoreToolSurfaces: Array<DatastoreToolSurfaceDocument>, skills: Array<SkillView>, tasks: Array<TaskView>, schedules: Array<Schedule>, eventSources: Array<EventSource>, triggers: Array<TriggerView>, sessions: Array<SessionSummary>, mailboxItems: Array<MailboxItemView>, };
+export type DeploymentView = { local: boolean, label: string, nodeDid: string, graphql: string | null, runtimeConnection: string | null, chatSafe: boolean, chatRefusal: ChatRefusalView | null, operatorAccess: boolean, node: NodeView, nodeConfig: Node | null, agentConfigs: Array<Agent>, runtime: RuntimeView | null, nodeReadiness: NodeReadinessView, agents: Array<AgentView>, agentEnvironments: Array<AgentEnvironmentView>, inferenceBackends: Array<InferenceBackendView>, inferenceProfiles: Array<InferenceProfile>, inferenceSampling: Array<InferenceSampling>, inferenceExecution: Array<InferenceExecution>, contexts: Array<AgentContext>, compactions: Array<CompactionConfig>, tools: Array<Tools>, toolServiceRegistries: Array<ToolServiceRegistry>, agentTargets: Array<AgentTargetDocument>, datastoreToolSurfaces: Array<DatastoreToolSurfaceDocument>, skills: Array<SkillView>, tasks: Array<TaskView>, schedules: Array<Schedule>, eventSources: Array<EventSource>, triggers: Array<TriggerView>, sessions: Array<SessionSummary>, };

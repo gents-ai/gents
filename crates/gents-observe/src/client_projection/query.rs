@@ -6,13 +6,13 @@ use gents_protocol::client_protocol::SessionRowObservation;
 #[cfg(test)]
 use gents_protocol::graphql::escape_graphql_string;
 use gents_protocol::output::reconstruction::DependencyDenial;
-use gents_protocol::row::{AgentRequestRow, AgentToolCallRow, MailboxItemRow};
+use gents_protocol::row::{AgentRequestRow, AgentToolCallRow};
 use gents_protocol::schemas::{
     AGENT_MESSAGE_NAME, AGENT_NAME, AGENT_OUTPUT_SEGMENT_NAME, AGENT_REQUEST_NAME,
     AGENT_SESSION_NAME, AGENT_TARGET_NAME, AGENT_TOOL_CALL_NAME, COMPACTION_ENTRY_NAME,
     DEFAULT_AGENT_SELECTION_NAME, GOAL_NAME,
     INFERENCE_BACKEND_METADATA_NAME as INFERENCE_BACKEND_NAME, INFERENCE_BACKEND_OBSERVATION_NAME,
-    INFERENCE_PROFILE_NAME, MAILBOX_ITEM_NAME, NODE_NAME, NODE_READINESS_NAME, NODE_RUNTIME_NAME,
+    INFERENCE_PROFILE_NAME, NODE_NAME, NODE_READINESS_NAME, NODE_RUNTIME_NAME,
     PROVIDER_CONTEXT_REDUCTION_NAME, SCHEDULE_NAME, SKILL_NAME, TASK_NAME, TOOLS_NAME,
     TOOL_SERVICE_REGISTRY_NAME, TRIGGER_NAME,
 };
@@ -30,9 +30,9 @@ mod request_closure;
 mod session_tip;
 mod session_transcript;
 pub use session_tip::{
-    load_request_prompt_ownership_on, load_session_live_store_on, load_session_live_text_on,
-    load_session_request_live_store_on, load_session_tip_store_on, RequestPromptFact,
-    RequestPromptOwnership,
+    load_request_prompt_ownership_on, load_request_prompt_ownership_with_known_on,
+    load_session_live_store_on, load_session_live_text_on, load_session_request_live_store_on,
+    load_session_tip_store_on, RequestPromptFact, RequestPromptOwnership,
 };
 mod snapshot_loaders;
 pub use collection_roots::{load_collection_roots_on, replace_collection_roots, CollectionRoot};

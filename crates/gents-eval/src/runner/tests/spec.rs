@@ -114,7 +114,7 @@ fn a_stage_captures_what_it_declares_and_otherwise_what_the_run_requested() {
                     {
                         "kind": "documents",
                         "name": "items",
-                        "collection": "MailboxItem",
+                        "collection": "AgentSession",
                         "filter": {"requester_did": {"_eq": "$trial"}},
                         "fields": ["title", "status"]
                     },
@@ -152,7 +152,7 @@ fn a_stage_captures_what_it_declares_and_otherwise_what_the_run_requested() {
         vec![
             Capture::Documents {
                 name: "items".into(),
-                collection: "MailboxItem".into(),
+                collection: "AgentSession".into(),
                 filter: json!({"requester_did": {"_eq": "$trial"}}),
                 fields: vec!["title".into(), "status".into()],
                 signer: false,

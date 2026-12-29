@@ -104,6 +104,7 @@ pub fn seed_schedule_next_run_at(
             timezone,
             ..
         } => next_cron_run_after(expression, timezone, now),
+        ScheduleCadence::Once { at } => crate::schedule::parse_once_at(at),
     }
 }
 
@@ -111,20 +112,21 @@ pub fn advance_schedule_next_run_at(
     cadence: &ScheduleCadence,
     parsed_next_run_at: DateTime<Utc>,
     now: DateTime<Utc>,
-) -> Result<DateTime<Utc>> {
+) -> Result<Option<DateTime<Utc>>> {
     match cadence {
-        ScheduleCadence::Interval { interval_secs } => {
-            Ok(parsed_next_run_at + ChronoDuration::seconds(*interval_secs))
-        }
+        ScheduleCadence::Interval { interval_secs } => Ok(Some(
+            parsed_next_run_at + ChronoDuration::seconds(*interval_secs),
+        )),
         ScheduleCadence::Cron {
             expression,
             timezone,
             missed_run_policy,
         } => match missed_run_policy {
             None | Some(CronMissedRunPolicy::LatestOnly) => {
-                next_cron_run_after(expression, timezone, now)
+                next_cron_run_after(expression, timezone, now).map(Some)
             }
         },
+        ScheduleCadence::Once { .. } => Ok(None),
     }
 }
 

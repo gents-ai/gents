@@ -27,7 +27,7 @@ type Reading {
   optionalCounts: [Int]
 }
 ```
-! inside brackets controls null elements. Arrays of collection types are relationships. A float array alone is not a vector index. Next: db help schema relationships or db help schema indexes vector."#,
+! inside brackets controls null elements. Arrays of collection types are relationships. A float array alone is not a vector index. Mutations never write `[]` into a typed array field: pass `null` (empty nillable lists are coerced to `null` on write, whereas JSON scalar fields keep `[]`). Next: db help schema relationships or db help schema indexes vector."#,
         ["fields", "defaults"] => r#"@default supplies a value when a GraphQL create omits the field. Its value must match the field type; an explicit supplied value takes precedence.
 ```graphql
 type Membership {

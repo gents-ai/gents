@@ -106,7 +106,6 @@ import Proofs.ToolCalls.PluginJob.TargetResolution
 import Proofs.ToolCalls.PluginJob.RecoveryTrace
 import Proofs.ToolCalls.Background.Observation
 import Proofs.Automation.GoalAutomation.ReadinessGate
-import Proofs.Automation.Mailbox
 import Proofs.Session.Client
 import Proofs.Clients.ClientShell
 import Proofs.Clients.Voice
@@ -120,6 +119,7 @@ import Proofs.Tools.SchemaCollections
 import Proofs.Tools.SkillPointer
 import Proofs.P2P.Operations
 import Proofs.P2P.Enrollment.RouteFence
+import Proofs.P2P.Enrollment.TerminalDelivery
 import Proofs.Clients.ServiceLifecycle
 import Proofs.Session.ToolExecution
 import Proofs.Runtime.CompletionRetry
@@ -221,6 +221,5 @@ import Proofs.Tools.ExternalImport
 import Proofs.Tools.SourceInstall
 import Proofs.Store.Identity.Tenant
 import Proofs.Store.Identity.TenantEnrollment
-import Proofs.Store.Identity.TenantMailbox
 import Proofs.Tools.SelfConfig.TenantToolsCeiling
 import Proofs.Automation.EventDelivery.TenantProbe

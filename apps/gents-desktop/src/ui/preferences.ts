@@ -123,21 +123,15 @@ export type Preferences = {
     shown. An entry absent from `order` keeps its place after the ordered
     ones of its group; one absent from `shown` takes its default. Ids are
     the nav's item and section ids, and a plugin's row is kept under its
-    contribution id. `recent` is how many recent sessions are listed, and
-    `listed` how many items each mailbox section lists, by section id. */
+    contribution id. `recent` is how many recent sessions are listed. */
 export type NavLayout = {
   order: string[];
   shown: Record<string, boolean>;
   recent?: RecentCount;
-  listed?: Record<string, ListedCount>;
 };
 
 export const RECENT_COUNTS = [5, 8, 12] as const;
 export type RecentCount = (typeof RECENT_COUNTS)[number];
-
-/** fewer than Recent's: these are things to act on, not to browse */
-export const LISTED_COUNTS = [3, 5, 8] as const;
-export type ListedCount = (typeof LISTED_COUNTS)[number];
 
 export const DEFAULT_NAV_LAYOUT: NavLayout = { order: [], shown: {} };
 
@@ -146,8 +140,6 @@ const NAV_MODES: readonly string[] = ["hover", "expanded", "collapsed"];
 const NOTIFY_ALL: Record<NotifyKind, boolean> = {
   finished: true,
   failed: true,
-  question: true,
-  mailbox: true,
 };
 
 function restoreNotify(
@@ -223,16 +215,10 @@ function restoreNavLayout(stored: unknown, defaults: NavLayout): NavLayout {
   const recent = (RECENT_COUNTS as readonly unknown[]).includes(saved.recent)
     ? (saved.recent as RecentCount)
     : undefined;
-  const listed: Record<string, ListedCount> = {};
-  if (typeof saved.listed === "object" && saved.listed !== null)
-    for (const [id, value] of Object.entries(saved.listed))
-      if ((LISTED_COUNTS as readonly unknown[]).includes(value))
-        listed[id] = value as ListedCount;
   return {
     order: Array.isArray(saved.order) ? storedStrings(saved.order) : defaults.order,
     shown,
     ...(recent ? { recent } : {}),
-    ...(Object.keys(listed).length > 0 ? { listed } : {}),
   };
 }
 

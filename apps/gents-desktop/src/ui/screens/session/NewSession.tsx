@@ -11,7 +11,6 @@ import { ChevronDown } from "lucide-react";
 import { RichComposer } from "@gents/ui/conversation";
 import { useApp, useView } from "@/ui/app/AppContext";
 import {
-  useMailboxCause,
   useSelectedNode,
   useSelectedNodeDid,
   useFolderOffered,
@@ -28,7 +27,6 @@ import { AgentPicker } from "@/ui/screens/BehaviorPicker";
 import { agentName } from "@/ui/screens/behavior";
 import { SelectedChatFolder } from "@/ui/screens/ChatFolderPicker";
 import { AccessSentence } from "@/ui/screens/parts";
-import { ReplyingTo } from "@/ui/screens/ReplyingTo";
 import { useMentionMenu } from "@/ui/screens/useMentionMenu";
 import { useSlashMenu } from "@/ui/screens/useSlashMenu";
 import { GoalChip, goalCommand, useGoalMode } from "./goalMode";
@@ -46,7 +44,6 @@ import { KeyTip } from "./KeyTip";
 import { useDraftField } from "@/hooks/draftStore";
 
 export function NewSession() {
-  const mailboxCause = useMailboxCause();
   const selectedNodeDid = useSelectedNodeDid();
   const nodeCount = useShownNodeCount(selectedNodeDid);
   const deployment = useSelectedNode();
@@ -100,11 +97,9 @@ export function NewSession() {
             )}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {mailboxCause
-              ? "Answering a mailbox item; the first message starts its request"
-              : engineer
-                ? "The Engineer builds what you describe on this node: apps, automations and teams of agents. The first message creates the session."
-                : "The first message creates the session automatically"}
+            {engineer
+              ? "The Engineer builds what you describe on this node: apps, automations and teams of agents. The first message creates the session."
+              : "The first message creates the session automatically"}
           </p>
         </div>
       </div>
@@ -239,7 +234,6 @@ function NewSessionComposer() {
                 <GoalChip editing={false} onCancel={goalMode.leave} />
               ) : (
                 <>
-                  <ReplyingTo />
                   {attachments.over && (
                     <p
                       role="status"

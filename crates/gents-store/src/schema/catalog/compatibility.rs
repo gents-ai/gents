@@ -5,9 +5,7 @@ use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use schema::CollectionVersion;
 
 #[cfg(feature = "embedded-node")]
-use super::{
-    manages_client_journal, manages_file_images, manages_mailbox, FILE_COLLECTION_POLICIES,
-};
+use super::{manages_client_journal, manages_file_images, FILE_COLLECTION_POLICIES};
 use super::{BaselineCollection, Catalog, SchemaError};
 
 type Result<T, E = SchemaError> = std::result::Result<T, E>;
@@ -119,8 +117,7 @@ pub(super) async fn validate_bindings(
     validate_health_key(node, catalog)?;
     validate_identity_bindings(node, catalog, ids)?;
     validate_legacy_backend_bindings(node, catalog, ids).await?;
-    validate_client_journal_binding(node, catalog, ids)?;
-    validate_mailbox_binding(node, catalog, ids)
+    validate_client_journal_binding(node, catalog, ids)
 }
 
 #[cfg(feature = "embedded-node")]
@@ -204,30 +201,6 @@ fn validate_identity_bindings(
             {
                 return Err(SchemaError::IncompatibleIdentityPolicy {
                     collection: name.into(),
-                });
-            }
-        }
-    }
-    Ok(())
-}
-
-#[cfg(feature = "embedded-node")]
-fn validate_mailbox_binding(
-    node: &EmbeddedNode,
-    catalog: &Catalog<'_>,
-    ids: &HomePolicyIds,
-) -> Result<()> {
-    use gents_protocol::schemas::{MAILBOX_ITEM_NAME, MAILBOX_POLICY_RESOURCE};
-    if manages_mailbox(catalog) {
-        if let Some(collection) = node.get_collection(MAILBOX_ITEM_NAME)? {
-            if collection.is_branchable
-                || !collection.policy.as_ref().is_some_and(|policy| {
-                    policy.id == ids.id(BuiltInPolicy::Mailbox)
-                        && policy.resource_name == MAILBOX_POLICY_RESOURCE
-                })
-            {
-                return Err(SchemaError::IncompatibleIdentityPolicy {
-                    collection: MAILBOX_ITEM_NAME.into(),
                 });
             }
         }
