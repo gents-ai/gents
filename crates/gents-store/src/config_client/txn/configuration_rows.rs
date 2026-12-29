@@ -410,6 +410,80 @@ mod tests {
 
     const TEST_NODE_DID: &str = "did:key:zNodeTest";
 
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum CursorConsumerScope {
+        Invalid,
+        Node,
+        Tenant,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum CursorScope {
+        Refused,
+        Node,
+        Tenant,
+    }
+
+    #[test]
+    fn event_source_cursor_scope_matches_the_lean_model() {
+        gents_lean_vocab::families::identity_configuration_admission_cursor_scope::replay::<
+            CursorConsumerScope,
+            CursorScope,
+        >(|input| {
+            let owner_did = if input.owner_matches_node {
+                TEST_NODE_DID
+            } else {
+                "did:key:zOtherNode"
+            };
+            let source_collection = if input.source_collection_non_empty {
+                "AlertItem"
+            } else {
+                ""
+            };
+            let (consumer_value, canonical_key) = match input.consumer {
+                CursorConsumerScope::Invalid => (
+                    json!({ "kind": "bogus", "trigger_id": "tenant-a::on-alert" }),
+                    "invalid-consumer-key".to_owned(),
+                ),
+                CursorConsumerScope::Node => {
+                    let consumer = EventConsumer::Trigger {
+                        trigger_id: "on-alert".into(),
+                    };
+                    let key = consumer.cursor_key(owner_did, source_collection);
+                    (json!(consumer), key)
+                }
+                CursorConsumerScope::Tenant => {
+                    let consumer = EventConsumer::Trigger {
+                        trigger_id: "tenant-a::on-alert".into(),
+                    };
+                    let key = consumer.cursor_key(owner_did, source_collection);
+                    (json!(consumer), key)
+                }
+            };
+            let cursor_key = if input.cursor_key_matches {
+                canonical_key
+            } else {
+                EventConsumer::Trigger {
+                    trigger_id: "tenant-b::mismatched".into(),
+                }
+                .cursor_key(TEST_NODE_DID, "AlertItem")
+            };
+            let row = json!({
+                "cursor_key": cursor_key,
+                "owner_did": owner_did,
+                "consumer": consumer_value,
+                "source_collection": source_collection,
+            });
+            match row_tenant_id(EVENT_SOURCE_CURSOR_NAME, TEST_NODE_DID, &row) {
+                None => CursorScope::Refused,
+                Some(tenant) if tenant.is_empty() => CursorScope::Node,
+                Some(_) => CursorScope::Tenant,
+            }
+        });
+    }
+
     fn cursor_row(owner_did: &str, consumer: &EventConsumer, source_collection: &str) -> Value {
         json!({
             "cursor_key": consumer.cursor_key(owner_did, source_collection),

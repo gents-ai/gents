@@ -930,6 +930,26 @@ async fn tenant_user_seeds_isolated_event_source_cursors_without_node_binding() 
         "tenant-b Agent must refuse inverse-forged cursor owned by tenant-a"
     );
 
+    let runtime_access =
+        ConfigAccess::local_runtime(home.store.node.clone(), home.store.node_identity.clone())?;
+    let valid_node_seed = gents_protocol::owner_staged::SeedEventCursorRequest {
+        owner_did: node_did.clone(),
+        consumer: EventConsumer::Trigger {
+            trigger_id: "node-valid-staged".into(),
+        },
+        source_collection: "AlertItem".into(),
+        after: "0".into(),
+        writer_agent_did: agent_a.agent_did.clone(),
+    };
+    runtime_access
+        .request_seed_event_cursor(&valid_node_seed)
+        .await
+        .context("valid Node-scoped owner-staged cursor seed must succeed")?;
+    runtime_access
+        .request_seed_event_cursor(&valid_node_seed)
+        .await
+        .context("repeated valid Node-scoped owner-staged cursor seed must hit Staged")?;
+
     let staged_seed = gents_protocol::owner_staged::SeedEventCursorRequest {
         owner_did: node_did.clone(),
         consumer: victim_node_consumer.clone(),
@@ -937,9 +957,19 @@ async fn tenant_user_seeds_isolated_event_source_cursors_without_node_binding() 
         after: "0".into(),
         writer_agent_did: agent_a.agent_did.clone(),
     };
+    let forged_seed_err = runtime_access
+        .request_seed_event_cursor(&staged_seed)
+        .await
+        .expect_err(
+            "owner-staged cursor seed must never return Staged for an inverse-forged cursor",
+        );
     assert!(
-        admin.request_seed_event_cursor(&staged_seed).await.is_err(),
-        "owner-staged cursor seed must never return Staged for an inverse-forged cursor"
+        !matches!(
+            forged_seed_err,
+            gents_store::config_client::ConfigClientError::OwnerStagedTargetRefused { .. }
+                | gents_store::config_client::ConfigClientError::OwnerStagedRelationshipDenied { .. }
+        ),
+        "forged cursor rejection must happen at existing-cursor admission, not authorization: {forged_seed_err:?}"
     );
 
     let malformed_key = "malformed-consumer-cursor-key";
@@ -1008,6 +1038,60 @@ async fn tenant_user_seeds_isolated_event_source_cursors_without_node_binding() 
         "omitting scope fields from EventSourceCursor selection must be refused"
     );
 
+    let agent_a2 = home.provision_agent().await;
+    let agent_a2_did = identity::Did::new(&agent_a2.agent_did)?;
+    let agent_a2_local = home.agent_access(&agent_a2);
+    let agent_a2_plan = DesiredStateApplyPlan::new(
+        vec![
+            (
+                Collection::Agent,
+                json!({
+                    "node_did": node_did,
+                    "tenant_id": "tenant-a",
+                    "agent_did": agent_a2.agent_did,
+                    "creation_nonce": agent_a2.creation_nonce,
+                    "inference_profile_id": "p1",
+                }),
+            ),
+            (
+                Collection::Task,
+                json!({
+                    "node_did": node_did,
+                    "tenant_id": "tenant-a",
+                    "task_id": "handle-alert-a2",
+                    "agent_did": agent_a2.agent_did,
+                    "prompt_template": "Handle {{ doc.title }}",
+                }),
+            ),
+        ]
+        .into_iter()
+        .map(|(collection, value)| DesiredStateApplyDocument {
+            collection,
+            add: value.clone(),
+            update: value,
+        })
+        .collect(),
+    )?;
+    admin
+        .transact_write("test.tenant.agent_a2", |txn| {
+            let plan = &agent_a2_plan;
+            Box::pin(async move {
+                crate::apply_desired_state_plan(txn, plan, &crate::test_support::AdmitAllProfiles)
+                    .await
+            })
+        })
+        .await?;
+    enroll_tenant_member(
+        &home.store.node,
+        &access_a,
+        &admin,
+        &node_did,
+        "tenant-a",
+        &agent_a2.agent_did,
+        UserEnrollmentRole::Member,
+    )
+    .await?;
+
     let contained_undecodable_consumer = EventConsumer::Trigger {
         trigger_id: gents_protocol::trigger_delivery::scoped_automation_key(
             "tenant-a",
@@ -1016,14 +1100,63 @@ async fn tenant_user_seeds_isolated_event_source_cursors_without_node_binding() 
     };
     let contained_undecodable_key =
         contained_undecodable_consumer.cursor_key(&node_did, "AlertItem");
-    access_a
+    let operator_did = identity::Did::new(home.user.did())?;
+    enroll_tenant_member(
+        &home.store.node,
+        &access_a,
+        &admin,
+        &node_did,
+        "tenant-a",
+        home.user.did(),
+        UserEnrollmentRole::Member,
+    )
+    .await?;
+    operator
+        .transact_write("test.tenant.undecodable_trigger", |txn| {
+            let (node_did, tenant_a_doc, node_actor) = (&node_did, &tenant_a_doc, &node_actor);
+            Box::pin(async move {
+                let created = txn
+                    .execute_client_signed_create(
+                        "mutation($input: TriggerMutationInputArg!) { create_Trigger(input: $input) { _docID } }",
+                        &json!({
+                            "input": {
+                                "node_did": node_did,
+                                "tenant_id": "tenant-a",
+                                "trigger_id": "undecodable-contained",
+                                "task_id": "handle-alert-a2",
+                                "source": {
+                                    "kind": "event",
+                                    "event_source_id": "alerts-src",
+                                },
+                            }
+                        }),
+                        gents_protocol::schemas::TRIGGER,
+                    )
+                    .await?;
+                let doc_id = gents_store::graphql::created_doc_id(&created, "Trigger")?;
+                txn.add_resource_relationship(
+                    "Trigger",
+                    &doc_id,
+                    "tenant_parent",
+                    "tenants",
+                    tenant_a_doc,
+                )
+                .await?;
+                txn.add_actor_relationship("Trigger", &doc_id, "reader", node_actor)
+                    .await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await?;
+    let undecodable_doc_id = agent_a_local
         .transact_write("test.tenant.contained_undecodable_cursor", |txn| {
-            let (node_did, key, consumer, tenant_a_doc, node_actor) = (
+            let (node_did, key, consumer, node_actor, operator_did, agent_a2_did) = (
                 &node_did,
                 &contained_undecodable_key,
                 &contained_undecodable_consumer,
-                &tenant_a_doc,
                 &node_actor,
+                &operator_did,
+                &agent_a2_did,
             );
             Box::pin(async move {
                 let created = txn
@@ -1041,17 +1174,13 @@ async fn tenant_user_seeds_isolated_event_source_cursors_without_node_binding() 
                     )
                     .await?;
                 let doc_id = gents_store::graphql::created_doc_id(&created, "EventSourceCursor")?;
-                txn.add_resource_relationship(
-                    "EventSourceCursor",
-                    &doc_id,
-                    "tenant_parent",
-                    "tenants",
-                    tenant_a_doc,
-                )
-                .await?;
                 txn.add_actor_relationship("EventSourceCursor", &doc_id, "reader", node_actor)
                     .await?;
-                Ok::<_, anyhow::Error>(())
+                txn.add_actor_relationship("EventSourceCursor", &doc_id, "reader", operator_did)
+                    .await?;
+                txn.add_actor_relationship("EventSourceCursor", &doc_id, "writer", agent_a2_did)
+                    .await?;
+                Ok::<_, anyhow::Error>(doc_id)
             })
         })
         .await?;
@@ -1063,6 +1192,109 @@ async fn tenant_user_seeds_isolated_event_source_cursors_without_node_binding() 
         .await
         .context("undecodable Admission::Contained cursor must be skipped, not fail the load")?;
     assert!(skipped_contained.is_none());
+    let inspected_contained = admin
+        .transact_readonly("test.tenant.inspect_undecodable_contained", |txn| {
+            let (node_did, consumer) = (&node_did, &contained_undecodable_consumer);
+            Box::pin(async move { inspect_for_source(txn, node_did, consumer, "AlertItem").await })
+        })
+        .await?;
+    assert_eq!(
+        inspected_contained.doc_id(),
+        Some(undecodable_doc_id.as_str())
+    );
+    let load_or_seed_err = agent_a_local
+        .transact_write("test.tenant.no_duplicate_on_undecodable", |txn| {
+            let (node_did, consumer) = (&node_did, &contained_undecodable_consumer);
+            Box::pin(
+                async move { load_or_seed_for_source(txn, node_did, consumer, "AlertItem").await },
+            )
+        })
+        .await
+        .expect_err(
+            "load_or_seed_for_source must refuse to duplicate an undecodable contained cursor",
+        );
+    assert!(
+        load_or_seed_err
+            .to_string()
+            .contains("refusing to duplicate cursor_key"),
+        "expected clean refusal rather than unique-index collision, got: {load_or_seed_err:#}"
+    );
+
+    let undecodable_query = cursor_query(&contained_undecodable_key, true);
+    let visible_before_rebind = agent_a2_local
+        .transact_readonly("test.tenant.writer_visible_before_rebind", |txn| {
+            let query = &undecodable_query;
+            Box::pin(async move { txn.run(query).await })
+        })
+        .await?;
+    assert_eq!(
+        visible_before_rebind["data"]["EventSourceCursor"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    admin
+        .add_collection("type AlertItem2 { title: String }")
+        .await?;
+    let rebind_plan = DesiredStateApplyPlan::new(
+        vec![
+            (
+                Collection::EventSource,
+                json!({
+                    "node_did": node_did,
+                    "tenant_id": "tenant-a",
+                    "event_source_id": "alerts-src-op",
+                    "source_collection": "AlertItem2",
+                }),
+            ),
+            (
+                Collection::Trigger,
+                json!({
+                    "node_did": node_did,
+                    "tenant_id": "tenant-a",
+                    "trigger_id": "undecodable-contained",
+                    "task_id": "handle-alert-a2",
+                    "source": {
+                        "kind": "event",
+                        "event_source_id": "alerts-src-op",
+                    },
+                }),
+            ),
+        ]
+        .into_iter()
+        .map(|(collection, value)| DesiredStateApplyDocument {
+            collection,
+            add: value.clone(),
+            update: value,
+        })
+        .collect(),
+    )?;
+    operator
+        .transact_write("test.tenant.rebind_undecodable_cursor", |txn| {
+            let plan = &rebind_plan;
+            Box::pin(async move {
+                crate::apply_desired_state_plan(txn, plan, &crate::test_support::AdmitAllProfiles)
+                    .await
+            })
+        })
+        .await
+        .context(
+            "rebind_cursor must succeed and revoke previous writer on undecodable contained cursor",
+        )?;
+    let visible_after_rebind = agent_a2_local
+        .transact_readonly("test.tenant.writer_revoked_after_rebind", |txn| {
+            let query = &undecodable_query;
+            Box::pin(async move { txn.run(query).await })
+        })
+        .await?;
+    assert!(
+        visible_after_rebind["data"]["EventSourceCursor"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "previous writer must be revoked even when the contained cursor has undecodable after"
+    );
 
     let trusted_undecodable_consumer = EventConsumer::Trigger {
         trigger_id: "undecodable-trusted".into(),
