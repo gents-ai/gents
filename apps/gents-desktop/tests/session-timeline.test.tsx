@@ -9,18 +9,18 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const app = vi.hoisted(() => ({ api: {} as Record<string, unknown> }));
-vi.mock("@/app/AppContext", () => ({ useApp: () => app }));
+vi.mock("@/ui/app/AppContext", () => ({ useApp: () => app }));
 const openAt = vi.hoisted(() => vi.fn());
 const written = vi.hoisted(() => vi.fn());
 vi.mock("@source-inc/gents-desktop-ui", async (original) => ({
   ...(await original<object>()),
   formatMessageTime: (at: string) => (written(at), `at ${at}`),
 }));
-vi.mock("@/app/messagePlaces", () => ({ openAt }));
+vi.mock("@/ui/app/messagePlaces", () => ({ openAt }));
 
-import type { OutlineMessage } from "../src/ui/lib/sessionOutline";
-import { SessionTimeline } from "../src/ui/screens/session/SessionTimeline";
-import { useSessionOutline } from "../src/ui/screens/session/useSessionOutline";
+import type { OutlineMessage } from "@/ui/lib/sessionOutline";
+import { SessionTimeline } from "@/ui/screens/session/SessionTimeline";
+import { useSessionOutline } from "@/ui/screens/session/useSessionOutline";
 
 afterEach(() => {
   cleanup();

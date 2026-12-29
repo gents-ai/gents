@@ -12,8 +12,8 @@ import {
 } from "react";
 import { cn } from "@gents/ui/lib/utils";
 
-import { openAt } from "@/app/messagePlaces";
-import { messageAt, type OutlineMessage } from "@/lib/sessionOutline";
+import { openAt } from "@/ui/app/messagePlaces";
+import { messageAt, type OutlineMessage } from "@/ui/lib/sessionOutline";
 import { formatMessageTime } from "@source-inc/gents-desktop-ui";
 
 /* fewer are found by scrolling */

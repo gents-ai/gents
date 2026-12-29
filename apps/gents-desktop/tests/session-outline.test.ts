@@ -7,7 +7,7 @@ import {
   previewText,
   sameOutline,
   type OutlineMessage,
-} from "../src/ui/lib/sessionOutline";
+} from "@/ui/lib/sessionOutline";
 import { assistantMessage, userMessage } from "./timeline-fixture";
 
 const message = (sequence: number, text = `message ${sequence}`): OutlineMessage => ({

@@ -66,8 +66,8 @@ import { ProviderRecovery } from "./ProviderRecovery";
 import { OpenSessionComposer } from "./OpenSessionComposer";
 import { SessionTimeline } from "./SessionTimeline";
 import { useSessionOutline } from "./useSessionOutline";
-import { openAt } from "@/app/messagePlaces";
-import { useMediaQuery } from "@/lib/media";
+import { openAt } from "@/ui/app/messagePlaces";
+import { useMediaQuery } from "@/ui/lib/media";
 
 export function OpenSession() {
   const phase = useView((view) => view.shellProjection.workflow.kind);

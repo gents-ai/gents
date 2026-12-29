@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { useApp } from "@/app/AppContext";
-import { mergeOutline, previewText, type OutlineMessage } from "@/lib/sessionOutline";
-import { writtenText } from "@/lib/skillLines";
+import { useApp } from "@/ui/app/AppContext";
+import {
+  mergeOutline,
+  previewText,
+  type OutlineMessage,
+} from "@/ui/lib/sessionOutline";
+import { writtenText } from "@/ui/lib/skillLines";
 
 type Held = { key: string | null; messages: readonly OutlineMessage[] };
 
