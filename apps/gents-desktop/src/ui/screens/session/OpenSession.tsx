@@ -226,6 +226,7 @@ export function OpenSession() {
           <TranscriptScrollViewport>
             <div
               data-transcript-content
+              data-chat-column
               className={cn(
                 "mx-auto flex min-h-full w-full max-w-page flex-col px-page-gutter pt-4",
                 parentWork.hasSenders && "sm:pr-14",

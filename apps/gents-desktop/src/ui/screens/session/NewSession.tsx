@@ -1,5 +1,7 @@
 import { cn } from "@gents/ui/lib/utils";
-import { COMPOSER_FIELD } from "./composerField";
+import { useComposerField } from "./composerField";
+import { startsLine } from "@/ui/lib/sendKey";
+import { useSendKey } from "@/ui/preferences";
 import { AttachmentTray, useAttachmentDraft } from "./attachments";
 import { useMemo, useRef, useState } from "react";
 import { composerActions } from "./composerActions";
@@ -166,6 +168,8 @@ function NewSessionComposer() {
     />
   );
   const goalMode = useGoalMode({ draft, setDraft, onSet: setGoal });
+  const sendKey = useSendKey();
+  const composerField = useComposerField();
   const slash = useSlashMenu(
     deployment?.skills ?? [],
     deployment?.contexts.find((c) => c.context_id === agent?.contextId),
@@ -206,7 +210,7 @@ function NewSessionComposer() {
             onEditorStateChange={setField}
             /* a size container, so a long name can't widen the row past the page */
             className="@container/composer text-foreground"
-            fieldProps={COMPOSER_FIELD}
+            fieldProps={composerField}
             value={draft}
             onChange={setDraft}
             onSend={
@@ -247,6 +251,7 @@ function NewSessionComposer() {
               )
             }
             onKeyDown={(event) => {
+              if (startsLine(event, sendKey, slash.field)) return;
               goalMode.onKeyDown(event);
             }}
             submitLabel={goalMode.mode ? "Set goal" : "Send"}

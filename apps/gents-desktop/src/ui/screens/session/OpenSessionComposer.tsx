@@ -1,4 +1,5 @@
-import { COMPOSER_FIELD } from "./composerField";
+import { useComposerField } from "./composerField";
+import { enterAsks, startsLine } from "@/ui/lib/sendKey";
 import { acceptsEscape } from "@/ui/screens/activity-status";
 import { useSelectedSessionGoal } from "@/ui/hooks/useSelectedSession";
 import { AttachmentTray, SentAttachments, useAttachmentDraft } from "./attachments";
@@ -59,7 +60,7 @@ import {
   type interruptControl,
   type TurnIdentity,
 } from "@/hooks/turnControl";
-import { useFollowUp } from "@/ui/preferences";
+import { useFollowUp, useSendKey } from "@/ui/preferences";
 import { GoalDeliveryFeedback } from "./GoalDeliveryFeedback";
 import { WorkflowStrip } from "@/ui/screens/WorkflowsSurface";
 import { ChatDeliveryFeedback } from "./ChatDeliveryFeedback";
@@ -188,6 +189,8 @@ export function OpenSessionComposer({
   /* a message behind a running turn goes the way the setting says, and the
      modified Enter sends that one message the other way */
   const followUp = useFollowUp();
+  const sendKey = useSendKey();
+  const composerField = useComposerField();
   const turnRunning = sendStatus.kind === "queue";
   const stopping = control === "stopping";
   const blocked = sendStatus.kind === "disabled" && !inFlight;
@@ -313,6 +316,7 @@ export function OpenSessionComposer({
     });
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (startsLine(event, sendKey, commands.field)) return;
     if (editing) {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -354,14 +358,7 @@ export function OpenSessionComposer({
       if (!stopping) stop();
       return;
     }
-    if (
-      !event.defaultPrevented &&
-      alternate &&
-      event.key === "Enter" &&
-      (event.metaKey || event.ctrlKey) &&
-      !event.shiftKey &&
-      !event.nativeEvent.isComposing
-    ) {
+    if (!event.defaultPrevented && alternate && enterAsks(event, sendKey) === "other") {
       event.preventDefault();
       sendAlternate();
     }
@@ -472,7 +469,7 @@ export function OpenSessionComposer({
             /* a size container, so a long name can't widen the row past the page */
             className="@container/composer text-foreground"
             fieldProps={{
-              ...COMPOSER_FIELD,
+              ...composerField,
               onPointerDownCapture: keepFocus,
               onInputCapture: keepFocus,
               onCompositionStartCapture: keepFocus,

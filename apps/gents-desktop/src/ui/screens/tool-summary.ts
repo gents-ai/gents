@@ -1,3 +1,4 @@
+import { timeOfDay } from "@/ui/lib/times";
 import { cancelCauseText } from "@/lib/reasonText";
 import type {
   RenderedToolCallView,
@@ -68,9 +69,7 @@ const readCount = (p: Extract<ToolPresentationView, { kind: "fileRead" }>) => {
 function stopped(cause: NonNullable<RenderedToolCallView["cancelCause"]>) {
   const at =
     cause.at && !Number.isNaN(Date.parse(cause.at)) ? new Date(cause.at) : null;
-  return `${cancelCauseText(cause.cause)}${
-    at ? ` at ${at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""
-  }.`;
+  return `${cancelCauseText(cause.cause)}${at ? ` at ${timeOfDay(at)}` : ""}.`;
 }
 
 export function toolSummary(t: RenderedToolCallView): {

@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "keep-awake"
+description = "Allow the main view to keep this Mac from sleeping on its own while an agent works."
+commands.allow = ["desktop_keep_awake"]

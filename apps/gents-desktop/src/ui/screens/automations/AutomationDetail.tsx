@@ -1,3 +1,4 @@
+import { dateAndTime, useTimeFormat } from "@/ui/lib/times";
 import { useState } from "react";
 import { ArrowUpRight, Play } from "lucide-react";
 import { toast } from "sonner";
@@ -33,6 +34,7 @@ export function AutomationDetail({
   node: NodeView;
   automation: Automation;
 }) {
+  useTimeFormat();
   const now = useMinute();
   const {
     actions: { runTask },
@@ -120,7 +122,7 @@ export function AutomationDetail({
         {a.nextRunAt && (
           <>
             <dt className="text-muted-foreground">Next run</dt>
-            <dd>{new Date(a.nextRunAt).toLocaleString()}</dd>
+            <dd>{dateAndTime(a.nextRunAt)}</dd>
           </>
         )}
       </dl>

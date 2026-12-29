@@ -735,6 +735,17 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual(verdict["outcome"], "fail")
         self.assertIn("suites reported no trials: hygiene-smoke", verdict["reason"])
 
+    def test_case_stopped_with_all_grades_is_not_a_pass(self):
+        result = self.run_eval("pass,pass,pass", "--eval-timeout", "0", HANG="1")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(self.result()["passes"], 3)
+        self.assertIn("deadline", self.result()["reason"])
+
+    def test_suites_stopped_with_all_grades_are_not_a_pass(self):
+        result = self.contained("suites", "--trials", "1", "--eval-timeout", "0", HANG="1")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("deadline", self.result()["reason"])
+
     def test_suites_stopped_at_the_deadline_fail_with_what_did_not_finish(self):
         result = self.contained("suites", "--trials", "1", "--eval-timeout", "1", HANG="1",
                                 SUITE_CLASSES=json.dumps({"hygiene-smoke": "hang"}))

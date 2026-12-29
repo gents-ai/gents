@@ -26,6 +26,9 @@ import {
   type CodeThemes,
 } from "./lib/codeAppearance";
 import type { NotifyKind } from "./lib/notify/events";
+import { applyChatWidth, applyWrapCode, type ChatWidth } from "./lib/chatAppearance";
+import type { SendKey } from "./lib/sendKey";
+import { setTimeFormat, type TimeFormat } from "./lib/times";
 import { restoreKeys, setChosenKeys, type KeyChoices } from "./commands/keys";
 import { NOTIFY_MINIMUMS, type NotifyMinimum } from "./lib/notify/length";
 
@@ -58,6 +61,10 @@ export type Preferences = {
   /** the colors files and changes are drawn in */
   codeThemes: CodeThemes;
   codeSize: CodeSize;
+  /** long lines in a reply's code blocks wrap rather than scroll */
+  wrapCode: boolean;
+  chatWidth: ChatWidth;
+  timeFormat: TimeFormat;
   nav: NavMode;
   /** the rail and sidebar put away entirely on a wide window, whatever
       `nav` is; the phone's menu is unaffected */
@@ -70,6 +77,11 @@ export type Preferences = {
   zoom: number;
   sentTurn: SentTurnPlacement;
   followUp: FollowUp;
+  sendKey: SendKey;
+  /** misspelled words are underlined in a message being written */
+  spelling: boolean;
+  /** this computer is kept from sleeping while an agent on it works */
+  keepAwake: boolean;
   /** sessions kept at the head of the sessions list, by session key */
   pinnedSessions: string[];
   /** experimental features switched on this device, by flag id; an absent
@@ -150,6 +162,9 @@ const initial = (): Preferences => ({
   reduceMotion: "system",
   codeThemes: DEFAULT_CODE_THEMES,
   codeSize: DEFAULT_CODE_SIZE,
+  wrapCode: false,
+  chatWidth: "standard",
+  timeFormat: "system",
   nav: "hover",
   navHidden: false,
   navCollapsed: "hover",
@@ -157,6 +172,9 @@ const initial = (): Preferences => ({
   zoom: 1,
   sentTurn: "anchor",
   followUp: "steer",
+  sendKey: "enter",
+  spelling: true,
+  keepAwake: true,
   pinnedSessions: [],
   flags: {},
   navLayout: DEFAULT_NAV_LAYOUT,
@@ -229,6 +247,19 @@ export function restorePreferences(
     codeSize: (CODE_SIZES as readonly unknown[]).includes(saved.codeSize)
       ? (saved.codeSize as CodeSize)
       : defaults.codeSize,
+    wrapCode: typeof saved.wrapCode === "boolean" ? saved.wrapCode : defaults.wrapCode,
+    chatWidth:
+      saved.chatWidth === "narrow" ||
+      saved.chatWidth === "standard" ||
+      saved.chatWidth === "wide"
+        ? saved.chatWidth
+        : defaults.chatWidth,
+    timeFormat:
+      saved.timeFormat === "system" ||
+      saved.timeFormat === "12" ||
+      saved.timeFormat === "24"
+        ? saved.timeFormat
+        : defaults.timeFormat,
     nav:
       typeof saved.nav === "string" && NAV_MODES.includes(saved.nav)
         ? (saved.nav as NavMode)
@@ -256,6 +287,13 @@ export function restorePreferences(
       saved.followUp === "steer" || saved.followUp === "queue"
         ? saved.followUp
         : defaults.followUp,
+    sendKey:
+      saved.sendKey === "enter" || saved.sendKey === "mod"
+        ? saved.sendKey
+        : defaults.sendKey,
+    spelling: typeof saved.spelling === "boolean" ? saved.spelling : defaults.spelling,
+    keepAwake:
+      typeof saved.keepAwake === "boolean" ? saved.keepAwake : defaults.keepAwake,
     pinnedSessions: Array.isArray(saved.pinnedSessions)
       ? storedStrings(saved.pinnedSessions)
       : defaults.pinnedSessions,
@@ -306,9 +344,12 @@ const store = createStore<Preferences>()(
   }),
 );
 
-/* the commands answer to the keys chosen, here and in another window */
+/* the commands answer to the keys chosen, and times are written as chosen,
+   here and in another window */
 setChosenKeys(store.getState().keys);
+setTimeFormat(store.getState().timeFormat);
 store.subscribe((next, prev) => {
+  setTimeFormat(next.timeFormat);
   if (next.keys !== prev.keys) setChosenKeys(next.keys);
 });
 
@@ -363,6 +404,26 @@ export const preferences = {
   },
   setFollowUp(followUp: FollowUp) {
     store.setState({ followUp });
+  },
+  setSendKey(sendKey: SendKey) {
+    store.setState({ sendKey });
+  },
+  setSpelling(spelling: boolean) {
+    store.setState({ spelling });
+  },
+  setKeepAwake(keepAwake: boolean) {
+    store.setState({ keepAwake });
+  },
+  setTimeFormat(timeFormat: TimeFormat) {
+    store.setState({ timeFormat });
+  },
+  setWrapCode(wrapCode: boolean) {
+    store.setState({ wrapCode });
+    applyWrapCode(wrapCode);
+  },
+  setChatWidth(chatWidth: ChatWidth) {
+    store.setState({ chatWidth });
+    applyChatWidth(chatWidth);
   },
   /** turned on again, tips start over, but for the keys already used */
   setKeyTips(keyTips: boolean) {
@@ -484,11 +545,14 @@ export function followOtherWindows() {
 }
 
 export function applyChosenAppearance() {
-  const { theme, contrast, reduceMotion, codeSize } = store.getState();
+  const { theme, contrast, reduceMotion, codeSize, wrapCode, chatWidth } =
+    store.getState();
   applyTheme(theme);
   applyContrast(contrast);
   applyReducedMotion(reduceMotion);
   applyCodeSize(codeSize);
+  applyWrapCode(wrapCode);
+  applyChatWidth(chatWidth);
 }
 
 export function usePreferences<T>(select: (preferences: Preferences) => T): T {
@@ -584,3 +648,8 @@ export function resetPreferences(flags: Partial<Record<FlagId, FlagSetting>> = {
   launchFlags = knownFlags(flags);
   store.setState({ ...initial(), flags: launchFlags }, true);
 }
+
+export const useSendKey = () => usePreferences((p) => p.sendKey);
+/** for the owner of the hold on this computer's sleep */
+export const keepAwakeChosen = () => store.getState().keepAwake;
+export const followPreferences = (listener: () => void) => store.subscribe(listener);
