@@ -387,6 +387,7 @@ pub(crate) enum CursorLoad {
     Absent,
 }
 
+#[cfg(test)]
 impl CursorLoad {
     pub(crate) fn doc_id(&self) -> Option<&str> {
         match self {
@@ -397,12 +398,15 @@ impl CursorLoad {
     }
 }
 
-pub(crate) async fn inspect_for_source(
+async fn admitted_cursor_rows(
     txn: &ConfigApplyTxn<'_>,
     owner: &str,
     consumer: &EventConsumer,
     collection: &str,
-) -> Result<CursorLoad> {
+) -> Result<(
+    Vec<(String, serde_json::Value)>,
+    rapidhash::RapidHashSet<String>,
+)> {
     use gents_protocol::document_query::{
         fields::event_source_cursor as fields, Filter, Query, Selection,
     };
@@ -425,8 +429,7 @@ pub(crate) async fn inspect_for_source(
     let rows = response["data"]["EventSourceCursor"]
         .as_array()
         .context("cursor query omitted rows")?;
-    let mut records = Vec::with_capacity(rows.len());
-    let mut undecodable_contained = Vec::new();
+    let mut scoped = Vec::with_capacity(rows.len());
     for row in rows {
         let doc_id = row["_docID"]
             .as_str()
@@ -440,8 +443,34 @@ pub(crate) async fn inspect_for_source(
             ),
             "arrival cursor scope disagrees with its key"
         );
+        scoped.push((doc_id, row.clone()));
+    }
+    Ok((scoped, contained))
+}
+
+pub(crate) async fn admitted_doc_id_for_source(
+    txn: &ConfigApplyTxn<'_>,
+    owner: &str,
+    consumer: &EventConsumer,
+    collection: &str,
+) -> Result<Option<String>> {
+    let (rows, _) = admitted_cursor_rows(txn, owner, consumer, collection).await?;
+    anyhow::ensure!(rows.len() <= 1, "arrival cursor must resolve uniquely");
+    Ok(rows.into_iter().next().map(|(doc_id, _)| doc_id))
+}
+
+pub(crate) async fn inspect_for_source(
+    txn: &ConfigApplyTxn<'_>,
+    owner: &str,
+    consumer: &EventConsumer,
+    collection: &str,
+) -> Result<CursorLoad> {
+    let (rows, contained) = admitted_cursor_rows(txn, owner, consumer, collection).await?;
+    let mut records = Vec::with_capacity(rows.len());
+    let mut undecodable_contained = Vec::new();
+    for (doc_id, row) in rows {
         let decode = || -> Result<EventSourceCursor> {
-            let mut value = row.clone();
+            let mut value = row;
             value
                 .as_object_mut()
                 .context("cursor must be an object")?

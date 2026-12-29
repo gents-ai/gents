@@ -1323,32 +1323,45 @@ async fn tenant_user_seeds_isolated_event_source_cursors_without_node_binding() 
         .await?
         .is_none());
 
+    let node_agent = home
+        .create_agent("node-rebind-agent", &crate::test_support::AdmitAllProfiles)
+        .await;
+    let node_agent_did = identity::Did::new(&node_agent.agent_did)?;
+    let node_agent_local = home.agent_access(&node_agent);
     let non_numeric_trusted_consumer = EventConsumer::Trigger {
         trigger_id: "non-numeric-after-trusted".into(),
     };
     let non_numeric_trusted_key = non_numeric_trusted_consumer.cursor_key(&node_did, "AlertItem");
-    admin
+    let non_numeric_trusted_doc_id = admin
         .transact_write("test.tenant.non_numeric_trusted_cursor", |txn| {
-            let (node_did, key, consumer) = (
+            let (node_did, key, consumer, node_agent_did, operator_did) = (
                 &node_did,
                 &non_numeric_trusted_key,
                 &non_numeric_trusted_consumer,
+                &node_agent_did,
+                &operator_did,
             );
             Box::pin(async move {
-                txn.execute_with_variables(
-                    "mutation($input: EventSourceCursorMutationInputArg!) { create_EventSourceCursor(input: $input) { _docID } }",
-                    &json!({
-                        "input": {
-                            "cursor_key": key,
-                            "owner_did": node_did,
-                            "consumer": consumer,
-                            "source_collection": "AlertItem",
-                            "after": "not-a-u64",
-                        }
-                    }),
-                )
-                .await?;
-                Ok::<_, anyhow::Error>(())
+                let created = txn
+                    .execute_with_variables(
+                        "mutation($input: EventSourceCursorMutationInputArg!) { create_EventSourceCursor(input: $input) { _docID } }",
+                        &json!({
+                            "input": {
+                                "cursor_key": key,
+                                "owner_did": node_did,
+                                "consumer": consumer,
+                                "source_collection": "AlertItem",
+                                "after": "not-a-u64",
+                            }
+                        }),
+                    )
+                    .await?;
+                let doc_id = gents_store::graphql::created_doc_id(&created, "EventSourceCursor")?;
+                txn.add_actor_relationship("EventSourceCursor", &doc_id, "writer", node_agent_did)
+                    .await?;
+                txn.add_actor_relationship("EventSourceCursor", &doc_id, "reader", operator_did)
+                    .await?;
+                Ok::<_, anyhow::Error>(doc_id)
             })
         })
         .await?;
@@ -1361,6 +1374,137 @@ async fn tenant_user_seeds_isolated_event_source_cursors_without_node_binding() 
             .await
             .is_err(),
         "non-numeric after on Admission::Trusted cursor must fail the load"
+    );
+    let node_trusted_setup = DesiredStateApplyPlan::new(
+        vec![
+            (
+                Collection::EventSource,
+                json!({
+                    "node_did": node_did,
+                    "event_source_id": "node-alerts-src",
+                    "source_collection": "AlertItem",
+                }),
+            ),
+            (
+                Collection::Task,
+                json!({
+                    "node_did": node_did,
+                    "task_id": "node-handle-alert",
+                    "agent_did": node_agent.agent_did,
+                    "prompt_template": "Handle {{ doc.title }}",
+                }),
+            ),
+            (
+                Collection::Trigger,
+                json!({
+                    "node_did": node_did,
+                    "trigger_id": "non-numeric-after-trusted",
+                    "task_id": "node-handle-alert",
+                    "source": {
+                        "kind": "event",
+                        "event_source_id": "node-alerts-src",
+                    },
+                }),
+            ),
+        ]
+        .into_iter()
+        .map(|(collection, value)| DesiredStateApplyDocument {
+            collection,
+            add: value.clone(),
+            update: value,
+        })
+        .collect(),
+    )?;
+    operator
+        .transact_write("test.node.setup_non_numeric_trusted_trigger", |txn| {
+            let plan = &node_trusted_setup;
+            Box::pin(async move {
+                crate::apply_desired_state_plan(txn, plan, &crate::test_support::AdmitAllProfiles)
+                    .await
+            })
+        })
+        .await?;
+    let trusted_cursor_query = cursor_query(&non_numeric_trusted_key, true);
+    assert_eq!(
+        node_agent_local
+            .transact_readonly("test.node.trusted_writer_visible_before", |txn| {
+                let query = &trusted_cursor_query;
+                Box::pin(async move { txn.run(query).await })
+            })
+            .await?["data"]["EventSourceCursor"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        admin
+            .transact_readonly("test.node.admitted_doc_id_non_numeric", |txn| {
+                let (node_did, consumer) = (&node_did, &non_numeric_trusted_consumer);
+                Box::pin(async move {
+                    admitted_doc_id_for_source(txn, node_did, consumer, "AlertItem").await
+                })
+            })
+            .await?,
+        Some(non_numeric_trusted_doc_id)
+    );
+    admin
+        .add_collection("type AlertItem3 { title: String }")
+        .await?;
+    let node_trusted_rebind = DesiredStateApplyPlan::new(
+        vec![
+            (
+                Collection::EventSource,
+                json!({
+                    "node_did": node_did,
+                    "event_source_id": "node-alerts-src-2",
+                    "source_collection": "AlertItem3",
+                }),
+            ),
+            (
+                Collection::Trigger,
+                json!({
+                    "node_did": node_did,
+                    "trigger_id": "non-numeric-after-trusted",
+                    "task_id": "node-handle-alert",
+                    "source": {
+                        "kind": "event",
+                        "event_source_id": "node-alerts-src-2",
+                    },
+                }),
+            ),
+        ]
+        .into_iter()
+        .map(|(collection, value)| DesiredStateApplyDocument {
+            collection,
+            add: value.clone(),
+            update: value,
+        })
+        .collect(),
+    )?;
+    operator
+        .transact_write("test.node.rebind_non_numeric_trusted_cursor", |txn| {
+            let plan = &node_trusted_rebind;
+            Box::pin(async move {
+                crate::apply_desired_state_plan(txn, plan, &crate::test_support::AdmitAllProfiles)
+                    .await
+            })
+        })
+        .await
+        .context(
+            "rebind_cursor must still revoke writer on a Node-owned cursor with nonnumeric after",
+        )?;
+    assert!(
+        node_agent_local
+            .transact_readonly("test.node.trusted_writer_revoked_after", |txn| {
+                let query = &trusted_cursor_query;
+                Box::pin(async move { txn.run(query).await })
+            })
+            .await?["data"]["EventSourceCursor"]
+            .as_array()
+            .unwrap()
+            .is_empty(),
+        "writer must be revoked on Node-owned cursor even when after is nonnumeric"
     );
     let load_or_seed_err = agent_a_local
         .transact_write("test.tenant.no_duplicate_on_undecodable", |txn| {
