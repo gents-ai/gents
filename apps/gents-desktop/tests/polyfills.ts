@@ -34,6 +34,10 @@ if (typeof window.PointerEvent !== "function") {
 if (typeof Element.prototype.getAnimations !== "function") {
   Element.prototype.getAnimations = () => [];
 }
+/* an avatar's roll waits for its portraits to decode */
+if (typeof HTMLImageElement.prototype.decode !== "function") {
+  HTMLImageElement.prototype.decode = () => Promise.resolve();
+}
 if (!HTMLElement.prototype.scrollIntoView) {
   HTMLElement.prototype.scrollIntoView = () => {};
 }
