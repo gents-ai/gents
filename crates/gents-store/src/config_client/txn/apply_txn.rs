@@ -48,7 +48,8 @@ pub struct ConfigApplyTxn<'a> {
     pub(super) operation: Option<&'static str>,
     pub(super) contends_with_request_siblings: AtomicBool,
     pub(super) client_signed_write_dispatched: AtomicBool,
-    pub(super) changed_relationships: AtomicBool,
+    #[cfg(feature = "embedded-node")]
+    pub(super) access_change: Mutex<crate::subscription_source::AccessChange>,
     pub(super) relationship_fence_epoch: u64,
     pub(super) relationship_grant_seq: u64,
     pub(super) relationship_grants: Mutex<Vec<ConfigRelationshipGrant>>,
@@ -418,7 +419,8 @@ impl<'a> ConfigApplyTxn<'a> {
             affected_documents: AtomicU64::new(0),
             contends_with_request_siblings: AtomicBool::new(false),
             client_signed_write_dispatched: AtomicBool::new(false),
-            changed_relationships: AtomicBool::new(false),
+            #[cfg(feature = "embedded-node")]
+            access_change: Mutex::default(),
             relationship_fence_epoch,
             relationship_grant_seq,
             relationship_grants: Mutex::new(Vec::new()),
@@ -558,7 +560,8 @@ impl<'a> ConfigApplyTxn<'a> {
                 affected_documents: AtomicU64::new(0),
                 contends_with_request_siblings: AtomicBool::new(false),
                 client_signed_write_dispatched: AtomicBool::new(false),
-                changed_relationships: AtomicBool::new(false),
+                #[cfg(feature = "embedded-node")]
+                access_change: Mutex::default(),
                 relationship_fence_epoch: 0,
                 relationship_grant_seq: 0,
                 relationship_grants: Mutex::new(Vec::new()),
@@ -597,7 +600,8 @@ impl<'a> ConfigApplyTxn<'a> {
             affected_documents: AtomicU64::new(0),
             contends_with_request_siblings: AtomicBool::new(false),
             client_signed_write_dispatched: AtomicBool::new(false),
-            changed_relationships: AtomicBool::new(false),
+            #[cfg(feature = "embedded-node")]
+            access_change: Mutex::default(),
             relationship_fence_epoch,
             relationship_grant_seq: 0,
             relationship_grants: Mutex::new(Vec::new()),
