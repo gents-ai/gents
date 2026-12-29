@@ -76,6 +76,10 @@ pub(super) async fn read_request_documents(
     Ok((rows, unique_doc_ids.len()))
 }
 
+/// How many message headers one step of a sent-message read walks: tool
+/// results are delivered under the same role, so a step can hold few inputs.
+const SENT_MESSAGE_HEADER_STEP: usize = 400;
+
 fn insert_exact_header(
     headers: &mut BTreeMap<String, TranscriptMessageRow>,
     row: TranscriptMessageRow,
@@ -641,6 +645,85 @@ pub enum TranscriptWindow {
     Tip,
     Before(i64),
     After(i64),
+}
+
+/// The newest inputs a session took before `before`, without the replies,
+/// tool calls and tool results between them. The page holds what projecting
+/// those inputs needs, so a reader tells a person's message from an automated
+/// one as it does for a transcript page. When `source_exhausted` is false the
+/// next step starts before `covered.from`; a step can hold no input at all.
+pub async fn load_session_sent_messages_on(
+    access: &ConfigAccess,
+    session_id: &str,
+    node_did: &str,
+    requester_did: Option<&str>,
+    before: Option<i64>,
+) -> Result<SessionTranscriptQueryPage> {
+    let session_id = session_id.trim();
+    if session_id.is_empty() {
+        bail!("sent message query requires a session id");
+    }
+    let mut view = MessageRows::new(scoped_session(session_id, Some(node_did), requester_did)?);
+    view.role = Some(gents_protocol::output::MessageRole::User);
+    view.sequence = before.map_or(SequenceRange::All, SequenceRange::Before);
+    view.direction = Direction::Desc;
+    view.limit = Some(SENT_MESSAGE_HEADER_STEP as u64);
+    let headers = access.read_view(&view).await?;
+    let walked = headers.len();
+    let mut from = headers.last().map(|row| i64::from(row.message.sequence));
+    let mut messages = headers
+        .into_iter()
+        .map(|row| row.into_canonical())
+        .filter(|row| {
+            !row.message.blocks.iter().any(|block| {
+                matches!(
+                    block,
+                    gents_protocol::output::MessageBlock::ToolResult { .. }
+                )
+            })
+        })
+        .collect::<Vec<_>>();
+    let mut source_exhausted = walked < SENT_MESSAGE_HEADER_STEP;
+    if messages.len() > MAX_SESSION_TRANSCRIPT_PAGE_SIZE {
+        messages.truncate(MAX_SESSION_TRANSCRIPT_PAGE_SIZE);
+        from = messages.last().map(|row| i64::from(row.message.sequence));
+        source_exhausted = false;
+    }
+    let (canonical_dependencies, dependency_query_count, dependency_rows) =
+        load_page_canonical_dependencies(access, &messages, &[]).await?;
+    let request_doc_ids = messages
+        .iter()
+        .filter_map(|row| row.message.request_doc_id.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    let (requests, _) =
+        read_request_documents(access, node_did, &request_doc_ids, "sent message requests").await?;
+    let query_count = 1 + dependency_query_count + request_doc_ids.len().div_ceil(128) as u64;
+    let queried_rows = walked
+        .saturating_add(dependency_rows)
+        .saturating_add(requests.len());
+    Ok(SessionTranscriptQueryPage {
+        store: ClientStore::from_rows(ClientStoreRows {
+            transcript_messages: messages,
+            output_segments: canonical_dependencies.output_segments.clone(),
+            ..ClientStoreRows::default()
+        }),
+        requests,
+        result_messages: Vec::new(),
+        turn_targets: Vec::new(),
+        canonical_dependencies,
+        query_count,
+        queried_rows,
+        message_query_limit: SENT_MESSAGE_HEADER_STEP,
+        tool_call_query_limit: 0,
+        source_exhausted,
+        has_newer: before.is_some(),
+        covered: TranscriptSpan {
+            from: if source_exhausted { Some(0) } else { from },
+            through: before.map(|before| before - 1),
+        },
+    })
 }
 
 pub async fn load_session_transcript_page_on(

@@ -2205,6 +2205,27 @@ export function createDesktopUiHarness(
         queryCount: 1,
       };
     },
+    async fetchSessionOutline({ sessionId }) {
+      const session = sessions.get(sessionId);
+      if (!session) return null;
+      return {
+        sessionId,
+        nodeDid: session.nodeDid ?? NODE_DID,
+        messages: session.timelineItems.flatMap((item) =>
+          item.kind === "userMessage" && item.sequence !== null
+            ? [
+                {
+                  sequence: item.sequence,
+                  text: item.content ?? "",
+                  selectedSkillIds: item.selectedSkillIds ?? null,
+                  timestamp: item.timestamp,
+                },
+              ]
+            : [],
+        ),
+        unreadable: null,
+      };
+    },
     async fetchSessionLiveDelta(request) {
       const session = sessions.get(request.sessionId);
       if (!session || session.latestRequestId !== request.requestId) return null;

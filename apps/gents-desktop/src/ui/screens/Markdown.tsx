@@ -271,3 +271,22 @@ export const Markdown = memo(function Markdown({
     </ReactMarkdown>
   );
 });
+
+const NO_ELEMENTS: string[] = [];
+
+/** Markdown's words alone, without its marks, links or pictures. */
+export const MarkdownWords = memo(function MarkdownWords({
+  children,
+}: {
+  children: string;
+}) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={PLUGINS}
+      allowedElements={NO_ELEMENTS}
+      unwrapDisallowed
+    >
+      {children}
+    </ReactMarkdown>
+  );
+});

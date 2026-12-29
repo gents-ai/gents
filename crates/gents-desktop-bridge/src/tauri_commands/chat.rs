@@ -94,7 +94,8 @@ use crate::snapshot::build_session_live_delta;
 use crate::state::{current_core, DesktopAppState};
 use crate::types::{
     ChatSendRequest, ChatSendResult, DesktopSessionSnapshot, SessionLiveDeltaRequest,
-    SessionLiveDeltaView, SessionRenameRequest, SessionRowsView, SessionRowsWindow,
+    SessionLiveDeltaView, SessionOutlineView, SessionRenameRequest, SessionRowsView,
+    SessionRowsWindow,
 };
 
 #[tauri::command]
@@ -129,6 +130,23 @@ pub async fn desktop_session_rows(
     };
     run_bridge_on_edge(async move {
         crate::commands::session_rows(&core, session_id, node_did, window, limit)
+            .await
+            .map(Some)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn desktop_session_outline(
+    session_id: String,
+    node_did: Option<String>,
+    state: State<'_, DesktopAppState>,
+) -> Result<Option<SessionOutlineView>, BridgeError> {
+    let Some(core) = current_core(&state) else {
+        return Ok(None);
+    };
+    run_bridge_on_edge(async move {
+        crate::commands::session_outline(&core, session_id, node_did)
             .await
             .map(Some)
     })
