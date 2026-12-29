@@ -1194,7 +1194,13 @@ async fn sent_messages_walk_back_to_the_first_one_without_replies_or_deliveries(
     headers.push(message("short", "someone", 101, "user", "[]"));
     for batch in headers.chunks(200) {
         let response = node
-            .execute(&format!("mutation {{ {} }}", batch.join("\n")))
+            .execute(
+                &gents_store::test_support::filed_rows(
+                    &node,
+                    &format!("mutation {{ {} }}", batch.join("\n")),
+                )
+                .await,
+            )
             .await;
         assert!(!response.has_errors(), "{:?}", response.errors);
     }
