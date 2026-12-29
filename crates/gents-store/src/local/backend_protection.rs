@@ -353,16 +353,23 @@ pub async fn restarts_fresh(
     own_node: &str,
     asked: document_acp::ListenAsk,
 ) -> Result<bool> {
-    let refused = matches!(
-        error,
-        BackendProtectionError::DocumentAcp(document_acp::DocumentAcpError::ListenerTaken)
-    );
-    match hooks {
-        Some(hooks) if refused && asked == document_acp::ListenAsk::Kept => {
-            Ok(hooks.restarts_fresh(data, own_node).await?)
-        }
-        _ => Ok(false),
-    }
+    let Some(hooks) = hooks.filter(|_| refused_kept_port(error, asked)) else {
+        return Ok(false);
+    };
+    let data = data.to_path_buf();
+    let recorded = nuclei::task::spawn_blocking(move || document_acp::recorded_deployment(&data))
+        .join()
+        .await
+        .map_err(|error| BackendProtectionError::Join(error.to_string()))??;
+    Ok(recorded.is_some_and(|deployment| hooks.restarts_fresh(&deployment, own_node)))
+}
+
+fn refused_kept_port(error: &BackendProtectionError, asked: document_acp::ListenAsk) -> bool {
+    asked == document_acp::ListenAsk::Kept
+        && matches!(
+            error,
+            BackendProtectionError::DocumentAcp(document_acp::DocumentAcpError::ListenerTaken)
+        )
 }
 
 async fn close_temporary_node(
@@ -810,43 +817,52 @@ impl<'a> FreshBackendStore<'a> {
             std::result::Result<document_acp::Deployment, DocumentAcpError>,
         >,
     {
-        let PairedDeployment {
-            account,
-            deployment,
-            device,
-        } = paired;
         let did = node_did(node)?;
-        if account.as_str() == did {
+        if paired.account.as_str() == did {
             return Err(BackendProtectionError::NodeOwnedNodeAcp);
         }
-        let scope = deployment
+        let scope = paired
+            .deployment
             .transport
             .clone()
             .ok_or(BackendProtectionError::InvalidProvenance)?;
-        let ids = document_acp::policy_ids_for_connection(Some(&deployment.connection));
-        let builder = configure_temporary_node(
-            super::store_key::persistent_builder(
-                &self.data,
-                key,
-                crate::local::storage_backend::StoreMemory::SERVER,
+        let ids = document_acp::policy_ids_for_connection(Some(&paired.deployment.connection));
+        let mut listen = document_acp::ListenAsk::Kept;
+        let started = loop {
+            let builder = configure_temporary_node(
+                super::store_key::persistent_builder(
+                    &self.data,
+                    key,
+                    crate::local::storage_backend::StoreMemory::SERVER,
+                )
+                .map_err(|error| BackendProtectionError::Schema(error.into()))?,
+                "defra-temp-paired",
             )
-            .map_err(|error| BackendProtectionError::Schema(error.into()))?,
-            "defra-temp-paired",
-        )
-        .with_storage_durability(self.durability)
-        .with_node_identity_did(did.clone())
-        .with_node_acp_owner(account.as_str());
-        let builder = document_acp::configure_paired(
-            builder,
-            &self.data,
-            key,
-            node,
-            &deployment,
-            device,
-            hooks,
-        )
-        .await?;
-        let started = Arc::new(start(builder).await?);
+            .with_storage_durability(self.durability)
+            .with_node_identity_did(did.clone())
+            .with_node_acp_owner(paired.account.as_str());
+            let builder = document_acp::configure_paired(
+                builder, &self.data, key, node, &paired, hooks, listen,
+            )
+            .await?;
+            match start(builder).await {
+                Ok(started) => break Arc::new(started),
+                Err(error)
+                    if refused_kept_port(&error, listen)
+                        && hooks.restarts_fresh(&paired.deployment, &did) =>
+                {
+                    super::home::wait_for_engine_release_within(&self.data, self.release_wait)
+                        .await?;
+                    listen = document_acp::ListenAsk::Fresh;
+                }
+                Err(error) => return Err(error),
+            }
+        };
+        let PairedDeployment {
+            account,
+            deployment,
+            ..
+        } = paired;
         let result: Result<_> = async {
             let deployment = keep(deployment, &started).await?;
             let mut extensions =

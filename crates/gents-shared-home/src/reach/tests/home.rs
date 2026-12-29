@@ -11,9 +11,13 @@ use gents_store::local::document_acp::{
     HomeDevice,
 };
 
-use crate::test_support::shared_home::{account_key, free_listen, node_identity, DeviceHome};
+use crate::pairing::tests::request;
+use crate::test_support::shared_home::{
+    account_access, account_key, free_listen, node_identity, DeviceHome,
+};
 use crate::{
-    home_reach, list_device, recorded_devices, state_reach, HomeReach, Reach, StatedReach,
+    home_reach, list_device, pair_device, recorded_devices, state_reach, HomeReach, Reach,
+    StatedReach,
 };
 
 async fn active_home(directory: &std::path::Path, store_key: u8) -> anyhow::Result<DeviceHome> {
@@ -101,6 +105,72 @@ async fn a_home_whose_port_is_held_takes_another_and_keeps_it() -> anyhow::Resul
         "the home stays on the port it took once the earlier one is free"
     );
     node.shutdown().await?;
+    Ok(())
+}
+
+#[nuclei::test(threads = 2)]
+async fn a_joining_device_whose_requested_port_is_held_takes_another_and_keeps_it(
+) -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let (account, _) = account_key(directory.path(), "account.key").await?;
+    let active_home = DeviceHome::new(
+        directory.path(),
+        "active",
+        45,
+        node_identity(directory.path(), "active.key").await?,
+    )
+    .await?;
+    active_home.create_active(&account).await?;
+    let (active, url) = active_home.serve().await?;
+    let owner = account_access(&url, &account, &active)?;
+    let joining_home = DeviceHome::new(
+        directory.path(),
+        "joining",
+        47,
+        node_identity(directory.path(), "joining.key").await?,
+    )
+    .await?;
+
+    let held = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let requested = held.local_addr()?;
+    let joining = request(joining_home.identity.did(), Some(requested));
+    let pairing = pair_device(&active_home.data, &active, &owner, &joining).await?;
+    joining_home.create_paired(pairing).await?;
+
+    let moved = joining_home.listen()?;
+    assert!(
+        moved.ip().is_loopback() && moved.port() != 0 && moved.port() != requested.port(),
+        "{moved} beside {requested}"
+    );
+    let own = recorded_devices(&joining_home.data)?
+        .into_iter()
+        .find(|device| device.node == joining_home.identity.did())
+        .expect("the home lists its own device");
+    assert_eq!(
+        own.address, moved,
+        "the home lists its device where its node listens"
+    );
+    drop(held);
+    let identity: std::sync::Arc<dyn NodeIdentity> = joining_home.identity.clone();
+    assert_eq!(
+        vera_config_for_serve(
+            &joining_home.data,
+            &joining_home.key,
+            &identity,
+            crate::lifecycle().as_ref(),
+        )?
+        .listen,
+        moved,
+        "the home asks for the port it took once the requested one is free"
+    );
+
+    let (backup, _) = joining_home.serve().await?;
+    assert!(
+        backup.embedded_vera_consensus_addr().is_some(),
+        "the home opens with the device key its refused start was given"
+    );
+    backup.shutdown().await?;
+    active.shutdown().await?;
     Ok(())
 }
 
