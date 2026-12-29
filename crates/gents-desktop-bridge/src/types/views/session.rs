@@ -10,12 +10,27 @@ pub struct RequestTurnView {
     pub request_doc_id: String,
     pub request_id: String,
     pub settled: Option<bool>,
+    /// Dispatch facts for this physical request. Older rows may have none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
+    pub executed_inference: Option<ExecutedInferenceView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ExecutedInferenceView {
+    pub model_name: String,
+    pub reasoning_effort: Option<String>,
+    pub service_tier: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct MessageView {
+    #[serde(skip)]
+    pub(crate) anchors_turn_target: bool,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub started_goal_id: Option<String>,
@@ -859,6 +874,9 @@ pub struct DesktopSessionSnapshot {
     #[serde(skip_serializing_if = "Option::is_none", default)]
     #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub latest_request_doc_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
+    pub latest_executed_inference: Option<ExecutedInferenceView>,
     pub retry_eligibility: RetryEligibilityView,
     pub latest_request_outcome: Option<RequestOutcomeView>,
     pub pending_turn: Option<PendingTurnView>,
