@@ -17,7 +17,6 @@ pub enum VerifyOutcome {
     FailedProvenanceHmac,
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn evaluate_verification(
     doc_count_parity: bool,
     identity_did_parity: bool,
@@ -123,6 +122,14 @@ pub struct VerifyChecks {
 }
 
 impl VerifyChecks {
+    pub fn pre_seal_passed(self) -> bool {
+        self.doc_count_parity
+            && self.identity_did_parity
+            && self.acp_read_probe
+            && self.acp_write_probe
+            && self.schema_compatible
+    }
+
     pub fn outcome(self) -> VerifyOutcome {
         evaluate_verification(
             self.doc_count_parity,
@@ -142,7 +149,7 @@ impl VerifyChecks {
 pub async fn seal_stage_in_order(
     stage: &Path,
     key: &crate::local::store_key::StoreKey,
-    target_ids: &gents_protocol::schemas::HomePolicyIds,
+    target_ids: &'static gents_protocol::schemas::HomePolicyIds,
     manifest: &super::StoreManifest,
     deployment: Option<&crate::local::document_acp::Deployment>,
     checks: &mut VerifyChecks,
@@ -161,19 +168,46 @@ pub async fn seal_stage_in_order(
             provenance_written,
         ) {
             StageSealAction::WriteDeploymentRecord => {
-                if let Some(dep) = deployment {
-                    crate::local::document_acp::record(stage, dep)?;
+                if let Some(dep) = deployment.cloned() {
+                    let dir = stage.to_path_buf();
+                    nuclei::task::spawn_blocking(move || {
+                        crate::local::document_acp::record(&dir, &dep)
+                    })
+                    .join()
+                    .await
+                    .map_err(|error| StoreMigrationError::Join(error.to_string()))?
+                    .map_err(|error| StoreMigrationError::SealStage(error.to_string()))?;
                 }
                 dep_written = true;
             }
             StageSealAction::WriteCompatibilityStamp => {
-                crate::local::store_compat::record_compatible(stage, target_ids)?;
+                let dir = stage.to_path_buf();
+                let ids = target_ids;
+                nuclei::task::spawn_blocking(move || {
+                    crate::local::store_compat::record_compatible(&dir, ids)
+                })
+                .join()
+                .await
+                .map_err(|error| StoreMigrationError::Join(error.to_string()))??;
                 compat_written = true;
             }
             StageSealAction::WriteManifest => {
-                super::write_manifest(stage, manifest)?;
-                manifest_written = true;
-                checks.manifest_written = true;
+                let dir = stage.to_path_buf();
+                let manifest_owned = manifest.clone();
+                let verified_manifest = nuclei::task::spawn_blocking(move || -> Result<bool> {
+                    super::write_manifest(&dir, &manifest_owned)?;
+                    Ok(super::read_manifest(&dir)?.as_ref() == Some(&manifest_owned))
+                })
+                .join()
+                .await
+                .map_err(|error| StoreMigrationError::Join(error.to_string()))??;
+                manifest_written = verified_manifest;
+                checks.manifest_written = verified_manifest;
+                if !verified_manifest {
+                    return Err(StoreMigrationError::SealStage(
+                        "manifest readback verification failed".to_owned(),
+                    ));
+                }
             }
             StageSealAction::WriteProvenanceHmac => {
                 crate::local::backend_protection::write_provenance_marker_for_lineage(
@@ -182,10 +216,22 @@ pub async fn seal_stage_in_order(
                     manifest.lineage,
                     storage::backends::DurabilityMode::Immediate,
                 )
-                .await
-                .map_err(|error| StoreMigrationError::SealStage(error.to_string()))?;
-                provenance_written = true;
-                checks.provenance_hmac_written = true;
+                .await?;
+                let verified_hmac =
+                    crate::local::backend_protection::verify_provenance_marker_for_lineage(
+                        stage,
+                        key,
+                        manifest.lineage,
+                    )
+                    .await
+                    .is_ok();
+                provenance_written = verified_hmac;
+                checks.provenance_hmac_written = verified_hmac;
+                if !verified_hmac {
+                    return Err(StoreMigrationError::SealStage(
+                        "provenance HMAC readback verification failed".to_owned(),
+                    ));
+                }
             }
             StageSealAction::Sealed => return Ok(()),
             StageSealAction::Refuse => {

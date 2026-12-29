@@ -7,6 +7,7 @@ pub mod deployment;
 mod error;
 #[cfg(feature = "http-server")]
 pub mod export;
+mod fs_ops;
 pub mod journal;
 pub mod manifest;
 pub mod plan;
@@ -17,15 +18,15 @@ pub mod verify;
 #[cfg(feature = "http-server")]
 pub use admission::execute_staged_migration;
 pub use admission::{
-    home_admits_automatic_migration, inspect_startup_admission, inspect_store_disposition,
-    StartupInspection,
+    admit_startup_store, home_admits_automatic_migration, inspect_startup_admission,
+    inspect_store_disposition, startup_decision_error, StartupInspection,
 };
 pub use attachments::{AttachmentExtractor, ExtractedAttachment};
 pub use catalog::{
     check_migrated_create, collection_binding, collection_disposition, collection_tier,
     edges_for_collection, gated_resource_spec, parent_field_precedes_stage, resource_stage,
     Collection, CollectionBinding, CollectionDisposition, CreateGateVerdict, FkEdge,
-    GatedResourceSpec, MigrationStage, ParentField, ReplayPhase, FK_EDGES, RC9_GATED_RESOURCES,
+    GatedResourceSpec, MigrationStage, ParentField, ReplayPhase, FK_EDGES,
 };
 pub use deployment::{
     admit_deployment_migration, deployment_mode_of, inspect_home_deployment,
@@ -36,9 +37,9 @@ pub use deployment::{
 };
 pub use error::StoreMigrationError;
 pub use journal::{
-    abort_staging_clean, begin_staged_migration, copy_store_tree, finish_staged_migration,
-    journal_path, load_journal, retired_path, run_staged_migration, staging_path,
-    StagedMigrationJournal,
+    abort_staging_clean, begin_staged_migration, compute_source_digest, copy_store_tree,
+    copy_store_tree_scratch, export_scratch_path, finish_staged_migration, journal_path,
+    load_journal, retired_path, run_staged_migration, staging_path, StagedMigrationJournal,
 };
 pub use manifest::{
     classify_contract_version, classify_lineage_rel, classify_manifest, inspect_manifest,

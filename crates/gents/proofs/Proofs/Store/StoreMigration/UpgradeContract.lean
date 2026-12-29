@@ -17,7 +17,7 @@ and consumed by `gents-host` and `gents-cli`:
    - lineage 4 (local Mac, `contract_version: 1`, `document_acp: "local"`)
    - lineage 5 (`contract_version: 2`)
    - lineage 6 (`contract_version: 2` or `3`)
-   → lineage 7 (`contract_version: 3`, RC9 + `#5121` + `#5172` + `#5136`), and
+   → lineage 7 (`contract_version: 3`, RC9), and
    generalizes directly to any post-1.0 `N → M` catalog.
 2. **Startup & CLI admission (`startupAdmission`)**:
    Decides how `gents` (automatic on start) and `gents migrate` (explicit
@@ -27,8 +27,9 @@ and consumed by `gents-host` and `gents-cli`:
    `PromoteStage` when `data/` is temporarily absent).
    - `Local` homes run crash-safe staged migration automatically on start AND
      via explicit `gents migrate`.
-   - `Solo Vera` homes refuse automatic migration on start with a prompt to run
-     explicit `gents migrate`, and open/finish cleanly once promoted.
+   - `Solo Vera` homes fail closed before staging with `refuseSoloVeraUnsupported`
+     until User-signed Vera consensus replay is implemented, while healthy
+     current Solo Vera homes open directly.
    - `Shared Vera` homes (`Active`, `Backup`, `ExternalHost`, `ExternalFollower`)
      ALWAYS fail closed here and delegate exact re-pair / external-cluster
      diagnostics to `Deployment.admitDeploymentMigration`.
@@ -44,8 +45,8 @@ inductive HomeDeployment where
   automatic staged migration on `gents` start and explicit `gents migrate`. -/
   | local
   /-- Single-device home with `document_acp = "vera"` and `VeraConnection::Solo`.
-  Eligible for explicit operator-controlled `gents migrate`, never auto-migrated
-  on ordinary start. -/
+  Healthy current stores open directly; older stores fail closed until
+  User-signed Vera consensus replay is implemented. -/
   | soloVera
   /-- Multi-device shared Vera home (`VeraConnection::Shared`). Unilateral
   single-node store migration is forbidden and fails closed. -/
@@ -288,8 +289,7 @@ def rc9UpgradeCatalog : List UpgradeEdge :=
       movesExternalImportCursor := false
       dropsRetiredCollections := false }
   , -- Lineage 5 (contract v2) → Lineage 6 (contract v2):
-    -- `#5172` security audit ACP/index hardening & `ExternalImportCursor`
-    -- resource transition (`sessions → agent_children`).
+    -- ACP/index hardening & `ExternalImportCursor` resource transition (`sessions → agent_children`).
     { fromLineage := 5
       toLineage := 6
       fromContract := 2
@@ -302,7 +302,7 @@ def rc9UpgradeCatalog : List UpgradeEdge :=
       movesExternalImportCursor := true
       dropsRetiredCollections := false }
   , -- Lineage 6 (contract v2) → Lineage 7 (contract v3):
-    -- `MailboxItem` retirement + v3 manifest contract + `#5121`/`#5136` merge.
+    -- `MailboxItem` retirement, v3 manifest contract, and session access governance.
     { fromLineage := 6
       toLineage := 7
       fromContract := 2
@@ -315,7 +315,7 @@ def rc9UpgradeCatalog : List UpgradeEdge :=
       movesExternalImportCursor := false
       dropsRetiredCollections := true }
   , -- Lineage 6 (contract v3) → Lineage 7 (contract v3):
-    -- Post-Mailbox-removal lineage 6 branch merged with `#5172`/`#5136` into lineage 7.
+    -- Post-Mailbox-removal lineage 6 branch converging into lineage 7.
     { fromLineage := 6
       toLineage := 7
       fromContract := 3
@@ -382,13 +382,12 @@ inductive StartupDecision where
   /-- Eligible older `Local` home on ordinary start: acquire the exclusive
   store lock and execute the crash-safe staged migration automatically. -/
   | runAutomaticStagedMigration
-  /-- Eligible older `Local` or `Solo Vera` home under `gents migrate`: acquire
-  the exclusive store lock and execute the crash-safe staged migration. -/
+  /-- Eligible older `Local` home under `gents migrate`: acquire the exclusive
+  store lock and execute the crash-safe staged migration. -/
   | runExplicitStagedMigration
-  /-- Older or mid-migration `Solo Vera` home encountered on automatic start:
-  refuse automatic mutation, leave byte-untouched, and instruct operator to run
-  `gents migrate`. -/
-  | promptExplicitMigrate
+  /-- Older or mid-migration `Solo Vera` home: fail closed before touching
+  disk until User-signed Vera consensus replay is implemented. -/
+  | refuseSoloVeraUnsupported
   /-- Migration or `staging` resume requires the home's User signing authority
   which is not currently available; refuse without downgrading authority. -/
   | refuseMissingUserSigner
@@ -413,10 +412,9 @@ and `gents-cli`).
 Key invariants:
 - `refuseNewer` always wins first (future stores are never mutated or deleted).
 - `Shared Vera` NEVER starts or resumes a staged migration.
-- `Solo Vera` NEVER starts or resumes a `staging`/`verified` migration
-  automatically on boot — it prompts for `gents migrate`; once `gents migrate`
-  has promoted it to current lineage (`status = .open`, `journal = .promoted`),
-  the next boot opens and reclaims `data.migration-source/` cleanly.
+- `Solo Vera` NEVER starts or resumes a staged migration until User-signed
+  Vera consensus replay is implemented; healthy current Solo Vera homes open
+  directly.
 - `verified` mid-promotion crash recovery (including when `status = .absent`
   between `RetireSource` and `PromoteStage`) does NOT require `signerReady`,
   because the staged store is already verified and sealed. -/
@@ -436,27 +434,20 @@ def startupAdmission
           match deployment, status with
           | .unknownOrCorrupt, _ => .refuseCorrupt
           | .sharedVera, _ => .refuseSharedVeraUnsupported
+          | .soloVera, _ => .refuseSoloVeraUnsupported
           | .local, .open => .openAndFinishMigration
-          | .soloVera, .open => .openAndFinishMigration
           | _, _ => .refuseCorrupt
       | .verified =>
           match deployment with
           | .unknownOrCorrupt => .refuseCorrupt
           | .sharedVera => .refuseSharedVeraUnsupported
-          | .soloVera =>
-              match invocation with
-              | .automaticOnStart => .promptExplicitMigrate
-              | .explicitMigrate => .resumeStagedMigration
+          | .soloVera => .refuseSoloVeraUnsupported
           | .local => .resumeStagedMigration
       | .staging =>
           match deployment with
           | .unknownOrCorrupt => .refuseCorrupt
           | .sharedVera => .refuseSharedVeraUnsupported
-          | .soloVera =>
-              match invocation with
-              | .automaticOnStart => .promptExplicitMigrate
-              | .explicitMigrate =>
-                  if signerReady then .resumeStagedMigration else .refuseMissingUserSigner
+          | .soloVera => .refuseSoloVeraUnsupported
           | .local =>
               if signerReady then .resumeStagedMigration else .refuseMissingUserSigner
       | .absent =>
@@ -469,12 +460,7 @@ def startupAdmission
           | _, .refuseNewer => .refuseNewer
           | _, .refuseCorrupt => .refuseCorrupt
           | .sharedVera, .migrate => .refuseSharedVeraUnsupported
-          | .soloVera, .migrate =>
-              match invocation with
-              | .automaticOnStart => .promptExplicitMigrate
-              | .explicitMigrate =>
-                  if signerReady then .runExplicitStagedMigration
-                  else .refuseMissingUserSigner
+          | .soloVera, .migrate => .refuseSoloVeraUnsupported
           | .local, .migrate =>
               if !signerReady then .refuseMissingUserSigner
               else match invocation with
@@ -680,11 +666,12 @@ theorem shared_vera_never_migrates_or_resumes
     (startupAdmission status journal .sharedVera invocation signerReady).mutatesStore = false := by
   cases status <;> cases journal <;> cases invocation <;> cases signerReady <;> decide
 
-theorem solo_vera_never_auto_migrates_or_resumes
-    (status : StoreStatus) (journal : JournalState) (signerReady : Bool) :
-    (startupAdmission status journal .soloVera .automaticOnStart signerReady).mutatesStore =
+theorem solo_vera_never_migrates_or_resumes
+    (status : StoreStatus) (journal : JournalState)
+    (invocation : InvocationMode) (signerReady : Bool) :
+    (startupAdmission status journal .soloVera invocation signerReady).mutatesStore =
       false := by
-  cases status <;> cases journal <;> cases signerReady <;> decide
+  cases status <;> cases journal <;> cases invocation <;> cases signerReady <;> decide
 
 theorem newer_store_always_refused_as_newer
     (journal : JournalState) (deployment : HomeDeployment)
@@ -730,12 +717,11 @@ theorem verified_local_mid_promotion_crash_resumes_without_user_signer
     startupAdmission status .verified .local invocation false = .resumeStagedMigration := by
   cases status <;> cases invocation <;> simp_all [startupAdmission]
 
-theorem promoted_home_opens_and_finishes_on_next_start
-    (deployment : HomeDeployment) (invocation : InvocationMode) (signerReady : Bool)
-    (eligible : deployment = .local ∨ deployment = .soloVera) :
-    startupAdmission .open .promoted deployment invocation signerReady =
+theorem promoted_local_home_opens_and_finishes_on_next_start
+    (invocation : InvocationMode) (signerReady : Bool) :
+    startupAdmission .open .promoted .local invocation signerReady =
       .openAndFinishMigration := by
-  rcases eligible with rfl | rfl <;> cases invocation <;> cases signerReady <;> rfl
+  cases invocation <;> cases signerReady <;> rfl
 
 theorem active_journal_never_opens_directly
     (status : StoreStatus) (journal : JournalState)
@@ -750,10 +736,11 @@ theorem local_older_home_auto_migrates_on_start :
       .runAutomaticStagedMigration := by
   rfl
 
-theorem solo_vera_older_home_requires_explicit_migrate :
-    startupAdmission .migrate .absent .soloVera .automaticOnStart true = .promptExplicitMigrate ∧
+theorem solo_vera_older_home_refuses_until_supported :
+    startupAdmission .migrate .absent .soloVera .automaticOnStart true =
+      .refuseSoloVeraUnsupported ∧
     startupAdmission .migrate .absent .soloVera .explicitMigrate true =
-      .runExplicitStagedMigration := by
+      .refuseSoloVeraUnsupported := by
   decide
 
 theorem healthy_current_home_opens_directly
@@ -792,7 +779,7 @@ theorem admitted_deployment_agrees_with_home_deployment
       deploymentIntact pendingSwitch pendingHandover = .admitLocal →
         HomeDeployment.ofDeploymentMode (some mode) = .local) ∧
     (Deployment.admitDeploymentMigration mode requested veraAvailable nodeKeySigns
-      deploymentIntact pendingSwitch pendingHandover = .admitSoloVera →
+      deploymentIntact pendingSwitch pendingHandover = .refuseSoloVeraUnsupported →
         HomeDeployment.ofDeploymentMode (some mode) = .soloVera) := by
   cases mode <;> cases requested <;> cases veraAvailable <;> cases nodeKeySigns <;>
     cases deploymentIntact <;> cases pendingSwitch <;> cases pendingHandover <;> decide

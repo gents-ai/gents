@@ -103,6 +103,7 @@ async fn staged_migration_preserves_source_on_failure_and_resumes_every_crash_bo
                 to_lineage: target_lineage,
                 change_kind: ChangeKind::AdditiveNullableField,
                 phase: MigrationPhase::Verified,
+                source_digest: None,
             },
             false,
         )?;
@@ -145,7 +146,6 @@ async fn retire_source_crash_with_absent_data_dir_resumes_cleanly_on_next_start(
     stage_manifest.migrated_from = Some(4);
     write_manifest(&stage, &stage_manifest)?;
 
-    // Simulate crash immediately after RetireSource: data/ is absent, stage & retired exist, journal is Verified.
     fs::rename(&fixture.data, retired_path(&fixture.data))?;
     save_journal(
         &fixture.data,
@@ -155,6 +155,7 @@ async fn retire_source_crash_with_absent_data_dir_resumes_cleanly_on_next_start(
             to_lineage: LINEAGE_VERSION,
             change_kind: ChangeKind::PolicyIdOrRuleChange,
             phase: MigrationPhase::Verified,
+            source_digest: None,
         },
         true,
     )?;
@@ -199,7 +200,6 @@ async fn verification_or_custody_failure_cleans_stage_and_leaves_source_byte_ide
 ) -> TestResult {
     let fixture = create_fresh_1_0_home(89).await?;
     let src = open_encrypted_node(&fixture.data, &fixture.key, fixture.node.did()).await?;
-    // Write an Agent with an invalid creation_nonce so deterministic key derivation fails closed.
     let _bad_agent = create_as(
         &src,
         &fixture.owner,
@@ -248,10 +248,84 @@ async fn verification_or_custody_failure_cleans_stage_and_leaves_source_byte_ide
     ));
     assert!(!staging_path(&fixture.data).exists());
     assert!(!retired_path(&fixture.data).exists());
-    assert_eq!(store_bytes(&fixture.data)?, before);
-    abort_staging_clean(&fixture.data)?;
     assert!(load_journal(&fixture.data)?.is_none());
     assert_eq!(store_bytes(&fixture.data)?, before);
     drop(lock);
+    Ok(())
+}
+
+#[nuclei::test]
+async fn stale_source_digest_invalidates_verified_stage_and_restages_cleanly() -> TestResult {
+    let fixture = create_fresh_1_0_home(92).await?;
+    let target_lineage = LINEAGE_VERSION + 1;
+    let initial_digest = super::super::fs_ops::compute_source_digest(&fixture.data)?;
+    begin_staged_migration(
+        &fixture.data,
+        LINEAGE_VERSION,
+        target_lineage,
+        ChangeKind::AdditiveNullableField,
+    )?;
+    let stage = staging_path(&fixture.data);
+    fs::create_dir(&stage)?;
+    copy_store_tree(&fixture.data, &stage)?;
+    fs::write(stage.join("stale-marker"), b"old-stage")?;
+    save_journal(
+        &fixture.data,
+        &StagedMigrationJournal {
+            version: MIGRATION_JOURNAL_VERSION,
+            from_lineage: LINEAGE_VERSION,
+            to_lineage: target_lineage,
+            change_kind: ChangeKind::AdditiveNullableField,
+            phase: MigrationPhase::Verified,
+            source_digest: Some(initial_digest),
+        },
+        false,
+    )?;
+
+    fs::write(
+        fixture.data.join("incumbent-write"),
+        b"mutated-by-older-binary",
+    )?;
+
+    let restaged = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let restaged_flag = Arc::clone(&restaged);
+    run_staged_migration::<_, _, StoreMigrationError>(&fixture.data, move |src, dst| {
+        let flag = Arc::clone(&restaged_flag);
+        async move {
+            flag.store(true, std::sync::atomic::Ordering::SeqCst);
+            copy_store_tree(&src, &dst)?;
+            Ok(())
+        }
+    })
+    .await?;
+
+    assert!(restaged.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(!fixture.data.join("stale-marker").exists());
+    assert!(fixture.data.join("incumbent-write").exists());
+    finish_staged_migration(&fixture.data, true)?;
+    Ok(())
+}
+
+#[nuclei::test]
+async fn mismatched_store_lock_is_refused_before_migration() -> TestResult {
+    let fixture = create_fresh_1_0_home(93).await?;
+    let other = create_fresh_1_0_home(94).await?;
+    let wrong_lock = home::lock_store(&other.home, &other.data)?;
+    let ctx = MigrationExecutionContext {
+        store_key: Arc::new(fixture.key.clone_for_test()),
+        node_identity: Arc::clone(&fixture.node),
+        user_custody_held: true,
+        unreachable_owner_policy: UnreachableOwnerPolicy::FailClosed,
+    };
+    let err = execute_staged_migration(
+        &fixture.data,
+        &wrong_lock,
+        InvocationMode::AutomaticOnStart,
+        &ctx,
+    )
+    .await
+    .expect_err("wrong lock must fail closed");
+    assert!(matches!(err, StoreMigrationError::LockMismatch { .. }));
+    drop(wrong_lock);
     Ok(())
 }

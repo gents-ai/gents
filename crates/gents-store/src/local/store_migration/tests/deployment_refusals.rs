@@ -66,20 +66,20 @@ async fn solo_vera_and_shared_vera_deployment_refusals_leave_home_byte_identical
     let before = store_bytes(&fixture.home)?;
 
     let auto = inspect_startup_admission(&fixture.data, InvocationMode::AutomaticOnStart, true);
-    assert_eq!(auto.decision, StartupDecision::PromptExplicitMigrate);
+    assert_eq!(auto.decision, StartupDecision::RefuseSoloVeraUnsupported);
     assert!(!home_admits_automatic_migration(&fixture.home));
 
     let explicit_ready =
         inspect_startup_admission(&fixture.data, InvocationMode::ExplicitMigrate, true);
     assert_eq!(
         explicit_ready.decision,
-        StartupDecision::RunExplicitStagedMigration
+        StartupDecision::RefuseSoloVeraUnsupported
     );
     let explicit_no_signer =
         inspect_startup_admission(&fixture.data, InvocationMode::ExplicitMigrate, false);
     assert_eq!(
         explicit_no_signer.decision,
-        StartupDecision::RefuseMissingUserSigner
+        StartupDecision::RefuseSoloVeraUnsupported
     );
 
     assert_eq!(store_bytes(&fixture.home)?, before);
@@ -92,15 +92,25 @@ async fn solo_vera_and_shared_vera_deployment_refusals_leave_home_byte_identical
         user_custody_held: true,
         unreachable_owner_policy: UnreachableOwnerPolicy::FailClosed,
     };
-    let auto_err =
-        execute_staged_migration(&fixture.data, &lock, InvocationMode::AutomaticOnStart, &ctx)
+    let expected_solo_verdict = if cfg!(feature = "vera") {
+        DeploymentMigrationVerdict::RefuseSoloVeraUnsupported
+    } else {
+        DeploymentMigrationVerdict::RefuseVeraUnavailable
+    };
+    for mode in [
+        InvocationMode::AutomaticOnStart,
+        InvocationMode::ExplicitMigrate,
+    ] {
+        let solo_err = execute_staged_migration(&fixture.data, &lock, mode, &ctx)
             .await
-            .expect_err("Solo Vera automatic start must fail closed");
-    assert!(matches!(
-        auto_err,
-        StoreMigrationError::UnsupportedDeployment { .. }
-    ));
-    assert_eq!(store_bytes(&fixture.data)?, before_data);
+            .expect_err("Solo Vera must fail closed before disk mutation");
+        assert!(matches!(
+            solo_err,
+            StoreMigrationError::DeploymentRefused(v) if v == expected_solo_verdict
+        ));
+        assert!(load_journal(&fixture.data)?.is_none());
+        assert_eq!(store_bytes(&fixture.data)?, before_data);
+    }
 
     let account = fixture.owner.clone();
     let backup_addr: std::net::SocketAddr = "127.0.0.1:9999".parse()?;

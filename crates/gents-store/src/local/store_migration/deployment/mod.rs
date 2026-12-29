@@ -69,7 +69,7 @@ impl PendingRoleSwitch {
 #[serde(rename_all = "snake_case")]
 pub enum DeploymentMigrationVerdict {
     AdmitLocal,
-    AdmitSoloVera,
+    RefuseSoloVeraUnsupported,
     RefuseProviderSwitch,
     RefuseVeraUnavailable,
     RefuseNodeKeyCannotSign,
@@ -82,7 +82,7 @@ pub enum DeploymentMigrationVerdict {
 
 impl DeploymentMigrationVerdict {
     pub fn admits_local_staged_execution(self) -> bool {
-        matches!(self, Self::AdmitLocal | Self::AdmitSoloVera)
+        matches!(self, Self::AdmitLocal)
     }
 
     pub fn requires_re_pair(self) -> bool {
@@ -118,7 +118,7 @@ pub fn admit_deployment_migration(
             } else if !deployment_intact {
                 DeploymentMigrationVerdict::RefuseDeploymentDamaged
             } else {
-                DeploymentMigrationVerdict::AdmitSoloVera
+                DeploymentMigrationVerdict::RefuseSoloVeraUnsupported
             }
         }
         DeploymentMode::SharedVeraActive => {
@@ -163,7 +163,6 @@ pub struct PolicyRotationPlan {
     pub signer: MigrationSigner,
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn plan_policy_bundle_rotation(
     provider: AcpProvider,
     household_changed: bool,

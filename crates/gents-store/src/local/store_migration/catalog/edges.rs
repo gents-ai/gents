@@ -88,6 +88,8 @@ pub const FK_EDGES: &[FkEdge] = &[
     p1(C::AgentSessionInterrupt, "session_doc_id", C::AgentSession),
     acp(C::Attachment, "_filed_underID", C::AgentSession),
     p1(C::Attachment, "session_doc_id", C::AgentSession),
+    acp(C::RenderedRequestBlock, "_filed_underID", C::AgentSession),
+    p1(C::RenderedRequestBlock, "session_doc_id", C::AgentSession),
     acp(C::SessionAccessGrant, "_filed_underID", C::AgentSession),
     p1(C::SessionAccessGrant, "session_doc_id", C::AgentSession),
     acp(C::AgentRequest, "_filed_underID", C::AgentSession),
@@ -168,8 +170,26 @@ pub const FK_EDGES: &[FkEdge] = &[
     p1(C::GoalObservation, "session_doc_id", C::AgentSession),
     acp(C::InferenceCall, "_filed_underID", C::AgentSession),
     p1(C::InferenceCall, "request_doc_id", C::AgentRequest),
+    acp(
+        C::ProviderContextReduction,
+        "_filed_underID",
+        C::AgentSession,
+    ),
+    p1(
+        C::ProviderContextReduction,
+        "session_doc_id",
+        C::AgentSession,
+    ),
+    p1(
+        C::ProviderContextReduction,
+        "request_doc_id",
+        C::AgentRequest,
+    ),
     acp(C::PruneEntry, "_filed_underID", C::AgentSession),
     p1(C::PruneEntry, "request_doc_id", C::AgentRequest),
+    acp(C::RenderedRequest, "_filed_underID", C::AgentSession),
+    p1(C::RenderedRequest, "request_doc_id", C::AgentRequest),
+    p1(C::RenderedRequest, "session_doc_id", C::AgentSession),
     acp(C::SourceReceipt, "_nodeID", C::Node),
     p1(C::SourceReceipt, "_workspaceID", C::SourceWorkspace),
     p1(
@@ -200,6 +220,7 @@ pub const FK_EDGES: &[FkEdge] = &[
     p1(C::GoalStopPolicy, "goal_doc_id", C::Goal),
     acp(C::GoalStopPolicy, "_agentID", C::Agent),
     p1(C::GoalStopPolicy, "session_doc_id", C::AgentSession),
+    acp(C::OwedDelivery, "_nodeID", C::Node),
 ];
 
 pub fn edges_for_collection(collection: Collection) -> impl Iterator<Item = &'static FkEdge> {

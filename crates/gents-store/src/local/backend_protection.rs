@@ -948,6 +948,32 @@ pub(crate) async fn write_provenance_marker_for_lineage(
     Ok(())
 }
 
+pub(crate) async fn verify_provenance_marker_for_lineage(
+    data: &Path,
+    key: &StoreKey,
+    lineage: u64,
+) -> Result<()> {
+    let marker_name = format!("{MARKER_PREFIX}{lineage}");
+    let domain_owned = format!("gents private backend fresh store v{lineage}\0");
+    let domain = if lineage == VERSION {
+        DOMAIN
+    } else {
+        domain_owned.as_bytes()
+    };
+    let bytes = nuclei::fs::read(data.join(marker_name))
+        .await
+        .map_err(|_| BackendProtectionError::InvalidProvenance)?;
+    if bytes.len() != domain.len() + 16 + 32 || !bytes.starts_with(domain) {
+        return Err(BackendProtectionError::InvalidProvenance);
+    }
+    let mut mac =
+        key.with_secret(|secret| MarkerMac::new_from_slice(secret).expect("HMAC accepts any key"));
+    mac.update(&bytes[..domain.len() + 16]);
+    mac.verify_slice(&bytes[domain.len() + 16..])
+        .map_err(|_| BackendProtectionError::InvalidProvenance)?;
+    Ok(())
+}
+
 /// Trusted local storage must retain this marker with the same encrypted data
 /// directory. Replacing individual store files is outside that premise.
 pub struct ProtectedBackendStore<'a> {
@@ -971,17 +997,7 @@ impl<'a> ProtectedBackendStore<'a> {
             .join()
             .await
             .map_err(|error| BackendProtectionError::Join(error.to_string()))??;
-        let bytes = nuclei::fs::read(data.join(MARKER))
-            .await
-            .map_err(|_| BackendProtectionError::InvalidProvenance)?;
-        if bytes.len() != DOMAIN.len() + 16 + 32 || !bytes.starts_with(DOMAIN) {
-            return Err(BackendProtectionError::InvalidProvenance);
-        }
-        let mut mac = key
-            .with_secret(|secret| MarkerMac::new_from_slice(secret).expect("HMAC accepts any key"));
-        mac.update(&bytes[..DOMAIN.len() + 16]);
-        mac.verify_slice(&bytes[DOMAIN.len() + 16..])
-            .map_err(|_| BackendProtectionError::InvalidProvenance)?;
+        verify_provenance_marker_for_lineage(&data, key, VERSION).await?;
         Ok(Self {
             data,
             _lock: lock,
@@ -1146,8 +1162,12 @@ impl<'a> ProtectedBackendStore<'a> {
                     };
                     let manifest_matches = super::store_migration::read_manifest(&finish_data)?
                         .is_some_and(|manifest| {
-                            manifest.lineage == journal.to_lineage
-                                && manifest.migrated_from == Some(journal.from_lineage)
+                            super::store_migration::manifest_matches_promoted_journal(
+                                manifest.lineage,
+                                manifest.migrated_from,
+                                journal.from_lineage,
+                                journal.to_lineage,
+                            )
                         });
                     if !super::store_migration::may_finish(journal.phase, manifest_matches) {
                         if !manifest_matches {
@@ -1522,7 +1542,7 @@ impl BackendAdmission {
 /// The owner grants the Node `Identity.GrantSets.nodeRuntimePermissions` once,
 /// when the fresh store is first opened and before anything else is written.
 #[cfg(feature = "http-server")]
-async fn grant_node_runtime(
+pub(crate) async fn grant_node_runtime(
     node: &defra_node::Node,
     owner: &identity::Did,
     node_did: &str,
@@ -1541,7 +1561,7 @@ async fn grant_node_runtime(
 /// the NAC owner and every `bypass-dac` holder read past document ACP, so a
 /// node observed either way is refused before it serves or admits work. This
 /// is the one runtime check of that invariant.
-async fn require_runtime_may_start(node: &defra_node::Node) -> Result<()> {
+pub(crate) async fn require_runtime_may_start(node: &defra_node::Node) -> Result<()> {
     let nac = Arc::clone(node.nac_manager());
     let did = node
         .node_identity_did()

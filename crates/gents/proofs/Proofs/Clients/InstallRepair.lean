@@ -965,6 +965,13 @@ def admitsAutomaticStart : StoreMigration.StartupDecision → Bool
   | .resumeStagedMigration => true
   | _ => false
 
+/-- Adjusts an observed raw store verdict using `admitsAutomaticStart` so
+migratable Local homes proceed to automatic staged migration while key,
+corruption, and newer-version verdicts are never masked. -/
+def storeVerdictForStartup
+    (decision : StoreMigration.StartupDecision) (raw : StoreVerdict) : StoreVerdict :=
+  if raw == .older && admitsAutomaticStart decision then .fine else raw
+
 theorem local_migratable_home_proceeds_on_automatic_start :
     admitsAutomaticStart
       (StoreMigration.startupAdmission .migrate .absent .local .automaticOnStart true) = true := by
@@ -979,5 +986,29 @@ theorem shared_vera_migratable_home_is_blocked_on_automatic_start :
     admitsAutomaticStart
       (StoreMigration.startupAdmission .migrate .absent .sharedVera .automaticOnStart true) = false := by
   decide
+
+theorem local_migratable_home_classifies_healthy_when_older :
+    let decision := StoreMigration.startupAdmission .migrate .absent .local .automaticOnStart true
+    classifyHome ⟨true, true, false, false, true, true, true, true, false, false,
+      storeVerdictForStartup decision .older⟩ = .healthy := by
+  decide
+
+theorem solo_vera_migratable_home_classifies_older_store :
+    let decision := StoreMigration.startupAdmission .migrate .absent .soloVera .automaticOnStart true
+    classifyHome ⟨true, true, false, false, true, true, true, true, false, false,
+      storeVerdictForStartup decision .older⟩ = .olderStore := by
+  decide
+
+theorem shared_vera_migratable_home_classifies_older_store :
+    let decision := StoreMigration.startupAdmission .migrate .absent .sharedVera .automaticOnStart true
+    classifyHome ⟨true, true, false, false, true, true, true, true, false, false,
+      storeVerdictForStartup decision .older⟩ = .olderStore := by
+  decide
+
+theorem non_older_store_verdicts_are_never_masked
+    (decision : StoreMigration.StartupDecision) (raw : StoreVerdict)
+    (h : raw ≠ .older) :
+    storeVerdictForStartup decision raw = raw := by
+  cases raw <;> simp_all [storeVerdictForStartup]
 
 end InstallRepair

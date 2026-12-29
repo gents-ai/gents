@@ -7,8 +7,8 @@ use super::{
 
 mod transforms;
 pub use transforms::{
-    normalize_in_flight_request, normalize_request_row, plan_data_transforms, DataTransform,
-    NormalizedRequest, RequestLifecycle,
+    normalize_in_flight_request, normalize_request_row, plan_data_transforms,
+    validate_request_input, DataTransform, NormalizedRequest, RequestLifecycle,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

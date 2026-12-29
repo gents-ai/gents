@@ -81,7 +81,7 @@ pub enum StartupDecision {
     ResumeStagedMigration,
     RunAutomaticStagedMigration,
     RunExplicitStagedMigration,
-    PromptExplicitMigrate,
+    RefuseSoloVeraUnsupported,
     RefuseMissingUserSigner,
     RefuseSharedVeraUnsupported,
     RefuseNewer,
@@ -95,6 +95,16 @@ impl StartupDecision {
             self,
             Self::RunAutomaticStagedMigration
                 | Self::RunExplicitStagedMigration
+                | Self::ResumeStagedMigration
+        )
+    }
+
+    pub fn admits_automatic_start(self) -> bool {
+        matches!(
+            self,
+            Self::OpenDirectly
+                | Self::OpenAndFinishMigration
+                | Self::RunAutomaticStagedMigration
                 | Self::ResumeStagedMigration
         )
     }
@@ -117,33 +127,20 @@ pub fn startup_admission(
         JournalState::Promoted => match (deployment, status) {
             (HomeDeployment::UnknownOrCorrupt, _) => StartupDecision::RefuseCorrupt,
             (HomeDeployment::SharedVera, _) => StartupDecision::RefuseSharedVeraUnsupported,
-            (HomeDeployment::Local | HomeDeployment::SoloVera, StoreStatus::Open) => {
-                StartupDecision::OpenAndFinishMigration
-            }
+            (HomeDeployment::SoloVera, _) => StartupDecision::RefuseSoloVeraUnsupported,
+            (HomeDeployment::Local, StoreStatus::Open) => StartupDecision::OpenAndFinishMigration,
             _ => StartupDecision::RefuseCorrupt,
         },
         JournalState::Verified => match deployment {
             HomeDeployment::UnknownOrCorrupt => StartupDecision::RefuseCorrupt,
             HomeDeployment::SharedVera => StartupDecision::RefuseSharedVeraUnsupported,
-            HomeDeployment::SoloVera => match invocation {
-                InvocationMode::AutomaticOnStart => StartupDecision::PromptExplicitMigrate,
-                InvocationMode::ExplicitMigrate => StartupDecision::ResumeStagedMigration,
-            },
+            HomeDeployment::SoloVera => StartupDecision::RefuseSoloVeraUnsupported,
             HomeDeployment::Local => StartupDecision::ResumeStagedMigration,
         },
         JournalState::Staging => match deployment {
             HomeDeployment::UnknownOrCorrupt => StartupDecision::RefuseCorrupt,
             HomeDeployment::SharedVera => StartupDecision::RefuseSharedVeraUnsupported,
-            HomeDeployment::SoloVera => match invocation {
-                InvocationMode::AutomaticOnStart => StartupDecision::PromptExplicitMigrate,
-                InvocationMode::ExplicitMigrate => {
-                    if signer_ready {
-                        StartupDecision::ResumeStagedMigration
-                    } else {
-                        StartupDecision::RefuseMissingUserSigner
-                    }
-                }
-            },
+            HomeDeployment::SoloVera => StartupDecision::RefuseSoloVeraUnsupported,
             HomeDeployment::Local => {
                 if signer_ready {
                     StartupDecision::ResumeStagedMigration
@@ -164,16 +161,9 @@ pub fn startup_admission(
             (HomeDeployment::SharedVera, StoreStatus::Migrate) => {
                 StartupDecision::RefuseSharedVeraUnsupported
             }
-            (HomeDeployment::SoloVera, StoreStatus::Migrate) => match invocation {
-                InvocationMode::AutomaticOnStart => StartupDecision::PromptExplicitMigrate,
-                InvocationMode::ExplicitMigrate => {
-                    if signer_ready {
-                        StartupDecision::RunExplicitStagedMigration
-                    } else {
-                        StartupDecision::RefuseMissingUserSigner
-                    }
-                }
-            },
+            (HomeDeployment::SoloVera, StoreStatus::Migrate) => {
+                StartupDecision::RefuseSoloVeraUnsupported
+            }
             (HomeDeployment::Local, StoreStatus::Migrate) => {
                 if !signer_ready {
                     StartupDecision::RefuseMissingUserSigner

@@ -1,35 +1,57 @@
 use std::sync::Arc;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use gents_protocol::request_input::{AttachmentKey, AttachmentReference};
+use gents_protocol::message::DocumentSourceKind;
+use gents_protocol::output::{
+    MediaBlock, MediaData, MediaKind, MessageBlock, OutputOutcome, OutputSource, OutputWriter,
+    PayloadRef, SegmentRun, SourceClose, StreamDeclaration, StreamPayload, TerminalOutput,
+};
+use gents_protocol::request_input::{AttachmentKey, RequestInput};
 use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
+use serde_json::json;
 
 use super::super::*;
-use super::{
-    create_as, create_fresh_1_0_home, exec_as, grant_agent_nac, open_encrypted_node,
-    stamp_legacy_lineage, TestResult,
-};
+use super::legacy_fixtures::{create_legacy_pre_governed_home, open_legacy_node};
+use super::{create_as, exec_as, grant_agent_nac, open_encrypted_node, TestResult};
 use crate::identity::provision_agent_identity;
 use crate::local::backend_protection::{ProtectedBackendStore, LINEAGE_VERSION};
 use crate::local::document_acp::DocumentAcp;
 use crate::local::home;
 
+async fn exec_vars(
+    node: &defra_node::Node,
+    actor: &identity::Did,
+    query: &str,
+    variables: serde_json::Value,
+) -> TestResult<serde_json::Value> {
+    let request = defra_node::QueryRequest::new(query)
+        .with_variables(variables)
+        .with_identity(Some(actor.clone()))
+        .with_context(super::actor_context(actor.as_str()));
+    let response = node.execute_request(request).await;
+    if response.has_errors() {
+        return Err(format!("GraphQL errors for {actor}: {:?}", response.errors).into());
+    }
+    Ok(serde_json::json!({ "data": response.data }))
+}
+
 #[nuclei::test]
-async fn real_lineage_3_local_home_extracts_deduplicated_inline_attachments() -> TestResult {
-    let fixture = create_fresh_1_0_home(83).await?;
+async fn real_pre_governed_lineage_3_home_extracts_both_media_formats_and_preserves_pack_data(
+) -> TestResult {
+    let fixture = create_legacy_pre_governed_home(83, 3).await?;
     let agent_binding = provision_agent_identity(fixture.node.as_ref())?;
     let agent_did = identity::Did::new(&agent_binding.agent_did)?;
     let ids = HomePolicyIds::node_store();
     let household_id = ids.id(BuiltInPolicy::Household);
 
-    let payload_a = b"shared-image-bytes-for-dedup";
-    let payload_b = b"unique-message-doc-bytes";
+    let payload_a = b"rc8-persisted-media-payload-bytes";
+    let payload_b = b"rc8-document-source-kind-bytes";
     let key_a = AttachmentKey::of(payload_a);
     let key_b = AttachmentKey::of(payload_b);
     let b64_a = STANDARD.encode(payload_a);
     let b64_b = STANDARD.encode(payload_b);
 
-    let src = open_encrypted_node(&fixture.data, &fixture.key, fixture.node.did()).await?;
+    let src = open_legacy_node(&fixture).await?;
     grant_agent_nac(&src, &fixture.owner, agent_did.as_str()).await?;
 
     let old_node_doc = create_as(
@@ -54,6 +76,7 @@ async fn real_lineage_3_local_home_extracts_deduplicated_inline_attachments() ->
         ),
     )
     .await?;
+
     let acp = src.document_acp();
     acp.add_relationship(
         &fixture.owner,
@@ -81,12 +104,21 @@ async fn real_lineage_3_local_home_extracts_deduplicated_inline_attachments() ->
         &fixture.owner,
         "AgentSession",
         &format!(
-            r#"mutation {{ create_AgentSession(input: {{ _agentID: "{}", session_id: "s3", node_did: "{}", requester_did: "{}", agent_did: "{}", created_at: "2026-01-01T00:00:00Z" }}) {{ _docID }} }}"#,
-            old_agent_doc,
+            r#"mutation {{ create_AgentSession(input: {{ session_id: "s3", node_did: "{}", requester_did: "{}", agent_did: "{}", created_at: "2026-01-01T00:00:00Z" }}) {{ _docID }} }}"#,
             fixture.node.did(),
             fixture.owner,
             agent_did
         ),
+    )
+    .await?;
+    acp.add_relationship(
+        &fixture.owner,
+        acp::Subject::entity_set("agents", &old_agent_doc, ""),
+        household_id,
+        "sessions",
+        &old_session_doc,
+        "parent",
+        &[],
     )
     .await?;
     acp.add_actor_relationship(
@@ -100,40 +132,128 @@ async fn real_lineage_3_local_home_extracts_deduplicated_inline_attachments() ->
     )
     .await?;
 
-    let old_req = create_as(
+    let req_resp = exec_vars(
         &src,
         &fixture.owner,
-        "AgentRequest",
-        &format!(
-            r#"mutation {{ create_AgentRequest(input: {{ _filed_underID: "{}", request_id: "r3-1", purpose: "chat", node_did: "{}", requester_did: "{}", agent_did: "{}", session_id: "s3", session_doc_id: "{}", agent_doc_id: "{}", retry_key: "rk3-1", content: "see file", input: {{ attachments: [{{ name: "a.txt", mediaType: "text/plain", data: "{}" }}, {{ name: "a-dup.txt", mediaType: "text/plain", data: "{}" }}] }}, lifecycle_state: "completed", created_at: "2026-01-01T00:00:01Z" }}) {{ _docID }} }}"#,
-            old_session_doc,
-            fixture.node.did(),
-            fixture.owner,
-            agent_did,
-            old_session_doc,
-            old_agent_doc,
-            b64_a,
-            b64_a
-        ),
+        "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
+        json!({
+            "input": {
+                "request_id": "r3-1",
+                "purpose": "normal",
+                "node_did": fixture.node.did(),
+                "requester_did": fixture.owner.as_str(),
+                "agent_did": agent_did.as_str(),
+                "session_id": "s3",
+                "session_doc_id": old_session_doc,
+                "agent_doc_id": old_agent_doc,
+                "retry_key": "rk3-1",
+                "content": "see image",
+                "input": {
+                    "attachments": [
+                        { "name": "a.png", "mediaType": "image/png", "data": b64_a },
+                        { "name": "a-dup.png", "mediaType": "image/png", "data": b64_a }
+                    ],
+                    "question_reply": { "mailbox_item_id": "mb-old", "answer": "yes" }
+                },
+                "lifecycle_state": "waitingForBackend",
+                "created_at": "2026-01-01T00:00:01Z"
+            }
+        }),
+    )
+    .await?;
+    let old_req = crate::graphql::created_doc_id(&req_resp, "AgentRequest")?;
+
+    let source = OutputSource::Authored {
+        key: "media-turn-1".to_owned(),
+    };
+    let writer = OutputWriter::RequestExecution {
+        execution_generation: "gen-3".to_owned(),
+    };
+    let runs = vec![SegmentRun {
+        stream: 0,
+        bytes: u32::try_from(b64_a.len())?,
+        declaration: Some(StreamDeclaration {
+            block_index: 0,
+            part_index: 0,
+            payload: StreamPayload::Media {
+                media_kind: MediaKind::Image,
+            },
+        }),
+    }];
+    let close = SourceClose::Closed {
+        outcome: OutputOutcome::Complete,
+        segments: 1,
+        stream_bytes: vec![b64_a.len() as u64],
+    };
+    let seg_resp = exec_vars(
+        &src,
+        &agent_did,
+        "mutation($input: AgentOutputSegmentMutationInputArg!) { create_AgentOutputSegment(input: $input) { _docID } }",
+        json!({
+            "input": {
+                "node_did": fixture.node.did(),
+                "requester_did": fixture.owner.as_str(),
+                "session_id": "s3",
+                "request_doc_id": old_req,
+                "source_key": source.canonical_key(),
+                "source": serde_json::to_value(&source)?,
+                "writer": serde_json::to_value(&writer)?,
+                "ordinal": 0,
+                "runs": serde_json::to_value(&runs)?,
+                "stream_bytes_after": [b64_a.len() as u64],
+                "payload": b64_a,
+                "close": serde_json::to_value(&close)?,
+                "created_at": "2026-01-01T00:00:02Z"
+            }
+        }),
+    )
+    .await?;
+    let old_seg = crate::graphql::created_doc_id(&seg_resp, "AgentOutputSegment")?;
+
+    let rc8_media_block = MessageBlock::Media(MediaBlock {
+        kind: MediaKind::Image,
+        data: MediaData::Base64 {
+            data: PayloadRef {
+                close_doc_id: old_seg.clone(),
+                stream: 0,
+            },
+        },
+        media_type: None,
+        detail: None,
+        additional_params: None,
+    });
+    let doc_source_block = json!({
+        "type": "document",
+        "data": serde_json::to_value(DocumentSourceKind::Base64(b64_b.clone()))?
+    });
+    let _msg = exec_vars(
+        &src,
+        &agent_did,
+        "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }",
+        json!({
+            "input": {
+                "message_key": format!("authored:{old_req}:turn-1"),
+                "session_id": "s3",
+                "session_doc_id": old_session_doc,
+                "agent_did": agent_did.as_str(),
+                "creator_did": agent_did.as_str(),
+                "node_did": fixture.node.did(),
+                "requester_did": fixture.owner.as_str(),
+                "request_doc_id": old_req,
+                "sequence": 1,
+                "role": "assistant",
+                "blocks": [serde_json::to_value(&rc8_media_block)?, doc_source_block],
+                "created_at": "2026-01-01T00:00:03Z"
+            }
+        }),
     )
     .await?;
 
-    let _old_msg = create_as(
+    let _note = create_as(
         &src,
-        &agent_did,
-        "AgentMessage",
-        &format!(
-            r#"mutation {{ create_AgentMessage(input: {{ _filed_underID: "{}", message_key: "m3-1", session_id: "s3", session_doc_id: "{}", agent_did: "{}", creator_did: "{}", node_did: "{}", requester_did: "{}", request_doc_id: "{}", sequence: 1, role: "user", blocks: [{{ type: "image", data: {{ type: "base64", data: "{}" }} }}, {{ type: "document", data: {{ Base64: "{}" }} }}], created_at: "2026-01-01T00:00:02Z" }}) {{ _docID }} }}"#,
-            old_session_doc,
-            old_session_doc,
-            agent_did,
-            agent_did,
-            fixture.node.did(),
-            fixture.owner,
-            old_req,
-            b64_a,
-            b64_b
-        ),
+        &fixture.owner,
+        "CustomPackNote",
+        r#"mutation { create_CustomPackNote(input: { note_key: "pack-1", title: "Keep Me", body: "rc8 pack row" }) { _docID } }"#,
     )
     .await?;
 
@@ -141,8 +261,6 @@ async fn real_lineage_3_local_home_extracts_deduplicated_inline_attachments() ->
     src.shutdown().await?;
     drop(src);
     home::wait_for_engine_release(&fixture.data).await?;
-
-    stamp_legacy_lineage(&fixture.data, &fixture.key, 3, 1, true).await?;
 
     let lock = home::lock_store(&fixture.home, &fixture.data)?;
     let ctx = MigrationExecutionContext {
@@ -158,6 +276,7 @@ async fn real_lineage_3_local_home_extracts_deduplicated_inline_attachments() ->
     assert_eq!(report.from_lineage, 3);
     assert_eq!(report.to_lineage, LINEAGE_VERSION);
     assert_eq!(report.extracted_attachments, 2);
+    assert_eq!(report.custom_docs_migrated, 1);
     assert_eq!(report.verify_outcome, VerifyOutcome::Passed);
 
     let preflight = ProtectedBackendStore::open(&fixture.data, &fixture.key, &lock)
@@ -184,19 +303,63 @@ async fn real_lineage_3_local_home_extracts_deduplicated_inline_attachments() ->
         .iter()
         .any(|r| r["digest"] == key_b.digest && r["data"] == b64_b));
 
-    let reqs = exec_as(&promoted, &fixture.owner, "{ AgentRequest { input } }").await?;
+    let reqs = exec_as(
+        &promoted,
+        &fixture.owner,
+        "{ AgentRequest { _docID _filed_underID lifecycle_state terminal_output terminalized_at input } }",
+    )
+    .await?;
     let req_rows = gents_protocol::graphql::graphql_rows_from_response(&reqs, "AgentRequest");
-    let refs: Vec<AttachmentReference> =
-        serde_json::from_value(req_rows[0]["input"]["attachments"].clone())?;
-    assert_eq!(refs.len(), 2);
-    assert_eq!(refs[0].digest, key_a.digest);
-    assert_eq!(refs[1].digest, key_a.digest);
+    assert_eq!(req_rows.len(), 1);
+    assert_eq!(req_rows[0]["lifecycle_state"], "interrupted");
+    assert!(!req_rows[0]["terminalized_at"]
+        .as_str()
+        .unwrap_or("")
+        .is_empty());
+    let term: TerminalOutput = serde_json::from_value(req_rows[0]["terminal_output"].clone())?;
+    assert_eq!(term, TerminalOutput::NoMessage);
+    assert!(req_rows[0]["input"].get("question_reply").is_none());
+    let decoded_input: RequestInput = serde_json::from_value(req_rows[0]["input"].clone())?;
+    assert_eq!(decoded_input.attachments.len(), 2);
+    assert_eq!(decoded_input.attachments[0].digest, key_a.digest);
 
-    let msgs = exec_as(&promoted, &fixture.owner, "{ AgentMessage { blocks } }").await?;
+    let msgs = exec_as(
+        &promoted,
+        &fixture.owner,
+        "{ AgentMessage { blocks _filed_underID } }",
+    )
+    .await?;
     let msg_rows = gents_protocol::graphql::graphql_rows_from_response(&msgs, "AgentMessage");
-    assert_eq!(msg_rows[0]["blocks"][0]["data"]["type"], "url");
-    assert_eq!(msg_rows[0]["blocks"][0]["data"]["data"], key_a.url());
-    assert_eq!(msg_rows[0]["blocks"][1]["data"]["Url"], key_b.url());
+    assert_eq!(msg_rows.len(), 1);
+    assert!(!msg_rows[0]["_filed_underID"]
+        .as_str()
+        .unwrap_or("")
+        .is_empty());
+    let decoded_media: MessageBlock = serde_json::from_value(msg_rows[0]["blocks"][0].clone())?;
+    assert_eq!(
+        decoded_media,
+        MessageBlock::Media(MediaBlock {
+            kind: MediaKind::Image,
+            data: MediaData::Url { url: key_a.url() },
+            media_type: None,
+            detail: None,
+            additional_params: None,
+        })
+    );
+    let decoded_kind: DocumentSourceKind =
+        serde_json::from_value(msg_rows[0]["blocks"][1]["data"].clone())?;
+    assert_eq!(decoded_kind, DocumentSourceKind::Url(key_b.url()));
+
+    let notes = exec_as(
+        &promoted,
+        &fixture.owner,
+        "{ CustomPackNote { note_key title body } }",
+    )
+    .await?;
+    let note_rows = gents_protocol::graphql::graphql_rows_from_response(&notes, "CustomPackNote");
+    assert_eq!(note_rows.len(), 1);
+    assert_eq!(note_rows[0]["note_key"], "pack-1");
+    assert_eq!(note_rows[0]["body"], "rc8 pack row");
 
     promoted.shutdown().await?;
     drop(lock);

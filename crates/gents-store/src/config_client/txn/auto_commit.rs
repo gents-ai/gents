@@ -97,6 +97,7 @@ impl ConfigAccess {
         })))
     }
 
+    /// Restricted to isolated offline migration nodes (unclaimed by any live runtime gate).
     #[cfg(feature = "embedded-node")]
     pub(crate) async fn read_local_as_nac_owner(
         node: &EmbeddedNode,
@@ -104,6 +105,9 @@ impl ConfigAccess {
         document: &str,
         operation: &str,
     ) -> Result<Value> {
+        if Self::claimed_for_node(node).is_some() {
+            return Err(ConfigClientError::TransactionActorMismatch);
+        }
         graphql::ensure_query_document(document)?;
         let actual_owner = node.nac_manager().owner().await;
         if actual_owner.as_ref() != Some(nac_owner) {
@@ -120,6 +124,7 @@ impl ConfigAccess {
         Ok(serde_json::json!({ "data": response.data }))
     }
 
+    /// Restricted to isolated offline migration nodes (unclaimed by any live runtime gate).
     #[cfg(feature = "embedded-node")]
     pub(crate) async fn execute_staged_migration_write_as_nac_owner(
         node: &EmbeddedNode,
@@ -128,6 +133,9 @@ impl ConfigAccess {
         variables: &Value,
         operation: &str,
     ) -> Result<Value> {
+        if Self::claimed_for_node(node).is_some() {
+            return Err(ConfigClientError::TransactionActorMismatch);
+        }
         let actual_owner = node.nac_manager().owner().await;
         if actual_owner.as_ref() != Some(nac_owner) {
             return Err(ConfigClientError::TransactionActorMismatch);

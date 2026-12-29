@@ -2,12 +2,11 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use gents_service::home_state::{
-    cli_identity_paths, default_data_dir, load_initialized_home_identity, read_init_config,
-    resolve_home_dir,
+    default_data_dir, load_initialized_home_identity, read_init_config, resolve_home_dir,
 };
 use gents_store::local::store_migration::{
-    execute_staged_migration, inspect_startup_admission, plan_data_transforms, CustodyVerdict,
-    DeploymentMigrationVerdict, HomeDeployment, InvocationMode, MigrationExecutionContext,
+    execute_staged_migration, inspect_startup_admission, plan_data_transforms,
+    startup_decision_error, HomeDeployment, InvocationMode, MigrationExecutionContext,
     StartupDecision, StoreMigrationError, UnreachableOwnerPolicy, LINEAGE_VERSION,
     STORE_CONTRACT_VERSION,
 };
@@ -21,13 +20,7 @@ pub(crate) async fn migrate(args: MigrateArgs) -> Result<()> {
     let data_dir = default_data_dir(&home_dir);
 
     let precheck = inspect_startup_admission(&data_dir, InvocationMode::ExplicitMigrate, true);
-    let signer_ready = match precheck.deployment.home_deployment {
-        HomeDeployment::SoloVera => cli_identity_paths(&home_dir)
-            .ok()
-            .and_then(|paths| paths.identity_key_path().try_exists().ok())
-            .unwrap_or(false),
-        _ => true,
-    };
+    let signer_ready = precheck.deployment.home_deployment == HomeDeployment::Local;
     let inspection =
         inspect_startup_admission(&data_dir, InvocationMode::ExplicitMigrate, signer_ready);
 
@@ -96,25 +89,10 @@ pub(crate) async fn migrate(args: MigrateArgs) -> Result<()> {
         StartupDecision::RunExplicitStagedMigration
         | StartupDecision::RunAutomaticStagedMigration
         | StartupDecision::ResumeStagedMigration => {}
-        StartupDecision::RefuseSharedVeraUnsupported => {
-            let verdict = inspection
-                .deployment_verdict
-                .unwrap_or(DeploymentMigrationVerdict::RefuseSharedActiveRequiresRePair);
-            return Err(StoreMigrationError::DeploymentRefused(verdict).into());
-        }
-        StartupDecision::RefuseMissingUserSigner => {
-            return Err(StoreMigrationError::OwnerCustodyRefused {
-                doc_id: data_dir.display().to_string(),
-                verdict: CustodyVerdict::RefuseUserCustodyUnavailable,
-            }
-            .into());
-        }
-        StartupDecision::PromptExplicitMigrate
-        | StartupDecision::RefuseOlderUnsupported
-        | StartupDecision::RefuseNewer
-        | StartupDecision::RefuseCorrupt => {
-            gents_store::local::backend_protection::refuse_other_lineage(&data_dir)?;
-            return Err(StoreMigrationError::InconsistentPaths { data: data_dir }.into());
+        _ => {
+            return Err(startup_decision_error(&data_dir, &inspection)
+                .unwrap_or(StoreMigrationError::InconsistentPaths { data: data_dir })
+                .into());
         }
     }
 

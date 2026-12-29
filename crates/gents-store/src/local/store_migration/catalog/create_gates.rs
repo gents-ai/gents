@@ -38,6 +38,19 @@ impl ParentField {
         }
     }
 
+    pub fn for_parent_resource(parent_resource: &str) -> Option<Self> {
+        match parent_resource {
+            "nodes" => Some(Self::NodeId),
+            "tenants" => Some(Self::OwningTenantId),
+            "agents" => Some(Self::AgentId),
+            "sessions" => Some(Self::FiledUnderId),
+            "delivered_requests" => Some(Self::RequestId),
+            "goal_controls" => Some(Self::ControlId),
+            "source_workspaces" => Some(Self::WorkspaceId),
+            _ => None,
+        }
+    }
+
     pub fn parent_stage(self) -> MigrationStage {
         match self {
             Self::NodeId => MigrationStage::Stage0Roots,
@@ -46,6 +59,17 @@ impl ParentField {
             }
             Self::FiledUnderId => MigrationStage::Stage2ScopedChildren,
             Self::RequestId | Self::ControlId => MigrationStage::Stage3SessionChildren,
+        }
+    }
+
+    fn child_stage(self) -> MigrationStage {
+        match self.parent_stage() {
+            MigrationStage::Stage0Roots => MigrationStage::Stage1NodeChildren,
+            MigrationStage::Stage1NodeChildren => MigrationStage::Stage2ScopedChildren,
+            MigrationStage::Stage2ScopedChildren => MigrationStage::Stage3SessionChildren,
+            MigrationStage::Stage3SessionChildren | MigrationStage::Stage4LeafChildren => {
+                MigrationStage::Stage4LeafChildren
+            }
         }
     }
 }
@@ -76,183 +100,44 @@ pub fn parent_field_precedes_stage(field: ParentField, child_stage: MigrationSta
     field.parent_stage().rank() < child_stage.rank()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GatedResourceSpec {
-    pub resource: &'static str,
+    pub resource: String,
     pub parent_field: ParentField,
-    pub policy_relation: &'static str,
-    pub parent_resource: &'static str,
-    pub required_permission: &'static str,
+    pub policy_relation: String,
+    pub parent_resource: String,
+    pub required_permission: String,
     pub stage: MigrationStage,
 }
 
-pub const RC9_GATED_RESOURCES: &[GatedResourceSpec] = &[
-    GatedResourceSpec {
-        resource: "tenants",
-        parent_field: ParentField::NodeId,
-        policy_relation: "parent",
-        parent_resource: "nodes",
-        required_permission: "create_tenant",
-        stage: MigrationStage::Stage1NodeChildren,
-    },
-    GatedResourceSpec {
-        resource: "tenant_registrations",
-        parent_field: ParentField::NodeId,
-        policy_relation: "parent",
-        parent_resource: "nodes",
-        required_permission: "update",
-        stage: MigrationStage::Stage1NodeChildren,
-    },
-    GatedResourceSpec {
-        resource: "shared_inference_backends",
-        parent_field: ParentField::NodeId,
-        policy_relation: "parent",
-        parent_resource: "nodes",
-        required_permission: "update",
-        stage: MigrationStage::Stage1NodeChildren,
-    },
-    GatedResourceSpec {
-        resource: "secret_configuration",
-        parent_field: ParentField::NodeId,
-        policy_relation: "parent",
-        parent_resource: "nodes",
-        required_permission: "update",
-        stage: MigrationStage::Stage1NodeChildren,
-    },
-    GatedResourceSpec {
-        resource: "command_task_runs",
-        parent_field: ParentField::NodeId,
-        policy_relation: "parent",
-        parent_resource: "nodes",
-        required_permission: "update",
-        stage: MigrationStage::Stage1NodeChildren,
-    },
-    GatedResourceSpec {
-        resource: "owed_deliveries",
-        parent_field: ParentField::NodeId,
-        policy_relation: "parent",
-        parent_resource: "nodes",
-        required_permission: "attest",
-        stage: MigrationStage::Stage1NodeChildren,
-    },
-    GatedResourceSpec {
-        resource: "source_receipts",
-        parent_field: ParentField::NodeId,
-        policy_relation: "parent",
-        parent_resource: "nodes",
-        required_permission: "attest",
-        stage: MigrationStage::Stage1NodeChildren,
-    },
-    GatedResourceSpec {
-        resource: "tenant_secret_configuration",
-        parent_field: ParentField::OwningTenantId,
-        policy_relation: "parent",
-        parent_resource: "tenants",
-        required_permission: "delete",
-        stage: MigrationStage::Stage2ScopedChildren,
-    },
-    GatedResourceSpec {
-        resource: "source_files",
-        parent_field: ParentField::WorkspaceId,
-        policy_relation: "parent",
-        parent_resource: "source_workspaces",
-        required_permission: "update",
-        stage: MigrationStage::Stage2ScopedChildren,
-    },
-    GatedResourceSpec {
-        resource: "sessions",
-        parent_field: ParentField::AgentId,
-        policy_relation: "parent",
-        parent_resource: "agents",
-        required_permission: "invoke",
-        stage: MigrationStage::Stage2ScopedChildren,
-    },
-    GatedResourceSpec {
-        resource: "goal_policies",
-        parent_field: ParentField::AgentId,
-        policy_relation: "parent",
-        parent_resource: "agents",
-        required_permission: "session_admin",
-        stage: MigrationStage::Stage2ScopedChildren,
-    },
-    GatedResourceSpec {
-        resource: "agent_children",
-        parent_field: ParentField::AgentId,
-        policy_relation: "parent",
-        parent_resource: "agents",
-        required_permission: "memory_write",
-        stage: MigrationStage::Stage2ScopedChildren,
-    },
-    GatedResourceSpec {
-        resource: "agent_memory",
-        parent_field: ParentField::AgentId,
-        policy_relation: "parent",
-        parent_resource: "agents",
-        required_permission: "memory_write",
-        stage: MigrationStage::Stage2ScopedChildren,
-    },
-    GatedResourceSpec {
-        resource: "agent_memory_facts",
-        parent_field: ParentField::AgentId,
-        policy_relation: "parent",
-        parent_resource: "agents",
-        required_permission: "memory_write",
-        stage: MigrationStage::Stage2ScopedChildren,
-    },
-    GatedResourceSpec {
-        resource: "session_access_grants",
-        parent_field: ParentField::FiledUnderId,
-        policy_relation: "session",
-        parent_resource: "sessions",
-        required_permission: "manage_access",
-        stage: MigrationStage::Stage3SessionChildren,
-    },
-    GatedResourceSpec {
-        resource: "delivered_requests",
-        parent_field: ParentField::FiledUnderId,
-        policy_relation: "session",
-        parent_resource: "sessions",
-        required_permission: "deliver",
-        stage: MigrationStage::Stage3SessionChildren,
-    },
-    GatedResourceSpec {
-        resource: "session_interrupts",
-        parent_field: ParentField::FiledUnderId,
-        policy_relation: "parent",
-        parent_resource: "sessions",
-        required_permission: "interrupt",
-        stage: MigrationStage::Stage3SessionChildren,
-    },
-    GatedResourceSpec {
-        resource: "goal_controls",
-        parent_field: ParentField::FiledUnderId,
-        policy_relation: "parent",
-        parent_resource: "sessions",
-        required_permission: "update",
-        stage: MigrationStage::Stage3SessionChildren,
-    },
-    GatedResourceSpec {
-        resource: "children",
-        parent_field: ParentField::FiledUnderId,
-        policy_relation: "parent",
-        parent_resource: "sessions",
-        required_permission: "update",
-        stage: MigrationStage::Stage3SessionChildren,
-    },
-    GatedResourceSpec {
-        resource: "goal_receipts",
-        parent_field: ParentField::ControlId,
-        policy_relation: "parent",
-        parent_resource: "goal_controls",
-        required_permission: "update",
-        stage: MigrationStage::Stage4LeafChildren,
-    },
-];
-
-pub fn gated_resource_spec(resource: &str) -> Option<&'static GatedResourceSpec> {
-    RC9_GATED_RESOURCES
+pub fn gated_resource_spec(resource_name: &str) -> Option<GatedResourceSpec> {
+    let parsed =
+        acp::policy_yaml::parse_policy_yaml(gents_protocol::schemas::AGENT_OWNERSHIP_POLICY)
+            .ok()?;
+    let resource = parsed
+        .resources
+        .into_iter()
+        .find(|r| r.name == resource_name)?;
+    let create_expr = resource.collection_create()?.trim();
+    if create_expr == "*" {
+        return None;
+    }
+    let (rel_name, required_perm) = create_expr.split_once("->")?;
+    let parent_res = resource
+        .relations
         .iter()
-        .find(|spec| spec.resource == resource)
+        .find(|r| r.name == rel_name)
+        .and_then(|r| r.types.first())
+        .map(String::as_str)?;
+    let parent_field = ParentField::for_parent_resource(parent_res)?;
+    Some(GatedResourceSpec {
+        resource: resource.name.clone(),
+        parent_field,
+        policy_relation: rel_name.to_owned(),
+        parent_resource: parent_res.to_owned(),
+        required_permission: required_perm.to_owned(),
+        stage: parent_field.child_stage(),
+    })
 }
 
 pub fn resource_stage(resource: &str) -> Option<MigrationStage> {
@@ -330,12 +215,12 @@ pub async fn check_migrated_create(
             return Ok(CreateGateVerdict::RefuseStageOrderViolation);
         }
         let Some(target_parent_id) =
-            doc_map.get(&(spec.parent_resource.to_owned(), old_parent_id.to_owned()))
+            doc_map.get(&(spec.parent_resource.clone(), old_parent_id.to_owned()))
         else {
             return Ok(CreateGateVerdict::RefuseOrphanParent);
         };
         if !acp
-            .is_doc_registered(policy_id, spec.parent_resource, target_parent_id)
+            .is_doc_registered(policy_id, &spec.parent_resource, target_parent_id)
             .await?
         {
             return Ok(CreateGateVerdict::RefuseOrphanParent);
@@ -343,9 +228,9 @@ pub async fn check_migrated_create(
         let allowed = acp
             .check_named_permission(
                 actor,
-                spec.required_permission,
+                &spec.required_permission,
                 policy_id,
-                spec.parent_resource,
+                &spec.parent_resource,
                 target_parent_id,
             )
             .await?;

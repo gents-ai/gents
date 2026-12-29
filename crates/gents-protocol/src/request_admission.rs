@@ -426,6 +426,10 @@ pub struct AgentRequestAdmissionWire<'a> {
 }
 
 impl AgentRequestAdmissionRecord {
+    pub fn encode_signature(signature: &[u8]) -> String {
+        bs58::encode(signature).into_string()
+    }
+
     pub fn local_self(signer_did: impl Into<String>) -> Self {
         Self {
             kind: AgentRequestAdmissionKind::LocalSelf,
@@ -1287,7 +1291,7 @@ impl AgentRequestCreate {
         text(
             &mut fields,
             "admission_signature",
-            &bs58::encode(&self.admission.signature).into_string(),
+            &AgentRequestAdmissionRecord::encode_signature(&self.admission.signature),
         );
         optional_text(
             &mut fields,

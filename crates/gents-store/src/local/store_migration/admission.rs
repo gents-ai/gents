@@ -8,16 +8,20 @@ use super::deployment::{
     DeploymentMigrationVerdict, HomeDeployment, InvocationMode, JournalState, ObservedDeployment,
     PendingRoleSwitch, StartupDecision, StoreStatus,
 };
-use super::journal::{exists_no_symlink, load_journal, retired_path, staging_path};
+#[cfg(feature = "http-server")]
+use super::fs_ops::verify_store_lock_matches;
+use super::journal::{
+    abort_staging_clean, exists_no_symlink, load_journal, retired_path, staging_path,
+};
 use super::manifest::{inspect_manifest, read_versioned_manifest, LegacyStoreManifest};
 use super::plan::{rc9_upgrade_plan, UpgradePlan};
 #[cfg(feature = "http-server")]
 use super::replay::{stage_and_verify_rebuild, MigrationExecutionContext, StagedMigrationReport};
 #[cfg(feature = "http-server")]
-use super::{begin_staged_migration, run_staged_migration, CustodyVerdict, StoreMigrationError};
+use super::{begin_staged_migration, run_staged_migration};
 use super::{
     open_disposition, AcpProvider, Lineage, MigrationPhase, OpenDisposition, Result,
-    LINEAGE_VERSION, MARKER_PREFIX, STORE_CONTRACT_VERSION,
+    StoreMigrationError, LINEAGE_VERSION, MARKER_PREFIX, STORE_CONTRACT_VERSION,
 };
 
 pub(crate) fn classify_markers(current: u64, names: &[String]) -> (Lineage, Option<u64>) {
@@ -229,21 +233,89 @@ pub fn inspect_startup_admission(
 pub fn home_admits_automatic_migration(home: &Path) -> bool {
     let data = crate::local::home::default_data_dir(home);
     let inspection = inspect_startup_admission(&data, InvocationMode::AutomaticOnStart, true);
-    matches!(
-        inspection.decision,
-        StartupDecision::RunAutomaticStagedMigration
-            | StartupDecision::ResumeStagedMigration
-            | StartupDecision::OpenAndFinishMigration
-    )
+    inspection.decision.admits_automatic_start()
+        && inspection.decision != StartupDecision::OpenDirectly
+}
+
+pub fn startup_decision_error(
+    data: &Path,
+    inspection: &StartupInspection,
+) -> Option<StoreMigrationError> {
+    match inspection.decision {
+        StartupDecision::OpenDirectly
+        | StartupDecision::OpenAndFinishMigration
+        | StartupDecision::RunAutomaticStagedMigration
+        | StartupDecision::RunExplicitStagedMigration
+        | StartupDecision::ResumeStagedMigration => None,
+        StartupDecision::RefuseSharedVeraUnsupported => {
+            let verdict = inspection
+                .deployment_verdict
+                .unwrap_or(DeploymentMigrationVerdict::RefuseSharedActiveRequiresRePair);
+            Some(StoreMigrationError::DeploymentRefused(verdict))
+        }
+        StartupDecision::RefuseSoloVeraUnsupported => {
+            let verdict = inspection
+                .deployment_verdict
+                .unwrap_or(DeploymentMigrationVerdict::RefuseSoloVeraUnsupported);
+            Some(StoreMigrationError::DeploymentRefused(verdict))
+        }
+        StartupDecision::RefuseMissingUserSigner => {
+            Some(StoreMigrationError::OwnerCustodyRefused {
+                doc_id: data.display().to_string(),
+                verdict: super::CustodyVerdict::RefuseUserCustodyUnavailable,
+            })
+        }
+        StartupDecision::RefuseOlderUnsupported
+        | StartupDecision::RefuseNewer
+        | StartupDecision::RefuseCorrupt => {
+            #[cfg(feature = "embedded-node")]
+            if let Err(err) = crate::local::backend_protection::refuse_other_lineage(data) {
+                return Some(StoreMigrationError::Backend(err));
+            }
+            Some(StoreMigrationError::InconsistentPaths {
+                data: data.to_path_buf(),
+            })
+        }
+    }
+}
+
+/// Evaluates automatic startup admission for `data` without taking a lock or
+/// mutating disk. Returns `Ok(true)` when automatic staged migration or crash
+/// resume must run before opening the store, `Ok(false)` to open directly.
+pub fn admit_startup_store(data: &Path) -> Result<bool> {
+    let inspection = inspect_startup_admission(data, InvocationMode::AutomaticOnStart, true);
+    match inspection.decision {
+        StartupDecision::OpenDirectly | StartupDecision::OpenAndFinishMigration => {
+            if !exists_no_symlink(data)? || !data.is_dir() {
+                return Err(StoreMigrationError::SourceStoreAbsent {
+                    path: data.to_path_buf(),
+                });
+            }
+            #[cfg(feature = "embedded-node")]
+            crate::local::backend_protection::refuse_other_lineage(data)?;
+            Ok(false)
+        }
+        StartupDecision::RunAutomaticStagedMigration | StartupDecision::ResumeStagedMigration => {
+            Ok(true)
+        }
+        _ => Err(
+            startup_decision_error(data, &inspection).unwrap_or_else(|| {
+                StoreMigrationError::InconsistentPaths {
+                    data: data.to_path_buf(),
+                }
+            }),
+        ),
+    }
 }
 
 #[cfg(feature = "http-server")]
 pub async fn execute_staged_migration(
     data: &Path,
-    _lock: &crate::local::home::StoreLock,
+    lock: &crate::local::home::StoreLock,
     invocation: InvocationMode,
     ctx: &MigrationExecutionContext,
 ) -> Result<Option<StagedMigrationReport>> {
+    verify_store_lock_matches(data, lock)?;
     let inspection = inspect_startup_admission(data, invocation, ctx.user_custody_held);
     match inspection.decision {
         StartupDecision::OpenDirectly | StartupDecision::OpenAndFinishMigration => {
@@ -251,6 +323,11 @@ pub async fn execute_staged_migration(
         }
         StartupDecision::RunAutomaticStagedMigration
         | StartupDecision::RunExplicitStagedMigration => {
+            if let Some(verdict) = inspection.deployment_verdict {
+                if !verdict.admits_local_staged_execution() {
+                    return Err(StoreMigrationError::DeploymentRefused(verdict));
+                }
+            }
             let plan = inspection.upgrade_plan.ok_or_else(|| {
                 let (from_lineage, from_contract) = inspection
                     .source_manifest
@@ -271,42 +348,20 @@ pub async fn execute_staged_migration(
             )?;
         }
         StartupDecision::ResumeStagedMigration => {}
-        StartupDecision::RefuseSharedVeraUnsupported => {
-            let verdict = inspection
-                .deployment_verdict
-                .unwrap_or(DeploymentMigrationVerdict::RefuseSharedActiveRequiresRePair);
-            return Err(StoreMigrationError::DeploymentRefused(verdict));
-        }
-        StartupDecision::PromptExplicitMigrate => {
-            return Err(StoreMigrationError::UnsupportedDeployment {
-                reason: "Solo Vera homes require explicit `gents migrate` rather than automatic startup migration".to_owned(),
-            });
-        }
-        StartupDecision::RefuseMissingUserSigner => {
-            return Err(StoreMigrationError::OwnerCustodyRefused {
-                doc_id: data.display().to_string(),
-                verdict: CustodyVerdict::RefuseUserCustodyUnavailable,
-            });
-        }
-        StartupDecision::RefuseOlderUnsupported
-        | StartupDecision::RefuseNewer
-        | StartupDecision::RefuseCorrupt => {
-            let (from_lineage, from_contract) = inspection
-                .source_manifest
-                .as_ref()
-                .map_or((0, 0), |m| (m.lineage, m.contract_version));
-            return Err(StoreMigrationError::NoUpgradePath {
-                from_lineage,
-                from_contract,
-                to_lineage: LINEAGE_VERSION,
-                to_contract: STORE_CONTRACT_VERSION,
-            });
+        _ => {
+            return Err(
+                startup_decision_error(data, &inspection).unwrap_or_else(|| {
+                    StoreMigrationError::InconsistentPaths {
+                        data: data.to_path_buf(),
+                    }
+                }),
+            );
         }
     }
 
     let report = std::sync::Arc::new(std::sync::Mutex::new(None::<StagedMigrationReport>));
     let ctx_ref = ctx;
-    run_staged_migration::<_, _, StoreMigrationError>(data, |source, stage| {
+    let run_result = run_staged_migration::<_, _, StoreMigrationError>(data, |source, stage| {
         let report_slot = std::sync::Arc::clone(&report);
         async move {
             let staged_report = stage_and_verify_rebuild(&source, &stage, ctx_ref).await?;
@@ -316,7 +371,18 @@ pub async fn execute_staged_migration(
             Ok(())
         }
     })
-    .await?;
+    .await;
+
+    if let Err(error) = run_result {
+        if let Ok(Some(journal)) = load_journal(data) {
+            if journal.phase == MigrationPhase::Staging
+                && !exists_no_symlink(&retired_path(data)).unwrap_or(true)
+            {
+                let _ = abort_staging_clean(data);
+            }
+        }
+        return Err(error);
+    }
 
     let final_report = report.lock().ok().and_then(|mut guard| guard.take());
     Ok(final_report)

@@ -1,9 +1,11 @@
-use std::fs::{self, File};
+use std::fs;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+pub use super::fs_ops::{compute_source_digest, copy_store_tree, copy_store_tree_scratch};
+pub(crate) use super::fs_ops::{exists_no_symlink, sync_directory};
 use super::{
     change_rule, may_finish, migration_step, ChangeHandling, ChangeKind, MigrationAction,
     MigrationPhase, Result, StoreMigrationError, MIGRATION_JOURNAL_VERSION,
@@ -17,6 +19,8 @@ pub struct StagedMigrationJournal {
     pub to_lineage: u64,
     pub change_kind: ChangeKind,
     pub phase: MigrationPhase,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_digest: Option<String>,
 }
 
 fn sibling(data: &Path, suffix: &str) -> PathBuf {
@@ -37,41 +41,14 @@ pub fn retired_path(data: &Path) -> PathBuf {
     sibling(data, ".migration-source")
 }
 
+pub fn export_scratch_path(data: &Path) -> PathBuf {
+    sibling(data, ".migration-export")
+}
+
 fn parent_dir(path: &Path) -> &Path {
     path.parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."))
-}
-
-pub(crate) fn sync_directory(path: &Path) -> Result<()> {
-    #[cfg(unix)]
-    File::open(path)
-        .and_then(|file| file.sync_all())
-        .map_err(|source| StoreMigrationError::SyncDirectory {
-            path: path.to_path_buf(),
-            source,
-        })?;
-    #[cfg(not(unix))]
-    let _ = path;
-    Ok(())
-}
-
-pub(crate) fn exists_no_symlink(path: &Path) -> Result<bool> {
-    match fs::symlink_metadata(path) {
-        Ok(metadata) => {
-            if metadata.file_type().is_symlink() {
-                return Err(StoreMigrationError::SymlinkPath {
-                    path: path.to_path_buf(),
-                });
-            }
-            Ok(true)
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(source) => Err(StoreMigrationError::Inspect {
-            path: path.to_path_buf(),
-            source,
-        }),
-    }
 }
 
 pub fn load_journal(data: &Path) -> Result<Option<StagedMigrationJournal>> {
@@ -126,6 +103,10 @@ pub fn abort_staging_clean(data: &Path) -> Result<()> {
         fs::remove_dir_all(&stage)?;
         sync_directory(parent_dir(&stage))?;
     }
+    let export_scratch = export_scratch_path(data);
+    if exists_no_symlink(&export_scratch)? {
+        let _ = fs::remove_dir_all(&export_scratch);
+    }
     fs::remove_file(journal_path(data))?;
     sync_directory(parent_dir(data))
 }
@@ -159,6 +140,10 @@ pub fn begin_staged_migration(
             path: data.to_path_buf(),
         });
     }
+    let export_scratch = export_scratch_path(data);
+    if exists_no_symlink(&export_scratch)? {
+        fs::remove_dir_all(&export_scratch)?;
+    }
     if exists_no_symlink(&staging_path(data))? || exists_no_symlink(&retired_path(data))? {
         return Err(StoreMigrationError::UnrecordedArtifacts {
             data: data.to_path_buf(),
@@ -171,6 +156,7 @@ pub fn begin_staged_migration(
         to_lineage,
         change_kind,
         phase: MigrationPhase::Staging,
+        source_digest: None,
     };
     save_journal(data, &journal, true)?;
     Ok(journal)
@@ -205,26 +191,80 @@ where
     let mut journal = load_journal(data)?.ok_or_else(|| StoreMigrationError::NotBegun {
         data: data.to_path_buf(),
     })?;
+    let mut stale_resets = 0u8;
     loop {
         match next_action(data, journal.phase)? {
             MigrationAction::StageAndTransform => {
                 let stage = staging_path(data);
-                if exists_no_symlink(&stage)? {
-                    fs::remove_dir_all(&stage).map_err(StoreMigrationError::from)?;
-                }
-                fs::create_dir(&stage).map_err(StoreMigrationError::from)?;
-                if let Err(error) = stage_and_verify(data.to_path_buf(), stage.clone()).await {
-                    if exists_no_symlink(&stage).unwrap_or(false) {
-                        let _ = fs::remove_dir_all(&stage);
+                let stage_clean = stage.clone();
+                nuclei::task::spawn_blocking(move || -> Result<()> {
+                    if exists_no_symlink(&stage_clean)? {
+                        fs::remove_dir_all(&stage_clean)?;
                     }
+                    fs::create_dir(&stage_clean)?;
+                    Ok(())
+                })
+                .join()
+                .await
+                .map_err(|e| StoreMigrationError::Join(e.to_string()))??;
+                if let Err(error) = stage_and_verify(data.to_path_buf(), stage.clone()).await {
+                    let stage_drop = stage.clone();
+                    let _ = nuclei::task::spawn_blocking(move || {
+                        if exists_no_symlink(&stage_drop).unwrap_or(false) {
+                            let _ = fs::remove_dir_all(&stage_drop);
+                        }
+                    })
+                    .join()
+                    .await;
                     return Err(error);
                 }
-                sync_directory(&stage)?;
-                sync_directory(parent_dir(&stage))?;
+                let data_check = data.to_path_buf();
+                let stage_sync = stage.clone();
+                let digest_after = nuclei::task::spawn_blocking(move || -> Result<String> {
+                    sync_directory(&stage_sync)?;
+                    sync_directory(parent_dir(&stage_sync))?;
+                    compute_source_digest(&data_check)
+                })
+                .join()
+                .await
+                .map_err(|e| StoreMigrationError::Join(e.to_string()))??;
                 journal.phase = MigrationPhase::Verified;
+                journal.source_digest = Some(digest_after);
                 save_journal(data, &journal, false)?;
             }
             MigrationAction::RetireSource => {
+                if let Some(expected_digest) = journal.source_digest.as_deref() {
+                    let data_check = data.to_path_buf();
+                    let observed =
+                        nuclei::task::spawn_blocking(move || compute_source_digest(&data_check))
+                            .join()
+                            .await
+                            .map_err(|e| StoreMigrationError::Join(e.to_string()))??;
+                    if observed != expected_digest {
+                        if stale_resets >= 1 {
+                            return Err(StoreMigrationError::InconsistentPaths {
+                                data: data.to_path_buf(),
+                            }
+                            .into());
+                        }
+                        stale_resets += 1;
+                        let stage_wipe = staging_path(data);
+                        nuclei::task::spawn_blocking(move || -> Result<()> {
+                            if exists_no_symlink(&stage_wipe)? {
+                                fs::remove_dir_all(&stage_wipe)?;
+                                sync_directory(parent_dir(&stage_wipe))?;
+                            }
+                            Ok(())
+                        })
+                        .join()
+                        .await
+                        .map_err(|e| StoreMigrationError::Join(e.to_string()))??;
+                        journal.phase = MigrationPhase::Staging;
+                        journal.source_digest = None;
+                        save_journal(data, &journal, false)?;
+                        continue;
+                    }
+                }
                 fs::rename(data, retired_path(data)).map_err(StoreMigrationError::from)?;
                 sync_directory(parent_dir(data))?;
             }
@@ -266,26 +306,10 @@ pub fn finish_staged_migration(data: &Path, target_accepted: bool) -> Result<()>
         fs::remove_dir_all(&retired)?;
         sync_directory(parent_dir(&retired))?;
     }
+    let export_scratch = export_scratch_path(data);
+    if exists_no_symlink(&export_scratch)? {
+        let _ = fs::remove_dir_all(&export_scratch);
+    }
     fs::remove_file(journal_path(data))?;
     sync_directory(parent_dir(data))
-}
-
-pub fn copy_store_tree(source: &Path, destination: &Path) -> Result<()> {
-    for entry in fs::read_dir(source)? {
-        let entry = entry?;
-        let target = destination.join(entry.file_name());
-        let metadata = fs::symlink_metadata(entry.path())?;
-        if metadata.is_dir() {
-            fs::create_dir(&target)?;
-            copy_store_tree(&entry.path(), &target)?;
-            fs::set_permissions(&target, metadata.permissions())?;
-            sync_directory(&target)?;
-        } else if metadata.is_file() {
-            fs::copy(entry.path(), &target)?;
-            File::open(&target)?.sync_all()?;
-        } else {
-            return Err(StoreMigrationError::SpecialFile { path: entry.path() });
-        }
-    }
-    sync_directory(destination)
 }

@@ -97,6 +97,33 @@ pub enum StoreMigrationError {
     AttachmentExtraction { session_id: String, reason: String },
     #[error("conflicting inline attachment payload for session {session_id} digest {digest}")]
     ConflictingAttachmentPayload { session_id: String, digest: String },
+    #[error("staged migration requires the matching held store lock for {}", data.display())]
+    LockMismatch { data: PathBuf },
+    #[error("source store {} has unsettled ephemeral rows in {collection} ({count} rows)", data.display())]
+    UnsettledEphemeralWork {
+        data: PathBuf,
+        collection: String,
+        count: usize,
+    },
+    #[error(
+        "unresolved legacy reference {collection}.{field} = {old_id} (expected {expected_target})"
+    )]
+    UnresolvedReference {
+        collection: String,
+        field: String,
+        old_id: String,
+        expected_target: String,
+    },
+    #[error("unknown wire value for {collection}.{field}: {value}")]
+    UnknownWireToken {
+        collection: String,
+        field: String,
+        value: String,
+    },
+    #[error("custom collection {collection}: {reason}")]
+    CustomCollection { collection: String, reason: String },
+    #[error("document {collection} {doc_id} has no native ACP owner")]
+    MissingDocumentOwner { collection: String, doc_id: String },
     #[error("exporting source store snapshot: {0}")]
     Export(String),
     #[error("replaying staged store: {0}")]
@@ -105,6 +132,9 @@ pub enum StoreMigrationError {
     SealStage(String),
     #[error("staged store verification failed: {0:?}")]
     VerificationFailed(VerifyOutcome),
+    #[cfg(feature = "embedded-node")]
+    #[error(transparent)]
+    Backend(#[from] crate::local::backend_protection::BackendProtectionError),
     #[error(transparent)]
     StorageBackend(#[from] crate::local::storage_backend::StorageBackendError),
     #[error(transparent)]

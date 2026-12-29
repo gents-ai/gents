@@ -156,7 +156,7 @@ def planPolicyBundleRotation
 migration. Every refusal is explicit and leaves the home untouched. -/
 inductive DeploymentMigrationVerdict where
   | admitLocal
-  | admitSoloVera
+  | refuseSoloVeraUnsupported
   | refuseProviderSwitch
   | refuseVeraUnavailable
   | refuseNodeKeyCannotSign
@@ -168,7 +168,7 @@ inductive DeploymentMigrationVerdict where
   deriving BEq, DecidableEq, Repr, Lean.ToJson
 
 def DeploymentMigrationVerdict.admitsLocalStagedExecution : DeploymentMigrationVerdict → Bool
-  | .admitLocal | .admitSoloVera => true
+  | .admitLocal => true
   | _ => false
 
 def DeploymentMigrationVerdict.requiresRePair : DeploymentMigrationVerdict → Bool
@@ -185,10 +185,11 @@ Refusal precedence:
 3. For `.local`: always admitted (independent of Vera build availability).
 4. For Vera modes: requires `veraAvailable`, `nodeKeySigns`, and an intact
    recorded deployment (`deploymentIntact`, matching `DocumentAcpChoice.reopen`).
-5. Among intact Vera modes: only `.soloVera` admits local staged execution;
-   `.sharedVeraActive` and `.sharedVeraBackup` explicitly refuse and direct
-   re-pairing; `.sharedVeraExternalHost` and `.sharedVeraExternalFollower`
-   refuse as external-cluster-governed. -/
+5. Among intact Vera modes: `.soloVera` fails closed with
+   `refuseSoloVeraUnsupported` until User-signed Vera consensus replay is
+   implemented; `.sharedVeraActive` and `.sharedVeraBackup` explicitly refuse
+   and direct re-pairing; `.sharedVeraExternalHost` and
+   `.sharedVeraExternalFollower` refuse as external-cluster-governed. -/
 def admitDeploymentMigration
     (mode : DeploymentMode)
     (requestedProvider : StoreMigration.AcpProvider)
@@ -206,7 +207,7 @@ def admitDeploymentMigration
       if !veraAvailable then .refuseVeraUnavailable
       else if !nodeKeySigns then .refuseNodeKeyCannotSign
       else if !deploymentIntact then .refuseDeploymentDamaged
-      else .admitSoloVera
+      else .refuseSoloVeraUnsupported
     | .sharedVeraActive =>
       if !veraAvailable then .refuseVeraUnavailable
       else if !nodeKeySigns then .refuseNodeKeyCannotSign
@@ -294,12 +295,12 @@ theorem external_vera_refuses_as_external_cluster
   revert hExt
   cases mode <;> cases veraAvailable <;> cases nodeKeySigns <;> cases deploymentIntact <;> decide
 
-theorem solo_vera_admission_requires_intact_signing_vera_and_no_pending
+theorem solo_vera_refused_until_user_signed_vera_replay_supported
     (mode : DeploymentMode) (requested : StoreMigration.AcpProvider)
     (veraAvailable nodeKeySigns deploymentIntact : Bool)
     (pendingSwitch : DeviceRole.Pending) (pendingHandover : Bool)
     (h : admitDeploymentMigration mode requested veraAvailable nodeKeySigns deploymentIntact
-      pendingSwitch pendingHandover = .admitSoloVera) :
+      pendingSwitch pendingHandover = .refuseSoloVeraUnsupported) :
     mode = .soloVera ∧ requested = .vera ∧ veraAvailable = true ∧
       nodeKeySigns = true ∧ deploymentIntact = true ∧
       pendingSwitch = .none ∧ pendingHandover = false := by

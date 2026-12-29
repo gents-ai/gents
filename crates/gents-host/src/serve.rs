@@ -572,7 +572,8 @@ async fn serve_foreground(
         .data_dir
         .clone()
         .unwrap_or_else(|| default_data_dir(&home_dir));
-    let needs_staged_migration = admit_startup_store(&home_dir, &data_dir).await?;
+    let needs_staged_migration =
+        gents_store::local::store_migration::admit_startup_store(&data_dir)?;
     let prune_home = home_dir.clone();
     match nuclei::task::spawn_blocking(move || {
         gents_service::service_update::prune_stale_updates_on_startup(&prune_home)
@@ -1868,68 +1869,6 @@ async fn shutdown_claimed_node(
 struct ServerIdentity {
     identity: Arc<dyn NodeIdentity>,
     node_identity_did: Option<String>,
-}
-
-async fn admit_startup_store(home_dir: &Path, data_dir: &Path) -> Result<bool> {
-    use gents_store::local::store_migration::{
-        inspect_startup_admission, CustodyVerdict, DeploymentMigrationVerdict, InvocationMode,
-        JournalState, StartupDecision, StoreMigrationError,
-    };
-
-    let inspection = inspect_startup_admission(data_dir, InvocationMode::AutomaticOnStart, true);
-    match inspection.decision {
-        StartupDecision::OpenDirectly | StartupDecision::OpenAndFinishMigration => {
-            anyhow::ensure!(
-                nuclei::fs::metadata(data_dir)
-                    .await
-                    .is_ok_and(|metadata| metadata.is_dir()),
-                "the initialized data directory {} is unavailable",
-                data_dir.display()
-            );
-            gents_store::local::backend_protection::refuse_other_lineage(data_dir)?;
-            Ok(false)
-        }
-        StartupDecision::RunAutomaticStagedMigration | StartupDecision::ResumeStagedMigration => {
-            Ok(true)
-        }
-        StartupDecision::RunExplicitStagedMigration | StartupDecision::PromptExplicitMigrate => {
-            anyhow::bail!(
-                "This Solo Vera home requires explicit store migration before starting. \
-                 Stop any running runtime and run: gents migrate --home {}",
-                home_dir.display()
-            );
-        }
-        StartupDecision::RefuseSharedVeraUnsupported => {
-            let verdict = inspection
-                .deployment_verdict
-                .unwrap_or(DeploymentMigrationVerdict::RefuseSharedActiveRequiresRePair);
-            Err(StoreMigrationError::DeploymentRefused(verdict).into())
-        }
-        StartupDecision::RefuseMissingUserSigner => Err(StoreMigrationError::OwnerCustodyRefused {
-            doc_id: data_dir.display().to_string(),
-            verdict: CustodyVerdict::RefuseUserCustodyUnavailable,
-        }
-        .into()),
-        StartupDecision::RefuseNewer
-        | StartupDecision::RefuseOlderUnsupported
-        | StartupDecision::RefuseCorrupt => {
-            if inspection.journal == JournalState::Absent
-                && !nuclei::fs::metadata(data_dir)
-                    .await
-                    .is_ok_and(|metadata| metadata.is_dir())
-            {
-                anyhow::bail!(
-                    "the initialized data directory {} is unavailable",
-                    data_dir.display()
-                );
-            }
-            gents_store::local::backend_protection::refuse_other_lineage(data_dir)?;
-            Err(StoreMigrationError::InconsistentPaths {
-                data: data_dir.to_path_buf(),
-            }
-            .into())
-        }
-    }
 }
 
 fn resolve_server_identity(

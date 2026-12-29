@@ -1,7 +1,11 @@
+use gents_protocol::output::TerminalOutput;
+use gents_protocol::request_input::RequestInput;
+use gents_protocol::request_lifecycle::RequestLifecycleState;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::UpgradePlan;
+use crate::local::store_migration::{Result, StoreMigrationError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -45,37 +49,38 @@ pub enum RequestLifecycle {
     Interrupted,
 }
 
-impl RequestLifecycle {
-    pub fn parse_wire(raw: &str) -> Option<Self> {
-        match raw {
-            "workspace_binding_pending" => Some(Self::WorkspaceBindingPending),
-            "pending" => Some(Self::Pending),
-            "claimed" => Some(Self::Claimed),
-            "processing" => Some(Self::Processing),
-            "waiting_for_backend" => Some(Self::WaitingForBackend),
-            "resuming_backend" => Some(Self::ResumingBackend),
-            "completed" => Some(Self::Completed),
-            "failed" => Some(Self::Failed),
-            "superseded" => Some(Self::Superseded),
-            "dead" => Some(Self::Dead),
-            "interrupted" => Some(Self::Interrupted),
-            _ => None,
+impl From<RequestLifecycleState> for RequestLifecycle {
+    fn from(value: RequestLifecycleState) -> Self {
+        match value {
+            RequestLifecycleState::WorkspaceBindingPending => Self::WorkspaceBindingPending,
+            RequestLifecycleState::Pending => Self::Pending,
+            RequestLifecycleState::Claimed => Self::Claimed,
+            RequestLifecycleState::Processing => Self::Processing,
+            RequestLifecycleState::WaitingForBackend => Self::WaitingForBackend,
+            RequestLifecycleState::ResumingBackend => Self::ResumingBackend,
+            RequestLifecycleState::Completed => Self::Completed,
+            RequestLifecycleState::Failed => Self::Failed,
+            RequestLifecycleState::Superseded => Self::Superseded,
+            RequestLifecycleState::Dead => Self::Dead,
+            RequestLifecycleState::Interrupted => Self::Interrupted,
         }
     }
+}
 
-    pub fn as_wire(self) -> &'static str {
+impl RequestLifecycle {
+    pub fn to_protocol(self) -> RequestLifecycleState {
         match self {
-            Self::WorkspaceBindingPending => "workspace_binding_pending",
-            Self::Pending => "pending",
-            Self::Claimed => "claimed",
-            Self::Processing => "processing",
-            Self::WaitingForBackend => "waiting_for_backend",
-            Self::ResumingBackend => "resuming_backend",
-            Self::Completed => "completed",
-            Self::Failed => "failed",
-            Self::Superseded => "superseded",
-            Self::Dead => "dead",
-            Self::Interrupted => "interrupted",
+            Self::WorkspaceBindingPending => RequestLifecycleState::WorkspaceBindingPending,
+            Self::Pending => RequestLifecycleState::Pending,
+            Self::Claimed => RequestLifecycleState::Claimed,
+            Self::Processing => RequestLifecycleState::Processing,
+            Self::WaitingForBackend => RequestLifecycleState::WaitingForBackend,
+            Self::ResumingBackend => RequestLifecycleState::ResumingBackend,
+            Self::Completed => RequestLifecycleState::Completed,
+            Self::Failed => RequestLifecycleState::Failed,
+            Self::Superseded => RequestLifecycleState::Superseded,
+            Self::Dead => RequestLifecycleState::Dead,
+            Self::Interrupted => RequestLifecycleState::Interrupted,
         }
     }
 }
@@ -116,22 +121,69 @@ pub fn normalize_in_flight_request(state: RequestLifecycle) -> NormalizedRequest
     }
 }
 
-pub fn normalize_request_row(fields: &mut Map<String, Value>) {
+pub fn normalize_request_row(fields: &mut Map<String, Value>) -> Result<bool> {
+    if let Some(obj) = fields.get_mut("input").and_then(Value::as_object_mut) {
+        obj.remove("question_reply");
+    }
     let Some(raw) = fields.get("lifecycle_state").and_then(Value::as_str) else {
-        return;
+        return Ok(false);
     };
-    let Some(state) = RequestLifecycle::parse_wire(raw) else {
-        return;
-    };
-    let normalized = normalize_in_flight_request(state);
+    let parsed =
+        RequestLifecycleState::parse(raw).map_err(|_| StoreMigrationError::UnknownWireToken {
+            collection: "AgentRequest".to_owned(),
+            field: "lifecycle_state".to_owned(),
+            value: raw.to_owned(),
+        })?;
+    let normalized = normalize_in_flight_request(RequestLifecycle::from(parsed));
     if normalized.cleared_lease {
         fields.insert(
             "lifecycle_state".to_owned(),
-            Value::String(normalized.lifecycle.as_wire().to_owned()),
+            Value::String(normalized.lifecycle.to_protocol().as_str().to_owned()),
         );
         fields.insert("execution_generation".to_owned(), Value::Null);
         fields.insert("execution_lease_expires_at".to_owned(), Value::Null);
         fields.insert("execution_lease_secs".to_owned(), Value::Null);
         fields.insert("workspace_binding_revision".to_owned(), Value::Null);
+        if normalized.lifecycle == RequestLifecycle::Interrupted {
+            if fields.get("terminal_output").is_none_or(Value::is_null) {
+                fields.insert(
+                    "terminal_output".to_owned(),
+                    serde_json::to_value(TerminalOutput::NoMessage)?,
+                );
+            }
+            if fields
+                .get("terminalized_at")
+                .and_then(Value::as_str)
+                .is_none_or(str::is_empty)
+            {
+                fields.insert(
+                    "terminalized_at".to_owned(),
+                    Value::String(chrono::Utc::now().to_rfc3339()),
+                );
+            }
+            if fields
+                .get("failure_reason")
+                .and_then(Value::as_str)
+                .is_none_or(str::is_empty)
+            {
+                fields.insert(
+                    "failure_reason".to_owned(),
+                    Value::String("interrupted during store migration".to_owned()),
+                );
+            }
+        }
     }
+    Ok(normalized.mutated)
+}
+
+pub fn validate_request_input(input: &Value) -> Result<()> {
+    if input.is_null() {
+        return Ok(());
+    }
+    let _: RequestInput = serde_json::from_value(input.clone()).map_err(|error| {
+        StoreMigrationError::Replay(format!(
+            "migrated AgentRequest.input failed RequestInput decode: {error}"
+        ))
+    })?;
+    Ok(())
 }

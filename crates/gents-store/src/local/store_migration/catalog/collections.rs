@@ -55,8 +55,8 @@ macro_rules! define_collections {
 
 define_collections! {
     AccountDeviceGroup => "AccountDeviceGroup", Durable, 0, Some("device_groups");
-    IsolatedWorkspace => "IsolatedWorkspace", Durable, 0, Some("workspaces");
-    Network => "Network", Durable, 0, Some("enrollment_records");
+    IsolatedWorkspace => "IsolatedWorkspace", Durable, 2, Some("workspaces");
+    Network => "Network", Durable, 1, Some("enrollment_records");
     Node => "Node", Durable, 0, Some("nodes");
     SourceWorkspace => "SourceWorkspace", Durable, 0, Some("source_workspaces");
     Agent => "Agent", Durable, 1, Some("agents");
@@ -143,7 +143,7 @@ define_collections! {
     AgentSessionInterrupt => "AgentSessionInterrupt", Durable, 3, Some("session_interrupts");
     Attachment => "Attachment", Durable, 3, Some("children");
     GoalCreationClaim => "GoalCreationClaim", EphemeralDrop, 3, Some("children");
-    RenderedRequestBlock => "RenderedRequestBlock", ReindexableDrop, 3, Some("children");
+    RenderedRequestBlock => "RenderedRequestBlock", Durable, 3, Some("children");
     SessionAccessGrant => "SessionAccessGrant", Durable, 3, Some("session_access_grants");
     SessionSearchChunk => "SessionSearchChunk", ReindexableDrop, 3, Some("children");
     AgentRequest => "AgentRequest", Durable, 4, Some("delivered_requests");
@@ -161,9 +161,9 @@ define_collections! {
     Goal => "Goal", Durable, 5, Some("children");
     GoalObservation => "GoalObservation", Durable, 5, Some("children");
     InferenceCall => "InferenceCall", Durable, 5, Some("children");
-    ProviderContextReduction => "ProviderContextReduction", ReindexableDrop, 5, Some("children");
+    ProviderContextReduction => "ProviderContextReduction", Durable, 5, Some("children");
     PruneEntry => "PruneEntry", Durable, 5, Some("children");
-    RenderedRequest => "RenderedRequest", ReindexableDrop, 5, Some("children");
+    RenderedRequest => "RenderedRequest", Durable, 5, Some("children");
     SourceReceipt => "SourceReceipt", Durable, 5, Some("source_receipts");
     ToolFileChange => "ToolFileChange", Durable, 5, Some("file_images");
     ToolFileContent => "ToolFileContent", Durable, 5, Some("file_images");
@@ -172,7 +172,7 @@ define_collections! {
     WorkspaceReceipt => "WorkspaceReceipt", Durable, 5, Some("workspace_children");
     AgentToolControlClaim => "AgentToolControlClaim", EphemeralDrop, 6, Some("children");
     GoalStopPolicy => "GoalStopPolicy", Durable, 6, Some("goal_policies");
-    OwedDelivery => "OwedDelivery", EphemeralDrop, 6, Some("owed_deliveries");
+    OwedDelivery => "OwedDelivery", Durable, 6, Some("owed_deliveries");
     ToolFileInventory => "ToolFileInventory", ReindexableDrop, 6, Some("file_images");
     MailboxItem => "MailboxItem", RetiredDrop, 0, None;
 }

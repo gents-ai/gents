@@ -48,8 +48,8 @@ structure CollectionBinding where
 including settled deliveries and client journals. Retired types have no target binding. -/
 def binding : Collection → CollectionBinding
   | .accountDeviceGroup => ⟨.durable, 0, some "device_groups"⟩
-  | .isolatedWorkspace => ⟨.durable, 0, some "workspaces"⟩
-  | .network => ⟨.durable, 0, some "enrollment_records"⟩
+  | .isolatedWorkspace => ⟨.durable, 2, some "workspaces"⟩
+  | .network => ⟨.durable, 1, some "enrollment_records"⟩
   | .node => ⟨.durable, 0, some "nodes"⟩
   | .sourceWorkspace => ⟨.durable, 0, some "source_workspaces"⟩
   | .agent => ⟨.durable, 1, some "agents"⟩
@@ -136,7 +136,7 @@ def binding : Collection → CollectionBinding
   | .agentSessionInterrupt => ⟨.durable, 3, some "session_interrupts"⟩
   | .attachment => ⟨.durable, 3, some "children"⟩
   | .goalCreationClaim => ⟨.ephemeralDrop, 3, some "children"⟩
-  | .renderedRequestBlock => ⟨.reindexableDrop, 3, some "children"⟩
+  | .renderedRequestBlock => ⟨.durable, 3, some "children"⟩
   | .sessionAccessGrant => ⟨.durable, 3, some "session_access_grants"⟩
   | .sessionSearchChunk => ⟨.reindexableDrop, 3, some "children"⟩
   | .agentRequest => ⟨.durable, 4, some "delivered_requests"⟩
@@ -154,9 +154,9 @@ def binding : Collection → CollectionBinding
   | .goal => ⟨.durable, 5, some "children"⟩
   | .goalObservation => ⟨.durable, 5, some "children"⟩
   | .inferenceCall => ⟨.durable, 5, some "children"⟩
-  | .providerContextReduction => ⟨.reindexableDrop, 5, some "children"⟩
+  | .providerContextReduction => ⟨.durable, 5, some "children"⟩
   | .pruneEntry => ⟨.durable, 5, some "children"⟩
-  | .renderedRequest => ⟨.reindexableDrop, 5, some "children"⟩
+  | .renderedRequest => ⟨.durable, 5, some "children"⟩
   | .sourceReceipt => ⟨.durable, 5, some "source_receipts"⟩
   | .toolFileChange => ⟨.durable, 5, some "file_images"⟩
   | .toolFileContent => ⟨.durable, 5, some "file_images"⟩
@@ -165,7 +165,7 @@ def binding : Collection → CollectionBinding
   | .workspaceReceipt => ⟨.durable, 5, some "workspace_children"⟩
   | .agentToolControlClaim => ⟨.ephemeralDrop, 6, some "children"⟩
   | .goalStopPolicy => ⟨.durable, 6, some "goal_policies"⟩
-  | .owedDelivery => ⟨.ephemeralDrop, 6, some "owed_deliveries"⟩
+  | .owedDelivery => ⟨.durable, 6, some "owed_deliveries"⟩
   | .toolFileInventory => ⟨.reindexableDrop, 6, some "file_images"⟩
   | .mailboxItem => ⟨.retiredDrop, 0, none⟩
 

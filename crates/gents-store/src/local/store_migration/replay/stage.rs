@@ -1,0 +1,213 @@
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::Arc;
+
+use futures::FutureExt as _;
+use gents_protocol::schemas::HomePolicyIds;
+use rapidhash::RapidHashMap;
+
+use super::ownership::{grant_target_nac, load_target_schemas};
+use super::phase1::{execute_phase1_replay, Phase1Context};
+use super::phase2::execute_phase2_backfill;
+use super::verify_probes::{run_pre_seal_verification, VerificationInput};
+use super::{DerivedAgentEntry, MigrationExecutionContext, ResolvedCustomCollection, ResolvedDoc};
+use crate::local::backend_protection::{
+    configure_temporary_node, with_default_pool_held, BackendProtectionError,
+};
+use crate::local::document_acp::{self, VeraConnection};
+use crate::local::storage_backend::StoreMemory;
+use crate::local::store_key::persistent_builder;
+use crate::local::store_migration::attachments::ExtractedAttachment;
+use crate::local::store_migration::export::ToolFileVersion;
+use crate::local::store_migration::manifest::LegacyStoreManifest;
+use crate::local::store_migration::verify::VerifyChecks;
+use crate::local::store_migration::{Result, StoreMigrationError};
+
+pub(super) struct StageBuildInput<'a> {
+    pub(super) stage: &'a Path,
+    pub(super) manifest: &'a LegacyStoreManifest,
+    pub(super) nac_owner: &'a identity::Did,
+    pub(super) extra_nac_grants: &'a RapidHashMap<String, Vec<String>>,
+    pub(super) ordered_docs: &'a [ResolvedDoc],
+    pub(super) custom_collections: &'a [ResolvedCustomCollection],
+    pub(super) extracted_attachments: &'a [ExtractedAttachment],
+    pub(super) tool_file_versions: &'a RapidHashMap<String, Vec<ToolFileVersion>>,
+    pub(super) derived_agents: &'a RapidHashMap<String, DerivedAgentEntry>,
+    pub(super) ctx: &'a MigrationExecutionContext,
+    pub(super) connection: &'a VeraConnection,
+    pub(super) target_ids: &'static HomePolicyIds,
+}
+
+fn compute_independent_expected_counts(
+    ordered_docs: &[ResolvedDoc],
+    custom_collections: &[ResolvedCustomCollection],
+    inserted_attachments: usize,
+) -> BTreeMap<String, usize> {
+    let mut expected: BTreeMap<String, usize> = BTreeMap::new();
+    for entry in ordered_docs {
+        *expected
+            .entry(entry.doc.collection.sdl_name().to_owned())
+            .or_default() += 1;
+    }
+    if inserted_attachments > 0 {
+        *expected.entry("Attachment".to_owned()).or_default() += inserted_attachments;
+    }
+    for col in custom_collections {
+        expected.insert(col.schema.name.clone(), col.docs.len());
+    }
+    expected
+}
+
+pub(super) async fn build_and_probe_stage(
+    input: StageBuildInput<'_>,
+) -> Result<(VerifyChecks, usize, usize, Option<document_acp::Deployment>)> {
+    let stage_path = input.stage.to_path_buf();
+    let key = Arc::clone(&input.ctx.store_key);
+    let node_identity = Arc::clone(&input.ctx.node_identity);
+    let node_did = node_identity.did().to_owned();
+    let nac_owner_clone = input.nac_owner.clone();
+    let document_acp = input.manifest.document_acp;
+    let source_policy_ids = input.manifest.policy_ids.clone();
+    let connection = input.connection.clone();
+    let target_ids = input.target_ids;
+    let extra_nac_grants = input.extra_nac_grants;
+    let ordered_docs = input.ordered_docs;
+    let custom_collections = input.custom_collections;
+    let extracted_attachments = input.extracted_attachments;
+    let tool_file_versions = input.tool_file_versions;
+    let derived_agents = input.derived_agents;
+
+    with_default_pool_held(
+        async move {
+            let builder = configure_temporary_node(
+                persistent_builder(&stage_path, &key, StoreMemory::SERVER)
+                    .map_err(|error| StoreMigrationError::Replay(error.to_string()))?,
+                "defra-mig-stage",
+            )
+            .with_storage_durability(storage::backends::DurabilityMode::Immediate)
+            .with_node_identity_did(node_did.clone())
+            .with_node_acp_owner(nac_owner_clone.as_str());
+
+            let (builder, new_device) = document_acp::configure_fresh_with_bulletin(
+                builder,
+                &stage_path,
+                &key,
+                document_acp,
+                &node_identity,
+                &connection,
+                false,
+            )
+            .await
+            .map_err(|error| StoreMigrationError::Replay(error.to_string()))?;
+
+            let staged = Arc::new(
+                builder
+                    .build()
+                    .await
+                    .map_err(|error| StoreMigrationError::Replay(error.to_string()))?,
+            );
+
+            let run_result: Result<_> = async {
+                crate::node_extension::attach_all(
+                    &staged,
+                    &crate::node_extension::Extensions::of(Arc::new(document_acp::BoundPolicyIds(
+                        target_ids,
+                    ))),
+                )
+                .map_err(|error| StoreMigrationError::Replay(error.to_string()))?;
+                crate::subscription_source::attach_local_auth_rev(&staged);
+
+                let deployment = document_acp::created(
+                    &staged,
+                    document_acp,
+                    &connection,
+                    &stage_path,
+                    &key,
+                    new_device,
+                )
+                .await
+                .map_err(|error| StoreMigrationError::Replay(error.to_string()))?;
+
+                grant_target_nac(
+                    &staged,
+                    &nac_owner_clone,
+                    &node_did,
+                    derived_agents,
+                    extra_nac_grants,
+                )
+                .await?;
+
+                crate::schema::ensure_runtime_schemas(&staged)
+                    .await
+                    .map_err(|error| StoreMigrationError::Replay(error.to_string()))?;
+
+                let mut target_schemas = load_target_schemas(&staged, &nac_owner_clone).await?;
+
+                let mut p1_ctx = Phase1Context {
+                    staged: &staged,
+                    nac_owner: &nac_owner_clone,
+                    node_identity: node_identity.as_ref(),
+                    source_policy_ids: &source_policy_ids,
+                    derived_agents,
+                    target_schemas: &mut target_schemas,
+                    target_ids,
+                    tool_file_versions,
+                };
+                let p1 = execute_phase1_replay(
+                    &mut p1_ctx,
+                    ordered_docs,
+                    custom_collections,
+                    extracted_attachments,
+                )
+                .await?;
+
+                let phase2_count = execute_phase2_backfill(
+                    &staged,
+                    &nac_owner_clone,
+                    p1.phase2_items,
+                    p1.pending_acp,
+                    p1.event_source_cursors,
+                    &p1.remap,
+                    derived_agents,
+                )
+                .await?;
+
+                let expected_counts = compute_independent_expected_counts(
+                    ordered_docs,
+                    custom_collections,
+                    p1.inserted_attachments,
+                );
+                let checks = run_pre_seal_verification(&VerificationInput {
+                    staged: &staged,
+                    nac_owner: &nac_owner_clone,
+                    node_did: &node_did,
+                    ordered_docs,
+                    custom_collections,
+                    expected_counts: &expected_counts,
+                    remap: &p1.remap,
+                    target_schemas: &target_schemas,
+                    target_ids,
+                })
+                .await?;
+
+                Ok((checks, phase2_count, p1.inserted_attachments, deployment))
+            }
+            .await;
+
+            let shutdown = staged.shutdown().await;
+            drop(staged);
+            let _ = crate::local::home::wait_for_engine_release(&stage_path).await;
+            match (run_result, shutdown) {
+                (Err(err), _) => Err(err),
+                (Ok(_), Err(err)) => Err(StoreMigrationError::Replay(format!(
+                    "shutting down staged migration node: {err}"
+                ))),
+                (Ok(ok), Ok(())) => Ok(ok),
+            }
+        }
+        .boxed(),
+        |error| StoreMigrationError::Backend(BackendProtectionError::Node(error)),
+        |error| StoreMigrationError::Join(error.to_string()),
+    )
+    .await
+}

@@ -4,7 +4,7 @@ import Proofs.Store.StoreMigration.Ownership
 import Proofs.Store.Identity.Household
 
 /-!
-RC9 (`#5172` + `#5136`) create-gate compliance, topological migration staging,
+RC9 create-gate compliance, topological migration staging,
 injective document-ID remapping, and deterministic ACP relationship
 re-registration.
 
@@ -34,8 +34,7 @@ namespace StoreMigration.CreateGates
 
 open Identity.Household
 
-/-- Every `@immutable` parent-ID foreign-key field introduced or enforced across
-RC9 (`#5172` and `#5136`). -/
+/-- Every `@immutable` parent-ID foreign-key field enforced across RC9. -/
 inductive ParentField where
   | nodeId
   | owningTenantId
@@ -108,9 +107,9 @@ structure GatedResourceSpec where
   stage : MigrationStage
   deriving BEq, DecidableEq, Repr, Lean.ToJson
 
-/-- Complete catalog of every create-gated resource in `Identity.Household.policy`,
-covering all `#5172` and `#5136` gates. Machine-verified below against
-`Identity.Household.policy` for exact 1:1 bijection and strict DAG ordering. -/
+/-- Complete catalog of every create-gated resource in `Identity.Household.policy`.
+Machine-verified below against `Identity.Household.policy` for exact 1:1
+bijection and strict DAG ordering. -/
 def rc9GatedResources : List GatedResourceSpec :=
   [ -- Stage 1: Node-parented (`_nodeID`)
     { resource := "tenants", parentField := .nodeId, policyRelation := "parent",
@@ -156,7 +155,7 @@ def rc9GatedResources : List GatedResourceSpec :=
   , { resource := "agent_memory_facts", parentField := .agentId, policyRelation := "parent",
       parentResource := "agents", requiredPermission := "memory_write",
       stage := .stage2ScopedChildren }
-    -- Stage 3: Session-parented (`_filed_underID`, including `#5136` `session_access_grants`)
+    -- Stage 3: Session-parented (`_filed_underID`, including `session_access_grants`)
   , { resource := "session_access_grants", parentField := .filedUnderId,
       policyRelation := "session", parentResource := "sessions",
       requiredPermission := "manage_access", stage := .stage3SessionChildren }
@@ -520,11 +519,11 @@ theorem admitted_gated_create_has_live_parent_and_passes_policy
                 exact ⟨oldParentId, targetParentId, by rw [hField], hLookup, hExists, hAllowed.1⟩
               · simp at hAdmit
 
-/-- End-to-end concrete RC9 (`#5172` + `#5136`) 5-stage household migration
-fixture: exercises all 7 parent-ID bindings (`_nodeID`, `_owning_tenantID`,
-`_agentID`, `_filed_underID`, `_controlID`, `_requestID`, `_workspaceID`),
-User / Node / derived-Agent ownership, pre-child ACP relationship registration,
-and post-migration access control. -/
+/-- End-to-end concrete RC9 5-stage household migration fixture: exercises all 7
+parent-ID bindings (`_nodeID`, `_owning_tenantID`, `_agentID`, `_filed_underID`,
+`_controlID`, `_requestID`, `_workspaceID`), User / Node / derived-Agent
+ownership, pre-child ACP relationship registration, and post-migration access
+control. -/
 def rc9MigratedDocMap : DocIdMap :=
   [ ⟨"nodes", "old-node", "new-node"⟩
   , ⟨"tenants", "old-tenant", "new-tenant"⟩
@@ -653,7 +652,7 @@ def rc9AuthorizedMigrationCases : List Rc9CreateGateCase :=
   , ⟨.stage2ScopedChildren, "agent", "agent_children", "new-cb", some .agentId, some "old-agent"⟩
   , ⟨.stage2ScopedChildren, "agent", "agent_memory", "new-mem", some .agentId, some "old-agent"⟩
   , ⟨.stage2ScopedChildren, "agent", "agent_memory_facts", "new-fact", some .agentId, some "old-agent"⟩
-    -- Stage 3 (`_filed_underID`, including `#5136` `session_access_grants`)
+    -- Stage 3 (`_filed_underID`, including `session_access_grants`)
   , ⟨.stage3SessionChildren, "user", "session_access_grants", "new-grant", some .filedUnderId, some "old-user-sess"⟩
   , ⟨.stage3SessionChildren, "replier", "delivered_requests", "new-req", some .filedUnderId, some "old-user-sess"⟩
   , ⟨.stage3SessionChildren, "agent", "session_interrupts", "new-int", some .filedUnderId, some "old-user-sess"⟩
@@ -664,7 +663,7 @@ def rc9AuthorizedMigrationCases : List Rc9CreateGateCase :=
   , ⟨.stage4LeafChildren, "agent", "request_retry_budgets", "new-budget", some .requestId, some "old-req"⟩ ]
 
 def rc9RefusedMigrationCases : List Rc9CreateGateCase :=
-  [ -- Forged creates (unauthorized actor for RC9 #5172 / #5136 gates)
+  [ -- Forged creates (unauthorized actor for RC9 create gates)
     ⟨.stage1NodeChildren, "agent", "command_task_runs", "bad-cmd", some .nodeId, some "old-node"⟩
   , ⟨.stage1NodeChildren, "outsider", "secret_configuration", "bad-sec", some .nodeId, some "old-node"⟩
   , ⟨.stage2ScopedChildren, "outsider", "agent_memory", "bad-mem", some .agentId, some "old-agent"⟩

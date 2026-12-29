@@ -9,7 +9,7 @@ Real stores in the field carry earlier manifest contract versions whose
 - lineage 3 (`studio-1`) and lineage 4 (local Mac): `contract_version = 1`,
   `document_acp = "local"`
 - lineage 5 and pre-removal lineage 6: `contract_version = 2`
-- lineage 6 (post-Mailbox removal) and lineage 7+ (RC9 + `#5121`):
+- lineage 6 (post-Mailbox removal) and lineage 7+ (RC9):
   `contract_version = 3`
 
 To migrate safely from `contract_version < current` without losing fail-closed
