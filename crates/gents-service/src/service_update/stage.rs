@@ -51,7 +51,12 @@ pub(super) fn prepare(
     let config = NativeServiceConfig::new(home.clone(), current.clone())?;
     let manager = NativeServiceManager::new(config.clone())?;
     let (definition, old_executable, enabled) = manager.update_snapshot()?;
-    backup_inventory(&home)?;
+    if let Err(error) = prune_finished_updates(&root, None, Some(&old_executable)) {
+        tracing::warn!(error = %format!("{error:#}"), "older finished service-update backups were not pruned before staging");
+    }
+    if args.executable.is_some() {
+        backup_inventory(&home)?;
+    }
     let prior_network = NetworkSettings::read(&home)?;
     let network = prior_network.apply(&args.network);
     network.validate_change(&prior_network)?;
@@ -71,8 +76,8 @@ pub(super) fn prepare(
             supplied.eq_ignore_ascii_case(&expected),
             "candidate SHA-256 mismatch; runtime unchanged"
         );
+        super::files::check_backup_capacity(&home, &root)?;
     }
-    super::files::check_backup_capacity(&home, &root)?;
     let intent = Intent {
         digest: expected.clone(),
         executable_update: args.executable.is_some(),

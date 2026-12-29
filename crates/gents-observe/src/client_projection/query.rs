@@ -30,9 +30,9 @@ mod request_closure;
 mod session_tip;
 mod session_transcript;
 pub use session_tip::{
-    load_request_prompt_ownership_on, load_session_live_store_on, load_session_live_text_on,
-    load_session_request_live_store_on, load_session_tip_store_on, RequestPromptFact,
-    RequestPromptOwnership,
+    load_request_prompt_ownership_on, load_request_prompt_ownership_with_known_on,
+    load_session_live_store_on, load_session_live_text_on, load_session_request_live_store_on,
+    load_session_tip_store_on, RequestPromptFact, RequestPromptOwnership,
 };
 mod snapshot_loaders;
 pub use collection_roots::{load_collection_roots_on, replace_collection_roots, CollectionRoot};
