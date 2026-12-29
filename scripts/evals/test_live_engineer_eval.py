@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 SOURCE = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(SOURCE / "scripts/evals"))
@@ -76,6 +77,8 @@ for suite, cases in runs:
     definition_id = suites[suite]["definition_id"]
     view = {"report": {"run": {"run_id": run.name, "split": "train", "seed_base": int(env["GENTS_EVAL_SEED_BASE"]), "definition": {"definition_id": definition_id}},
                        "cells": [{"cell_id": "engineer", "slots": slots, "usage": {"input_tokens": 1000, "output_tokens": 50}}]}, "trials": trials}
+    if env.get("PARTIAL_USAGE") and suite == "agent-config":
+        del view["report"]["cells"][0]["usage"]["output_tokens"]
     (run / "report.json").write_text(json.dumps(view))
 sys.exit(int(env.get("LADDER_EXIT", "0")))
 '''
@@ -85,6 +88,9 @@ import json, os, pathlib, sys
 env = os.environ
 command, args = sys.argv[1], sys.argv[2:]
 options = {}
+if "--target-sampling" in args:
+    options["--target-sampling"] = True
+    args.remove("--target-sampling")
 for flag, value in zip(args[::2], args[1::2]):
     options.setdefault(flag, []).append(value)
 run_dir = pathlib.Path(env["GENTS_EVAL_CONTAINER_ROOT"]) / options["--name"][0]
@@ -108,6 +114,11 @@ def summarize(states):
             report.write_text(json.dumps({"report": {"run": {"seed_base": int((run_dir / "seed-base").read_text()) + index}, "cells": [{"slots": [{"case_id": case_id, "latest": latest}]}]},
                                           "trials": {"t": {"live": {"observed_at": "2026-12-02T00:00:00Z", "tool_calls": 7, "model_turns": 4, "elapsed_secs": 11, "input_tokens": 900, "output_tokens": 40}}}}))
             (run_dir / "slots" / slot / "state.json").write_text(json.dumps({"state": "done", "run_id": "run-1", "export": str(export)}))
+        if env.get("WRONG_SPLIT"):
+            entry["split"] = "held_out"
+        if env.get("PARTIAL_USAGE") and index == 0:
+            entry.pop("output_tokens")
+            entry["input_tokens"] = 0
         if env.get("REPEAT_INDEX"):
             entry["trial_index"] = 0
         slots.append(entry)
@@ -118,6 +129,7 @@ def summarize(states):
     mode = env.get("FAKE_MODE") or (run_dir / "mode").read_text()
     suites_commit = json.loads(env.get("CASE_SUITES_COMMITS", "{}")).get(slots[0]["case_id"] if slots else None, env.get("SUITES_REVISION", "def"))
     (run_dir / "summary.json").write_text(json.dumps({"command_execution": mode, "results": "unauthenticated",
+                                                      "target_sampling": "--target-sampling" in (run_dir / "flags").read_text() and not env.get("IGNORE_SAMPLING"),
                                                       "image_commit": "abc", "suites_commit": suites_commit,
                                                       "totals": totals, "slots": slots}))
     (run_dir / "orchestrator.pid").unlink(missing_ok=True)
@@ -161,6 +173,7 @@ if command == "start":
         stream.write(json.dumps(record) + "\n")
     (run_dir / "plan.json").write_text(json.dumps(plan))
     (run_dir / "mode").write_text(options["--command-execution"][0])
+    (run_dir / "flags").write_text(" ".join(options))
     (run_dir / "seed-base").write_text(options["--seed-base"][0])
     (run_dir / "logs/slot").mkdir(parents=True)
     (run_dir / "logs/slot/attempt-1.log").write_text("relay to " + env["ENDPOINT_FOR_LOG"] + "\n")
@@ -308,6 +321,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual((report["gents_revision"], report["suites_revision"]), ("abc", "def"))
         self.assertEqual({run["suites_revision"] for run in report["smoke_runs"]}, {"def"})
         self.assertEqual(report["smoke_evidence"], "graded_pass")
+        self.assertEqual(report["sampling"], "target defaults (no override)")
         self.assertEqual(len(report["trials_detail"]), 9)
         expected = {
             "inference-config/val-minimal-limits",
@@ -316,6 +330,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         }
         self.assertEqual(set(report["cases"]), expected)
         for record in self.records():
+            self.assertIn("--target-sampling", record["argv"])
             self.assertIn("--case", record["argv"])
             self.assertNotIn("--definition", record["argv"])
         self.assertEqual([record["cases"] for record in self.records()], [
@@ -324,6 +339,14 @@ class LiveEngineerEvalTests(unittest.TestCase):
             ["./cases/core_data_tables_totals.json"],
         ])
         self.assertTrue(all(case["verdict"] == "pass" for case in report["cases"].values()))
+
+    def test_smoke_requires_the_registered_split_and_confirmed_sampling(self):
+        for overrides in ({"WRONG_SPLIT": "1"}, {"IGNORE_SAMPLING": "1"}):
+            with self.subTest(overrides=overrides):
+                shutil.rmtree(self.out, ignore_errors=True)
+                result = self.contained("smoke", CLASSES="pass,pass,pass", **overrides)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(self.result()["smoke_evidence"], "incomplete")
 
     def test_smoke_requires_a_majority_and_all_trials_for_each_case(self):
         result = self.contained("smoke", CLASSES="pass,pass,pass", CASE_CLASSES=json.dumps({
@@ -576,6 +599,16 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual((case["input_tokens_per_pass"], case["output_tokens_per_pass"]), (900, 40))
         self.assertEqual(self.result()["tokens"], {"input": 900, "output": 40})
 
+    def test_partial_usage_preserves_measured_zero_and_does_not_understate_totals(self):
+        result = self.run_eval("pass,pass,pass", PARTIAL_USAGE="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = self.result()
+        self.assertEqual(report["trials_detail"][0]["tokens"], {"input": 0, "output": None})
+        self.assertEqual(report["tokens"], {"input": 2000, "output": None})
+        case = report["cases"]["hygiene-smoke/kiln-flag-and-question"]
+        self.assertIsNone(case["output_tokens_per_pass"])
+        self.assertIn("2000 input, unavailable output", (self.out / "summary.md").read_text())
+
     def test_minority_fails(self):
         result = self.run_eval("pass,fail,fail")
         self.assertEqual(result.returncode, 1, result.stderr)
@@ -717,6 +750,11 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertIn("Live Engineer ladder: PASS", summary)
         self.assertIn("| agent-config/case-a | 0 | 100 | 1000 | 700 | 0 | 42 |", summary)
 
+    def test_ladder_reports_an_unavailable_total_when_one_rung_lacks_usage(self):
+        result = self.run_full(PARTIAL_USAGE="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.result()["tokens"], {"input": 4000, "output": None})
+
     def test_ladder_records_a_case_below_threshold_without_failing_the_job(self):
         plan = {"datastore-and-acp": {"case-a": "pass,fail,fail", "case-b": "pass,pass,pass"}}
         result = self.run_full(LADDER_CLASSES=json.dumps(plan))
@@ -817,6 +855,93 @@ class LiveEngineerEvalTests(unittest.TestCase):
     def test_rejects_a_pass_rate_above_one(self):
         result = self.drive("probe", "--out", str(self.out), "--min-pass-rate", "1.5")
         self.assertEqual(result.returncode, 2)
+
+    def test_free_ports_holds_every_socket_open_until_all_ports_are_assigned(self):
+        import live_engineer_eval as driver
+
+        bound = set()
+        peak_bound = 0
+        fail_on = None
+        opened = 0
+        open_sockets = 0
+
+        class ReusingSocket:
+            def __init__(self):
+                nonlocal opened, open_sockets
+                opened += 1
+                open_sockets += 1
+                self.port = None
+                self.closed = False
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                self.close()
+
+            def bind(self, address):
+                nonlocal peak_bound
+                if address != ("127.0.0.1", 0):
+                    raise AssertionError(f"unexpected bind address {address!r}")
+                if fail_on is not None and len(bound) == fail_on:
+                    raise OSError("ephemeral range exhausted")
+                port = 40000
+                while port in bound:
+                    port += 1
+                bound.add(port)
+                peak_bound = max(peak_bound, len(bound))
+                self.port = port
+
+            def getsockname(self):
+                return ("127.0.0.1", self.port)
+
+            def close(self):
+                nonlocal open_sockets
+                if not self.closed:
+                    self.closed = True
+                    open_sockets -= 1
+                if self.port is not None:
+                    bound.discard(self.port)
+                    self.port = None
+
+        with mock.patch.object(driver.socket, "socket", ReusingSocket):
+            self.assertEqual(driver.free_ports(0), [])
+            self.assertEqual(opened, 0)
+            self.assertEqual(driver.free_ports(4), [40000, 40001, 40002, 40003])
+            self.assertEqual(peak_bound, 4)
+            self.assertEqual(bound, set())
+            self.assertEqual(open_sockets, 0)
+            fail_on = 2
+            with self.assertRaises(OSError):
+                driver.free_ports(4)
+            self.assertEqual(bound, set())
+            self.assertEqual(open_sockets, 0)
+
+    def test_free_ports_returns_distinct_loopback_ports_under_contention(self):
+        import socket
+        import live_engineer_eval as driver
+
+        stop = threading.Event()
+        ready = threading.Event()
+
+        def churn_loopback_ports():
+            ready.set()
+            while not stop.is_set():
+                with socket.socket() as listener:
+                    listener.bind(("127.0.0.1", 0))
+
+        worker = threading.Thread(target=churn_loopback_ports)
+        worker.start()
+        try:
+            ready.wait()
+            for _ in range(16):
+                ports = driver.free_ports(16)
+                self.assertEqual(len(ports), 16)
+                self.assertEqual(len(set(ports)), 16)
+                self.assertTrue(all(isinstance(port, int) and port > 0 for port in ports))
+        finally:
+            stop.set()
+            worker.join()
 
 
 if __name__ == "__main__":

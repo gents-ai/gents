@@ -95,6 +95,9 @@ function harness() {
       reasoningEffort: null,
       maxConcurrent: { recommended: 1, min: 1, max: null },
     }),
+    getInferenceSetupCatalog: vi.fn().mockResolvedValue({
+      providers: [{ id: "grok", displayName: "Grok", authMethods: ["grok_oauth"] }],
+    }),
     listProviderAccounts: vi.fn().mockResolvedValue([]),
     disconnectProviderAccount: vi.fn().mockResolvedValue(undefined),
     saveInferenceProfileConfig: vi.fn().mockResolvedValue({}),
@@ -1718,14 +1721,18 @@ describe("configuration panels", () => {
     vi.unstubAllGlobals();
   });
 
-  it("preserves and edits the node request-hop limit", async () => {
+  it("preserves the node chunking and edits its request-hop limit", async () => {
     const { api, app } = harness();
     renderIn(
       app,
       <AgentPanel
         deployment={{
           ...deployment,
-          nodeConfig: { node_did: deployment.nodeDid, max_request_hop: 4 },
+          nodeConfig: {
+            node_did: deployment.nodeDid,
+            max_request_hop: 4,
+            memory_chunking: { session_chars: 1500 },
+          },
         }}
       />,
     );
@@ -1734,7 +1741,10 @@ describe("configuration panels", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(api.saveNodeConfig).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        document: expect.objectContaining({ max_request_hop: 4 }),
+        document: expect.objectContaining({
+          max_request_hop: 4,
+          memory_chunking: { session_chars: 1500 },
+        }),
       }),
     );
     await replace("Maximum request hop", "-1");

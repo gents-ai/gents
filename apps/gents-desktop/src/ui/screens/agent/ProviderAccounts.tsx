@@ -24,7 +24,7 @@ import {
 import { RenameDialog } from "../AgentsScreen";
 import { useApp } from "@/app/AppContext";
 import { SUBSCRIPTION } from "./inferenceKinds";
-import { useSetupCatalog } from "@/hooks/useProviders";
+import { ProviderSignIn } from "./ProviderSignIn";
 
 function referencedAccount(
   accounts: readonly ProviderAccountView[],
@@ -73,7 +73,8 @@ export function profileBackend(
     provider: sub?.provider,
     account,
     usable: !sub || Boolean(account?.enabled),
-    label: sub && account ? `${account.label} · ${sub.title}` : (b.name ?? b.backendId),
+    label: sub && account ? account.label : (b.name ?? b.backendId),
+    hint: sub && account ? sub.title : undefined,
     subtitle: backendSubtitle(accounts, b),
   };
 }
@@ -222,13 +223,6 @@ export function AccountRows({
 }) {
   const { actions } = useApp();
   const sub = SUBSCRIPTION[kind]!;
-  const { catalog } = useSetupCatalog();
-  const signInSupported =
-    !catalog ||
-    catalog.providers.some(
-      (provider) =>
-        provider.id === sub.providerId && provider.authMethods.includes(sub.authMethod),
-    );
   const stored = referencedAccount(accounts, sub.provider, accountRef);
   const account = stored?.enabled ? stored : undefined;
   const elsewhere = accountRef !== null && !stored;
@@ -300,7 +294,7 @@ export function AccountRows({
               Cancel
             </Button>
           )}
-          {signInSupported ? (
+          <ProviderSignIn subscription={sub}>
             <Button
               size="sm"
               variant={stored || unsaved ? "outline" : "brand"}
@@ -309,11 +303,7 @@ export function AccountRows({
             >
               {signingIn ? "Signing in…" : stored ? "Reconnect" : "Connect"}
             </Button>
-          ) : (
-            <span className="text-xs text-muted-foreground">
-              Sign in from the desktop app.
-            </span>
-          )}
+          </ProviderSignIn>
         </span>
       </Row>
       {stored && (

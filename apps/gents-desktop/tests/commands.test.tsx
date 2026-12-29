@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { registerCommand, type Command } from "../src/ui/commands/commands";
@@ -142,7 +142,9 @@ describe("the reference", () => {
     });
     const dialog = screen.getByTestId("shortcuts-help");
     expect(dialog).toHaveTextContent("A listed probe");
-    expect(dialog).toHaveTextContent("Ctrl+P");
+    expect(within(dialog).getByRole("img", { name: "Ctrl+P" })).toHaveTextContent(
+      "CtrlP",
+    );
     expect(dialog).toHaveTextContent("Show keyboard shortcuts");
     expect(dialog).toHaveTextContent("Session");
   });

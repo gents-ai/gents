@@ -19,6 +19,7 @@ import { errorWords, reasonText, sentence } from "../../../lib/reasonText";
 import { Notice } from "../../components/Notice";
 import { Hint } from "../Hint";
 import { ProviderLogo } from "../ProviderLogo";
+import { ProviderSignIn } from "../agent/ProviderSignIn";
 import { SUBSCRIPTION } from "../agent/inferenceKinds";
 
 const ACCOUNT_STATE: Record<string, string> = {
@@ -167,9 +168,11 @@ export function ProviderRecovery({
             </>
           )}
           {plan && plan.candidates.length === 0 && sub && (
-            <Button size="sm" variant="outline" disabled={signingIn} onClick={signIn}>
-              {signingIn ? "Signing in…" : `Add a ${provider} account`}
-            </Button>
+            <ProviderSignIn subscription={sub}>
+              <Button size="sm" variant="outline" disabled={signingIn} onClick={signIn}>
+                {signingIn ? "Signing in…" : `Add a ${provider} account`}
+              </Button>
+            </ProviderSignIn>
           )}
           <Hint label="Refresh account state">
             <Button

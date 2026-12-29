@@ -70,6 +70,21 @@ impl super::CompletionMetadata {
     }
 }
 
+pub fn provider_answer(raw: &str, mut bytes: usize) -> (&str, bool) {
+    for (index, ch) in raw.char_indices() {
+        let width = match ch {
+            '"' | '\\' | '\u{8}' | '\t' | '\n' | '\u{c}' | '\r' => 2,
+            '\0'..='\u{1f}' => 6,
+            _ => xml_text_replacement(ch).map_or(ch.len_utf8(), str::len),
+        };
+        let Some(remaining) = bytes.checked_sub(width) else {
+            return (&raw[..index], true);
+        };
+        bytes = remaining;
+    }
+    (raw, false)
+}
+
 struct CompletionFrame {
     prefix: String,
     suffix: String,
@@ -222,6 +237,21 @@ mod tests {
                 text[meta.result_start_byte as usize..meta.result_end_byte as usize].to_owned()
             },
         );
+    }
+
+    #[test]
+    fn provider_answer_follows_the_rendered_byte_budget() {
+        use gents_lean_vocab::families::tools_completion_presentation_rendered_provider_answer as model;
+        model::replay(|input| {
+            let bytes = input.bytes.try_into().unwrap();
+            let (answer, truncated) = provider_answer(&input.raw, bytes);
+            let encoded = xml_escape_text(&serde_json::to_string(answer).unwrap());
+            assert!(encoded.len() - 2 <= bytes);
+            model::ProviderAnswer {
+                answer: answer.to_owned(),
+                truncated,
+            }
+        });
     }
 
     #[test]

@@ -99,6 +99,73 @@ def standing (saved : Option AccessRequestState) (status : Option Status) : Stan
   | _, some .approved => .approved
   | _, _ => .waiting
 
+/-- On the Nodes page a retained request can stand in for the connection
+row. Checking that node's observer is not asking for access again: a pending
+request can coexist with an earlier grant, and a refused connection is not a
+rejection of that request. A node with no endpoint has nothing to retry. -/
+inductive RequestAction where
+  | checkConnection | requestAgain | none
+  deriving DecidableEq, Repr
+
+open RuntimeConnectionObservation (Status presentation) in
+def requestAction (saved : Option AccessRequestState) (status : Option Status) : RequestAction :=
+  match standing saved status, (presentation status).2 with
+  | .connected, _ => .none
+  | .declined, _ | .revoked, _ | .refused, _ => .requestAgain
+  | _, .noEndpoint => .none
+  | _, _ => .checkConnection
+
+open RuntimeConnectionObservation (Status) in
+theorem pending_checks_the_observer_not_the_request (status : Option Status) :
+    requestAction (some .pending) status ≠ .requestAgain ∧
+    (requestAction (some .pending) status = .checkConnection ↔
+      status ≠ some .connected ∧ status ≠ some .noEndpoint) := by
+  rcases status with _ | _ | _ | _ | _ | _ <;> decide
+
+open RuntimeConnectionObservation (Status) in
+theorem only_connected_replaces_the_request (saved : Option AccessRequestState)
+    (status : Option Status) :
+    (standing saved status = .connected ↔ status = some .connected) ∧
+    requestAction saved (some .connected) = .none := by
+  rcases saved with _ | _ | _ | _ | _ <;> rcases status with _ | _ | _ | _ | _ | _ <;> decide
+
+open RuntimeConnectionObservation (Status) in
+theorem approval_needs_a_new_request_only_on_refusal (status : Option Status) :
+    (requestAction (some .approved) status = .requestAgain ↔ status = some .refused) ∧
+    (requestAction (some .approved) status = .checkConnection ↔
+      status ≠ some .connected ∧ status ≠ some .refused ∧ status ≠ some .noEndpoint) := by
+  rcases status with _ | _ | _ | _ | _ | _ <;> decide
+
+open RuntimeConnectionObservation (Status) in
+theorem a_check_does_not_replace_decline_or_withdrawal (status : Option Status)
+    (notReady : status ≠ some .connected) :
+    requestAction (some .rejected) status = .requestAgain ∧
+    requestAction (some .revoked) status = .requestAgain := by
+  rcases status with _ | _ | _ | _ | _ | _ <;> first | decide | contradiction
+
+/-- A Nodes operation occupies its node until completion, not just until
+its row disappears. In particular, removal cannot race a new request's
+address lookup and then be undone by the request saving the connection.
+Only the originating request and action show progress or failure. -/
+inductive RowOperation where
+  | idle | busy | blocked | failed
+  deriving DecidableEq, Repr
+
+def rowOperation (running sameIntent failed : Bool) : RowOperation :=
+  if running then if sameIntent then .busy else .blocked
+  else if sameIntent && failed then .failed else .idle
+
+theorem operation_excludes_same_node_until_completion (sameIntent failed : Bool) :
+    rowOperation true sameIntent failed ≠ .idle ∧
+    rowOperation true sameIntent failed ≠ .failed := by
+  cases sameIntent <;> simp [rowOperation]
+
+theorem another_intent_never_inherits_progress_or_failure (running failed : Bool) :
+    rowOperation running false failed = if running then .blocked else .idle := by
+  cases running <;> rfl
+
+theorem matching_failure_is_visible_on_return : rowOperation false true true = .failed := rfl
+
 theorem request_preserves_client_binding (client : Client) :
     (request client).did = client.did ∧
     (request client).runtime = client.runtime ∧

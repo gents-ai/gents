@@ -1,7 +1,7 @@
 import type { NodeView } from "../../../hooks/fleetStore";
 import { setEnabled } from "./enabled";
 import { deleteBlocker } from "./dependents";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import type { TaskView } from "@source-inc/gents-desktop-client";
 import { Button } from "@gents/ui/components/button";
@@ -41,6 +41,7 @@ import { Badge } from "@gents/ui/components/badge";
 import { Summary } from "./AgentCard";
 import { StateDot } from "../NodeFacts";
 import { useApp } from "@/app/AppContext";
+import { tagsInUse } from "./tags";
 
 const when = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleString() : "—";
@@ -260,6 +261,7 @@ export function TaskEditor({
                 label="Tags"
                 value={d.draft.tags}
                 onChange={(v) => d.set("tags", v)}
+                suggestions={tagsInUse(deployment)}
               />
             </Group>
           </Unfold>
@@ -389,6 +391,7 @@ export function TaskEditor({
             label="Tags"
             value={d.draft.tags}
             onChange={(v) => d.set("tags", v)}
+            suggestions={tagsInUse(deployment)}
           />
         )}
       </Group>
@@ -539,9 +542,16 @@ export function TaskEditor({
         title="Manual run"
         action={
           embedded ? (
-            <Button size="sm" variant="brand" disabled={running} onClick={run}>
-              {running ? "Starting…" : "Run task"}
-            </Button>
+            <RunHint blocked={runBlocked}>
+              <Button
+                size="sm"
+                variant="brand"
+                disabled={Boolean(runBlocked) || running}
+                onClick={startRun}
+              >
+                {running ? "Starting…" : "Run task"}
+              </Button>
+            </RunHint>
           ) : undefined
         }
       >
@@ -579,6 +589,24 @@ export function TaskEditor({
         />
       )}
     </>
+  );
+}
+
+/** Says what a Run button does, or why it can't. */
+function RunHint({
+  blocked,
+  children,
+}: {
+  blocked: string | null;
+  children: ReactNode;
+}) {
+  return (
+    <Hint label={blocked ?? "Run the task now"}>
+      {/* a disabled button takes no pointer, so its hint hangs on a wrapper */}
+      <span className="inline-flex" tabIndex={blocked ? 0 : undefined}>
+        {children}
+      </span>
+    </Hint>
   );
 }
 
@@ -685,19 +713,16 @@ function TaskSummary({
               onCheckedChange={draft.onEnabled}
             />
           </label>
-          <Hint label={run.blocked ?? "Run the task now"}>
-            {/* a disabled button takes no pointer, so its hint hangs on a wrapper */}
-            <span className="inline-flex" tabIndex={run.blocked ? 0 : undefined}>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={Boolean(run.blocked) || run.running}
-                onClick={run.onRun}
-              >
-                <Play /> {run.running ? "Starting…" : "Run"}
-              </Button>
-            </span>
-          </Hint>
+          <RunHint blocked={run.blocked}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={Boolean(run.blocked) || run.running}
+              onClick={run.onRun}
+            >
+              <Play /> {run.running ? "Starting…" : "Run"}
+            </Button>
+          </RunHint>
         </div>
       </div>
       <div className="grid gap-2 @xl:grid-cols-3">

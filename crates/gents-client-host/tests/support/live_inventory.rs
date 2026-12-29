@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{ensure, Context, Result};
 use base64::Engine;
 use gents_protocol::file_changes::{FileImage, ToolFileChanges};
+use gents_protocol::file_inventory::{FileInventoryObservation, FileInventoryReadAction};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
 use gents_store::config_client::ConfigAccess;
@@ -148,6 +149,8 @@ impl Inventory {
         let requests: Vec<AgentRequestRow> =
             serde_json::from_value(response["data"]["AgentRequest"].clone())?;
         let mut captures = Vec::new();
+        let mut repeated = None;
+        let mut partial = None;
         for prompt in self.seed_prompts.iter().chain([
             &self.next_prompt,
             &self.repeat_prompt,
@@ -165,6 +168,12 @@ impl Inventory {
                     && request.lifecycle_state == Some(RequestLifecycleState::Completed),
                 "inventory work changed its author or did not complete"
             );
+            if prompt == &self.repeat_prompt {
+                repeated = request.doc_id.as_deref();
+            }
+            if prompt == &self.partial_prompt {
+                partial = request.doc_id.as_deref();
+            }
             let response = access.execute(&format!(
                 "{{ AgentToolCall(filter: {{request_doc_id: {{_eq: \"{}\"}}}}) {{_docID lifecycle_state}} }}",
                 escape_graphql_string(request.doc_id.as_deref().context("physical inventory request")?),
@@ -197,6 +206,22 @@ impl Inventory {
                 != Some("Keep this draft while reviewing the complete file inventory.")),
             "the editor submitted its unsent inventory draft"
         );
+        verify_request_coverage(
+            client,
+            id,
+            node,
+            session,
+            author,
+            [
+                (
+                    repeated.context("physical repeated-edit request")?,
+                    3,
+                    false,
+                ),
+                (partial.context("physical partial request")?, 1, true),
+            ],
+        )
+        .await?;
         let mut retained = Vec::new();
         for change in captures.iter().flat_map(|capture| &capture.changes) {
             retained.push((
@@ -236,6 +261,70 @@ impl Inventory {
     }
 }
 
+async fn verify_request_coverage(
+    client: &mut Attachment,
+    id: &mut u32,
+    node: &str,
+    session: &str,
+    author: &str,
+    expected: [(&str, usize, bool); 2],
+) -> Result<()> {
+    let mut cursor = None;
+    let mut entries = Vec::new();
+    let binding = loop {
+        let action = FileInventoryReadAction::Read { cursor };
+        let value = client
+            .try_call(
+                *id,
+                "desktop_session_file_inventory",
+                json!({"nodeDid": node, "sessionId": session, "action": action}),
+            )
+            .await?;
+        *id += 1;
+        let observation: FileInventoryObservation = serde_json::from_value(value)?;
+        let page = observation
+            .current
+            .context("authenticated inventory page")?;
+        let request = &page.binding.admission.request;
+        ensure!(
+            request.requester_did == author
+                && request.node_did == node
+                && request.session_id == session
+        );
+        ensure!(page.complete && !page.known_inventory && page.binding.coverage.unknown >= 2);
+        ensure!(page.offset == entries.len() as u64 && !page.entries.is_empty());
+        entries.extend(page.entries);
+        let Some(next) = page.next else {
+            break page.binding;
+        };
+        ensure!(next.snapshot_digest == page.binding.digest);
+        cursor = Some(next);
+    };
+    ensure!(entries.len() == binding.coverage.entries as usize && entries.len() > COUNT);
+    for (request, count, unknown) in expected {
+        let selected = entries
+            .iter()
+            .filter(|entry| entry.request_doc_id == request);
+        ensure!(
+            selected.clone().count() == count,
+            "wrong capture count for {request}"
+        );
+        for entry in selected {
+            let coverage = entry
+                .request_coverage
+                .as_ref()
+                .context("physical request coverage")?;
+            ensure!(
+                coverage.entries == count as u64
+                    && coverage.pending == 0
+                    && (coverage.unknown > 0) == unknown,
+                "unexpected coverage for {request}: {coverage:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
 fn file(index: usize) -> String {
     match index {
         0 => "inventory/first/shared.txt".to_owned(),
@@ -263,7 +352,12 @@ fn edit_arguments(index: usize) -> Value {
 fn edit_prompt(indices: &[usize]) -> String {
     format!(
         "Call edit for every argument object in this list: {}. Preserve all other bytes and files. After all these edits succeed, give a short acknowledgement.",
-        json!(indices.iter().map(|index| edit_arguments(*index)).collect::<Vec<_>>()),
+        json!(
+            indices
+                .iter()
+                .map(|index| edit_arguments(*index))
+                .collect::<Vec<_>>()
+        ),
     )
 }
 

@@ -9,7 +9,7 @@ import {
 } from "@gents/shell";
 import { AppToaster } from "./ui/app/AppToaster";
 import { RepairBanner } from "./ui/app/RepairBanner";
-import { toast } from "sonner";
+import { showFailure } from "@/lib/failure";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
 
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -142,7 +142,9 @@ function AppHost({
   start: PluginWindowStart | null;
 }) {
   const [bridge] = useState(() => given ?? defaultBridge());
-  const [app] = useState(() => createDesktopApp({ reportFailure: toast, ...bridge }));
+  const [app] = useState(() =>
+    createDesktopApp({ reportFailure: showFailure, ...bridge }),
+  );
   return (
     <AppProvider value={app}>
       {start ? (
@@ -232,10 +234,7 @@ export function AppBody() {
   useSwipeNav(history);
 
   const startup = useStartup();
-  const firstRun = useFirstRun(
-    startup.incompatibleHome.generation,
-    startup.phase === "ready",
-  );
+  const firstRun = useFirstRun(startup.phase === "ready");
   const homeDid = useHomeDid();
   const hasLocalNode = useFleet((state) =>
     fleetNodes(state).some((node) => isLocalNode(node, homeDid)),
@@ -284,7 +283,7 @@ export function AppBody() {
           <SetupScreen
             initialStep={hasLocalNode ? "inference" : "welcome"}
             onDone={(done, nodeDid) => {
-              firstRun.finish();
+              if (!firstRun.finish()) return;
               const deployment = nodeDid
                 ? done.client?.deployments.find((node) => node.nodeDid === nodeDid)
                 : nodeSetUp(done);
@@ -294,7 +293,8 @@ export function AppBody() {
                 if (agent) actions.selectAgent(agent.agentDid);
               }
               void actions.refreshSnapshot().then(() => {
-                navigate({ name: "session", sessionId: null });
+                if (firstRun.isCurrent())
+                  navigate({ name: "session", sessionId: null });
               });
             }}
           />

@@ -1,13 +1,20 @@
-import { screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PacksPanel } from "../src/ui/screens/agent/PacksPanel";
+import { resetInstalledPacks } from "../src/ui/screens/packs/model";
+import { deferred } from "./deferred";
 import { renderIn, testApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 
-vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock("sonner", () => ({
+  toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }),
+}));
 
-function show(listInstalledPacks: () => Promise<unknown>, view = deployment) {
+function show(
+  listInstalledPacks: (nodeDid?: string) => Promise<unknown>,
+  view = deployment,
+) {
   return renderIn(
     testApp({
       api: {
@@ -24,6 +31,47 @@ function show(listInstalledPacks: () => Promise<unknown>, view = deployment) {
 }
 
 describe("PacksPanel installed packs", () => {
+  beforeEach(resetInstalledPacks);
+
+  it("shows only the peer's packs and drops local controls when the panel changes nodes", async () => {
+    const peer = { ...deployment, local: false, nodeDid: "did:key:peer" };
+    const local = deferred<{ packs: { pack: string; installed: string }[] }>();
+    const list = vi.fn(async (nodeDid?: string): Promise<unknown> =>
+      nodeDid === peer.nodeDid
+        ? {
+            packs: [
+              {
+                pack: "peer/tools",
+                installed: "1.0.0",
+                latest: "2.0.0",
+                outdated: true,
+              },
+            ],
+          }
+        : { packs: [{ pack: "local/current", installed: "2.0.0" }] },
+    );
+    list.mockImplementationOnce(async () => local.promise);
+    const panel = show(list);
+    expect(await screen.findByText("Loading")).toBeInTheDocument();
+    panel.rerender(<PacksPanel deployment={peer} />);
+    expect(await screen.findByText("peer/tools")).toBeInTheDocument();
+    expect(list).toHaveBeenCalledWith(peer.nodeDid);
+    expect(screen.queryByText("local/current")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Update|Remove|Enable for agent/ }),
+    ).toBeNull();
+    expect(screen.queryByText("Registry")).toBeNull();
+
+    panel.rerender(<PacksPanel deployment={deployment} />);
+    expect(await screen.findByText("local/current")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove" })).toBeInTheDocument();
+    await act(async () =>
+      local.resolve({ packs: [{ pack: "local/old", installed: "1.0.0" }] }),
+    );
+    expect(screen.queryByText("local/old")).toBeNull();
+    expect(screen.getByText("local/current")).toBeInTheDocument();
+  });
+
   it("lists a pack whose registry lookup failed, saying so", async () => {
     show(async () => ({
       packs: [

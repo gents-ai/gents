@@ -68,6 +68,7 @@ pub(crate) use inference::{
     preview_pack_inference_bindings_with_node_binding,
 };
 pub use install_identity::{decide_install_identity, InstallationIdentity, PackResources};
+pub use installation::data::PackDataGrant;
 pub use installation::declared_collections;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use installation::record_plugin_store_change_as_with_node_binding;

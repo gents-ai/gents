@@ -303,6 +303,12 @@ class Selection(unittest.TestCase):
             ["cargo", "clippy", *packages, "--all-targets", "--profile", "ci-native", "--", "-D", "warnings"],
         ])
 
+    def test_native_desktop_selection_uses_manifest_features_on_macos(self):
+        from unittest.mock import patch
+
+        with patch.object(gate.sys, "platform", "darwin"):
+            self.assertEqual(gate.feature_flags("gents-desktop-bridge"), [])
+
     def test_lint_passes_dispatch_check_and_clippy_independently(self):
         selection = select("crates/gents-loop/src/lib.rs")
         packages = [flag for pkg in selection["built"] for flag in ("-p", pkg)]

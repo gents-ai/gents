@@ -8,7 +8,7 @@ import type { NodeView } from "../../../hooks/fleetStore";
 import { agentName } from "../behavior";
 import { toolsUsers } from "../agent/ToolsSummary";
 import { packOrigin } from "../agent/ListDetail";
-import { ErrorDetail } from "./PackCard";
+import { ErrorDetail } from "@/components/ErrorDetail";
 import { shortName } from "./model";
 
 /** One agent whose tools select some of a pack's plugins. */

@@ -7,6 +7,7 @@ import type { Contribution } from "@/contrib/types";
 import type { NodeView } from "../../../hooks/fleetStore";
 import type { ScrollPlace } from "@/hooks/useKeptScroll";
 import { errorText } from "../../../lib/errorText";
+import { newestWins } from "../../../lib/reads";
 import type { RegistryPage } from "../agent/useRegistrySearch";
 import {
   kindOf,
@@ -27,7 +28,7 @@ export type InstalledPackList = {
 };
 
 const UNREAD_PACKS: InstalledPackList = { packs: null, unread: null };
-const remoteReads = new Map<string, symbol>();
+const reads = new Map<string | undefined, symbol>();
 
 const installed = createStore<
   InstalledPackList & {
@@ -38,7 +39,7 @@ const installed = createStore<
 
 export async function readInstalledPacks(api: PackApi, nodeDid?: string) {
   const read = Symbol();
-  if (nodeDid) remoteReads.set(nodeDid, read);
+  reads.set(nodeDid, read);
   let result: InstalledPackList;
   try {
     const report = await api.listInstalledPacks(nodeDid);
@@ -46,9 +47,9 @@ export async function readInstalledPacks(api: PackApi, nodeDid?: string) {
   } catch (error) {
     result = { packs: [], unread: errorText(error) };
   }
+  if (reads.get(nodeDid) !== read) return;
+  reads.delete(nodeDid);
   if (nodeDid) {
-    if (remoteReads.get(nodeDid) !== read) return;
-    remoteReads.delete(nodeDid);
     installed.setState((s) => ({ byNode: { ...s.byNode, [nodeDid]: result } }));
   } else {
     installed.setState(result);
@@ -72,15 +73,23 @@ const account = createStore<{ username: string | null | undefined }>(() => ({
   username: undefined,
 }));
 
-export async function readRegistryAccount(api: {
-  readPackAccount: () => Promise<{ account: { username: string } }>;
-}) {
-  if (account.getState().username !== undefined) return;
+const accountReads = newestWins();
+
+/** Reads the account once for the app; `again` reads it anew, where signing
+    in or out may have changed it. */
+export async function readRegistryAccount(
+  api: { readPackAccount: () => Promise<{ account: { username: string } }> },
+  again = false,
+) {
+  if (!again && account.getState().username !== undefined) return;
+  const newest = accountReads.begin();
+  let username: string | null;
   try {
-    account.setState({ username: (await api.readPackAccount()).account.username });
+    username = (await api.readPackAccount()).account.username;
   } catch {
-    account.setState({ username: null });
+    username = null;
   }
+  if (newest()) account.setState({ username });
 }
 
 export const useRegistryAccount = () => useStore(account, (s) => s.username);
@@ -187,8 +196,9 @@ export const keepPackPlace = (place: string, patch: Partial<PackPlace>) =>
   }));
 
 export function resetInstalledPacks() {
-  remoteReads.clear();
+  reads.clear();
   installed.setState({ ...UNREAD_PACKS, byNode: {}, info: {} }, true);
+  accountReads.supersede();
   account.setState({ username: undefined });
   listView.setState({ registry: null, scroll: { installed: 0, registry: 0 } });
   packPlaces.setState({}, true);

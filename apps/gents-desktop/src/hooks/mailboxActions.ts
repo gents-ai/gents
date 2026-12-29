@@ -7,7 +7,7 @@ import type {
 import { parseMailboxQuestion } from "@source-inc/gents-desktop-client";
 import { createChatDelivery } from "./chatDelivery";
 import { loadChatDrafts, removeChatDraft, type ChatDraft } from "./chatDrafts";
-import { actionFailure, shownFailure } from "./actionFailure";
+import { plainFailure, shownFailure, type ReportFailure } from "./actionFailure";
 import { selection } from "./selectionStore";
 import { keepSelectedSession } from "./sessionStore";
 import type { SendAttachmentStore } from "./sendAttachments";
@@ -17,7 +17,7 @@ type MailboxActionParams = {
   api: DesktopApiAdapter;
   stores: ShellStores;
   refreshSnapshot: () => Promise<void>;
-  reportFailure: (message: string) => void;
+  reportFailure: ReportFailure;
   sendAttachments: SendAttachmentStore;
 };
 
@@ -50,7 +50,7 @@ export function createMailboxActions({
       return item;
     } catch (error) {
       if (!selection.acceptsIntent(store, captured)) return null;
-      reportFailure(actionFailure("open the item", error));
+      reportFailure(...plainFailure("open the item", error));
       throw shownFailure(error);
     }
   }
@@ -76,7 +76,7 @@ export function createMailboxActions({
         .then(refreshSnapshot)
         .catch(() => {});
     } catch (error) {
-      reportFailure(actionFailure("dismiss the item", error));
+      reportFailure(...plainFailure("dismiss the item", error));
       throw shownFailure(error);
     }
   }
@@ -151,7 +151,7 @@ export function createMailboxActions({
         stores.client.getState().snapshot?.client?.clientDid === clientDid &&
         selection.acceptsIntent(store, intent)
       )
-        reportFailure(actionFailure("send the answer", error));
+        reportFailure(...plainFailure("send the answer", error));
       throw shownFailure(error);
     }
   }
