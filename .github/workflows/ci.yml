@@ -1053,7 +1053,7 @@ jobs:
     runs-on: ${{ fromJSON(needs.plan.outputs.plan).runs_on.browser }}
     # The unit suite, the mobile interaction budgets and the browser shards
     # (gate.py BROWSER_SHARDS) the plan did not reuse. The job allows a cold
-    # browser install (30) plus the suite (25).
+    # browser install (35) plus the suite (25).
     timeout-minutes: 60
     strategy:
       fail-fast: false
