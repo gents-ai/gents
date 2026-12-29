@@ -34,6 +34,7 @@ async fn grant_and_revocation_planners_replay_lean_traces() -> anyhow::Result<()
     use rapidhash::RapidHashMap;
     use withdrawal_tests::{held_client, home, Provider};
 
+    let cases = family::cases();
     let home = home(Provider::Local).await?;
     let owner = home.owner().await?;
     let runtime = home.runtime()?;
@@ -64,7 +65,7 @@ async fn grant_and_revocation_planners_replay_lean_traces() -> anyhow::Result<()
     };
 
     let derived = operator();
-    for (case_idx, case) in family::cases().into_iter().enumerate() {
+    for (case_idx, case) in cases.into_iter().enumerate() {
         let input = &case.input;
         let req_prefix = format!("c{case_idx}-");
         let real_req = |logical: &str| format!("{req_prefix}{logical}");

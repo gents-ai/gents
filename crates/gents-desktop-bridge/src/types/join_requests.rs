@@ -63,7 +63,6 @@ pub enum JoinRequestDecision {
     /// The runtime validates the lease against the protocol's bounds.
     Approve {
         lease_seconds: u64,
-        #[cfg_attr(feature = "typegen", ts(inline))]
         level: JoinRequestApprovalLevel,
     },
     Deny,

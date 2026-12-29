@@ -858,9 +858,71 @@ pub(super) async fn request_is_denied_in_txn(
     Ok(ids.iter().any(|id| owned_by(&owners, runtime_did, id)))
 }
 
+async fn observe_held_relations_via_owner(
+    owner: &ConfigAccess,
+    node_doc_id: &str,
+    member: &identity::Did,
+    want: &[EnrollmentGrantTuple],
+) -> Result<Vec<EnrollmentGrantTuple>, EnrollmentGrantError> {
+    let mut held = Vec::new();
+    for tuple in want {
+        let Some(relation) = tuple.relation(node_doc_id) else {
+            continue;
+        };
+        if owner
+            .observe_actor_relationship(
+                relation.collection,
+                relation.doc_id,
+                relation.relation,
+                member,
+            )
+            .await
+            .map_err(EnrollmentGrantError::Observe)?
+        {
+            held.push(tuple.clone());
+        }
+    }
+    Ok(held)
+}
+
+#[cfg(feature = "embedded-node")]
+async fn observe_held_relations_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    owner: &ConfigAccess,
+    node_doc_id: &str,
+    member: &identity::Did,
+    want: &[EnrollmentGrantTuple],
+) -> Result<Option<Vec<EnrollmentGrantTuple>>, EnrollmentGrantError> {
+    let manager = principal(owner)?;
+    let mut held = Vec::new();
+    for tuple in want {
+        let Some(relation) = tuple.relation(node_doc_id) else {
+            continue;
+        };
+        match txn
+            .managed_relations(&manager, relation.collection, relation.doc_id)
+            .await
+        {
+            Ok((_, relations)) => {
+                if relations
+                    .iter()
+                    .any(|rel| rel.relation == relation.relation && rel.subject == member.as_str())
+                {
+                    held.push(tuple.clone());
+                }
+            }
+            Err(ConfigClientError::TransactionAuthorizationUnsupported) => return Ok(None),
+            Err(error) => return Err(EnrollmentGrantError::Observe(error)),
+        }
+    }
+    Ok(Some(held))
+}
+
 /// Observe what `member` currently holds among `want` (DAC relations + direct
-/// NAC permissions). Inside an embedded transaction, DAC relations are read in
-/// the exact transaction snapshot via `managed_relations`.
+/// NAC permissions). Inside a local embedded transaction, DAC relations are
+/// read in the exact transaction snapshot via `managed_relations`; on Vera or
+/// HTTP homes where transaction-local DAC listing is unsupported, falls back to
+/// `owner.observe_actor_relationship` on each transaction attempt.
 async fn observe_held_in_txn(
     txn: &ConfigApplyTxn<'_>,
     owner: &ConfigAccess,
@@ -869,51 +931,20 @@ async fn observe_held_in_txn(
     member: &identity::Did,
     want: &[EnrollmentGrantTuple],
 ) -> Result<Vec<EnrollmentGrantTuple>, EnrollmentGrantError> {
-    let mut held = Vec::new();
     #[cfg(feature = "embedded-node")]
-    let embedded = runtime.local_node().is_some();
-    #[cfg(not(feature = "embedded-node"))]
-    let embedded = false;
-    if embedded {
-        #[cfg(feature = "embedded-node")]
-        {
-            let manager = principal(owner)?;
-            for tuple in want {
-                let Some(relation) = tuple.relation(node_doc_id) else {
-                    continue;
-                };
-                let (_, relations) = txn
-                    .managed_relations(&manager, relation.collection, relation.doc_id)
-                    .await
-                    .map_err(EnrollmentGrantError::Observe)?;
-                if relations
-                    .iter()
-                    .any(|rel| rel.relation == relation.relation && rel.subject == member.as_str())
-                {
-                    held.push(tuple.clone());
-                }
-            }
+    let mut held = if runtime.local_node().is_some() {
+        match observe_held_relations_in_txn(txn, owner, node_doc_id, member, want).await? {
+            Some(relations) => relations,
+            None => observe_held_relations_via_owner(owner, node_doc_id, member, want).await?,
         }
     } else {
+        observe_held_relations_via_owner(owner, node_doc_id, member, want).await?
+    };
+    #[cfg(not(feature = "embedded-node"))]
+    let mut held = {
         let _ = txn;
-        for tuple in want {
-            let Some(relation) = tuple.relation(node_doc_id) else {
-                continue;
-            };
-            if owner
-                .observe_actor_relationship(
-                    relation.collection,
-                    relation.doc_id,
-                    relation.relation,
-                    member,
-                )
-                .await
-                .map_err(EnrollmentGrantError::Observe)?
-            {
-                held.push(tuple.clone());
-            }
-        }
-    }
+        observe_held_relations_via_owner(owner, node_doc_id, member, want).await?
+    };
     for provenance in runtime
         .explain_node_subject(member)
         .await
