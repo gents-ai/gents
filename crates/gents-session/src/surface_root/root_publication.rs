@@ -125,6 +125,20 @@ async fn root_row(txn: &ConfigApplyTxn<'_>, root_path: &str) -> Result<Option<Va
     Ok(rows.pop())
 }
 
+async fn root_row_by_doc_id(txn: &ConfigApplyTxn<'_>, doc_id: &str) -> Result<Option<Value>> {
+    use gents_protocol::document_query::{fields::workspace_root as fields, Filter, Query};
+    let rendered = Query::select(root_selection())
+        .filter(Filter::eq(fields::DOC_ID, doc_id))
+        .render();
+    let response = txn.run(&rendered).await?;
+    let mut rows: Vec<Value> = value_rows(&response, "WorkspaceRoot")?;
+    anyhow::ensure!(
+        rows.len() <= 1,
+        "multiple visible WorkspaceRoot documents share a document ID"
+    );
+    Ok(rows.pop())
+}
+
 async fn existing_root(txn: &ConfigApplyTxn<'_>, root_path: &str) -> Applied<Value> {
     Ok(root_row(txn, root_path)
         .await?
@@ -376,6 +390,19 @@ pub async fn remove_workspace_root(
     let root_path = normalize_root_path(root_path)?;
     let doc_id = delete_spelled(access, &root_path).await?;
     Ok(WorkspaceRootRemoved { root_path, doc_id })
+}
+
+/// Removes the visible root identified by physical `_docID` in a single
+/// Node-fenced signed transaction.
+pub async fn remove_workspace_root_by_doc_id(
+    access: &ConfigAccess,
+    doc_id: &str,
+) -> std::result::Result<WorkspaceRootRemoved, WorkspaceRootError> {
+    let doc_id = doc_id.trim();
+    if doc_id.is_empty() {
+        return Err(WorkspaceRootError::RootMissing(String::new()));
+    }
+    Ok(delete_by_doc_id(access, doc_id).await?)
 }
 
 /// The published roots this actor can read, ordered by path.
@@ -649,20 +676,44 @@ pub async fn delete_workspace_root(
         .map_err(|error| WorkspaceRootWriteError::Publication(error.into()))
 }
 
+async fn delete_row_in_txn(txn: &ConfigApplyTxn<'_>, row: &Value) -> Applied<WorkspaceRootRemoved> {
+    let node_did = row["node_did"]
+        .as_str()
+        .context("workspace root is missing Node scope")?;
+    let root_path = row["root_path"]
+        .as_str()
+        .context("workspace root is missing root_path")?
+        .to_owned();
+    let node_doc = selected_node(txn, node_did).await?;
+    let doc = checked_root_doc(row, node_did, &node_doc)?;
+    fence_node(txn, &node_doc).await?;
+    txn.delete_configuration_document("WorkspaceRoot", doc)
+        .await?;
+    Ok(WorkspaceRootRemoved {
+        root_path,
+        doc_id: doc.to_owned(),
+    })
+}
+
 async fn delete_spelled(access: &ConfigAccess, root_path: &str) -> Applied<String> {
     access
         .transact_signed_conflict_rebuild("workspace_root.delete", |txn| {
             Box::pin(async move {
                 let row = existing_root(txn, root_path).await?;
-                let node_did = row["node_did"]
-                    .as_str()
-                    .context("workspace root is missing Node scope")?;
-                let node_doc = selected_node(txn, node_did).await?;
-                let doc = checked_root_doc(&row, node_did, &node_doc)?;
-                fence_node(txn, &node_doc).await?;
-                txn.delete_configuration_document("WorkspaceRoot", doc)
-                    .await?;
-                Ok(doc.to_owned())
+                Ok(delete_row_in_txn(txn, &row).await?.doc_id)
+            })
+        })
+        .await
+}
+
+async fn delete_by_doc_id(access: &ConfigAccess, doc_id: &str) -> Applied<WorkspaceRootRemoved> {
+    access
+        .transact_signed_conflict_rebuild("workspace_root.delete", |txn| {
+            Box::pin(async move {
+                let row = root_row_by_doc_id(txn, doc_id)
+                    .await?
+                    .ok_or_else(|| WorkspaceRootError::RootMissing(doc_id.to_owned()))?;
+                delete_row_in_txn(txn, &row).await
             })
         })
         .await
