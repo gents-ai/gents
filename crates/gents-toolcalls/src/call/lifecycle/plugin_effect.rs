@@ -67,6 +67,23 @@ impl ToolCallLifecycle {
         .await
     }
 
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub async fn admit_background_plugin_effect(
+        &self,
+        ordinal: u32,
+        name: &str,
+        arguments: &str,
+    ) -> Result<Self> {
+        self.admit_plugin_effect_with_mode(
+            ordinal,
+            name,
+            arguments,
+            gents_protocol::tool_call::AwaitMode::Background,
+            None,
+        )
+        .await
+    }
+
     /// `call_deadline` is the deadline of the call the child serves, if any;
     /// the child's deadline is the earlier of it and the parent's.
     pub(crate) async fn admit_plugin_effect_with_mode(

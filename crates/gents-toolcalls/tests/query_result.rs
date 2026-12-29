@@ -263,3 +263,125 @@ async fn plugin_child_reader_rejects_foreign_stable_identity_before_loading_argu
     node.shutdown().await.expect("shut down test node");
     let _ = std::fs::remove_dir_all(path);
 }
+
+#[nuclei::test]
+async fn background_plugin_child_remains_readable_after_completion_notification() {
+    let (fixture, request_owner) =
+        gents_toolcalls::call::lifecycle::admission_fixture::published_admission_with_owner(
+            gents_toolcalls::call::lifecycle::admission_fixture::PublishedAdmissionOptions {
+                name: "bg-plugin-child-reader".to_owned(),
+                composition: gents_session::test_support::no_lifecycle_plugins(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let gents_toolcalls::call::lifecycle::admission_fixture::PublishedAdmission {
+        node,
+        path,
+        tool: mut parent,
+        ..
+    } = fixture;
+    let arguments = r#"{"workflow":"calibration-review"}"#;
+    let mut child = parent
+        .admit_background_plugin_effect(1, "workflow", arguments)
+        .await
+        .unwrap();
+    let child_doc = child.doc_id().unwrap().to_owned();
+    let node_did = parent.node_did().to_owned();
+    let session_id = parent.session_id().to_owned();
+    let requester = parent.requester_did().map(str::to_owned);
+    let access = ConfigAccess::local_as(node.clone(), child.actor().clone());
+
+    child.start_running().await.unwrap();
+    assert!(child
+        .publish_background_receipt("accepted background workflow")
+        .await
+        .unwrap());
+    parent.complete("script returned handle").await.unwrap();
+    child
+        .complete("full calibration workflow output")
+        .await
+        .unwrap();
+
+    let parent_request_id = child.calling_request_id().await.unwrap();
+    gents_toolcalls::background::completion::append_background_tool_completion(
+        &node,
+        &child.access().unwrap(),
+        &gents_toolcalls::background::completion::BackgroundToolCompletion {
+            parent_session_id: &session_id,
+            parent_request_id: &parent_request_id,
+            tool_call_doc_id: &child_doc,
+            tool_name: "workflow",
+            status: "completed",
+            result: "full calibration workflow output",
+            reason: None,
+            wake: gents_protocol::request_lifecycle::RequestHopCause::Continuation,
+        },
+    )
+    .await
+    .unwrap();
+
+    let headers = scoped_canonical_headers(
+        ReadSource::Access(&access),
+        &node_did,
+        &session_id,
+        requester.as_deref(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        headers
+            .iter()
+            .filter(|row| matches!(
+                &row.message.publication,
+                MessagePublication::ToolDelivery { tool_call_doc_id } if tool_call_doc_id == &child_doc
+            ))
+            .count(),
+        1,
+        "background plugin effect publishes one completion notification"
+    );
+
+    let read = child
+        .access()
+        .unwrap()
+        .transact_write("test.bg_plugin_child_read", |txn| {
+            Box::pin(load_tool_call_read_in_txn(
+                txn,
+                &child_doc,
+                &node_did,
+                &session_id,
+                requester.as_deref(),
+            ))
+        })
+        .await
+        .unwrap();
+    assert_eq!(read.arguments, arguments);
+    assert_eq!(
+        read.raw_result.as_deref(),
+        Some("full calibration workflow output")
+    );
+    assert_eq!(
+        render_tool_result(read.result.as_ref().unwrap()).unwrap(),
+        "full calibration workflow output"
+    );
+
+    let presentation = load_tool_call_presentation(
+        &access,
+        &child_doc,
+        &node_did,
+        &session_id,
+        requester.as_deref(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(presentation.arguments, arguments);
+    assert_eq!(
+        presentation.result.as_deref(),
+        Some("full calibration workflow output")
+    );
+
+    drop(request_owner);
+    node.shutdown().await.expect("shut down test node");
+    let _ = std::fs::remove_dir_all(path);
+}

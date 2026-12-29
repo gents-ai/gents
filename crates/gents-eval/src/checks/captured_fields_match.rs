@@ -74,6 +74,27 @@ impl FieldPath {
         let actual = lookup(&self.field);
         match &self.fallback_field {
             Some(fallback) if actual.as_ref().is_none_or(Value::is_null) => lookup(fallback),
+            Some(fallback)
+                if actual
+                    .as_ref()
+                    .is_some_and(|value| value.as_array().is_some_and(Vec::is_empty)) =>
+            {
+                let fallback_value = lookup(fallback);
+                // Runtime checks `!enable_defra_query` before `defra_query_collections.is_empty()`
+                // (and defaults `enable_defra_query` to `false`), so an empty allowlist with the
+                // enable flag disabled (or omitted for `datastore.enable_defra_query`) means
+                // `EndpointScope::none()`, whereas `enable_defra_query: true` + `[]` means
+                // `EndpointScope::all()` and must stay `[]`.
+                if fallback_value == Some(Value::Bool(false))
+                    || (self.field == "datastore.defra_query_collections"
+                        && fallback == "datastore.enable_defra_query"
+                        && fallback_value.as_ref().is_none_or(Value::is_null))
+                {
+                    fallback_value
+                } else {
+                    actual
+                }
+            }
             _ => actual,
         }
     }

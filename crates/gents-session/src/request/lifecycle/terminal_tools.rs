@@ -297,10 +297,12 @@ async fn validate_derived_completed_read(
         .get(tool.doc_id.as_str())
         .map_or(&[][..], Vec::as_slice);
     if tool.row.plugin_parent_tool_call_doc_id.is_some() {
-        anyhow::ensure!(
-            delivery_rows.is_empty(),
-            "plugin effect must not publish a transcript invocation reply"
-        );
+        crate::tool_call::query::result::validate_plugin_effect_deliveries(
+            delivery_rows,
+            &tool.doc_id,
+            tool.row.await_mode.as_deref(),
+            lifecycle_state,
+        )?;
         if let Some(payload) = &tool.row.terminal_output {
             anyhow::ensure!(
                 lifecycle_state.is_terminal(),
