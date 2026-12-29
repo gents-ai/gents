@@ -16,6 +16,10 @@ use gents_protocol::views::View;
 use rapidhash::RapidHashMap;
 use serde::{Deserialize, Deserializer, Serialize};
 
+/// Caps session-scope view query batches so large session listings stay well
+/// within DefraDB's query-planner limits.
+pub(crate) const SESSION_SCOPE_QUERY_CHUNK_SIZE: usize = 20;
+
 #[derive(Debug, Clone, Serialize)]
 pub struct SessionRow {
     #[serde(rename = "_docID")]
@@ -206,6 +210,20 @@ impl FiledSessions {
         self.scopes.is_empty()
     }
 
+    pub(crate) fn chunks(&self, chunk_size: usize) -> Vec<Self> {
+        let mut entries: Vec<(&String, &SessionScope)> = self.scopes.iter().collect();
+        entries.sort_by_key(|(left, _)| *left);
+        entries
+            .chunks(chunk_size.max(1))
+            .map(|chunk| Self {
+                scopes: chunk
+                    .iter()
+                    .map(|(doc_id, scope)| ((*doc_id).clone(), (*scope).clone()))
+                    .collect(),
+            })
+            .collect()
+    }
+
     fn documents(&self) -> impl Iterator<Item = &str> {
         self.scopes.keys().map(String::as_str)
     }
@@ -268,6 +286,23 @@ impl View for SessionRequestScopes {
     }
 }
 
+pub async fn load_request_scopes(
+    access: &dyn gents_store::config_client::ConfigRead,
+    sessions: &FiledSessions,
+) -> Result<Vec<RequestSessionRow>, gents_store::views::ViewError> {
+    if sessions.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut rows = Vec::new();
+    for chunk in sessions.chunks(SESSION_SCOPE_QUERY_CHUNK_SIZE) {
+        let batch =
+            gents_store::views::read_view(access, &SessionRequestScopes { sessions: chunk })
+                .await?;
+        rows.extend(batch);
+    }
+    Ok(rows)
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct SessionCount {
     pub page: SessionPage,
@@ -314,5 +349,121 @@ impl View for ScopedSessions {
             query = query.filter(Filter::is_null(session::ARCHIVED_AT));
         }
         ordered(query)
+    }
+}
+
+#[cfg(all(test, feature = "embedded-node"))]
+mod scope_chunking_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[nuclei::test]
+    async fn load_request_scopes_and_turn_reports_chunk_more_than_fifty_scopes() {
+        let db = gents_store::test_support::TestStore::start(
+            "chunked-session-scopes",
+            crate::test_support::no_lifecycle_plugins(),
+        )
+        .await;
+        let access = gents_store::config_client::ConfigAccess::local_as(
+            db.node.clone(),
+            db.node_identity.did().parse().unwrap(),
+        );
+        let node_did = db.node_identity.did().to_owned();
+        let agent_input = gents_protocol::graphql::graphql_input_literal(&json!({
+            "node_did": node_did,
+            "agent_did": "default",
+            "display_name": "default",
+        }))
+        .unwrap();
+        let agent_created = access
+            .write(
+                "views.scope_chunking.seed_agent",
+                &format!("mutation {{ create_Agent(input: {agent_input}) {{ _docID }} }}"),
+            )
+            .await
+            .unwrap();
+        let agent_doc_id = gents_store::graphql::created_doc_id(&agent_created, "Agent").unwrap();
+        let total_sessions = 60usize;
+        for index in 0..total_sessions {
+            let session_id = format!("session-{index:03}");
+            let session_input = gents_protocol::graphql::graphql_input_literal(&json!({
+                "_agentID": agent_doc_id,
+                "node_did": node_did,
+                "session_id": session_id,
+                "agent_did": "default",
+                "created_at": format!("2026-01-01T00:00:{index:02}Z"),
+            }))
+            .unwrap();
+            let created = access
+                .write(
+                    "views.scope_chunking.seed_session",
+                    &format!(
+                        "mutation {{ create_AgentSession(input: {session_input}) {{ _docID }} }}"
+                    ),
+                )
+                .await
+                .unwrap();
+            let session_doc_id =
+                gents_store::graphql::created_doc_id(&created, "AgentSession").unwrap();
+            if matches!(index, 0 | 19 | 20 | 39 | 40 | 59) {
+                let input = gents_protocol::graphql::graphql_input_literal(&json!({
+                    "_filed_underID": session_doc_id,
+                    "purpose": "normal",
+                    "request_id": format!("req-{index:03}"),
+                    "node_did": node_did,
+                    "session_id": session_id,
+                    "created_at": format!("2026-01-01T00:00:{index:02}Z"),
+                    "lifecycle_state": "completed",
+                    "max_turns": 12,
+                    "agent_did": "default",
+                    "backend_id": "backend",
+                    "content": "hello",
+                }))
+                .unwrap();
+                access
+                    .write(
+                        "views.scope_chunking.seed",
+                        &format!("mutation {{ create_AgentRequest(input: {input}) {{ _docID }} }}"),
+                    )
+                    .await
+                    .unwrap();
+            }
+        }
+
+        let session_rows = access
+            .read_view(&SessionPage {
+                input: SessionListInput {
+                    node_did: Some(node_did.clone()),
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(session_rows.len(), total_sessions);
+        let mut with_duplicates = session_rows.clone();
+        with_duplicates.push(session_rows[0].clone());
+        with_duplicates.push(session_rows[59].clone());
+        let filed = FiledSessions::of(&with_duplicates);
+
+        let request_rows = load_request_scopes(&access, &filed)
+            .await
+            .expect("chunked request scopes query should succeed for 60+ scopes");
+        assert_eq!(request_rows.len(), 6);
+
+        let reports = turns::load_turn_reports(&access, filed)
+            .await
+            .expect("chunked turn reports query should succeed for 60+ scopes");
+        assert_eq!(reports.len(), 6);
+        for index in [0usize, 19, 20, 39, 40, 59] {
+            let key = (node_did.clone(), format!("session-{index:03}"));
+            let report = reports
+                .get(&key)
+                .unwrap_or_else(|| panic!("missing turn report for {key:?}"));
+            assert_eq!(report.budget, Some(12));
+            assert_eq!(report.end_reason.as_deref(), Some("completed"));
+        }
+
+        db.node.shutdown().await.unwrap();
     }
 }

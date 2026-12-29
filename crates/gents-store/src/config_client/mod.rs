@@ -1626,18 +1626,20 @@ fn is_probably_local_graphql_endpoint(graphql: &str) -> bool {
     graphql.contains("127.0.0.1") || graphql.contains("localhost")
 }
 
-/// Operator guidance appended to HTTP GraphQL errors; CLI-flavored and stripped by non-CLI consumers.
-/// What a person reads of a failed query: an update of Gents when the edge
-/// of a Vera home asked for a delegation this client cannot present
-/// (`Identity.HeldAudience.told`), otherwise the failure and its next steps.
+/// What a person reads of a failed HTTP GraphQL query: an update of Gents when
+/// the edge of a Vera home asked for a delegation this client cannot present
+/// (`Identity.HeldAudience.told`), the server's GraphQL error alone when a live
+/// runtime answered with execution errors, otherwise the failure and its
+/// operator next steps (identity refusal or unreachable endpoint).
 fn graphql_query_failure(graphql: &str, source: &ConfigClientError) -> String {
     if source.edge_requires_delegation() {
         crate::local::document_acp::DocumentAcpError::DelegationRequired.to_string()
+    } else if source.refused_by_runtime() {
+        format!("{source}\n{}", graphql_diagnostic_hint(graphql, true))
+    } else if source.is_graphql_rejection() {
+        source.to_string()
     } else {
-        format!(
-            "{source}\n{}",
-            graphql_diagnostic_hint(graphql, source.refused_by_runtime())
-        )
+        format!("{source}\n{}", graphql_diagnostic_hint(graphql, false))
     }
 }
 
@@ -1758,5 +1760,58 @@ mod tests {
             .expect("remint after monotonic expiry");
         assert_eq!(reminted_monotonic, "bearer-4");
         assert_eq!(minted_count.get(), 4);
+    }
+
+    #[test]
+    fn graphql_query_failure_omits_init_hint_for_live_graphql_execution_errors() {
+        use super::{graphql_query_failure, ConfigClientError};
+        use gents_protocol::database_error::{GraphqlFailure, PERMISSION_DENIED_CODE};
+        use gents_protocol::graphql::GraphqlError;
+
+        let local = "http://127.0.0.1:9191/api/v0/graphql";
+        let remote = "https://node.example/api/v0/graphql";
+
+        let execution_error =
+            ConfigClientError::Protocol(GraphqlError::Database(GraphqlFailure::new(
+                "query",
+                serde_json::json!([{"message": "plan nesting depth exceeds limit"}]),
+            )));
+        let rendered = graphql_query_failure(local, &execution_error);
+        assert!(
+            rendered.contains("plan nesting depth exceeds limit"),
+            "{rendered}"
+        );
+        assert!(!rendered.contains("gents init"), "{rendered}");
+        assert!(!rendered.contains("Next:"), "{rendered}");
+
+        let refused_error =
+            ConfigClientError::Protocol(GraphqlError::Database(GraphqlFailure::new(
+                "query",
+                serde_json::json!([{
+                    "message": "not authorized to perform operation",
+                    "extensions": {"code": PERMISSION_DENIED_CODE}
+                }]),
+            )));
+        let rendered = graphql_query_failure(local, &refused_error);
+        assert!(
+            rendered.contains("does not admit this identity"),
+            "{rendered}"
+        );
+
+        let unreachable_error = ConfigClientError::Protocol(GraphqlError::RetriesExhausted {
+            graphql: local.to_owned(),
+        });
+        let rendered = graphql_query_failure(local, &unreachable_error);
+        assert!(rendered.contains("gents init"), "{rendered}");
+        assert!(rendered.contains("gents runtime server"), "{rendered}");
+
+        let remote_unreachable = ConfigClientError::Protocol(GraphqlError::RetriesExhausted {
+            graphql: remote.to_owned(),
+        });
+        let rendered = graphql_query_failure(remote, &remote_unreachable);
+        assert!(
+            rendered.contains("Verify the GraphQL endpoint"),
+            "{rendered}"
+        );
     }
 }

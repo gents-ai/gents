@@ -320,6 +320,13 @@ impl super::RequestLifecycle {
         self.state = super::LocalLifecycleState::Parked;
     }
 
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub async fn stop_renewal_for_test(&mut self) {
+        if let Some(renewal_task) = self.renewal_task.take() {
+            renewal_task.stop().await;
+        }
+    }
+
     async fn park_with_kind(&mut self, kind: WaitKind, action: &str) -> anyhow::Result<bool> {
         self.ensure_state(&[super::LocalLifecycleState::Streaming], action)?;
         let generation = self.execution_generation()?.to_owned();

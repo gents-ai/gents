@@ -364,15 +364,20 @@ impl Processes {
             self.identity(&self.secondary).await,
         ];
         let empty = BackgroundExecutionRegistry::default();
-        gents_toolcalls::call::periodic_recovery::run_periodic_recovery_sweeps_with_identities(
+        let _ = gents_toolcalls::call::periodic_recovery::run_request_lease_recovery_sweep_with_identities(
+            &self.db.node,
+            &self.live.node_did,
+            &identities,
+        )
+        .await;
+        let _ = gents_toolcalls::call::periodic_recovery::run_periodic_sibling_recovery_sweeps_with_identities(
             &self.db.node,
             &self.live.node_did,
             &identities,
             if registered { &self.registry } else { &empty },
             &gents_observe::goal::session_message::SessionGoals,
         )
-        .await
-        .unwrap();
+        .await;
     }
 
     async fn stop(&mut self) {

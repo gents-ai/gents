@@ -730,12 +730,9 @@ async fn recover_expired_generation_with_access_and_facts(
                     };
                     let reply_preview =
                         validate_selection(&mut reader, &headers, &row, &selection).await?;
-                    let target_state =
-                        if crate::request::interrupt::row_interrupted_in_txn(txn, &row).await? {
-                            RequestLifecycleState::Interrupted
-                        } else {
-                            RequestLifecycleState::Failed
-                        };
+                    let target_state = recovered_request_state(
+                        crate::request::interrupt::row_interrupted_in_txn(txn, &row).await?,
+                    );
                     if expected_outcome.is_some_and(|expected| target_state != expected) {
                         return Err(RecoverySelectionRejected.into());
                     }
@@ -828,4 +825,27 @@ async fn recover_expired_generation_with_access_and_facts(
     )
     .await?;
     Ok(result)
+}
+
+/// Lean `Recovery.recoveredRequestState`.
+fn recovered_request_state(interrupt_requested: bool) -> RequestLifecycleState {
+    if interrupt_requested {
+        RequestLifecycleState::Interrupted
+    } else {
+        RequestLifecycleState::Failed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::recovered_request_state;
+
+    #[test]
+    fn recovered_request_state_replays_the_lean_owner() {
+        gents_lean_vocab::families::recovery_recovered_request_state::replay::<String>(|input| {
+            recovered_request_state(input.interrupt_requested)
+                .as_str()
+                .to_owned()
+        });
+    }
 }

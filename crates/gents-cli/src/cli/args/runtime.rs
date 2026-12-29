@@ -153,12 +153,8 @@ pub(crate) struct QueryArgs {
     pub(crate) home: Option<PathBuf>,
     #[arg(long)]
     pub(crate) graphql: Option<String>,
-    #[arg(
-        long,
-        default_value = "",
-        help = "Collection (GraphQL type) to read, e.g. AgentRequest"
-    )]
-    pub(crate) collection: String,
+    #[arg(long, help = "Collection (GraphQL type) to read, e.g. AgentRequest")]
+    pub(crate) collection: Option<String>,
     #[arg(
         long = "field",
         help = "Field to return (repeatable); at least one is required"
@@ -259,4 +255,51 @@ pub(crate) struct DocumentCreateArgs {
         help = r#"Document fields as a JSON object, e.g. '{"goal_id":"g1","status":"active"}'"#
     )]
     pub(crate) json: String,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ClientAccessCommand {
+    #[command(about = "List client runtime access requests for a node")]
+    List(ClientAccessListArgs),
+    #[command(about = "Approve a pending client runtime access request")]
+    Approve(ClientAccessDecideArgs),
+    #[command(about = "Deny (reject) a pending client runtime access request")]
+    Deny(ClientAccessDecideArgs),
+    #[command(about = "Revoke an approved client runtime access request")]
+    Revoke(ClientAccessDecideArgs),
+}
+
+#[derive(clap::Args)]
+pub(crate) struct ClientAccessListArgs {
+    #[arg(long, help = "Node home directory. Defaults to ~/.gents")]
+    pub(crate) home: Option<PathBuf>,
+    #[arg(long, help = "GraphQL endpoint for the live runtime")]
+    pub(crate) graphql: Option<String>,
+    #[arg(
+        long,
+        help = "Target Node DID; defaults to the Node in the selected home"
+    )]
+    pub(crate) node_did: Option<String>,
+    #[arg(long, value_enum, default_value_t = OutputFormat::Table)]
+    pub(crate) output: OutputFormat,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct ClientAccessDecideArgs {
+    #[arg(
+        value_name = "REQUEST_ID_OR_CLIENT_DID",
+        help = "Request ID or client DID shown by `gents runtime client-access list`"
+    )]
+    pub(crate) target: String,
+    #[arg(long, help = "Node home directory. Defaults to ~/.gents")]
+    pub(crate) home: Option<PathBuf>,
+    #[arg(long, help = "GraphQL endpoint for the live runtime")]
+    pub(crate) graphql: Option<String>,
+    #[arg(
+        long,
+        help = "Target Node DID; defaults to the Node in the selected home"
+    )]
+    pub(crate) node_did: Option<String>,
+    #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
+    pub(crate) output: OutputFormat,
 }

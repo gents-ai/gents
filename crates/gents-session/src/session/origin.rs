@@ -228,7 +228,12 @@ where
 {
     let wanted = scopes.iter().collect::<BTreeSet<_>>();
     let mut found = BTreeMap::<SessionScope, Vec<ObservedStarter>>::new();
-    for batch in wanted.iter().copied().collect::<Vec<_>>().chunks(64) {
+    for batch in wanted
+        .iter()
+        .copied()
+        .collect::<Vec<_>>()
+        .chunks(crate::views::SESSION_SCOPE_QUERY_CHUNK_SIZE)
+    {
         let filters = batch
             .iter()
             .map(|scope| {

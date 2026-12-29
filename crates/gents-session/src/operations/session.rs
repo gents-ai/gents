@@ -58,13 +58,11 @@ async fn request_counts(
     if sessions.is_empty() {
         return Ok(counts);
     }
-    let view = crate::views::SessionRequestScopes { sessions };
-    for row in access
-        .read_view(&view)
+    for row in crate::views::load_request_scopes(access, &sessions)
         .await
         .map_err(SessionOperationError::passthrough_error)?
     {
-        if let Some(scope) = view.sessions.session_of(&row) {
+        if let Some(scope) = sessions.session_of(&row) {
             *counts.entry(scope.clone()).or_insert(0) += 1;
         }
     }

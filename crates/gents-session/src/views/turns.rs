@@ -151,27 +151,24 @@ pub async fn load_turn_reports(
     if sessions.is_empty() {
         return Ok(reports);
     }
-    let rows = gents_store::views::read_view(
-        access,
-        &SessionTurnRequests {
-            sessions: sessions.clone(),
-        },
-    )
-    .await?;
     // The newest request per session. `created_at` is immutable per request, so
     // ordering by it and breaking its ties on the document id makes the choice
     // total: a repeated read cannot name a different request.
     let mut latest: RapidHashMap<Key, SessionTurnRequestRow> = RapidHashMap::new();
-    for row in rows {
-        let Some(scope) = sessions.session_of(&row.session) else {
-            continue;
-        };
-        let key = key(&scope.node_did, &scope.session_id);
-        let order = |row: &SessionTurnRequestRow| (row.created_at.clone(), row.doc_id.clone());
-        match latest.get(&key) {
-            Some(current) if order(current) >= order(&row) => {}
-            _ => {
-                latest.insert(key, row);
+    for chunk in sessions.chunks(super::SESSION_SCOPE_QUERY_CHUNK_SIZE) {
+        let rows =
+            gents_store::views::read_view(access, &SessionTurnRequests { sessions: chunk }).await?;
+        for row in rows {
+            let Some(scope) = sessions.session_of(&row.session) else {
+                continue;
+            };
+            let key = key(&scope.node_did, &scope.session_id);
+            let order = |row: &SessionTurnRequestRow| (row.created_at.clone(), row.doc_id.clone());
+            match latest.get(&key) {
+                Some(current) if order(current) >= order(&row) => {}
+                _ => {
+                    latest.insert(key, row);
+                }
             }
         }
     }

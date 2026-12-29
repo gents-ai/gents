@@ -125,9 +125,13 @@ pub(in crate::request::streaming) async fn publish_provider_turn_with_time(
     let repair_actor = actor.clone();
     let access =
         ConfigAccess::local_with_optional_agent_signer(node.clone(), actor.clone(), signer)?;
+    let operation = match &exemplar.source {
+        OutputSource::Authored { .. } => "streaming.publish_authored_message",
+        _ => "streaming.publish_provider_turn",
+    };
     let (result, targets) = access.transact_idempotent(
         IdempotentTransactionRetry::Standard,
-        "streaming.publish_provider_turn",
+        operation,
         move |txn| {
             let plan = std::sync::Arc::clone(&plan);
             let actor = actor.clone();
