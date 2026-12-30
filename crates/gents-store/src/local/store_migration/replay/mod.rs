@@ -33,6 +33,7 @@ mod payload_rewrite;
 mod phase1;
 mod phase1_aux;
 mod phase1_batch;
+mod phase1_prepare;
 mod phase1_wave;
 mod phase2;
 mod prior_hop;
@@ -268,6 +269,7 @@ pub async fn stage_and_verify_rebuild(
         &snapshot.nac_owner,
         &mut snapshot.spill,
     )?;
+    let spill = Arc::new(snapshot.spill);
     let ordered_docs = topological_sort_docs(ordered_docs)?;
     let durable_docs_migrated = ordered_docs.len();
 
@@ -295,7 +297,7 @@ pub async fn stage_and_verify_rebuild(
             extracted_attachments: &extracted_attachments,
             tool_file_versions: &snapshot.tool_file_versions,
             derived_agents: Arc::clone(&derived_agents),
-            spill: &snapshot.spill,
+            spill,
             ctx,
             connection: &connection,
             target_ids,

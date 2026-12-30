@@ -1,24 +1,21 @@
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use schema::CollectionVersion;
-use serde_json::Value;
 
 use super::acp_replay::re_register_relationships_phase1;
 use super::custom_replay::replay_custom_collections;
-use super::mutate::json_map_byte_len;
-use super::phase1_aux::{
-    insert_extracted_attachments, replay_tool_file_content, verify_create_gate_preflight,
-    CreateGateAdmittedCache,
-};
+use super::phase1_aux::{insert_extracted_attachments, replay_tool_file_content};
 use super::phase1_batch::{PendingBatchItem, Phase1BatchState};
+use super::phase1_prepare::{
+    extract_acp_parent_link, verify_create_gate_preflight, CreateGateTarget,
+};
 use super::phase1_wave::Phase1Wave;
 use super::remap::{RemapTable, RemappedDoc};
 use super::rewrite::prepare_phase1_input;
-use super::signatures::{handle_request_admission_signature, resign_retry_budget};
 use super::stage::StagedMigrationWriteCap;
 use super::{
     AcpVerifyEntry, DerivedAgentEntry, PendingAcpRelationship, Phase2Backfill,
@@ -31,20 +28,22 @@ use crate::local::store_migration::deployment::ActorClass;
 use crate::local::store_migration::export::{SpillStore, ToolFileVersion};
 use crate::local::store_migration::{AcpProvider, Result, StoreMigrationError};
 
+const SPILL_FRAME_OVERHEAD_BYTES: usize = 28;
+
 pub(super) struct Phase1Context<'a> {
     pub(super) staged: &'a Arc<EmbeddedNode>,
     pub(super) from_lineage: u64,
     pub(super) provider: AcpProvider,
     pub(super) write_cap: Option<StagedMigrationWriteCap>,
     pub(super) nac_owner: &'a identity::Did,
-    pub(super) node_identity: &'a dyn NodeIdentity,
+    pub(super) node_identity: &'a Arc<dyn NodeIdentity>,
     pub(super) source_policy_ids: &'a BTreeMap<String, String>,
     pub(super) custom_policies: &'a BTreeMap<String, acp::Policy>,
     pub(super) derived_agents: &'a Arc<RapidHashMap<String, DerivedAgentEntry>>,
     pub(super) target_schemas: &'a mut RapidHashMap<String, CollectionVersion>,
     pub(super) target_ids: &'a HomePolicyIds,
     pub(super) tool_file_versions: &'a RapidHashMap<String, Vec<ToolFileVersion>>,
-    pub(super) spill: &'a SpillStore,
+    pub(super) spill: &'a Arc<SpillStore>,
 }
 
 pub(super) struct Phase1Output {
@@ -110,18 +109,27 @@ pub(super) async fn execute_phase1_replay(
     let mut pending_acp = Vec::new();
     let mut event_source_cursors = Vec::new();
     let mut acp_verify_entries = Vec::new();
-    let mut resource_doc_map: RapidHashMap<(String, String), String> = RapidHashMap::new();
-    let mut admitted_create_gates: CreateGateAdmittedCache = RapidHashSet::new();
+    let mut resource_doc_map: Arc<RapidHashMap<(String, String), String>> =
+        Arc::new(RapidHashMap::new());
+    let admitted_create_gates = Arc::new(Mutex::new(RapidHashSet::new()));
     let household_rels = Arc::new(HouseholdRelationIndex::load());
 
-    let policy_id_remap = replay_custom_collections(
-        ctx,
-        custom_collections,
-        &household_rels,
-        Arc::get_mut(&mut remap).expect("custom replay precedes wave tasks"),
-        &mut pending_acp,
-    )
-    .await?;
+    let policy_id_remap = Arc::new(
+        replay_custom_collections(
+            ctx,
+            custom_collections,
+            &household_rels,
+            Arc::get_mut(&mut remap).expect("custom replay precedes wave tasks"),
+            &mut pending_acp,
+        )
+        .await?,
+    );
+
+    let shared_target_schemas: RapidHashMap<String, Arc<CollectionVersion>> = ctx
+        .target_schemas
+        .iter()
+        .map(|(name, cv)| (name.clone(), Arc::new(cv.clone())))
+        .collect();
 
     let existing_attachments: RapidHashSet<(String, String)> = ordered_docs
         .iter()
@@ -165,6 +173,8 @@ pub(super) async fn execute_phase1_replay(
     let mut state = Phase1BatchState {
         remap: &mut remap,
         resource_doc_map: &mut resource_doc_map,
+        policy_id_remap: Arc::clone(&policy_id_remap),
+        admitted_create_gates: Arc::clone(&admitted_create_gates),
         phase2_items: &mut phase2_items,
         pending_acp: &mut pending_acp,
         event_source_cursors: &mut event_source_cursors,
@@ -190,33 +200,37 @@ pub(super) async fn execute_phase1_replay(
         }
 
         let target_name = entry.doc.collection.sdl_name();
-        let Some(cv) = ctx.target_schemas.get(target_name).cloned() else {
+        let Some(cv) = shared_target_schemas.get(target_name) else {
             return Err(StoreMigrationError::Replay(format!(
                 "target schema missing durable collection {target_name}"
             )));
         };
 
-        let mut fields = ctx.spill.read_fields(entry.doc.fields_spill)?;
-        entry.doc.meta.apply_to_fields(&mut fields);
-
         if entry.doc.collection == Collection::ToolFileContent {
             flush_wave(&mut wave, ctx, &mut state, &mut progress).await?;
+            let mut fields = ctx.spill.read_fields(entry.doc.fields_spill)?;
+            entry.doc.meta.apply_to_fields(&mut fields);
             if let Some(policy) = cv.policy.as_ref().filter(|p| p.id == household_id_str) {
+                let parent_link = extract_acp_parent_link(entry.doc.collection, &fields);
                 verify_create_gate_preflight(
                     ctx.staged,
                     household_id_str,
-                    state.resource_doc_map,
-                    &mut admitted_create_gates,
-                    &entry,
-                    &fields,
-                    &policy.resource_name,
+                    state.resource_doc_map.as_ref(),
+                    &state.admitted_create_gates,
+                    CreateGateTarget {
+                        collection_name: &entry.doc.collection_name,
+                        old_doc_id: &entry.doc.old_doc_id,
+                        owner_did: &entry.owner_did,
+                        parent_link: parent_link.as_ref().map(|(f, s)| (*f, s.as_str())),
+                        resource_name: &policy.resource_name,
+                    },
                 )
                 .await?;
             }
             let prepared = prepare_phase1_input(
                 entry.doc.collection,
                 &fields,
-                &cv,
+                cv,
                 state.remap.as_ref(),
                 &policy_id_remap,
             )?;
@@ -235,7 +249,9 @@ pub(super) async fn execute_phase1_replay(
                 },
             );
             if let Some(policy) = cv.policy.as_ref() {
-                state.resource_doc_map.insert(
+                let resource_doc_mut = Arc::get_mut(state.resource_doc_map)
+                    .expect("phase 1 wave tasks completed before resource map mutation");
+                resource_doc_mut.insert(
                     (policy.resource_name.clone(), entry.doc.old_doc_id.clone()),
                     new_doc_id.clone(),
                 );
@@ -245,7 +261,7 @@ pub(super) async fn execute_phase1_replay(
                 household_id_str,
                 &household_rels,
                 &entry.owner_did,
-                &cv,
+                cv,
                 &new_doc_id,
                 &entry.doc.relationships,
                 state.remap.as_ref(),
@@ -281,81 +297,32 @@ pub(super) async fn execute_phase1_replay(
         }
 
         let is_node = entry.doc.collection == Collection::Node;
-        if is_node || wave.tier_differs(tier) || wave.has_dependency(&entry, &fields) {
+        if is_node || wave.tier_differs(tier) || wave.has_dependency(&entry) {
             flush_wave(&mut wave, ctx, &mut state, &mut progress).await?;
         }
 
-        if let Some(policy) = cv.policy.as_ref().filter(|p| p.id == household_id_str) {
-            verify_create_gate_preflight(
-                ctx.staged,
-                household_id_str,
-                state.resource_doc_map,
-                &mut admitted_create_gates,
-                &entry,
-                &fields,
-                &policy.resource_name,
-            )
-            .await?;
-        }
-
-        let mut prepared = prepare_phase1_input(
-            entry.doc.collection,
-            &fields,
-            &cv,
-            state.remap.as_ref(),
-            &policy_id_remap,
-        )?;
-        if entry.doc.collection == Collection::AgentRequestRetryBudget {
-            resign_retry_budget(&mut prepared.create_input, &fields, ctx.node_identity).await?;
-        } else if entry.doc.collection == Collection::AgentRequest {
-            handle_request_admission_signature(
-                &mut prepared.create_input,
-                &fields,
-                ctx.node_identity,
-                ctx.derived_agents,
-            )
-            .await?;
-        }
-
-        let event_source_collection = (entry.doc.collection == Collection::EventSourceCursor)
-            .then(|| {
-                fields
-                    .get("source_collection")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned)
-            })
-            .flatten();
-        drop(fields);
-
-        let entry_bytes = json_map_byte_len(&prepared.create_input);
+        let entry_bytes = usize::try_from(entry.doc.fields_spill.len)
+            .unwrap_or(usize::MAX)
+            .saturating_sub(SPILL_FRAME_OVERHEAD_BYTES);
         if wave.seal_active_if_needed(&entry, entry_bytes) {
             flush_wave(&mut wave, ctx, &mut state, &mut progress).await?;
         }
 
-        let node_did = is_node
-            .then(|| entry.doc.meta.get("node_did").map(str::to_owned))
-            .flatten();
         let collection = entry.doc.collection;
         let owner_did = entry.owner_did;
         let actor_class = entry.actor_class;
         let item = PendingBatchItem {
             old_doc_id: entry.doc.old_doc_id,
-            node_did,
+            fields_spill: entry.doc.fields_spill,
+            meta: entry.doc.meta,
             relationships: entry.doc.relationships,
-            create_input: prepared.create_input,
-            deferred_fields: prepared.deferred_fields,
-            deferred_json: prepared.deferred_json,
-            deferred_json_strings: prepared.deferred_json_strings,
-            event_source_collection,
         };
-        drop(entry.doc.meta);
         let wave_full = wave.push(
             tier,
             collection,
             owner_did,
             actor_class,
-            cv,
+            Arc::clone(cv),
             item,
             entry_bytes,
         );

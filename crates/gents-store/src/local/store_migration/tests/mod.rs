@@ -25,6 +25,7 @@ mod crash_recovery;
 mod create_gates_conformance;
 mod deployment_refusals;
 mod enrollment_grant_e2e;
+mod ephemeral_schema_regressions;
 mod external_owners;
 mod fk_reference_regressions;
 mod legacy_fixtures;

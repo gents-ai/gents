@@ -70,11 +70,15 @@ pub(super) async fn export_builtin_collections_concurrent(
     node: &Arc<EmbeddedNode>,
     nac_owner: &identity::Did,
     source_data: &Path,
-    targets: Vec<BuiltinTarget>,
+    mut targets: Vec<BuiltinTarget>,
     spill_mutex: &Arc<Mutex<SpillWriter>>,
     concurrency: usize,
 ) -> Result<ConcurrentDurableExport> {
-    let enumerated: Vec<Result<EnumeratedCollection>> = stream::iter(targets)
+    targets.sort_by_key(|target| {
+        collection_disposition(target.collection) != CollectionDisposition::EphemeralDrop
+    });
+
+    let mut enum_stream = stream::iter(targets)
         .map(|target| {
             let node = Arc::clone(node);
             let nac_owner = nac_owner.clone();
@@ -84,10 +88,7 @@ pub(super) async fn export_builtin_collections_concurrent(
             })
             .join()
         })
-        .buffer_unordered(concurrency)
-        .map(|joined| joined.map_err(|error| StoreMigrationError::Join(error.to_string()))?)
-        .collect()
-        .await;
+        .buffer_unordered(concurrency);
 
     let mut source_doc_counts: RapidHashMap<String, usize> = RapidHashMap::new();
     let mut dropped_collection_counts: RapidHashMap<String, usize> = RapidHashMap::new();
@@ -95,8 +96,9 @@ pub(super) async fn export_builtin_collections_concurrent(
     let mut expected_durable_total = 0usize;
     let mut expected_per_col: RapidHashMap<Collection, usize> = RapidHashMap::new();
 
-    for item in enumerated {
-        match item? {
+    while let Some(joined) = enum_stream.next().await {
+        let item = joined.map_err(|error| StoreMigrationError::Join(error.to_string()))??;
+        match item {
             EnumeratedCollection::Dropped { name, count } => {
                 dropped_collection_counts.insert(name, count);
             }
@@ -132,7 +134,8 @@ pub(super) async fn export_builtin_collections_concurrent(
         }
     }
 
-    let chunk_results: Vec<Result<DurableChunkResult>> = stream::iter(chunk_tasks)
+    let mut completed = Vec::with_capacity(chunk_tasks.len());
+    let mut chunk_stream = stream::iter(chunk_tasks)
         .map(|task| {
             let node = Arc::clone(node);
             let nac_owner = nac_owner.clone();
@@ -142,14 +145,11 @@ pub(super) async fn export_builtin_collections_concurrent(
             )
             .join()
         })
-        .buffer_unordered(concurrency)
-        .map(|joined| joined.map_err(|error| StoreMigrationError::Join(error.to_string()))?)
-        .collect()
-        .await;
+        .buffer_unordered(concurrency);
 
-    let mut completed = Vec::with_capacity(chunk_results.len());
-    for res in chunk_results {
-        completed.push(res?);
+    while let Some(joined) = chunk_stream.next().await {
+        let chunk = joined.map_err(|error| StoreMigrationError::Join(error.to_string()))??;
+        completed.push(chunk);
     }
     completed.sort_by_key(|r| (r.col_order, r.chunk_idx));
 

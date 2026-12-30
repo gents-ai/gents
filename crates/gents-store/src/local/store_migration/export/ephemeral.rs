@@ -23,12 +23,19 @@ pub(crate) async fn check_unsettled_ephemeral(
     collection: Collection,
     cv: &schema::CollectionVersion,
 ) -> Result<usize> {
-    let extra_fields = match collection {
-        Collection::AgentToolControlClaim => " settled",
-        Collection::ClientAuthoredSubmission => " pending withdrawn",
-        _ => "",
+    let desired_fields: &[&str] = match collection {
+        Collection::AgentToolControlClaim => &["settled"],
+        Collection::ClientAuthoredSubmission => &["pending", "withdrawn"],
+        _ => &[],
     };
-    let query = format!("{{ {} {{ _docID{extra_fields} }} }}", cv.name);
+    let mut selection = String::from("_docID");
+    for &field in desired_fields {
+        if cv.fields.iter().any(|f| f.name == field) {
+            selection.push(' ');
+            selection.push_str(field);
+        }
+    }
+    let query = format!("{{ {} {{ {selection} }} }}", cv.name);
     let response = ConfigAccess::read_local_as_nac_owner(
         node,
         nac_owner,

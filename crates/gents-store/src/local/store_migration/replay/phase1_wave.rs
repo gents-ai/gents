@@ -3,7 +3,6 @@ use std::sync::Arc;
 use futures::stream::{self, StreamExt as _};
 use rapidhash::{HashSetExt, RapidHashSet};
 use schema::CollectionVersion;
-use serde_json::{Map, Value};
 
 use super::mutate::PHASE1_CREATE_BATCH_MAX_DOCS;
 use super::phase1::Phase1Context;
@@ -12,12 +11,15 @@ use super::phase1_batch::{
 };
 use super::ResolvedDoc;
 use crate::local::backend_protection::migration_worker_count;
-use crate::local::store_migration::catalog::{edges_for_collection, Collection, ReplayPhase};
+use crate::local::store_migration::catalog::Collection;
 use crate::local::store_migration::deployment::ActorClass;
 use crate::local::store_migration::{Result, StoreMigrationError};
 
+const WAVE_DEPTH_MULTIPLIER: usize = 4;
+
 pub(super) struct Phase1Wave {
     concurrency: usize,
+    max_batches: usize,
     tier: Option<u64>,
     batches: Vec<Phase1Batch>,
     active: Option<Phase1Batch>,
@@ -27,12 +29,14 @@ pub(super) struct Phase1Wave {
 impl Phase1Wave {
     pub(super) fn new() -> Self {
         let concurrency = migration_worker_count();
+        let max_batches = concurrency.saturating_mul(WAVE_DEPTH_MULTIPLIER);
         Self {
             concurrency,
+            max_batches,
             tier: None,
-            batches: Vec::with_capacity(concurrency),
+            batches: Vec::with_capacity(max_batches),
             active: None,
-            old_doc_ids: RapidHashSet::with_capacity(concurrency * PHASE1_CREATE_BATCH_MAX_DOCS),
+            old_doc_ids: RapidHashSet::with_capacity(max_batches * PHASE1_CREATE_BATCH_MAX_DOCS),
         }
     }
 
@@ -48,9 +52,18 @@ impl Phase1Wave {
         self.tier.is_some_and(|cur| cur != tier)
     }
 
-    pub(super) fn has_dependency(&self, entry: &ResolvedDoc, fields: &Map<String, Value>) -> bool {
+    pub(super) fn has_dependency(&self, entry: &ResolvedDoc) -> bool {
         if self.old_doc_ids.is_empty() {
             return false;
+        }
+        if matches!(
+            entry.doc.collection,
+            Collection::AgentSessionInputEdit
+                | Collection::AgentSessionGoalControl
+                | Collection::AgentToolControl
+                | Collection::AgentSessionGoalReceipt
+        ) {
+            return true;
         }
         if entry
             .doc
@@ -61,45 +74,12 @@ impl Phase1Wave {
         {
             return true;
         }
-        if entry
+        entry
             .doc
             .relationships
             .iter()
             .filter_map(|rel| relationship_target_doc_id(&rel.subject))
             .any(|id| self.old_doc_ids.contains(id))
-        {
-            return true;
-        }
-        for edge in edges_for_collection(entry.doc.collection) {
-            if edge.phase != ReplayPhase::Phase1Immutable {
-                continue;
-            }
-            if let Some(id) = fields.get(edge.field).and_then(Value::as_str) {
-                if self.old_doc_ids.contains(id) {
-                    return true;
-                }
-            }
-        }
-        if matches!(
-            entry.doc.collection,
-            Collection::AgentSessionInputEdit
-                | Collection::AgentSessionGoalControl
-                | Collection::AgentToolControl
-                | Collection::AgentSessionGoalReceipt
-        ) {
-            for key in ["intent_json", "receipt_json"] {
-                if let Some(raw) = fields.get(key).and_then(Value::as_str) {
-                    if self
-                        .old_doc_ids
-                        .iter()
-                        .any(|old_id| raw.contains(old_id.as_str()))
-                    {
-                        return true;
-                    }
-                }
-            }
-        }
-        false
     }
 
     pub(super) fn seal_active_if_needed(
@@ -115,7 +95,7 @@ impl Phase1Wave {
                 self.batches.push(batch);
             }
         }
-        self.batches.len() >= self.concurrency
+        self.batches.len() >= self.max_batches
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -125,7 +105,7 @@ impl Phase1Wave {
         collection: Collection,
         owner_did: identity::Did,
         actor_class: ActorClass,
-        cv: CollectionVersion,
+        cv: Arc<CollectionVersion>,
         item: PendingBatchItem,
         entry_bytes: usize,
     ) -> bool {
@@ -140,7 +120,7 @@ impl Phase1Wave {
                 self.batches.push(full);
             }
         }
-        self.batches.len() >= self.concurrency
+        self.batches.len() >= self.max_batches
     }
 
     pub(super) async fn flush(
@@ -163,11 +143,16 @@ impl Phase1Wave {
             provider: ctx.provider,
             write_cap: ctx.write_cap,
             nac_owner: ctx.nac_owner.clone(),
+            node_identity: Arc::clone(ctx.node_identity),
             derived_agents: Arc::clone(ctx.derived_agents),
             household_id: Arc::clone(&state.household_id),
             household_rels: Arc::clone(&state.household_rels),
             referenced_blocks: Arc::clone(&state.referenced_blocks),
             prior_remap: Arc::clone(state.remap),
+            prior_resource_doc_map: Arc::clone(state.resource_doc_map),
+            policy_id_remap: Arc::clone(&state.policy_id_remap),
+            admitted_create_gates: Arc::clone(&state.admitted_create_gates),
+            spill: Arc::clone(ctx.spill),
         };
         let outputs: Vec<(usize, BatchFlushOutput)> = if batches.len() == 1 {
             let batch = batches.into_iter().next().expect("checked len == 1");
@@ -175,33 +160,32 @@ impl Phase1Wave {
             drop(shared);
             vec![(0, out)]
         } else {
-            let results: Vec<Result<(usize, BatchFlushOutput)>> =
-                stream::iter(batches.into_iter().enumerate())
-                    .map(|(idx, batch)| {
-                        let shared = shared.clone();
-                        nuclei::spawn(async move {
-                            let out = batch.execute_concurrent(&shared).await?;
-                            Ok((idx, out))
-                        })
-                        .join()
+            let mut ordered = Vec::with_capacity(batches.len());
+            let mut stream = stream::iter(batches.into_iter().enumerate())
+                .map(|(idx, batch)| {
+                    let shared = shared.clone();
+                    nuclei::spawn(async move {
+                        let out = batch.execute_concurrent(&shared).await?;
+                        Ok::<_, StoreMigrationError>((idx, out))
                     })
-                    .buffer_unordered(self.concurrency)
-                    .map(|joined| {
-                        joined.map_err(|error| StoreMigrationError::Join(error.to_string()))?
-                    })
-                    .collect()
-                    .await;
-            drop(shared);
-            let mut ordered = Vec::with_capacity(results.len());
-            for res in results {
-                ordered.push(res?);
+                    .join()
+                })
+                .buffer_unordered(self.concurrency);
+            while let Some(joined) = stream.next().await {
+                let item =
+                    joined.map_err(|error| StoreMigrationError::Join(error.to_string()))??;
+                ordered.push(item);
             }
+            drop(stream);
+            drop(shared);
             ordered.sort_by_key(|(idx, _)| *idx);
             ordered
         };
 
         let remap_mut =
             Arc::get_mut(state.remap).expect("phase 1 wave tasks completed before remap mutation");
+        let resource_doc_mut = Arc::get_mut(state.resource_doc_map)
+            .expect("phase 1 wave tasks completed before resource map mutation");
         let mut flushed = 0usize;
         for (_, out) in outputs {
             flushed += out.count;
@@ -209,7 +193,7 @@ impl Phase1Wave {
                 remap_mut.docs.insert(old_id, mapped);
             }
             for (key, new_id) in out.resource_docs {
-                state.resource_doc_map.insert(key, new_id);
+                resource_doc_mut.insert(key, new_id);
             }
             state.phase2_items.extend(out.phase2_items);
             state.pending_acp.extend(out.pending_acp);

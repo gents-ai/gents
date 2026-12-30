@@ -16,75 +16,9 @@ use super::{DerivedAgentEntry, ResolvedDoc};
 use crate::config_client::ConfigAccess;
 use crate::graphql::{document_composite_version, escape_graphql_string, mutation_documents};
 use crate::local::store_migration::attachments::ExtractedAttachment;
-use crate::local::store_migration::catalog::{
-    check_migrated_create, edges_for_collection, gated_resource_spec, Collection, ParentField,
-};
+use crate::local::store_migration::catalog::Collection;
 use crate::local::store_migration::deployment::ActorClass;
 use crate::local::store_migration::{AcpProvider, Result, StoreMigrationError};
-
-pub(super) type CreateGateAdmittedCache =
-    RapidHashSet<(String, String, Option<(ParentField, String)>)>;
-
-pub(super) async fn verify_create_gate_preflight(
-    staged: &Arc<EmbeddedNode>,
-    household_id: &str,
-    resource_doc_map: &RapidHashMap<(String, String), String>,
-    admitted_cache: &mut CreateGateAdmittedCache,
-    entry: &ResolvedDoc,
-    fields: &Map<String, Value>,
-    resource_name: &str,
-) -> Result<()> {
-    let Some(spec) = gated_resource_spec(resource_name) else {
-        return Ok(());
-    };
-    let parent_link = edges_for_collection(entry.doc.collection)
-        .find(|e| e.acp_parent)
-        .and_then(|e| {
-            let old_parent = fields.get(e.field)?.as_str()?;
-            let field = parent_field_from_wire(e.field)?;
-            Some((field, old_parent))
-        });
-    let cache_key = (
-        entry.owner_did.as_str().to_owned(),
-        resource_name.to_owned(),
-        parent_link.map(|(field, parent)| (field, parent.to_owned())),
-    );
-    if admitted_cache.contains(&cache_key) {
-        return Ok(());
-    }
-    let verdict = check_migrated_create(
-        staged.document_acp().as_ref(),
-        household_id,
-        resource_doc_map,
-        &entry.owner_did,
-        &spec.resource,
-        parent_link,
-    )
-    .await
-    .map_err(|error| StoreMigrationError::Replay(error.to_string()))?;
-    if !verdict.admitted() {
-        return Err(StoreMigrationError::Replay(format!(
-            "create-gate preflight refused {} {} as {}: {verdict:?}",
-            entry.doc.collection_name, entry.doc.old_doc_id, entry.owner_did
-        )));
-    }
-    admitted_cache.insert(cache_key);
-    Ok(())
-}
-
-fn parent_field_from_wire(wire: &str) -> Option<ParentField> {
-    match wire {
-        "_nodeID" => Some(ParentField::NodeId),
-        "_owning_tenantID" => Some(ParentField::OwningTenantId),
-        "_agentID" => Some(ParentField::AgentId),
-        "_filed_underID" => Some(ParentField::FiledUnderId),
-        "_requestID" => Some(ParentField::RequestId),
-        "_controlID" => Some(ParentField::ControlId),
-        "_workspaceID" => Some(ParentField::WorkspaceId),
-        "_questionID" => Some(ParentField::QuestionId),
-        _ => None,
-    }
-}
 
 pub(super) async fn replay_tool_file_content(
     ctx: &Phase1Context<'_>,
