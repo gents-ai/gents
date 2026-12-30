@@ -1,6 +1,5 @@
 use std::io::{self, stderr, Write};
 
-use ratatui::backend::CrosstermBackend;
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{self, Event, KeyEventKind, MouseButton, MouseEventKind};
 use ratatui::crossterm::terminal::{self, Clear, ClearType};
@@ -10,6 +9,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::{Terminal, TerminalOptions, Viewport};
 
 use super::{Choice, Picked, Picker, ROWS};
+use crate::backend::Screen;
 
 /// Asks `choice` in an inline area below the cursor and blocks until it is answered, so a
 /// caller on a runtime runs it on `spawn_blocking`. A pick leaves `  › {label}` on its own line.
@@ -23,10 +23,7 @@ pub fn pick(choice: &Choice) -> io::Result<Picked> {
     let (_, height) = terminal::size()?;
     let wanted = choice.options.len().min(ROWS) + usize::from(choice.narrow) + 1;
     let viewport = Viewport::Inline(u16::try_from(wanted).unwrap_or(u16::MAX).min(height));
-    let mut terminal = Terminal::with_options(
-        CrosstermBackend::new(stderr()),
-        TerminalOptions { viewport },
-    )?;
+    let mut terminal = Terminal::with_options(Screen::new(stderr()), TerminalOptions { viewport })?;
     let (picked, area) = loop {
         let mut area = Rect::default();
         terminal.draw(|frame| {
@@ -66,7 +63,7 @@ pub fn pick(choice: &Choice) -> io::Result<Picked> {
             break (picked, area);
         }
     };
-    let out = terminal.backend_mut();
+    let out = &mut terminal.backend_mut().0;
     execute!(
         out,
         cursor::MoveTo(0, area.y),

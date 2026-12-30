@@ -6475,6 +6475,7 @@ dependencies = [
 name = "gents-shell"
 version = "1.0.0-rc8"
 dependencies = [
+ "alacritty_terminal",
  "chrono",
  "gents-lean-contract",
  "pulldown-cmark",

@@ -23,6 +23,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 gents-lean-contract.workspace = true
+alacritty_terminal = "0.26"
 tui-test-rs = "0.1.1"
 
 [lints]

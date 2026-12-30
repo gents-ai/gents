@@ -1,15 +1,17 @@
 use std::collections::VecDeque;
-use std::io::{self, stdout, Write};
+use std::io::{self, stdout, Stdout, Write};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use ratatui::backend::Backend;
 use ratatui::crossterm::event::{Event, KeyboardEnhancementFlags};
 use ratatui::crossterm::{cursor, event, execute, terminal};
-use ratatui::DefaultTerminal;
+use ratatui::Terminal;
 
 use crate::alert::Alerts;
 use crate::app::App;
+use crate::backend::Screen;
 use crate::caret::{self, Caret};
 use crate::draw;
 use crate::herdr;
@@ -26,7 +28,7 @@ const KEYBOARD: KeyboardEnhancementFlags = KeyboardEnhancementFlags::DISAMBIGUAT
     .union(KeyboardEnhancementFlags::REPORT_ALTERNATE_KEYS);
 
 pub struct TerminalGuard {
-    terminal: Option<DefaultTerminal>,
+    terminal: Option<Terminal<Screen<Stdout>>>,
 }
 
 pub fn enter() -> io::Result<TerminalGuard> {
@@ -34,7 +36,10 @@ pub fn enter() -> io::Result<TerminalGuard> {
 }
 
 fn enter_cleanup(session_file: Option<std::path::PathBuf>) -> io::Result<TerminalGuard> {
-    let terminal = ratatui::try_init().inspect_err(|_| ratatui::restore())?;
+    // `try_init` takes the screen; its own terminal is dropped for one over `Screen`.
+    let terminal = ratatui::try_init()
+        .and_then(|_| Terminal::new(Screen::new(stdout())))
+        .inspect_err(|_| ratatui::restore())?;
     execute!(
         stdout(),
         event::EnableMouseCapture,
@@ -69,7 +74,7 @@ fn enter_cleanup(session_file: Option<std::path::PathBuf>) -> io::Result<Termina
 }
 
 impl TerminalGuard {
-    pub fn terminal(&mut self) -> &mut DefaultTerminal {
+    pub fn terminal(&mut self) -> &mut Terminal<impl Backend<Error = io::Error>> {
         self.terminal.as_mut().expect("present until dropped")
     }
 }
