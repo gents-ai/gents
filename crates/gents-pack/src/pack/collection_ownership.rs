@@ -623,7 +623,7 @@ pub async fn plan_pack_graph_schemas(
                                 name: collection.name.clone(),
                                 schema_digest: digest,
                                 pack_owned: true,
-                                introduced_by_pack: true,
+                                introduced_by_pack: previously_introduced_by_this_pack,
                             },
                         );
                     }
@@ -797,10 +797,17 @@ pub async fn apply_pack_graph_schemas(
 pub(crate) fn reconcile_raced_publications(
     plan: &mut PackGraphSchemaPlan,
     raced_collections: &BTreeSet<String>,
+    live_records: &BTreeMap<String, Vec<RecordedCollection>>,
 ) {
     if raced_collections.is_empty() {
         return;
     }
+    let live_pack_owned: BTreeSet<&str> = live_records
+        .values()
+        .flatten()
+        .filter(|entry| entry.pack_owned)
+        .map(|entry| entry.name.as_str())
+        .collect();
     for entries in plan.declared_collections.values_mut() {
         for entry in entries {
             if raced_collections.contains(&entry.name) {
@@ -809,11 +816,16 @@ pub(crate) fn reconcile_raced_publications(
             }
         }
     }
-    for entries in plan.pack_collections.values_mut() {
+    for (coordinate, entries) in &mut plan.pack_collections {
         for entry in entries {
             if raced_collections.contains(&entry.name) {
-                entry.pack_owned = false;
-                entry.introduced_by_pack = false;
+                let same_pack_introduced = live_records.get(coordinate).is_some_and(|rows| {
+                    rows.iter()
+                        .any(|row| row.name == entry.name && row.introduced_by_pack)
+                });
+                entry.introduced_by_pack = same_pack_introduced;
+                entry.pack_owned =
+                    same_pack_introduced || live_pack_owned.contains(entry.name.as_str());
             }
         }
     }
@@ -858,6 +870,7 @@ pub(crate) async fn apply_planned_pack_graph_schemas(
         });
     }
     let mut published_collections = Vec::new();
+    let mut actually_published_by_pack: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut raced_collections = BTreeSet::new();
     for publication in &plan.publications {
         let sdl = &publication.sdl;
@@ -887,11 +900,30 @@ pub(crate) async fn apply_planned_pack_graph_schemas(
         };
         if receipt.requires_publication {
             published_collections.extend(publication.collections.iter().cloned());
+            actually_published_by_pack
+                .entry(publication.coordinate.clone())
+                .or_default()
+                .extend(publication.collections.iter().cloned());
         } else {
             raced_collections.extend(publication.collections.iter().cloned());
         }
     }
-    reconcile_raced_publications(&mut plan, &raced_collections);
+    for (coordinate, cols) in &actually_published_by_pack {
+        if let Some(entries) = plan.pack_collections.get_mut(coordinate) {
+            for entry in entries {
+                if cols.contains(&entry.name) {
+                    entry.introduced_by_pack = true;
+                }
+            }
+        }
+    }
+    if !raced_collections.is_empty() {
+        let live_records = match owner {
+            Some(owner) => list_pack_collection_records(access, owner).await?,
+            None => BTreeMap::new(),
+        };
+        reconcile_raced_publications(&mut plan, &raced_collections, &live_records);
+    }
     let mut patch_results = Vec::new();
     for patch in &plan.patches {
         match schema_phase::apply_patch_raw(access, &patch.path, &patch.raw).await {

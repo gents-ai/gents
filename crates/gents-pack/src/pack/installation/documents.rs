@@ -2211,7 +2211,45 @@ pub fn hosted_document_graph(
     prepared: &PreparedDocumentPackInstall,
     explicit: bool,
 ) -> Result<HostedDocumentGraph> {
-    let stages = document_graph_stages(archive, prepared, explicit)?;
+    let mut stages = document_graph_stages(archive, prepared, explicit)?;
+    let root_coordinate = format!(
+        "{}/{}",
+        archive.manifest().metadata.namespace,
+        archive.manifest().name
+    );
+    let mut planned_publishes: BTreeMap<&str, std::collections::BTreeSet<&str>> = BTreeMap::new();
+    for dep in &prepared.dependencies {
+        planned_publishes.insert(
+            dep.coordinate(),
+            dep.declared_collections
+                .iter()
+                .filter(|col| col.published_by_this_pack)
+                .map(|col| col.name.as_str())
+                .collect(),
+        );
+    }
+    planned_publishes.insert(
+        root_coordinate.as_str(),
+        prepared
+            .declared_collections
+            .iter()
+            .filter(|col| col.published_by_this_pack)
+            .map(|col| col.name.as_str())
+            .collect(),
+    );
+    for stage in &mut stages {
+        let coord = format!(
+            "{}/{}",
+            stage.manifest.metadata.namespace, stage.manifest.name
+        );
+        if let Some(published) = planned_publishes.get(coord.as_str()) {
+            for entry in &mut stage.collections {
+                if published.contains(entry.name.as_str()) {
+                    entry.introduced_by_pack = true;
+                }
+            }
+        }
+    }
     hosted_document_graph_from_stages(&stages, prepared)
 }
 

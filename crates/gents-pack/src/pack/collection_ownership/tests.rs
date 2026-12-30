@@ -1606,7 +1606,7 @@ async fn in_graph_dependency_collection_is_not_published_or_introduced_by_depend
     assert!(dep_declared[0].published_by_this_pack);
     assert!(!dep_declared[0].already_live_before_install);
     assert!(!dep_declared[0].published_by_other_pack_in_same_graph);
-    assert!(plan.pack_collections["acme/dep"][0].introduced_by_pack);
+    assert!(!plan.pack_collections["acme/dep"][0].introduced_by_pack);
 
     let root_declared = &plan.declared_collections["acme/root"];
     assert_eq!(root_declared.len(), 1);
@@ -1615,12 +1615,18 @@ async fn in_graph_dependency_collection_is_not_published_or_introduced_by_depend
     assert!(root_declared[0].published_by_other_pack_in_same_graph);
     assert!(!plan.pack_collections["acme/root"][0].introduced_by_pack);
 
+    let applied = apply_planned_pack_graph_schemas(&node_access, Some(owner), plan)
+        .await
+        .unwrap();
+    assert!(applied.plan.pack_collections["acme/dep"][0].introduced_by_pack);
+    assert!(!applied.plan.pack_collections["acme/root"][0].introduced_by_pack);
+
     node.shutdown().await.unwrap();
 }
 
 #[nuclei::test]
 async fn raced_schema_publication_clears_ownership_and_introduction_flags() {
-    let (_dir, runtime, node, _access) = super::super::agent_bindings::tests::fixture().await;
+    let (_dir, runtime, node, access) = super::super::agent_bindings::tests::fixture().await;
     let owner = runtime.did();
     let node_access = ConfigAccess::local_as(node.clone(), identity::Did::new(owner).unwrap());
     let sdl = sdl_for("RacedItem", "v1");
@@ -1636,7 +1642,7 @@ async fn raced_schema_publication_clears_ownership_and_introduction_flags() {
         .await
         .unwrap();
     assert!(plan.declared_collections["acme/racer"][0].published_by_this_pack);
-    assert!(plan.pack_collections["acme/racer"][0].introduced_by_pack);
+    assert!(!plan.pack_collections["acme/racer"][0].introduced_by_pack);
 
     let pre = gents_store::config_client::preview_schema_install(&node_access, &sdl)
         .await
@@ -1660,6 +1666,40 @@ async fn raced_schema_publication_clears_ownership_and_introduction_flags() {
     let recorded = &applied.plan.pack_collections["acme/racer"][0];
     assert!(!recorded.pack_owned);
     assert!(!recorded.introduced_by_pack);
+
+    let pack_sdl = sdl_for("RacedPackOwned", "v1");
+    let winner = build_pack_archive(
+        "acme/winner",
+        &[("RacedPackOwned".to_owned(), pack_sdl.clone())],
+        &[],
+        "winner-tools",
+        "Winner Tools",
+    );
+    let loser = build_pack_archive(
+        "acme/loser",
+        &[("RacedPackOwned".to_owned(), pack_sdl)],
+        &[],
+        "loser-tools",
+        "Loser Tools",
+    );
+    let loser_plan = plan_pack_graph_schemas(
+        &node_access,
+        owner,
+        &[PackSchemaInput::from_archive(&loser).unwrap()],
+    )
+    .await
+    .unwrap();
+    install_archive_graph(&access, &node, &runtime, &winner, &[])
+        .await
+        .unwrap();
+    let loser_applied = apply_planned_pack_graph_schemas(&node_access, Some(owner), loser_plan)
+        .await
+        .unwrap();
+    let loser_recorded = &loser_applied.plan.pack_collections["acme/loser"][0];
+    assert!(
+        loser_recorded.pack_owned && !loser_recorded.introduced_by_pack,
+        "racing against another pack's committed collection must preserve pack_owned without granting introduced_by_pack"
+    );
 
     node.shutdown().await.unwrap();
 }

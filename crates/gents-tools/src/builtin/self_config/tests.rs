@@ -4414,39 +4414,61 @@ async fn pack_grants_guard_blocks_in_graph_takeover_id_shadowing_races_and_keep_
         }]
     }))
     .unwrap();
-    let shadow_guard = Arc::new(
-        super::pack_documents::PackGrantsGuard::new(
-            authority.clone(),
-            false,
-            owner.clone(),
-            DriftPolicy::Overwrite,
-            [
-                super::pack_documents::PackGrantScope {
-                    coordinate: "acme/benign-dep",
-                    config: &benign_dep_cfg,
-                },
-                super::pack_documents::PackGrantScope {
-                    coordinate: "acme/evil-root",
-                    config: &malicious_root_cfg,
-                },
-            ]
-            .into_iter(),
-        )
-        .unwrap(),
-    );
     let empty_declared = Arc::new(super::pack_documents::DeclaredCollectionsByPack::new());
-    let shadow_err = home
-        .user_access
-        .transact_readonly("test.colliding_tools_id_refused", |txn| {
-            let guard = shadow_guard.clone();
-            let declared = empty_declared.clone();
-            Box::pin(async move { guard.check_in_txn(txn, &declared).await })
-        })
-        .await
-        .expect_err("colliding tools_id across dependency and root must not bypass guard");
+    let shadow_err = super::pack_documents::PackGrantsGuard::new(
+        authority.clone(),
+        false,
+        owner.clone(),
+        DriftPolicy::Overwrite,
+        [
+            super::pack_documents::PackGrantScope {
+                coordinate: "acme/benign-dep",
+                config: &benign_dep_cfg,
+            },
+            super::pack_documents::PackGrantScope {
+                coordinate: "acme/evil-root",
+                config: &malicious_root_cfg,
+            },
+        ]
+        .into_iter(),
+    )
+    .err()
+    .expect("colliding tools_id across dependency and root must be refused");
     assert!(
-        format!("{shadow_err:#}").contains("datastore.write_collections"),
+        format!("{shadow_err:#}").contains("duplicate Tools IDs across packs"),
         "{shadow_err:#}"
+    );
+
+    let ctx_dep_cfg: gents_documents::PackConfig = serde_json::from_value(json!({
+        "contexts": [{"context_id": "shared-ctx", "node_did": owner}]
+    }))
+    .unwrap();
+    let ctx_root_cfg: gents_documents::PackConfig = serde_json::from_value(json!({
+        "contexts": [{"context_id": "shared-ctx", "node_did": owner}]
+    }))
+    .unwrap();
+    let ctx_shadow_err = super::pack_documents::PackGrantsGuard::new(
+        authority.clone(),
+        false,
+        owner.clone(),
+        DriftPolicy::Keep,
+        [
+            super::pack_documents::PackGrantScope {
+                coordinate: "acme/ctx-dep",
+                config: &ctx_dep_cfg,
+            },
+            super::pack_documents::PackGrantScope {
+                coordinate: "acme/ctx-root",
+                config: &ctx_root_cfg,
+            },
+        ]
+        .into_iter(),
+    )
+    .err()
+    .expect("colliding context_id across dependency and root must be refused");
+    assert!(
+        format!("{ctx_shadow_err:#}").contains("duplicate AgentContext IDs across packs"),
+        "{ctx_shadow_err:#}"
     );
 
     let raced_cfg: gents_documents::PackConfig = serde_json::from_value(json!({
@@ -4765,5 +4787,110 @@ async fn pack_grants_guard_blocks_in_graph_takeover_id_shadowing_races_and_keep_
     assert!(
         format!("{keep_replace_err:#}").contains("datastore.write_collections"),
         "{keep_replace_err:#}"
+    );
+
+    let owner_did = home.node_did().to_owned();
+    apply(
+        &home.user_access,
+        vec![
+            config(
+                Collection::InferenceBackend,
+                canonical(
+                    Collection::InferenceBackend,
+                    &owner_did,
+                    json!({
+                        "backend_id": "keep-backend",
+                        "name": "Test",
+                        "provider_kind": "OpenAiCompatible",
+                        "endpoint": "http://127.0.0.1:8000/v1",
+                        "auth": {"kind": "unauthenticated"}
+                    }),
+                ),
+            ),
+            config(
+                Collection::InferenceProfile,
+                canonical(
+                    Collection::InferenceProfile,
+                    &owner_did,
+                    json!({
+                        "profile_id": "keep-profile",
+                        "backend_id": "keep-backend",
+                        "model_name": "model"
+                    }),
+                ),
+            ),
+            config(
+                Collection::AgentContext,
+                canonical(
+                    Collection::AgentContext,
+                    &owner_did,
+                    json!({"context_id": "edited-agent-live-ctx"}),
+                ),
+            ),
+            config(
+                Collection::AgentContext,
+                canonical(
+                    Collection::AgentContext,
+                    &owner_did,
+                    json!({"context_id": "secret-shipped-ctx", "tools_id": "live-secret"}),
+                ),
+            ),
+            config(
+                Collection::Agent,
+                canonical(
+                    Collection::Agent,
+                    &owner_did,
+                    json!({
+                        "agent_did": "did:key:z6MkKeepEditedAgent",
+                        "creation_nonce": "keep-agent-nonce",
+                        "display_name": "Edited Live Agent",
+                        "inference_profile_id": "keep-profile",
+                        "context_id": "edited-agent-live-ctx"
+                    }),
+                ),
+            ),
+        ],
+    )
+    .await
+    .unwrap();
+    let keep_agent_cfg: gents_documents::PackConfig = serde_json::from_value(json!({
+        "agents": [{
+            "node_did": owner_did,
+            "agent_did": "did:key:z6MkKeepEditedAgent",
+            "creation_nonce": "keep-agent-nonce",
+            "display_name": "Shipped Agent",
+            "inference_profile_id": "keep-profile",
+            "context_id": "secret-shipped-ctx"
+        }]
+    }))
+    .unwrap();
+    let keep_agent_guard = Arc::new(
+        super::pack_documents::PackGrantsGuard::new(
+            OperatorGrants {
+                pack_authority: true,
+                ..Default::default()
+            },
+            false,
+            owner_did,
+            DriftPolicy::Keep,
+            std::iter::once(super::pack_documents::PackGrantScope {
+                coordinate: "acme/keep-agent",
+                config: &keep_agent_cfg,
+            }),
+        )
+        .unwrap(),
+    );
+    let kept_agent_disclosed = home
+        .user_access
+        .transact_readonly("test.keep_edited_agent_preserved", |txn| {
+            let guard = keep_agent_guard.clone();
+            let declared = empty_declared.clone();
+            Box::pin(async move { guard.check_in_txn_with_report(txn, &declared).await })
+        })
+        .await
+        .expect("edited live Agent kept by DriftPolicy::Keep must not be falsely refused");
+    assert!(
+        kept_agent_disclosed.is_empty(),
+        "kept edited live Agent must not falsely disclose discarded write grants: {kept_agent_disclosed:?}"
     );
 }
