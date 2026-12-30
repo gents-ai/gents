@@ -7,13 +7,12 @@ use gents_store::config_client::{
     ActorRelationship, ConfigAccess, ConfigApplyTxn, ResourceRelationship,
 };
 use gents_store::graphql::escape_graphql_string;
-use rapidhash::RapidHashSet;
+use rapidhash::{RapidHashMap, RapidHashSet};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
 use super::types::{DiscoveredSession, DiscoveredTurn};
-use crate::session_index::policy::recut_import;
 use crate::session_index::CutCheck;
 
 const CHUNK_SELECT: &str =
@@ -38,6 +37,7 @@ pub(crate) struct ActiveChunk {
     /// The recorded cut; an overview, and a chunk written before cuts were
     /// recorded, has none.
     pub cut: Option<String>,
+    pub turn_start: i64,
     pub turn_end: i64,
 }
 
@@ -47,6 +47,7 @@ pub(crate) struct ActiveChunkState {
     pub existing_hashes: RapidHashSet<String>,
     /// Over every row, superseded ones too.
     pub max_chunk_index: Option<i64>,
+    /// Over the chunks of turns, which the overview is not.
     pub max_turn_end: Option<i64>,
     pub has_overview: bool,
 }
@@ -58,15 +59,75 @@ pub(crate) struct ChunkPlan {
     pub retire: Vec<String>,
 }
 
-impl ActiveChunkState {
-    pub(crate) fn add(&mut self, chunk_index: i64, turn_start: i64, chunk: ActiveChunk) {
-        self.existing_hashes.insert(chunk.hash.clone());
-        if chunk_index == 0 && turn_start == 0 {
-            self.has_overview = true;
-        } else {
-            self.max_turn_end = self.max_turn_end.max(Some(chunk.turn_end));
+/// A chunk's content, the turns it holds and the cut it records. Chunks alike
+/// in all of these are the same chunk.
+type ChunkIdentity<'a> = (&'a str, i64, i64, Option<&'a str>);
+
+fn take<'a>(counts: &mut RapidHashMap<ChunkIdentity<'a>, usize>, chunk: ChunkIdentity<'a>) -> bool {
+    match counts.get_mut(&chunk) {
+        Some(count) if *count > 0 => {
+            *count -= 1;
+            true
         }
-        self.chunks.push(chunk);
+        _ => false,
+    }
+}
+
+impl ActiveChunk {
+    fn identity(&self) -> ChunkIdentity<'_> {
+        (
+            &self.hash,
+            self.turn_start,
+            self.turn_end,
+            self.cut.as_deref(),
+        )
+    }
+}
+
+impl PreparedChunk {
+    fn identity(&self) -> ChunkIdentity<'_> {
+        (
+            &self.content_hash,
+            self.turn_start,
+            self.turn_end,
+            self.chunk_cut.as_deref(),
+        )
+    }
+}
+
+impl ActiveChunkState {
+    fn from_rows(rows: &[Value]) -> Result<Self> {
+        let mut state = Self::default();
+        for row in rows {
+            let text = |field| row.get(field).and_then(Value::as_str);
+            let number = |field| row.get(field).and_then(Value::as_i64).unwrap_or(0);
+            let index = number("chunk_index");
+            state.max_chunk_index = state.max_chunk_index.max(Some(index));
+            if text("superseded_at").is_some_and(|at| !at.is_empty()) {
+                continue;
+            }
+            let chunk = ActiveChunk {
+                doc_id: text("_docID")
+                    .context("an active chunk row has no _docID")?
+                    .to_owned(),
+                hash: text("content_hash").unwrap_or_default().to_owned(),
+                cut: text("chunk_cut").map(str::to_owned),
+                turn_start: number("turn_start"),
+                turn_end: number("turn_end"),
+            };
+            state.existing_hashes.insert(chunk.hash.clone());
+            if is_overview(
+                text("chunk_key").unwrap_or_default(),
+                index,
+                chunk.turn_start,
+            ) {
+                state.has_overview = true;
+            } else {
+                state.max_turn_end = state.max_turn_end.max(Some(chunk.turn_end));
+            }
+            state.chunks.push(chunk);
+        }
+        Ok(state)
     }
 
     pub(crate) fn check_cut(&self, cut: ChunkCut) -> CutCheck {
@@ -94,137 +155,67 @@ impl ActiveChunkState {
             .collect()
     }
 
-    /// Plans an import into a session that may already be indexed.
-    ///
-    /// An append at the current cut indexes only what follows the highest
-    /// indexed turn. Every other import, and an append that finds a changed
-    /// cut, rebuilds the whole session and writes what is not stored. A changed
-    /// cut then makes the rebuild replace the index, so whatever an earlier
-    /// attempt left behind, each turn ends up indexed once.
-    pub(crate) fn plan_import(
-        &self,
-        session: &DiscoveredSession,
-        target_session_id: &str,
-        append: bool,
-        cut: ChunkCut,
-    ) -> ChunkPlan {
-        let source_end = session
-            .turns
+    /// The plan that leaves an index the importer owns holding exactly
+    /// `desired`, whatever it holds now: what is not there is written and every
+    /// other chunk is retired. A changed cut, a run that stopped anywhere and
+    /// chunks cut as a session grew all end the same way.
+    pub(crate) fn plan_import(&self, desired: Vec<PreparedChunk>) -> ChunkPlan {
+        let mut stored: RapidHashMap<ChunkIdentity<'_>, usize> = RapidHashMap::default();
+        for chunk in &self.chunks {
+            *stored.entry(chunk.identity()).or_default() += 1;
+        }
+        let held: Vec<bool> = desired
             .iter()
-            .map(|turn| i64::from(turn.sequence))
-            .max();
-        let recut = recut_import(self.check_cut(cut), self.max_turn_end <= source_end);
-        let next = self.max_chunk_index.map_or(0, |max| max + 1);
-        if append && !recut {
-            return ChunkPlan {
-                write: self.appended(session, target_session_id, next, cut),
-                retire: Vec::new(),
-            };
-        }
-        let expected =
-            build_session_chunks(session, target_session_id, 0, &session.turns, true, cut);
-        let retire = if recut {
-            self.replaced_by(&expected, cut)
-        } else {
-            Vec::new()
-        };
-        ChunkPlan {
-            write: self.missing(expected, recut, cut, next),
-            retire,
-        }
+            .map(|chunk| take(&mut stored, chunk.identity()))
+            .collect();
+        // What is left of `stored` is what `desired` does not hold.
+        let retire = self
+            .chunks
+            .iter()
+            .filter(|chunk| take(&mut stored, chunk.identity()))
+            .map(|chunk| chunk.doc_id.clone())
+            .collect();
+        let mut held = held.into_iter();
+        let mut write = desired;
+        write.retain(|_| held.next() == Some(false));
+        self.number(&mut write);
+        ChunkPlan { write, retire }
     }
 
-    /// The highest indexed turn is read again when it is longer than the cut
-    /// and a chunk recording a cut ends at it. Such a chunk is a piece of it,
-    /// and an attempt that stopped between two chunk units stored only some.
-    fn appended(
+    /// A session continued natively holds turns its source does not, so none
+    /// of its chunks is the import's to retire: it indexes the turns after the
+    /// highest indexed one.
+    pub(crate) fn plan_continued(
         &self,
         session: &DiscoveredSession,
         target_session_id: &str,
-        next: i64,
         cut: ChunkCut,
-    ) -> Vec<PreparedChunk> {
-        let highest = self.max_turn_end;
-        let in_pieces = |turn: &DiscoveredTurn| {
-            Some(i64::from(turn.sequence)) == highest
-                && render_turn_entry(turn).chars().count() > cut.chars()
-                && self
-                    .chunks
-                    .iter()
-                    .any(|chunk| chunk.cut.is_some() && Some(chunk.turn_end) == highest)
-        };
+    ) -> ChunkPlan {
         let start = session.turns.partition_point(|turn| {
-            highest.is_some_and(|highest| i64::from(turn.sequence) <= highest) && !in_pieces(turn)
+            self.max_turn_end
+                .is_some_and(|highest| i64::from(turn.sequence) <= highest)
         });
-        let mut chunks = build_session_chunks(
+        let mut write = build_session_chunks(
             session,
             target_session_id,
-            next,
+            0,
             &session.turns[start..],
             !self.has_overview,
             cut,
         );
-        chunks.retain(|chunk| {
-            Some(chunk.turn_end) != highest || !self.existing_hashes.contains(&chunk.content_hash)
-        });
-        for (index, chunk) in (next..).zip(&mut chunks) {
-            chunk.chunk_index = index;
+        self.number(&mut write);
+        ChunkPlan {
+            write,
+            retire: Vec::new(),
         }
-        chunks
     }
 
-    /// The chunks a rebuild at `cut` replaces: all but those `expected` holds,
-    /// a cut chunk only if it records `cut`. Those of another cut come last, so
-    /// a retirement that stops part way still reads as stale.
-    fn replaced_by(&self, expected: &[PreparedChunk], cut: ChunkCut) -> Vec<String> {
-        let recorded = cut.recorded();
-        let expected: RapidHashSet<(bool, &str)> = expected
-            .iter()
-            .map(|chunk| (chunk.chunk_cut.is_some(), chunk.content_hash.as_str()))
-            .collect();
-        let other_cut =
-            |chunk: &&ActiveChunk| chunk.cut.as_ref().is_some_and(|cut| *cut != recorded);
-        self.chunks
-            .iter()
-            .filter(|chunk| {
-                !other_cut(chunk) && !expected.contains(&(chunk.cut.is_some(), chunk.hash.as_str()))
-            })
-            .chain(self.chunks.iter().filter(other_cut))
-            .map(|chunk| chunk.doc_id.clone())
-            .collect()
-    }
-
-    /// The chunks of `expected` still to write, numbered from `next`. A chunk
-    /// whose content is stored is skipped; on a recut a stored chunk of another
-    /// cut is written again at `cut`, unless an earlier attempt already wrote
-    /// it there.
-    fn missing(
-        &self,
-        expected: Vec<PreparedChunk>,
-        recut: bool,
-        cut: ChunkCut,
-        next: i64,
-    ) -> Vec<PreparedChunk> {
-        let recorded = cut.recorded();
-        let written_at_cut: RapidHashSet<&str> = self
-            .chunks
-            .iter()
-            .filter(|chunk| chunk.cut.as_deref() == Some(recorded.as_str()))
-            .map(|chunk| chunk.hash.as_str())
-            .collect();
-        let mut missing: Vec<PreparedChunk> = expected
-            .into_iter()
-            .filter(|chunk| {
-                let replaced = recut
-                    && chunk.chunk_cut.is_some()
-                    && !written_at_cut.contains(chunk.content_hash.as_str());
-                replaced || !self.existing_hashes.contains(&chunk.content_hash)
-            })
-            .collect();
-        for (index, chunk) in (next..).zip(&mut missing) {
+    /// Numbers `chunks` after every stored row, whose indexes stay taken.
+    fn number(&self, chunks: &mut [PreparedChunk]) {
+        let next = self.max_chunk_index.map_or(0, |max| max + 1);
+        for (index, chunk) in (next..).zip(chunks) {
             chunk.chunk_index = index;
         }
-        missing
     }
 }
 
@@ -579,7 +570,7 @@ pub(crate) async fn load_active_chunk_state_in_txn(
     session_id: &str,
 ) -> Result<ActiveChunkState> {
     let rendered = Query::select(Selection::owned(
-        "_docID chunk_index turn_start turn_end content_hash chunk_cut superseded_at",
+        "_docID chunk_key chunk_index turn_start turn_end content_hash chunk_cut superseded_at",
     ))
     .filter(Filter::all([
         Filter::eq(session_search_chunk::NODE_DID, node_did),
@@ -590,36 +581,12 @@ pub(crate) async fn load_active_chunk_state_in_txn(
     let response = txn
         .execute_with_variables(&rendered.document, &rendered.variables)
         .await?;
-    let mut state = ActiveChunkState::default();
-    let rows = response
-        .pointer("/data/SessionSearchChunk")
-        .and_then(Value::as_array)
-        .map_or(&[][..], Vec::as_slice);
-    for row in rows {
-        let idx = row.get("chunk_index").and_then(Value::as_i64).unwrap_or(0);
-        state.max_chunk_index = state.max_chunk_index.max(Some(idx));
-        let is_active = row
-            .get("superseded_at")
-            .is_none_or(|val| val.is_null() || val.as_str().is_some_and(str::is_empty));
-        if !is_active {
-            continue;
-        }
-        let text = |field| row.get(field).and_then(Value::as_str);
-        let number = |field| row.get(field).and_then(Value::as_i64).unwrap_or(0);
-        state.add(
-            idx,
-            number("turn_start"),
-            ActiveChunk {
-                doc_id: text("_docID")
-                    .context("an active chunk row has no _docID")?
-                    .to_owned(),
-                hash: text("content_hash").unwrap_or_default().to_owned(),
-                cut: text("chunk_cut").map(str::to_owned),
-                turn_end: number("turn_end"),
-            },
-        );
-    }
-    Ok(state)
+    ActiveChunkState::from_rows(
+        response
+            .pointer("/data/SessionSearchChunk")
+            .and_then(Value::as_array)
+            .map_or(&[], Vec::as_slice),
+    )
 }
 
 pub(crate) async fn supersede_chunk_docs(
@@ -664,6 +631,49 @@ pub(crate) async fn supersede_chunk_docs_in_txn(
     Ok(())
 }
 
+/// A chunk's key, which says what kind of chunk it is: the overview is the one
+/// chunk written with no cut.
+fn chunk_key(session_id: &str, chunk: &PreparedChunk) -> String {
+    let kind = if chunk.chunk_cut.is_some() {
+        "chunk"
+    } else {
+        "overview"
+    };
+    format!("{session_id}:{kind}:{}", chunk.chunk_index)
+}
+
+/// Whether a stored chunk is an overview. Before the key said so, the overview
+/// was the chunk at index 0.
+pub(crate) fn is_overview(chunk_key: &str, chunk_index: i64, turn_start: i64) -> bool {
+    chunk_key.rsplit(':').nth(1) == Some("overview") || (chunk_index == 0 && turn_start == 0)
+}
+
+fn chunk_input(scope: &ChunkIndexScope<'_>, chunk: &PreparedChunk, vector: &[f32]) -> Value {
+    let mut input = serde_json::json!({
+        "chunk_key": chunk_key(scope.session_id, chunk),
+        "session_id": scope.session_id,
+        "_filed_underID": scope.session_doc_id,
+        "session_doc_id": scope.session_doc_id,
+        "node_did": scope.node_did,
+        "agent_did": scope.agent_did,
+        "creator_did": scope.creator_did,
+        "parent_linked": true,
+        "chunk_index": chunk.chunk_index,
+        "turn_start": chunk.turn_start,
+        "turn_end": chunk.turn_end,
+        "text": chunk.text,
+        "embedding": vector,
+        "embed_model_id": MODEL_ID,
+        "content_hash": chunk.content_hash,
+        "chunk_cut": chunk.chunk_cut,
+        "created_at": scope.created_at,
+    });
+    if let Some(requester) = scope.requester_did {
+        input["requester_did"] = serde_json::json!(requester);
+    }
+    input
+}
+
 pub(crate) async fn write_session_chunks_in_txn(
     txn: &ConfigApplyTxn<'_>,
     scope: &ChunkIndexScope<'_>,
@@ -676,33 +686,11 @@ pub(crate) async fn write_session_chunks_in_txn(
     const CREATE_CHUNK_BATCH_MUTATION: &str =
         "mutation($input: [SessionSearchChunkMutationInputArg!]!) { create_SessionSearchChunk(input: $input) { _docID } }";
 
-    let mut inputs = Vec::with_capacity(chunks.len());
-    for (chunk, vector) in chunks.iter().zip(embeddings) {
-        let chunk_key = format!("{}:chunk:{}", scope.session_id, chunk.chunk_index);
-        let mut input = serde_json::json!({
-            "chunk_key": chunk_key,
-            "session_id": scope.session_id,
-            "_filed_underID": scope.session_doc_id,
-            "session_doc_id": scope.session_doc_id,
-            "node_did": scope.node_did,
-            "agent_did": scope.agent_did,
-            "creator_did": scope.creator_did,
-            "parent_linked": true,
-            "chunk_index": chunk.chunk_index,
-            "turn_start": chunk.turn_start,
-            "turn_end": chunk.turn_end,
-            "text": chunk.text,
-            "embedding": vector,
-            "embed_model_id": MODEL_ID,
-            "content_hash": chunk.content_hash,
-            "chunk_cut": chunk.chunk_cut,
-            "created_at": scope.created_at,
-        });
-        if let Some(requester) = scope.requester_did {
-            input["requester_did"] = serde_json::json!(requester);
-        }
-        inputs.push(input);
-    }
+    let inputs = chunks
+        .iter()
+        .zip(embeddings)
+        .map(|(chunk, vector)| chunk_input(scope, chunk, vector))
+        .collect();
 
     let doc_ids = txn
         .execute_client_signed_create_batch(
@@ -956,7 +944,8 @@ mod tests {
             .session
     }
 
-    /// Turns of the given lengths, each made of words no other turn has.
+    /// Turns of the given lengths, user and assistant in turn, each made of
+    /// words no other turn has.
     fn session(lengths: &[usize]) -> DiscoveredSession {
         let turns = lengths
             .iter()
@@ -971,7 +960,11 @@ mod tests {
                 }
                 DiscoveredTurn {
                     sequence: sequence as u32,
-                    role: MessageRole::User,
+                    role: if sequence % 2 == 0 {
+                        MessageRole::User
+                    } else {
+                        MessageRole::Assistant
+                    },
                     native_id: format!("turn-{sequence}"),
                     created_at: "2026-12-01T12:00:00Z".to_owned(),
                     text,
@@ -1009,218 +1002,212 @@ mod tests {
         }
     }
 
-    /// Where an import stops: its chunk writes come first, in order, then its
-    /// retirements.
-    #[derive(Debug, Clone, Copy)]
-    enum Stop {
-        BeforeWrites,
-        PartWritten,
-        AllWritten,
-        PartRetired,
-        Never,
+    /// At 200 characters a chunk the long turns are pieces and the session is
+    /// over 64 chunks; at 4000 most turns share a chunk.
+    const INDEXED: [usize; 8] = [150, 90, 500, 60, 120, 9000, 70, 3900];
+    const APPENDED: [usize; 11] = [150, 90, 500, 60, 120, 9000, 70, 3900, 80, 2500, 40];
+    const LATER: [usize; 13] = [150, 90, 500, 60, 120, 9000, 70, 3900, 80, 2500, 40, 200, 60];
+
+    fn desired(source: &DiscoveredSession, cut: ChunkCut) -> Vec<PreparedChunk> {
+        build_session_chunks(source, "session", 0, &source.turns, true, cut)
     }
 
-    /// A session's chunk rows and whether each is active. A row's document ID
-    /// is its position.
-    #[derive(Default)]
-    struct Rows(Vec<(PreparedChunk, bool)>);
+    /// Turns, cut, text and whether it is the overview.
+    type Held = (i64, i64, Option<String>, String, bool);
+
+    /// The chunk rows of one session, as the writer writes them. A row's
+    /// document ID is its position.
+    #[derive(Clone, Default)]
+    struct Rows(Vec<Value>);
 
     impl Rows {
+        fn write(&mut self, chunk: &PreparedChunk) {
+            let scope = ChunkIndexScope {
+                node_did: "node",
+                session_id: "session",
+                session_doc_id: "session-doc",
+                agent_did: "agent",
+                requester_did: None,
+                creator_did: "creator",
+                created_at: "2026-12-01T12:00:00Z",
+            };
+            let mut row = chunk_input(&scope, chunk, &[]);
+            row["_docID"] = self.0.len().to_string().into();
+            self.0.push(row);
+        }
+
+        /// Rows numbered in the order given.
+        fn of(chunks: impl IntoIterator<Item = PreparedChunk>) -> Self {
+            let mut rows = Self::default();
+            for (chunk_index, mut chunk) in (0..).zip(chunks) {
+                chunk.chunk_index = chunk_index;
+                rows.write(&chunk);
+            }
+            rows
+        }
+
         fn state(&self) -> ActiveChunkState {
-            let mut state = ActiveChunkState::default();
-            for (doc_id, (chunk, active)) in self.0.iter().enumerate() {
-                state.max_chunk_index = state.max_chunk_index.max(Some(chunk.chunk_index));
-                if *active {
-                    let row = ActiveChunk {
-                        doc_id: doc_id.to_string(),
-                        hash: chunk.content_hash.clone(),
-                        cut: chunk.chunk_cut.clone(),
-                        turn_end: chunk.turn_end,
-                    };
-                    state.add(chunk.chunk_index, chunk.turn_start, row);
-                }
-            }
-            state
+            ActiveChunkState::from_rows(&self.0).expect("well formed rows")
         }
 
-        /// Imports `source`, returning how many chunks the plan retires.
-        fn import(
-            &mut self,
-            source: &DiscoveredSession,
-            append: bool,
-            cut: ChunkCut,
-            stop: Stop,
-        ) -> usize {
-            let plan = if self.0.is_empty() {
-                ChunkPlan {
-                    write: build_session_chunks(source, "session", 0, &source.turns, true, cut),
-                    retire: Vec::new(),
-                }
-            } else {
-                self.state().plan_import(source, "session", append, cut)
-            };
-            let (writes, retirements) = match stop {
-                Stop::BeforeWrites => (0, 0),
-                Stop::PartWritten => (plan.write.len() / 2, 0),
-                Stop::AllWritten => (plan.write.len(), 0),
-                Stop::PartRetired => (plan.write.len(), plan.retire.len() / 2),
-                Stop::Never => (plan.write.len(), plan.retire.len()),
-            };
-            self.0.extend(
-                plan.write
-                    .into_iter()
-                    .take(writes)
-                    .map(|chunk| (chunk, true)),
-            );
+        fn plan(&self, source: &DiscoveredSession, cut: ChunkCut) -> ChunkPlan {
+            self.state().plan_import(desired(source, cut))
+        }
+
+        fn apply(&mut self, plan: &ChunkPlan, writes: usize, retirements: usize) {
+            for chunk in &plan.write[..writes] {
+                self.write(chunk);
+            }
             for doc_id in &plan.retire[..retirements] {
-                self.0[doc_id.parse::<usize>().expect("a row position")].1 = false;
+                let position: usize = doc_id.parse().expect("a row position");
+                self.0[position]["superseded_at"] = "2026-12-02T12:00:00Z".into();
             }
-            plan.retire.len()
         }
 
-        /// Each turn is held by one chunk, or by exactly its pieces, at `cut`.
-        fn assert_each_turn_once(&self, source: &DiscoveredSession, cut: ChunkCut, case: &str) {
-            let recorded = cut.recorded();
-            let indexed: Vec<&PreparedChunk> = self
+        fn held(&self) -> Vec<Held> {
+            let mut held: Vec<Held> = self
                 .0
                 .iter()
-                .filter(|(chunk, active)| *active && chunk.chunk_cut.is_some())
-                .map(|(chunk, _)| chunk)
+                .filter(|row| row["superseded_at"].is_null())
+                .map(|row| {
+                    let number = |field: &str| row[field].as_i64().expect("number");
+                    let turn_start = number("turn_start");
+                    let key = row["chunk_key"].as_str().expect("key");
+                    (
+                        turn_start,
+                        number("turn_end"),
+                        row["chunk_cut"].as_str().map(str::to_owned),
+                        row["text"].as_str().expect("text").to_owned(),
+                        is_overview(key, number("chunk_index"), turn_start),
+                    )
+                })
                 .collect();
+            held.sort();
+            held
+        }
+
+        /// Imports `source` to the end and checks the index is the one a fresh
+        /// import of it writes.
+        #[track_caller]
+        fn import_like_fresh(&mut self, source: &DiscoveredSession, cut: ChunkCut, case: &str) {
+            let plan = self.plan(source, cut);
+            self.apply(&plan, plan.write.len(), plan.retire.len());
+            let fresh = Rows::of(desired(source, cut));
             assert!(
-                indexed
-                    .iter()
-                    .all(|chunk| chunk.chunk_cut.as_ref() == Some(&recorded)),
-                "{case}: a chunk of another cut is left"
+                self.held() == fresh.held(),
+                "{case}: {} chunks held, a fresh import holds {}",
+                self.held().len(),
+                fresh.held().len()
             );
-            for turn in &source.turns {
-                let sequence = i64::from(turn.sequence);
-                let entry = render_turn_entry(turn);
-                let mut held: Vec<&str> = indexed
-                    .iter()
-                    .filter(|chunk| chunk.turn_start <= sequence && sequence <= chunk.turn_end)
-                    .map(|chunk| chunk.text.as_str())
-                    .collect();
-                if entry.chars().count() > cut.chars() {
-                    let mut pieces = split_oversized(&entry, cut);
-                    pieces.sort();
-                    held.sort_unstable();
-                    assert_eq!(held, pieces, "{case}: the pieces of turn {sequence}");
-                } else {
-                    assert_eq!(held.len(), 1, "{case}: chunks holding turn {sequence}");
-                    assert!(held[0].contains(&entry), "{case}: turn {sequence}");
-                }
-            }
+            let state = self.state();
+            assert!(state.has_overview, "{case}: the overview is not known");
+            assert_eq!(
+                state.max_turn_end,
+                Some(source.turns.len() as i64 - 1),
+                "{case}"
+            );
         }
     }
 
-    #[derive(Debug, Clone, Copy)]
-    enum Import {
-        Append,
-        ForcedReindex,
+    /// Indexes as earlier versions, or an earlier run, can have left them.
+    fn starting_states(at: ChunkCut) -> Vec<(&'static str, Rows)> {
+        let source = session(&INDEXED);
+        let fresh = desired(&source, at);
+        let prefix = desired(&session(&INDEXED[..5]), at);
+        let tail = build_session_chunks(&source, "session", 0, &source.turns[5..], false, at);
+        let appended: Vec<PreparedChunk> = prefix.into_iter().chain(tail).collect();
+        let second_overview = fresh
+            .iter()
+            .filter(|chunk| chunk.chunk_cut.is_some())
+            .cloned()
+            .chain(desired(&session(&INDEXED[..5]), at));
+        let mut uncut = Rows::of(fresh.clone());
+        for row in &mut uncut.0 {
+            row["chunk_key"] = format!("session:chunk:{}", row["chunk_index"]).into();
+            row["chunk_cut"] = Value::Null;
+        }
+        vec![
+            ("nothing", Rows::default()),
+            ("a fresh import", Rows::of(fresh.clone())),
+            ("an import appended to", Rows::of(appended.clone())),
+            (
+                "overlapping rebuilds",
+                Rows::of(appended.into_iter().chain(second_overview)),
+            ),
+            ("rows written before cuts were recorded", uncut),
+        ]
     }
 
     #[test]
-    fn whatever_an_import_left_behind_the_next_one_indexes_each_turn_once() {
-        // The highest turn is pieces at the small cut and packed at the large.
-        const INDEXED: [usize; 6] = [100, 100, 100, 100, 100, 500];
-        const APPENDED: [usize; 8] = [100, 100, 100, 100, 100, 500, 9000, 100];
-        const NEXT: [usize; 9] = [100, 100, 100, 100, 100, 500, 9000, 100, 100];
-        const INDEXED_NEXT: [usize; 7] = [100, 100, 100, 100, 100, 500, 100];
-
-        let stops = [
-            Stop::BeforeWrites,
-            Stop::PartWritten,
-            Stop::AllWritten,
-            Stop::PartRetired,
-        ];
-        let mut cases = Vec::new();
-        for (first, other) in [(200, 4000), (4000, 200)] {
-            // (the import that stopped, its source, its cut, the next cut)
-            for stopped in [
-                // An append at an unchanged cut, the cut changed afterwards or not.
-                (Import::Append, &APPENDED[..], first, first),
-                (Import::Append, &APPENDED[..], first, other),
-                // A recut, the cut changed back afterwards or not.
-                (Import::ForcedReindex, &INDEXED[..], other, other),
-                (Import::ForcedReindex, &INDEXED[..], other, first),
-                (Import::Append, &APPENDED[..], other, other),
-                (Import::Append, &APPENDED[..], other, first),
-            ] {
-                for stop in stops {
-                    for next in [Import::Append, Import::ForcedReindex] {
-                        cases.push((first, stopped, stop, next));
+    fn an_import_leaves_the_chunks_of_a_fresh_one_wherever_the_last_stopped() {
+        let cuts = [cut(200), cut(4000)];
+        assert!(desired(&session(&INDEXED), cuts[0]).len() > 64);
+        for first in cuts {
+            for (name, start) in starting_states(first) {
+                for (source, at) in [INDEXED.as_slice(), APPENDED.as_slice()]
+                    .into_iter()
+                    .flat_map(|source| cuts.map(|at| (session(source), at)))
+                {
+                    let plan = start.plan(&source, at);
+                    let writes = (0..=plan.write.len()).map(|writes| (writes, 0));
+                    let retirements =
+                        (1..=plan.retire.len()).map(|retired| (plan.write.len(), retired));
+                    for (written, retired) in writes.chain(retirements) {
+                        let mut stopped = start.clone();
+                        stopped.apply(&plan, written, retired);
+                        let case = format!(
+                            "{name} at {first:?}, {} turns at {at:?} stopped after {written} \
+                             writes and {retired} retirements",
+                            source.turns.len()
+                        );
+                        // A retry, then an append, then a forced reindex.
+                        let mut rows = stopped.clone();
+                        rows.import_like_fresh(&source, at, &case);
+                        rows.import_like_fresh(&session(&LATER), at, &case);
+                        let forced = rows.plan(&session(&LATER), at);
+                        assert!(
+                            forced.write.is_empty() && forced.retire.is_empty(),
+                            "{case}"
+                        );
+                        // An append straight away, the cut changed back.
+                        stopped.import_like_fresh(&session(&LATER), first, &case);
                     }
                 }
             }
         }
-
-        for (first, (stopped, stopped_source, stopped_cut, next_cut), stop, next) in cases {
-            let case = format!(
-                "indexed at {first}, {stopped:?} at {stopped_cut} stopped {stop:?}, \
-                 then {next:?} at {next_cut}"
-            );
-            let mut rows = Rows::default();
-            rows.import(&session(&INDEXED), false, cut(first), Stop::Never);
-
-            let append = matches!(stopped, Import::Append);
-            let retired = rows.import(&session(stopped_source), append, cut(stopped_cut), stop);
-            assert_eq!(retired > 0, stopped_cut != first, "{case}: a recut");
-
-            let source = match next {
-                Import::ForcedReindex => session(stopped_source),
-                Import::Append if stopped_source.len() == INDEXED.len() => session(&INDEXED_NEXT),
-                Import::Append => session(&NEXT),
-            };
-            let append = matches!(next, Import::Append);
-            rows.import(&source, append, cut(next_cut), Stop::Never);
-            rows.assert_each_turn_once(&source, cut(next_cut), &case);
-        }
     }
 
     #[test]
-    fn a_recut_replaces_every_chunk_it_does_not_keep_and_other_cuts_last() {
-        let cut = cut(4000);
-        let built = |hash: &str, chunk_cut: Option<String>| PreparedChunk {
-            chunk_index: 0,
-            turn_start: 0,
-            turn_end: 1,
-            text: hash.to_owned(),
-            content_hash: hash.to_owned(),
-            chunk_cut,
-        };
-        let expected = [
-            built("overview", None),
-            built("kept", Some(cut.recorded())),
-            built("missing", Some(cut.recorded())),
-        ];
-        let mut state = ActiveChunkState::default();
-        for (chunk_index, (doc_id, hash, chunk_cut)) in (0..).zip([
-            ("other-cut", "kept", Some("200/20".to_owned())),
-            ("overview", "overview", None),
-            ("old-overview", "old-overview", None),
-            ("uncut-turn", "missing", None),
-            ("appended", "appended", Some(cut.recorded())),
-            ("kept", "kept", Some(cut.recorded())),
-        ]) {
-            let row = ActiveChunk {
-                doc_id: doc_id.to_owned(),
-                hash: hash.to_owned(),
-                cut: chunk_cut,
-                turn_end: 1,
-            };
-            state.add(chunk_index, 0, row);
+    fn a_recut_stopped_before_its_overview_and_a_rebuild_at_an_unchanged_cut() {
+        let source = session(&INDEXED);
+        let mut recut = Rows::of(desired(&source, cut(4000)));
+        let plan = recut.plan(&source, cut(200));
+        for chunk in plan.write.iter().filter(|chunk| chunk.chunk_cut.is_some()) {
+            recut.write(chunk);
         }
-
-        assert_eq!(
-            state.replaced_by(&expected, cut),
-            ["old-overview", "uncut-turn", "appended", "other-cut"]
+        recut.import_like_fresh(
+            &session(&APPENDED),
+            cut(200),
+            "a recut stopped before its overview, then an append",
         );
-        let written: Vec<String> = state
-            .missing(expected.to_vec(), true, cut, 6)
-            .into_iter()
-            .map(|chunk| chunk.content_hash)
-            .collect();
-        assert_eq!(written, ["missing"]);
+
+        let (_, mut appended) = starting_states(cut(4000)).swap_remove(2);
+        assert!(!appended.plan(&source, cut(4000)).retire.is_empty());
+        appended.import_like_fresh(&source, cut(4000), "a forced rebuild at an unchanged cut");
+    }
+
+    #[test]
+    fn a_continued_session_is_only_appended_to() {
+        let at = cut(200);
+        let indexed = Rows::of(desired(&session(&INDEXED), at));
+        let plan = indexed
+            .state()
+            .plan_continued(&session(&APPENDED), "session", at);
+        assert!(plan.retire.is_empty());
+        assert!(!plan.write.is_empty());
+        assert!(plan
+            .write
+            .iter()
+            .all(|chunk| chunk.chunk_cut.is_some() && chunk.turn_start >= INDEXED.len() as i64));
     }
 }

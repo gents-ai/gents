@@ -137,8 +137,9 @@ pub fn decide_commit(check: WatermarkCheck, cut: CutCheck) -> CommitDecision {
     }
 }
 
-pub(crate) fn recut_import(cut: CutCheck, covers_indexed: bool) -> bool {
-    cut == CutCheck::Stale && covers_indexed
+/// Owner of `SessionSearchIndex.importOwnsIndex` (`Proofs/Session/SearchIndex.lean`).
+pub(crate) fn import_owns_index(messages: TailOwnership) -> bool {
+    messages == TailOwnership::ExternalImportOnly
 }
 
 /// Owner of `SessionSearchIndex.classifyWatermark` (`Proofs/Session/SearchIndex.lean`).
@@ -316,8 +317,8 @@ mod tests {
     }
 
     #[test]
-    fn recut_import_matches_lean_model() {
-        use gents_lean_vocab::families::session_search_index_recut_import as fam;
-        fam::replay(|input: &fam::Input<CutCheck>| recut_import(input.cut, input.covers_indexed));
+    fn import_owns_index_matches_lean_model() {
+        use gents_lean_vocab::families::session_search_index_import_owns_index as fam;
+        fam::replay(|input: &fam::Input<TailOwnership>| import_owns_index(input.messages));
     }
 }

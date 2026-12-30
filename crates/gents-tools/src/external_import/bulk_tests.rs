@@ -402,107 +402,12 @@ async fn set_chunk_chars(home: &AgentHome, chars: u32) {
     .await;
 }
 
-/// The hash and text of every active chunk of the turns, which the overview
-/// (no recorded cut) is not.
-async fn active_turn_chunks(home: &AgentHome) -> anyhow::Result<Vec<(String, String)>> {
-    let response = home
-        .home
-        .user_access
-        .execute(
-            "query { SessionSearchChunk(filter: { superseded_at: { _eq: null } }) \
-             { content_hash chunk_cut text } }",
-        )
-        .await?;
-    let mut chunks: Vec<(String, String)> = response["data"]["SessionSearchChunk"]
-        .as_array()
-        .expect("chunk rows")
-        .iter()
-        .filter(|row| row["chunk_cut"].is_string())
-        .map(|row| {
-            let field = |name: &str| row[name].as_str().expect("chunk field").to_owned();
-            (field("content_hash"), field("text"))
-        })
-        .collect();
-    chunks.sort_unstable();
-    Ok(chunks)
-}
-
 #[nuclei::test]
-async fn a_forced_reindex_after_a_recut_append_leaves_the_chunks_of_a_fresh_import(
+async fn an_append_after_an_interrupted_recut_leaves_the_chunks_of_a_fresh_import(
 ) -> anyhow::Result<()> {
-    let reindexed = AgentHome::start("bulk-import-recut-reindexed").await;
-    let fresh = AgentHome::start("bulk-import-recut-fresh").await;
-    let session = Session::new(12)?;
-    assert!(session.import(&reindexed).await?.errors.is_empty());
-    for home in [&reindexed, &fresh] {
-        set_chunk_chars(home, 200).await;
-    }
-    session.append(12..23, |_| None)?;
-
-    for report in [
-        session.import(&reindexed).await?,
-        session.import_forced(&reindexed).await?,
-        session.import(&fresh).await?,
-    ] {
-        assert!(report.errors.is_empty(), "{:?}", report.errors);
-    }
-    assert_eq!(
-        active_turn_chunks(&reindexed).await?,
-        active_turn_chunks(&fresh).await?
-    );
-    Ok(())
-}
-
-#[nuclei::test]
-async fn an_append_after_a_recut_indexes_each_turn_once() -> anyhow::Result<()> {
-    // The last turn of the first import is stored whole at the old cut in one
-    // case and as pieces of its own in the other.
-    let mut wrong = Vec::new();
-    for (name, words) in [
-        ("bulk-import-append-whole", 150),
-        ("bulk-import-append-pieces", 900),
-    ] {
-        let home = AgentHome::start(name).await;
-        let session = Session::new(6)?;
-        session.append(6..7, |_| {
-            let words: Vec<String> = (0..words).map(|word| format!("w{word}")).collect();
-            Some(format!("longmarker {}", words.join(" ")))
-        })?;
-        assert!(session.import(&home).await?.errors.is_empty());
-        set_chunk_chars(&home, 200).await;
-        session.append(7..9, |_| None)?;
-        let report = session.import(&home).await?;
-        assert!(report.errors.is_empty(), "{:?}", report.errors);
-
-        let chunks = active_turn_chunks(&home).await?;
-        let holding: Vec<(&str, usize)> = [
-            "Question 0 about",
-            "Answer 5 about",
-            "longmarker",
-            "Answer 7 about",
-            "Question 8 about",
-        ]
-        .into_iter()
-        .map(|marker| {
-            let holding = chunks.iter().filter(|(_, text)| text.contains(marker));
-            (marker, holding.count())
-        })
-        .filter(|(_, holding)| *holding != 1)
-        .collect();
-        wrong.extend(
-            holding
-                .into_iter()
-                .map(|(marker, count)| (name, marker, count)),
-        );
-    }
-    assert_eq!(wrong, Vec::new(), "(case, marker, chunks holding it)");
-    Ok(())
-}
-
-#[nuclei::test]
-async fn an_append_after_an_interrupted_recut_indexes_each_turn_once() -> anyhow::Result<()> {
     let reference = AgentHome::start("bulk-import-killed-recut-reference").await;
     let interrupted = AgentHome::start("bulk-import-killed-recut").await;
+    let fresh = AgentHome::start("bulk-import-killed-recut-fresh").await;
     let session = Session::new(6)?;
     session.append(6..7, |_| {
         let words: Vec<String> = (0..150).map(|word| format!("w{word}")).collect();
@@ -533,12 +438,115 @@ async fn an_append_after_an_interrupted_recut_indexes_each_turn_once() -> anyhow
     assert_eq!(report?.errors.len(), 1);
 
     session.append(7..8, |_| None)?;
-    let report = session.import(&interrupted).await?;
-    assert!(report.errors.is_empty(), "{:?}", report.errors);
-    let chunks = active_turn_chunks(&interrupted).await?;
-    for marker in ["Question 0 about", "longmarker", "Answer 7 about"] {
-        let holding = chunks.iter().filter(|(_, text)| text.contains(marker));
-        assert_eq!(holding.count(), 1, "chunks holding {marker:?}");
+    set_chunk_chars(&fresh, 4000).await;
+    for report in [
+        session.import(&interrupted).await?,
+        session.import(&fresh).await?,
+    ] {
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
     }
+    assert_eq!(
+        active_chunks(&interrupted).await?,
+        active_chunks(&fresh).await?
+    );
+    Ok(())
+}
+
+/// The turns, cut and text of every active chunk, the overview included.
+async fn active_chunks(home: &AgentHome) -> anyhow::Result<Vec<(i64, i64, String, String)>> {
+    let response = home
+        .home
+        .user_access
+        .execute(
+            "query { SessionSearchChunk(filter: { superseded_at: { _eq: null } }) \
+             { turn_start turn_end chunk_cut text } }",
+        )
+        .await?;
+    let mut chunks: Vec<(i64, i64, String, String)> = response["data"]["SessionSearchChunk"]
+        .as_array()
+        .expect("chunk rows")
+        .iter()
+        .map(|row| {
+            let turn = |name: &str| row[name].as_i64().expect("chunk turn");
+            let text = |name: &str| row[name].as_str().unwrap_or_default().to_owned();
+            (
+                turn("turn_start"),
+                turn("turn_end"),
+                text("chunk_cut"),
+                text("text"),
+            )
+        })
+        .collect();
+    chunks.sort_unstable();
+    Ok(chunks)
+}
+
+#[nuclei::test]
+async fn an_append_and_a_forced_reindex_leave_the_chunks_of_a_fresh_import() -> anyhow::Result<()> {
+    let appended = AgentHome::start("bulk-import-tail-appended").await;
+    let fresh = AgentHome::start("bulk-import-tail-fresh").await;
+    let session = Session::new(3)?;
+    assert!(session.import(&appended).await?.errors.is_empty());
+    session.append(3..4, |_| None)?;
+    for report in [
+        session.import(&appended).await?,
+        session.import_forced(&appended).await?,
+        session.import(&fresh).await?,
+    ] {
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+    }
+    assert_eq!(
+        active_chunks(&appended).await?,
+        active_chunks(&fresh).await?
+    );
+    Ok(())
+}
+
+#[nuclei::test]
+async fn a_lost_append_after_a_rewritten_overview_resumes_every_chunk() -> anyhow::Result<()> {
+    let oversized = |turn| {
+        (turn == 8).then(|| {
+            let words: Vec<String> = (0..2500).map(|word| format!("w{word}")).collect();
+            words.join(" ")
+        })
+    };
+    let reference = AgentHome::start("bulk-import-overview-reference").await;
+    let interrupted = AgentHome::start("bulk-import-overview-interrupted").await;
+    let fresh = AgentHome::start("bulk-import-overview-fresh").await;
+    let session = Session::new(6)?;
+    for home in [&reference, &interrupted] {
+        assert!(session.import(home).await?.errors.is_empty());
+        set_chunk_chars(home, 200).await;
+    }
+    // The new assistant turn changes the overview, which the recut rewrites.
+    session.append(6..8, |_| None)?;
+    for home in [&reference, &interrupted] {
+        assert!(session.import(home).await?.errors.is_empty());
+    }
+
+    session.append(8..10, oversized)?;
+    let (report, mutations) = ConfigApplyTxn::with_successful_mutation_failure_and_trace(
+        None,
+        session.import(&reference),
+    )
+    .await;
+    assert!(report?.errors.is_empty());
+    let last_unit_write = 1 + mutations
+        .iter()
+        .rposition(|operation| *operation == Some("external_import.session_unit"))
+        .expect("the append writes units");
+    let (report, reached) = ConfigApplyTxn::with_signing_connection_reset_after(
+        last_unit_write,
+        session.import(&interrupted),
+    )
+    .await;
+    assert!(reached);
+    assert!(report?.errors.is_empty());
+
+    set_chunk_chars(&fresh, 200).await;
+    assert!(session.import(&fresh).await?.errors.is_empty());
+    let expected = active_chunks(&fresh).await?;
+    assert!(expected.len() > 64, "the append crosses a chunk unit");
+    assert_eq!(active_chunks(&interrupted).await?, expected);
     Ok(())
 }

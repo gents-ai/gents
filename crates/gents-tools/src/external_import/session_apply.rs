@@ -29,6 +29,7 @@ use gents_store::config_client::{
     StoreTransientClass,
 };
 use rapidhash::{RapidHashMap, RapidHashSet};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
 
@@ -38,6 +39,8 @@ use super::chunking::{
 };
 use super::types::{DiscoveredInferenceCall, DiscoveredSession, DiscoveredTurn, ExternalSource};
 use super::watermark::{upsert_cursor_in_txn, CursorStatus, CursorWrite, StoredCursor, SyncAction};
+use crate::session_index::policy::import_owns_index;
+use crate::session_index::TailOwnership;
 
 const CREATE_AGENT_OUTPUT_SEGMENT_MUTATION: &str =
     "mutation($input: AgentOutputSegmentMutationInputArg!) { create_AgentOutputSegment(input: $input) { _docID } }";
@@ -296,13 +299,12 @@ pub(crate) async fn apply_one_session(
         })
         .await?;
 
-    let turns_to_write: Vec<DiscoveredTurn> = if header.created {
-        session.turns.clone()
+    let (turns_to_write, ownership): (Vec<DiscoveredTurn>, _) = if header.created {
+        (session.turns.clone(), TailOwnership::ExternalImportOnly)
     } else {
-        let existing_seqs =
-            load_existing_sequences(ctx.access, ctx.node_did, &target_session_id).await?;
-        match action {
-            SyncAction::AppendIncremental => match existing_seqs.iter().copied().max() {
+        let stored = load_stored_messages(ctx.access, ctx.node_did, &target_session_id).await?;
+        let turns = match action {
+            SyncAction::AppendIncremental => match stored.sequences.iter().copied().max() {
                 Some(max) => session
                     .turns
                     .iter()
@@ -314,23 +316,24 @@ pub(crate) async fn apply_one_session(
             _ => session
                 .turns
                 .iter()
-                .filter(|turn| !existing_seqs.contains(&turn.sequence))
+                .filter(|turn| !stored.sequences.contains(&turn.sequence))
                 .cloned()
                 .collect(),
-        }
+        };
+        (turns, stored.ownership)
     };
 
+    let desired =
+        || build_session_chunks(session, &target_session_id, 0, &session.turns, true, cut);
     let prepared_chunks: Vec<PreparedChunk> = if header.created {
-        build_session_chunks(session, &target_session_id, 0, &session.turns, true, cut)
+        desired()
     } else {
-        let plan = load_active_chunk_state(ctx.access, ctx.node_did, &target_session_id)
-            .await?
-            .plan_import(
-                session,
-                &target_session_id,
-                action == SyncAction::AppendIncremental,
-                cut,
-            );
+        let state = load_active_chunk_state(ctx.access, ctx.node_did, &target_session_id).await?;
+        let plan = if import_owns_index(ownership) {
+            state.plan_import(desired())
+        } else {
+            state.plan_continued(session, &target_session_id, cut)
+        };
         previous_chunk_doc_ids.extend(plan.retire);
         plan.write
     };
@@ -1720,12 +1723,18 @@ async fn supersede_inference_call_docs(access: &ConfigAccess, doc_ids: &[String]
     Ok(())
 }
 
-async fn load_existing_sequences(
+struct StoredMessages {
+    sequences: RapidHashSet<u32>,
+    /// Who wrote them, which decides what an import may retire.
+    ownership: TailOwnership,
+}
+
+async fn load_stored_messages(
     access: &ConfigAccess,
     node_did: &str,
     session_id: &str,
-) -> Result<RapidHashSet<u32>> {
-    let rendered = Query::select(Selection::owned("sequence"))
+) -> Result<StoredMessages> {
+    let rendered = Query::select(Selection::owned("sequence publication"))
         .filter(Filter::all([
             Filter::eq(agent_message::NODE_DID, node_did),
             Filter::eq(agent_message::SESSION_ID, session_id),
@@ -1741,18 +1750,38 @@ async fn load_existing_sequences(
             })
         })
         .await?;
-    Ok(decode_sequences(&response))
+    Ok(decode_stored_messages(&response))
 }
 
-fn decode_sequences(response: &Value) -> RapidHashSet<u32> {
-    response
+fn decode_stored_messages(response: &Value) -> StoredMessages {
+    let mut stored = StoredMessages {
+        sequences: RapidHashSet::default(),
+        ownership: TailOwnership::ExternalImportOnly,
+    };
+    for row in response
         .pointer("/data/AgentMessage")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter_map(|row| row.get("sequence").and_then(Value::as_u64))
-        .filter_map(|seq| u32::try_from(seq).ok())
-        .collect()
+    {
+        let imported = row
+            .get("publication")
+            .and_then(|value| MessagePublication::deserialize(value).ok())
+            .is_some_and(|publication| {
+                matches!(publication, MessagePublication::ExternalImport { .. })
+            });
+        if !imported {
+            stored.ownership = TailOwnership::Native;
+        }
+        if let Some(sequence) = row
+            .get("sequence")
+            .and_then(Value::as_u64)
+            .and_then(|sequence| u32::try_from(sequence).ok())
+        {
+            stored.sequences.insert(sequence);
+        }
+    }
+    stored
 }
 
 #[cfg(test)]
