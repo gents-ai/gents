@@ -19,6 +19,7 @@ use crate::node_scope::ContextCalls;
 
 mod acp_backfill_regressions;
 mod batch_replay_regressions;
+mod concurrent_wave_regressions;
 mod conformance;
 mod crash_recovery;
 mod create_gates_conformance;

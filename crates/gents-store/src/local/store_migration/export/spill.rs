@@ -194,6 +194,14 @@ impl SpillWriter {
         self.append_bytes(collection_index, &bytes)
     }
 
+    pub fn append_serialized_fields(
+        &mut self,
+        collection_index: u32,
+        json_bytes: &[u8],
+    ) -> Result<SpillHandle> {
+        self.append_bytes(collection_index, json_bytes)
+    }
+
     pub fn append_tool_file_version(
         &mut self,
         collection_index: u32,

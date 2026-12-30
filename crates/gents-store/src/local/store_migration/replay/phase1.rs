@@ -14,14 +14,15 @@ use super::phase1_aux::{
     insert_extracted_attachments, replay_tool_file_content, verify_create_gate_preflight,
     CreateGateAdmittedCache,
 };
-use super::phase1_batch::{PendingBatchItem, Phase1Batch, Phase1BatchState};
+use super::phase1_batch::{PendingBatchItem, Phase1BatchState};
+use super::phase1_wave::Phase1Wave;
 use super::remap::{RemapTable, RemappedDoc};
 use super::rewrite::prepare_phase1_input;
 use super::signatures::{handle_request_admission_signature, resign_retry_budget};
 use super::stage::StagedMigrationWriteCap;
 use super::{
-    DerivedAgentEntry, PendingAcpRelationship, Phase2Backfill, ResolvedCustomCollection,
-    ResolvedDoc,
+    AcpVerifyEntry, DerivedAgentEntry, PendingAcpRelationship, Phase2Backfill,
+    ResolvedCustomCollection, ResolvedDoc,
 };
 use crate::identity::NodeIdentity;
 use crate::local::store_migration::attachments::ExtractedAttachment;
@@ -51,6 +52,7 @@ pub(super) struct Phase1Output {
     pub(super) phase2_items: Vec<Phase2Backfill>,
     pub(super) pending_acp: Vec<PendingAcpRelationship>,
     pub(super) event_source_cursors: Vec<(String, String, identity::Did, ActorClass)>,
+    pub(super) acp_verify_entries: Vec<AcpVerifyEntry>,
     pub(super) inserted_attachments: usize,
 }
 
@@ -83,14 +85,14 @@ impl ProgressTracker {
     }
 }
 
-async fn flush_if_present<'a>(
-    pending_batch: &mut Option<Phase1Batch<'a>>,
+async fn flush_wave(
+    wave: &mut Phase1Wave,
     ctx: &Phase1Context<'_>,
     state: &mut Phase1BatchState<'_>,
     progress: &mut ProgressTracker,
 ) -> Result<()> {
-    if let Some(batch) = pending_batch.take() {
-        let flushed = batch.flush(ctx, state).await?;
+    if !wave.is_empty() {
+        let flushed = wave.flush(ctx, state).await?;
         progress.advance(flushed);
     }
     Ok(())
@@ -98,14 +100,16 @@ async fn flush_if_present<'a>(
 
 pub(super) async fn execute_phase1_replay(
     ctx: &mut Phase1Context<'_>,
-    ordered_docs: &[ResolvedDoc],
+    ordered_docs: Vec<ResolvedDoc>,
     custom_collections: &[ResolvedCustomCollection],
     extracted_attachments: &[ExtractedAttachment],
 ) -> Result<Phase1Output> {
-    let mut remap = RemapTable::with_capacity(ordered_docs.len());
+    let total = ordered_docs.len();
+    let mut remap = RemapTable::with_capacity(total);
     let mut phase2_items = Vec::new();
     let mut pending_acp = Vec::new();
     let mut event_source_cursors = Vec::new();
+    let mut acp_verify_entries = Vec::new();
     let mut resource_doc_map: RapidHashMap<(String, String), String> = RapidHashMap::new();
     let mut admitted_create_gates: CreateGateAdmittedCache = RapidHashSet::new();
     let household_rels = HouseholdRelationIndex::load();
@@ -133,7 +137,7 @@ pub(super) async fn execute_phase1_replay(
         })
         .collect();
 
-    let referenced_blocks: RapidHashSet<&str> = ordered_docs
+    let referenced_blocks: RapidHashSet<String> = ordered_docs
         .iter()
         .filter(|e| {
             matches!(
@@ -141,16 +145,17 @@ pub(super) async fn execute_phase1_replay(
                 Collection::RenderedRequest | Collection::ProviderContextReduction
             )
         })
-        .flat_map(|e| e.doc.meta.phase1_refs.iter().map(String::as_str))
+        .flat_map(|e| e.doc.meta.phase1_refs.iter().cloned())
         .collect();
 
     let mut attachments_inserted = false;
     let mut inserted_attachments = 0usize;
     let household_id = ctx.target_ids.id(BuiltInPolicy::Household);
-    let total = ordered_docs.len();
+    let mut wave = Phase1Wave::new();
     tracing::info!(
         durable_docs = total,
         custom_collections = custom_collections.len(),
+        wave_concurrency = wave.concurrency(),
         "starting phase 1 staged replay"
     );
 
@@ -160,17 +165,17 @@ pub(super) async fn execute_phase1_replay(
         phase2_items: &mut phase2_items,
         pending_acp: &mut pending_acp,
         event_source_cursors: &mut event_source_cursors,
+        acp_verify_entries: &mut acp_verify_entries,
         household_id,
         household_rels: &household_rels,
         referenced_blocks: &referenced_blocks,
     };
-    let mut pending_batch: Option<Phase1Batch<'_>> = None;
     let mut progress = ProgressTracker::new(total);
 
     for entry in ordered_docs {
         let tier = collection_tier(entry.doc.collection);
         if !attachments_inserted && tier >= 3 {
-            flush_if_present(&mut pending_batch, ctx, &mut state, &mut progress).await?;
+            flush_wave(&mut wave, ctx, &mut state, &mut progress).await?;
             inserted_attachments = insert_extracted_attachments(
                 ctx,
                 extracted_attachments,
@@ -192,14 +197,14 @@ pub(super) async fn execute_phase1_replay(
         entry.doc.meta.apply_to_fields(&mut fields);
 
         if entry.doc.collection == Collection::ToolFileContent {
-            flush_if_present(&mut pending_batch, ctx, &mut state, &mut progress).await?;
+            flush_wave(&mut wave, ctx, &mut state, &mut progress).await?;
             if let Some(policy) = cv.policy.as_ref().filter(|p| p.id == household_id) {
                 verify_create_gate_preflight(
                     ctx.staged,
                     household_id,
                     state.resource_doc_map,
                     &mut admitted_create_gates,
-                    entry,
+                    &entry,
                     &fields,
                     &policy.resource_name,
                 )
@@ -214,7 +219,7 @@ pub(super) async fn execute_phase1_replay(
             )?;
             drop(fields);
             let (new_doc_id, composite_cid, payload_cid) =
-                replay_tool_file_content(ctx, entry, prepared.create_input, state.remap).await?;
+                replay_tool_file_content(ctx, &entry, prepared.create_input, state.remap).await?;
             state.remap.docs.insert(
                 entry.doc.old_doc_id.clone(),
                 RemappedDoc {
@@ -257,17 +262,22 @@ pub(super) async fn execute_phase1_replay(
                     deferred_json_strings: prepared.deferred_json_strings,
                 });
             }
+            if cv.policy.is_some() && !entry.doc.relationships.is_empty() {
+                state.acp_verify_entries.push(AcpVerifyEntry {
+                    collection: entry.doc.collection,
+                    old_doc_id: entry.doc.old_doc_id,
+                    owner_did: entry.owner_did,
+                    node_did: None,
+                    relationships: entry.doc.relationships,
+                });
+            }
             progress.advance(1);
             continue;
         }
 
-        let must_flush_before_prepare = pending_batch.as_ref().is_some_and(|batch| {
-            !batch.matches_header(entry)
-                || batch.is_full()
-                || batch.has_intra_batch_dependency(entry, &fields)
-        });
-        if must_flush_before_prepare {
-            flush_if_present(&mut pending_batch, ctx, &mut state, &mut progress).await?;
+        let is_node = entry.doc.collection == Collection::Node;
+        if is_node || wave.tier_differs(tier) || wave.has_dependency(&entry, &fields) {
+            flush_wave(&mut wave, ctx, &mut state, &mut progress).await?;
         }
 
         if let Some(policy) = cv.policy.as_ref().filter(|p| p.id == household_id) {
@@ -276,7 +286,7 @@ pub(super) async fn execute_phase1_replay(
                 household_id,
                 state.resource_doc_map,
                 &mut admitted_create_gates,
-                entry,
+                &entry,
                 &fields,
                 &policy.resource_name,
             )
@@ -314,32 +324,43 @@ pub(super) async fn execute_phase1_replay(
         drop(fields);
 
         let entry_bytes = json_map_byte_len(&prepared.create_input);
-        if pending_batch
-            .as_ref()
-            .is_some_and(|batch| !batch.can_fit_bytes(entry_bytes))
-        {
-            flush_if_present(&mut pending_batch, ctx, &mut state, &mut progress).await?;
+        if wave.seal_active_if_needed(&entry, entry_bytes) {
+            flush_wave(&mut wave, ctx, &mut state, &mut progress).await?;
         }
 
-        let batch = pending_batch.get_or_insert_with(|| Phase1Batch::new(entry, cv));
-        batch.push(
-            PendingBatchItem {
-                entry,
-                create_input: prepared.create_input,
-                deferred_fields: prepared.deferred_fields,
-                deferred_json: prepared.deferred_json,
-                deferred_json_strings: prepared.deferred_json_strings,
-                event_source_collection,
-            },
+        let node_did = is_node
+            .then(|| entry.doc.meta.get("node_did").map(str::to_owned))
+            .flatten();
+        let collection = entry.doc.collection;
+        let owner_did = entry.owner_did;
+        let actor_class = entry.actor_class;
+        let item = PendingBatchItem {
+            old_doc_id: entry.doc.old_doc_id,
+            node_did,
+            relationships: entry.doc.relationships,
+            create_input: prepared.create_input,
+            deferred_fields: prepared.deferred_fields,
+            deferred_json: prepared.deferred_json,
+            deferred_json_strings: prepared.deferred_json_strings,
+            event_source_collection,
+        };
+        drop(entry.doc.meta);
+        let wave_full = wave.push(
+            tier,
+            collection,
+            owner_did,
+            actor_class,
+            cv,
+            item,
             entry_bytes,
         );
 
-        if batch.is_full() {
-            flush_if_present(&mut pending_batch, ctx, &mut state, &mut progress).await?;
+        if is_node || wave_full {
+            flush_wave(&mut wave, ctx, &mut state, &mut progress).await?;
         }
     }
 
-    flush_if_present(&mut pending_batch, ctx, &mut state, &mut progress).await?;
+    flush_wave(&mut wave, ctx, &mut state, &mut progress).await?;
 
     if !attachments_inserted {
         inserted_attachments = insert_extracted_attachments(
@@ -356,6 +377,7 @@ pub(super) async fn execute_phase1_replay(
         phase2_items,
         pending_acp,
         event_source_cursors,
+        acp_verify_entries,
         inserted_attachments,
     })
 }

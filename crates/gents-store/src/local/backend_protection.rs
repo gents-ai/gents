@@ -402,6 +402,26 @@ pub(crate) fn configure_temporary_node(
         .with_compiled_queries(false)
 }
 
+pub(crate) fn migration_worker_count() -> usize {
+    std::thread::available_parallelism().map_or(4, |n| n.get().clamp(2, 8))
+}
+
+pub(crate) fn migration_node_workers(name: &str) -> workers::Config {
+    workers::Config {
+        thread_name: name.to_owned(),
+        ..workers::Config::unplaced(migration_worker_count())
+    }
+}
+
+pub(crate) fn configure_migration_node(
+    builder: defra_node::NodeBuilder,
+    name: &str,
+) -> defra_node::NodeBuilder {
+    builder
+        .with_workers(migration_node_workers(name))
+        .with_compiled_queries(false)
+}
+
 /// A temporary node makes its own pool the process default and stops it
 /// through that default. Keep an earlier default registered across the node,
 /// then stop it without using the default path that started this behavior.

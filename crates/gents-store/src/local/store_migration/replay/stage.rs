@@ -12,12 +12,13 @@ use super::phase2::execute_phase2_backfill;
 use super::verify_probes::{run_pre_seal_verification, VerificationInput};
 use super::{DerivedAgentEntry, MigrationExecutionContext, ResolvedCustomCollection, ResolvedDoc};
 use crate::local::backend_protection::{
-    configure_temporary_node, with_default_pool_held, BackendProtectionError,
+    configure_migration_node, with_default_pool_held, BackendProtectionError,
 };
 use crate::local::document_acp::{self, VeraConnection};
 use crate::local::storage_backend::StoreMemory;
 use crate::local::store_key::persistent_builder;
 use crate::local::store_migration::attachments::ExtractedAttachment;
+use crate::local::store_migration::catalog::Collection;
 use crate::local::store_migration::deployment::ActorClass;
 use crate::local::store_migration::export::{SpillStore, ToolFileVersion};
 use crate::local::store_migration::fs_ops::sync_tree;
@@ -44,7 +45,7 @@ pub(super) struct StageBuildInput<'a> {
     pub(super) source_doc_counts: &'a RapidHashMap<String, usize>,
     pub(super) quarantined_counts: &'a RapidHashMap<String, usize>,
     pub(super) extra_nac_grants: &'a RapidHashMap<String, Vec<String>>,
-    pub(super) ordered_docs: &'a [ResolvedDoc],
+    pub(super) ordered_docs: Vec<ResolvedDoc>,
     pub(super) custom_collections: &'a [ResolvedCustomCollection],
     pub(super) custom_policies: &'a BTreeMap<String, acp::Policy>,
     pub(super) extracted_attachments: &'a [ExtractedAttachment],
@@ -59,7 +60,7 @@ pub(super) struct StageBuildInput<'a> {
 fn compute_independent_expected_counts(
     source_doc_counts: &RapidHashMap<String, usize>,
     quarantined_counts: &RapidHashMap<String, usize>,
-    ordered_docs: &[ResolvedDoc],
+    replayed_durable_counts: &BTreeMap<String, usize>,
     custom_collections: &[ResolvedCustomCollection],
     inserted_attachments: usize,
 ) -> Result<BTreeMap<String, usize>> {
@@ -74,12 +75,7 @@ fn compute_independent_expected_counts(
         expected.insert(col_name.clone(), surviving);
     }
 
-    let mut replayed: BTreeMap<String, usize> = BTreeMap::new();
-    for entry in ordered_docs {
-        *replayed
-            .entry(entry.doc.collection.sdl_name().to_owned())
-            .or_default() += 1;
-    }
+    let mut replayed = replayed_durable_counts.clone();
     for col in custom_collections {
         replayed.insert(col.schema.name.clone(), col.docs.len());
     }
@@ -150,11 +146,23 @@ pub(super) async fn build_and_probe_stage(
     let tool_file_versions = input.tool_file_versions;
     let derived_agents = input.derived_agents;
     let spill = input.spill;
-    let external_owners = collect_external_owners(ordered_docs, custom_collections);
+    let external_owners = collect_external_owners(&ordered_docs, custom_collections);
+    let mut replayed_durable_counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut expected_agents = rapidhash::RapidHashSet::default();
+    for entry in &ordered_docs {
+        *replayed_durable_counts
+            .entry(entry.doc.collection.sdl_name().to_owned())
+            .or_default() += 1;
+        if entry.doc.collection == Collection::Agent {
+            if let Some(did) = entry.doc.meta.get("agent_did") {
+                expected_agents.insert(did.to_owned());
+            }
+        }
+    }
 
     let outcome = with_default_pool_held(
         async move {
-            let builder = configure_temporary_node(
+            let builder = configure_migration_node(
                 persistent_builder(&stage_path, &key, StoreMemory::SERVER)
                     .map_err(|error| StoreMigrationError::Replay(error.to_string()))?,
                 "defra-mig-stage",
@@ -260,7 +268,7 @@ pub(super) async fn build_and_probe_stage(
                 let expected_counts = compute_independent_expected_counts(
                     source_doc_counts,
                     quarantined_counts,
-                    ordered_docs,
+                    &replayed_durable_counts,
                     custom_collections,
                     p1.inserted_attachments,
                 )?;
@@ -269,7 +277,8 @@ pub(super) async fn build_and_probe_stage(
                     from_lineage,
                     nac_owner: &nac_owner_clone,
                     node_did: &node_did,
-                    ordered_docs,
+                    acp_verify_entries: &p1.acp_verify_entries,
+                    expected_agents: &expected_agents,
                     custom_collections,
                     expected_counts: &expected_counts,
                     extra_nac_grants,

@@ -11,7 +11,7 @@ use super::mutate::{
     PHASE1_CREATE_BATCH_MAX_DOCS,
 };
 use super::phase1::Phase1Context;
-use super::phase1_batch::relationship_target_doc_id;
+use super::phase1_wave::relationship_target_doc_id;
 use super::remap::RemapTable;
 use super::{PendingAcpRelationship, ResolvedCustomCollection, ResolvedCustomDoc};
 use crate::local::store_migration::catalog::HouseholdRelationIndex;

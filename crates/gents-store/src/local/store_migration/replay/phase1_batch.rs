@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use rapidhash::{HashSetExt, RapidHashMap, RapidHashSet};
+use rapidhash::{RapidHashMap, RapidHashSet};
 use schema::CollectionVersion;
 use serde_json::{Map, Value};
 
@@ -11,15 +11,15 @@ use super::mutate::{
 };
 use super::phase1::Phase1Context;
 use super::remap::{RemapTable, RemappedDoc};
-use super::{PendingAcpRelationship, Phase2Backfill, ResolvedDoc};
-use crate::local::store_migration::catalog::{
-    edges_for_collection, Collection, HouseholdRelationIndex, ReplayPhase,
-};
+use super::{AcpVerifyEntry, PendingAcpRelationship, Phase2Backfill, ResolvedDoc};
+use crate::local::store_migration::catalog::{Collection, HouseholdRelationIndex};
 use crate::local::store_migration::deployment::ActorClass;
 use crate::local::store_migration::Result;
 
-pub(super) struct PendingBatchItem<'a> {
-    pub(super) entry: &'a ResolvedDoc,
+pub(super) struct PendingBatchItem {
+    pub(super) old_doc_id: String,
+    pub(super) node_did: Option<String>,
+    pub(super) relationships: Vec<acp::DocumentRelationship>,
     pub(super) create_input: Map<String, Value>,
     pub(super) deferred_fields: Map<String, Value>,
     pub(super) deferred_json: Map<String, Value>,
@@ -27,14 +27,13 @@ pub(super) struct PendingBatchItem<'a> {
     pub(super) event_source_collection: Option<String>,
 }
 
-pub(super) struct Phase1Batch<'a> {
+pub(super) struct Phase1Batch {
     collection: Collection,
     collection_name: &'static str,
     cv: CollectionVersion,
     owner_did: identity::Did,
     actor_class: ActorClass,
-    items: Vec<PendingBatchItem<'a>>,
-    old_doc_ids: RapidHashSet<&'a str>,
+    items: Vec<PendingBatchItem>,
     approx_bytes: usize,
 }
 
@@ -44,21 +43,36 @@ pub(super) struct Phase1BatchState<'a> {
     pub(super) phase2_items: &'a mut Vec<Phase2Backfill>,
     pub(super) pending_acp: &'a mut Vec<PendingAcpRelationship>,
     pub(super) event_source_cursors: &'a mut Vec<(String, String, identity::Did, ActorClass)>,
+    pub(super) acp_verify_entries: &'a mut Vec<AcpVerifyEntry>,
     pub(super) household_id: &'a str,
     pub(super) household_rels: &'a HouseholdRelationIndex,
-    pub(super) referenced_blocks: &'a RapidHashSet<&'a str>,
+    pub(super) referenced_blocks: &'a RapidHashSet<String>,
 }
 
-impl<'a> Phase1Batch<'a> {
-    pub(super) fn new(entry: &'a ResolvedDoc, cv: CollectionVersion) -> Self {
+pub(super) struct BatchFlushOutput {
+    pub(super) count: usize,
+    pub(super) remapped: Vec<(String, RemappedDoc)>,
+    pub(super) resource_docs: Vec<((String, String), String)>,
+    pub(super) phase2_items: Vec<Phase2Backfill>,
+    pub(super) pending_acp: Vec<PendingAcpRelationship>,
+    pub(super) event_source_cursors: Vec<(String, String, identity::Did, ActorClass)>,
+    pub(super) acp_verify_entries: Vec<AcpVerifyEntry>,
+}
+
+impl Phase1Batch {
+    pub(super) fn new(
+        collection: Collection,
+        owner_did: identity::Did,
+        actor_class: ActorClass,
+        cv: CollectionVersion,
+    ) -> Self {
         Self {
-            collection: entry.doc.collection,
-            collection_name: entry.doc.collection.sdl_name(),
+            collection,
+            collection_name: collection.sdl_name(),
             cv,
-            owner_did: entry.owner_did.clone(),
-            actor_class: entry.actor_class,
+            owner_did,
+            actor_class,
             items: Vec::with_capacity(PHASE1_CREATE_BATCH_MAX_DOCS),
-            old_doc_ids: RapidHashSet::with_capacity(PHASE1_CREATE_BATCH_MAX_DOCS),
             approx_bytes: 0,
         }
     }
@@ -79,74 +93,30 @@ impl<'a> Phase1Batch<'a> {
             || self.approx_bytes.saturating_add(entry_bytes) <= PHASE1_CREATE_BATCH_MAX_BYTES
     }
 
-    pub(super) fn has_intra_batch_dependency(
-        &self,
-        entry: &ResolvedDoc,
-        fields: &Map<String, Value>,
-    ) -> bool {
-        if self.old_doc_ids.is_empty() {
-            return false;
-        }
-        if entry
-            .doc
-            .meta
-            .phase1_refs
-            .iter()
-            .any(|id| self.old_doc_ids.contains(id.as_str()))
-        {
-            return true;
-        }
-        if entry
-            .doc
-            .relationships
-            .iter()
-            .filter_map(|rel| relationship_target_doc_id(&rel.subject))
-            .any(|id| self.old_doc_ids.contains(id))
-        {
-            return true;
-        }
-        for edge in edges_for_collection(entry.doc.collection) {
-            if edge.phase != ReplayPhase::Phase1Immutable {
-                continue;
-            }
-            if let Some(id) = fields.get(edge.field).and_then(Value::as_str) {
-                if self.old_doc_ids.contains(id) {
-                    return true;
-                }
-            }
-        }
-        if matches!(
-            entry.doc.collection,
-            Collection::AgentSessionInputEdit
-                | Collection::AgentSessionGoalControl
-                | Collection::AgentToolControl
-                | Collection::AgentSessionGoalReceipt
-        ) {
-            for key in ["intent_json", "receipt_json"] {
-                if let Some(raw) = fields.get(key).and_then(Value::as_str) {
-                    if self.old_doc_ids.iter().any(|old_id| raw.contains(old_id)) {
-                        return true;
-                    }
-                }
-            }
-        }
-        false
-    }
-
-    pub(super) fn push(&mut self, item: PendingBatchItem<'a>, entry_bytes: usize) {
-        self.old_doc_ids.insert(item.entry.doc.old_doc_id.as_str());
+    pub(super) fn push(&mut self, item: PendingBatchItem, entry_bytes: usize) {
         self.approx_bytes = self.approx_bytes.saturating_add(entry_bytes);
         self.items.push(item);
     }
 
-    pub(super) async fn flush(
+    pub(super) async fn execute_concurrent(
         self,
         ctx: &Phase1Context<'_>,
-        state: &mut Phase1BatchState<'_>,
-    ) -> Result<usize> {
+        household_id: &str,
+        household_rels: &HouseholdRelationIndex,
+        referenced_blocks: &RapidHashSet<String>,
+        prior_remap: &RemapTable,
+    ) -> Result<BatchFlushOutput> {
         let count = self.items.len();
         if count == 0 {
-            return Ok(0);
+            return Ok(BatchFlushOutput {
+                count: 0,
+                remapped: Vec::new(),
+                resource_docs: Vec::new(),
+                phase2_items: Vec::new(),
+                pending_acp: Vec::new(),
+                event_source_cursors: Vec::new(),
+                acp_verify_entries: Vec::new(),
+            });
         }
         let want_ver = matches!(
             self.collection,
@@ -157,7 +127,9 @@ impl<'a> Phase1Batch<'a> {
         for item in self.items {
             inputs.push(item.create_input);
             meta_items.push((
-                item.entry,
+                item.old_doc_id,
+                item.node_did,
+                item.relationships,
                 item.deferred_fields,
                 item.deferred_json,
                 item.deferred_json_strings,
@@ -183,13 +155,10 @@ impl<'a> Phase1Batch<'a> {
         if self.collection == Collection::RenderedRequestBlock {
             let mut needed_positions = Vec::new();
             let mut needed_doc_ids = Vec::new();
-            for (pos, ((entry, _, _, _, _), (new_doc_id, _))) in
+            for (pos, ((old_doc_id, _, _, _, _, _, _), (new_doc_id, _))) in
                 meta_items.iter().zip(created.iter()).enumerate()
             {
-                if state
-                    .referenced_blocks
-                    .contains(entry.doc.old_doc_id.as_str())
-                {
+                if referenced_blocks.contains(old_doc_id.as_str()) {
                     needed_positions.push(pos);
                     needed_doc_ids.push(new_doc_id.clone());
                 }
@@ -208,99 +177,117 @@ impl<'a> Phase1Batch<'a> {
             }
         }
 
-        let mut new_doc_ids = Vec::with_capacity(count);
+        let mut remapped = Vec::with_capacity(count);
+        let mut resource_docs = Vec::new();
+        let mut phase2_items = Vec::new();
+        let mut pending_acp = Vec::new();
+        let mut event_source_cursors = Vec::new();
+        let mut acp_verify_entries = Vec::new();
+        let policy_resource = self.cv.policy.as_ref().map(|p| p.resource_name.clone());
+
         for (
             (
-                (entry, deferred_fields, deferred_json, deferred_json_strings, event_src),
+                (
+                    old_doc_id,
+                    node_did,
+                    relationships,
+                    deferred_fields,
+                    deferred_json,
+                    deferred_json_strings,
+                    event_src,
+                ),
                 (new_doc_id, composite_cid),
             ),
             payload_cid,
         ) in meta_items.into_iter().zip(created).zip(payload_cids)
         {
             if let Some(src_col) = event_src {
-                state.event_source_cursors.push((
+                event_source_cursors.push((
                     new_doc_id.clone(),
                     src_col,
-                    entry.owner_did.clone(),
-                    entry.actor_class,
+                    self.owner_did.clone(),
+                    self.actor_class,
                 ));
             }
-            state.remap.docs.insert(
-                entry.doc.old_doc_id.clone(),
+            remapped.push((
+                old_doc_id.clone(),
                 RemappedDoc {
-                    collection: entry.doc.collection,
+                    collection: self.collection,
                     new_doc_id: new_doc_id.clone(),
                     composite_commit_cid: composite_cid,
                     payload_field_commit_cid: payload_cid,
                 },
-            );
-            if let Some(policy) = self.cv.policy.as_ref() {
-                state.resource_doc_map.insert(
-                    (policy.resource_name.clone(), entry.doc.old_doc_id.clone()),
-                    new_doc_id.clone(),
-                );
+            ));
+            if let Some(ref res_name) = policy_resource {
+                resource_docs.push(((res_name.clone(), old_doc_id.clone()), new_doc_id.clone()));
             }
             if !deferred_fields.is_empty()
                 || !deferred_json.is_empty()
                 || !deferred_json_strings.is_empty()
             {
-                state.phase2_items.push(Phase2Backfill {
-                    collection: entry.doc.collection,
+                phase2_items.push(Phase2Backfill {
+                    collection: self.collection,
                     collection_name: self.collection_name.to_owned(),
                     new_doc_id: new_doc_id.clone(),
-                    owner_did: entry.owner_did.clone(),
-                    actor_class: entry.actor_class,
+                    owner_did: self.owner_did.clone(),
+                    actor_class: self.actor_class,
                     deferred_fields,
                     deferred_json,
                     deferred_json_strings,
                 });
             }
-            new_doc_ids.push((entry, new_doc_id));
-        }
 
-        for (entry, new_doc_id) in &new_doc_ids {
             re_register_relationships_phase1(
                 ctx.staged,
-                state.household_id,
-                state.household_rels,
-                &entry.owner_did,
+                household_id,
+                household_rels,
+                &self.owner_did,
                 &self.cv,
-                new_doc_id,
-                &entry.doc.relationships,
-                state.remap,
-                state.pending_acp,
+                &new_doc_id,
+                &relationships,
+                prior_remap,
+                &mut pending_acp,
             )
             .await?;
 
             if self.collection == Collection::Node {
-                if let Some(node_did_str) = entry.doc.meta.get("node_did") {
+                if let Some(ref node_did_str) = node_did {
                     backfill_node_key_relations_phase1(
                         ctx.staged,
-                        state.household_id,
-                        state.household_rels,
+                        household_id,
+                        household_rels,
                         ctx.from_lineage,
-                        &entry.owner_did,
+                        &self.owner_did,
                         &self.cv,
-                        new_doc_id,
+                        &new_doc_id,
                         node_did_str,
-                        &entry.doc.relationships,
+                        &relationships,
                     )
                     .await?;
                 }
             }
+
+            if policy_resource.is_some()
+                && (!relationships.is_empty() || self.collection == Collection::Node)
+            {
+                acp_verify_entries.push(AcpVerifyEntry {
+                    collection: self.collection,
+                    old_doc_id,
+                    owner_did: self.owner_did.clone(),
+                    node_did,
+                    relationships,
+                });
+            }
         }
 
-        Ok(count)
+        Ok(BatchFlushOutput {
+            count,
+            remapped,
+            resource_docs,
+            phase2_items,
+            pending_acp,
+            event_source_cursors,
+            acp_verify_entries,
+        })
     }
-}
-
-pub(super) fn relationship_target_doc_id(subject: &str) -> Option<&str> {
-    if subject == "*" || subject.starts_with("did:") {
-        return None;
-    }
-    let (_, rest) = subject.split_once(':')?;
-    if rest == "*" {
-        return None;
-    }
-    Some(rest.split_once('#').map_or(rest, |(id, _)| id))
 }

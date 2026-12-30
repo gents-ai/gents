@@ -3,6 +3,8 @@ use std::sync::Arc;
 
 use defra_core::RequestContext;
 use defra_node::Node as EmbeddedNode;
+use futures::future::{BoxFuture, FutureExt as _};
+use futures::stream::{self, StreamExt as _};
 use gents_protocol::schemas::BuiltInPolicy;
 use rapidhash::RapidHashMap;
 use serde_json::Value;
@@ -11,8 +13,9 @@ use super::ownership::TEMP_EXTERNAL_PERMS;
 use super::remap::RemapTable;
 use super::verify_probes::VerificationInput;
 use crate::config_client::ConfigAccess;
+use crate::local::backend_protection::migration_worker_count;
 use crate::local::store_migration::catalog::{
-    subject_policy_type, AcpRelationDisposition, Collection, HouseholdRelationIndex,
+    subject_policy_type, AcpRelationDisposition, HouseholdRelationIndex,
 };
 use crate::local::store_migration::{Result, StoreMigrationError};
 use crate::node_scope::ContextCalls as _;
@@ -21,34 +24,28 @@ pub(super) async fn verify_acp_relationship_parity(input: &VerificationInput<'_>
     let acp = input.staged.document_acp();
     let household_id = input.target_ids.id(BuiltInPolicy::Household);
     let household_rels = HouseholdRelationIndex::load();
-    for entry in input.ordered_docs {
-        let Some(cv) = input.target_schemas.get(entry.doc.collection.sdl_name()) else {
-            return false;
-        };
-        let Some(policy) = cv.policy.as_ref() else {
-            continue;
-        };
-        let Some(mapped) = input.remap.docs.get(&entry.doc.old_doc_id) else {
-            return false;
-        };
-        let node_did = (entry.doc.collection == Collection::Node)
-            .then(|| entry.doc.meta.get("node_did"))
-            .flatten();
-        if !check_doc_rels_present(
-            acp.as_ref(),
-            household_id,
-            &household_rels,
-            input.from_lineage,
-            &entry.owner_did,
-            &policy.id,
-            &policy.resource_name,
-            &mapped.new_doc_id,
-            node_did,
-            &entry.doc.relationships,
-            input.remap,
-        )
-        .await
-        {
+    let concurrency = migration_worker_count();
+
+    let futs: Vec<BoxFuture<'_, bool>> = input
+        .acp_verify_entries
+        .iter()
+        .map(|entry| {
+            verify_one_durable_acp(
+                acp.as_ref(),
+                household_id,
+                &household_rels,
+                input.from_lineage,
+                input.target_schemas,
+                input.remap,
+                entry,
+            )
+            .boxed()
+        })
+        .collect();
+    let mut checks = stream::iter(futs).buffer_unordered(concurrency);
+
+    while let Some(ok) = checks.next().await {
+        if !ok {
             return false;
         }
     }
@@ -83,6 +80,41 @@ pub(super) async fn verify_acp_relationship_parity(input: &VerificationInput<'_>
         }
     }
     true
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn verify_one_durable_acp(
+    acp: &dyn acp::DocumentACP,
+    household_id: &str,
+    household_rels: &HouseholdRelationIndex,
+    from_lineage: u64,
+    target_schemas: &RapidHashMap<String, schema::CollectionVersion>,
+    remap: &RemapTable,
+    entry: &super::AcpVerifyEntry,
+) -> bool {
+    let Some(cv) = target_schemas.get(entry.collection.sdl_name()) else {
+        return false;
+    };
+    let Some(policy) = cv.policy.as_ref() else {
+        return true;
+    };
+    let Some(mapped) = remap.docs.get(&entry.old_doc_id) else {
+        return false;
+    };
+    check_doc_rels_present(
+        acp,
+        household_id,
+        household_rels,
+        from_lineage,
+        &entry.owner_did,
+        &policy.id,
+        &policy.resource_name,
+        &mapped.new_doc_id,
+        entry.node_did.as_deref(),
+        &entry.relationships,
+        remap,
+    )
+    .await
 }
 
 #[allow(clippy::too_many_arguments)]

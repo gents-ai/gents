@@ -13,10 +13,9 @@ use super::verify_acp::{
     verify_acp_relationship_parity, verify_external_owner_nac_posture,
     verify_projection_acp_bindings,
 };
-use super::{ResolvedCustomCollection, ResolvedDoc};
+use super::{AcpVerifyEntry, ResolvedCustomCollection};
 use crate::config_client::ConfigAccess;
 use crate::local::backend_protection::{require_runtime_may_start, validate_policy_binding};
-use crate::local::store_migration::catalog::Collection;
 use crate::local::store_migration::verify::VerifyChecks;
 use crate::local::store_migration::{Result, StoreMigrationError};
 use crate::node_scope::ContextCalls as _;
@@ -26,7 +25,8 @@ pub(super) struct VerificationInput<'a> {
     pub(super) from_lineage: u64,
     pub(super) nac_owner: &'a identity::Did,
     pub(super) node_did: &'a str,
-    pub(super) ordered_docs: &'a [ResolvedDoc],
+    pub(super) acp_verify_entries: &'a [AcpVerifyEntry],
+    pub(super) expected_agents: &'a RapidHashSet<String>,
     pub(super) custom_collections: &'a [ResolvedCustomCollection],
     pub(super) expected_counts: &'a BTreeMap<String, usize>,
     pub(super) extra_nac_grants: &'a RapidHashMap<String, Vec<String>>,
@@ -55,7 +55,7 @@ pub(super) async fn run_pre_seal_verification(
         input.staged,
         input.nac_owner,
         input.node_did,
-        input.ordered_docs,
+        input.expected_agents,
     )
     .await;
     let write_ok = verify_nac_write_posture(input.staged, input.nac_owner, input.node_did).await;
@@ -119,13 +119,8 @@ async fn verify_identity_parity(
     staged: &Arc<EmbeddedNode>,
     nac_owner: &identity::Did,
     node_did: &str,
-    ordered_docs: &[ResolvedDoc],
+    expected_agents: &RapidHashSet<String>,
 ) -> bool {
-    let expected_agents: RapidHashSet<String> = ordered_docs
-        .iter()
-        .filter(|entry| entry.doc.collection == Collection::Agent)
-        .filter_map(|entry| entry.doc.meta.get("agent_did").map(str::to_owned))
-        .collect();
     let observed_agents = ConfigAccess::read_local_as_nac_owner(
         staged,
         nac_owner,
@@ -146,7 +141,7 @@ async fn verify_identity_parity(
     .unwrap_or_default();
     staged.nac_manager().owner().await.as_ref() == Some(nac_owner)
         && staged.node_identity_did() == Some(node_did)
-        && observed_agents == expected_agents
+        && &observed_agents == expected_agents
 }
 
 async fn verify_acp_read_probe(
