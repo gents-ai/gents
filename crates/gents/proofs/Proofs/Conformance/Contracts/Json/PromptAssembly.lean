@@ -830,11 +830,11 @@ def promptAssemblyJsonSyntaxHeal : Family JsonSyntaxHealInput JsonSyntaxHealOutp
 
 structure TailDedupObservationWire where
   callId : String
+  validAnchorId : Bool
   tool : String
   args : String
   body : String
   isRead : Bool
-  isError : Bool
   hasAttachments : Bool
   isStubbed : Bool
   deriving Lean.ToJson
@@ -842,42 +842,53 @@ structure TailDedupObservationWire where
 def tailDedupObservationWire (obs : PromptAssembly.TailDedup.Observation) :
     TailDedupObservationWire :=
   { callId := obs.callId
+    validAnchorId := obs.validAnchorId
     tool := obs.tool
     args := obs.args
     body := obs.body
     isRead := obs.isRead
-    isError := obs.isError
     hasAttachments := obs.hasAttachments
     isStubbed := obs.isStubbed }
 
 def tailDedupObservationOfWire (wire : TailDedupObservationWire) :
     PromptAssembly.TailDedup.Observation :=
   { callId := wire.callId
+    validAnchorId := wire.validAnchorId
     tool := wire.tool
     args := wire.args
     body := wire.body
     isRead := wire.isRead
-    isError := wire.isError
     hasAttachments := wire.hasAttachments
     isStubbed := wire.isStubbed }
 
 structure TailDedupInput where
   name : String
-  tailStart : Nat
   history : List TailDedupObservationWire
+  appendSuffix : List TailDedupObservationWire
   deriving Lean.ToJson
 
-/-- Forward tail deduplication of read-only tool results: production
+structure TailDedupOutput where
+  prefixRendered : List String
+  combinedRendered : List String
+  prefixPreserved : Bool
+  deriving Lean.ToJson
+
+/-- Deterministic forward deduplication of read-only tool results: production
 `gents_loop::loop_stream::tail_dedup::dedup_observations`. -/
 @[conformance_family]
-def promptAssemblyTailDedup : Family TailDedupInput (List String) where
+def promptAssemblyTailDedup : Family TailDedupInput TailDedupOutput where
   inputs := PromptAssembly.TailDedup.cases.map fun c =>
     { name := c.name
-      tailStart := c.tailStart
-      history := c.history.map tailDedupObservationWire }
+      history := c.history.map tailDedupObservationWire
+      appendSuffix := c.appendSuffix.map tailDedupObservationWire }
   model := fun i =>
-    PromptAssembly.TailDedup.dedup i.tailStart
-      (i.history.map tailDedupObservationOfWire)
+    let base := i.history.map tailDedupObservationOfWire
+    let suffix := i.appendSuffix.map tailDedupObservationOfWire
+    let prefixRendered := PromptAssembly.TailDedup.dedup base
+    let combinedRendered := PromptAssembly.TailDedup.dedup (base ++ suffix)
+    { prefixRendered
+      combinedRendered
+      prefixPreserved := combinedRendered.take base.length == prefixRendered }
 
 structure ResponsesEffortInput where
   name : String

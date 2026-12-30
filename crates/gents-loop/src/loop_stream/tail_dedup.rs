@@ -1,68 +1,46 @@
-//! Forward tail deduplication of read-only tool results
-//! (`PromptAssembly.TailDedup`).
-//!
-//! Only newly appended tail results (`index >= tail_start`) are eligible for
-//! replacement; earlier messages in the provider prefix stay byte-identical so
-//! prompt/KV caches stay hot.
-
 use gents_protocol::message::{
-    AssistantContent, Message, ToolCall, ToolResultContent, UserContent,
+    AssistantContent, Message, ToolResult, ToolResultContent, UserContent,
 };
 use rapidhash::{HashMapExt, RapidHashMap};
 
+use crate::provider_input::ProviderInputProfile;
 use crate::tool::{ToolCallEnvelope, ToolDyn, ToolFootprint};
 
-use super::contract::TaggedMessage;
 use super::tool_dispatch::value_to_json_string;
-use super::turn_threading::tool_result_text;
+use super::turn_threading::{
+    tool_result_text, TOOL_RESULT_IMAGE_NOT_REPLAYED, TOOL_RESULT_IMAGE_OMITTED,
+};
 
-/// Lean `PromptAssembly.TailDedup.minDedupBytes`.
 const MIN_DEDUP_BYTES: usize = 200;
 
-/// Lean `PromptAssembly.TailDedup.Observation`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Observation {
     pub call_id: String,
+    pub valid_anchor_id: bool,
     pub tool: String,
     pub args: String,
     pub body: String,
     pub is_read: bool,
-    pub is_error: bool,
     pub has_attachments: bool,
     pub is_stubbed: bool,
 }
 
-/// Dispatch-time metadata for one newly produced tool result in the current turn.
-#[derive(Clone, Debug)]
-pub(super) struct TailResultMeta {
-    pub is_read: bool,
-    pub is_error: bool,
-    pub args: String,
-}
-
-/// Lean `PromptAssembly.TailDedup.receipt`.
 fn receipt(tool: &str, earlier_call_id: &str, original_bytes: usize) -> String {
     format!(
-        "[unchanged from earlier {tool} call {earlier_call_id}; original_bytes={original_bytes}; reuse the earlier output in context]"
+        "[unchanged from earlier {tool} call {earlier_call_id}; original_bytes={original_bytes}; reuse that output or re-run {tool} if needed]"
     )
 }
 
-/// Lean `PromptAssembly.TailDedup.eligible`.
 fn eligible(obs: &Observation) -> bool {
-    obs.is_read
-        && !obs.is_error
-        && !obs.has_attachments
-        && !obs.is_stubbed
-        && obs.body.len() >= MIN_DEDUP_BYTES
+    obs.is_read && !obs.has_attachments && !obs.is_stubbed && obs.body.len() >= MIN_DEDUP_BYTES
 }
 
-/// Lean `PromptAssembly.TailDedup.dedup`.
-pub(super) fn dedup_observations(tail_start: usize, history: &[Observation]) -> Vec<String> {
+pub(super) fn dedup_observations(history: &[Observation]) -> Vec<String> {
     let mut epoch: usize = 0;
     let mut seen: RapidHashMap<(usize, &str, &str, &str), &str> = RapidHashMap::new();
     let mut out = Vec::with_capacity(history.len());
 
-    for (idx, obs) in history.iter().enumerate() {
+    for obs in history {
         if !obs.is_read {
             epoch += 1;
             out.push(obs.body.clone());
@@ -79,16 +57,16 @@ pub(super) fn dedup_observations(tail_start: usize, history: &[Observation]) -> 
             obs.body.as_str(),
         );
         if let Some(&earlier_call_id) = seen.get(&key) {
-            if idx >= tail_start {
-                let stub = receipt(&obs.tool, earlier_call_id, obs.body.len());
-                if stub.len() < obs.body.len() {
-                    out.push(stub);
-                    continue;
-                }
+            let stub = receipt(&obs.tool, earlier_call_id, obs.body.len());
+            if stub.len() < obs.body.len() {
+                out.push(stub);
+            } else {
+                out.push(obs.body.clone());
             }
-            out.push(obs.body.clone());
         } else {
-            seen.insert(key, obs.call_id.as_str());
+            if obs.valid_anchor_id {
+                seen.insert(key, obs.call_id.as_str());
+            }
             out.push(obs.body.clone());
         }
     }
@@ -107,45 +85,72 @@ fn is_read_footprint(
         .is_some_and(|tool| tool.footprint(args, tool_context) == ToolFootprint::Read)
 }
 
-/// Applies forward tail dedup to `pending_results` against the live prefix in
-/// `history` + `new_messages`, leaving the prefix untouched and replacing only
-/// eligible duplicate read-only results in `pending_results`.
-pub(super) fn dedup_pending_results(
-    history: &[TaggedMessage],
-    new_messages: &[TaggedMessage],
+fn wire_anchor_id(profile: ProviderInputProfile, result: &ToolResult) -> String {
+    match profile {
+        ProviderInputProfile::OpenAiResponsesNormalized
+        | ProviderInputProfile::ChatGptCodexResponses
+        | ProviderInputProfile::XaiResponses => result
+            .call_id
+            .as_deref()
+            .filter(|id| !id.is_empty())
+            .unwrap_or(result.id.as_str())
+            .to_owned(),
+        ProviderInputProfile::OpenAiChatCompletions
+        | ProviderInputProfile::OpenRouterChatCompletions
+        | ProviderInputProfile::ClaudeMessages => result.id.clone(),
+    }
+}
+
+fn has_attachments(result: &ToolResult) -> bool {
+    result.content.iter().any(|item| match item {
+        ToolResultContent::Image(_) => true,
+        ToolResultContent::Text(text) => {
+            text.text.contains(TOOL_RESULT_IMAGE_OMITTED)
+                || text.text.contains(TOOL_RESULT_IMAGE_NOT_REPLAYED)
+        }
+    })
+}
+
+pub(super) fn dedup_projected_messages(
+    profile: ProviderInputProfile,
     tools: &[Box<dyn ToolDyn>],
     tool_context: &ToolCallEnvelope,
-    pending_results: &mut [(ToolCall, String, Vec<ToolResultContent>)],
-    tail_meta: &[TailResultMeta],
+    messages: &mut [Message],
 ) {
-    if pending_results.is_empty() || pending_results.len() != tail_meta.len() {
-        return;
-    }
-
     let mut calls: RapidHashMap<String, (String, String)> = RapidHashMap::new();
     let mut observations = Vec::new();
+    let mut slots: Vec<(usize, usize)> = Vec::new();
 
-    for row in history.iter().chain(new_messages.iter()) {
-        match &row.message {
+    for (msg_idx, message) in messages.iter().enumerate() {
+        match message {
             Message::Assistant { content, .. } => {
-                for part in content {
-                    if let AssistantContent::ToolCall(tc) = part {
-                        let args = value_to_json_string(&tc.function.arguments);
-                        let entry = (tc.function.name.clone(), args);
-                        if let Some(call_id) = &tc.call_id {
-                            calls.insert(call_id.clone(), entry.clone());
+                if content
+                    .iter()
+                    .any(|part| matches!(part, AssistantContent::ToolCall(_)))
+                {
+                    calls.clear();
+                    for part in content {
+                        if let AssistantContent::ToolCall(tc) = part {
+                            let args = value_to_json_string(&tc.function.arguments);
+                            let entry = (tc.function.name.clone(), args);
+                            if let Some(call_id) = tc.call_id.as_deref().filter(|id| !id.is_empty())
+                            {
+                                calls
+                                    .entry(call_id.to_owned())
+                                    .or_insert_with(|| entry.clone());
+                            }
+                            calls.entry(tc.id.clone()).or_insert(entry);
                         }
-                        calls.insert(tc.id.clone(), entry);
                     }
                 }
             }
             Message::User { content } => {
-                let row_stubbed = !row.stub_receipts.is_empty() || row.covered_by_prune_cursor;
-                for part in content {
+                for (part_idx, part) in content.iter().enumerate() {
                     if let UserContent::ToolResult(result) = part {
                         let lookup = result
                             .call_id
                             .as_deref()
+                            .filter(|id| !id.is_empty())
                             .and_then(|id| calls.get(id))
                             .or_else(|| calls.get(&result.id));
                         let (tool, args, is_read) = match lookup {
@@ -156,25 +161,19 @@ pub(super) fn dedup_pending_results(
                             ),
                             None => (String::new(), String::new(), false),
                         };
-                        let has_attachments = result
-                            .content
-                            .iter()
-                            .any(|item| matches!(item, ToolResultContent::Image(_)));
-                        let call_id = result
-                            .call_id
-                            .as_deref()
-                            .unwrap_or(result.id.as_str())
-                            .to_owned();
+                        let call_id = wire_anchor_id(profile, result);
+                        let valid_anchor_id = crate::receipt_ids::valid_receipt_id(&call_id);
                         observations.push(Observation {
                             call_id,
+                            valid_anchor_id,
                             tool,
                             args,
                             body: tool_result_text(&result.content),
                             is_read,
-                            is_error: false,
-                            has_attachments,
-                            is_stubbed: row_stubbed,
+                            has_attachments: has_attachments(result),
+                            is_stubbed: crate::compaction::history::is_stub_shaped(result),
                         });
+                        slots.push((msg_idx, part_idx));
                     }
                 }
             }
@@ -182,44 +181,27 @@ pub(super) fn dedup_pending_results(
         }
     }
 
-    let tail_start = observations.len();
-    for ((tool_call, _, content), meta) in pending_results.iter().zip(tail_meta.iter()) {
-        let has_attachments = content
-            .iter()
-            .any(|item| matches!(item, ToolResultContent::Image(_)));
-        let call_id = tool_call
-            .call_id
-            .as_deref()
-            .unwrap_or(tool_call.id.as_str())
-            .to_owned();
-        observations.push(Observation {
-            call_id,
-            tool: tool_call.function.name.clone(),
-            args: meta.args.clone(),
-            body: tool_result_text(content),
-            is_read: meta.is_read,
-            is_error: meta.is_error,
-            has_attachments,
-            is_stubbed: false,
-        });
+    if observations.len() < 2 {
+        return;
     }
 
-    let rewritten = dedup_observations(tail_start, &observations);
-    for (idx, ((tool_call, _, content), original)) in pending_results
-        .iter_mut()
-        .zip(observations[tail_start..].iter())
-        .enumerate()
+    let rewritten = dedup_observations(&observations);
+    for ((msg_idx, part_idx), (obs, next_body)) in
+        slots.into_iter().zip(observations.iter().zip(rewritten))
     {
-        let next_body = &rewritten[tail_start + idx];
-        if next_body != &original.body {
+        if next_body != obs.body {
             tracing::debug!(
-                tool = %tool_call.function.name,
-                call_id = %original.call_id,
-                original_bytes = original.body.len(),
+                tool = %obs.tool,
+                call_id = %obs.call_id,
+                original_bytes = obs.body.len(),
                 stub_bytes = next_body.len(),
-                "forward tail dedup replaced duplicate read-only tool result"
+                "forward tail dedup projected duplicate read-only tool result"
             );
-            *content = vec![ToolResultContent::text(next_body.clone())];
+            if let Message::User { content } = &mut messages[msg_idx] {
+                if let Some(UserContent::ToolResult(result)) = content.get_mut(part_idx) {
+                    result.content = vec![ToolResultContent::text(next_body)];
+                }
+            }
         }
     }
 }
@@ -230,42 +212,56 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
     use std::sync::Arc;
 
-    use gents_protocol::message::ToolFunction;
+    use gents_protocol::message::{ToolCall, ToolFunction};
 
+    use crate::loop_stream::build_request;
     use crate::test_support::doubles::ReadEchoTool;
     use crate::test_support::fixed_tool::FixedTool;
+    use crate::test_support::owned_loop::test_loop_config;
 
     #[test]
     fn production_tail_dedup_follows_the_lean_model() {
         use gents_lean_vocab::families::contracts_prompt_assembly_tail_dedup::{
-            replay, TailDedupInput,
+            replay, TailDedupInput, TailDedupObservationWire, TailDedupOutput,
+        };
+        let to_obs = |obs: &TailDedupObservationWire| Observation {
+            call_id: obs.call_id.clone(),
+            valid_anchor_id: obs.valid_anchor_id,
+            tool: obs.tool.clone(),
+            args: obs.args.clone(),
+            body: obs.body.clone(),
+            is_read: obs.is_read,
+            has_attachments: obs.has_attachments,
+            is_stubbed: obs.is_stubbed,
         };
         replay(|case: &TailDedupInput| {
-            let observations: Vec<Observation> = case
-                .history
-                .iter()
-                .map(|obs| Observation {
-                    call_id: obs.call_id.clone(),
-                    tool: obs.tool.clone(),
-                    args: obs.args.clone(),
-                    body: obs.body.clone(),
-                    is_read: obs.is_read,
-                    is_error: obs.is_error,
-                    has_attachments: obs.has_attachments,
-                    is_stubbed: obs.is_stubbed,
-                })
-                .collect();
-            dedup_observations(case.tail_start as usize, &observations)
+            let prefix: Vec<Observation> = case.history.iter().map(to_obs).collect();
+            let mut combined = prefix.clone();
+            combined.extend(case.append_suffix.iter().map(to_obs));
+            let prefix_rendered = dedup_observations(&prefix);
+            let combined_rendered = dedup_observations(&combined);
+            let prefix_preserved =
+                combined_rendered.get(..prefix_rendered.len()) == Some(prefix_rendered.as_slice());
+            TailDedupOutput {
+                prefix_rendered,
+                combined_rendered,
+                prefix_preserved,
+            }
         });
     }
 
-    fn assistant_call(id: &str, name: &str, args: serde_json::Value) -> TaggedMessage {
-        TaggedMessage::unassociated(Message::Assistant {
+    fn assistant_call(
+        id: &str,
+        call_id: Option<&str>,
+        name: &str,
+        args: serde_json::Value,
+    ) -> Message {
+        Message::Assistant {
             request_id: None,
             id: None,
             content: vec![AssistantContent::ToolCall(ToolCall {
                 id: id.to_owned(),
-                call_id: Some(id.to_owned()),
+                call_id: call_id.map(str::to_owned),
                 function: ToolFunction {
                     name: name.to_owned(),
                     arguments: args,
@@ -274,105 +270,158 @@ mod tests {
                 additional_params: None,
                 raw_arguments: None,
             })],
-        })
+        }
     }
 
-    fn user_result(id: &str, body: &str) -> TaggedMessage {
-        TaggedMessage::unassociated(Message::User {
-            content: vec![UserContent::tool_result_with_call_id(
-                id.to_owned(),
-                id.to_owned(),
-                vec![ToolResultContent::text(body)],
-            )],
-        })
+    fn user_result(id: &str, call_id: Option<&str>, body: &str) -> Message {
+        Message::User {
+            content: vec![UserContent::ToolResult(ToolResult {
+                id: id.to_owned(),
+                call_id: call_id.map(str::to_owned),
+                content: vec![ToolResultContent::text(body)],
+            })],
+        }
     }
 
-    #[test]
-    fn dedup_pending_results_stubs_duplicate_read_without_touching_prefix() {
+    fn result_texts(messages: &[Message]) -> Vec<String> {
+        messages
+            .iter()
+            .filter_map(|msg| match msg {
+                Message::User { content } => Some(content),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(|part| match part {
+                UserContent::ToolResult(result) => Some(tool_result_text(&result.content)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[nuclei::test]
+    async fn projected_dedup_preserves_prefix_across_turns_resumes_and_compaction() {
         let tools: Vec<Box<dyn ToolDyn>> = vec![
             Box::new(ReadEchoTool(Arc::new(AtomicUsize::new(0)))),
             Box::new(FixedTool::new("edit", "ok")),
         ];
         let body = "line of source code\n".repeat(20);
         assert!(body.len() >= MIN_DEDUP_BYTES);
-
         let args = serde_json::json!({"path": "src/lib.rs"});
-        let args_str = value_to_json_string(&args);
-        let history = vec![
-            assistant_call("call_1", "echo", args.clone()),
-            user_result("call_1", &body),
+        let mut config = test_loop_config();
+        config.provider_input_counter = Arc::new(crate::provider_input::ProviderInputCounter::new(
+            crate::backend_provider::BackendProviderKind::ClaudeCliSubscription,
+            crate::openai_wire::OpenAiWireApi::ChatCompletions,
+            "test-model",
+        ));
+
+        let turn1 = vec![
+            assistant_call("fc_1", Some("call_1"), "echo", args.clone()),
+            user_result("fc_1", Some("call_1"), &body),
         ];
-        let history_snapshot = history.clone();
+        let turn2 = vec![
+            assistant_call("fc_2", Some("call_2"), "echo", args.clone()),
+            user_result("fc_2", Some("call_2"), &body),
+        ];
 
-        let mut pending = vec![(
-            ToolCall {
-                id: "call_2".to_owned(),
-                call_id: Some("call_2".to_owned()),
-                function: ToolFunction {
-                    name: "echo".to_owned(),
-                    arguments: args.clone(),
-                },
-                signature: None,
-                additional_params: None,
-                raw_arguments: None,
-            },
-            "internal_2".to_owned(),
-            vec![ToolResultContent::text(&body)],
-        )];
-        let meta = vec![TailResultMeta {
-            is_read: true,
-            is_error: false,
-            args: args_str.clone(),
-        }];
-
-        dedup_pending_results(
-            &history,
+        let req_turn1 = build_request(Message::user("start"), &[], &turn1, &tools, &config)
+            .await
+            .unwrap();
+        let mut both_turns = turn1.clone();
+        both_turns.extend(turn2.clone());
+        let req_turn2 = build_request(Message::user("start"), &[], &both_turns, &tools, &config)
+            .await
+            .unwrap();
+        let req_followup = build_request(
+            Message::user("follow-up"),
+            &both_turns,
             &[],
             &tools,
-            &ToolCallEnvelope::default(),
-            &mut pending,
-            &meta,
-        );
+            &config,
+        )
+        .await
+        .unwrap();
 
-        assert_eq!(history, history_snapshot, "prefix must stay immutable");
+        let turn1_results = result_texts(&req_turn1.chat_history);
+        let turn2_results = result_texts(&req_turn2.chat_history);
+        let followup_results = result_texts(&req_followup.chat_history);
+
+        assert_eq!(turn1_results, vec![body.clone()]);
+        assert_eq!(turn2_results[0], turn1_results[0]);
+        assert_eq!(turn2_results[1], receipt("echo", "fc_1", body.len()));
         assert_eq!(
-            tool_result_text(&pending[0].2),
-            receipt("echo", "call_1", body.len())
+            followup_results, turn2_results,
+            "follow-up request from canonical storage must project the exact same prefix"
         );
 
-        let after_write = vec![
-            assistant_call("call_1", "echo", args.clone()),
-            user_result("call_1", &body),
-            assistant_call("call_w", "edit", serde_json::json!({"path": "src/lib.rs"})),
-            user_result("call_w", "ok"),
-        ];
-        let mut pending_after_write = vec![(
-            ToolCall {
-                id: "call_3".to_owned(),
-                call_id: Some("call_3".to_owned()),
-                function: ToolFunction {
-                    name: "echo".to_owned(),
-                    arguments: args,
-                },
-                signature: None,
-                additional_params: None,
-                raw_arguments: None,
-            },
-            "internal_3".to_owned(),
-            vec![ToolResultContent::text(&body)],
-        )];
-        dedup_pending_results(
-            &after_write,
+        let req_after_compaction = build_request(
+            Message::user("after compaction"),
+            &turn2,
             &[],
             &tools,
+            &config,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            result_texts(&req_after_compaction.chat_history),
+            vec![body.clone()],
+            "dropping Turn 1 via compaction must re-expand Turn 2 in full"
+        );
+
+        let mut with_write = turn1.clone();
+        with_write.push(assistant_call(
+            "fc_w",
+            Some("call_w"),
+            "edit",
+            serde_json::json!({"path": "src/lib.rs"}),
+        ));
+        with_write.push(user_result("fc_w", Some("call_w"), "ok"));
+        with_write.extend(turn2.clone());
+        let req_after_write = build_request(
+            Message::user("after write"),
+            &with_write,
+            &[],
+            &tools,
+            &config,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            result_texts(&req_after_write.chat_history),
+            vec![body.clone(), "ok".to_owned(), body.clone()],
+            "write barrier must reset dedup epoch"
+        );
+
+        let mut responses_msgs = both_turns.clone();
+        dedup_projected_messages(
+            ProviderInputProfile::OpenAiResponsesNormalized,
+            &tools,
             &ToolCallEnvelope::default(),
-            &mut pending_after_write,
-            &meta,
+            &mut responses_msgs,
         );
         assert_eq!(
-            tool_result_text(&pending_after_write[0].2),
-            body,
-            "write barrier must bump epoch and prevent dedup"
+            result_texts(&responses_msgs),
+            vec![body.clone(), receipt("echo", "call_1", body.len())],
+            "Responses profiles must anchor on call_id rather than item id"
+        );
+
+        let omitted_body = format!("{body}\n{TOOL_RESULT_IMAGE_OMITTED}");
+        let mut omitted_msgs = vec![
+            assistant_call("fc_1", Some("call_1"), "echo", args.clone()),
+            user_result("fc_1", Some("call_1"), &omitted_body),
+            assistant_call("fc_2", Some("call_2"), "echo", args),
+            user_result("fc_2", Some("call_2"), &omitted_body),
+        ];
+        dedup_projected_messages(
+            ProviderInputProfile::OpenAiResponsesNormalized,
+            &tools,
+            &ToolCallEnvelope::default(),
+            &mut omitted_msgs,
+        );
+        assert_eq!(
+            result_texts(&omitted_msgs),
+            vec![omitted_body.clone(), omitted_body],
+            "results with omitted image markers must never dedup"
         );
     }
 }

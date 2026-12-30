@@ -239,6 +239,7 @@ async fn assembled_history_keeps_the_request_ids_and_raw_tool_text() {
         &config,
         &[TaggedMessage::unassociated(Message::user("summary"))],
         &[TaggedMessage::unassociated(Message::user("three"))],
+        &[],
     )
     .await
     .unwrap();
@@ -321,6 +322,7 @@ async fn cross_provider_tool_identity_reaches_dispatch_and_rebuilt_history() {
                     .map(TaggedMessage::unassociated)
                     .collect::<Vec<_>>(),
                 &[TaggedMessage::unassociated(prompt.clone())],
+                &[],
             )
             .await
             .unwrap();

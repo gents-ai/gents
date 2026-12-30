@@ -883,7 +883,6 @@ fn owned_loop_stream(
             let mut accumulator = AssistantTurnAccumulator::default();
             let mut pending_calls = Vec::new();
             let mut pending_results: Vec<(ToolCall, String, Vec<ToolResultContent>)> = Vec::new();
-            let mut pending_tail_meta: Vec<tail_dedup::TailResultMeta> = Vec::new();
             let mut turn_text = String::new();
             let mut saw_stream_item = false;
             let mut saw_final_usage_event = false;
@@ -1754,26 +1753,20 @@ fn owned_loop_stream(
                     }
                     for result in results {
                         let name = &result.call.function.name;
-                        let (bounded, is_error) = if let Some(reason) = result.skipped {
+                        let bounded = if let Some(reason) = result.skipped {
                             repeated_tool_failure.reset();
-                            (ToolResultContent::from_tool_output(reason), true)
+                            ToolResultContent::from_tool_output(reason)
                         } else {
                             let outcome = result.outcome.expect("accepted call has a terminal outcome");
                             invalid_tool_progress.record(&outcome);
                             let command_envelope = tools.iter().find(|tool| tool.name() == *name).is_some_and(|tool| tool.emits_command_envelope());
                             repeated_tool_failure.record_dispatched(name, &result.args, &outcome, command_envelope);
-                            let is_error = !matches!(outcome, ToolOutcome::Completed(_));
-                            (bounded_tool_result(provider_profile, name, outcome.model_facing_text()), is_error)
+                            bounded_tool_result(provider_profile, name, outcome.model_facing_text())
                         };
                         dispatched.push(turn_progress::Print {
                             tool: name.clone(),
                             arguments: result.args.clone(),
                             result: tool_result_text(&bounded),
-                        });
-                        pending_tail_meta.push(tail_dedup::TailResultMeta {
-                            is_read: true,
-                            is_error,
-                            args: result.args.clone(),
                         });
                         pending_results.push((ingested_tool_call(&result.call), result.internal_id, bounded));
                     }
@@ -1837,17 +1830,6 @@ fn owned_loop_stream(
                         arguments: tool_args.clone(),
                         result: tool_result_text(&bounded),
                     });
-                    pending_tail_meta.push(tail_dedup::TailResultMeta {
-                        is_read: tools
-                            .iter()
-                            .find(|tool| tool.name() == tool_name)
-                            .is_some_and(|tool| {
-                                tool.footprint(&tool_args, &tool_context)
-                                    == crate::tool::ToolFootprint::Read
-                            }),
-                        is_error: true,
-                        args: tool_args.clone(),
-                    });
                     pending_results.push((
                         ingested_tool_call(&tool_call),
                         internal_call_id,
@@ -1884,14 +1866,14 @@ fn owned_loop_stream(
                     }
                     None => ToolCallHookAction::Continue,
                 };
-                let (bounded_result, is_error) = match call_action {
+                let bounded_result = match call_action {
                     ToolCallHookAction::Terminate { reason } => {
                         Err(StreamingError::Prompt(Box::new(PromptError::PromptCancelled { reason })))?;
                         unreachable!("Err(..)? above ends the stream");
                     }
                     ToolCallHookAction::Skip { reason } => {
                         repeated_tool_failure.reset();
-                        (ToolResultContent::from_tool_output(reason), true)
+                        ToolResultContent::from_tool_output(reason)
                     }
                     _ => {
                         let live_output = match hook.as_ref() {
@@ -1994,28 +1976,13 @@ fn owned_loop_stream(
                                 command_envelope,
                             );
                         }
-                        let is_error = suppressed || !matches!(outcome, ToolOutcome::Completed(_));
-                        (
-                            bounded_tool_result(provider_profile, &tool_name, outcome.model_facing_text()),
-                            is_error,
-                        )
+                        bounded_tool_result(provider_profile, &tool_name, outcome.model_facing_text())
                     }
                 };
                 dispatched.push(turn_progress::Print {
                     tool: tool_name.clone(),
                     arguments: tool_args.clone(),
                     result: tool_result_text(&bounded_result),
-                });
-                pending_tail_meta.push(tail_dedup::TailResultMeta {
-                    is_read: tools
-                        .iter()
-                        .find(|tool| tool.name() == tool_name)
-                        .is_some_and(|tool| {
-                            tool.footprint(&tool_args, &tool_context)
-                                == crate::tool::ToolFootprint::Read
-                        }),
-                    is_error,
-                    args: tool_args.clone(),
                 });
                 pending_results.push((
                     ingested_tool_call(&tool_call),
@@ -2167,14 +2134,6 @@ fn owned_loop_stream(
                     .then_with(|| left.result.cmp(&right.result))
             });
             turn_progress.record(config.write_within, prints, rebound_now || turn_repaired || steered_now, dispatch_started.elapsed());
-            tail_dedup::dedup_pending_results(
-                &history,
-                &new_messages,
-                tools.as_slice(),
-                &tool_context,
-                &mut pending_results,
-                &pending_tail_meta,
-            );
             for item in close_streaming_turn(
                 &mut new_messages,
                 &mut accumulator,
@@ -2350,7 +2309,7 @@ pub async fn build_request(
     let tool_defs = tool_definitions(tools, &rag_text, &config.tool_context).await;
 
     Ok(CompletionRequest {
-        chat_history: assemble_chat_history(config, &prompt, history, prior).await?,
+        chat_history: assemble_chat_history(config, &prompt, history, prior, tools).await?,
         tools: tool_defs,
         temperature: config.temperature,
         max_tokens: config.max_tokens,
@@ -2368,6 +2327,7 @@ async fn assemble_chat_history(
     prompt: &Message,
     history: &[Message],
     prior: &[Message],
+    tools: &[Box<dyn ToolDyn>],
 ) -> Result<Vec<Message>, StreamingError> {
     let mut messages = history
         .iter()
@@ -2378,9 +2338,15 @@ async fn assemble_chat_history(
     crate::request_files::restore(config.provider_call.files.as_deref(), &mut messages)
         .await
         .map_err(|error| StreamingError::Completion(CompletionError::RequestError(error.into())))?;
-    let ordered = request_assembly::tagged_history::provider_order(
+    let mut ordered = request_assembly::tagged_history::provider_order(
         config.provider_input_counter.profile(),
         messages,
+    );
+    tail_dedup::dedup_projected_messages(
+        config.provider_input_counter.profile(),
+        tools,
+        &config.tool_context,
+        &mut ordered,
     );
     let mut projected = config
         .preamble
@@ -2405,11 +2371,12 @@ async fn replace_core_chat_history(
     config: &LoopConfig,
     history: &[TaggedMessage],
     new_messages: &[TaggedMessage],
+    tools: &[Box<dyn ToolDyn>],
 ) -> Result<(), StreamingError> {
     let mut prior = request_assembly::provider_rows(config, new_messages);
     let prompt = prior.pop().expect("new messages retain a prompt");
     let history = request_assembly::provider_rows(config, history);
-    request.chat_history = assemble_chat_history(config, &prompt, &history, &prior).await?;
+    request.chat_history = assemble_chat_history(config, &prompt, &history, &prior, tools).await?;
     Ok(())
 }
 
