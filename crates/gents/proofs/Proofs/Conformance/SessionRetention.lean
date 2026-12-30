@@ -5,7 +5,7 @@ namespace Conformance.SessionRetention
 
 open Lean _root_.SessionRetention
 
-deriving instance ToJson for KeepReason, Facts, Decision
+deriving instance ToJson for KeepReason, Facts, Decision, SessionFacts
 
 /-- Every fact known and clear, with last activity outside a sixty-unit window:
 the one shape deletion starts from before a case changes a fact. -/
@@ -55,5 +55,39 @@ def decision : Family Facts Decision where
     , { clearFacts with limit := some 0, lastActivity := some maxWord, now := maxWord }
     ]
   model := retentionDecision
+
+structure PlanRow where
+  sessionId : Nat
+  decision : Decision
+  deriving ToJson
+
+@[conformance_family]
+def plan : Family (List SessionFacts) (List PlanRow) where
+  inputs :=
+    [ []
+    , [ ⟨1, none, clearFacts⟩ ]
+    , [ ⟨1, none, clearFacts⟩
+      , ⟨2, some 1, { clearFacts with lastActivity := some 190 }⟩ ]
+    , [ ⟨1, none, clearFacts⟩
+      , ⟨2, some 1, clearFacts⟩
+      , ⟨3, some 2, { clearFacts with lastActivity := some 190 }⟩ ]
+    , [ ⟨1, none, clearFacts⟩
+      , ⟨2, some 1, clearFacts⟩
+      , ⟨3, some 2, clearFacts⟩ ]
+    , [ ⟨1, some 2, clearFacts⟩
+      , ⟨2, some 1, clearFacts⟩ ]
+    , [ ⟨1, some 2, clearFacts⟩
+      , ⟨2, some 1, { clearFacts with lastActivity := some 190 }⟩ ]
+    , [ ⟨2, some 1, clearFacts⟩ ]
+    , [ ⟨1, none, clearFacts⟩
+      , ⟨2, some 1, clearFacts⟩
+      , ⟨3, some 1, { clearFacts with lastActivity := some 190 }⟩ ]
+    , [ ⟨1, none, { clearFacts with lastActivity := some 190 }⟩
+      , ⟨2, some 1, clearFacts⟩ ]
+    , [ ⟨1, none, clearFacts⟩
+      , ⟨2, some 1, { clearFacts with openWork := none }⟩ ]
+    , [ ⟨1, none, { clearFacts with keptParent := some true }⟩ ]
+    , [ ⟨1, none, { clearFacts with keptParent := none }⟩ ] ]
+  model sessions := (retentionPlan sessions).map fun (id, decision) => ⟨id, decision⟩
 
 end Conformance.SessionRetention

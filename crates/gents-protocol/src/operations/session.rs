@@ -56,6 +56,43 @@ impl SessionState {
     }
 }
 
+/// Why retention keeps a session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeepReason {
+    NoLimit,
+    Unknown,
+    LiveRequest,
+    OpenWork,
+    ActiveGoal,
+    NamedBy,
+    KeptParent,
+    RecentActivity,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RetentionPlanInput {
+    pub node_did: String,
+    pub older_than_secs: u64,
+    /// Unix seconds.
+    pub now: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RetentionPlanRow {
+    pub session_id: String,
+    pub agent_did: Option<String>,
+    pub title: Option<String>,
+    pub last_activity_at: Option<String>,
+    pub delete: bool,
+    pub reason: Option<KeepReason>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RetentionPlan {
+    pub sessions: Vec<RetentionPlanRow>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SessionListInput {
     pub node_did: Option<String>,

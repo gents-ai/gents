@@ -1,13 +1,13 @@
 use anyhow::{Context, Result};
 use gents_protocol::operations::session::{
-    SessionAccessInput, SessionAccessListInput, SessionAccessRole, SessionEntry,
-    SessionForkBoundary, SessionForkInput, SessionListInput, SessionRef,
+    RetentionPlanInput, SessionAccessInput, SessionAccessListInput, SessionAccessRole,
+    SessionEntry, SessionForkBoundary, SessionForkInput, SessionListInput, SessionRef,
 };
 use serde_json::json;
 
 use crate::cli::args::{
     ConfigShowArgs, SessionAccessArgs, SessionAccessCommand, SessionCommand, SessionForkArgs,
-    SessionListArgs, SessionReindexArgs,
+    SessionListArgs, SessionPruneArgs, SessionReindexArgs,
 };
 use crate::cli::output_format::{
     JsonOutputFormat, TableJsonNdjsonOutputFormat, TableJsonOutputFormat,
@@ -23,6 +23,7 @@ pub(crate) async fn dispatch(command: SessionCommand) -> Result<()> {
         SessionCommand::Show(args) => session_show(args).await,
         SessionCommand::Fork(args) => session_fork(args).await,
         SessionCommand::Reindex(args) => session_reindex(args).await,
+        SessionCommand::Prune(args) => session_prune(args).await,
         SessionCommand::Access { command } => session_access(command).await,
     }
 }
@@ -108,6 +109,58 @@ async fn session_access_target(
             role,
         },
     ))
+}
+
+async fn session_prune(args: SessionPruneArgs) -> Result<()> {
+    anyhow::ensure!(
+        args.dry_run,
+        "deleting is not available yet; use --dry-run to see the list"
+    );
+    let (access, _) = resolve_config_access_for(
+        args.home.as_deref(),
+        args.graphql.as_deref(),
+        Some("gents sessions prune"),
+    )
+    .await
+    .context("resolving access for session prune")?;
+    let node_did = super::config::binding::resolve_target_node_did(
+        None,
+        args.graphql
+            .as_ref()
+            .map(|_| crate::cli::ManifestNodeDidBindingArg::Live),
+        args.home.as_deref(),
+        args.graphql.as_deref(),
+        Some(&access),
+    )
+    .await
+    .context("resolving session prune node")?;
+    let input = RetentionPlanInput {
+        node_did,
+        older_than_secs: args.older_than.as_secs(),
+        now: u64::try_from(chrono::Utc::now().timestamp())?,
+    };
+    let plan = gents_session::operations::retention::plan(&access, &input)
+        .await
+        .map_err(OperationFailure::from);
+    close_offline_access(access).await;
+    let mut sessions = plan?.sessions;
+
+    let would_delete = sessions.iter().filter(|row| row.delete).count();
+    let mut kept = serde_json::Map::new();
+    for reason in sessions.iter().filter_map(|row| row.reason) {
+        let name = serde_json::to_value(reason)?;
+        let count = kept
+            .entry(name.as_str().unwrap_or_default())
+            .or_insert_with(|| json!(0));
+        *count = json!(count.as_u64().unwrap_or_default() + 1);
+    }
+    sessions.retain(|row| row.delete || args.all);
+    sessions.sort_by(|a, b| a.last_activity_at.cmp(&b.last_activity_at));
+    print_json(&json!({
+        "would_delete": would_delete,
+        "kept": kept,
+        "sessions": sessions,
+    }))
 }
 
 async fn session_list(args: SessionListArgs) -> Result<()> {
