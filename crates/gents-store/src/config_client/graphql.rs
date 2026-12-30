@@ -136,6 +136,29 @@ pub(super) async fn query_with_options(
     options: GraphqlRequestOptions,
 ) -> Result<Value> {
     ensure_query_document(query)?;
+    let mut answer = query_recovering(endpoint, query, variables, options).await?;
+    if let Some(data) = answer.get_mut("data") {
+        crate::filed_session::attach(query, data, |variables| async move {
+            let sessions = query_recovering(
+                endpoint,
+                crate::filed_session::SESSIONS,
+                Some(&variables),
+                options,
+            );
+            Ok::<_, ConfigClientError>(sessions.await?.get_mut("data").map(Value::take))
+        })
+        .await?;
+    }
+    Ok(answer)
+}
+
+/// One query, sent again when the endpoint recovers the credential it rejected.
+async fn query_recovering(
+    endpoint: &GraphqlEndpoint,
+    query: &str,
+    variables: Option<&Value>,
+    options: GraphqlRequestOptions,
+) -> Result<Value> {
     let (answered, presented) = query_once(endpoint, query, variables, options).await;
     let Err(error @ ConfigClientError::Protocol(_)) = &answered else {
         return answered;
@@ -249,6 +272,30 @@ pub(super) async fn txn_begin(
 }
 
 pub(super) async fn txn_execute(
+    endpoint: &GraphqlEndpoint,
+    id: &str,
+    client: &net::http::Client,
+    query: &str,
+    variables: &Value,
+) -> Result<Value> {
+    let mut answer = txn_send(endpoint, id, client, query, variables).await?;
+    if let Some(data) = answer.get_mut("data") {
+        crate::filed_session::attach(query, data, |variables| async move {
+            let sessions = txn_send(
+                endpoint,
+                id,
+                client,
+                crate::filed_session::SESSIONS,
+                &variables,
+            );
+            Ok::<_, ConfigClientError>(sessions.await?.get_mut("data").map(Value::take))
+        })
+        .await?;
+    }
+    Ok(answer)
+}
+
+async fn txn_send(
     endpoint: &GraphqlEndpoint,
     id: &str,
     client: &net::http::Client,

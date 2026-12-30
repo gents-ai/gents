@@ -925,21 +925,17 @@ impl<C> Selection<C> {
         Self::wrap(RawSelection::doc_id())
     }
 
-    /// The node and session of the session the row is filed under, which
+    /// The session the row is filed under, which
     /// `session::filed_under_named_session` compares with the row's own.
     pub fn filed_session(self) -> Self
     where
         C: gents_schemas::FiledUnderSession,
     {
-        use gents_schemas::fields::agent_session as session;
-        Self::wrap(
-            self.raw.nested(
-                "filed_under",
-                RawSelection::new()
-                    .field(session::NODE_DID.name())
-                    .field(session::SESSION_ID.name()),
-            ),
-        )
+        // DefraDB answers a field selected twice under one name with null.
+        if self.raw.body.contains(crate::session::FILED_SESSION_REF) {
+            return self;
+        }
+        Self::wrap(self.raw.field(crate::session::FILED_SESSION_REF))
     }
 
     /// A selection text an owner publishes as a constant, such as
