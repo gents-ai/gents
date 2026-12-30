@@ -13,7 +13,7 @@
 EXTENDS Naturals, LeanDecision_ToolExecution_McpProtocol
 
 CONSTANTS DetachedPromotion, RetainQuestionUntilWithdrawn, CancelRemoteOnStop,
-          RecoveryWithdraws, WithdrawOnlyOpen
+          RecoveryWithdraws, WithdrawOnlyOpen, SettleFallbackWithdraw
 
 VARIABLES
     rowMode,          \* "foreground" | "background"
@@ -204,17 +204,41 @@ FileAfterWithdraw(filed) ==
     /\ UNCHANGED <<rowMode, rowState, pollerState, parentInterrupted, localCancelled,
                    deadlineExpired, settling, recovery, remoteCancelSent, stopRequested>>
 
-\* The background owner withdraws once more, then records the outcome unless
-\* recovery already settled the row.
+\* The poll loop is cancelled, dropped, or panics after `question::file()`
+\* commits in DefraDB and before `open_question_doc_id` is recorded.
+FileCommitInterrupted ==
+    /\ pollerState = "polling"
+    /\ settling = "none"
+    /\ ~trackedQuestion
+    /\ questionState' = "open"
+    /\ earlierOpen' = (earlierOpen \/ questionState = "open")
+    /\ reasking' = FALSE
+    /\ settling' = "cancelled"
+    /\ UNCHANGED <<rowMode, rowState, pollerState, parentInterrupted, localCancelled,
+                   deadlineExpired, trackedQuestion, answerOverwritten, recovery,
+                   remoteCancelSent, stopRequested>>
+
+\* The background owner withdraws unconditionally before recording the outcome:
+\* if `open_question_doc_id` is held, withdraw that document; if not (e.g.
+\* interrupted between commit and recording), fall back to withdrawing open
+\* questions by scope unless SettleFallbackWithdraw is FALSE.
 SettleRow ==
     /\ pollerState = "polling"
     /\ settling # "none"
-    /\ WithdrawTracked
+    /\ IF trackedQuestion
+       THEN WithdrawTracked /\ UNCHANGED earlierOpen
+       ELSE IF SettleFallbackWithdraw
+            THEN /\ questionState' = Withdrawn(questionState)
+                 /\ answerOverwritten' =
+                        (answerOverwritten \/ (questionState = "answered" /\ ~WithdrawOnlyOpen))
+                 /\ earlierOpen' = FALSE
+                 /\ UNCHANGED trackedQuestion
+            ELSE UNCHANGED <<questionState, trackedQuestion, earlierOpen, answerOverwritten>>
     /\ rowState' = IF rowState = "running" THEN settling ELSE rowState
     /\ pollerState' = "stopped"
     /\ settling' = "none"
     /\ UNCHANGED <<rowMode, parentInterrupted, localCancelled, deadlineExpired,
-                   earlierOpen, reasking, recovery, remoteCancelSent, stopRequested>>
+                   reasking, recovery, remoteCancelSent, stopRequested>>
 
 \* The process dies: the poll loop and its handle are gone, the row and the
 \* Question stay as stored.
@@ -274,6 +298,7 @@ Next ==
     \/ \E obs \in Observations, exhausted \in BOOLEAN, newText \in BOOLEAN :
            PollStep(obs, exhausted, newText)
     \/ \E filed \in BOOLEAN : FileAfterWithdraw(filed)
+    \/ FileCommitInterrupted
     \/ SettleRow
     \/ Crash
     \/ \E outcome \in {"failed", "cancelled"} : RecoverySettle(outcome)
@@ -302,6 +327,10 @@ RemoteCancelledOnLocalStop ==
 \* Invariant 4: A withdrawal never replaces an answer.
 AnswerIsKept ==
     ~answerOverwritten
+
+\* Invariant 5: One call never leaves two Questions open at the same time.
+NoConcurrentOpenQuestions ==
+    ~earlierOpen
 
 Spec == Init /\ [][Next]_vars
 ====

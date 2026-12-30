@@ -363,33 +363,53 @@ pub fn mcp_input_question_title(service_id: &str, tool_name: &str) -> String {
     format!("{service_id}/{tool_name}: input required")
 }
 
-/// Withdraw the open Question an MCP task's input request filed. Returns
-/// false when the withdrawal failed and the Question may still be open.
+/// Withdraw the open Question an MCP task's input request filed. When no
+/// document ID is tracked in memory (for example, after a cancel or drop
+/// between `question::file` committing and recording `open_question_doc_id`),
+/// falls back to withdrawing open Questions scoped to this tool call. Returns
+/// false when the withdrawal failed and a Question may still be open.
 pub async fn withdraw_open_mcp_question(ctx: &McpTaskAttentionContext) -> bool {
     let doc_id = ctx
         .open_question_doc_id
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone();
-    let Some(doc_id) = doc_id else {
-        return true;
-    };
-    match question::withdraw(&ctx.access, &doc_id).await {
-        Ok(Withdrawal::Withdrawn | Withdrawal::Closed) => {
-            *ctx.open_question_doc_id
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-            true
-        }
-        Err(error) => {
-            tracing::warn!(
-                question_doc_id = %doc_id,
-                tool_call_doc_id = %ctx.tool_call_doc_id,
-                %error,
-                "failed to withdraw the Question of an MCP task that left input_required"
-            );
-            false
-        }
+    match doc_id {
+        Some(doc_id) => match question::withdraw(&ctx.access, &doc_id).await {
+            Ok(Withdrawal::Withdrawn | Withdrawal::Closed) => {
+                *ctx.open_question_doc_id
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+                true
+            }
+            Err(error) => {
+                tracing::warn!(
+                    question_doc_id = %doc_id,
+                    tool_call_doc_id = %ctx.tool_call_doc_id,
+                    %error,
+                    "failed to withdraw the Question of an MCP task that left input_required"
+                );
+                false
+            }
+        },
+        None => match withdraw_recovered_mcp_question(
+            &ctx.access,
+            &ctx.request_id,
+            &ctx.tool_call_doc_id,
+        )
+        .await
+        {
+            Ok(_) => true,
+            Err(error) => {
+                tracing::warn!(
+                    tool_call_doc_id = %ctx.tool_call_doc_id,
+                    request_id = %ctx.request_id,
+                    %error,
+                    "failed to sweep open Questions for an MCP task"
+                );
+                false
+            }
+        },
     }
 }
 
@@ -431,6 +451,20 @@ pub async fn run_mcp_task_poll_loop(
         promotion.initial_task.status_message.as_deref(),
     )
     .await;
+
+    let Some(initial_remaining) = deadline_remaining(Some(deadline_at)) else {
+        unreachable!("effective MCP task deadline is always present")
+    };
+    if cancellation_token.is_cancelled() || initial_remaining.is_zero() {
+        let action = decide_mcp_task_poll_step(
+            cancellation_token.is_cancelled(),
+            initial_remaining.is_zero(),
+            McpTaskPollObservation::Working,
+            attention_handle.is_open(),
+            false,
+        );
+        return finish_local_stop(action, &promotion, &mut attention_handle, deadline_at).await;
+    }
 
     if decide_mcp_task_creation(promotion.initial_task.status)
         == McpTaskCreationAction::RunInBackgroundWithAttention
@@ -1021,19 +1055,21 @@ impl AttentionHandle {
         }
     }
 
-    async fn close(&mut self) {
+    async fn close(&mut self) -> bool {
         let Some(ctx) = self.ctx.as_ref() else {
-            return;
+            return true;
         };
         if withdraw_open_mcp_question(ctx).await {
             self.last_prompt = None;
+            true
+        } else {
+            false
         }
     }
 
     async fn close_terminal(&mut self) {
-        self.close().await;
-        if self.is_open() {
-            self.close().await;
+        if !self.close().await {
+            let _ = self.close().await;
         }
     }
 }

@@ -591,10 +591,10 @@ fn spawn_mcp_promotion_worker(hook: DefraSessionHook, work: McpPromotionWork) {
         ))
         .catch_unwind()
         .await;
+        if let Some(ctx) = attention.as_ref() {
+            gents_tools::mcp::meta::withdraw_open_mcp_question(ctx).await;
+        }
         if execution.is_err() {
-            if let Some(ctx) = attention.as_ref() {
-                gents_tools::mcp::meta::withdraw_open_mcp_question(ctx).await;
-            }
             gents_tools::mcp::meta::cancel_remote_task_best_effort(&promotion).await;
         }
         super::background_tools::finish::finish_background_execution(

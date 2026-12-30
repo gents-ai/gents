@@ -142,6 +142,23 @@ struct McpTaskFixture {
 
 impl McpTaskFixture {
     async fn start(test_name: &str, request_id: &str, service_id: &str, port: u16) -> Self {
+        Self::start_with_input(
+            test_name,
+            request_id,
+            service_id,
+            port,
+            gents_protocol::request_input::RequestInput::default(),
+        )
+        .await
+    }
+
+    async fn start_with_input(
+        test_name: &str,
+        request_id: &str,
+        service_id: &str,
+        port: u16,
+        input: gents_protocol::request_input::RequestInput,
+    ) -> Self {
         use gents_documents::{
             apply_desired_state_plan, DesiredStateApplyDocument, DesiredStateApplyPlan,
         };
@@ -208,6 +225,7 @@ impl McpTaskFixture {
             &agent_home.binding,
         )
         .ids(request_id, &session_id)
+        .input(input)
         .drive(gents_session::test_support::Stage::Claimed)
         .await;
         hook.actor = Some(agent_did.clone());
@@ -1048,6 +1066,271 @@ async fn recovering_one_mcp_call_leaves_a_sibling_calls_question_open() {
     let still_open = open(&after);
     assert_eq!(still_open.len(), 1, "the live call's question stays open");
     assert_ne!(still_open[0], lost_question);
+
+    fixture.shutdown(server).await;
+}
+
+#[nuclei::test]
+async fn mcp_2026_task_input_required_files_no_question_when_ask_is_withheld() {
+    let phase = Arc::new(AtomicUsize::new(0));
+    let phase_srv = Arc::clone(&phase);
+    let created_srv = now_rfc3339();
+    let (port, server) = spawn_mcp_2026_http_server(move |req| match req.method.as_str() {
+        "tools/call" => json!({
+            "jsonrpc": "2.0",
+            "id": req.id,
+            "result": {
+                "resultType": "task",
+                "taskId": "task-withheld-1",
+                "status": "input_required",
+                "statusMessage": "Approval pending in wrasse",
+                "createdAt": created_srv,
+                "lastUpdatedAt": created_srv,
+                "ttlMs": 60000,
+                "pollIntervalMs": 100
+            }
+        }),
+        "tasks/get" => match phase_srv.load(Ordering::SeqCst) {
+            0 => json!({
+                "jsonrpc": "2.0",
+                "id": req.id,
+                "result": {
+                    "resultType": "complete",
+                    "taskId": "task-withheld-1",
+                    "status": "input_required",
+                    "statusMessage": "Approval pending in wrasse",
+                    "createdAt": created_srv,
+                    "lastUpdatedAt": now_rfc3339(),
+                    "ttlMs": 60000,
+                    "pollIntervalMs": 100
+                }
+            }),
+            _ => json!({
+                "jsonrpc": "2.0",
+                "id": req.id,
+                "result": {
+                    "resultType": "complete",
+                    "taskId": "task-withheld-1",
+                    "status": "completed",
+                    "statusMessage": "Completed without interactive ask",
+                    "createdAt": created_srv,
+                    "lastUpdatedAt": now_rfc3339(),
+                    "ttlMs": 60000,
+                    "pollIntervalMs": 100,
+                    "result": {
+                        "resultType": "complete",
+                        "content": [{ "type": "text", "text": "done" }],
+                        "isError": false
+                    }
+                }
+            }),
+        },
+        _ => json!({ "jsonrpc": "2.0", "id": req.id, "result": { "resultType": "complete" } }),
+    })
+    .await;
+
+    let fixture = McpTaskFixture::start_with_input(
+        "mcp-2026-task-withhold-ask",
+        "mcp-withheld-req",
+        "wrasse",
+        port,
+        gents_protocol::request_input::RequestInput {
+            withhold_ask: true,
+            ..Default::default()
+        },
+    )
+    .await;
+    let (tool_doc, result) = fixture.run_foreground_deploy("mcp-withheld-call").await;
+    assert!(matches!(result, ForegroundResult::Backgrounded(_)));
+
+    let access = fixture.hook.actor_access().unwrap();
+    let segment_query = format!(
+        r#"{{ AgentOutputSegment(filter: {{ session_id: {{ _eq: "{}" }} }}) {{ payload }} }}"#,
+        gents_store::graphql::escape_graphql_string(&fixture.session_id),
+    );
+    rows_when(&access, "AgentOutputSegment", &segment_query, |rows| {
+        rows["AgentOutputSegment"].as_array().is_some_and(|items| {
+            items.iter().any(|row| {
+                row["payload"]
+                    .as_str()
+                    .is_some_and(|p| p.contains("input_required: Approval pending in wrasse"))
+            })
+        })
+    })
+    .await;
+
+    let questions = question_query("mcp-withheld-req");
+    assert!(statuses(&access.read_data(&questions).await).is_empty());
+
+    phase.store(1, Ordering::SeqCst);
+    let tool_query = format!(
+        r#"{{ AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ lifecycle_state }} }}"#,
+        gents_store::graphql::escape_graphql_string(&tool_doc),
+    );
+    rows_when(&access, "AgentToolCall", &tool_query, |rows| {
+        rows["AgentToolCall"][0]["lifecycle_state"] == "completed"
+    })
+    .await;
+    assert!(statuses(&access.read_data(&questions).await).is_empty());
+
+    fixture.shutdown(server).await;
+}
+
+#[nuclei::test]
+async fn withdraw_open_mcp_question_sweeps_committed_question_when_doc_id_is_untracked() {
+    let home = gents_session::test_support::AgentHome::start("mcp-untracked-withdraw").await;
+    let claimed =
+        gents_session::test_support::ClaimedRequest::client_signed(&home.home, &home.binding)
+            .ids("mcp-sweep-req", "mcp-sweep-session")
+            .drive(gents_session::test_support::Stage::Claimed)
+            .await;
+    let asked = gents_protocol::question::Question {
+        prompt: "Approve deploy?".to_owned(),
+        options: Vec::new(),
+        multi_select: false,
+        allow_free_text: true,
+        optional: false,
+        recommended_order: None,
+    };
+    let (_, untracked) = gents_session::session::question::file(
+        &home.agent_access,
+        gents_session::session::question::FileQuestion {
+            node_did: home.node_did(),
+            addressee_did: home.user.did(),
+            session_id: "mcp-sweep-session",
+            request_id: "mcp-sweep-req",
+            request_doc_id: &claimed.doc_id,
+            title: "wrasse/deploy_release: input required",
+            question: &asked,
+            occasion: Some(gents_session::session::question::Occasion {
+                scope: "call-untracked",
+                ordinal: 1,
+            }),
+        },
+    )
+    .await
+    .unwrap();
+    let (_, sibling) = gents_session::session::question::file(
+        &home.agent_access,
+        gents_session::session::question::FileQuestion {
+            node_did: home.node_did(),
+            addressee_did: home.user.did(),
+            session_id: "mcp-sweep-session",
+            request_id: "mcp-sweep-req",
+            request_doc_id: &claimed.doc_id,
+            title: "wrasse/deploy_release: input required",
+            question: &asked,
+            occasion: Some(gents_session::session::question::Occasion {
+                scope: "call-sibling",
+                ordinal: 1,
+            }),
+        },
+    )
+    .await
+    .unwrap();
+
+    let ctx = gents_tools::mcp::meta::McpTaskAttentionContext {
+        access: home.agent_access.clone(),
+        tool_call_doc_id: "call-untracked".to_owned(),
+        request_doc_id: claimed.doc_id,
+        request_id: "mcp-sweep-req".to_owned(),
+        session_id: "mcp-sweep-session".to_owned(),
+        open_question_doc_id: Arc::new(Mutex::new(None)),
+    };
+    assert!(gents_tools::mcp::meta::withdraw_open_mcp_question(&ctx).await);
+
+    let rows = home
+        .agent_access
+        .read_data(&question_query("mcp-sweep-req"))
+        .await;
+    let status_for = |doc_id: &str| {
+        rows["Question"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["_docID"] == doc_id)
+            .unwrap()["status"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(status_for(&untracked.doc_id), "withdrawn");
+    assert_eq!(status_for(&sibling.doc_id), "open");
+
+    home.store.node.shutdown().await.unwrap();
+}
+
+#[nuclei::test]
+async fn mcp_2026_initial_input_required_task_with_expired_ttl_files_no_question() {
+    let cancelled_ids = Arc::new(Mutex::new(Vec::<String>::new()));
+    let cancelled_srv = Arc::clone(&cancelled_ids);
+    let expired_created = (chrono::Utc::now() - chrono::Duration::seconds(10)).to_rfc3339();
+    let (port, server) = spawn_mcp_2026_http_server(move |req| match req.method.as_str() {
+        "tools/call" => json!({
+            "jsonrpc": "2.0",
+            "id": req.id,
+            "result": {
+                "resultType": "task",
+                "taskId": "task-pre-expired",
+                "status": "input_required",
+                "statusMessage": "Should never be asked",
+                "createdAt": expired_created,
+                "lastUpdatedAt": now_rfc3339(),
+                "ttlMs": 1000,
+                "pollIntervalMs": 100
+            }
+        }),
+        "tasks/cancel" => {
+            if let Some(task_id) = req.params["taskId"].as_str() {
+                cancelled_srv
+                    .lock()
+                    .expect("cancelled_ids")
+                    .push(task_id.to_owned());
+            }
+            json!({
+                "jsonrpc": "2.0",
+                "id": req.id,
+                "result": { "resultType": "complete" }
+            })
+        }
+        _ => json!({ "jsonrpc": "2.0", "id": req.id, "result": { "resultType": "complete" } }),
+    })
+    .await;
+
+    let fixture = McpTaskFixture::start(
+        "mcp-2026-initial-expired-no-question",
+        "mcp-pre-expired-req",
+        "wrasse",
+        port,
+    )
+    .await;
+    let (tool_doc, result) = fixture.run_foreground_deploy("mcp-pre-expired-call").await;
+    assert!(matches!(result, ForegroundResult::Backgrounded(_)));
+
+    let access = fixture.hook.actor_access().unwrap();
+    let tool_query = format!(
+        r#"{{ AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ lifecycle_state }} }}"#,
+        gents_store::graphql::escape_graphql_string(&tool_doc),
+    );
+    rows_when(&access, "AgentToolCall", &tool_query, |rows| {
+        rows["AgentToolCall"][0]["lifecycle_state"] == "timedOut"
+    })
+    .await;
+
+    assert!(
+        statuses(
+            &access
+                .read_data(&question_query("mcp-pre-expired-req"))
+                .await
+        )
+        .is_empty(),
+        "already-expired initial input_required task must not file a Question"
+    );
+    assert_eq!(
+        *cancelled_ids.lock().expect("cancelled_ids"),
+        vec!["task-pre-expired".to_owned()],
+        "already-expired initial input_required task must still send tasks/cancel"
+    );
 
     fixture.shutdown(server).await;
 }

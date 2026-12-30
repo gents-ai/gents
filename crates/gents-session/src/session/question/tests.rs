@@ -544,3 +544,31 @@ async fn addressee_for_request_doc_returns_none_for_unclaimed_client_request() {
         .await
         .expect("shut down test node");
 }
+
+#[nuclei::test]
+async fn addressee_for_request_doc_returns_none_when_ask_is_withheld() {
+    use crate::test_support::{AgentHome, ClaimedRequest, Stage};
+    let home = AgentHome::start("question-withheld-request-doc").await;
+    let claimed = ClaimedRequest::client_signed(&home.home, &home.binding)
+        .input(gents_protocol::request_input::RequestInput {
+            withhold_ask: true,
+            ..Default::default()
+        })
+        .drive(Stage::Claimed)
+        .await;
+    let addressee = super::addressee_for_request_doc(
+        &home.store.node,
+        &home.agent_access,
+        &claimed.doc_id,
+        home.node_did(),
+        home.agent_did(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(addressee, None);
+    home.store
+        .node
+        .shutdown()
+        .await
+        .expect("shut down test node");
+}

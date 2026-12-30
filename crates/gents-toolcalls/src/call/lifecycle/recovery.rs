@@ -669,8 +669,10 @@ impl super::ToolCallLifecycle {
         };
         executions.forget_process_record(&tool_call_id, &doc_id);
         if won {
-            if let (Some(_), Ok(access), Ok(request_id)) = (
-                lifecycle.selected_tool_identity.as_ref(),
+            let is_mcp_call = lifecycle.selected_tool_identity.is_some()
+                || lifecycle.tool_name() == gents_tools::mcp::meta::CALL_TOOL_NAME;
+            if let (true, Ok(access), Ok(request_id)) = (
+                is_mcp_call,
                 lifecycle.access(),
                 lifecycle.calling_request_id().await,
             ) {
@@ -1106,7 +1108,9 @@ async fn withdraw_recovered_input_question(
     access: &gents_store::config_client::ConfigAccess,
     row: &RunningToolCallRow,
 ) {
-    if non_empty(row.selected_service_id.as_deref()).is_none() {
+    if non_empty(row.selected_service_id.as_deref()).is_none()
+        && row.tool_name != gents_tools::mcp::meta::CALL_TOOL_NAME
+    {
         return;
     }
     let Some(request_id) = non_empty(row.request_id.as_deref()) else {
