@@ -62,7 +62,7 @@ pub(crate) async fn open(
     let launch = launch_folder(cwd.as_deref(), tool_root.as_deref());
     let continued = match (&session, &work) {
         (Some(session), Ok(work)) => {
-            source::request_folder(&work.access(), &config.node_did, session, None)
+            source::request_folder(&work.access(), &config.node_did, session, false)
                 .await
                 .unwrap_or_else(|error| {
                     tracing::warn!(%error, "the continued session's folder is unread");
@@ -77,7 +77,7 @@ pub(crate) async fn open(
     // stands for it.
     let tree = continued
         .map(PathBuf::from)
-        .filter(|folder| folder.is_dir())
+        .filter(|folder| folder.is_absolute() && folder.is_dir())
         .or_else(|| launch.as_ref().map(PathBuf::from))
         .or(tool_root)
         .or_else(|| cwd.clone());

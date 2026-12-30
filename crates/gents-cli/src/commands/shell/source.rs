@@ -2999,20 +2999,16 @@ impl Source {
         if !self.node.local {
             return Ok(None);
         }
-        let running = self
-            .chats
-            .get(session)
-            .and_then(|chat| chat.turn.as_deref());
-        if let Some(turn) = running.filter(|_| steer) {
-            let folder = request_folder(access, &self.principal, session, Some(turn)).await?;
-            if let Some(folder) = folder {
+        if steer {
+            let running = request_folder(access, &self.principal, session, true).await?;
+            if let Some(folder) = running {
                 return Ok(folder);
             }
         }
         if self.started.contains(session) {
             return Ok(self.launch.clone());
         }
-        let latest = request_folder(access, &self.principal, session, None).await?;
+        let latest = request_folder(access, &self.principal, session, false).await?;
         let continued = self.continued.as_deref() == Some(session);
         Ok(latest
             .flatten()
@@ -3568,34 +3564,35 @@ async fn submit(
     Ok(sent.map_err(crate::operation_failure::OperationFailure::from)?)
 }
 
-/// The folder of `session`'s request `turn`, else of its latest one: `None` without such a
-/// request, `Some(None)` when it names no folder.
+/// The folder of `session`'s latest request, or of its running one: `None` without such a request,
+/// `Some(None)` when it names no folder.
 pub(super) async fn request_folder(
     access: &ConfigAccess,
     node: &str,
     session: &str,
-    turn: Option<&str>,
+    running: bool,
 ) -> anyhow::Result<Option<Option<String>>> {
     use gents_protocol::document_query::{
-        fields::agent_request as fields, Direction, Filter, Query, Selection,
+        fields::agent_request as fields, filed_under_session, Direction, Filter, Query, Selection,
     };
-    let mut query = Query::select(
-        Selection::doc_id()
-            .field(fields::REQUEST_ID)
-            .field(fields::INPUT),
-    )
-    .filter(Filter::eq(fields::NODE_DID, node))
-    .filter(Filter::eq(fields::SESSION_ID, session))
-    .filter(Filter::eq(fields::PURPOSE, "normal"));
-    if let Some(turn) = turn {
-        query = query.filter(Filter::eq(fields::REQUEST_ID, turn));
+    let mut query = Query::select(Selection::doc_id().field(fields::INPUT))
+        .filter(Filter::eq(fields::NODE_DID, node))
+        .filter(Filter::eq(fields::SESSION_ID, session))
+        .filter(filed_under_session(node, session))
+        .filter(Filter::eq(fields::PURPOSE, "normal"));
+    if running {
+        query = query.filter(Filter::any_of(
+            fields::LIFECYCLE_STATE,
+            RequestLifecycleState::unsettled_execution().map(RequestLifecycleState::as_str),
+        ));
     }
     let query = query.order_by(fields::CREATED_AT, Direction::Desc).limit(1);
     let response = access.read(&query.render()).await?;
-    let rows: Vec<AgentRequestRow> =
-        serde_json::from_value(response["data"]["AgentRequest"].clone())?;
-    let row = rows.into_iter().next();
-    Ok(row.map(|row| row.input.and_then(|input| input.cwd)))
+    let rows = response["data"]["AgentRequest"].as_array();
+    let rows = anyhow::Context::context(rows, "request folder query omitted its rows")?;
+    Ok(rows
+        .first()
+        .map(|row| row["input"]["cwd"].as_str().map(str::to_owned)))
 }
 
 /// The goal's first request, signed by this CLI's User. The goal owner commits it with the goal
