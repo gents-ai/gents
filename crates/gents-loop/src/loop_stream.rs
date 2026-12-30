@@ -48,6 +48,7 @@ mod provider_idle;
 mod repeated_tool_failure;
 mod request_assembly;
 mod schema_argument_repair;
+mod tail_dedup;
 mod tool_dispatch;
 mod turn_progress;
 mod turn_threading;
@@ -882,6 +883,7 @@ fn owned_loop_stream(
             let mut accumulator = AssistantTurnAccumulator::default();
             let mut pending_calls = Vec::new();
             let mut pending_results: Vec<(ToolCall, String, Vec<ToolResultContent>)> = Vec::new();
+            let mut pending_tail_meta: Vec<tail_dedup::TailResultMeta> = Vec::new();
             let mut turn_text = String::new();
             let mut saw_stream_item = false;
             let mut saw_final_usage_event = false;
@@ -1752,20 +1754,26 @@ fn owned_loop_stream(
                     }
                     for result in results {
                         let name = &result.call.function.name;
-                        let bounded = if let Some(reason) = result.skipped {
+                        let (bounded, is_error) = if let Some(reason) = result.skipped {
                             repeated_tool_failure.reset();
-                            ToolResultContent::from_tool_output(reason)
+                            (ToolResultContent::from_tool_output(reason), true)
                         } else {
                             let outcome = result.outcome.expect("accepted call has a terminal outcome");
                             invalid_tool_progress.record(&outcome);
                             let command_envelope = tools.iter().find(|tool| tool.name() == *name).is_some_and(|tool| tool.emits_command_envelope());
                             repeated_tool_failure.record_dispatched(name, &result.args, &outcome, command_envelope);
-                            bounded_tool_result(provider_profile, name, outcome.model_facing_text())
+                            let is_error = !matches!(outcome, ToolOutcome::Completed(_));
+                            (bounded_tool_result(provider_profile, name, outcome.model_facing_text()), is_error)
                         };
                         dispatched.push(turn_progress::Print {
                             tool: name.clone(),
                             arguments: result.args.clone(),
                             result: tool_result_text(&bounded),
+                        });
+                        pending_tail_meta.push(tail_dedup::TailResultMeta {
+                            is_read: true,
+                            is_error,
+                            args: result.args.clone(),
                         });
                         pending_results.push((ingested_tool_call(&result.call), result.internal_id, bounded));
                     }
@@ -1829,6 +1837,17 @@ fn owned_loop_stream(
                         arguments: tool_args.clone(),
                         result: tool_result_text(&bounded),
                     });
+                    pending_tail_meta.push(tail_dedup::TailResultMeta {
+                        is_read: tools
+                            .iter()
+                            .find(|tool| tool.name() == tool_name)
+                            .is_some_and(|tool| {
+                                tool.footprint(&tool_args, &tool_context)
+                                    == crate::tool::ToolFootprint::Read
+                            }),
+                        is_error: true,
+                        args: tool_args.clone(),
+                    });
                     pending_results.push((
                         ingested_tool_call(&tool_call),
                         internal_call_id,
@@ -1865,14 +1884,14 @@ fn owned_loop_stream(
                     }
                     None => ToolCallHookAction::Continue,
                 };
-                let bounded_result = match call_action {
+                let (bounded_result, is_error) = match call_action {
                     ToolCallHookAction::Terminate { reason } => {
                         Err(StreamingError::Prompt(Box::new(PromptError::PromptCancelled { reason })))?;
                         unreachable!("Err(..)? above ends the stream");
                     }
                     ToolCallHookAction::Skip { reason } => {
                         repeated_tool_failure.reset();
-                        ToolResultContent::from_tool_output(reason)
+                        (ToolResultContent::from_tool_output(reason), true)
                     }
                     _ => {
                         let live_output = match hook.as_ref() {
@@ -1975,13 +1994,28 @@ fn owned_loop_stream(
                                 command_envelope,
                             );
                         }
-                        bounded_tool_result(provider_profile, &tool_name, outcome.model_facing_text())
+                        let is_error = suppressed || !matches!(outcome, ToolOutcome::Completed(_));
+                        (
+                            bounded_tool_result(provider_profile, &tool_name, outcome.model_facing_text()),
+                            is_error,
+                        )
                     }
                 };
                 dispatched.push(turn_progress::Print {
                     tool: tool_name.clone(),
                     arguments: tool_args.clone(),
                     result: tool_result_text(&bounded_result),
+                });
+                pending_tail_meta.push(tail_dedup::TailResultMeta {
+                    is_read: tools
+                        .iter()
+                        .find(|tool| tool.name() == tool_name)
+                        .is_some_and(|tool| {
+                            tool.footprint(&tool_args, &tool_context)
+                                == crate::tool::ToolFootprint::Read
+                        }),
+                    is_error,
+                    args: tool_args.clone(),
                 });
                 pending_results.push((
                     ingested_tool_call(&tool_call),
@@ -2133,6 +2167,14 @@ fn owned_loop_stream(
                     .then_with(|| left.result.cmp(&right.result))
             });
             turn_progress.record(config.write_within, prints, rebound_now || turn_repaired || steered_now, dispatch_started.elapsed());
+            tail_dedup::dedup_pending_results(
+                &history,
+                &new_messages,
+                tools.as_slice(),
+                &tool_context,
+                &mut pending_results,
+                &pending_tail_meta,
+            );
             for item in close_streaming_turn(
                 &mut new_messages,
                 &mut accumulator,
