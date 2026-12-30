@@ -299,94 +299,50 @@ pub(super) async fn run_batch(
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-
     use super::ordered_indices;
     use crate::tool_effects::parallel::read_prefix;
 
     #[test]
-    fn read_prefix_conforms_to_executable_lean_owner() {
-        let cases = [
-            (4, vec![("read", "a", true), ("read", "b", true)]),
-            (
-                4,
-                vec![
-                    ("read", "a", true),
-                    ("write", "a", false),
-                    ("read", "b", true),
-                ],
-            ),
-            (4, vec![("unknown", "a", false), ("read", "b", true)]),
-            (4, vec![("read", "a", true), ("read", "a", true)]),
-            (1, vec![("read", "a", true), ("read", "b", true)]),
-            (0, vec![("read", "a", true)]),
-            (4, vec![("read", "a", true), ("read", "b", true)]),
-            (4, vec![("read", "a", true), ("read", "b", true)]),
-        ];
-        let mut inputs = Vec::new();
-        let mut actual = Vec::new();
-        let settlements = [
-            (vec![0, 1], vec![(1, 20), (0, 10)], "none"),
-            (vec![0, 1], vec![(0, 10)], "cancelled"),
-            (vec![0, 1], vec![(0, 10), (1, 20)], "terminated"),
-            (vec![0, 1], vec![(0, 10), (0, 11)], "terminated"),
-            (vec![0, 0], vec![(0, 10)], "none"),
-            (vec![], vec![], "cancelled"),
-            (vec![0, 1], vec![(1, 10)], "terminated"),
-            (vec![0, 1], vec![(1, 10), (0, 0)], "terminated"),
-        ];
-        for ((limit, calls), (accepted, settled, stop)) in cases.into_iter().zip(settlements) {
-            let mut identities = Vec::new();
-            let modeled: Vec<_> = calls
+    fn read_prefix_matches_the_lean_model() {
+        use gents_lean_vocab::families::parallel_dispatch_read_prefix as family;
+        for case in family::cases::<String>() {
+            let arguments: Vec<_> = case
+                .input
+                .calls
                 .iter()
-                .map(|(name, args, read)| {
-                    let pair = (*name, *args);
-                    let key = match identities.iter().position(|existing| *existing == pair) {
-                        Some(key) => key,
-                        None => {
-                            identities.push(pair);
-                            identities.len() - 1
-                        }
-                    };
-                    serde_json::json!({"key": key, "read": read})
-                })
+                .map(|call| call.key.to_string())
                 .collect();
-            let ids: Vec<_> = settled.iter().map(|row| row.0).collect();
-            let indices = ordered_indices(&accepted, &ids);
-            let complete = indices.is_some();
-            let ordered = indices.map(|indices| {
-                indices
-                    .into_iter()
-                    .map(|index| (settled[index].0, Some(settled[index].1)))
-                    .collect::<Vec<_>>()
+            let calls = case
+                .input
+                .calls
+                .iter()
+                .zip(&arguments)
+                .map(|(call, arguments)| ("call", arguments.as_str(), call.footprint == "read"));
+            let limit = usize::try_from(case.input.limit).unwrap();
+            case.check(read_prefix(calls, limit) as u64);
+        }
+    }
+
+    #[test]
+    fn settlement_order_matches_the_lean_model() {
+        use gents_lean_vocab::families::parallel_dispatch_batch_finish as family;
+        for case in family::cases::<String>() {
+            let settled = &case.input.settled;
+            let ids: Vec<_> = settled.iter().map(|row| row.call).collect();
+            let indices = ordered_indices(&case.input.accepted, &ids);
+            case.check(family::BatchFinish {
+                complete: indices.is_some(),
+                ordered: indices.map(|indices| {
+                    indices
+                        .into_iter()
+                        .map(|index| family::OrderedResult {
+                            call: settled[index].call,
+                            result: Some(settled[index].result),
+                        })
+                        .collect()
+                }),
             });
-            inputs.push(serde_json::json!({"limit": limit, "calls": modeled, "accepted": accepted, "settled": settled, "stop": stop, "actions": []}));
-            actual.push(serde_json::json!({"length": read_prefix(calls, limit), "complete": complete, "ordered": ordered, "admitted": []}));
         }
-        let proof_dir = gents_lean_contract::proofs_dir().expect("Lean proofs directory");
-        gents_lean_contract::run_lake_build(&proof_dir).expect("build Lean contract");
-        let mut lean = Command::new("lake")
-            .args([
-                "env",
-                "lean",
-                "--run",
-                "Proofs/Conformance/ParallelToolBatch.lean",
-            ])
-            .current_dir(proof_dir)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("start Lean owner");
-        writeln!(lean.stdin.take().unwrap(), "{}", serde_json::json!(inputs)).unwrap();
-        let output = lean.wait_with_output().expect("run Lean owner");
-        assert!(output.status.success(), "Lean owner failed");
-        let mut expected: Vec<serde_json::Value> =
-            serde_json::from_slice(&output.stdout).expect("Lean results");
-        for case in &mut expected {
-            case.as_object_mut().unwrap().remove("targets");
-        }
-        assert_eq!(actual, expected);
     }
 }
 
@@ -419,26 +375,25 @@ mod control_tests {
             .collect()
     }
 
-    #[nuclei::test]
+    fn admissions(actions: &[String]) -> Vec<&'static str> {
+        actions
+            .iter()
+            .map(|action| match action.as_str() {
+                "run" => "run",
+                "skip" => "skip",
+                "terminate" => "terminate",
+                other => panic!("unknown admission {other}"),
+            })
+            .collect()
+    }
+
+    #[nuclei::test(start_paused = true)]
     async fn ordered_admission_and_cancellation_settle_every_accepted_call() {
-        for (actions, terminate_result, expected_cancelled) in [
-            (vec!["run", "skip", "run"], false, false),
-            (vec!["run", "terminate", "run"], false, true),
-            (vec!["run", "run"], true, true),
-        ] {
-            let model_actions = actions.clone();
-            let expected: Vec<usize> = nuclei::task::spawn_blocking(move || {
-                use std::io::Write;
-                use std::process::{Command, Stdio};
-                let proof_dir = gents_lean_contract::proofs_dir().unwrap();
-                gents_lean_contract::run_lake_build(&proof_dir).unwrap();
-                let mut lean = Command::new("lake").args(["env", "lean", "--run", "Proofs/Conformance/ParallelToolBatch.lean"]).current_dir(proof_dir).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-                writeln!(lean.stdin.take().unwrap(), "{}", serde_json::json!([{"limit": 4, "calls": [], "accepted": [], "settled": [], "stop": "none", "actions": model_actions}])).unwrap();
-                let output = lean.wait_with_output().unwrap();
-                assert!(output.status.success());
-                let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-                serde_json::from_value(value[0]["admitted"].clone()).unwrap()
-            }).await;
+        use gents_lean_vocab::families::parallel_dispatch_admitted_calls as family;
+        gents_lean_vocab::snapshot().await;
+        for case in family::cases::<String>() {
+            let actions = admissions(&case.input.actions);
+            let terminate_result = case.input.result_terminates;
             let hook = Arc::new(Hook {
                 actions: actions.clone(),
                 settled: nuclei::sync::Mutex::new(Vec::new()),
@@ -453,7 +408,7 @@ mod control_tests {
                 pending_second: terminate_result,
             })]);
             let (results, termination) = nuclei::time::timeout(
-                std::time::Duration::from_secs(2),
+                std::time::Duration::from_secs(60),
                 run_batch(
                     calls(actions.len()),
                     tools,
@@ -465,18 +420,19 @@ mod control_tests {
                 ),
             )
             .await
-            .expect("accepted calls settle");
+            .expect("a terminated batch cancels its held calls and settles");
             let settled = hook.settled.lock().await.clone();
-            let mut settled_ids = settled.iter().map(|row| row.0).collect::<Vec<_>>();
-            settled_ids.sort_unstable();
-            assert_eq!(settled_ids, expected);
-            if expected_cancelled {
-                assert!(termination.is_some());
+            let mut admitted = settled.iter().map(|row| row.0 as u64).collect::<Vec<_>>();
+            admitted.sort_unstable();
+            if termination.is_some() {
                 assert!(settled.iter().any(|row| row.1));
             } else {
-                assert!(termination.is_none());
                 assert_eq!(results.len(), actions.len());
             }
+            case.check(family::AdmittedBatch {
+                admitted,
+                terminated: termination.is_some(),
+            });
             if actions.contains(&"terminate") {
                 assert_eq!(count.load(Ordering::SeqCst), 0);
             }
@@ -536,95 +492,97 @@ mod control_tests {
         assert_eq!(settled, [(0, false), (2, false)]);
     }
 
-    #[nuclei::test]
+    #[nuclei::test(start_paused = true)]
     async fn later_termination_cancels_held_earlier_call() {
-        let model: serde_json::Value = nuclei::task::spawn_blocking(|| {
-            use std::io::Write;
-            use std::process::{Command, Stdio};
-            let proof_dir = gents_lean_contract::proofs_dir().unwrap();
-            gents_lean_contract::run_lake_build(&proof_dir).unwrap();
-            let mut lean = Command::new("lake").args(["env", "lean", "--run", "Proofs/Conformance/ParallelToolBatch.lean"])
-                .current_dir(proof_dir).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-            writeln!(lean.stdin.take().unwrap(), "{}", serde_json::json!([
-                {"limit": 0, "calls": [], "accepted": [0, 1], "settled": [[1, 10]], "stop": "terminated", "actions": []},
-                {"limit": 0, "calls": [], "accepted": [0, 1], "settled": [[1, 10], [0, 0]], "stop": "terminated", "actions": []}
-            ])).unwrap();
-            let output = lean.wait_with_output().unwrap();
-            assert!(output.status.success());
-            serde_json::from_slice(&output.stdout).unwrap()
-        }).await;
-        let hook = Arc::new(Hook {
-            actions: vec!["run", "run"],
-            settled: nuclei::sync::Mutex::new(Vec::new()),
-            terminate_id: Some(1),
-            cancelled_terminates: true,
-            cancel_token: false,
-            request_tokens: Default::default(),
-        });
-        let tools: Arc<Vec<Box<dyn ToolDyn>>> = Arc::new(vec![Box::new(HeldFirst {
-            entered: Arc::new(nuclei::sync::Notify::new()),
-        })]);
-        let (results, termination) = nuclei::time::timeout(
-            std::time::Duration::from_secs(2),
-            run_batch(
-                calls(2),
-                tools,
-                Some(hook.clone() as Arc<dyn DynSessionHook>),
-                None,
-                crate::tool::ToolCallEnvelope::default(),
-                false,
-                None,
-            ),
-        )
-        .await
-        .expect("later termination cancels the held first call");
-        assert_eq!(termination.as_deref(), Some("stopped"));
-        let settled = hook.settled.lock().await.clone();
-        let cancellation_targets: Vec<_> = settled
-            .iter()
-            .filter_map(|(id, cancelled)| cancelled.then_some(*id))
-            .collect();
-        assert_eq!(serde_json::json!(cancellation_targets), model[0]["targets"]);
-        assert_eq!(model[0]["ordered"], serde_json::Value::Null);
-        let observed_order: Vec<_> = results
-            .iter()
-            .map(|result| {
-                (
-                    result.internal_id.parse::<usize>().unwrap(),
-                    Some(
-                        if matches!(result.outcome.as_ref(), Some(ToolOutcome::Cancelled)) {
-                            0
-                        } else {
-                            10
-                        },
-                    ),
-                )
-            })
-            .collect();
-        assert_eq!(serde_json::json!(observed_order), model[1]["ordered"]);
-        assert_eq!(settled, vec![(1, false), (0, true)]);
-        let request_tokens = hook.request_tokens.lock().await;
-        assert_eq!(request_tokens.len(), 2);
-        assert!(
-            request_tokens.iter().all(|token| !token.is_cancelled()),
-            "batch termination cancels its calls, not the request"
-        );
+        use gents_lean_vocab::families::parallel_dispatch_stopped_batch as family;
+        gents_lean_vocab::snapshot().await;
+        for case in family::cases::<String>() {
+            let hook = Arc::new(Hook {
+                actions: vec!["run"; case.input.accepted.len()],
+                settled: nuclei::sync::Mutex::new(Vec::new()),
+                terminate_id: Some(1),
+                cancelled_terminates: true,
+                cancel_token: false,
+                request_tokens: Default::default(),
+            });
+            let tools: Arc<Vec<Box<dyn ToolDyn>>> = Arc::new(vec![Box::new(HeldFirst {
+                entered: Arc::new(nuclei::sync::Notify::new()),
+            })]);
+            let (results, termination) = nuclei::time::timeout(
+                std::time::Duration::from_secs(60),
+                run_batch(
+                    calls(case.input.accepted.len()),
+                    tools,
+                    Some(hook.clone() as Arc<dyn DynSessionHook>),
+                    None,
+                    crate::tool::ToolCallEnvelope::default(),
+                    false,
+                    None,
+                ),
+            )
+            .await
+            .expect("later termination cancels the held first call");
+            assert_eq!(termination.as_deref(), Some("stopped"));
+            assert_eq!(case.input.stop, "terminated");
+            let settled = hook.settled.lock().await.clone();
+            assert_eq!(settled, vec![(1, false), (0, true)]);
+            let result_of = |call: u64| {
+                let result = results
+                    .iter()
+                    .find(|result| result.internal_id == call.to_string())
+                    .expect("every accepted call returns a result");
+                match result.outcome.as_ref() {
+                    Some(ToolOutcome::Cancelled) => 0,
+                    Some(ToolOutcome::Completed(_)) => 10,
+                    other => panic!("unexpected outcome: {other:?}"),
+                }
+            };
+            let (durable, outstanding) = settled.split_at(case.input.settled.len());
+            let durable: Vec<_> = durable.iter().map(|row| row.0 as u64).collect();
+            assert_eq!(
+                durable
+                    .iter()
+                    .map(|call| (*call, result_of(*call)))
+                    .collect::<Vec<_>>(),
+                case.input
+                    .settled
+                    .iter()
+                    .map(|row| (row.call, row.result))
+                    .collect::<Vec<_>>(),
+                "the modeled state is a prefix of the observed settlements"
+            );
+            let returned: Vec<_> = results
+                .iter()
+                .map(|result| result.internal_id.parse::<u64>().unwrap())
+                .collect();
+            case.check(family::StoppedBatch {
+                targets: outstanding
+                    .iter()
+                    .filter_map(|(call, cancelled)| cancelled.then_some(*call as u64))
+                    .collect(),
+                ordered: ordered_indices(&case.input.accepted, &durable).map(|_| {
+                    returned
+                        .iter()
+                        .map(|call| family::OrderedResult {
+                            call: *call,
+                            result: Some(result_of(*call)),
+                        })
+                        .collect()
+                }),
+            });
+            let request_tokens = hook.request_tokens.lock().await;
+            assert_eq!(request_tokens.len(), 2);
+            assert!(
+                request_tokens.iter().all(|token| !token.is_cancelled()),
+                "batch termination cancels its calls, not the request"
+            );
+        }
     }
 
     #[nuclei::test]
     async fn hook_dispatch_matches_the_lean_model() {
         for case in gents_lean_vocab::families::parallel_dispatch_hook_dispatch::cases::<String>() {
-            let actions: Vec<&'static str> = case
-                .input
-                .actions
-                .iter()
-                .map(|action| match action.as_str() {
-                    "run" => "run",
-                    "skip" => "skip",
-                    "terminate" => "terminate",
-                    other => panic!("unknown admission {other}"),
-                })
-                .collect();
+            let actions = admissions(&case.input.actions);
             let hook = Arc::new(Hook {
                 actions: actions.clone(),
                 settled: nuclei::sync::Mutex::new(Vec::new()),

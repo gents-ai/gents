@@ -6028,7 +6028,6 @@ dependencies = [
  "chrono",
  "futures",
  "gents-claude",
- "gents-lean-contract",
  "gents-lean-vocab",
  "gents-loop",
  "gents-protocol",

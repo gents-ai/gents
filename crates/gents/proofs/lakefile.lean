@@ -39,7 +39,6 @@ def proofRoots : Array Lean.Name := #[
   `Proofs.Conformance.ClientAuthorityRestart,
   `Proofs.Conformance.EvalRequestOutcome,
   `Proofs.Conformance.ToolArgumentFailure,
-  `Proofs.Conformance.ParallelToolBatch,
   `Proofs.Conformance.ResponsesTermination,
   `Proofs.Conformance.NativeSpawn]
 
