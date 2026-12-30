@@ -270,6 +270,7 @@ pub async fn read_node_snapshot_root<'a>(
         node_readiness,
         requests,
         questions,
+        question_answers,
         goals,
         sessions,
         tools,
@@ -298,9 +299,8 @@ pub async fn read_node_snapshot_root<'a>(
             RequestRows::new(Scope::Node(node_did.to_owned()))
                 .nonterminal()
                 .show_unreadable(),
-            gents_documents::views::automation::QuestionRows::new(node_did)
-                .open()
-                .for_reader(),
+            root::Questions::view(node_did),
+            root::QuestionAnswers::view(node_did),
             root::Goals::view(node_did),
             gents_session::views::SessionList {
                 input: gents_protocol::operations::session::SessionListInput {
@@ -339,7 +339,8 @@ pub async fn read_node_snapshot_root<'a>(
     root::Agents::store(agents, &mut rows)?;
     root::Runtimes::store(runtimes, &mut rows)?;
     root::NodeReadiness::store(node_readiness, &mut rows)?;
-    rows.questions = questions;
+    root::Questions::store(questions, &mut rows)?;
+    root::QuestionAnswers::store(question_answers, &mut rows)?;
     root::Goals::store(goals, &mut rows)?;
     root::Tools::store(tools, &mut rows)?;
     root::Contexts::store(contexts, &mut rows)?;

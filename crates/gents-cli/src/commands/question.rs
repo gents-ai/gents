@@ -39,6 +39,7 @@ async fn list(args: QuestionListArgs) -> Result<()> {
         } else {
             QuestionListScope::Open
         },
+        session_id: None,
         limit: args.limit,
     };
     let questions = operations::list(&access, &input).await.map_err(failure)?;

@@ -947,6 +947,7 @@ async fn a_goal_turn_that_asks_holds_the_goal_until_the_answer() {
         &QuestionListInput {
             node_did: actors.node_did().into(),
             scope: QuestionListScope::All,
+            session_id: None,
             limit: 10,
         },
     )

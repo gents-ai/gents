@@ -17,6 +17,7 @@ pub(crate) use addressee::addressee;
 pub use addressee::addressee_for_request_doc;
 #[cfg(feature = "embedded-node")]
 pub use filing::{file, withdraw, withdraw_open, FileQuestion, Filing, Occasion, Withdrawal};
+pub(crate) use reply::authentic_question_doc_ids;
 pub use reply::question_hash;
 #[cfg(feature = "embedded-node")]
 pub use tool::{AskParams, AskTool, AskToolError};

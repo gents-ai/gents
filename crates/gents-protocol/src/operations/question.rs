@@ -20,6 +20,8 @@ pub struct QuestionListInput {
     pub node_did: String,
     #[serde(default)]
     pub scope: QuestionListScope,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
     pub limit: u64,
 }
 

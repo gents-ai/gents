@@ -213,7 +213,7 @@ pub(super) fn tools() -> Vec<Tool> {
                 "skip": {"type": "boolean", "description": "Skips an optional question."},
                 "request_id": request_id,
             }),
-            &["question_id"][..],
+            &["question_id", "question_hash"][..],
         ),
     ]
     .into_iter()
@@ -372,12 +372,12 @@ impl Adapter {
             &QuestionListInput {
                 node_did: self.node_did.clone(),
                 scope: QuestionListScope::Open,
+                session_id: session_id.map(str::to_owned),
                 limit: MOST_QUESTIONS,
             },
         )
         .await?
         .iter()
-        .filter(|question| session_id.is_none() || question.session_id.as_deref() == session_id)
         .map(asked)
         .collect())
     }
@@ -637,6 +637,18 @@ impl Adapter {
             question.node_did == self.node_did,
             "the question belongs to another node"
         );
+        anyhow::ensure!(
+            input.question_hash.as_deref() == Some(question.question_hash.as_str()),
+            "`question_hash` must be the question's as `status` or `read` shows it now"
+        );
+        let prepared = question::prepare_reply(
+            &question,
+            QuestionResponse {
+                option_ids: input.option_ids,
+                free_text: input.text,
+                skip: input.skip,
+            },
+        )?;
         // The ID names an answer to this question, so one already used for
         // another message is never taken for it.
         let request_id = input
@@ -659,18 +671,6 @@ impl Adapter {
         if let Some(held) = held {
             return Ok(receipt(&held));
         }
-        anyhow::ensure!(
-            input.question_hash.as_deref() == Some(question.question_hash.as_str()),
-            "`question_hash` must be the question's as `status` or `read` shows it now"
-        );
-        let prepared = question::prepare_reply(
-            &question,
-            QuestionResponse {
-                option_ids: input.option_ids,
-                free_text: input.text,
-                skip: input.skip,
-            },
-        )?;
         let sent = crate::question::send_reply(&self.access, prepared, request_id).await?;
         Ok(receipt(&sent))
     }

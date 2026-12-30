@@ -10,7 +10,7 @@ use gents_protocol::question::{Question, QuestionReply, QuestionResponse};
 use gents_protocol::row::{QuestionAnswerRow, QuestionRow};
 use gents_store::config_client::ConfigAccess;
 
-use crate::session::question::question_hash;
+use crate::session::question::{authentic_question_doc_ids, question_hash};
 
 type Result<T, E = QuestionOperationError> = std::result::Result<T, E>;
 
@@ -22,6 +22,9 @@ pub async fn list(access: &ConfigAccess, input: &QuestionListInput) -> Result<Ve
         .limit(input.limit);
     if input.scope == QuestionListScope::Open {
         view = view.open();
+    }
+    if let Some(session_id) = input.session_id.as_deref() {
+        view = view.sessions(vec![session_id.to_owned()]);
     }
     let rows = access.read_view(&view).await.map_err(passthrough)?;
     views(access, rows).await
@@ -51,30 +54,73 @@ async fn views(access: &ConfigAccess, rows: Vec<QuestionRow>) -> Result<Vec<Ques
     if rows.is_empty() {
         return Ok(Vec::new());
     }
+    let authentic = authentic_question_doc_ids(access, &rows)
+        .await
+        .map_err(passthrough)?;
+    let mut verified = Vec::with_capacity(rows.len());
+    for row in rows {
+        if authentic.contains(&row.doc_id) {
+            verified.push(row);
+        } else {
+            tracing::warn!(
+                doc_id = %row.doc_id,
+                asker_did = %row.asker_did,
+                "skipping Question row with unverified provenance"
+            );
+        }
+    }
+    if verified.is_empty() {
+        return Ok(Vec::new());
+    }
     let answers = access
         .read_view(&QuestionAnswerRows::for_questions(
-            rows.iter().map(|row| row.doc_id.clone()).collect(),
+            verified.iter().map(|row| row.doc_id.clone()).collect(),
         ))
         .await
         .map_err(passthrough)?;
-    rows.into_iter()
-        .map(|row| {
-            let answer = answers
-                .iter()
-                .find(|answer| {
-                    answer.question_id.as_deref() == Some(row.doc_id.as_str())
-                        && answer.question_doc_id == row.doc_id
-                })
-                .map(answer_view)
-                .transpose()?;
-            question_view(row, answer)
-        })
-        .collect()
+    let mut out = Vec::with_capacity(verified.len());
+    for row in verified {
+        let question = match Question::from_payload(&row.question) {
+            Ok(question) => question,
+            Err(error) => {
+                tracing::warn!(
+                    doc_id = %row.doc_id,
+                    %error,
+                    "skipping malformed Question row"
+                );
+                continue;
+            }
+        };
+        let answer = answers
+            .iter()
+            .find(|answer| {
+                answer.question_id.as_deref() == Some(row.doc_id.as_str())
+                    && answer.question_doc_id == row.doc_id
+            })
+            .and_then(|answer| match answer_view(answer) {
+                Ok(view) => Some(view),
+                Err(error) => {
+                    tracing::warn!(
+                        doc_id = %answer.doc_id,
+                        question_doc_id = %row.doc_id,
+                        %error,
+                        "skipping malformed QuestionAnswer row"
+                    );
+                    None
+                }
+            });
+        out.push(question_view(row, question, answer));
+    }
+    Ok(out)
 }
 
-fn question_view(row: QuestionRow, answer: Option<QuestionAnswerView>) -> Result<QuestionView> {
-    Ok(QuestionView {
-        question: Question::from_payload(&row.question).map_err(passthrough)?,
+fn question_view(
+    row: QuestionRow,
+    question: Question,
+    answer: Option<QuestionAnswerView>,
+) -> QuestionView {
+    QuestionView {
+        question,
         question_hash: question_hash(&row.question),
         doc_id: row.doc_id,
         node_did: row.node_did,
@@ -88,14 +134,16 @@ fn question_view(row: QuestionRow, answer: Option<QuestionAnswerView>) -> Result
         created_at: row.created_at,
         updated_at: row.updated_at,
         answer,
-    })
+    }
 }
 
-fn answer_view(row: &QuestionAnswerRow) -> Result<QuestionAnswerView> {
+fn answer_view(
+    row: &QuestionAnswerRow,
+) -> std::result::Result<QuestionAnswerView, serde_json::Error> {
     Ok(QuestionAnswerView {
         doc_id: row.doc_id.clone(),
         answerer_did: row.answerer_did.clone(),
-        response: serde_json::from_str(&row.answer).map_err(passthrough)?,
+        response: serde_json::from_str(&row.answer)?,
         question_hash: row.question_hash.clone(),
         reply_request_doc_id: row.reply_request_doc_id.clone(),
         created_at: row.created_at.clone(),
