@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use defra_core::RequestContext;
 use defra_node::Node as EmbeddedNode;
+use gents_protocol::schemas::BuiltInPolicy;
 use rapidhash::RapidHashMap;
 use serde_json::Value;
 
@@ -10,11 +11,16 @@ use super::ownership::TEMP_EXTERNAL_PERMS;
 use super::remap::RemapTable;
 use super::verify_probes::VerificationInput;
 use crate::config_client::ConfigAccess;
+use crate::local::store_migration::catalog::{
+    subject_policy_type, AcpRelationDisposition, Collection, HouseholdRelationIndex,
+};
 use crate::local::store_migration::{Result, StoreMigrationError};
 use crate::node_scope::ContextCalls as _;
 
 pub(super) async fn verify_acp_relationship_parity(input: &VerificationInput<'_>) -> bool {
     let acp = input.staged.document_acp();
+    let household_id = input.target_ids.id(BuiltInPolicy::Household);
+    let household_rels = HouseholdRelationIndex::load();
     for entry in input.ordered_docs {
         let Some(cv) = input.target_schemas.get(entry.doc.collection.sdl_name()) else {
             return false;
@@ -25,12 +31,19 @@ pub(super) async fn verify_acp_relationship_parity(input: &VerificationInput<'_>
         let Some(mapped) = input.remap.docs.get(&entry.doc.old_doc_id) else {
             return false;
         };
+        let node_did = (entry.doc.collection == Collection::Node)
+            .then(|| entry.doc.meta.get("node_did"))
+            .flatten();
         if !check_doc_rels_present(
             acp.as_ref(),
+            household_id,
+            &household_rels,
+            input.from_lineage,
             &entry.owner_did,
             &policy.id,
             &policy.resource_name,
             &mapped.new_doc_id,
+            node_did,
             &entry.doc.relationships,
             input.remap,
         )
@@ -52,10 +65,14 @@ pub(super) async fn verify_acp_relationship_parity(input: &VerificationInput<'_>
             };
             if !check_doc_rels_present(
                 acp.as_ref(),
+                household_id,
+                &household_rels,
+                input.from_lineage,
                 &doc.owner_did,
                 &policy.id,
                 &policy.resource_name,
                 new_id,
+                None,
                 &doc.doc.relationships,
                 input.remap,
             )
@@ -68,20 +85,51 @@ pub(super) async fn verify_acp_relationship_parity(input: &VerificationInput<'_>
     true
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn check_doc_rels_present(
     acp: &dyn acp::DocumentACP,
+    household_id: &str,
+    household_rels: &HouseholdRelationIndex,
+    from_lineage: u64,
     owner: &identity::Did,
     policy_id: &str,
     resource: &str,
     new_doc_id: &str,
+    node_did: Option<&str>,
     source_rels: &[acp::DocumentRelationship],
     remap: &RemapTable,
 ) -> bool {
-    let expected: BTreeSet<(String, String)> = source_rels
-        .iter()
-        .filter(|r| r.relation != "owner")
-        .map(|r| (r.relation.clone(), remap_subject_str(&r.subject, remap)))
-        .collect();
+    let is_household = policy_id == household_id;
+    let mut expected = BTreeSet::new();
+    for rel in source_rels {
+        if is_household {
+            let Some(subject_type) = subject_policy_type(&rel.subject) else {
+                return false;
+            };
+            match household_rels.migrate_relation(resource, &rel.relation, &subject_type) {
+                AcpRelationDisposition::SkipNativeOwner | AcpRelationDisposition::DropRetired => {
+                    continue;
+                }
+                AcpRelationDisposition::RefuseUndeclared => return false,
+                AcpRelationDisposition::Keep => {}
+            }
+        } else if rel.relation == "owner" {
+            continue;
+        }
+        expected.insert((rel.relation.clone(), remap_subject_str(&rel.subject, remap)));
+    }
+    if is_household {
+        if let Some(node_did_str) = node_did {
+            let existing: Vec<String> = source_rels
+                .iter()
+                .filter(|rel| rel.subject == node_did_str)
+                .map(|rel| rel.relation.clone())
+                .collect();
+            for rel in household_rels.backfill_node_key_relations(from_lineage, &existing) {
+                expected.insert((rel, node_did_str.to_owned()));
+            }
+        }
+    }
     if expected.is_empty() {
         return true;
     }

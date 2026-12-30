@@ -1,6 +1,13 @@
+mod acp_relation_migration;
 mod collections;
 mod create_gates;
 mod edges;
+
+pub(crate) use acp_relation_migration::HouseholdRelationIndex;
+pub use acp_relation_migration::{
+    backfill_node_key_relations, migrate_household_relation, subject_policy_type,
+    AcpRelationDisposition,
+};
 
 pub use collections::{
     collection_binding, collection_disposition, collection_tier, Collection, CollectionBinding,

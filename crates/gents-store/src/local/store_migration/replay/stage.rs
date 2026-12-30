@@ -134,6 +134,7 @@ pub(super) async fn build_and_probe_stage(
     let node_did = node_identity.did().to_owned();
     let nac_owner_clone = input.nac_owner.clone();
     let document_acp = input.manifest.document_acp;
+    let from_lineage = input.manifest.lineage;
     let provider = input.provider;
     let write_cap = (provider == AcpProvider::Local).then(StagedMigrationWriteCap::new);
     let source_policy_ids = input.manifest.policy_ids.clone();
@@ -220,6 +221,7 @@ pub(super) async fn build_and_probe_stage(
 
                 let mut p1_ctx = Phase1Context {
                     staged: &staged,
+                    from_lineage,
                     provider,
                     write_cap,
                     nac_owner: &nac_owner_clone,
@@ -264,6 +266,7 @@ pub(super) async fn build_and_probe_stage(
                 )?;
                 let checks = run_pre_seal_verification(&VerificationInput {
                     staged: &staged,
+                    from_lineage,
                     nac_owner: &nac_owner_clone,
                     node_did: &node_did,
                     ordered_docs,

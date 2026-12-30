@@ -177,4 +177,10 @@ fn store_migration_contract_matches_lean_model() {
     families::store_migration_verification_transition::replay(|input| {
         verification_transition(input.phase, input.outcome)
     });
+    families::store_migration_acp_relation_migration_family::replay(|input| {
+        migrate_household_relation(&input.target_resource, &input.relation, &input.subject_type)
+    });
+    families::store_migration_node_key_backfill_family::replay(|input| {
+        backfill_node_key_relations(input.from_lineage, &input.existing_node_key_rels)
+    });
 }

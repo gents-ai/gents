@@ -23,6 +23,7 @@ use crate::node_scope::ContextCalls as _;
 
 pub(super) struct VerificationInput<'a> {
     pub(super) staged: &'a Arc<EmbeddedNode>,
+    pub(super) from_lineage: u64,
     pub(super) nac_owner: &'a identity::Did,
     pub(super) node_did: &'a str,
     pub(super) ordered_docs: &'a [ResolvedDoc],

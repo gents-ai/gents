@@ -7,7 +7,7 @@ use rapidhash::{HashMapExt, RapidHashMap, RapidHashSet};
 use schema::CollectionVersion;
 use serde_json::Value;
 
-use super::acp_replay::re_register_relationships_phase1;
+use super::acp_replay::{backfill_node_key_relations_phase1, re_register_relationships_phase1};
 use super::custom_replay::replay_custom_collections;
 use super::mutate::{create_document_as, query_field_commit_cid};
 use super::phase1_aux::{
@@ -23,13 +23,14 @@ use super::{
 };
 use crate::identity::NodeIdentity;
 use crate::local::store_migration::attachments::ExtractedAttachment;
-use crate::local::store_migration::catalog::{collection_tier, Collection};
+use crate::local::store_migration::catalog::{collection_tier, Collection, HouseholdRelationIndex};
 use crate::local::store_migration::deployment::ActorClass;
 use crate::local::store_migration::export::{SpillStore, ToolFileVersion};
 use crate::local::store_migration::{AcpProvider, Result, StoreMigrationError};
 
 pub(super) struct Phase1Context<'a> {
     pub(super) staged: &'a Arc<EmbeddedNode>,
+    pub(super) from_lineage: u64,
     pub(super) provider: AcpProvider,
     pub(super) write_cap: Option<StagedMigrationWriteCap>,
     pub(super) nac_owner: &'a identity::Did,
@@ -62,9 +63,16 @@ pub(super) async fn execute_phase1_replay(
     let mut pending_acp = Vec::new();
     let mut event_source_cursors = Vec::new();
     let mut resource_doc_map: RapidHashMap<(String, String), String> = RapidHashMap::new();
+    let household_rels = HouseholdRelationIndex::load();
 
-    let policy_id_remap =
-        replay_custom_collections(ctx, custom_collections, &mut remap, &mut pending_acp).await?;
+    let policy_id_remap = replay_custom_collections(
+        ctx,
+        custom_collections,
+        &household_rels,
+        &mut remap,
+        &mut pending_acp,
+    )
+    .await?;
 
     let existing_attachments: RapidHashSet<(String, String)> = ordered_docs
         .iter()
@@ -204,6 +212,8 @@ pub(super) async fn execute_phase1_replay(
 
         re_register_relationships_phase1(
             ctx.staged,
+            household_id,
+            &household_rels,
             &entry.owner_did,
             &cv,
             &new_doc_id,
@@ -212,6 +222,23 @@ pub(super) async fn execute_phase1_replay(
             &mut pending_acp,
         )
         .await?;
+
+        if entry.doc.collection == Collection::Node {
+            if let Some(node_did_str) = entry.doc.meta.get("node_did") {
+                backfill_node_key_relations_phase1(
+                    ctx.staged,
+                    household_id,
+                    &household_rels,
+                    ctx.from_lineage,
+                    &entry.owner_did,
+                    &cv,
+                    &new_doc_id,
+                    node_did_str,
+                    &entry.doc.relationships,
+                )
+                .await?;
+            }
+        }
 
         if !prepared.deferred_fields.is_empty()
             || !prepared.deferred_json.is_empty()

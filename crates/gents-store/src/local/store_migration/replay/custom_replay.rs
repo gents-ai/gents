@@ -10,6 +10,7 @@ use super::mutate::create_document_as;
 use super::phase1::Phase1Context;
 use super::remap::RemapTable;
 use super::{PendingAcpRelationship, ResolvedCustomCollection};
+use crate::local::store_migration::catalog::HouseholdRelationIndex;
 use crate::local::store_migration::export::{
     collection_version_to_sdl, find_matching_policy_yaml_and_counter, policies_structurally_equal,
     policy_to_yaml, verify_custom_schema_parity,
@@ -20,6 +21,7 @@ use crate::node_scope::ContextCalls as _;
 pub(super) async fn replay_custom_collections(
     ctx: &mut Phase1Context<'_>,
     custom_collections: &[ResolvedCustomCollection],
+    household_rels: &HouseholdRelationIndex,
     remap: &mut RemapTable,
     pending_acp: &mut Vec<PendingAcpRelationship>,
 ) -> Result<RapidHashMap<String, String>> {
@@ -91,6 +93,8 @@ pub(super) async fn replay_custom_collections(
             );
             re_register_relationships_phase1(
                 ctx.staged,
+                ctx.target_ids.id(BuiltInPolicy::Household),
+                household_rels,
                 &doc.owner_did,
                 &readback,
                 &new_id,

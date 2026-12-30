@@ -23,8 +23,9 @@ pub use admission::{
 };
 pub use attachments::{AttachmentExtractor, ExtractedAttachment};
 pub use catalog::{
-    check_migrated_create, collection_binding, collection_disposition, collection_tier,
-    edges_for_collection, gated_resource_spec, parent_field_precedes_stage, resource_stage,
+    backfill_node_key_relations, check_migrated_create, collection_binding, collection_disposition,
+    collection_tier, edges_for_collection, gated_resource_spec, migrate_household_relation,
+    parent_field_precedes_stage, resource_stage, subject_policy_type, AcpRelationDisposition,
     Collection, CollectionBinding, CollectionDisposition, CreateGateVerdict, FkEdge,
     GatedResourceSpec, MigrationStage, ParentField, ReplayPhase, FK_EDGES,
 };

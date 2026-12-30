@@ -4,7 +4,8 @@ use std::sync::Arc;
 use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
 
 use super::{
-    grant_node_runtime_nac, open_encrypted_node, stamp_legacy_lineage, FreshTestHome, TestResult,
+    grant_node_runtime_nac, open_encrypted_node, stamp_legacy_lineage_with_household_id,
+    FreshTestHome, TestResult,
 };
 use crate::identity::{KeyIdentity, NodeIdentity};
 use crate::local::backend_protection::configure_temporary_node;
@@ -77,6 +78,18 @@ type ExternalImportCursor @policy(id: "$household", resource: "sessions") {
     agent_did: String
     source: String
     status: String
+}
+type SessionAccessGrant @policy(id: "$household", resource: "enrollment_records") {
+    session_doc_id: String
+    node_did: String
+    session_id: String
+    agent_did: String
+    subject_did: String
+    role: String
+    granted_by_did: String
+    granted_at: DateTime
+    revoked_at: DateTime
+    revoked_by_did: String
 }
 type AgentRequest @policy(id: "$household", resource: "delivered_requests") {
     request_id: String
@@ -289,9 +302,40 @@ type CustomPackNote @policy(id: "$household", resource: "configuration") {
 }
 "#;
 
-/// Creates an encrypted legacy pre-governed store (no `@governed` parent-ID
-/// fields on legacy collections, legacy `ExternalImportCursor` on `sessions`,
-/// retired `MailboxItem`, and a non-catalog pack collection `CustomPackNote`).
+pub(super) fn legacy_rc8_household_policy_yaml() -> String {
+    let mut out = String::new();
+    let mut skip_create_line = false;
+    for line in gents_protocol::schemas::AGENT_OWNERSHIP_POLICY.lines() {
+        if skip_create_line {
+            skip_create_line = false;
+            continue;
+        }
+        if line == "    collection:" {
+            skip_create_line = true;
+            continue;
+        }
+        if line == "        manages: [tenant_owner, administrator, member, agent_manager]" {
+            out.push_str(
+                "        manages: [tenant_owner, administrator, member, agent_manager, mailbox_recipient]\n",
+            );
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+        if line == "        types: [tenants->tenant_owner, tenants->administrator]" {
+            out.push_str("      - name: mailbox_recipient\n");
+            out.push_str("        types: [actor]\n");
+        }
+    }
+    out
+}
+
+pub(super) fn legacy_rc8_household_policy_id() -> String {
+    let yaml = legacy_rc8_household_policy_yaml();
+    let parsed = acp::policy_yaml::parse_policy_yaml(&yaml).expect("legacy RC8 policy YAML parses");
+    acp::policy_yaml::generate_policy_id(&parsed, 0)
+}
+
 pub(super) async fn create_legacy_pre_governed_home(
     key_seed: u8,
     lineage: u64,
@@ -351,19 +395,29 @@ pub(super) async fn create_legacy_pre_governed_home(
     grant_node_runtime_nac(&embedded, &owner, node.did()).await?;
 
     let owner_ctx = super::actor_context(owner.as_str());
+    let legacy_household_yaml = legacy_rc8_household_policy_yaml();
+    let legacy_household_id = embedded
+        .add_dac_policy_with_counter_as(&owner_ctx, &legacy_household_yaml, 0)
+        .await?;
+    assert_eq!(legacy_household_id, legacy_rc8_household_policy_id());
     for policy in BuiltInPolicy::ALL {
+        if policy == BuiltInPolicy::Household {
+            continue;
+        }
         let _ = embedded
             .add_dac_policy_with_counter_as(&owner_ctx, policy.definition(), 0)
             .await?;
     }
-    embedded
-        .add_collection_as(&owner_ctx, &ids.render(LEGACY_PRE_GOVERNED_SDL))
-        .await?;
+    let legacy_sdl = ids
+        .render(LEGACY_PRE_GOVERNED_SDL)
+        .replace(ids.id(BuiltInPolicy::Household), &legacy_household_id);
+    embedded.add_collection_as(&owner_ctx, &legacy_sdl).await?;
     embedded.shutdown().await?;
     drop(embedded);
     home::wait_for_engine_release(&data).await?;
 
-    stamp_legacy_lineage(&data, &key, lineage, 1, true).await?;
+    stamp_legacy_lineage_with_household_id(&data, &key, lineage, 1, true, &legacy_household_id)
+        .await?;
     drop(lock);
     Ok(FreshTestHome {
         _dir: dir,

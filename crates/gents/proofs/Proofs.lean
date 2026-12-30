@@ -30,6 +30,7 @@ import Proofs.Store.StoreMigration.ManifestContract
 import Proofs.Store.StoreMigration.Deployment
 import Proofs.Store.StoreMigration.Ownership
 import Proofs.Store.StoreMigration.CreateGates
+import Proofs.Store.StoreMigration.AcpRelationMigration
 import Proofs.Store.StoreMigration.CollectionCatalog
 import Proofs.Store.StoreMigration.RemapReplay
 import Proofs.Store.StoreMigration.Snapshot

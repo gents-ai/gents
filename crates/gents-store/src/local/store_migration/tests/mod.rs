@@ -17,6 +17,7 @@ use crate::local::store_compat::{check_home_store, StoreCompatibility};
 use crate::local::store_key::{persistent_builder, StoreKey};
 use crate::node_scope::ContextCalls;
 
+mod acp_backfill_regressions;
 mod conformance;
 mod crash_recovery;
 mod create_gates_conformance;
@@ -222,6 +223,27 @@ pub(super) async fn stamp_legacy_lineage(
     contract_version: u32,
     include_mailbox_policy: bool,
 ) -> TestResult {
+    use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
+    let household_id = HomePolicyIds::node_store().id(BuiltInPolicy::Household);
+    stamp_legacy_lineage_with_household_id(
+        data,
+        key,
+        lineage,
+        contract_version,
+        include_mailbox_policy,
+        household_id,
+    )
+    .await
+}
+
+pub(super) async fn stamp_legacy_lineage_with_household_id(
+    data: &Path,
+    key: &StoreKey,
+    lineage: u64,
+    contract_version: u32,
+    include_mailbox_policy: bool,
+    household_id: &str,
+) -> TestResult {
     use crate::local::backend_protection::{
         write_provenance_marker_for_lineage, PROVENANCE_MARKER,
     };
@@ -229,10 +251,7 @@ pub(super) async fn stamp_legacy_lineage(
 
     let ids = HomePolicyIds::node_store();
     let mut policy_ids = serde_json::Map::new();
-    policy_ids.insert(
-        "household".to_owned(),
-        serde_json::json!(ids.id(BuiltInPolicy::Household)),
-    );
+    policy_ids.insert("household".to_owned(), serde_json::json!(household_id));
     policy_ids.insert(
         "client_journal".to_owned(),
         serde_json::json!(ids.id(BuiltInPolicy::ClientJournal)),
