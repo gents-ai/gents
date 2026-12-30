@@ -92,6 +92,23 @@ pub fn is_relationship_access_refusal_message(body: &str) -> bool {
         || body.contains("not authorized")
 }
 
+/// How DefraDB's message for a request whose authorization lapsed while its
+/// transaction waited for a turn starts after its permission-denied prefix.
+pub const AUTHORIZATION_EXPIRED_BEFORE_TURN: &str =
+    "request authorization expired before the transaction turn";
+
+/// Whether an HTTP error body or GraphQL error message reports a request whose
+/// authorization expired before its transaction turn ran, so the turn did
+/// nothing.
+///
+/// External premise: the pinned DefraDB refuses such a turn with a
+/// `permission_denied` query error (HTTP 403 on the relationship endpoints, a
+/// GraphQL error elsewhere) whose text contains
+/// [`AUTHORIZATION_EXPIRED_BEFORE_TURN`], before it stages anything.
+pub fn is_authorization_expired_message(message: &str) -> bool {
+    message.contains(AUTHORIZATION_EXPIRED_BEFORE_TURN)
+}
+
 /// How DefraDB's message for a create its access policy refused starts; the
 /// document and the reason follow it.
 pub const CREATE_REFUSED: &str = "not authorized to create document";
@@ -167,6 +184,18 @@ impl GraphqlFailure {
             error.pointer("/extensions/code").and_then(Value::as_str)
                 == Some(crate::delegation_audience::DELEGATION_OUTSIDE_WINDOW_CODE)
         })
+    }
+
+    /// Whether DefraDB refused a statement because the transaction's
+    /// authorization expired before its turn
+    /// ([`is_authorization_expired_message`]): the only error of the answer,
+    /// as a permission denial or without a code.
+    pub fn is_authorization_expired(&self) -> bool {
+        matches!(
+            self.sole_error(),
+            Some((message, None | Some(PERMISSION_DENIED_CODE)))
+                if is_authorization_expired_message(message)
+        )
     }
 
     fn sole_error(&self) -> Option<(&str, Option<&str>)> {
@@ -322,6 +351,46 @@ mod tests {
         ] {
             assert_eq!(
                 GraphqlFailure::new("write", errors).is_missing_or_denied_write(),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn an_expired_authorization_is_told_from_other_permission_denials() {
+        let expired = format!("permission denied: {AUTHORIZATION_EXPIRED_BEFORE_TURN}");
+        assert!(is_authorization_expired_message(&expired));
+        assert!(!is_authorization_expired_message(
+            "permission denied: no access"
+        ));
+        for (errors, expected) in [
+            (serde_json::json!([{"message": expired}]), true),
+            (
+                serde_json::json!([{
+                    "message": expired,
+                    "extensions": {"code": PERMISSION_DENIED_CODE}
+                }]),
+                true,
+            ),
+            (
+                serde_json::json!([{
+                    "message": expired,
+                    "extensions": {"code": "STORAGE_FULL"}
+                }]),
+                false,
+            ),
+            (
+                serde_json::json!([
+                    {"message": "permission denied: no access", "extensions": {"code": PERMISSION_DENIED_CODE}},
+                    {"message": expired}
+                ]),
+                false,
+            ),
+            (serde_json::json!([{"message": "permission denied"}]), false),
+            (serde_json::json!([]), false),
+        ] {
+            assert_eq!(
+                GraphqlFailure::new("write", errors).is_authorization_expired(),
                 expected
             );
         }

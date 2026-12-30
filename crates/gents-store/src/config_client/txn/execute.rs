@@ -30,6 +30,14 @@ pub struct ResourceRelationship<'a> {
     pub target_resource: &'a str,
     pub target_doc_id: &'a str,
 }
+
+#[derive(Debug, Clone, Copy)]
+pub struct ActorRelationship<'a> {
+    pub collection: &'a str,
+    pub doc_id: &'a str,
+    pub relation: &'a str,
+    pub actor: &'a identity::Did,
+}
 use super::{graphql, graphql_api_base, retry, ConfigApplyTxn, ConfigClientError, Result};
 #[cfg(feature = "embedded-node")]
 use crate::config_client::write_telemetry::{record_slow_native_statement, ConflictSource};
@@ -304,12 +312,12 @@ impl ConfigApplyTxn<'_> {
 
     /// Create a batch of documents using the authenticated client's key and an
     /// application-owned bundled SDL, returning their created `_docID`s in
-    /// input order. Runs a single GraphQL array mutation when embedded and
-    /// uses one signing connection per batch over HTTP.
+    /// input order. Runs one GraphQL array mutation: directly when embedded,
+    /// as one signed statement on one signing connection over HTTP. The
+    /// caller bounds the batch by records and bytes.
     pub async fn execute_client_signed_create_batch(
         &self,
         batch_mutation: &str,
-        single_mutation: &str,
         inputs: Vec<Value>,
         trusted_schema: &str,
     ) -> Result<Vec<String>> {
@@ -324,6 +332,7 @@ impl ConfigApplyTxn<'_> {
             return Err(ConfigClientError::ClientConfigurationUpdateInvalid);
         }
         let collection = schemas[0].name.clone();
+        let expected = inputs.len();
 
         if self.has_pack_interpreter() {
             let mut ids = Vec::with_capacity(inputs.len());
@@ -345,32 +354,45 @@ impl ConfigApplyTxn<'_> {
             let response = self
                 .execute_with_variables(batch_mutation, &json!({ "input": inputs }))
                 .await?;
-            return Ok(crate::graphql::created_doc_ids(&response, &collection)?);
+            return Self::created_batch_ids(&response, &collection, expected);
         };
         #[cfg(not(feature = "embedded-node"))]
         let TxnBackend::Http { endpoint, id, .. } = &self.backend;
-        #[cfg(not(feature = "embedded-node"))]
-        let _ = batch_mutation;
 
         super::super::client_signed_agent::client_signer(endpoint)?;
+        #[cfg(any(test, feature = "test-fixtures"))]
+        super::fault_injection::record_statement(self.operation, batch_mutation);
         self.client_signed_write_dispatched
             .store(true, Ordering::Release);
-        let responses = super::super::client_signed_agent::execute_batch(
+        let response = super::super::client_signed_agent::execute_batch(
             endpoint,
             id,
-            single_mutation,
+            batch_mutation,
             inputs,
             trusted_schema.to_owned(),
             collection.clone(),
         )
         .await?;
-        let mut ids = Vec::with_capacity(responses.len());
-        for response in responses {
-            self.affected_documents
-                .fetch_add(graphql::affected_documents(&response), Ordering::Relaxed);
-            #[cfg(any(test, feature = "test-fixtures"))]
-            after_successful_mutation_for_test(self.operation).await?;
-            ids.push(crate::graphql::created_doc_id(&response, &collection)?);
+        self.affected_documents
+            .fetch_add(graphql::affected_documents(&response), Ordering::Relaxed);
+        #[cfg(any(test, feature = "test-fixtures"))]
+        after_successful_mutation_for_test(self.operation).await?;
+        Self::created_batch_ids(&response, &collection, expected)
+    }
+
+    fn created_batch_ids(
+        response: &Value,
+        collection: &str,
+        expected: usize,
+    ) -> Result<Vec<String>> {
+        let ids = crate::graphql::created_doc_ids(response, collection)?;
+        if ids.len() != expected {
+            return Err(
+                crate::graphql::GraphqlResponseError::MissingCreatedIdentity {
+                    collection: collection.to_owned(),
+                }
+                .into(),
+            );
         }
         Ok(ids)
     }
@@ -588,9 +610,6 @@ impl ConfigApplyTxn<'_> {
         &self,
         links: &[ResourceRelationship<'_>],
     ) -> Result<()> {
-        if links.is_empty() {
-            return Ok(());
-        }
         let mut encoded = Vec::with_capacity(links.len());
         for link in links {
             crate::graphql::validate_collection_identifier(link.collection)?;
@@ -605,6 +624,39 @@ impl ConfigApplyTxn<'_> {
                 target,
             ));
         }
+        self.stage_relationships(encoded).await
+    }
+
+    /// Stage multiple actor relationships in this transaction in one batch,
+    /// through the same request as [`Self::add_resource_relationships`].
+    pub async fn add_actor_relationships(&self, links: &[ActorRelationship<'_>]) -> Result<()> {
+        let mut encoded = Vec::with_capacity(links.len());
+        for link in links {
+            crate::graphql::validate_collection_identifier(link.collection)?;
+            encoded.push((
+                link.collection.to_owned(),
+                link.doc_id.to_owned(),
+                link.relation.to_owned(),
+                link.actor.as_str().to_owned(),
+            ));
+        }
+        self.stage_relationships(encoded).await
+    }
+
+    async fn stage_relationships(
+        &self,
+        encoded: Vec<(String, String, String, String)>,
+    ) -> Result<()> {
+        if encoded.is_empty() {
+            return Ok(());
+        }
+        #[cfg(any(test, feature = "test-fixtures"))]
+        super::fault_injection::record_statement(self.operation, "acp relationships");
+        #[cfg(feature = "embedded-node")]
+        let collections: Vec<String> = encoded
+            .iter()
+            .map(|(collection, ..)| collection.clone())
+            .collect();
         if self.has_pack_interpreter() {
             for (collection, doc_id, relation, target) in &encoded {
                 let relationship = super::pack_interpreter::relationship(
@@ -679,7 +731,7 @@ impl ConfigApplyTxn<'_> {
                 )
                 .await?
                 .map_err(native_relationship_error)?;
-                self.record_access_change(links.iter().map(|link| link.collection));
+                self.record_access_change(collections.iter().map(String::as_str));
                 Ok(())
             }
             TxnBackend::Http {
@@ -714,10 +766,11 @@ impl ConfigApplyTxn<'_> {
                     .await?;
                 let status = response.status();
                 if !status.is_success() {
-                    return Err(ConfigClientError::RelationshipStatus {
+                    return Err(ConfigClientError::refused_relationship(
+                        endpoint,
                         status,
-                        body: response.text().await?,
-                    });
+                        response.text().await?,
+                    ));
                 }
                 Ok(())
             }
@@ -902,10 +955,11 @@ impl ConfigApplyTxn<'_> {
                         .await?;
                     let status = response.status();
                     if !status.is_success() {
-                        return Err(ConfigClientError::RelationshipStatus {
+                        return Err(ConfigClientError::refused_relationship(
+                            endpoint,
                             status,
-                            body: response.text().await?,
-                        });
+                            response.text().await?,
+                        ));
                     }
                 }
                 Ok(())
@@ -1106,10 +1160,11 @@ impl ConfigApplyTxn<'_> {
                 })), id)?.send().await?;
                     let status = response.status();
                     if !status.is_success() {
-                        return Err(ConfigClientError::RelationshipStatus {
+                        return Err(ConfigClientError::refused_relationship(
+                            endpoint,
                             status,
-                            body: response.text().await?,
-                        });
+                            response.text().await?,
+                        ));
                     }
                 }
             }

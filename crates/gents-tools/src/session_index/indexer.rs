@@ -363,7 +363,7 @@ async fn prepare_session_batch(
                     messages_count: sequenced.len(),
                     chunks,
                     superseded: if rebuild {
-                        chunk_state.cut_doc_ids
+                        chunk_state.cut_doc_ids()
                     } else {
                         Vec::new()
                     },
