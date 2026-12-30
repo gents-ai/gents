@@ -732,6 +732,7 @@ pub async fn install_documents_pack_resolved_inner(
     )
     .await
     .context("pack install schemas")?;
+    prepared.sync_applied_collections(&root_coordinate, &applied_schemas);
     let created_collections = applied_schemas.plan.owned_collections_for(&root_coordinate);
     let schemas = applied_schemas.phase.clone();
     let (apply, plugins) = match crate::pack::install_prepared_document_graph_with_finality(
