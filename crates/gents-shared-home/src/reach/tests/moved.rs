@@ -11,7 +11,7 @@ use gents_store::test_support::found_on_node;
 
 use crate::pairing::tests::{announced_address, users, Paired, POLICY};
 use crate::reach::active_reach;
-use crate::test_support::shared_home::{free_listen, DeviceHome};
+use crate::test_support::shared_home::DeviceHome;
 
 /// Run `home` again listening at `listen` in place of its kept port.
 async fn moved(
@@ -38,7 +38,7 @@ async fn a_backup_follows_its_active_device_to_a_new_address_across_restarts() -
 
     active.shutdown().await?;
     drop(active);
-    let address = free_listen()?;
+    let address = active_home.reserve_listen()?;
     let active = moved(&active_home, address)
         .await
         .context("the active device restarts")?;
@@ -60,7 +60,7 @@ async fn a_backup_follows_its_active_device_to_a_new_address_across_restarts() -
 
     backup.shutdown().await?;
     drop(backup);
-    let backup = moved(&backup_home, free_listen()?)
+    let backup = moved(&backup_home, backup_home.reserve_listen()?)
         .await
         .context("the backup restarts")?;
     let owner = active

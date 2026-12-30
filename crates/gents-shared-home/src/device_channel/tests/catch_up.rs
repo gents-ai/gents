@@ -9,9 +9,7 @@ use gents_store::test_support::{found_on_node, transport::wait_for_listen_addr};
 use super::{serving, Answer, Ask, RemoteDevice};
 use crate::autoswitch::{leave, Moved};
 use crate::pairing::tests::{request, Paired};
-use crate::test_support::shared_home::{
-    account_access, account_key, free_listen, node_identity, DeviceHome,
-};
+use crate::test_support::shared_home::{account_access, account_key, node_identity, DeviceHome};
 use crate::{pair_device, recorded_devices, DevicePeer, HomeDesk};
 
 async fn reads(node: &Node, reader: &identity::Did, doc: &str) -> anyhow::Result<bool> {
@@ -42,7 +40,7 @@ async fn a_backup_learns_the_new_holder_and_observes_revocation() -> anyhow::Res
         &p.active_home.data,
         &p.active,
         &p.owner,
-        &request(c.identity.did(), Some(free_listen()?)),
+        &request(c.identity.did(), Some(c.reserve_listen()?)),
     )
     .await?;
     let key = pairing.device_key();

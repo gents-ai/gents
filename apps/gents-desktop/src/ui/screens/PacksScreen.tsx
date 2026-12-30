@@ -211,6 +211,7 @@ export function PacksScreen({
           Drop a .pack file to review and install it
         </div>
       )}
+      {packs.question}
       <PackInstallReview
         key={packs.opened}
         request={local ? packs.review : null}

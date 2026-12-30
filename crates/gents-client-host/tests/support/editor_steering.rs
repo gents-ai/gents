@@ -7,6 +7,7 @@ use std::path::Path;
 pub struct Context<'a> {
     pub root: &'a Path,
     pub node_did: &'a str,
+    pub agent_did: &'a str,
     pub session: &'a str,
     pub original_doc_id: &'a str,
     pub client_did: &'a str,
@@ -30,6 +31,7 @@ pub async fn verify(
     let Context {
         root,
         node_did,
+        agent_did,
         session,
         original_doc_id,
         client_did,
@@ -123,8 +125,9 @@ pub async fn verify(
         ensure!(
             child.caused_by_parent_request_doc_id.as_deref() == Some(original_doc_id)
                 && child.runtime_source_request_id.as_deref() == Some(active.request_id.as_str())
-                && child.runtime_issuer_did.as_deref() == Some(node_did)
-                && child.admission_signer_did.as_deref() == Some(node_did),
+                && child.agent_did.as_deref() == Some(agent_did)
+                && child.runtime_issuer_did.as_deref() == Some(agent_did)
+                && child.admission_signer_did.as_deref() == Some(agent_did),
             "Goal did not continue from the steered physical request"
         );
         let result = access.execute(&format!(

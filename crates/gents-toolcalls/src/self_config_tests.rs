@@ -3049,7 +3049,7 @@ async fn engineer_configures_targets_executions_and_itself_but_cannot_lock_out()
     .unwrap_err();
     assert!(
         refused.contains("drop existing settings from these Tools: agents.target_ids")
-            && refused.contains("allow-drop"),
+            && refused.contains("allow_drop"),
         "{refused}"
     );
     ok(config_call(

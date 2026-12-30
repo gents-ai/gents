@@ -171,8 +171,52 @@ enum SchemaCommandError {
         collection: String,
         missing: Vec<gents_store::config_client::schema_gate::SchemaPermission>,
     },
+    #[error("{}", collection_not_found_message(.collection, .available.as_ref().map(|(names, extra)| (names.as_slice(), *extra))))]
+    CollectionNotFound {
+        collection: String,
+        available: Option<(Vec<String>, usize)>,
+    },
     #[error(fmt = gents_protocol::error_chain::held)]
     Other(#[from] anyhow::Error),
+}
+
+fn collection_not_found_message(collection: &str, available: Option<(&[String], usize)>) -> String {
+    match available {
+        Some(([], _)) => format!(
+            "collection {collection:?} not found; no application collections are installed yet. Use schema collection list (or options.scope = \"all\" to include runtime collections)"
+        ),
+        Some((names, extra)) => {
+            let suffix = if extra > 0 {
+                format!(" (and {extra} more)")
+            } else {
+                String::new()
+            };
+            format!(
+                "collection {collection:?} not found; available application collections: {}{suffix}. Use schema collection list (or options.scope = \"all\" for runtime collections)",
+                names.join(", ")
+            )
+        }
+        None => format!(
+            "collection {collection:?} not found; use schema collection list (or options.scope = \"all\" for runtime collections) to inspect installed collections"
+        ),
+    }
+}
+
+async fn collection_not_found(access: &ConfigAccess, name: &str) -> SchemaCommandError {
+    const MAX_LISTED: usize = 20;
+    let available = access.collection_names().await.ok().map(|names| {
+        let mut app: Vec<String> = names
+            .into_iter()
+            .filter(|n| !gents_store::schema::catalog::is_runtime_collection(n))
+            .collect();
+        let extra = app.len().saturating_sub(MAX_LISTED);
+        app.truncate(MAX_LISTED);
+        (app, extra)
+    });
+    SchemaCommandError::CollectionNotFound {
+        collection: name.to_owned(),
+        available,
+    }
 }
 
 fn format_missing_permissions(
@@ -196,7 +240,8 @@ impl SchemaCommandError {
             | Self::Sdl(_)
             | Self::View(_)
             | Self::ViewChange(_)
-            | Self::MigrationPermissionRefused { .. } => self,
+            | Self::MigrationPermissionRefused { .. }
+            | Self::CollectionNotFound { .. } => self,
         }
     }
 
@@ -207,7 +252,8 @@ impl SchemaCommandError {
             | Self::Sdl(_)
             | Self::View(_)
             | Self::ViewChange(_)
-            | Self::MigrationPermissionRefused { .. } => anyhow::Error::new(self),
+            | Self::MigrationPermissionRefused { .. }
+            | Self::CollectionNotFound { .. } => anyhow::Error::new(self),
         }
     }
 }
@@ -289,6 +335,11 @@ fn view_change_failure(error: gents_store::config_client::SchemaViewError) -> Sc
     }
 }
 
+enum CleanupTarget {
+    Ready(Value),
+    Refused(CleanupRefusal),
+    NotFound(SchemaCommandError),
+}
 /// Why an application collection cannot be emptied or removed yet.
 #[derive(Debug, thiserror::Error)]
 enum CleanupRefusal {
@@ -411,7 +462,7 @@ impl SchemaTool {
 
     /// How the calling agent writes to the collections it just created.
     async fn write_access(&self, collections: &[String]) -> Option<Value> {
-        let (agent_did, _holds_tools) = self.caller.as_ref()?;
+        let (agent_did, holds_tools) = self.caller.as_ref()?;
         let datastore = crate::builtin::defra_write::load_caller_datastore(
             &self.access,
             &self.node_did,
@@ -422,23 +473,21 @@ impl SchemaTool {
             datastore.as_ref(),
             collections,
             true,
+            *holds_tools,
         ))
     }
 
     /// The application collection `name` and what emptying or removing it
     /// loses. Emptying leaves every reference intact, so its users are listed
     /// in the loss; removal is refused while any remain.
-    async fn cleanup_target(
-        &self,
-        name: &str,
-        remove: bool,
-    ) -> Result<std::result::Result<Value, CleanupRefusal>> {
+    async fn cleanup_target(&self, name: &str, remove: bool) -> Result<CleanupTarget> {
         ensure_application_collection(name)?;
         let access = &self.access;
-        let current = access
-            .collection_version(name)
-            .await?
-            .context("collection not found; use collection list")?;
+        let Some(current) = access.collection_version(name).await? else {
+            return Ok(CleanupTarget::NotFound(
+                collection_not_found(access, name).await,
+            ));
+        };
         let users = gents_pack::pack::collection_ownership::application_collection_users(
             access,
             self.home.as_deref(),
@@ -448,7 +497,7 @@ impl SchemaTool {
         )
         .await?;
         if remove && !users.is_empty() {
-            return Ok(Err(CleanupRefusal::InUse {
+            return Ok(CleanupTarget::Refused(CleanupRefusal::InUse {
                 collection: name.to_owned(),
                 users,
             }));
@@ -467,7 +516,7 @@ impl SchemaTool {
             .filter(|row| row["_deleted"].as_bool() == Some(true))
             .count();
         if remove && documents > 0 {
-            return Ok(Err(CleanupRefusal::NotEmpty {
+            return Ok(CleanupTarget::Refused(CleanupRefusal::NotEmpty {
                 collection: name.to_owned(),
                 documents,
                 deleted_documents,
@@ -503,7 +552,9 @@ impl SchemaTool {
         if !current["Policy"].is_null() {
             loss["documents_note"] = json!("This collection has a document policy: the count covers only documents you can read, while cleanup removes every document.");
         }
-        Ok(Ok(json!({"VersionID": current["VersionID"], "loss": loss})))
+        Ok(CleanupTarget::Ready(
+            json!({"VersionID": current["VersionID"], "loss": loss}),
+        ))
     }
 
     async fn execute(
@@ -639,9 +690,11 @@ impl SchemaTool {
                 return Ok(Ok(listed));
             }
             ["collection", "get"] => {
-                return Ok(Ok(
-                    json!({"collection":access.collection_version(target()?).await?.context("collection not found; use collection list")?}),
-                ))
+                let name = target()?;
+                let Some(collection) = access.collection_version(name).await? else {
+                    return Ok(Err(collection_not_found(access, name).await));
+                };
+                return Ok(Ok(json!({"collection": collection})));
             }
             ["version", "list"] => {
                 let versions = access.collection_versions().await?;
@@ -777,10 +830,9 @@ impl SchemaTool {
             ["collection", "update" | "materialize"] => {
                 let name = target()?;
                 ensure_application_collection(name)?;
-                let current = access
-                    .collection_version(name)
-                    .await?
-                    .context("collection not found; use collection list")?;
+                let Some(current) = access.collection_version(name).await? else {
+                    return Ok(Err(collection_not_found(access, name).await));
+                };
                 if words[1] == "update" {
                     validate_patch(name, option("patch")?)?;
                     if let Err(error @ gents_store::config_client::SchemaViewError::Refused(_)) =
@@ -793,8 +845,9 @@ impl SchemaTool {
             }
             ["collection", "empty" | "remove"] => {
                 match self.cleanup_target(target()?, words[1] == "remove").await? {
-                    Ok(before) => before,
-                    Err(refusal) => {
+                    CleanupTarget::Ready(before) => before,
+                    CleanupTarget::NotFound(error) => return Ok(Err(error)),
+                    CleanupTarget::Refused(refusal) => {
                         let message = refusal.to_string();
                         *refused = Some(refusal);
                         bail!(message)
@@ -1286,6 +1339,8 @@ impl SchemaTool {
                         "required_permissions": required_permissions,
                         "action": "Ask the node administrator to grant the missing node permissions, then retry the update.",
                     })
+                } else if let SchemaCommandError::CollectionNotFound { .. } = &failure {
+                    json!({"tool":DB_TOOL_NAME,"args":{"argv":["schema","collection","list"]}})
                 } else if let SchemaCommandError::View(error) = &failure {
                     view_recovery(error, args)
                 } else if let SchemaCommandError::ViewChange(_) = &failure {

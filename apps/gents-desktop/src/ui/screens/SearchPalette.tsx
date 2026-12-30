@@ -385,6 +385,9 @@ function PaletteBody({
   };
   const scopeOff = useRef<HTMLButtonElement>(null);
   const listId = useId();
+  /* a name in a key can hold spaces and quotes, which an id can't */
+  const idOf = (key: string) =>
+    `${listId}-${key.replace(/[\s"%]/g, (c) => `%${c.charCodeAt(0)}`)}`;
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     setChoice(null);
@@ -556,7 +559,7 @@ function PaletteBody({
           role="combobox"
           aria-expanded
           aria-controls={listId}
-          aria-activedescendant={current ? `${listId}-${current.key}` : undefined}
+          aria-activedescendant={current ? idOf(current.key) : undefined}
           aria-label="Search"
           aria-describedby={previewed ? `${listId}-to-preview` : undefined}
           className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
@@ -611,7 +614,7 @@ function PaletteBody({
               {offers.map((offer) => (
                 <SmallRow
                   key={offer}
-                  id={`${listId}-filter:${offer}`}
+                  id={idOf(`filter:${offer}`)}
                   itemKey={`filter:${offer}`}
                   active={current?.key === `filter:${offer}`}
                   onHover={() =>
@@ -637,7 +640,7 @@ function PaletteBody({
               {g.entries.map((e) => (
                 <Row
                   key={e.key}
-                  id={`${listId}-${e.key}`}
+                  id={idOf(e.key)}
                   entry={e}
                   active={e === current}
                   onHover={() => setActive(flat.indexOf(e))}
@@ -646,7 +649,7 @@ function PaletteBody({
               ))}
               {g.more > 0 && (
                 <SmallRow
-                  id={`${listId}-more:${g.kind}`}
+                  id={idOf(`more:${g.kind}`)}
                   itemKey={`more:${g.kind}`}
                   active={current?.key === `more:${g.kind}`}
                   onHover={() =>

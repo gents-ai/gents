@@ -75,16 +75,28 @@ const loadedRows = (page: Page) =>
     .locator("[data-transcript-list]")
     .evaluate((list) => Number(list.getAttribute("data-rows")));
 
-/* older pages read until the transcript holds more than `rows`: each wheel
-   lands before the next, so the rows read depend on the wheels sent, not on
-   how fast the page draws them */
 async function loadRows(page: Page, rows: number) {
   const scroller = page.locator('[data-slot="scroll-area-viewport"][data-following]');
   await page.getByTestId("transcript-panel").hover();
-  for (let wheel = 0; wheel < 80 && (await loadedRows(page)) <= rows; wheel += 1) {
-    await page.mouse.wheel(0, -1500);
-    await scrollAtRest(scroller);
-  }
+  await page.mouse.wheel(0, -1500);
+  await scroller.evaluate(async (element, rows) => {
+    let lastCount = -1;
+    let idleFrames = 0;
+    for (let frame = 0; frame < 600 && idleFrames < 120; frame += 1) {
+      const list = element.querySelector("[data-transcript-list]");
+      const count = list ? Number(list.getAttribute("data-rows")) : 0;
+      if (count > rows) return;
+      if (count !== lastCount) {
+        lastCount = count;
+        idleFrames = 0;
+      } else {
+        idleFrames += 1;
+      }
+      element.scrollTop = 0;
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+  }, rows);
+  await scrollAtRest(scroller);
 }
 
 test("a long transcript shows no blank row while the reader scrolls up", async ({
@@ -124,19 +136,21 @@ test("a jump to a far part of a long transcript shows no blank row", async ({
   await loadRows(page, 200);
   await watchBlank(page);
   expect(await loadedRows(page)).toBeGreaterThan(200);
+  const scroller = page.locator('[data-slot="scroll-area-viewport"][data-following]');
 
   for (const fraction of [0.5, 0.1, 0.8, 0.05]) {
-    const gaps = await page.evaluate(async (fraction) => {
+    const from = await page.evaluate(async (fraction) => {
       const scroller = document
         .querySelector('[data-testid="transcript-panel"]')!
         .closest<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
-      const from = window.__painted!.length;
+      const start = window.__painted!.length;
       scroller.scrollTop = fraction * (scroller.scrollHeight - scroller.clientHeight);
       for (let i = 0; i < 12; i += 1)
         await new Promise((r) => requestAnimationFrame(r));
-      return window.__painted!.slice(from);
+      return start;
     }, fraction);
+    await scrollAtRest(scroller);
+    const gaps = await page.evaluate((start) => window.__painted!.slice(start), from);
     expect(gaps.filter((gap) => gap > 2)).toEqual([]);
-    await page.waitForTimeout(400);
   }
 });

@@ -524,6 +524,10 @@ class Selection(unittest.TestCase):
                          ["unit", "mobile-perf", *(["browser"] * gate.BROWSER_SHARDS)])
         self.assertFalse(any("perf:mobile" in command for command in gate.TS_JOBS["ts-unit"]))
         self.assertTrue(any("perf:mobile" in command for command in gate.TS_JOBS["ts-mobile-perf"]))
+        # One unit proves the production build; the browser units don't use it.
+        built = [job for job, commands in gate.TS_JOBS.items()
+                 if "npm --prefix apps/gents-desktop run build" in commands]
+        self.assertEqual(built, ["ts-unit"])
         desktop_ui = workflow_jobs(CI)["desktop-ui"]
         self.assertIn("contains(fromJSON(needs.plan.outputs.jobs), 'ts-mobile-perf')", desktop_ui)
         self.assertIn("if: matrix.suite != 'unit'", desktop_ui)

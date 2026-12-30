@@ -166,7 +166,7 @@ impl ConfigCommandTool {
         let (allow_drop, rest) = extract_allow_drop(&rest)?;
         anyhow::ensure!(
             allow_drop.is_empty() || target == SelfConfigTarget::Tools,
-            "allow-drop applies only to tools"
+            "allow_drop applies only to tools"
         );
         let (shared_ack, rest) = extract_shared(&rest)?;
         anyhow::ensure!(
@@ -382,7 +382,7 @@ impl ConfigCommandTool {
                             let mut options = serde_json::Map::new();
                             if !allow_drop_for_guidance.is_empty() {
                                 options.insert(
-                                    "allow-drop".into(),
+                                    "allow_drop".into(),
                                     json!(allow_drop_for_guidance.into_iter().collect::<Vec<_>>()),
                                 );
                             }

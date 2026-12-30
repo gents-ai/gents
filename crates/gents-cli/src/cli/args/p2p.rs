@@ -240,7 +240,11 @@ pub(crate) struct P2pNetworkRegisterArgs {
     #[arg(long = "template", value_name = "TEMPLATE")]
     pub(crate) templates: Vec<String>,
     /// Network / fleet id. Defaults to "default".
-    #[arg(long = "network", value_name = "NETWORK_ID")]
+    #[arg(
+        long,
+        value_name = "NETWORK_ID",
+        value_parser = gents_host::args::parse_network_id
+    )]
     pub(crate) network_id: Option<String>,
 }
 
