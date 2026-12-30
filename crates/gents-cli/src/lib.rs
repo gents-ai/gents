@@ -69,7 +69,7 @@ const ROOT_HELP_TEMPLATE: &str = "\
   automation  Goals, tasks and plugin jobs
   config      Agents, backends, tools, MCP services and packs
   export      Export scrubbed session datasets for SFT and LoRA training
-  import      Import local Claude, Codex and Antigravity history and config
+  import      Import local agent history and configuration
   migrate     Inspect or run a staged store migration for an offline home
   runtime     Run, install, diagnose and reset the local runtime
   sessions    List, show and fork sessions

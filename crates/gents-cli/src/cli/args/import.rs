@@ -1,11 +1,28 @@
 use std::path::PathBuf;
 
 use clap::{Args, Subcommand};
+use gents_tools::external_import::registered_adapters;
+use gents_tools::external_import::types::ExternalSource;
+
+const OMP_SYNC: &str = "For Oh My Pi, schedule `gents import sync --source omp` to import new and updated conversations.";
+
+fn preview_about() -> String {
+    let sources = registered_adapters()
+        .iter()
+        .map(|adapter| format!("{} ({})", adapter.display_name(), adapter.source().as_str()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("Preview local data from {sources} without writing")
+}
+
+fn source_help() -> String {
+    let sources = ExternalSource::ALL.map(ExternalSource::as_str).join(", ");
+    format!("Sources to scan (repeatable: {sources}). Defaults to all sources.")
+}
 
 #[derive(Subcommand)]
 pub(crate) enum ImportCommand {
-    /// Discover local Claude Code, Codex, Antigravity, and Grok CLI data without writing
-    #[command(alias = "scan")]
+    #[command(alias = "scan", about = preview_about())]
     Preview(ImportRunArgs),
     /// Import discovered environment configuration and/or conversation history
     Apply(ImportApplyArgs),
@@ -14,6 +31,7 @@ pub(crate) enum ImportCommand {
     /// Show stored ExternalImportCursor counts by source and status
     Status(ImportStatusArgs),
     /// Manage session-end auto-sync hooks for Claude Code, Codex CLI, and Grok CLI
+    #[command(after_help = OMP_SYNC)]
     Hook {
         #[command(subcommand)]
         command: ImportHookCommand,
@@ -23,6 +41,7 @@ pub(crate) enum ImportCommand {
 #[derive(Subcommand)]
 pub(crate) enum ImportHookCommand {
     /// Install session-end auto-sync hooks for external agent CLIs
+    #[command(after_help = OMP_SYNC)]
     Install(ImportHookArgs),
     /// Show whether session-end auto-sync hooks are installed
     Status(ImportHookArgs),
@@ -63,8 +82,7 @@ pub(crate) struct ImportCommonArgs {
     pub(crate) graphql: Option<String>,
     #[arg(long)]
     pub(crate) node_did: Option<String>,
-    /// Sources to scan (repeatable: claude, codex, agy, grok, omp). Defaults to all sources.
-    #[arg(long = "source", value_name = "SOURCE")]
+    #[arg(long = "source", value_name = "SOURCE", help = source_help())]
     pub(crate) sources: Vec<String>,
     /// Import environment config only (skills, workspace roots, HTTP MCPs, opt-in agents)
     #[arg(long, conflicts_with = "history_only")]
