@@ -1,15 +1,20 @@
 use std::io::{self, Write};
 
 use ratatui::backend::{Backend, ClearType, CrosstermBackend, WindowSize};
-use ratatui::buffer::Cell;
+use ratatui::buffer::{Cell, CellWidth};
 use ratatui::layout::{Position, Size};
 
 /// Ratatui's crossterm backend, drawing the second column of an emoji with U+FE0F before the
 /// emoji. Its diff sends that column afterwards, where crossterm takes it for the next one and
-/// does not move the cursor, so it and the rest of the run land a column right (ratatui#2651).
-pub(crate) struct Screen<W: Write>(pub(crate) CrosstermBackend<W>);
+/// does not move the cursor, so it and the rest of the run land a column right.
+pub(crate) struct Screen<W>(pub(crate) CrosstermBackend<W>)
+where
+    W: Write;
 
-impl<W: Write> Screen<W> {
+impl<W> Screen<W>
+where
+    W: Write,
+{
     pub(crate) fn new(out: W) -> Self {
         Self(CrosstermBackend::new(out))
     }
@@ -26,7 +31,7 @@ fn second_column_first<'a>(
         }
         let cell = cells.next()?;
         let (x, y, drawn) = cell;
-        if drawn.symbol().contains('\u{FE0F}') {
+        if drawn.symbol().contains('\u{FE0F}') && drawn.cell_width() > 1 {
             if let Some(second) = cells.next_if(|next| next.0 == x + 1 && next.1 == y) {
                 held = Some(cell);
                 return Some(second);
@@ -36,7 +41,10 @@ fn second_column_first<'a>(
     })
 }
 
-impl<W: Write> Backend for Screen<W> {
+impl<W> Backend for Screen<W>
+where
+    W: Write,
+{
     type Error = io::Error;
 
     fn draw<'a, I>(&mut self, content: I) -> io::Result<()>
@@ -62,7 +70,10 @@ impl<W: Write> Backend for Screen<W> {
         self.0.get_cursor_position()
     }
 
-    fn set_cursor_position<P: Into<Position>>(&mut self, position: P) -> io::Result<()> {
+    fn set_cursor_position<P>(&mut self, position: P) -> io::Result<()>
+    where
+        P: Into<Position>,
+    {
         self.0.set_cursor_position(position)
     }
 
@@ -102,7 +113,7 @@ mod tests {
 
     const WIDTH: u16 = 64;
 
-    /// What a terminal shows right of the first column after the frames are drawn over each other.
+    /// The characters a terminal shows after the frames are drawn over each other.
     fn shown(frames: &[&str]) -> String {
         let mut sent = Vec::new();
         let viewport = Viewport::Fixed(Rect::new(0, 0, WIDTH, 1));
@@ -121,7 +132,7 @@ mod tests {
         let mut parser: Processor = Processor::new();
         parser.advance(&mut term, &sent);
         let row = &term.grid()[Line(0)];
-        let text: String = (1..WIDTH.into()).map(|at| row[Column(at)].c).collect();
+        let text: String = (0..WIDTH.into()).map(|at| row[Column(at)].c).collect();
         text.trim_end().to_owned()
     }
 
@@ -130,13 +141,20 @@ mod tests {
         let before = "the queue was waiting for several long builds to finish now";
         // The emulator counts the first emoji as two columns and the second as one, which
         // terminals disagree on: the old text under the second column goes either way.
-        for emoji in ["\u{2B50}\u{FE0F}", "\u{1F5E3}\u{FE0F}"] {
+        for (emoji, drawn) in [
+            ("\u{2B50}\u{FE0F}", '\u{2B50}'),
+            ("\u{1F5E3}\u{FE0F}", '\u{1F5E3}'),
+        ] {
             let after = format!("{emoji} Jody: the big builds wait");
             assert_eq!(
                 shown(&[before, &after]),
-                "  Jody: the big builds wait",
-                "{emoji}"
+                format!("{drawn}  Jody: the big builds wait")
             );
         }
+        // A narrow cell with U+FE0F has no second column to move.
+        assert_eq!(
+            shown(&[before, "a\u{FE0F}\u{2B50}\u{FE0F} Jody"]),
+            "a\u{2B50}  Jody"
+        );
     }
 }
