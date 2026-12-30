@@ -572,14 +572,8 @@ async fn serve_foreground(
         .data_dir
         .clone()
         .unwrap_or_else(|| default_data_dir(&home_dir));
-    anyhow::ensure!(
-        nuclei::fs::metadata(&data_dir)
-            .await
-            .is_ok_and(|metadata| metadata.is_dir()),
-        "the initialized data directory {} is unavailable",
-        data_dir.display()
-    );
-    gents_store::local::backend_protection::refuse_other_lineage(&data_dir)?;
+    let needs_staged_migration =
+        gents_store::local::store_migration::admit_startup_store(&data_dir)?;
     let prune_home = home_dir.clone();
     match nuclei::task::spawn_blocking(move || {
         gents_service::service_update::prune_stale_updates_on_startup(&prune_home)
@@ -615,7 +609,7 @@ async fn serve_foreground(
     let store_open_started = Instant::now();
     // A previous runtime of this home that is still shutting down is awaited
     // for as long as its own shutdown may take.
-    let store_lock = gents_store::local::home::acquire_store(
+    let store_lock = gents_store::local::home::acquire_store_at(
         &home_dir,
         &data_dir,
         gents::runtime::shutdown::agent_drain_budget()
@@ -657,7 +651,45 @@ async fn serve_foreground(
         }
     };
     let backend_store_key =
-        gents_store::local::store_key::open_home_store_key(&home_dir, &data_dir).await?;
+        Arc::new(gents_store::local::store_key::open_home_store_key(&home_dir, &data_dir).await?);
+    let node_name = args
+        .node_name
+        .clone()
+        .or_else(|| init_config.as_ref().map(|config| config.node_name.clone()))
+        .unwrap_or_else(|| DEFAULT_NODE_NAME.to_string());
+    let preloaded_identity = if needs_staged_migration {
+        let server_identity =
+            resolve_server_identity(&args, init_config.as_ref(), &home_dir, &node_name)?;
+        let migration_ctx = gents_store::local::store_migration::MigrationExecutionContext {
+            store_key: Arc::clone(&backend_store_key),
+            node_identity: Arc::clone(&server_identity.identity),
+            user_custody_held: true,
+            unreachable_owner_policy:
+                gents_store::local::store_migration::UnreachableOwnerPolicy::FailClosed,
+        };
+        if let Some(report) = gents_store::local::store_migration::execute_staged_migration(
+            &data_dir,
+            &store_lock,
+            gents_store::local::store_migration::InvocationMode::AutomaticOnStart,
+            &migration_ctx,
+        )
+        .await?
+        {
+            tracing::info!(
+                home = %home_dir.display(),
+                from_lineage = report.from_lineage,
+                to_lineage = report.to_lineage,
+                durable_docs = report.durable_docs_migrated,
+                extracted_attachments = report.extracted_attachments,
+                phase2_patches = report.phase2_patches_applied,
+                verify = ?report.verify_outcome,
+                "completed automatic staged store migration on startup"
+            );
+        }
+        Some(server_identity)
+    } else {
+        None
+    };
     let protected_backend = gents_store::local::backend_protection::ProtectedBackendStore::open(
         &data_dir,
         &backend_store_key,
@@ -717,13 +749,10 @@ async fn serve_foreground(
     let local_hostname = gents_protocol::host::hostname()
         .map(|host| host.to_string_lossy().to_string())
         .unwrap_or_else(|_| "unknown".to_string());
-    let node_name = args
-        .node_name
-        .clone()
-        .or_else(|| init_config.as_ref().map(|config| config.node_name.clone()))
-        .unwrap_or_else(|| DEFAULT_NODE_NAME.to_string());
-    let server_identity =
-        resolve_server_identity(&args, init_config.as_ref(), &home_dir, &node_name)?;
+    let server_identity = match preloaded_identity {
+        Some(identity) => identity,
+        None => resolve_server_identity(&args, init_config.as_ref(), &home_dir, &node_name)?,
+    };
     let identity = server_identity.identity;
     let protected_backend = protected_backend
         .check_compatibility(&backend_store_key, args.transport_account.as_ref())
