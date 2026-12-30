@@ -53,7 +53,7 @@ impl AgentDaemon {
             .await;
             return Ok(());
         }
-        if let Err(error) = terminalize_request(
+        match terminalize_request(
             lifecycle,
             stream_writer,
             RequestTerminalOutcome::Completed,
@@ -61,10 +61,14 @@ impl AgentDaemon {
         )
         .await
         {
-            record_current_request_outcome("terminalization_failed");
-            record_current_failure_class(&error);
-            tracing::error!(request_id = %request.request_id, error = %gents_protocol::failure_text::BoundedErrorChain(error.as_ref()),
-                "failed to atomically terminalize completed request and response");
+            Ok(true) => self.spawn_session_recap_generation(request),
+            Ok(false) => {}
+            Err(error) => {
+                record_current_request_outcome("terminalization_failed");
+                record_current_failure_class(&error);
+                tracing::error!(request_id = %request.request_id, error = %gents_protocol::failure_text::BoundedErrorChain(error.as_ref()),
+                    "failed to atomically terminalize completed request and response");
+            }
         }
         Ok(())
     }

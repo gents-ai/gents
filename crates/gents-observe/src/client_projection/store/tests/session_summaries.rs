@@ -14,6 +14,7 @@ fn session(
     }))
     .unwrap();
     session.observation = active.map(|at| SessionObservation {
+        recap: None,
         reply_preview: None,
         last_activity_at: at.into(),
         preview: None,

@@ -1036,6 +1036,11 @@ pub(super) fn touched_observation(
     now: &str,
 ) -> gents_protocol::session::SessionObservation {
     gents_protocol::session::SessionObservation {
+        recap: row
+            .session
+            .observation
+            .as_ref()
+            .and_then(|v| v.recap.clone()),
         reply_preview: row
             .session
             .observation

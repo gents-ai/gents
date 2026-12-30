@@ -248,7 +248,8 @@ private def sourceJson : CanonicalOutput.Source → String
         | .compaction => "compaction"
         | .compactionFallback => "compaction_fallback"
         | .title => "title"
-          | .accessReview => "access_review") ++
+          | .accessReview => "access_review"
+          | .recap => "recap") ++
        ",\"scope\":" ++ toString scope ++ ",\"turn\":" ++ toString turn ++
        ",\"attempt\":" ++ toString attempt)
   | .toolEffectArguments call => tagged "tool_effect_arguments" (",\"call\":" ++ toString call)

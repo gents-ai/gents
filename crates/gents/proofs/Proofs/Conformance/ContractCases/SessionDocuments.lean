@@ -424,8 +424,7 @@ def RowWire.ofModel (r : RequestFact) : RowWire :=
     terminalizedAt := r.terminalizedAt }
 
 def RowWire.toModel (r : RowWire) : RequestFact :=
-  { purpose := if r.purpose == RequestPurpose.titleAudit.toWire then .titleAudit
-      else if r.purpose == RequestPurpose.accessReview.toWire then .accessReview else .normal
+  { purpose := (RequestPurpose.fromWire? r.purpose).getD .normal
     scope := r.scope, agent := r.agent, createdAt := r.createdAt
     observed := ⟨r.docId, r.requestId, r.state⟩, terminalizedAt := r.terminalizedAt }
 

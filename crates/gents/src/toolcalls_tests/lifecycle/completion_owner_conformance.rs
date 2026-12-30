@@ -318,6 +318,7 @@ async fn drive_notification(name: &str, goal: Option<GoalStatus>) -> Notificatio
 
 async fn seed_session_head(access: &ConfigAccess, session: &str, request: &Value) {
     let observation = gents_protocol::session::SessionObservation {
+        recap: None,
         reply_preview: None,
         last_activity_at: request["created_at"].as_str().unwrap().to_owned(),
         preview: Some("background input".to_owned()),

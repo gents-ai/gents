@@ -113,6 +113,7 @@ async fn seed_stale_observation(access: &ConfigAccess, session: &str, names: &mu
     names.id(&doc, 999);
     names.id(&request, 999);
     let observation = gents_protocol::session::SessionObservation {
+        recap: None,
         last_activity_at: fixture_time(2),
         preview: None,
         reply_preview: None,
