@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use anyhow::{anyhow, Result};
+use futures::future::BoxFuture;
 use nuclei::sync::CancellationToken;
 use serde_json::{json, Value};
 
@@ -142,7 +143,6 @@ pub(crate) struct CancellingExecutor<'a> {
     pub(crate) token: CancellationToken,
 }
 
-#[async_trait::async_trait]
 impl TrialExecutor for CancellingExecutor<'_> {
     fn isolation(&self) -> Isolation {
         self.inner.isolation()
@@ -152,32 +152,42 @@ impl TrialExecutor for CancellingExecutor<'_> {
         self.inner.wants_script_key()
     }
 
-    async fn provision(&self, spec: &TrialSpec) -> TrialLocator {
-        self.inner.provision(spec).await
+    fn provision<'a>(&'a self, spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        self.inner.provision(spec)
     }
 
-    async fn discard(&self, trial_id: &str) {
-        self.inner.discard(trial_id).await;
+    fn discard<'a>(&'a self, trial_id: &'a str) -> BoxFuture<'a, ()> {
+        self.inner.discard(trial_id)
     }
 
-    async fn execute(&self, spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
-        let in_run = spec.script_key.as_ref().is_some_and(|key| {
-            trial_id_for(
-                &self.run_id,
-                &key.cell_label,
-                &key.case_id,
-                key.trial_index,
-                key.attempt,
-            ) == spec.trial_id
-        });
-        if in_run {
-            self.token.cancel();
-        }
-        self.inner.execute(spec, cancel).await
+    fn execute<'a>(
+        &'a self,
+        spec: &'a TrialSpec,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        Box::pin(async move {
+            let in_run = spec.script_key.as_ref().is_some_and(|key| {
+                trial_id_for(
+                    &self.run_id,
+                    &key.cell_label,
+                    &key.case_id,
+                    key.trial_index,
+                    key.attempt,
+                ) == spec.trial_id
+            });
+            if in_run {
+                self.token.cancel();
+            }
+            self.inner.execute(spec, cancel).await
+        })
     }
 
-    async fn recollect(&self, at: &TrialLocator, captures: &[Capture]) -> Option<TrialEvidence> {
-        self.inner.recollect(at, captures).await
+    fn recollect<'a>(
+        &'a self,
+        at: &'a TrialLocator,
+        captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        self.inner.recollect(at, captures)
     }
 }
 
@@ -186,7 +196,6 @@ pub(crate) struct CancelsFirstValidationRun<'a> {
     pub(crate) marked: AtomicBool,
 }
 
-#[async_trait::async_trait]
 impl TrialExecutor for CancelsFirstValidationRun<'_> {
     fn isolation(&self) -> Isolation {
         self.inner.isolation()
@@ -196,32 +205,42 @@ impl TrialExecutor for CancelsFirstValidationRun<'_> {
         self.inner.wants_script_key()
     }
 
-    async fn provision(&self, spec: &TrialSpec) -> TrialLocator {
-        self.inner.provision(spec).await
+    fn provision<'a>(&'a self, spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        self.inner.provision(spec)
     }
 
-    async fn discard(&self, trial_id: &str) {
-        self.inner.discard(trial_id).await;
+    fn discard<'a>(&'a self, trial_id: &'a str) -> BoxFuture<'a, ()> {
+        self.inner.discard(trial_id)
     }
 
-    async fn execute(&self, spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
-        let candidate = spec
-            .script_key
-            .as_ref()
-            .is_some_and(|key| key.cell_label == "candidate");
-        if candidate && !self.marked.swap(true, Ordering::SeqCst) {
-            let run_dir = spec
-                .trial_dir
-                .parent()
-                .and_then(Path::parent)
-                .expect("a trial home is <run dir>/trials/<trial_id>");
-            std::fs::write(run_dir.join(CANCEL_MARKER), b"").unwrap();
-        }
-        self.inner.execute(spec, cancel).await
+    fn execute<'a>(
+        &'a self,
+        spec: &'a TrialSpec,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        Box::pin(async move {
+            let candidate = spec
+                .script_key
+                .as_ref()
+                .is_some_and(|key| key.cell_label == "candidate");
+            if candidate && !self.marked.swap(true, Ordering::SeqCst) {
+                let run_dir = spec
+                    .trial_dir
+                    .parent()
+                    .and_then(Path::parent)
+                    .expect("a trial home is <run dir>/trials/<trial_id>");
+                std::fs::write(run_dir.join(CANCEL_MARKER), b"").unwrap();
+            }
+            self.inner.execute(spec, cancel).await
+        })
     }
 
-    async fn recollect(&self, at: &TrialLocator, captures: &[Capture]) -> Option<TrialEvidence> {
-        self.inner.recollect(at, captures).await
+    fn recollect<'a>(
+        &'a self,
+        at: &'a TrialLocator,
+        captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        self.inner.recollect(at, captures)
     }
 }
 
@@ -232,17 +251,17 @@ pub(crate) struct RevokeOnObservation {
     pub(crate) done: AtomicBool,
 }
 
-#[async_trait::async_trait]
 impl ObservationHook for RevokeOnObservation {
-    async fn on_state(&self, _state: &str, _session_id: Option<&str>) {
-        if self.done.swap(true, Ordering::SeqCst) {
-            return;
-        }
-        self.owner
-            .delete_actor_relationship("AgentRequest", &self.doc, "reader", &self.reader)
-            .await
-            .unwrap();
-        self.owner
+    fn on_state<'a>(&'a self, _state: &'a str, _session_id: Option<&'a str>) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            if self.done.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            self.owner
+                .delete_actor_relationship("AgentRequest", &self.doc, "reader", &self.reader)
+                .await
+                .unwrap();
+            self.owner
             .write(
                 "eval.test.signal_after_revoke",
                 &format!(
@@ -252,6 +271,7 @@ impl ObservationHook for RevokeOnObservation {
             )
             .await
             .unwrap();
+        })
     }
 }
 
@@ -260,14 +280,17 @@ pub(crate) struct DeadlineHook {
     pub(crate) interrupts: AtomicUsize,
 }
 
-#[async_trait::async_trait]
 impl ObservationHook for DeadlineHook {
-    async fn on_state(&self, _state: &str, _session_id: Option<&str>) {
-        self.states.fetch_add(1, Ordering::SeqCst);
+    fn on_state<'a>(&'a self, _state: &'a str, _session_id: Option<&'a str>) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            self.states.fetch_add(1, Ordering::SeqCst);
+        })
     }
 
-    async fn on_interrupt_requested(&self) {
-        self.interrupts.fetch_add(1, Ordering::SeqCst);
+    fn on_interrupt_requested<'a>(&'a self) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            self.interrupts.fetch_add(1, Ordering::SeqCst);
+        })
     }
 }
 
@@ -278,28 +301,37 @@ pub(crate) struct BudgetExecutor {
     pub(crate) peak: AtomicUsize,
 }
 
-#[async_trait::async_trait]
 impl TrialExecutor for BudgetExecutor {
     fn isolation(&self) -> Isolation {
         Isolation::Embedded
     }
 
-    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
-        default_trial_locator()
+    fn provision<'a>(&'a self, _spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        Box::pin(async move { default_trial_locator() })
     }
 
-    async fn execute(&self, spec: &TrialSpec, _cancel: CancellationToken) -> TrialEvidence {
-        let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
-        self.peak.fetch_max(active, Ordering::SeqCst);
-        let (send, receive) = nuclei::sync::oneshot::channel();
-        self.started.send((spec.trial_id.clone(), send)).unwrap();
-        receive.await.unwrap();
-        self.active.fetch_sub(1, Ordering::SeqCst);
-        passed_evidence()
+    fn execute<'a>(
+        &'a self,
+        spec: &'a TrialSpec,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        Box::pin(async move {
+            let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+            self.peak.fetch_max(active, Ordering::SeqCst);
+            let (send, receive) = nuclei::sync::oneshot::channel();
+            self.started.send((spec.trial_id.clone(), send)).unwrap();
+            receive.await.unwrap();
+            self.active.fetch_sub(1, Ordering::SeqCst);
+            passed_evidence()
+        })
     }
 
-    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
-        None
+    fn recollect<'a>(
+        &'a self,
+        _at: &'a TrialLocator,
+        _captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        Box::pin(async move { None })
     }
 }
 
@@ -307,24 +339,33 @@ pub(crate) struct CancelOnFirstExecute {
     pub(crate) run: CancellationToken,
 }
 
-#[async_trait::async_trait]
 impl TrialExecutor for CancelOnFirstExecute {
     fn isolation(&self) -> Isolation {
         Isolation::Embedded
     }
 
-    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
-        default_trial_locator()
+    fn provision<'a>(&'a self, _spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        Box::pin(async move { default_trial_locator() })
     }
 
-    async fn execute(&self, _spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
-        self.run.cancel();
-        cancel.cancelled().await;
-        passed_evidence()
+    fn execute<'a>(
+        &'a self,
+        _spec: &'a TrialSpec,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        Box::pin(async move {
+            self.run.cancel();
+            cancel.cancelled().await;
+            passed_evidence()
+        })
     }
 
-    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
-        None
+    fn recollect<'a>(
+        &'a self,
+        _at: &'a TrialLocator,
+        _captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        Box::pin(async move { None })
     }
 }
 
@@ -335,7 +376,6 @@ pub(crate) struct MarkOnFirstExecute {
     pub(crate) marked: AtomicBool,
 }
 
-#[async_trait::async_trait]
 impl TrialExecutor for MarkOnFirstExecute {
     fn isolation(&self) -> Isolation {
         self.inner.isolation()
@@ -345,19 +385,29 @@ impl TrialExecutor for MarkOnFirstExecute {
         self.inner.wants_script_key()
     }
 
-    async fn provision(&self, spec: &TrialSpec) -> TrialLocator {
-        self.inner.provision(spec).await
+    fn provision<'a>(&'a self, spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        self.inner.provision(spec)
     }
 
-    async fn execute(&self, spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
-        if !self.marked.swap(true, Ordering::SeqCst) {
-            request_cancel(&self.runs_dir, &self.run_id).unwrap();
-        }
-        self.inner.execute(spec, cancel).await
+    fn execute<'a>(
+        &'a self,
+        spec: &'a TrialSpec,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        Box::pin(async move {
+            if !self.marked.swap(true, Ordering::SeqCst) {
+                request_cancel(&self.runs_dir, &self.run_id).unwrap();
+            }
+            self.inner.execute(spec, cancel).await
+        })
     }
 
-    async fn recollect(&self, at: &TrialLocator, captures: &[Capture]) -> Option<TrialEvidence> {
-        self.inner.recollect(at, captures).await
+    fn recollect<'a>(
+        &'a self,
+        at: &'a TrialLocator,
+        captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        self.inner.recollect(at, captures)
     }
 }
 
@@ -366,35 +416,44 @@ pub(crate) struct MarkAfterComplete<'a> {
     pub(crate) runs_dir: PathBuf,
 }
 
-#[async_trait::async_trait]
 impl Recorder for MarkAfterComplete<'_> {
-    async fn create_trial(&self, owner: &str, identity: &TrialIdentity) -> Result<()> {
-        self.inner.create_trial(owner, identity).await
+    fn create_trial<'a>(
+        &'a self,
+        owner: &'a str,
+        identity: &'a TrialIdentity,
+    ) -> BoxFuture<'a, Result<()>> {
+        self.inner.create_trial(owner, identity)
     }
 
-    async fn append_verdict(
-        &self,
-        owner: &str,
+    fn append_verdict<'a>(
+        &'a self,
+        owner: &'a str,
         split: EvalSplit,
-        draft: &VerdictDraft,
-    ) -> Result<()> {
-        self.inner.append_verdict(owner, split, draft).await
+        draft: &'a VerdictDraft,
+    ) -> BoxFuture<'a, Result<()>> {
+        self.inner.append_verdict(owner, split, draft)
     }
 
-    async fn complete_trial(
-        &self,
-        owner: &str,
-        trial_id: &str,
-        completion: &TrialCompletion,
-    ) -> Result<()> {
-        self.inner
-            .complete_trial(owner, trial_id, completion)
-            .await?;
-        request_cancel(&self.runs_dir, "run-late").map(|_| ())
+    fn complete_trial<'a>(
+        &'a self,
+        owner: &'a str,
+        trial_id: &'a str,
+        completion: &'a TrialCompletion,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            self.inner
+                .complete_trial(owner, trial_id, completion)
+                .await?;
+            request_cancel(&self.runs_dir, "run-late").map(|_| ())
+        })
     }
 
-    async fn load_trials(&self, owner: &str, run_id: &str) -> Result<Vec<TrialRecord>> {
-        self.inner.load_trials(owner, run_id).await
+    fn load_trials<'a>(
+        &'a self,
+        owner: &'a str,
+        run_id: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<TrialRecord>>> {
+        self.inner.load_trials(owner, run_id)
     }
 }
 
@@ -404,29 +463,38 @@ pub(crate) struct MarksThenWaits {
     pub(crate) interrupted: AtomicBool,
 }
 
-#[async_trait::async_trait]
 impl TrialExecutor for MarksThenWaits {
     fn isolation(&self) -> Isolation {
         Isolation::Embedded
     }
 
-    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
-        default_trial_locator()
+    fn provision<'a>(&'a self, _spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        Box::pin(async move { default_trial_locator() })
     }
 
-    async fn execute(&self, _spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
-        request_cancel(&self.runs_dir, &self.run_id).unwrap();
-        if nuclei::time::timeout(STALL_CEILING, cancel.cancelled())
-            .await
-            .is_ok()
-        {
-            self.interrupted.store(true, Ordering::SeqCst);
-        }
-        passed_evidence()
+    fn execute<'a>(
+        &'a self,
+        _spec: &'a TrialSpec,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        Box::pin(async move {
+            request_cancel(&self.runs_dir, &self.run_id).unwrap();
+            if nuclei::time::timeout(STALL_CEILING, cancel.cancelled())
+                .await
+                .is_ok()
+            {
+                self.interrupted.store(true, Ordering::SeqCst);
+            }
+            passed_evidence()
+        })
     }
 
-    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
-        None
+    fn recollect<'a>(
+        &'a self,
+        _at: &'a TrialLocator,
+        _captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        Box::pin(async move { None })
     }
 }
 
@@ -436,50 +504,59 @@ pub(crate) struct DrainsSlowly {
     pub(crate) seen: Mutex<Vec<Option<String>>>,
 }
 
-#[async_trait::async_trait]
 impl TrialExecutor for DrainsSlowly {
     fn isolation(&self) -> Isolation {
         Isolation::Embedded
     }
 
-    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
-        default_trial_locator()
+    fn provision<'a>(&'a self, _spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        Box::pin(async move { default_trial_locator() })
     }
 
-    async fn execute(&self, _spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
-        request_cancel(&self.runs_dir, &self.run_id).unwrap();
-        let run_dir = self.runs_dir.join(&self.run_id);
-        if nuclei::time::timeout(STALL_CEILING, cancel.cancelled())
-            .await
-            .is_err()
-        {
-            panic!(
-                "the loop did not see the marker for {STALL_CEILING:?}: {:?}",
-                read_progress(&run_dir)
-            );
-        }
-        let first = read_progress(&run_dir)
-            .and_then(|progress| progress.holder)
-            .map(|holder| holder.written_at);
-        let second = match &first {
-            Some(first) => Some(
-                progress_when(&run_dir, "the heartbeat refreshes the holder", |progress| {
-                    progress
-                        .holder
-                        .as_ref()
-                        .map(|holder| holder.written_at.clone())
-                        .filter(|written_at| written_at > first)
-                })
-                .await,
-            ),
-            None => None,
-        };
-        self.seen.lock().unwrap().extend([first, second]);
-        passed_evidence()
+    fn execute<'a>(
+        &'a self,
+        _spec: &'a TrialSpec,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        Box::pin(async move {
+            request_cancel(&self.runs_dir, &self.run_id).unwrap();
+            let run_dir = self.runs_dir.join(&self.run_id);
+            if nuclei::time::timeout(STALL_CEILING, cancel.cancelled())
+                .await
+                .is_err()
+            {
+                panic!(
+                    "the loop did not see the marker for {STALL_CEILING:?}: {:?}",
+                    read_progress(&run_dir)
+                );
+            }
+            let first = read_progress(&run_dir)
+                .and_then(|progress| progress.holder)
+                .map(|holder| holder.written_at);
+            let second = match &first {
+                Some(first) => Some(
+                    progress_when(&run_dir, "the heartbeat refreshes the holder", |progress| {
+                        progress
+                            .holder
+                            .as_ref()
+                            .map(|holder| holder.written_at.clone())
+                            .filter(|written_at| written_at > first)
+                    })
+                    .await,
+                ),
+                None => None,
+            };
+            self.seen.lock().unwrap().extend([first, second]);
+            passed_evidence()
+        })
     }
 
-    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
-        None
+    fn recollect<'a>(
+        &'a self,
+        _at: &'a TrialLocator,
+        _captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        Box::pin(async move { None })
     }
 }
 
@@ -488,43 +565,52 @@ pub(crate) struct WatchesHeartbeat {
     pub(crate) seen: Mutex<Vec<String>>,
 }
 
-#[async_trait::async_trait]
 impl TrialExecutor for WatchesHeartbeat {
     fn isolation(&self) -> Isolation {
         Isolation::Embedded
     }
 
-    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
-        default_trial_locator()
+    fn provision<'a>(&'a self, _spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        Box::pin(async move { default_trial_locator() })
     }
 
-    async fn execute(&self, _spec: &TrialSpec, _cancel: CancellationToken) -> TrialEvidence {
-        let written_at = || {
-            read_progress(&self.run_dir)
-                .and_then(|progress| progress.slots.values().next().cloned())
-                .map(|slot| slot.written_at)
-                .unwrap_or_default()
-        };
-        let first = written_at();
-        let second = progress_when(
-            &self.run_dir,
-            "the heartbeat refreshes the slot",
-            |progress| {
-                progress
-                    .slots
-                    .values()
-                    .next()
-                    .map(|slot| slot.written_at.clone())
-                    .filter(|written_at| *written_at > first)
-            },
-        )
-        .await;
-        self.seen.lock().unwrap().extend([first, second]);
-        passed_evidence()
+    fn execute<'a>(
+        &'a self,
+        _spec: &'a TrialSpec,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        Box::pin(async move {
+            let written_at = || {
+                read_progress(&self.run_dir)
+                    .and_then(|progress| progress.slots.values().next().cloned())
+                    .map(|slot| slot.written_at)
+                    .unwrap_or_default()
+            };
+            let first = written_at();
+            let second = progress_when(
+                &self.run_dir,
+                "the heartbeat refreshes the slot",
+                |progress| {
+                    progress
+                        .slots
+                        .values()
+                        .next()
+                        .map(|slot| slot.written_at.clone())
+                        .filter(|written_at| *written_at > first)
+                },
+            )
+            .await;
+            self.seen.lock().unwrap().extend([first, second]);
+            passed_evidence()
+        })
     }
 
-    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
-        None
+    fn recollect<'a>(
+        &'a self,
+        _at: &'a TrialLocator,
+        _captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        Box::pin(async move { None })
     }
 }
 
@@ -533,26 +619,35 @@ pub(crate) struct StageReporting {
     pub(crate) seen: Mutex<Vec<Option<Progress>>>,
 }
 
-#[async_trait::async_trait]
 impl TrialExecutor for StageReporting {
     fn isolation(&self) -> Isolation {
         Isolation::Embedded
     }
 
-    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
-        default_trial_locator()
+    fn provision<'a>(&'a self, _spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        Box::pin(async move { default_trial_locator() })
     }
 
-    async fn execute(&self, spec: &TrialSpec, _cancel: CancellationToken) -> TrialEvidence {
-        spec.progress.stage_started("check");
-        let during = read_progress(&self.run_dir);
-        spec.progress.stage_ended("check");
-        self.seen.lock().unwrap().push(during);
-        passed_evidence()
+    fn execute<'a>(
+        &'a self,
+        spec: &'a TrialSpec,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        Box::pin(async move {
+            spec.progress.stage_started("check");
+            let during = read_progress(&self.run_dir);
+            spec.progress.stage_ended("check");
+            self.seen.lock().unwrap().push(during);
+            passed_evidence()
+        })
     }
 
-    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
-        None
+    fn recollect<'a>(
+        &'a self,
+        _at: &'a TrialLocator,
+        _captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        Box::pin(async move { None })
     }
 }
 
@@ -563,27 +658,36 @@ pub(crate) struct ReportsLive {
     pub(crate) second: LiveSnapshot,
 }
 
-#[async_trait::async_trait]
 impl TrialExecutor for ReportsLive {
     fn isolation(&self) -> Isolation {
         Isolation::Embedded
     }
 
-    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
-        default_trial_locator()
+    fn provision<'a>(&'a self, _spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        Box::pin(async move { default_trial_locator() })
     }
 
-    async fn execute(&self, spec: &TrialSpec, _cancel: CancellationToken) -> TrialEvidence {
-        assert!(spec.progress.attached(), "the loop watches every trial");
-        spec.progress.live(self.first.clone());
-        *self.seen.lock().unwrap() = read_progress(&self.run_dir)
-            .and_then(|progress| progress.slots.values().next().cloned());
-        spec.progress.live(self.second.clone());
-        passed_evidence()
+    fn execute<'a>(
+        &'a self,
+        spec: &'a TrialSpec,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        Box::pin(async move {
+            assert!(spec.progress.attached(), "the loop watches every trial");
+            spec.progress.live(self.first.clone());
+            *self.seen.lock().unwrap() = read_progress(&self.run_dir)
+                .and_then(|progress| progress.slots.values().next().cloned());
+            spec.progress.live(self.second.clone());
+            passed_evidence()
+        })
     }
 
-    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
-        None
+    fn recollect<'a>(
+        &'a self,
+        _at: &'a TrialLocator,
+        _captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        Box::pin(async move { None })
     }
 }
 
@@ -592,24 +696,33 @@ pub(crate) struct SettlesOnCancel {
     pub(crate) settled: AtomicU32,
 }
 
-#[async_trait::async_trait]
 impl TrialExecutor for SettlesOnCancel {
     fn isolation(&self) -> Isolation {
         Isolation::Embedded
     }
 
-    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
-        default_trial_locator()
+    fn provision<'a>(&'a self, _spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        Box::pin(async move { default_trial_locator() })
     }
 
-    async fn execute(&self, _spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
-        cancel.cancelled().await;
-        self.settled.fetch_add(1, Ordering::SeqCst);
-        passed_evidence()
+    fn execute<'a>(
+        &'a self,
+        _spec: &'a TrialSpec,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        Box::pin(async move {
+            cancel.cancelled().await;
+            self.settled.fetch_add(1, Ordering::SeqCst);
+            passed_evidence()
+        })
     }
 
-    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
-        None
+    fn recollect<'a>(
+        &'a self,
+        _at: &'a TrialLocator,
+        _captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        Box::pin(async move { None })
     }
 }
 
@@ -618,7 +731,6 @@ pub(crate) struct DiscardingExecutor {
     pub(crate) discarded: Mutex<Vec<String>>,
 }
 
-#[async_trait::async_trait]
 impl TrialExecutor for DiscardingExecutor {
     fn isolation(&self) -> Isolation {
         self.inner.isolation()
@@ -628,23 +740,33 @@ impl TrialExecutor for DiscardingExecutor {
         self.inner.wants_script_key()
     }
 
-    async fn provision(&self, spec: &TrialSpec) -> TrialLocator {
-        self.inner.provision(spec).await
+    fn provision<'a>(&'a self, spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        self.inner.provision(spec)
     }
 
-    async fn discard(&self, trial_id: &str) {
-        self.discarded
-            .lock()
-            .expect("the discard log")
-            .push(trial_id.to_owned());
+    fn discard<'a>(&'a self, trial_id: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            self.discarded
+                .lock()
+                .expect("the discard log")
+                .push(trial_id.to_owned());
+        })
     }
 
-    async fn execute(&self, spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
-        self.inner.execute(spec, cancel).await
+    fn execute<'a>(
+        &'a self,
+        spec: &'a TrialSpec,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        self.inner.execute(spec, cancel)
     }
 
-    async fn recollect(&self, at: &TrialLocator, captures: &[Capture]) -> Option<TrialEvidence> {
-        self.inner.recollect(at, captures).await
+    fn recollect<'a>(
+        &'a self,
+        at: &'a TrialLocator,
+        captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        self.inner.recollect(at, captures)
     }
 }
 
@@ -683,36 +805,51 @@ impl<'a> FaultingRecorder<'a> {
     }
 }
 
-#[async_trait::async_trait]
 impl Recorder for FaultingRecorder<'_> {
-    async fn create_trial(&self, owner: &str, identity: &TrialIdentity) -> Result<()> {
-        self.enter("create_trial", &identity.trial_id)?;
-        self.inner.create_trial(owner, identity).await
+    fn create_trial<'a>(
+        &'a self,
+        owner: &'a str,
+        identity: &'a TrialIdentity,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            self.enter("create_trial", &identity.trial_id)?;
+            self.inner.create_trial(owner, identity).await
+        })
     }
 
-    async fn append_verdict(
-        &self,
-        owner: &str,
+    fn append_verdict<'a>(
+        &'a self,
+        owner: &'a str,
         split: EvalSplit,
-        draft: &VerdictDraft,
-    ) -> Result<()> {
-        self.enter("append_verdict", &draft.trial_id)?;
-        self.inner.append_verdict(owner, split, draft).await
+        draft: &'a VerdictDraft,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            self.enter("append_verdict", &draft.trial_id)?;
+            self.inner.append_verdict(owner, split, draft).await
+        })
     }
 
-    async fn complete_trial(
-        &self,
-        owner: &str,
-        trial_id: &str,
-        completion: &TrialCompletion,
-    ) -> Result<()> {
-        self.enter("complete_trial", trial_id)?;
-        self.inner.complete_trial(owner, trial_id, completion).await
+    fn complete_trial<'a>(
+        &'a self,
+        owner: &'a str,
+        trial_id: &'a str,
+        completion: &'a TrialCompletion,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            self.enter("complete_trial", trial_id)?;
+            self.inner.complete_trial(owner, trial_id, completion).await
+        })
     }
 
-    async fn load_trials(&self, owner: &str, run_id: &str) -> Result<Vec<TrialRecord>> {
-        self.enter("load_trials", run_id)?;
-        self.inner.load_trials(owner, run_id).await
+    fn load_trials<'a>(
+        &'a self,
+        owner: &'a str,
+        run_id: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<TrialRecord>>> {
+        Box::pin(async move {
+            self.enter("load_trials", run_id)?;
+            self.inner.load_trials(owner, run_id).await
+        })
     }
 }
 
@@ -720,7 +857,6 @@ pub(crate) struct BreakerExecutor {
     pub(crate) gate: CancellationToken,
 }
 
-#[async_trait::async_trait]
 impl TrialExecutor for BreakerExecutor {
     fn isolation(&self) -> Isolation {
         Isolation::Embedded
@@ -730,21 +866,31 @@ impl TrialExecutor for BreakerExecutor {
         true
     }
 
-    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
-        default_trial_locator()
+    fn provision<'a>(&'a self, _spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        Box::pin(async move { default_trial_locator() })
     }
 
-    async fn execute(&self, spec: &TrialSpec, _cancel: CancellationToken) -> TrialEvidence {
-        let index = spec.script_key.as_ref().map_or(0, |key| key.trial_index);
-        if index == 0 {
-            return ScriptedExecutor::not_evidence("did:key:x");
-        }
-        self.gate.cancelled().await;
-        passed_evidence()
+    fn execute<'a>(
+        &'a self,
+        spec: &'a TrialSpec,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        Box::pin(async move {
+            let index = spec.script_key.as_ref().map_or(0, |key| key.trial_index);
+            if index == 0 {
+                return ScriptedExecutor::not_evidence("did:key:x");
+            }
+            self.gate.cancelled().await;
+            passed_evidence()
+        })
     }
 
-    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
-        None
+    fn recollect<'a>(
+        &'a self,
+        _at: &'a TrialLocator,
+        _captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        Box::pin(async move { None })
     }
 }
 
@@ -755,40 +901,49 @@ pub(crate) struct GatingRecorder<'a> {
     pub(crate) gate: CancellationToken,
 }
 
-#[async_trait::async_trait]
 impl Recorder for GatingRecorder<'_> {
-    async fn create_trial(&self, owner: &str, identity: &TrialIdentity) -> Result<()> {
-        self.inner.create_trial(owner, identity).await
+    fn create_trial<'a>(
+        &'a self,
+        owner: &'a str,
+        identity: &'a TrialIdentity,
+    ) -> BoxFuture<'a, Result<()>> {
+        self.inner.create_trial(owner, identity)
     }
 
-    async fn append_verdict(
-        &self,
-        owner: &str,
+    fn append_verdict<'a>(
+        &'a self,
+        owner: &'a str,
         split: EvalSplit,
-        draft: &VerdictDraft,
-    ) -> Result<()> {
-        self.inner.append_verdict(owner, split, draft).await
+        draft: &'a VerdictDraft,
+    ) -> BoxFuture<'a, Result<()>> {
+        self.inner.append_verdict(owner, split, draft)
     }
 
-    async fn complete_trial(
-        &self,
-        owner: &str,
-        trial_id: &str,
-        completion: &TrialCompletion,
-    ) -> Result<()> {
-        self.inner
-            .complete_trial(owner, trial_id, completion)
-            .await?;
-        let mut completions = self.completions.lock().expect("the completion count");
-        *completions += 1;
-        if *completions >= self.open_after {
-            self.gate.cancel();
-        }
-        Ok(())
+    fn complete_trial<'a>(
+        &'a self,
+        owner: &'a str,
+        trial_id: &'a str,
+        completion: &'a TrialCompletion,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            self.inner
+                .complete_trial(owner, trial_id, completion)
+                .await?;
+            let mut completions = self.completions.lock().expect("the completion count");
+            *completions += 1;
+            if *completions >= self.open_after {
+                self.gate.cancel();
+            }
+            Ok(())
+        })
     }
 
-    async fn load_trials(&self, owner: &str, run_id: &str) -> Result<Vec<TrialRecord>> {
-        self.inner.load_trials(owner, run_id).await
+    fn load_trials<'a>(
+        &'a self,
+        owner: &'a str,
+        run_id: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<TrialRecord>>> {
+        self.inner.load_trials(owner, run_id)
     }
 }
 
@@ -825,7 +980,6 @@ impl GatedPooledExecutor {
     }
 }
 
-#[async_trait::async_trait]
 impl TrialExecutor for GatedPooledExecutor {
     fn isolation(&self) -> Isolation {
         Isolation::Process
@@ -835,79 +989,96 @@ impl TrialExecutor for GatedPooledExecutor {
         true
     }
 
-    async fn begin_pooled_wave(&self, spec: &crate::runner::PooledWaveSpec) -> Result<String> {
-        let server_id = format!("srv-{}", spec.wave_id);
-        self.waves_started.lock().unwrap().push(spec.clone());
-        let mut active = self.active_wave_by_trial.lock().unwrap();
-        for trial_id in &spec.co_tenants {
-            active.insert(trial_id.clone(), (server_id.clone(), spec.clone()));
-        }
-        self.peak_provisioned_tenants
-            .fetch_max(active.len(), Ordering::SeqCst);
-        Ok(server_id)
-    }
-
-    async fn finish_pooled_wave(
-        &self,
-        wave_id: &str,
-        _run_oracle: bool,
-    ) -> Result<crate::runner::WaveOracleReport> {
-        self.active_wave_by_trial
-            .lock()
-            .unwrap()
-            .retain(|_, (_, spec)| spec.wave_id != wave_id);
-        Ok(crate::runner::WaveOracleReport {
-            server_id: format!("srv-{wave_id}"),
-            wave_id: wave_id.to_owned(),
-            probes_run: 2,
-            leaks: Vec::new(),
+    fn begin_pooled_wave<'a>(
+        &'a self,
+        spec: &'a crate::runner::PooledWaveSpec,
+    ) -> BoxFuture<'a, Result<String>> {
+        Box::pin(async move {
+            let server_id = format!("srv-{}", spec.wave_id);
+            self.waves_started.lock().unwrap().push(spec.clone());
+            let mut active = self.active_wave_by_trial.lock().unwrap();
+            for trial_id in &spec.co_tenants {
+                active.insert(trial_id.clone(), (server_id.clone(), spec.clone()));
+            }
+            self.peak_provisioned_tenants
+                .fetch_max(active.len(), Ordering::SeqCst);
+            Ok(server_id)
         })
     }
 
-    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
-        default_trial_locator()
-    }
-
-    async fn execute(&self, spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
-        let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
-        self.peak.fetch_max(active, Ordering::SeqCst);
-        let (tx, rx) = nuclei::sync::oneshot::channel();
-        let _ = self.started.send((spec.trial_id.clone(), tx));
-        nuclei::select! {
-            _ = rx => {}
-            _ = cancel.cancelled() => {}
-        }
-        self.active.fetch_sub(1, Ordering::SeqCst);
-        let mut evidence = passed_evidence();
-        let pooled = self
-            .active_wave_by_trial
-            .lock()
-            .unwrap()
-            .get(&spec.trial_id)
-            .cloned();
-        if let Some((server_id, wave)) = pooled {
-            let workload = wave
-                .workloads
-                .get(&spec.trial_id)
-                .copied()
-                .unwrap_or(crate::runner::PooledWorkload::StrictAcp);
-            evidence.pooled = Some(crate::runner::PooledProvenance {
-                server_id,
-                wave_id: wave.wave_id,
-                co_tenants: wave.co_tenants,
-                pooled_workload: workload,
-            });
-        } else {
-            self.dedicated_trials
+    fn finish_pooled_wave<'a>(
+        &'a self,
+        wave_id: &'a str,
+        _run_oracle: bool,
+    ) -> BoxFuture<'a, Result<crate::runner::WaveOracleReport>> {
+        Box::pin(async move {
+            self.active_wave_by_trial
                 .lock()
                 .unwrap()
-                .push(spec.trial_id.clone());
-        }
-        evidence
+                .retain(|_, (_, spec)| spec.wave_id != wave_id);
+            Ok(crate::runner::WaveOracleReport {
+                server_id: format!("srv-{wave_id}"),
+                wave_id: wave_id.to_owned(),
+                probes_run: 2,
+                leaks: Vec::new(),
+            })
+        })
     }
 
-    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
-        None
+    fn provision<'a>(&'a self, _spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        Box::pin(async move { default_trial_locator() })
+    }
+
+    fn execute<'a>(
+        &'a self,
+        spec: &'a TrialSpec,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        Box::pin(async move {
+            let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+            self.peak.fetch_max(active, Ordering::SeqCst);
+            let (tx, rx) = nuclei::sync::oneshot::channel();
+            let _ = self.started.send((spec.trial_id.clone(), tx));
+            nuclei::select! {
+                _ = rx => {}
+                _ = cancel.cancelled() => {}
+            }
+            self.active.fetch_sub(1, Ordering::SeqCst);
+            let mut evidence = passed_evidence();
+            let pooled = self
+                .active_wave_by_trial
+                .lock()
+                .unwrap()
+                .get(&spec.trial_id)
+                .cloned();
+            if let Some((server_id, wave)) = pooled {
+                let workload = wave
+                    .workloads
+                    .get(&spec.trial_id)
+                    .copied()
+                    .unwrap_or(crate::runner::PooledWorkload::StrictAcp);
+                evidence.pooled = Some(crate::runner::PooledProvenance {
+                    server_id,
+                    wave_id: wave.wave_id,
+                    co_tenants: wave.co_tenants,
+                    pooled_workload: workload,
+                });
+            } else {
+                self.dedicated_trials
+                    .lock()
+                    .unwrap()
+                    .push(spec.trial_id.clone());
+            }
+            evidence
+        })
+    }
+
+    fn recollect<'a>(
+        &'a self,
+        _at: &'a TrialLocator,
+        _captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        Box::pin(async move { None })
     }
 }
 
@@ -918,7 +1089,6 @@ pub(crate) struct StaticNodeControl {
     pub(crate) node_did: String,
 }
 
-#[async_trait::async_trait]
 impl crate::runner::cluster::NodeControl for StaticNodeControl {
     fn graphql_url(&self) -> String {
         self.graphql_url.clone()
@@ -932,27 +1102,31 @@ impl crate::runner::cluster::NodeControl for StaticNodeControl {
         true
     }
 
-    async fn wait_exited(&self) {
-        std::future::pending::<()>().await;
+    fn wait_exited<'a>(&'a self) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            std::future::pending::<()>().await;
+        })
     }
 
-    async fn wait_event_sources_ready(
-        &self,
+    fn wait_event_sources_ready<'a>(
+        &'a self,
         _: std::time::Duration,
-    ) -> Result<(), crate::runner::cluster::ClusterError> {
-        Ok(())
+    ) -> BoxFuture<'a, Result<(), crate::runner::cluster::ClusterError>> {
+        Box::pin(async move { Ok(()) })
     }
 
-    async fn kill(&self) -> Result<(), crate::runner::cluster::ClusterError> {
-        Ok(())
+    fn kill<'a>(&'a self) -> BoxFuture<'a, Result<(), crate::runner::cluster::ClusterError>> {
+        Box::pin(async move { Ok(()) })
     }
 
-    async fn restart(&self) -> Result<String, crate::runner::cluster::ClusterError> {
-        Ok(self.graphql_url.clone())
+    fn restart<'a>(
+        &'a self,
+    ) -> BoxFuture<'a, Result<String, crate::runner::cluster::ClusterError>> {
+        Box::pin(async move { Ok(self.graphql_url.clone()) })
     }
 
-    async fn shutdown(&self) -> Result<(), crate::runner::cluster::ClusterError> {
-        Ok(())
+    fn shutdown<'a>(&'a self) -> BoxFuture<'a, Result<(), crate::runner::cluster::ClusterError>> {
+        Box::pin(async move { Ok(()) })
     }
 }
 
@@ -972,25 +1146,34 @@ impl Drop for DropFlag {
     }
 }
 
-#[async_trait::async_trait]
 impl TrialExecutor for PendingUntilDropped {
     fn isolation(&self) -> Isolation {
         Isolation::Embedded
     }
 
-    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
-        default_trial_locator()
+    fn provision<'a>(&'a self, _spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        Box::pin(async move { default_trial_locator() })
     }
 
-    async fn execute(&self, _spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
-        let _guard = DropFlag(self.dropped.clone());
-        cancel.cancelled().await;
-        self.cancelled.store(true, Ordering::SeqCst);
-        std::future::pending::<TrialEvidence>().await
+    fn execute<'a>(
+        &'a self,
+        _spec: &'a TrialSpec,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        Box::pin(async move {
+            let _guard = DropFlag(self.dropped.clone());
+            cancel.cancelled().await;
+            self.cancelled.store(true, Ordering::SeqCst);
+            std::future::pending::<TrialEvidence>().await
+        })
     }
 
-    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
-        None
+    fn recollect<'a>(
+        &'a self,
+        _at: &'a TrialLocator,
+        _captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        Box::pin(async move { None })
     }
 }
 
@@ -1004,35 +1187,44 @@ pub(crate) struct TimeoutFirstThenPass {
     pub(crate) calls: AtomicUsize,
 }
 
-#[async_trait::async_trait]
 impl TrialExecutor for TimeoutFirstThenPass {
     fn isolation(&self) -> Isolation {
         Isolation::Embedded
     }
 
-    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
-        default_trial_locator()
+    fn provision<'a>(&'a self, _spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        Box::pin(async move { default_trial_locator() })
     }
 
-    async fn execute(&self, _spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
-        let index = self.calls.fetch_add(1, Ordering::SeqCst);
-        if index < self.timeout_count {
-            cancel.cancelled().await;
-            self.cancelled_count.fetch_add(1, Ordering::SeqCst);
-            let mut evidence = ScriptedExecutor::failed_evidence(
-                "did:key:trial",
-                "check",
-                OutcomeKind::Runtime,
-                None,
-            );
-            evidence.stages[0].cancelled = true;
-            return evidence;
-        }
-        passed_evidence()
+    fn execute<'a>(
+        &'a self,
+        _spec: &'a TrialSpec,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        Box::pin(async move {
+            let index = self.calls.fetch_add(1, Ordering::SeqCst);
+            if index < self.timeout_count {
+                cancel.cancelled().await;
+                self.cancelled_count.fetch_add(1, Ordering::SeqCst);
+                let mut evidence = ScriptedExecutor::failed_evidence(
+                    "did:key:trial",
+                    "check",
+                    OutcomeKind::Runtime,
+                    None,
+                );
+                evidence.stages[0].cancelled = true;
+                return evidence;
+            }
+            passed_evidence()
+        })
     }
 
-    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
-        None
+    fn recollect<'a>(
+        &'a self,
+        _at: &'a TrialLocator,
+        _captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        Box::pin(async move { None })
     }
 }
 
@@ -1041,28 +1233,37 @@ impl TrialExecutor for TimeoutFirstThenPass {
 /// teardown timeout never erases an established subject failure.
 pub(crate) struct TimeoutAfterDecidedFailure;
 
-#[async_trait::async_trait]
 impl TrialExecutor for TimeoutAfterDecidedFailure {
     fn isolation(&self) -> Isolation {
         Isolation::Embedded
     }
 
-    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
-        default_trial_locator()
+    fn provision<'a>(&'a self, _spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        Box::pin(async move { default_trial_locator() })
     }
 
-    async fn execute(&self, _spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
-        cancel.cancelled().await;
-        ScriptedExecutor::failed_evidence(
-            "did:key:trial",
-            "check",
-            OutcomeKind::ModelAcceptance,
-            None,
-        )
+    fn execute<'a>(
+        &'a self,
+        _spec: &'a TrialSpec,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        Box::pin(async move {
+            cancel.cancelled().await;
+            ScriptedExecutor::failed_evidence(
+                "did:key:trial",
+                "check",
+                OutcomeKind::ModelAcceptance,
+                None,
+            )
+        })
     }
 
-    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
-        None
+    fn recollect<'a>(
+        &'a self,
+        _at: &'a TrialLocator,
+        _captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        Box::pin(async move { None })
     }
 }
 
@@ -1074,27 +1275,40 @@ pub(crate) struct MarksDuringTimeoutTeardown {
     pub(crate) run_id: String,
 }
 
-#[async_trait::async_trait]
 impl TrialExecutor for MarksDuringTimeoutTeardown {
     fn isolation(&self) -> Isolation {
         Isolation::Embedded
     }
 
-    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
-        default_trial_locator()
+    fn provision<'a>(&'a self, _spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        Box::pin(async move { default_trial_locator() })
     }
 
-    async fn execute(&self, _spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
-        cancel.cancelled().await;
-        request_cancel(&self.runs_dir, &self.run_id).unwrap();
-        let mut evidence =
-            ScriptedExecutor::failed_evidence("did:key:trial", "check", OutcomeKind::Runtime, None);
-        evidence.stages[0].cancelled = true;
-        evidence
+    fn execute<'a>(
+        &'a self,
+        _spec: &'a TrialSpec,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        Box::pin(async move {
+            cancel.cancelled().await;
+            request_cancel(&self.runs_dir, &self.run_id).unwrap();
+            let mut evidence = ScriptedExecutor::failed_evidence(
+                "did:key:trial",
+                "check",
+                OutcomeKind::Runtime,
+                None,
+            );
+            evidence.stages[0].cancelled = true;
+            evidence
+        })
     }
 
-    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
-        None
+    fn recollect<'a>(
+        &'a self,
+        _at: &'a TrialLocator,
+        _captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        Box::pin(async move { None })
     }
 }
 
@@ -1106,25 +1320,34 @@ pub(crate) struct PendingAfterStoringPartial {
     pub(crate) dropped: std::sync::Arc<AtomicBool>,
 }
 
-#[async_trait::async_trait]
 impl TrialExecutor for PendingAfterStoringPartial {
     fn isolation(&self) -> Isolation {
         Isolation::Embedded
     }
 
-    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
-        default_trial_locator()
+    fn provision<'a>(&'a self, _spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        Box::pin(async move { default_trial_locator() })
     }
 
-    async fn execute(&self, spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
-        let _guard = DropFlag(self.dropped.clone());
-        spec.partial_evidence.store(self.evidence.clone());
-        cancel.cancelled().await;
-        std::future::pending::<TrialEvidence>().await
+    fn execute<'a>(
+        &'a self,
+        spec: &'a TrialSpec,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        Box::pin(async move {
+            let _guard = DropFlag(self.dropped.clone());
+            spec.partial_evidence.store(self.evidence.clone());
+            cancel.cancelled().await;
+            std::future::pending::<TrialEvidence>().await
+        })
     }
 
-    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
-        None
+    fn recollect<'a>(
+        &'a self,
+        _at: &'a TrialLocator,
+        _captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        Box::pin(async move { None })
     }
 }
 
@@ -1134,22 +1357,31 @@ impl TrialExecutor for PendingAfterStoringPartial {
 /// teardown.
 pub(crate) struct TimeoutAfterCompletedCheckFailure;
 
-#[async_trait::async_trait]
 impl TrialExecutor for TimeoutAfterCompletedCheckFailure {
     fn isolation(&self) -> Isolation {
         Isolation::Embedded
     }
 
-    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
-        default_trial_locator()
+    fn provision<'a>(&'a self, _spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        Box::pin(async move { default_trial_locator() })
     }
 
-    async fn execute(&self, _spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
-        cancel.cancelled().await;
-        ScriptedExecutor::passed_evidence("did:key:trial", "check", "findings", Vec::new())
+    fn execute<'a>(
+        &'a self,
+        _spec: &'a TrialSpec,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        Box::pin(async move {
+            cancel.cancelled().await;
+            ScriptedExecutor::passed_evidence("did:key:trial", "check", "findings", Vec::new())
+        })
     }
 
-    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
-        None
+    fn recollect<'a>(
+        &'a self,
+        _at: &'a TrialLocator,
+        _captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        Box::pin(async move { None })
     }
 }

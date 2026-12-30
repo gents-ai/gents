@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use async_trait::async_trait;
+use futures::future::BoxFuture;
 use gents::DocumentRuntimeOptions;
 use gents_documents::{apply_desired_state_plan, DesiredStateApplyDocument, DesiredStateApplyPlan};
 use gents_store::collection::Collection;
@@ -116,29 +116,33 @@ pub struct SharedWaveServer<'a> {
 
 /// Provisioning seam for leasing and draining isolated tenants on a shared
 /// pooled `gents runtime server` generation.
-#[async_trait]
 pub trait PooledTenantProvisioner: Send + Sync {
     /// Pre-provisions wave tenants on the local bootstrap store before the
     /// shared server boots. Defaults to a no-op for live-only provisioners.
-    async fn prepare_wave_home(&self, _ctx: &WaveBootstrapContext<'_>) -> Result<()> {
-        Ok(())
+    fn prepare_wave_home<'a>(
+        &'a self,
+        _ctx: &'a WaveBootstrapContext<'a>,
+    ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move { Ok(()) })
     }
 
-    async fn lease_tenant(
-        &self,
-        server: &SharedWaveServer<'_>,
-        spec: &TrialSpec,
+    fn lease_tenant<'a>(
+        &'a self,
+        server: &'a SharedWaveServer<'a>,
+        spec: &'a TrialSpec,
         workload: PooledWorkload,
-    ) -> Result<LeasedTenant>;
+    ) -> BoxFuture<'a, Result<LeasedTenant>>;
 
-    async fn drain_tenant(
-        &self,
-        server: &SharedWaveServer<'_>,
-        leased: &LeasedTenant,
-    ) -> Result<()>;
+    fn drain_tenant<'a>(
+        &'a self,
+        server: &'a SharedWaveServer<'a>,
+        leased: &'a LeasedTenant,
+    ) -> BoxFuture<'a, Result<()>>;
 
     /// Releases any cached per-wave state once the wave shuts down or aborts.
-    async fn cleanup_wave(&self, _wave_id: &str) {}
+    fn cleanup_wave<'a>(&'a self, _wave_id: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async move {})
+    }
 }
 
 /// One cross-tenant visibility or mutation leak observed by the after-wave
@@ -175,14 +179,13 @@ impl WaveOracleReport {
 
 /// Hook executed after all trials in a pooled wave finish and drain, BEFORE
 /// the shared server generation shuts down.
-#[async_trait]
 pub trait WaveIsolationOracle: Send + Sync {
-    async fn verify_wave(
-        &self,
-        server: &SharedWaveServer<'_>,
-        tenants: &[LeasedTenant],
-        co_tenants: &[String],
-    ) -> Result<WaveOracleReport>;
+    fn verify_wave<'a>(
+        &'a self,
+        server: &'a SharedWaveServer<'a>,
+        tenants: &'a [LeasedTenant],
+        co_tenants: &'a [String],
+    ) -> BoxFuture<'a, Result<WaveOracleReport>>;
 }
 
 /// One shared `gents runtime server` generation serving a conflict-free wave

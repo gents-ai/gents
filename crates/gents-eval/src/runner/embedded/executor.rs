@@ -14,6 +14,7 @@ mod stage;
 mod submit;
 pub(super) mod usage;
 
+use futures::future::BoxFuture;
 use rapidhash::{HashMapExt, RapidHashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -744,7 +745,6 @@ where
     stages
 }
 
-#[async_trait::async_trait]
 impl TrialExecutor for EmbeddedExecutor {
     fn isolation(&self) -> Isolation {
         self.isolation
@@ -754,66 +754,84 @@ impl TrialExecutor for EmbeddedExecutor {
         self.core_pack_archives
     }
 
-    async fn provider_answers(&self, spec: &TrialSpec) -> bool {
-        match serde_json::from_value(spec.inference.backend.clone()) {
-            Ok(backend) => {
-                gents_inference::backends::registry::backend_endpoint_answers(&backend).await
+    fn provider_answers<'a>(&'a self, spec: &'a TrialSpec) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            match serde_json::from_value(spec.inference.backend.clone()) {
+                Ok(backend) => {
+                    gents_inference::backends::registry::backend_endpoint_answers(&backend).await
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        %error,
+                        trial_id = %spec.trial_id,
+                        "eval trial backend document is invalid; its provider cannot be asked"
+                    );
+                    true
+                }
             }
-            Err(error) => {
+        })
+    }
+
+    fn provision<'a>(&'a self, spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        Box::pin(async move {
+            match self.provision_home(spec).await {
+                Ok(locator) => locator,
+                Err(error) => {
+                    tracing::warn!(
+                        error = %format!("{error:#}"),
+                        trial_id = %spec.trial_id,
+                        "eval trial home could not be provisioned"
+                    );
+                    unprovisioned()
+                }
+            }
+        })
+    }
+
+    fn discard<'a>(&'a self, trial_id: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            EmbeddedExecutor::discard(self, trial_id).await;
+        })
+    }
+
+    fn execute<'a>(
+        &'a self,
+        spec: &'a TrialSpec,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        Box::pin(async move {
+            let taken = self.provisioned().remove(&spec.trial_id);
+            let Some(Provisioned {
+                home,
+                locator,
+                workspace,
+            }) = taken
+            else {
                 tracing::warn!(
-                    %error,
                     trial_id = %spec.trial_id,
-                    "eval trial backend document is invalid; its provider cannot be asked"
+                    "eval trial was never provisioned; no home to run it in"
                 );
-                true
-            }
-        }
+                return TrialEvidence::infrastructure(unprovisioned());
+            };
+            self.run(spec, cancel, home, locator, workspace).await
+        })
     }
 
-    async fn provision(&self, spec: &TrialSpec) -> TrialLocator {
-        match self.provision_home(spec).await {
-            Ok(locator) => locator,
-            Err(error) => {
-                tracing::warn!(
-                    error = %format!("{error:#}"),
-                    trial_id = %spec.trial_id,
-                    "eval trial home could not be provisioned"
-                );
-                unprovisioned()
-            }
-        }
-    }
-
-    async fn discard(&self, trial_id: &str) {
-        EmbeddedExecutor::discard(self, trial_id).await;
-    }
-
-    async fn execute(&self, spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
-        let taken = self.provisioned().remove(&spec.trial_id);
-        let Some(Provisioned {
-            home,
-            locator,
-            workspace,
-        }) = taken
-        else {
-            tracing::warn!(
-                trial_id = %spec.trial_id,
-                "eval trial was never provisioned; no home to run it in"
-            );
-            return TrialEvidence::infrastructure(unprovisioned());
-        };
-        self.run(spec, cancel, home, locator, workspace).await
-    }
-
-    async fn recollect(&self, at: &TrialLocator, captures: &[Capture]) -> Option<TrialEvidence> {
-        recollect_retained(
-            &self.runs_dir,
-            &self.edge,
-            self.evaluator.as_ref(),
-            at,
-            captures,
-        )
-        .await
+    fn recollect<'a>(
+        &'a self,
+        at: &'a TrialLocator,
+        captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        Box::pin(async move {
+            recollect_retained(
+                &self.runs_dir,
+                &self.edge,
+                self.evaluator.as_ref(),
+                at,
+                captures,
+            )
+            .await
+        })
     }
 }
 
