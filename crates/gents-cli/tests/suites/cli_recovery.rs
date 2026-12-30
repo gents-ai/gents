@@ -6,7 +6,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::process::Command;
-use std::time::{Duration, Instant};
+#[cfg(unix)]
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use gents_inference::test_support::scripted_backend::{ScriptedBackend, Unscripted};
@@ -107,28 +108,29 @@ impl InitializedRecoveryHome {
 }
 
 #[cfg(unix)]
-fn stop_gracefully(serve: &mut ServeProcess) -> Result<()> {
-    let pid = serve.child.id().to_string();
-    let status = Command::new("kill")
-        .args(["-TERM", &pid])
-        .status()
-        .context("sending SIGTERM to gents serve")?;
-    anyhow::ensure!(status.success(), "kill -TERM {pid} exited with {status}");
-
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        if let Some(_exit) = serve.child.try_wait().context("polling server exit")? {
-            return Ok(());
-        }
-        if Instant::now() >= deadline {
-            let (stdout, stderr) = serve.captured_output().unwrap_or_default();
-            anyhow::bail!(
-                "gents serve (pid {pid}) did not exit after SIGTERM within 30s\n\
-                 stdout:\n{stdout}\nstderr:\n{stderr}"
-            );
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
+async fn stop_gracefully(mut serve: ServeProcess) -> Result<()> {
+    let pid = serve.child.id();
+    let status = nuclei::time::timeout(
+        Duration::from_secs(30),
+        nuclei::task::spawn_blocking(move || -> Result<std::process::ExitStatus> {
+            let signal = Command::new("kill")
+                .args(["-TERM", &pid.to_string()])
+                .status()
+                .context("sending SIGTERM to gents serve")?;
+            anyhow::ensure!(signal.success(), "kill -TERM {pid} exited with {signal}");
+            serve
+                .child
+                .wait()
+                .context("waiting for gents serve to exit")
+        }),
+    )
+    .await
+    .with_context(|| format!("gents serve (pid {pid}) did not exit after SIGTERM within 30s"))??;
+    anyhow::ensure!(
+        status.success(),
+        "gents serve (pid {pid}) did not stop cleanly: {status}"
+    );
+    Ok(())
 }
 
 #[cfg(unix)]
@@ -144,7 +146,7 @@ fn mode_bits(path: &Path) -> Result<u32> {
 #[nuclei::test(threads = 2)]
 async fn manual_recovery_serve_fences_subsystems_reports_status_and_writes_bundle() -> Result<()> {
     let fixture = InitializedRecoveryHome::new("recovery-manual")?;
-    let (mut serve, _ready) = fixture.spawn(&["--recovery"])?;
+    let (serve, _ready) = fixture.spawn(&["--recovery"])?;
 
     let status_body = fixture.fetch_status_json().await?;
     let recovery = status_body
@@ -203,7 +205,7 @@ async fn manual_recovery_serve_fences_subsystems_reports_status_and_writes_bundl
     assert_eq!(mode_bits(&boot_sentinel_path(&fixture.node_home))?, 0o600);
     assert_eq!(mode_bits(&bundles[0])?, 0o600);
 
-    stop_gracefully(&mut serve)?;
+    stop_gracefully(serve).await?;
     let sentinel = read_boot_sentinel(&fixture.node_home).context("missing boot sentinel")?;
     assert!(
         sentinel.clean_exit,
@@ -222,7 +224,7 @@ async fn manual_recovery_serve_fences_subsystems_reports_status_and_writes_bundl
 #[nuclei::test(threads = 2)]
 async fn recovery_allow_p2p_flag_unfences_only_p2p_sync() -> Result<()> {
     let fixture = InitializedRecoveryHome::new("recovery-allow-p2p")?;
-    let (mut serve, _ready) = fixture.spawn(&["--recovery", "--recovery-allow-p2p"])?;
+    let (serve, _ready) = fixture.spawn(&["--recovery", "--recovery-allow-p2p"])?;
 
     let status_body = fixture.fetch_status_json().await?;
     let recovery = status_body
@@ -241,7 +243,7 @@ async fn recovery_allow_p2p_flag_unfences_only_p2p_sync() -> Result<()> {
         ])
     );
 
-    stop_gracefully(&mut serve)?;
+    stop_gracefully(serve).await?;
     Ok(())
 }
 
@@ -266,7 +268,7 @@ async fn crash_loop_sentinel_auto_enters_recovery_and_scrubs_bundle_export() -> 
         )?;
     }
 
-    let (mut serve, _ready) = fixture.spawn(&[])?;
+    let (serve, _ready) = fixture.spawn(&[])?;
     let status_body = fixture.fetch_status_json().await?;
     let recovery = status_body
         .get("recovery")
@@ -303,7 +305,7 @@ async fn crash_loop_sentinel_auto_enters_recovery_and_scrubs_bundle_export() -> 
     assert!(!exported.contains(secret_key), "prefixed token leaked");
     assert!(exported.contains("[REDACTED]"), "missing redaction marker");
 
-    stop_gracefully(&mut serve)?;
+    stop_gracefully(serve).await?;
     Ok(())
 }
 
@@ -311,8 +313,8 @@ async fn crash_loop_sentinel_auto_enters_recovery_and_scrubs_bundle_export() -> 
 #[nuclei::test(threads = 2)]
 async fn promote_to_normal_trial_and_clean_soak_graduates_to_normal() -> Result<()> {
     let fixture = InitializedRecoveryHome::new("recovery-promote")?;
-    let (mut recovery_serve, _ready) = fixture.spawn(&["--recovery"])?;
-    stop_gracefully(&mut recovery_serve)?;
+    let (recovery_serve, _ready) = fixture.spawn(&["--recovery"])?;
+    stop_gracefully(recovery_serve).await?;
 
     let node_home = fixture.node_home.to_string_lossy().into_owned();
     let promoted = run_cli_json(
@@ -324,7 +326,7 @@ async fn promote_to_normal_trial_and_clean_soak_graduates_to_normal() -> Result<
     assert_eq!(promoted["promoted"], json!(true));
     assert_eq!(promoted["next_posture"], json!({ "mode": "normal_trial" }));
 
-    let (mut trial_serve, _ready) = fixture.spawn(&[])?;
+    let (trial_serve, _ready) = fixture.spawn(&[])?;
     let status_body = fixture.fetch_status_json().await?;
     let recovery = status_body
         .get("recovery")
@@ -332,7 +334,7 @@ async fn promote_to_normal_trial_and_clean_soak_graduates_to_normal() -> Result<
     assert_eq!(recovery["in_recovery_mode"], json!(false));
     assert_eq!(recovery["posture"], json!({ "mode": "normal_trial" }));
 
-    stop_gracefully(&mut trial_serve)?;
+    stop_gracefully(trial_serve).await?;
     let sentinel = read_boot_sentinel(&fixture.node_home).context("missing boot sentinel")?;
     assert!(sentinel.clean_exit, "expected clean_exit=true after trial");
     assert_eq!(sentinel.posture, BootPosture::Normal);
@@ -367,7 +369,7 @@ async fn promote_with_corrupt_crash_history_archives_history_and_boots_trial() -
         .count();
     assert_eq!(archived_count, 1, "expected corrupt history archive file");
 
-    let (mut serve, _ready) = fixture.spawn(&[])?;
+    let (serve, _ready) = fixture.spawn(&[])?;
     let status_body = fixture.fetch_status_json().await?;
     let recovery = status_body
         .get("recovery")
@@ -375,7 +377,7 @@ async fn promote_with_corrupt_crash_history_archives_history_and_boots_trial() -
     assert_eq!(recovery["in_recovery_mode"], json!(false));
     assert_eq!(recovery["posture"], json!({ "mode": "normal_trial" }));
 
-    stop_gracefully(&mut serve)?;
+    stop_gracefully(serve).await?;
     let sentinel = read_boot_sentinel(&fixture.node_home).context("missing boot sentinel")?;
     assert_eq!(sentinel.posture, BootPosture::Normal);
     Ok(())
