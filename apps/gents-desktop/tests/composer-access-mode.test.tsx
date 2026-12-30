@@ -245,7 +245,7 @@ describe("the composer's access chip", () => {
     expect(chip()).toHaveTextContent(/^Auto$/);
     expect(api.readAccessMode).toHaveBeenCalledWith(SCOPE);
     expect(popover()).toHaveAccessibleDescription(
-      "Auto · set after the first message Runs routine actions; reviews the rest.",
+      "Auto · from the folder default Runs routine actions; reviews the rest. You can choose a mode once you’ve sent the first message.",
     );
     expect(segments()).toEqual([
       ["Ask", "false", true],
@@ -265,7 +265,7 @@ describe("the composer's access chip", () => {
     await openPopover();
     expect(chip()).toHaveTextContent(/^Permissions$/);
     expect(popover()).toHaveAccessibleDescription(
-      "Not set · set after the first message Runs without asking.",
+      "Not set Runs without asking. You can choose a mode once you’ve sent the first message.",
     );
     expect(segments().map(([, , disabled]) => disabled)).toEqual([true, true, true]);
     expect(screen.queryByRole("button", { name: "Forget all" })).toBeNull();
