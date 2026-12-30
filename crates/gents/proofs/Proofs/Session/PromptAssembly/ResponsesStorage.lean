@@ -19,13 +19,21 @@ and therefore strips non-encrypted reasoning on subsequent turns rather than
 replaying it.
 
 The ChatGPT Codex request (`codexRequest`/`codexCases`). External premise: the
-Codex backend refuses a system item in `input`, a request without
-`instructions`, `store` other than `false`, `stream` other than `true`, the
-sampling parameters in `codexUnsupportedParams` and a strict tool. So every
-system item's text moves to `instructions` in input order, after any
-instructions the body already carries, joined by a blank line; a request with
-no system item sends empty instructions. The transport fields do not depend on
-the instructions.
+Codex backend (`chatgpt.com/backend-api/codex/responses`) refuses a system item
+in `input`, a request without `instructions`, `store` other than `false`,
+`stream` other than `true`, the sampling parameters in `codexUnsupportedParams`
+and a strict tool. In addition, large custom top-level `instructions` strings
+(> `codexInlineInstructionLimit` UTF-8 bytes) do not prefix-cache across turns
+on the Codex backend, whereas placing them in a leading `role: "developer"`
+item in `input` with a short constant `instructions`
+(`codexDeveloperBaseInstructions`) preserves prefix caching. So every system
+item's text is collected in input order after any instructions the body already
+carries, joined by a blank line; instructions up to
+`codexInlineInstructionLimit` UTF-8 bytes stay in `instructions` (empty when no
+system item is present), and larger instructions are promoted to a leading
+`developer` item while sending `codexDeveloperBaseInstructions` in
+`instructions`. The transport fields do not depend on the instructions, and the
+patch is idempotent.
 
 Reasoning effort at the xAI endpoint (`sentEffort`/`effortCases`): xAI's
 `/v1/models` advertises `capabilities.reasoning_effort` exactly for the models
@@ -178,15 +186,25 @@ def cases : List Case :=
 
 inductive Item where
   | system (text : String)
+  | developer (text : String)
   | other
   deriving DecidableEq, Repr
 
+def isSystem : Item → Bool
+  | .system _ => true
+  | .developer _ | .other => false
+
 def instructionSeparator : String := "\n\n"
+
+def codexInlineInstructionLimit : Nat := 128
+
+def codexDeveloperBaseInstructions : String :=
+  "Follow the developer instructions."
 
 def systemTexts (input : List Item) : List String :=
   input.filterMap fun
     | .system text => some text
-    | .other => none
+    | .developer _ | .other => none
 
 def codexUnsupportedParams : List String :=
   ["max_output_tokens", "temperature", "top_p"]
@@ -202,13 +220,63 @@ structure CodexRequest where
 
 def codexRequest (instructions : Option String) (input : List Item)
     (params : List String) : CodexRequest :=
-  { instructions :=
-      instructionSeparator.intercalate (instructions.toList ++ systemTexts input)
-    input := input.filter (· == .other)
+  let hoisted :=
+    instructionSeparator.intercalate (instructions.toList ++ systemTexts input)
+  let nonSystem := input.filter (fun item => !isSystem item)
+  let promote := hoisted.utf8ByteSize > codexInlineInstructionLimit
+  { instructions := if promote then codexDeveloperBaseInstructions else hoisted
+    input := if promote then .developer hoisted :: nonSystem else nonSystem
     params := params.filter (· ∉ codexUnsupportedParams)
     storage := storage .chatGptCodex .responses ""
     stream := true
     strictTools := false }
+
+private theorem systemTexts_cons_developer (text : String) (tail : List Item) :
+    systemTexts (.developer text :: tail) = systemTexts tail := rfl
+
+private theorem systemTexts_cons_other (tail : List Item) :
+    systemTexts (.other :: tail) = systemTexts tail := rfl
+
+private theorem systemTexts_filter_nonSystem (input : List Item) :
+    systemTexts (input.filter (fun item => !isSystem item)) = [] := by
+  induction input with
+  | nil => rfl
+  | cons head tail ih =>
+    cases head with
+    | system _ =>
+      rw [List.filter_cons]
+      simpa [isSystem] using ih
+    | developer text =>
+      rw [List.filter_cons]
+      simp only [isSystem, Bool.not_false, ↓reduceIte, systemTexts_cons_developer]
+      exact ih
+    | other =>
+      rw [List.filter_cons]
+      simp only [isSystem, Bool.not_false, ↓reduceIte, systemTexts_cons_other]
+      exact ih
+
+private theorem filter_nonSystem_idempotent (input : List Item) :
+    (input.filter (fun item => !isSystem item)).filter (fun item => !isSystem item) =
+      input.filter (fun item => !isSystem item) := by
+  induction input with
+  | nil => rfl
+  | cons head tail ih =>
+    cases head <;> simp [isSystem, ih]
+
+private theorem filter_supported_params_idempotent (params : List String) :
+    (params.filter (· ∉ codexUnsupportedParams)).filter (· ∉ codexUnsupportedParams) =
+      params.filter (· ∉ codexUnsupportedParams) := by
+  induction params with
+  | nil => rfl
+  | cons head tail ih =>
+    by_cases h : head ∉ codexUnsupportedParams <;> simp [h, ih]
+
+private theorem intercalate_singleton (sep s : String) :
+    sep.intercalate [s] = s := rfl
+
+private theorem codex_base_instructions_within_limit :
+    ¬(codexDeveloperBaseInstructions.utf8ByteSize > codexInlineInstructionLimit) := by
+  native_decide
 
 theorem codex_transport_fields_ignore_instructions (instructions : Option String)
     (input : List Item) (params : List String) :
@@ -219,9 +287,18 @@ theorem codex_transport_fields_ignore_instructions (instructions : Option String
 
 theorem codex_input_keeps_no_system_item (instructions : Option String)
     (input : List Item) (params : List String) (item : Item)
-    (h : item ∈ (codexRequest instructions input params).input) : item = .other := by
-  simp [codexRequest] at h
-  exact h.2
+    (h : item ∈ (codexRequest instructions input params).input) :
+    isSystem item = false := by
+  unfold codexRequest at h
+  dsimp only at h
+  split at h
+  · simp only [List.mem_cons] at h
+    rcases h with rfl | hmem
+    · rfl
+    · simp only [List.mem_filter, Bool.not_eq_true'] at hmem
+      exact hmem.2
+  · simp only [List.mem_filter, Bool.not_eq_true'] at h
+    exact h.2
 
 theorem codex_sends_no_unsupported_param (instructions : Option String)
     (input : List Item) (params : List String) (param : String)
@@ -229,6 +306,43 @@ theorem codex_sends_no_unsupported_param (instructions : Option String)
     param ∉ codexUnsupportedParams := by
   simp [codexRequest] at h
   simpa using h.2
+
+theorem codex_large_instructions_promoted_to_leading_developer
+    (instructions : Option String) (input : List Item) (params : List String)
+    (h : (instructionSeparator.intercalate (instructions.toList ++ systemTexts input)).utf8ByteSize >
+      codexInlineInstructionLimit) :
+    let hoisted := instructionSeparator.intercalate (instructions.toList ++ systemTexts input)
+    let request := codexRequest instructions input params
+    request.instructions = codexDeveloperBaseInstructions ∧
+      request.input.head? = some (.developer hoisted) := by
+  simp [codexRequest, h]
+
+theorem codex_request_is_idempotent (instructions : Option String)
+    (input : List Item) (params : List String) :
+    let request := codexRequest instructions input params
+    codexRequest (some request.instructions) request.input request.params = request := by
+  unfold codexRequest
+  dsimp only
+  split
+  · next h =>
+    have hsys : systemTexts (.developer
+        (instructionSeparator.intercalate (instructions.toList ++ systemTexts input)) ::
+        input.filter (fun item => !isSystem item)) = [] := by
+      rw [systemTexts_cons_developer, systemTexts_filter_nonSystem]
+    have hfil : ((.developer
+        (instructionSeparator.intercalate (instructions.toList ++ systemTexts input)) ::
+        input.filter (fun item => !isSystem item)).filter (fun item => !isSystem item)) =
+        .developer (instructionSeparator.intercalate (instructions.toList ++ systemTexts input)) ::
+        input.filter (fun item => !isSystem item) := by
+      rw [List.filter_cons, filter_nonSystem_idempotent]
+      rfl
+    simp only [Option.toList_some, hsys, List.append_nil, intercalate_singleton,
+      codex_base_instructions_within_limit, ↓reduceIte, hfil, filter_supported_params_idempotent]
+  · next h =>
+    have hsys : systemTexts (input.filter (fun item => !isSystem item)) = [] :=
+      systemTexts_filter_nonSystem input
+    simp only [Option.toList_some, hsys, List.append_nil, intercalate_singleton, h,
+      ↓reduceIte, filter_nonSystem_idempotent, filter_supported_params_idempotent]
 
 theorem codex_every_system_item_reaches_instructions :
     (codexRequest none [.system "a", .other, .system "b"] []).instructions = "a\n\nb" ∧
@@ -248,7 +362,14 @@ def codexCase (name : String) (instructions : Option String) (input : List Item)
   { name, instructions, input, params,
     expected := codexRequest instructions input params }
 
+private def repeatChar (c : Char) (n : Nat) : String :=
+  String.mk (List.replicate n c)
+
 def codexCases : List CodexCase :=
+  let exactlyLimit := repeatChar 'a' codexInlineInstructionLimit
+  let overLimit := repeatChar 'a' (codexInlineInstructionLimit + 1)
+  let halfA := repeatChar 'a' 70
+  let halfB := repeatChar 'b' 70
   [ codexCase "no_system_item" none [.other] ["model", "temperature"]
   , codexCase "one_system_item" none [.system "Be brief.", .other] ["model"]
   , codexCase "two_system_items" none
@@ -260,7 +381,22 @@ def codexCases : List CodexCase :=
   , codexCase "hoisted_instructions_lead" (some "First.")
       [.other, .system "Later."] ["model"]
   , codexCase "unsupported_params" none [.system "Be brief.", .other]
-      ["model", "max_output_tokens", "temperature", "top_p", "tool_choice"] ]
+      ["model", "max_output_tokens", "temperature", "top_p", "tool_choice"]
+  , codexCase "boundary_128_bytes_stays_inline" none
+      [.system exactlyLimit, .other] ["model"]
+  , codexCase "large_system_item_promoted" none
+      [.system overLimit, .other] ["model"]
+  , codexCase "large_combined_system_items_promoted" none
+      [.system halfA, .other, .system halfB, .other] ["model"]
+  , codexCase "large_hoisted_instructions_promoted" (some overLimit)
+      [.other] ["model"]
+  , codexCase "existing_developer_item_preserved_inline" none
+      [.system "Be brief.", .developer "Prior.", .other] ["model"]
+  , codexCase "existing_developer_item_preserved_after_promotion" none
+      [.system overLimit, .developer "Prior.", .other] ["model"]
+  , codexCase "already_promoted_is_idempotent"
+      (some codexDeveloperBaseInstructions)
+      [.developer overLimit, .other] ["model"] ]
 
 def sentEffort (endpoint : String) (advertised : Option (List String))
     (requested : Option String) : Option String :=

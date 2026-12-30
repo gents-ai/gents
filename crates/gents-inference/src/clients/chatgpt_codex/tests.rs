@@ -198,6 +198,49 @@ async fn the_captured_row_is_the_body_codex_rewrote_not_the_one_its_client_seria
     assert_eq!(terminal.send_count(), 1);
 }
 
+#[nuclei::test]
+async fn codex_large_system_prompt_promotes_to_leading_developer_item() {
+    use gents_loop::test_support::counting_transport::CountingInner;
+
+    let terminal = CountingInner::default();
+    let client =
+        ChatGptCodexHttpClient::with_inner(Arc::new(StaticBearer::new("tok")), terminal.clone());
+    let long_prompt = "You are Gents. ".repeat(16);
+    assert!(long_prompt.len() > gents_loop::provider_patches::CODEX_INLINE_INSTRUCTION_LIMIT);
+
+    let assembled = serde_json::json!({
+        "model": "gpt-5-codex",
+        "prompt_cache_key": "session",
+        "input": [
+            {"role": "system", "content": [{"type": "input_text", "text": long_prompt}]},
+            {"role": "user", "content": [{"type": "input_text", "text": "hi"}]},
+        ],
+    });
+
+    let req = Request::builder()
+        .method("POST")
+        .uri("https://chatgpt.com/backend-api/codex/responses")
+        .body(Bytes::from(
+            serde_json::to_vec(&assembled).expect("assembled body"),
+        ))
+        .expect("request");
+    let _ = Transport::send_streaming(&client, &ProviderCall::default(), req)
+        .await
+        .expect("send");
+
+    let bodies = terminal.bodies();
+    let sent = bodies.first().expect("forwarded body");
+    assert_eq!(
+        sent["instructions"],
+        gents_loop::provider_patches::CODEX_DEVELOPER_BASE_INSTRUCTIONS
+    );
+    let input = sent["input"].as_array().expect("input array");
+    assert_eq!(input.len(), 2);
+    assert_eq!(input[0]["role"], "developer");
+    assert_eq!(input[0]["content"][0]["text"], long_prompt);
+    assert_eq!(input[1]["role"], "user");
+}
+
 async fn send_through(status: u16) -> Arc<StaticBearer> {
     let bearer = Arc::new(StaticBearer::new("tok"));
     let client = ChatGptCodexHttpClient::with_inner(

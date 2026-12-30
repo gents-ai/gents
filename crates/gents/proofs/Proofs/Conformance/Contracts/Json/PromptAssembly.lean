@@ -718,20 +718,32 @@ def promptAssemblyResponsesStorage : Family ResponsesStorageInput ResponsesStora
       encryptedInclude :=
         storage.includes.contains PromptAssembly.ResponsesStorage.encryptedReasoningInclude }
 
-def codexItemWire : PromptAssembly.ResponsesStorage.Item → Option String
-  | .system text => some text
-  | .other => none
+structure CodexItemWire where
+  role : String
+  text : Option String
+  deriving Lean.ToJson
+
+def codexItemWire : PromptAssembly.ResponsesStorage.Item → CodexItemWire
+  | .system text => { role := "system", text := some text }
+  | .developer text => { role := "developer", text := some text }
+  | .other => { role := "other", text := none }
+
+def codexItemOfWire (item : CodexItemWire) : PromptAssembly.ResponsesStorage.Item :=
+  match item.role, item.text with
+  | "system", some text => .system text
+  | "developer", some text => .developer text
+  | _, _ => .other
 
 structure CodexRequestInput where
   name : String
   instructions : Option String
-  input : List (Option String)
+  input : List CodexItemWire
   params : List String
   deriving Lean.ToJson
 
 structure CodexRequestOutput where
   instructions : String
-  input : List (Option String)
+  input : List CodexItemWire
   params : List String
   store : Option Bool
   stream : Bool
@@ -740,7 +752,7 @@ structure CodexRequestOutput where
   deriving Lean.ToJson
 
 /-- The body the ChatGPT Codex transport sends for a Responses body whose
-`input` holds a system item for each `some` text: production
+`input` holds system, developer, and other items: production
 `patch_instructions_body`. -/
 @[conformance_family]
 def promptAssemblyCodexRequest : Family CodexRequestInput CodexRequestOutput where
@@ -749,9 +761,7 @@ def promptAssemblyCodexRequest : Family CodexRequestInput CodexRequestOutput whe
       input := c.input.map codexItemWire, params := c.params }
   model := fun i =>
     let request := PromptAssembly.ResponsesStorage.codexRequest i.instructions
-      (i.input.map fun
-        | some text => .system text
-        | none => .other) i.params
+      (i.input.map codexItemOfWire) i.params
     { instructions := request.instructions
       input := request.input.map codexItemWire
       params := request.params

@@ -22,10 +22,21 @@ pub fn patch_instructions_value(value: &mut Value) {
             !system
         });
     }
-    request.insert(
-        "instructions".to_string(),
-        Value::String(instructions.join(INSTRUCTION_SEPARATOR)),
-    );
+    let hoisted = instructions.join(INSTRUCTION_SEPARATOR);
+    if hoisted.len() > CODEX_INLINE_INSTRUCTION_LIMIT {
+        request.insert(
+            "instructions".to_string(),
+            Value::String(CODEX_DEVELOPER_BASE_INSTRUCTIONS.to_string()),
+        );
+        let developer = developer_item(hoisted);
+        if let Some(Value::Array(items)) = request.get_mut("input") {
+            items.insert(0, developer);
+        } else {
+            request.insert("input".to_string(), Value::Array(vec![developer]));
+        }
+    } else {
+        request.insert("instructions".to_string(), Value::String(hoisted));
+    }
     request.insert("store".to_string(), Value::Bool(false));
     request.insert("stream".to_string(), Value::Bool(true));
     for unsupported in CHATGPT_CODEX_UNSUPPORTED_PARAMS {
@@ -59,7 +70,24 @@ fn rewritten(body: &[u8], rewrite: fn(&mut Value) -> bool) -> Option<Bytes> {
 
 const INSTRUCTION_SEPARATOR: &str = "\n\n";
 
+/// Maximum UTF-8 byte length kept inline in top-level `instructions` on Codex
+/// (`PromptAssembly.ResponsesStorage.codexInlineInstructionLimit`).
+pub const CODEX_INLINE_INSTRUCTION_LIMIT: usize = 128;
+
+/// Constant top-level `instructions` sent when larger instructions are promoted
+/// to a leading `developer` input item
+/// (`PromptAssembly.ResponsesStorage.codexDeveloperBaseInstructions`).
+pub const CODEX_DEVELOPER_BASE_INSTRUCTIONS: &str = "Follow the developer instructions.";
+
 const CHATGPT_CODEX_UNSUPPORTED_PARAMS: [&str; 3] = ["max_output_tokens", "temperature", "top_p"];
+
+fn developer_item(text: String) -> Value {
+    serde_json::json!({
+        "type": "message",
+        "role": "developer",
+        "content": [{"type": "input_text", "text": text}],
+    })
+}
 
 fn system_texts(item: &Value) -> Vec<String> {
     match item.get("content") {
@@ -126,6 +154,14 @@ mod tests {
         })
     }
 
+    fn developer_test_item(text: &str) -> Value {
+        json!({
+            "type": "message",
+            "role": "developer",
+            "content": [{"type": "input_text", "text": text}],
+        })
+    }
+
     fn user_item(text: &str) -> Value {
         json!({
             "type": "message",
@@ -142,7 +178,7 @@ mod tests {
     #[test]
     fn production_codex_patch_follows_the_lean_codex_request() {
         use gents_lean_vocab::families::contracts_prompt_assembly_codex_request::{
-            replay, CodexRequestInput, CodexRequestOutput,
+            replay, CodexItemWire, CodexRequestInput, CodexRequestOutput,
         };
         replay(|case: &CodexRequestInput| {
             let mut body = serde_json::Map::new();
@@ -155,7 +191,11 @@ mod tests {
             let input: Vec<Value> = case
                 .input
                 .iter()
-                .map(|item| item.as_deref().map_or_else(|| user_item("hi"), system_item))
+                .map(|item| match (item.role.as_str(), item.text.as_deref()) {
+                    ("system", Some(text)) => system_item(text),
+                    ("developer", Some(text)) => developer_test_item(text),
+                    _ => user_item("hi"),
+                })
                 .collect();
             body.insert("input".into(), Value::Array(input));
             body.insert(
@@ -166,15 +206,31 @@ mod tests {
                 ]),
             );
             let body = patched(Value::Object(body));
+            assert_eq!(
+                patch_instructions_body(&serde_json::to_vec(&body).unwrap()),
+                None,
+                "case {}: patched body must be idempotent",
+                case.name
+            );
             CodexRequestOutput {
                 instructions: body["instructions"].as_str().unwrap().to_owned(),
                 input: body["input"]
                     .as_array()
                     .unwrap()
                     .iter()
-                    .map(|item| {
-                        (item["role"] == "system")
-                            .then(|| item["content"][0]["text"].as_str().unwrap().to_owned())
+                    .map(|item| match item["role"].as_str() {
+                        Some("system") => CodexItemWire {
+                            role: "system".to_owned(),
+                            text: Some(item["content"][0]["text"].as_str().unwrap().to_owned()),
+                        },
+                        Some("developer") => CodexItemWire {
+                            role: "developer".to_owned(),
+                            text: Some(item["content"][0]["text"].as_str().unwrap().to_owned()),
+                        },
+                        _ => CodexItemWire {
+                            role: "other".to_owned(),
+                            text: None,
+                        },
                     })
                     .collect(),
                 params: case
