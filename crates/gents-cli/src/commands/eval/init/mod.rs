@@ -325,6 +325,7 @@ pub(crate) async fn run(
         timeout_secs: args.timeout_secs,
         poll_secs: args.poll_secs,
         quiet: false,
+        withhold_ask: false,
     };
     let mut lines = operator_lines(|line| std::io::stdin().read_line(line));
     let result = async {
@@ -752,6 +753,7 @@ mod tests {
             timeout_secs: 300,
             poll_secs: 1,
             quiet: false,
+            withhold_ask: false,
         };
         let mut lines = lines(&["draft", "draft", "draft"]);
         let outcome = interview(&mut turn, &mut lines, &ctx, &mut Vec::new())

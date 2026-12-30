@@ -143,12 +143,14 @@ pub enum Intent {
     },
     /// The choices the user changed, for the next start.
     SavePrefs(Prefs),
-    /// Starts a hands-free conversation with `agent` in the tab's session, or stops the one
-    /// running. A tab with no session gets one with its first spoken turn, as `Send`.
+    /// With `on`, starts a hands-free conversation with `agent` in the tab's session, and
+    /// leaves one already running as it is; without, stops the one running. A tab with no
+    /// session gets one with its first spoken turn, as `Send`.
     Voice {
         tab: u64,
         session: Option<String>,
         agent: String,
+        on: bool,
     },
     Act {
         menu: MenuId,
@@ -374,6 +376,12 @@ pub enum Update {
     SessionState {
         session: String,
         state: SessionState,
+    },
+    /// The session's title or preview, which names its tab, listed or not. Told ahead of
+    /// `Opened`, whose transcript can take long to read.
+    Named {
+        session: String,
+        name: String,
     },
     Opened {
         session: String,
@@ -907,7 +915,7 @@ pub enum Input {
     /// Reading the terminal failed: the shell ends with this error.
     TerminalError(io::Error),
     Runtime(Update),
-    SwitchNode(NodeRef, std::sync::mpsc::Sender<Intent>),
+    SwitchNode(NodeRef, String, std::sync::mpsc::Sender<Intent>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

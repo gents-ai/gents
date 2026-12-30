@@ -30,6 +30,8 @@ export type TypedQuery = { filters: Typed[]; text: string };
 
 const TOKEN = /(?:^|(?<=\s))(is|from|agent|node):(?:"([^"]*)"?|(\S*))/gi;
 const wanted = (value: string) => value.trim().toLowerCase();
+const names = (words: object, value: string) =>
+  Object.prototype.hasOwnProperty.call(words, value);
 
 /** Reads `is:running`, `from:task`, `agent:engineer` and `node:"my laptop"` out
     of a query. A word after `is:` or `from:` that names nothing stays as text
@@ -42,7 +44,10 @@ export function readQuery(query: string): TypedQuery {
       const key = name.toLowerCase() as Key;
       const value = wanted(quoted ?? plain ?? "");
       if (!value) return "";
-      if ((key === "is" && !(value in IS)) || (key === "from" && !(value in FROM)))
+      if (
+        (key === "is" && !names(IS, value)) ||
+        (key === "from" && !names(FROM, value))
+      )
         return whole;
       filters.push({ key, value });
       return "";
@@ -110,5 +115,5 @@ export function offeredFilters(
 
 /** The query with this filter in place of the one being typed, if one is. */
 export const withFilter = (query: string, filter: string) =>
-  `${query.replace(/(?:is|from|agent|node):(?:"[^"]*|[^"\s]*)$/i, "").trimEnd()} ${filter}`.trimStart() +
+  `${query.replace(/(?<=^|\s)(?:is|from|agent|node):(?:"[^"]*|[^"\s]*)$/i, "").trimEnd()} ${filter}`.trimStart() +
   (filter.endsWith(":") ? "" : " ");

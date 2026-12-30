@@ -11,7 +11,11 @@
     "linux": {
       "labels": ["self-hosted", "Linux", "X64", "ci-linux"],
       "hosted": "ubuntu-latest",
-      "fallback": "ubuntu-latest"
+      "fallback": "ubuntu-latest",
+      "comment": "One runner per portable host, sharing its toolchains and compiler cache: besides the plan and the script checks it builds gents-loop for WASI, the one Rust build small enough not to need a portable runner.",
+      "jobs": {"build": 2},
+      "target": {"max_gib": 20, "floor_gib": 50},
+      "cache": {"systemd_unit": "gents-sccache.service"}
     },
     "browser": {
       "labels": ["self-hosted", "Linux", "X64", "ci-browser"],
@@ -22,7 +26,7 @@
     "linux_lint": {
       "labels": ["self-hosted", "Linux", "X64", "ci-portable"],
       "jobs": {"build": 6, "test": 8},
-      "target": {"max_gib": 65, "floor_gib": 50},
+      "target": {"max_gib": 90, "floor_gib": 50},
       "cache": {"systemd_unit": "gents-sccache.service"}
     },
     "portable": {
@@ -36,7 +40,7 @@
       },
       "fallback": "macos",
       "target": {
-        "max_gib": 65,
+        "max_gib": 90,
         "floor_gib": 50
       },
       "cache": {

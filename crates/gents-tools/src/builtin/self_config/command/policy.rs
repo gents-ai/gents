@@ -419,19 +419,40 @@ fn lockout_protected(permission: NodePermission) -> bool {
 
 /// Lean `Tools.SessionCustody.relationChangeOffered`.
 fn relation_change_offered(collection: &str, _relation: &str, _revoke: bool) -> bool {
-    gents_protocol::schemas::identity_policy_resource(collection)
-        != Some(gents_protocol::schemas::SESSION_POLICY_RESOURCE)
+    match gents_protocol::schemas::identity_policy_resource(collection) {
+        Some(resource) => !is_session(resource) && !is_question_resource(resource),
+        None => true,
+    }
 }
 
-/// The refusal of a session relation change offered to no managed Agent.
-fn session_relation_refused(
+fn is_session(resource: &str) -> bool {
+    resource == gents_protocol::schemas::SESSION_POLICY_RESOURCE
+}
+
+/// Lean `Tools.SessionCustody.questionResources`.
+fn is_question_resource(resource: &str) -> bool {
+    resource == gents_protocol::schemas::QUESTION_POLICY_RESOURCE
+        || resource == gents_protocol::schemas::QUESTION_ANSWER_POLICY_RESOURCE
+}
+
+/// The refusal of a relation change the policy tool does not offer: any
+/// change on a question or its answer, or any change on a session document. It
+/// names the check that shows the relation, which stays as it is.
+fn relation_change_refused(
+    verb: &str,
     subject: &::identity::Did,
     collection: &str,
     doc_id: &str,
     relation: &str,
     revoke: bool,
 ) -> anyhow::Error {
-    let message = if revoke {
+    let question = gents_protocol::schemas::identity_policy_resource(collection)
+        .is_some_and(is_question_resource);
+    let message = if question {
+        format!(
+            "policy {verb} refused for relation {relation} on {collection} document {doc_id}: who a question is put to is decided when it is asked, and an Agent never changes who reads or answers a question or reads its answer. The relation stays as it is."
+        )
+    } else if revoke {
         format!(
             "policy revoke refused for relation {relation} on {collection} document {doc_id}: an Agent never removes a relation of a session or deletes one, because a session's relations carry its User's access to the Agent's activity. The relation stays; a User who administers this Agent can withdraw it."
         )
@@ -684,14 +705,30 @@ impl ConfigCommandTool {
     }
 
     pub(super) async fn policy(&self, argv: &[String]) -> Result<String> {
+        self.ensure_resource("policy")?;
         let verb = argv.first().map(String::as_str).unwrap_or_default();
         if !VERBS.contains(&verb) {
-            return Err(guidance(
-                format!("unknown policy verb {verb:?}; policy takes get, check, explain, grant, revoke or create"),
-                json!({"argv": ["policy", "--help"]}),
-            ));
+            let valid = VERBS.join(", ");
+            let (message, next_call) = match verb {
+                "preview" => (
+                    format!(
+                        "policy has no preview verb (policy changes apply directly); valid verbs: {valid}"
+                    ),
+                    json!({"argv": ["policy", "--help"]}),
+                ),
+                "list" => (
+                    format!(
+                        "policy has no list verb; use policy get (or db schema collection get NAME for collection @policy bindings). Valid verbs: {valid}"
+                    ),
+                    json!({"argv": ["policy", "get"]}),
+                ),
+                _ => (
+                    format!("unknown policy verb {verb:?}; valid verbs: {valid}"),
+                    json!({"argv": ["policy", "--help"]}),
+                ),
+            };
+            return Err(guidance(message, next_call));
         }
-        self.ensure_resource("policy")?;
         let parsed = ParsedArgs::parse(&argv[1..])?;
         ensure_options(&parsed, verb)?;
         if verb == "create" {
@@ -885,9 +922,9 @@ impl ConfigCommandTool {
                     .map_err(|error| {
                         guidance(
                             format!(
-                                "cannot read the relationships of {collection} {doc_id}: {error}"
+                                "cannot read the relationships of {collection} {doc_id}: {error}. If {collection:?} has no document policy attached, its documents carry no ACP relationships; otherwise only the document's owner or a relation manager lists them."
                             ),
-                            json!({"argv": ["policy", "get"]}),
+                            json!({"argv": ["help", "policy"]}),
                         )
                     })?,
             ),
@@ -1075,7 +1112,8 @@ impl ConfigCommandTool {
         } = target
         {
             if !relation_change_offered(collection, relation, !grant) {
-                return Err(session_relation_refused(
+                return Err(relation_change_refused(
+                    verb,
                     &call.subject,
                     collection,
                     doc_id,
@@ -1792,6 +1830,92 @@ mod tests {
             assert!(
                 checked["answer"].as_str().unwrap().starts_with("no:"),
                 "{checked}"
+            );
+        }
+
+        // Refused before any store call, so it holds for a question's owner,
+        // whom document ACP would let change the relation.
+        for collection in [
+            gents_protocol::schemas::QUESTION_NAME,
+            gents_protocol::schemas::QUESTION_ANSWER_NAME,
+        ] {
+            for verb in ["grant", "revoke"] {
+                let refusal = call(
+                    engineer_tool.as_ref(),
+                    json!({"argv": [
+                        "policy", verb, "--subject", analyst_did.as_str(),
+                        "--collection", collection, "--doc", "question-doc",
+                        "--relation", "recipient",
+                    ]}),
+                )
+                .await
+                .expect_err("no Agent changes who a question is put to");
+                let message = refusal["error"].as_str().unwrap();
+                assert!(
+                    message.contains(&format!("policy {verb} refused for relation recipient"))
+                        && message.contains("never changes who reads or answers a question"),
+                    "{collection} {verb}: {refusal}"
+                );
+            }
+        }
+
+        // policy get on a collection with no policy must NOT loop back to policy get.
+        home.node_access()
+            .add_collection("type UnprotectedNote { body: String }")
+            .await
+            .unwrap();
+        let created_note = home
+            .agent_access
+            .write(
+                "test.policy.create_unprotected_note",
+                r#"mutation { create_UnprotectedNote(input: {body: "hi"}) { _docID } }"#,
+            )
+            .await
+            .unwrap();
+        let note_id =
+            gents_store::graphql::created_doc_id(&created_note, "UnprotectedNote").unwrap();
+        let no_policy_err = call(
+            engineer_tool.as_ref(),
+            json!({"argv": ["policy", "get", "--collection", "UnprotectedNote", "--doc", note_id.as_str()]}),
+        )
+        .await
+        .expect_err("policy get on collection without policy fails");
+        assert_eq!(
+            no_policy_err["recovery"]["next_call"],
+            json!({"argv": ["help", "policy"]}),
+            "policy get error must not loop back to policy get: {no_policy_err}"
+        );
+        assert_ne!(
+            no_policy_err["recovery"]["next_call"]["argv"][0],
+            json!("policy"),
+            "{no_policy_err}"
+        );
+        // Replaying the recovery call must succeed (plain help text or JSON).
+        let help_replay = engineer_tool
+            .call(
+                no_policy_err["recovery"]["next_call"].to_string(),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .expect("recovery help policy call must succeed");
+        assert!(help_replay.contains("policy"), "{help_replay}");
+
+        for (bad_verb, expected_fragment) in [
+            ("preview", "has no preview verb"),
+            ("list", "has no list verb"),
+            ("bogus", "unknown policy verb"),
+        ] {
+            let err = call(
+                engineer_tool.as_ref(),
+                json!({"argv": ["policy", bad_verb]}),
+            )
+            .await
+            .expect_err("unknown policy verb must fail");
+            let msg = err["error"].as_str().unwrap();
+            assert!(
+                msg.contains(expected_fragment)
+                    && msg.contains("get, check, explain, grant, revoke, create"),
+                "bad_verb={bad_verb}: {err}"
             );
         }
     }

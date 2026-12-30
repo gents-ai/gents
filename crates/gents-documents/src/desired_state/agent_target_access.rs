@@ -233,6 +233,27 @@ pub(super) async fn apply(
 ) -> Result<()> {
     for (owner, prior) in before.0 {
         let next = declared(txn, &owner).await?;
+        let mut added_edges: Vec<(&str, &str)> = Vec::new();
+        for (target, (doc, writers)) in &next {
+            let old = prior.get(target).map(|(_, writers)| writers);
+            for writer in writers {
+                if !old.is_some_and(|existing| existing.contains(writer)) {
+                    added_edges.push((writer.as_str(), doc.as_str()));
+                }
+            }
+        }
+        if !added_edges.is_empty() {
+            if let Some(node_doc) = super::find_node_doc_id(txn, &owner).await? {
+                gents_store::identity::ensure_participant_agents_stay_unprivileged(
+                    txn,
+                    &owner,
+                    &node_doc,
+                    &[],
+                    &added_edges,
+                )
+                .await?;
+            }
+        }
         for (target, (doc, writers)) in &next {
             let empty = BTreeSet::new();
             let old = prior.get(target).map_or(&empty, |(_, writers)| writers);

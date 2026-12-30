@@ -150,7 +150,7 @@ impl AgentDaemon {
             built.preamble.clone(),
             request,
             aggregate_token_budget.clone(),
-            self.loop_tools.len(),
+            gents_loop::tool::effective_tool_count(&self.loop_tools, request.input.withhold_ask),
             self.account_hops,
         )?;
         config.configuration_guard = inputs.in_flight_selection.configuration_guard();
@@ -187,12 +187,16 @@ impl AgentDaemon {
                 .iter()
                 .map(|folded| TaggedMessage::unassociated(folded.message.clone())),
         );
+        let estimated_tools = gents_loop::tool::filter_request_tools(
+            self.loop_tools.clone(),
+            request.input.withhold_ask,
+        );
         let assembled = {
             let _estimate_seed = replay.arm_estimate_seed();
             gents_loop::loop_stream::assemble_provider_request(
                 &mut provider_history,
                 &mut new_messages,
-                self.loop_tools.as_ref(),
+                estimated_tools.as_ref(),
                 &config,
                 replay,
             )

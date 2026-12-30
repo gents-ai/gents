@@ -147,21 +147,30 @@ struct CursorFacts {
     arrival: Option<u64>,
 }
 
+enum CursorStatus {
+    Absent,
+    Unreadable { doc_id: String },
+    Ready(CursorFacts),
+}
+
 async fn cursor_facts(
     txn: &ConfigApplyTxn<'_>,
     owner: &str,
     trigger_id: &str,
     collection: &str,
     doc_id: Option<&str>,
-) -> Result<Option<CursorFacts>> {
+) -> Result<CursorStatus> {
     let consumer = EventConsumer::Trigger {
         trigger_id: trigger_id.to_owned(),
     };
-    let Some(record) =
-        event_source_cursor::load_for_source(txn, owner, &consumer, collection).await?
-    else {
-        return Ok(None);
-    };
+    let record =
+        match event_source_cursor::inspect_for_source(txn, owner, &consumer, collection).await? {
+            event_source_cursor::CursorLoad::Found(record) => record,
+            event_source_cursor::CursorLoad::UndecodableContained { doc_id } => {
+                return Ok(CursorStatus::Unreadable { doc_id });
+            }
+            event_source_cursor::CursorLoad::Absent => return Ok(CursorStatus::Absent),
+        };
     let parse = |value: &Value, what: &str| -> Result<u64> {
         value
             .as_str()
@@ -198,7 +207,7 @@ async fn cursor_facts(
             (head, arrival)
         }
     };
-    Ok(Some(CursorFacts {
+    Ok(CursorStatus::Ready(CursorFacts {
         after: record
             .cursor
             .after
@@ -401,7 +410,7 @@ pub async fn explain_trigger_in_txn(
             )
             .await?
         }
-        None => None,
+        None => CursorStatus::Absent,
     };
     let grouped = source.as_ref().is_some_and(|source| source.group.is_some());
     let mut filter_passed = false;
@@ -470,12 +479,19 @@ pub async fn explain_trigger_in_txn(
         }
     } else if source.is_some() {
         match &cursor {
-            None => trace.failed(
+            CursorStatus::Absent => trace.failed(
                 "cursor",
                 "no arrival cursor for this Trigger",
                 "A running runtime seeds the cursor when the Trigger registers; start the runtime or recreate the Trigger.",
             ),
-            Some(facts) => match (facts.arrival, doc_id.as_deref()) {
+            CursorStatus::Unreadable { doc_id } => trace.failed(
+                "cursor",
+                format!("arrival cursor {doc_id} exists but its checkpoint cannot be decoded"),
+                format!(
+                    "Inspect or repair EventSourceCursor {doc_id}; its `after` checkpoint is missing or invalid, so recreating the Trigger will not replace the occupied cursor_key."
+                ),
+            ),
+            CursorStatus::Ready(facts) => match (facts.arrival, doc_id.as_deref()) {
                 (Some(arrival), Some(_)) if arrival > facts.after => trace.failed(
                     "cursor",
                     format!(
@@ -519,9 +535,10 @@ pub async fn explain_trigger_in_txn(
     let (mut fire_key, mut request_id, mut session_id) = (None, None, None);
     let attempted_this_doc =
         doc_id.as_ref().is_some() && observation.last_doc.as_ref() == doc_id.as_ref();
-    let cursor_at_or_past_arrival = cursor
-        .as_ref()
-        .is_some_and(|facts| facts.arrival.is_some_and(|arrival| facts.after >= arrival));
+    let cursor_at_or_past_arrival = matches!(
+        &cursor,
+        CursorStatus::Ready(facts) if facts.arrival.is_some_and(|arrival| facts.after >= arrival)
+    );
     let past_without_rewind = filter_passed && cursor_at_or_past_arrival;
     match &fire_scope {
         Some(identity) => {
@@ -709,11 +726,18 @@ pub async fn explain_trigger_in_txn(
         "session_id_template": trigger.session_id_template,
         "create_session": trigger.create_session.unwrap_or(false),
         "max_fires_per_hour": trigger.effective_max_fires_per_hour(),
-        "cursor": cursor.as_ref().map(|facts| json!({
-            "after": facts.after.to_string(),
-            "journal_head": facts.head.to_string(),
-            "arrival": facts.arrival.map(|a| a.to_string()),
-        })),
+        "cursor": match &cursor {
+            CursorStatus::Absent => Value::Null,
+            CursorStatus::Unreadable { doc_id } => json!({
+                "doc_id": doc_id,
+                "unreadable": true,
+            }),
+            CursorStatus::Ready(facts) => json!({
+                "after": facts.after.to_string(),
+                "journal_head": facts.head.to_string(),
+                "arrival": facts.arrival.map(|a| a.to_string()),
+            }),
+        },
         "last_status": observation.last_status,
         "last_error": observation.last_error,
         "last_fired_source_doc_id": observation.last_doc,

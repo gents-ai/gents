@@ -16,12 +16,13 @@ const CAPTURE_FIELDS: [(&str, &str); 3] = [
 const ATTACHMENT_FIELDS: [(&str, &str); 1] = [("media_type", "mediaType")];
 const UNMODELED_FIELDS: [&str; 2] = ["session_creation", "started_by"];
 const LIST_FIELDS: [&str; 3] = ["selected_skill_ids", "captured_context", "attachments"];
-const OPTIONAL_FIELDS: [&str; 7] = [
+const OPTIONAL_FIELDS: [&str; 8] = [
     "cwd",
     "initial_title",
     "queue",
     "goal_continuation",
     "goal_assignment",
+    "question_reply",
     "max_turns",
     "write_within",
 ];
@@ -72,6 +73,16 @@ where
     fields
         .entry("unrestricted_run")
         .or_insert(Value::Bool(false));
+    fields.entry("withhold_ask").or_insert(Value::Bool(false));
+    if let Some(Value::Object(reply)) = fields.get_mut("question_reply") {
+        if let Some(Value::Object(answer)) = reply.get_mut("answer") {
+            if answer.get("option_ids").is_none_or(Value::is_null) {
+                answer.insert("option_ids".to_owned(), Value::Array(Vec::new()));
+            }
+            answer.entry("free_text").or_insert(Value::Null);
+            answer.entry("skip").or_insert(Value::Bool(false));
+        }
+    }
     if let Some(Value::Object(queue)) = fields.get_mut("queue") {
         queue.entry("delivery").or_insert_with(|| {
             serde_json::to_value(gents_protocol::request_input::QueueDelivery::default())

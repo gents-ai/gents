@@ -67,6 +67,23 @@ impl ToolCallLifecycle {
         .await
     }
 
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub async fn admit_background_plugin_effect(
+        &self,
+        ordinal: u32,
+        name: &str,
+        arguments: &str,
+    ) -> Result<Self> {
+        self.admit_plugin_effect_with_mode(
+            ordinal,
+            name,
+            arguments,
+            gents_protocol::tool_call::AwaitMode::Background,
+            None,
+        )
+        .await
+    }
+
     /// `call_deadline` is the deadline of the call the child serves, if any;
     /// the child's deadline is the earlier of it and the parent's.
     pub(crate) async fn admit_plugin_effect_with_mode(
@@ -873,6 +890,109 @@ mod tests {
                     },
                 )
                 .await;
+            drop(owner);
+            node.shutdown().await.unwrap();
+            let _ = std::fs::remove_dir_all(path);
+            case.check(result.is_ok());
+        }
+    }
+
+    #[nuclei::test]
+    async fn background_wake_notifications_conform_to_the_execution_owner() {
+        for (index, case) in gents_lean_vocab::families::plugin_effects_wake_notifications::cases()
+            .into_iter()
+            .enumerate()
+        {
+            let (fixture, owner) = published_admission_with_owner(PublishedAdmissionOptions {
+                name: format!("effect-wake-{index}"),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+            let PublishedAdmission {
+                node,
+                path,
+                tool: parent,
+                ..
+            } = fixture;
+            let mode = if case.input.background {
+                gents_protocol::tool_call::AwaitMode::Background
+            } else {
+                gents_protocol::tool_call::AwaitMode::Foreground
+            };
+            let mut child = parent
+                .admit_plugin_effect_with_mode(1, "workflow", "{}", mode, None)
+                .await
+                .unwrap();
+            child.start_running().await.unwrap();
+            if case.input.background {
+                child.publish_background_receipt("accepted").await.unwrap();
+            }
+            if case.input.terminal {
+                child.complete("effect output").await.unwrap();
+            }
+            let parent_request_id = child.calling_request_id().await.unwrap();
+            let child_doc = child.doc_id().unwrap().to_owned();
+            let access = child.access().unwrap();
+            let notify = |result_text: &str| {
+                let node = node.clone();
+                let access = access.clone();
+                let session_id = child.session_id.clone();
+                let parent_request_id = parent_request_id.clone();
+                let child_doc = child_doc.clone();
+                let result_text = result_text.to_owned();
+                async move {
+                    crate::background::completion::append_background_tool_completion(
+                        &node,
+                        &access,
+                        &crate::background::completion::BackgroundToolCompletion {
+                            parent_session_id: &session_id,
+                            parent_request_id: &parent_request_id,
+                            tool_call_doc_id: &child_doc,
+                            tool_name: "workflow",
+                            status: "completed",
+                            result: &result_text,
+                            reason: None,
+                            wake: gents_protocol::request_lifecycle::RequestHopCause::Continuation,
+                        },
+                    )
+                    .await
+                }
+            };
+            if case.input.replay {
+                notify("effect output").await.unwrap();
+            }
+            let candidate = if case.input.changed {
+                "changed output"
+            } else {
+                "effect output"
+            };
+            let result = notify(candidate).await;
+            if result.is_ok() {
+                let node_did = child.node_did.clone();
+                let session_id = child.session_id.clone();
+                let requester = child.requester_did.clone();
+                let read = access
+                    .transact_write("test.effect_wake_read", |txn| {
+                        let child_doc = child_doc.clone();
+                        let node_did = node_did.clone();
+                        let session_id = session_id.clone();
+                        let requester = requester.clone();
+                        Box::pin(async move {
+                            gents_session::tool_call::query::result::load_tool_call_read_in_txn(
+                                txn,
+                                &child_doc,
+                                &node_did,
+                                &session_id,
+                                requester.as_deref(),
+                            )
+                            .await
+                        })
+                    })
+                    .await
+                    .unwrap();
+                assert_eq!(read.raw_result.as_deref(), Some("effect output"));
+            }
             drop(owner);
             node.shutdown().await.unwrap();
             let _ = std::fs::remove_dir_all(path);

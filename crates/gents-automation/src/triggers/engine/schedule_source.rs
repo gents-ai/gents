@@ -852,28 +852,47 @@ impl TriggerSource for ScheduleSource {
                                 let mut pending_guard = None;
                                 let mut should_disarm = false;
                                 let advance_outcome = match &result {
-                                    FireResult::Fired { request_id: id }
-                                    | FireResult::CommandStarted { run_id: id } => {
+                                    FireResult::Fired { request_id: id } => {
                                         tracing::debug!(
                                             trigger_id = %trigger_id_for_callback,
                                             fired = %id,
                                             "schedule fire materialized"
                                         );
-                                        Some(("fired", Some(1), disarm_once))
+                                        Some((
+                                            "fired",
+                                            Some(1),
+                                            disarm_once,
+                                            disarm_once.then(|| id.clone()),
+                                        ))
                                     }
-                                    FireResult::Duplicate { .. } => {
-                                        Some(("duplicate", None, disarm_once))
+                                    FireResult::CommandStarted { run_id: id } => {
+                                        tracing::debug!(
+                                            trigger_id = %trigger_id_for_callback,
+                                            fired = %id,
+                                            "schedule fire materialized"
+                                        );
+                                        Some(("fired", Some(1), disarm_once, None))
                                     }
+                                    FireResult::Duplicate { request_id: id } => Some((
+                                        "duplicate",
+                                        None,
+                                        disarm_once,
+                                        disarm_once.then(|| id.clone()),
+                                    )),
                                     FireResult::Skipped { .. } if !disarm_once => {
-                                        Some(("skipped", None, false))
+                                        Some(("skipped", None, false, None))
                                     }
                                     FireResult::Skipped { .. }
                                     | FireResult::Errored { .. }
                                     | FireResult::Rejected { .. }
                                     | FireResult::BudgetExhausted { .. } => None,
                                 };
-                                let updates = if let Some((status, fire_count_delta, disarm)) =
-                                    advance_outcome
+                                let updates = if let Some((
+                                    status,
+                                    fire_count_delta,
+                                    disarm,
+                                    disarmed_request_id,
+                                )) = advance_outcome
                                 {
                                     should_disarm = disarm;
                                     retry_state
@@ -893,7 +912,7 @@ impl TriggerSource for ScheduleSource {
                                         trigger_doc_id_for_callback.clone(),
                                     ));
                                     TriggerRuntimeUpdate {
-                                        last_fired_source_doc_id: None,
+                                        last_fired_source_doc_id: disarmed_request_id,
                                         next_run_at: advanced_next_run_at_str.clone(),
                                         last_attempt_at: Some(last_attempt_at.clone()),
                                         last_status: Some(status.to_string()),

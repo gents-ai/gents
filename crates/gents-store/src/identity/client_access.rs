@@ -10,6 +10,7 @@ use gents_protocol::{
         fields::{client_runtime_access_request as fields, node as node_fields},
         Filter, Input, Query, Selection, Update,
     },
+    operations::p2p::EnrollmentLevel,
     runtime_invite::{
         CreateRuntimeInvite, RuntimeInviteError, RuntimeInviteRecord, RuntimeInviteView,
         RUNTIME_INVITE_DEFAULT_VALIDITY_SECS, RUNTIME_INVITE_MAX_VALIDITY_SECS,
@@ -24,8 +25,8 @@ use crate::{
         client_authentication::ClientAuthorization, ConfigAccess, ConfigClientError, NodePermission,
     },
     identity::{
-        grant_enrollment_authority, load_enrollment_grant_receipts, EnrollmentGrantError,
-        EnrollmentGrantWithdrawal, IdentityError, NodeIdentity,
+        load_enrollment_grant_receipts, EnrollmentGrantError, EnrollmentGrantWithdrawal,
+        IdentityError, NodeIdentity,
     },
 };
 
@@ -173,37 +174,14 @@ pub struct ClientAccessOwner {
     identity: Arc<dyn NodeIdentity>,
 }
 
-/// Run `operation` to its end even when its caller stops waiting: a request
-/// dropped halfway would release the client access gate while a relationship
-/// change it started still lands.
-#[cfg(feature = "embedded-node")]
-async fn to_completion<T, F>(operation: F) -> Result<T, ClientAccessError>
-where
-    T: Send + 'static,
-    F: std::future::Future<Output = Result<T, ClientAccessError>> + Send + 'static,
-{
-    use tracing::Instrument as _;
-    let (send, receive) = nuclei::sync::oneshot::channel();
-    nuclei::spawn(
-        async move {
-            let _ = send.send(operation.await);
-        }
-        .in_current_span(),
-    )
-    .detach();
-    receive.await.map_err(|_| ClientAccessError::Interrupted)?
-}
-
 #[cfg(feature = "embedded-node")]
 impl ClientAccessOwner {
     pub fn new(node: Arc<defra_node::Node>, identity: Arc<dyn NodeIdentity>) -> Self {
         Self { node, identity }
     }
 
-    async fn decisions(&self) -> nuclei::sync::OwnedMutexGuard<()> {
-        crate::identity::client_access_gate(&self.node)
-            .lock_owned()
-            .await
+    async fn decisions(&self) -> super::enrollment_gate::ClientAccessGuard {
+        crate::identity::lock_client_access_gate(&self.node).await
     }
 
     fn runtime(&self) -> Result<ConfigAccess, ClientAccessError> {
@@ -442,15 +420,21 @@ impl ClientAccessOwner {
         &self,
         caller: ClientAuthorization,
         decision: DecideClientAccess,
+        level: EnrollmentLevel,
     ) -> Result<ClientAccessReceipt, ClientAccessError> {
         let owner = self.clone();
-        to_completion(async move { owner.decide_serialized(caller, decision).await }).await
+        super::enrollment_gate::to_completion(
+            async move { owner.decide_serialized(caller, decision, &level).await },
+            ClientAccessError::Interrupted,
+        )
+        .await
     }
 
     async fn decide_serialized(
         &self,
         caller: ClientAuthorization,
         decision: DecideClientAccess,
+        level: &EnrollmentLevel,
     ) -> Result<ClientAccessReceipt, ClientAccessError> {
         let _decision = self.decisions().await;
         if decision.node_did != self.identity.did() {
@@ -507,13 +491,25 @@ impl ClientAccessOwner {
         let member = receipt.client_did.parse()?;
         match decision.decision {
             ClientAccessDecision::Approve => {
-                grant_enrollment_authority(
+                let want = crate::identity::resolve_level(
                     &approver,
-                    &runtime,
-                    &runtime,
+                    self.identity.did(),
                     &existing.node_doc_id,
+                    level,
+                )
+                .await
+                .map_err(EnrollmentGrantError::LevelCheck)?;
+                super::enrollment_grant::grant_serialized(
+                    &_decision,
+                    super::enrollment_grant::NativeTuples {
+                        owner: &approver,
+                        runtime: &runtime,
+                        nac_owner: &runtime,
+                        node_doc_id: &existing.node_doc_id,
+                        member: &member,
+                    },
                     &receipt.request_id,
-                    &member,
+                    &want,
                 )
                 .await?;
             }
@@ -633,15 +629,6 @@ impl ClientAccessOwner {
         &self,
         caller: ClientAuthorization,
     ) -> Result<Vec<gents_protocol::owed_settlement::OwedStanding>, ClientAccessError> {
-        let owner = self.clone();
-        to_completion(async move { owner.settle_serialized(caller).await }).await
-    }
-
-    async fn settle_serialized(
-        &self,
-        caller: ClientAuthorization,
-    ) -> Result<Vec<gents_protocol::owed_settlement::OwedStanding>, ClientAccessError> {
-        let _decision = self.decisions().await;
         let runtime = self.runtime()?;
         let node_doc_id = self.node_document(&runtime).await?;
         let issuer = ConfigAccess::local_as(self.node.clone(), caller.actor().clone())
@@ -649,7 +636,7 @@ impl ClientAccessOwner {
         Ok(crate::identity::settle_owed_withdrawals(&issuer, &runtime, &node_doc_id).await?)
     }
 
-    /// The administration removals this home owes that `caller` may
+    /// The relation removals this home owes that `caller` may
     /// complete, for a client to show its person.
     pub async fn owed_removals(
         &self,

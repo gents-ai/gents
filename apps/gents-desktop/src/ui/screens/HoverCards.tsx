@@ -1,3 +1,4 @@
+import { dateAndTime, useTimeFormat } from "@/ui/lib/times";
 import {
   createContext,
   useCallback,
@@ -764,7 +765,7 @@ export function SessionHoverCard({
 
 const fullDate = (iso: string | null) =>
   iso
-    ? new Date(iso).toLocaleString(undefined, {
+    ? dateAndTime(iso, {
         dateStyle: "medium",
         timeStyle: "short",
       })
@@ -772,6 +773,7 @@ const fullDate = (iso: string | null) =>
 
 /* in the card's content, so it reads the app only once the card is open */
 export function SessionFacts({ session: c }: { session: SessionSummary }) {
+  useTimeFormat();
   const node = useFleet((s) => nodeOf(s, c.nodeDid));
   const nodes = useNodeCount();
   const selected = useSelectedNodeDid();

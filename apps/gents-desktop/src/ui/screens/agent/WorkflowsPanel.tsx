@@ -1,3 +1,4 @@
+import { dateAndTime, useTimeFormat } from "@/ui/lib/times";
 import { useEffect, useState } from "react";
 import { Workflow as WorkflowIcon } from "lucide-react";
 import { useJobs } from "@/hooks/jobs";
@@ -67,6 +68,7 @@ function LocalWorkflows({
   observed: unknown;
   onOpen: (run: JobView) => void;
 }) {
+  useTimeFormat();
   const { actions } = useApp();
 
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -157,7 +159,7 @@ function LocalWorkflows({
                 label={w.handle}
                 description={[
                   `${w.runs} ${w.runs === 1 ? "run" : "runs"}`,
-                  `last ${new Date(w.last_run_at).toLocaleString()}`,
+                  `last ${dateAndTime(w.last_run_at)}`,
                   w.agent_did,
                   w.promoted_as.length > 0 && `promoted as ${w.promoted_as.join(", ")}`,
                 ]

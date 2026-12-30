@@ -61,7 +61,7 @@ function CodeBlock({ children }: { children?: ReactNode }) {
 
 function Table({ children }: { children?: ReactNode }) {
   return (
-    <div className="max-w-full overflow-x-auto">
+    <div data-slot="reply-table" className="max-w-full overflow-x-auto">
       <table>{children}</table>
     </div>
   );
@@ -268,6 +268,25 @@ export const Markdown = memo(function Markdown({
       urlTransform={urlTransform}
     >
       {input?.children ?? children}
+    </ReactMarkdown>
+  );
+});
+
+const NO_ELEMENTS: string[] = [];
+
+/** Markdown's words alone, without its marks, links or pictures. */
+export const MarkdownWords = memo(function MarkdownWords({
+  children,
+}: {
+  children: string;
+}) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={PLUGINS}
+      allowedElements={NO_ELEMENTS}
+      unwrapDisallowed
+    >
+      {children}
     </ReactMarkdown>
   );
 });

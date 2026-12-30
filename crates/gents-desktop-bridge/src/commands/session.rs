@@ -2,7 +2,10 @@ use crate::snapshot::{
     apply_session_timeline_page_with_query, build_session_snapshot_from_live_reads,
     load_session_live_reads, SessionReadInputs,
 };
-use crate::types::{DesktopSessionSnapshot, SessionRowsView, SessionRowsWindow};
+use crate::types::{
+    DesktopSessionSnapshot, RenderedTimelineItem, SessionOutlineMessage, SessionOutlineView,
+    SessionRowsView, SessionRowsWindow,
+};
 use gents_observe::client_projection::observe::RuntimeConnectionStatus;
 use gents_store::client_error::BridgeError;
 use gents_store::client_error::BridgeErrorCode;
@@ -665,6 +668,90 @@ pub async fn session_rows(
             "loaded mobile session rows"
         );
     }
+    Ok(view)
+}
+
+/// How many steps back an outline walks before it stops at what it has.
+const OUTLINE_STEPS: usize = 40;
+/// Enough of a message to know it by; the transcript holds the rest.
+const OUTLINE_TEXT_CHARS: usize = 480;
+
+/// The messages the person sent in a session, told apart from automated
+/// input as the transcript rows do, so a reader can go to any of them
+/// without the rows between.
+pub async fn session_outline(
+    core: &std::sync::Arc<crate::client_runtime::ClientRuntime>,
+    session_id: String,
+    node_did: Option<String>,
+) -> Result<SessionOutlineView, BridgeError> {
+    let node_did = resolve_session_node(core.as_ref(), &session_id, node_did)?;
+    let mut view = SessionOutlineView {
+        session_id: session_id.clone(),
+        node_did: node_did.clone(),
+        messages: Vec::new(),
+        unreadable: None,
+    };
+    if let Some(reason) = core.session_unreadable_reason(&node_did) {
+        view.unreadable = Some(reason.to_string());
+        return Ok(view);
+    }
+    let TranscriptReadScope {
+        operator_access,
+        requester_scope,
+    } = transcript_read_scope(core, &session_id, &node_did).await?;
+    let error = |error| {
+        let error = BridgeError::classify_transport_error(error);
+        if error.code == BridgeErrorCode::PermissionDenied {
+            core.stores().ensure(&node_did).clear_after_refused_read();
+        }
+        error
+    };
+    let mut before = None;
+    for _ in 0..OUTLINE_STEPS {
+        let page = gents_observe::client_projection::query::load_session_sent_messages_on(
+            &operator_access,
+            &session_id,
+            &node_did,
+            requester_scope.as_deref(),
+            before,
+        )
+        .await
+        .map_err(error)?;
+        let rows = crate::snapshot::render_transcript_rows_with_provenance(
+            &operator_access,
+            &page,
+            &node_did,
+            &session_id,
+        )
+        .await
+        .map_err(error)?;
+        view.messages.extend(rows.into_iter().filter_map(|row| {
+            match row {
+                RenderedTimelineItem::UserMessage {
+                    sequence: Some(sequence),
+                    content,
+                    selected_skill_ids,
+                    timestamp,
+                    ..
+                } => Some(SessionOutlineMessage {
+                    sequence,
+                    text: content
+                        .unwrap_or_default()
+                        .chars()
+                        .take(OUTLINE_TEXT_CHARS)
+                        .collect(),
+                    selected_skill_ids,
+                    timestamp,
+                }),
+                _ => None,
+            }
+        }));
+        if page.source_exhausted {
+            break;
+        }
+        before = page.covered.from;
+    }
+    view.messages.sort_by_key(|message| message.sequence);
     Ok(view)
 }
 

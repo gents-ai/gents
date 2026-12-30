@@ -1579,6 +1579,119 @@ async fn begin_follows_agents_before_the_first_session_sweep() {
     );
 }
 
+const IMPORTED_TITLE: &str = "📖 READ: Investigate note create batch write stall";
+
+/// An archived session with a stored title and no request, as an import leaves it.
+async fn import_archived(node: &ChatNode, archive_revision: i64) {
+    node.session("imported", "a").await;
+    let input = json!({
+        "title": { "text": IMPORTED_TITLE, "source": "generated" },
+        "archived_at": "2026-11-05T12:00:00Z",
+        "archive_revision": archive_revision,
+    });
+    let input = gents_protocol::graphql::graphql_input_literal(&input).unwrap();
+    node.run(&format!(
+        r#"mutation {{ update_AgentSession(filter: {{ session_id: {{ _eq: "imported" }} }}, input: {input}) {{ _docID }} }}"#
+    ))
+    .await;
+}
+
+/// The imported session opened as `gents --continue` opens it, once the lists are told: the
+/// shell, the app it fed, and the app's opening of the session, not yet sent.
+async fn continue_imported(work: Work) -> (Shell, App, Intent) {
+    let agent = did("a");
+    let launch = Launch {
+        agent: Some(&agent),
+        session: Some("imported"),
+        ..Default::default()
+    };
+    let shell = open_shell_with(Ok(work), launch);
+    let (mut app, intended) = connected_app();
+    let listed = shell
+        .apply_through(&mut app, |update| matches!(update, Update::Sessions(_)))
+        .await;
+    assert_eq!(
+        listed.last(),
+        Some(&Update::Sessions(Vec::new())),
+        "no list holds an archived session"
+    );
+    let open = intended.try_recv().expect("continuing opens the session");
+    (shell, app, open)
+}
+
+async fn archived_at(node: &ChatNode) -> Value {
+    let read = node
+        .run(r#"{ AgentSession(filter: { session_id: { _eq: "imported" } }) { archived_at } }"#)
+        .await;
+    read["AgentSession"][0]["archived_at"].clone()
+}
+
+#[nuclei::test]
+async fn a_continued_archived_session_keeps_its_title_and_rejoins_the_list() {
+    let node = ChatNode::new().await;
+    import_archived(&node, 0).await;
+    let (shell, mut app, open) = continue_imported(node.work()).await;
+    shell.intend(open);
+    shell
+        .apply_through(&mut app, |update| is_opened(update, "imported"))
+        .await;
+
+    assert_eq!(app.tabs[0].name, IMPORTED_TITLE);
+    assert_eq!(app.notice, None);
+    assert_eq!(archived_at(&node).await, Value::Null);
+    shell
+        .apply_through(&mut app, |update| lists(update, "imported"))
+        .await;
+    assert_eq!(app.tabs[0].name, IMPORTED_TITLE);
+    shell.close().await;
+}
+
+/// A large transcript takes long to read, and the tab is named all the while.
+#[nuclei::test]
+async fn a_continued_session_is_named_before_its_transcript_is_read() {
+    let node = ChatNode::new().await;
+    import_archived(&node, 0).await;
+    let fake = FakeGraphql::start(node, |_| None).await;
+    let (shell, mut app, open) = continue_imported(fake.work()).await;
+
+    let mut transcript = fake.hold_answer("AgentMessage");
+    shell.intend(open);
+    while app.tabs[0].name != IMPORTED_TITLE {
+        app.apply(shell.next().await);
+    }
+    transcript.answered().await;
+
+    drop(transcript);
+    shell
+        .apply_through(&mut app, |update| is_opened(update, "imported"))
+        .await;
+    shell.close().await;
+}
+
+/// An archive revision at its limit is one the session owner refuses to move.
+#[nuclei::test]
+async fn a_refused_unarchive_still_opens_the_continued_session() {
+    let node = ChatNode::new().await;
+    import_archived(&node, i64::MAX).await;
+    let (shell, mut app, open) = continue_imported(node.work()).await;
+    shell.intend(open);
+    shell
+        .apply_through(&mut app, |update| is_opened(update, "imported"))
+        .await;
+
+    assert_eq!(app.tabs[0].name, IMPORTED_TITLE);
+    assert_eq!(app.tabs[0].session.as_deref(), Some("imported"));
+    assert!(
+        app.notice
+            .as_deref()
+            .is_some_and(|notice| notice.starts_with("Could not unarchive this session:")),
+        "{:?}",
+        app.notice
+    );
+    assert_ne!(archived_at(&node).await, Value::Null);
+    shell.close().await;
+}
+
 /// As `gents --continue s1` opens it: `Continue` takes `Begin`'s place, before `Ready`, so no
 /// key the user presses while the session lists load can reach the starter tab first.
 #[nuclei::test]
@@ -4704,6 +4817,11 @@ async fn working_tree_reads_land_in_order() {
     for _ in 0..3 {
         shell.intend(read_tree());
     }
+    shell.intend(Intent::Refresh);
+    let update = shell.next().await;
+    assert!(matches!(update, Update::Jobs { .. }), "{update:?}");
+    let update = shell.next().await;
+    assert!(matches!(update, Update::Background { .. }), "{update:?}");
     held.release().await;
 
     let first = shell.until(is_tree).await;
@@ -6641,5 +6759,31 @@ async fn d_shows_the_diff_of_the_waiting_edit() {
             item: id,
             diff: Ok(diff.to_string()),
         })
+    );
+}
+
+/// `/voice off` with no conversation running says so rather than starting one.
+#[nuclei::test]
+async fn voice_off_with_voice_off_says_it_is_already_off() {
+    let node = ChatNode::with_agents(&["a"], &["a"]).await;
+    let shell = open_shell(node.work());
+    shell.intend(Intent::Voice {
+        tab: 0,
+        session: None,
+        agent: did("a"),
+        on: false,
+    });
+    let read = shell
+        .until(|update| matches!(update, Update::Notice(notice) if notice.contains("voice")))
+        .await;
+    assert!(
+        matches!(read.last(), Some(Update::Notice(notice)) if notice == "voice is already off"),
+        "{read:?}"
+    );
+    assert!(
+        !read
+            .iter()
+            .any(|update| matches!(update, Update::Voice(Some(_)))),
+        "{read:?}"
     );
 }

@@ -36,6 +36,7 @@ import {
   projectEvalTrialTimeline,
 } from "./evalTranscriptAdapter";
 import { toastFailure } from "@/ui/lib/failure";
+import { useQuestion } from "@/ui/components/useQuestion";
 
 export type TrialTabStatus = "running" | "passed" | "failed" | "idle";
 
@@ -93,6 +94,7 @@ export function EvalTrialSurface({
   const [trialError, setTrialError] = useState<string | null>(null);
   const [caseDetail, setCaseDetail] = useState<EvalCaseDetailResponse | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [ask, question] = useQuestion();
   const [scroller, scrollerRef] = useScroller();
 
   const mountedRef = useRef(true);
@@ -247,10 +249,13 @@ export function EvalTrialSurface({
 
   const handleCancel = async () => {
     if (cancelling) return;
-    const confirmed = window.confirm(
-      `Cancel the entire eval run ${runId}? All in-flight trials in this run will be stopped.`,
-    );
-    if (!confirmed) return;
+    const sure = await ask({
+      title: "Cancel this eval run?",
+      description: `Every trial still running in ${runId} will be stopped.`,
+      yes: "Cancel run",
+      no: "Keep running",
+    });
+    if (!sure) return;
     setCancelling(true);
     try {
       await actions.evalCancel({ nodeDid, runId });
@@ -269,6 +274,7 @@ export function EvalTrialSurface({
       data-run-id={runId}
       data-trial-id={trialId}
     >
+      {question}
       <EvalTrialStrip
         trialId={trialId}
         caseId={resolvedCaseId}

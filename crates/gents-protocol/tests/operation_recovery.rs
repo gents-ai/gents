@@ -585,6 +585,10 @@ lean_map!(LeanRequestError => RequestOperationError {
         session_agent: "did:key:a".into(),
         requested: "did:key:b".into(),
     },
+    QuestionCause => RequestOperationError::QuestionCause {
+        question_id: "q-1".into(),
+        reason: "the question is already answered or withdrawn".into(),
+    },
     NotFound => RequestOperationError::NotFound {
         node_did: "did:key:n".into(),
         request_id: "r-1".into(),

@@ -70,6 +70,7 @@ const ROOT_HELP_TEMPLATE: &str = "\
   config      Agents, backends, tools, MCP services and packs
   export      Export scrubbed session datasets for SFT and LoRA training
   import      Import local Claude, Codex and Antigravity history and config
+  migrate     Inspect or run a staged store migration for an offline home
   runtime     Run, install, diagnose and reset the local runtime
   sessions    List, show and fork sessions
   status      Show the current local runtime status
@@ -146,7 +147,7 @@ Examples:
   gents runtime p2p diagnose
 
   # Authenticated enrollment operator decisions and observation:
-  gents runtime p2p enrollment approve <request-id>
+  gents runtime p2p enrollment approve <request-id> --level operator
   gents runtime p2p enrollment deny <request-id>
   gents runtime p2p pairings list
 
@@ -505,6 +506,7 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
         Command::Sessions { command } => commands::session::dispatch(command).await,
         Command::Export { command } => commands::dataset_export::dispatch(command).await,
         Command::Import { command } => commands::import::dispatch(command).await,
+        Command::Migrate(args) => commands::migrate::migrate(args).await,
         Command::Automation { command } => match command {
             AutomationCommand::Goal { command } => commands::goal::dispatch(command).await,
             AutomationCommand::Task { command } => commands::task::dispatch(command).await,

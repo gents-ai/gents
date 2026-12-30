@@ -110,6 +110,8 @@ export type {
   SessionContextDetailsRequest,
   SessionLiveDeltaView,
   SessionLiveTextPatchView,
+  SessionOutlineMessage,
+  SessionOutlineView,
   SessionRowsView,
   SessionRowsWindow,
   SessionProjectionRevisionView,

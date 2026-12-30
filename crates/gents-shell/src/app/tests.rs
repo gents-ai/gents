@@ -5995,3 +5995,38 @@ fn the_tab_hint_goes_once_the_box_has_text() {
         assert!(!status_row(&app).contains("tab agent"), "{set:?}");
     }
 }
+
+#[test]
+fn voice_turns_on_with_slash_voice_and_off_only_with_slash_voice_off() {
+    let (mut app, intents) = connected();
+    let run = |app: &mut App, line: &str| {
+        type_text(app, line);
+        press(app, "enter");
+        let voice: Vec<bool> = intents
+            .try_iter()
+            .filter_map(|intent| match intent {
+                Intent::Voice { on, .. } => Some(on),
+                _ => None,
+            })
+            .collect();
+        voice
+    };
+
+    assert_eq!(run(&mut app, "/voice"), [true]);
+    assert_eq!(
+        run(&mut app, "/voice"),
+        [true],
+        "a second /voice asks for on again, never off"
+    );
+    assert_eq!(run(&mut app, "/voice on"), [true]);
+    assert_eq!(run(&mut app, "/voice off"), [false]);
+    assert_eq!(run(&mut app, "/voice OFF"), [false]);
+
+    assert_eq!(run(&mut app, "/voice sideways"), Vec::<bool>::new());
+    assert_eq!(app.notice.as_deref(), Some("/voice takes on or off"));
+    assert_eq!(
+        app.tabs[0].input.text(),
+        "/voice sideways",
+        "a refused command keeps its text to fix"
+    );
+}

@@ -1,9 +1,14 @@
 use std::future::Future;
 
-use gents_protocol::enrollment::{decode_offer, EnrollmentError, EnrollmentRequestRecord};
+use gents_protocol::enrollment::{
+    decode_offer, validate_approval_lease_seconds, EnrollmentError, EnrollmentRequestRecord,
+};
+use gents_protocol::operations::p2p::EnrollmentLevel;
 
 use super::enrollment_grant::{
-    grant_enrollment_authority, EnrollmentGrantError, EnrollmentGrantOutcome,
+    grant_enrollment_authority, load_enrollment_grant_receipts, principal,
+    request_is_denied_in_txn, resolve_level_with_reader, EnrollmentGrantError,
+    EnrollmentGrantOutcome, EnrollmentGrantTuple, EnrollmentGrantWithdrawal, EnrollmentLevelError,
     NODE_ADMINISTRATOR_RELATION,
 };
 use super::{IdentityError, NodeIdentity};
@@ -71,9 +76,11 @@ pub enum EnrollmentApprovalError {
          Node administrator may decide; nothing was changed"
     )]
     Standing(#[source] ConfigClientError),
+    #[error("the approval's level was not resolved; nothing was granted or approved")]
+    Level(#[source] EnrollmentLevelError),
     #[error(
-        "the approver may not grant this enrollment's Node administration, which only the Node \
-         owner or a Node administrator may grant; nothing was approved"
+        "this enrollment's access was not granted; only the Node owner or a Node administrator \
+         may grant it, and nothing was approved"
     )]
     Grant(#[source] EnrollmentGrantError),
     #[error(
@@ -81,6 +88,15 @@ pub enum EnrollmentApprovalError {
          again to finish, or deny it to withdraw the access"
     )]
     Approve(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error(
+        "access was granted under this request, its approval did not commit, and compensating \
+         withdrawal after concurrent denial also failed: {compensation}"
+    )]
+    ApproveCompensationFailed {
+        #[source]
+        approve: Box<dyn std::error::Error + Send + Sync>,
+        compensation: Box<EnrollmentGrantError>,
+    },
     #[error("the enrollment decision did not commit")]
     Decide(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
@@ -98,7 +114,7 @@ pub struct EnrollmentStanding<'a> {
 /// The authority one approval is decided with.
 pub struct EnrollmentApproval<'a> {
     /// The approving actor's own access: a User's signed client or an Agent's
-    /// managed identity. ACP decides whether it may grant Node administration.
+    /// managed identity. ACP decides whether it may grant the level.
     pub approver: &'a ConfigAccess,
     /// The runtime principal that records the receipt.
     pub runtime: &'a ConfigAccess,
@@ -111,14 +127,22 @@ pub struct EnrollmentApproval<'a> {
     pub node: &'a dyn NodeIdentity,
     /// The signed pending request, as the runtime's enrollment projection reports it.
     pub request: &'a EnrollmentRequestRecord,
+    /// What the approver admits the member as.
+    pub level: &'a EnrollmentLevel,
+    /// Approval lease in seconds, validated against protocol bounds before any
+    /// authority is granted when supplied.
+    pub lease_seconds: Option<u64>,
     /// Managed pairing binds the approval to this Node and candidate.
     pub expected: Option<(&'a str, &'a str)>,
 }
 
 /// One enrollment approval for every surface (Lean
-/// `Identity.EnrollmentGrant.approval`): verify the signed request, grant its
-/// Node administration as the approver, then run `decide`, the runtime's
+/// `Identity.EnrollmentGrant.approval`): validate the lease, verify the signed
+/// request, grant its level as the approver, then run `decide`, the runtime's
 /// Node-signed approval. ACP refusing the approver's grant approves nothing.
+/// If `decide` fails because the request was concurrently denied, any live
+/// grant recorded for this request is withdrawn so a denied request never
+/// retains authority.
 pub async fn approve_enrollment<T, E, D, F>(
     approval: EnrollmentApproval<'_>,
     decide: D,
@@ -128,19 +152,73 @@ where
     F: Future<Output = Result<T, E>>,
     E: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
+    if let Some(lease_seconds) = approval.lease_seconds {
+        validate_approval_lease_seconds(lease_seconds).map_err(EnrollmentApprovalError::Record)?;
+    }
     let granted = grant_as_approver(&approval).await;
     match (ApprovalStep::after_grant(granted.is_ok()), granted) {
-        (ApprovalStep::Approve, Ok(outcome)) => {
-            let decided = decide()
-                .await
-                .map_err(|error| EnrollmentApprovalError::Approve(error.into()))?;
-            Ok((outcome, decided))
-        }
+        (ApprovalStep::Approve, Ok(outcome)) => match decide().await {
+            Ok(decided) => Ok((outcome, decided)),
+            Err(error) => {
+                let approve = error.into();
+                match compensate_if_denied(&approval).await {
+                    Ok(()) => Err(EnrollmentApprovalError::Approve(approve)),
+                    Err(compensation) => Err(EnrollmentApprovalError::ApproveCompensationFailed {
+                        approve,
+                        compensation: Box::new(compensation),
+                    }),
+                }
+            }
+        },
         (_, Err(refused)) => Err(refused),
         (ApprovalStep::Refuse, Ok(_)) => Err(EnrollmentApprovalError::Unapprovable(
             "its grant committed but the approval step refused it",
         )),
     }
+}
+
+/// If `decide` failed after a concurrent denial committed, withdraw any live
+/// grant recorded for `approval.request.request_id` under `ClientAccessGuard`
+/// so no denied request retains a receipt or permissions. Any read or
+/// withdrawal failure is surfaced to the caller rather than silently ignored.
+async fn compensate_if_denied(
+    approval: &EnrollmentApproval<'_>,
+) -> Result<(), EnrollmentGrantError> {
+    let _guard = super::lock_client_access_gate_for_access(approval.runtime).await;
+    let runtime_did = principal(approval.runtime)?;
+    let request_id = approval.request.request_id.as_str();
+    let denied = approval
+        .runtime
+        .transact_readonly("enrollment_approval.check_denied", |txn| {
+            let runtime_did = &runtime_did;
+            Box::pin(request_is_denied_in_txn(txn, runtime_did, request_id))
+        })
+        .await?;
+    if !denied {
+        return Ok(());
+    }
+    let node_doc_id = read_node_doc_id(approval.approver, approval.node.did())
+        .await
+        .map_err(|error| match error {
+            EnrollmentApprovalError::NodeRead(source) => EnrollmentGrantError::Read(source),
+            other => EnrollmentGrantError::MalformedReceipt(other.to_string()),
+        })?;
+    let receipts =
+        load_enrollment_grant_receipts(approval.runtime, &approval.request.candidate_did).await?;
+    let Some(withdrawal) = EnrollmentGrantWithdrawal::plan(request_id, &receipts)? else {
+        return Ok(());
+    };
+    #[cfg(feature = "embedded-node")]
+    let bound = if let Some(node) = approval.runtime.local_node() {
+        super::enrollment_gate::on_node(node, approval.approver).await?
+    } else {
+        approval.approver.clone()
+    };
+    #[cfg(not(feature = "embedded-node"))]
+    let bound = approval.approver.clone();
+    withdrawal
+        .withdraw_as(&bound, approval.runtime, approval.nac_owner, &node_doc_id)
+        .await
 }
 
 /// One enrollment denial or revocation handler for every surface (Lean
@@ -222,14 +300,73 @@ pub async fn grant_as_approver(
     let request = approval.request;
     let candidate = identity::Did::new(&request.candidate_did)
         .map_err(|_| EnrollmentApprovalError::Unapprovable("candidate DID is invalid"))?;
+    let standing = EnrollmentStanding {
+        decider: approval.approver,
+        node: approval.node,
+    };
+    verify_node_administrator_standing(&standing).await?;
     let node_doc_id = read_node_doc_id(approval.approver, approval.node.did()).await?;
+    #[cfg(feature = "embedded-node")]
+    let bound = if let Some(node) = approval.runtime.local_node() {
+        super::enrollment_gate::on_node(node, approval.approver)
+            .await
+            .map_err(EnrollmentApprovalError::Grant)?
+    } else {
+        approval.approver.clone()
+    };
+    #[cfg(not(feature = "embedded-node"))]
+    let bound = approval.approver.clone();
+    // On retries with no named Agents, resolve from the live receipt's
+    // `requested` Agent list rather than a newly shifted shareable set.
+    let retry_level;
+    let effective_level = match approval.level {
+        EnrollmentLevel::Participant { agents } if agents.is_empty() => {
+            let receipts = load_enrollment_grant_receipts(approval.runtime, candidate.as_str())
+                .await
+                .map_err(EnrollmentApprovalError::Grant)?;
+            if let Some(existing) = receipts
+                .iter()
+                .find(|receipt| receipt.request_id == request.request_id && !receipt.withdrawn)
+            {
+                let requested_agents: Vec<String> = existing
+                    .requested
+                    .iter()
+                    .filter_map(|tuple| match tuple {
+                        EnrollmentGrantTuple::AgentInvoker(doc_id) => Some(doc_id.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                if !requested_agents.is_empty() {
+                    retry_level = EnrollmentLevel::Participant {
+                        agents: requested_agents,
+                    };
+                    &retry_level
+                } else {
+                    approval.level
+                }
+            } else {
+                approval.level
+            }
+        }
+        other => other,
+    };
+    let want = resolve_level_with_reader(
+        approval.runtime,
+        &bound,
+        approval.node.did(),
+        &node_doc_id,
+        effective_level,
+    )
+    .await
+    .map_err(EnrollmentApprovalError::Level)?;
     grant_enrollment_authority(
-        approval.approver,
+        &bound,
         approval.runtime,
         approval.nac_owner,
         &node_doc_id,
         &request.request_id,
         &candidate,
+        &want,
     )
     .await
     .map_err(EnrollmentApprovalError::Grant)
@@ -253,7 +390,7 @@ pub async fn verify_pending_client_request(
         return refuse("it belongs to another runtime");
     }
     if request.profile != "client" {
-        return refuse("only a client enrollment receives Node administration");
+        return refuse("only a client enrollment is granted access");
     }
     if let Some((node_did, client_did)) = approval.expected {
         if node.did() != node_did

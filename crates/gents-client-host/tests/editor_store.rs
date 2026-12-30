@@ -213,9 +213,9 @@ async fn cached_editor_key_reopens_keychain_custody_without_a_native_item() {
     }
 }
 
-/// Child::wait closes stdin. Keep it open until the store lock is released so
-/// EOF cannot win the SIGTERM race; then close it to release Tokio's blocking
-/// stdin read before waiting for the attachment's runtime to exit.
+/// Keep stdin open across SIGTERM and `child.wait()` so EOF cannot win the
+/// SIGTERM race and the attachment proves it shuts down its runtime cleanly
+/// even while editor stdin remains open.
 #[nuclei::test]
 async fn terminating_an_editor_attachment_releases_its_unready_installation() {
     let directory = tempfile::tempdir().unwrap();
@@ -252,11 +252,11 @@ async fn terminating_an_editor_attachment_releases_its_unready_installation() {
     .await
     .expect("the cancelled startup retained its store lock")
     .unwrap();
-    drop(input);
     let status = nuclei::time::timeout(Duration::from_secs(10), child.wait())
         .await
         .unwrap()
         .unwrap();
+    drop(input);
     assert!(status.success(), "unexpected attachment exit: {status}");
     assert!(!paths.identity_key_path().exists());
     assert!(!paths.journal_path().exists());

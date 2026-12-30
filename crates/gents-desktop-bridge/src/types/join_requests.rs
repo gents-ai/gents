@@ -1,3 +1,4 @@
+use gents_protocol::operations::p2p::EnrollmentLevel;
 use gents_service::server_host::ManagedEnrollmentDecision;
 use gents_service::server_host::ManagedEnrollmentDecisionOutcome;
 use gents_service::server_host::ManagedEnrollmentHistory;
@@ -45,15 +46,24 @@ impl From<ManagedPendingEnrollment> for JoinRequestView {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub enum JoinRequestApprovalLevel {
+    Operator,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
+#[serde(deny_unknown_fields)]
 pub enum JoinRequestDecision {
     /// The runtime validates the lease against the protocol's bounds.
     Approve {
         lease_seconds: u64,
+        level: JoinRequestApprovalLevel,
     },
     Deny,
     Revoke,
@@ -62,7 +72,15 @@ pub enum JoinRequestDecision {
 impl From<JoinRequestDecision> for ManagedEnrollmentDecision {
     fn from(decision: JoinRequestDecision) -> Self {
         match decision {
-            JoinRequestDecision::Approve { lease_seconds } => Self::Approve { lease_seconds },
+            JoinRequestDecision::Approve {
+                lease_seconds,
+                level,
+            } => Self::Approve {
+                lease_seconds,
+                level: match level {
+                    JoinRequestApprovalLevel::Operator => EnrollmentLevel::Operator,
+                },
+            },
             JoinRequestDecision::Deny => Self::Deny,
             JoinRequestDecision::Revoke => Self::Revoke,
         }
@@ -72,6 +90,7 @@ impl From<JoinRequestDecision> for ManagedEnrollmentDecision {
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
+#[serde(deny_unknown_fields)]
 pub struct JoinRequestDecideRequest {
     pub node_did: String,
     pub request_id: String,

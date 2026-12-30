@@ -1,0 +1,9 @@
+type QuestionAnswer @governed(root: "gents") @policy(id: "$household", resource: "question_answers") @index(fields: ["_questionID"], unique: true) {
+    question: Question @immutable @policy(relation: "parent")
+    question_doc_id: String @index @immutable
+    answerer_did: String @index @immutable
+    answer: String @immutable
+    question_hash: String @immutable
+    reply_request_doc_id: String @index @immutable
+    created_at: DateTime @index(direction: DESC) @immutable
+}

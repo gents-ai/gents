@@ -4,6 +4,7 @@ import type {
   DesktopSessionSnapshot,
   HeldSessionGoal,
   RenderedTimelineItem,
+  SessionOutlineMessage,
   SessionRowsView,
   SessionRowsWindow,
 } from "@source-inc/gents-desktop-client";
@@ -702,9 +703,20 @@ export function createSessionReads({
     });
   }
 
+  /* the messages the person sent in a session, open or not; null where the
+     node can't list them */
+  async function readSentMessages(
+    nodeDid: string,
+    sessionId: string,
+  ): Promise<readonly SessionOutlineMessage[] | null> {
+    const outline = await api.fetchSessionOutline?.({ nodeDid, sessionId });
+    return outline && !outline.unreadable ? outline.messages : null;
+  }
+
   return {
     loadSessionContextDetails,
     readTranscript,
+    readSentMessages,
     /** Requests each waiting phase's re-read through `request` until the
         returned function stops following. */
     followSessionReads(request: () => void) {

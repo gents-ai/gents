@@ -6,6 +6,7 @@ import type {
 } from "@/hooks/sharing";
 import { fullTime, shortTime } from "@/ui/screens/TranscriptMarker";
 import { ItemRow, partyName, scopeText } from "./parts";
+import { useTimeFormat } from "@/ui/lib/times";
 
 const DECIDED: Record<SharingDecisionKind, string> = {
   approved: "Approved",
@@ -39,6 +40,7 @@ export function historyNote(limits: SharingHistoryLimits | null) {
 /** One line of the node's sharing history: what happened to whom, for
     what, who decided it and when. */
 export function DecisionRow({ decision }: { decision: SharingDecision }) {
+  useTimeFormat();
   const thisApp = useThisAppDid() === decision.party.did;
   const who = `${partyName(decision.party)}${thisApp ? " (this app)" : ""}`;
   const when = shortTime(decision.at);

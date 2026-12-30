@@ -114,10 +114,17 @@ pub fn record_compatible(
     data: &Path,
     ids: &gents_protocol::schemas::HomePolicyIds,
 ) -> std::io::Result<()> {
+    use std::io::Write as _;
     let path = stamp_path(data);
     let staging = data.join(format!("{COMPATIBILITY_STAMP}.tmp"));
-    std::fs::write(&staging, fingerprint(ids))?;
-    std::fs::rename(&staging, &path)
+    let mut file = std::fs::File::create(&staging)?;
+    file.write_all(fingerprint(ids).as_bytes())?;
+    file.sync_all()?;
+    drop(file);
+    std::fs::rename(&staging, &path)?;
+    #[cfg(unix)]
+    std::fs::File::open(data)?.sync_all()?;
+    Ok(())
 }
 
 fn refused(kind: IncompatibleStoreKind, data_path: PathBuf) -> StoreCompatibility {
