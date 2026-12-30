@@ -168,7 +168,9 @@ structure Publication where
 agent steer needs a parent tool call and a blocked input a background
 completion, which that fixture does not build. -/
 def publicationCases : List (List (Nat × SessionQueue.BoundaryInputKind)) :=
-  QueuedSteering.boundaryCases.filter (· == [(1, .queued), (2, .userSteer), (3, .queued)])
+  QueuedSteering.boundaryCases.filter fun entries =>
+    entries == [(1, .queued), (2, .userSteer), (3, .queued)] ∨
+      entries == [(1, .passedSteer), (2, .userSteer), (3, .queued)]
 
 end SteeringBoundary
 

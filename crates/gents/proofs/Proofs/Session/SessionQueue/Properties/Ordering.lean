@@ -216,16 +216,20 @@ private theorem foldRun_steers {head : QueueEntry} {admitted : List RequestId}
         · exact ih h
       · simp [foldRun, hf] at h
 
-/-- The queue order every transition keeps: the active turn's selection and
-the rest of the queue are each in created order; every selected entry steers
-into the active request; and a pending entry created before a selected one is
-an ordinary queued turn that the selection passed. -/
+/-- The active turn's selection and the rest of the queue are each in created
+order; every selected entry steers into the active request; and a pending
+entry created before a selected one is a queued turn or a steer that does not
+fit the active turn, which the selection passed. -/
 def QueueOrdered (q : SessionQueueState) : Prop :=
   CreatedOrdered q.folding ∧ CreatedOrdered q.pending ∧
     (q.folding ≠ [] → ∃ head : QueueEntry, q.active = some head.requestId ∧
       ∀ folded ∈ q.folding, steersInto head folded) ∧
     (∀ kept ∈ q.pending, ∀ folded ∈ q.folding,
-      kept.orderKey < folded.orderKey → kept.delivery = .queue)
+      kept.orderKey < folded.orderKey →
+        kept.delivery = .queue ∨
+          (kept.delivery = .steer ∧ kept.policy = .append ∧
+            kept.origin = .interactive ∧
+            (kept.source = .user ∨ kept.source = .steering)))
 
 theorem queueOrdered_queued {q : SessionQueueState} (h : QueueOrdered q) :
     CreatedOrdered q.queued :=
