@@ -636,6 +636,9 @@ struct Asking {
     told: Option<bool>,
     /// Working child scopes whose latest tool calls this read refreshes.
     children: Vec<SessionScope>,
+    /// The changes its model calls had when asked, and at its context's last read.
+    calls: u64,
+    context_read: Option<u64>,
 }
 
 struct SessionRead {
@@ -649,6 +652,8 @@ struct SessionRead {
     activities: RapidHashMap<String, Option<String>>,
     /// The latest accounting, read with the transcript; none when there is none to tell.
     context: Option<gents_shell::source::Context>,
+    /// The `Asking::calls` this read read the context at, when it did and did not fail.
+    context_read: Option<u64>,
     queue: Option<Result<queue::Read, String>>,
 }
 
@@ -785,6 +790,8 @@ async fn read_session(
         mut next,
         told,
         children: known_children,
+        calls,
+        context_read,
     } = asked;
     let requester = requester.as_deref();
     let (transcript, edits) = match stale.transcripts {
@@ -797,17 +804,24 @@ async fn read_session(
         },
         false => (None, Vec::new()),
     };
-    let context = match stale.context {
+    // Only a session's own model calls move its figure, so what the last read found, a
+    // figure or none, stands until one changes.
+    let due = stale.context && context_read != Some(calls);
+    let mut context_read = None;
+    let context = match due {
         true => {
             let latest = gents_observe::client_inference::load_latest_session_request_context(
                 access, node, requester, &session,
             );
             match latest.await {
-                Ok(latest) => latest.map(|latest| gents_shell::source::Context {
-                    used: latest.accounting.estimated_input_tokens,
-                    window: latest.accounting.context_window,
-                    threshold: latest.accounting.compaction_threshold_tokens,
-                }),
+                Ok(latest) => {
+                    context_read = Some(calls);
+                    latest.map(|latest| gents_shell::source::Context {
+                        used: latest.accounting.estimated_input_tokens,
+                        window: latest.accounting.context_window,
+                        threshold: latest.accounting.compaction_threshold_tokens,
+                    })
+                }
                 // A failed read would repeat on every reread, so it is logged and not noticed.
                 Err(error) => {
                     let error = format!("{error:#}");
@@ -904,6 +918,7 @@ async fn read_session(
         children,
         activities,
         context,
+        context_read,
         queue,
     }
 }
@@ -967,6 +982,10 @@ struct Chat {
     queue: Option<PendingQueueSnapshot>,
     /// What its tab was last told of the queue, none before the first.
     queued: Option<Vec<Queued>>,
+    /// Counts the changes to its model calls that the node told of.
+    calls: u64,
+    /// The `calls` its context was last read at, none before a read succeeded.
+    context_read: Option<u64>,
 }
 
 /// One message the source submitted successfully.
@@ -2213,6 +2232,9 @@ impl Source {
             Watched::Changed(Feed::Work, _) => self.reread_work(),
             Watched::Changed(Feed::Questions, _) => self.reread_prompts(),
             Watched::Changed(Feed::Chat(collection), change) => {
+                if collection == "InferenceCall" {
+                    self.calls_changed(Some(&change));
+                }
                 // A turn starting or ending, or a session starting, subscribes the views again
                 // once their feed has ended.
                 if matches!(collection, "AgentRequest" | "AgentSession") {
@@ -2619,6 +2641,8 @@ impl Source {
             next: chat.next,
             told: chat.queued.as_ref().map(|told| !told.is_empty()),
             children: self.child_scopes(session),
+            calls: chat.calls,
+            context_read: chat.context_read,
         });
         let asking = asking.collect();
         let (node, store) = (self.principal.clone(), self.store.clone());
@@ -2651,6 +2675,10 @@ impl Source {
         for (collection, changes) in read.changes {
             if let Some(error) = self.chat_watched(collection, changes) {
                 failed.get_or_insert(error);
+                // Calls that go untold could leave a context figure standing for good.
+                if collection == "InferenceCall" {
+                    self.calls_changed(None);
+                }
             }
         }
         if let Some(error) = failed {
@@ -2687,6 +2715,26 @@ impl Source {
         }
         if let Some(stale) = self.chat_again.take() {
             self.reread_chat(stale);
+        }
+    }
+
+    /// Counts a model call change for the open sessions `change` names, or for every one when
+    /// there is none to go by.
+    fn calls_changed(&mut self, change: Option<&Value>) {
+        let rows = change.and_then(|change| change.pointer("/data/InferenceCall")?.as_array());
+        let named: Option<Vec<&str>> = rows.and_then(|rows| {
+            let sessions = rows.iter().map(|row| row["session_id"].as_str());
+            sessions
+                .map(|session| session.filter(|id| !id.is_empty()))
+                .collect()
+        });
+        for (session, chat) in &mut self.chats {
+            let changed = named
+                .as_ref()
+                .is_none_or(|named| named.contains(&session.as_str()));
+            if changed {
+                chat.calls += 1;
+            }
         }
     }
 
@@ -2738,6 +2786,7 @@ impl Source {
             children,
             activities,
             context,
+            context_read,
             queue,
         } = read;
         let Some(chat) = self.chats.get_mut(&session) else {
@@ -2747,6 +2796,7 @@ impl Source {
             return;
         }
         self.edits.extend(edits);
+        chat.context_read = context_read.or(chat.context_read);
         match transcript {
             Some(Ok(transcript)) => {
                 chat.next = transcript.next;
@@ -3020,6 +3070,8 @@ impl Source {
             next: 0,
             told: None,
             children: Vec::new(),
+            calls: self.chats.get(&session).map_or(0, |chat| chat.calls),
+            context_read: None,
         };
         let every = Stale {
             node: true,
@@ -3049,6 +3101,7 @@ impl Source {
         chat.queue = None;
         chat.queued = None;
         chat.requester = requester;
+        chat.context_read = read.context_read;
         chat.next = transcript.next;
         chat.turn = turn.clone();
         let shown = transcript.lines.iter();

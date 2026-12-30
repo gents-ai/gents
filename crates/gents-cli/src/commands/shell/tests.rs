@@ -2150,6 +2150,53 @@ async fn an_opened_sessions_context_is_told_and_follows_newer_calls() {
     shell.until(|update| *update == told(118_402)).await;
 }
 
+/// A node's change to a model call of `session`, as its feed sends it.
+fn call_changed(fake: &FakeGraphql, session: &str) {
+    let document = change_subscription("InferenceCall", Some(OWNER));
+    let row = json!({ "_docID": "bae-1", "_deleted": false, "session_id": session });
+    fake.send_next(&document, "InferenceCall", row);
+}
+
+#[nuclei::test]
+async fn a_sessions_context_is_read_again_only_after_its_own_calls() {
+    let node = ChatNode::new().await;
+    node.session("s1", "a").await;
+    let request = node.request("s1", "t1", "completed").await;
+    node.text(&request, 0, MessageRole::User, "hello").await;
+    let fake = FakeGraphql::start(node, |_| None).await;
+    let shell = open_shell(fake.work());
+    shell.ready().await;
+    open(&shell, "s1");
+    shell.until(|update| is_opened(update, "s1")).await;
+    let searches = || {
+        let queries = fake.queries();
+        let searches = queries.iter().filter(|query| {
+            !query.starts_with("subscription") && query.contains("context_accounting_json")
+        });
+        searches.count()
+    };
+    // Another session's call rereads this one's transcript, not its context: none was found.
+    let found_none = searches();
+    assert!(found_none > 0, "{:?}", fake.queries());
+    fake.node
+        .text(&request, 1, MessageRole::Assistant, "done")
+        .await;
+    call_changed(&fake, "s2");
+    shell.until(is_item).await;
+    fake.node
+        .text(&request, 2, MessageRole::User, "again")
+        .await;
+    fake.chat_changed("AgentMessage");
+    shell.until(is_item).await;
+    assert_eq!(searches(), found_none);
+
+    accounted_call(&fake.node, &request, "c1", 1, 84_312).await;
+    call_changed(&fake, "s1");
+    shell
+        .until(|update| matches!(update, Update::Context { context, .. } if context.used == 84_312))
+        .await;
+}
+
 /// Where each text sits among the conversation's rows.
 fn row_of(app: &App, text: &str) -> Option<usize> {
     let rows = app.conversation_rows(120);

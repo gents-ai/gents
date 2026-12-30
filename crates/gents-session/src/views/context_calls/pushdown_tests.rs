@@ -244,6 +244,7 @@ async fn inference_order_and_physical_scope_survive_index_hints() {
         "call_id": "mismatched-logical-request", "request_id": "another-logical-id",
         "request_doc_id": old, "session_id": "session", "node_did": "did:test:accounting",
         "call_kind": "inference", "queued_at": "2026-10-10T00:00:00Z",
+        "context_accounting_json": "{}",
     }))
     .unwrap();
     access
@@ -374,6 +375,7 @@ async fn retained_branches_truncate_to_latest_before_validating_older_rows() {
         "node_did": "did:test:accounting",
         "call_kind": "inference",
         "queued_at": "2026-10-01T00:00:00Z",
+        "context_accounting_json": "{}",
     }))
     .unwrap();
     access
