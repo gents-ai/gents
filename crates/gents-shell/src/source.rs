@@ -379,6 +379,8 @@ pub enum Update {
     },
     Opened {
         session: String,
+        /// The session's title or preview, which names its tab, listed or not.
+        name: Option<String>,
         lines: Vec<ChatLine>,
     },
     /// The session's running rows, replaced whole.

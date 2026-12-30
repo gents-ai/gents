@@ -478,6 +478,7 @@ mod tests {
         app.tabs[0].session = Some("s1".to_string());
         app.apply(Update::Opened {
             session: "s1".to_string(),
+            name: None,
             lines,
         });
         (app, receiver)
@@ -880,6 +881,7 @@ mod tests {
         app.tabs[second].session = Some("s2".to_string());
         app.apply(Update::Opened {
             session: "s2".to_string(),
+            name: None,
             lines: ["d.rs", "e.rs"]
                 .map(|path| edit("t9", path, Add, "y\n"))
                 .into(),

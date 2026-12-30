@@ -1579,6 +1579,86 @@ async fn begin_follows_agents_before_the_first_session_sweep() {
     );
 }
 
+const IMPORTED_TITLE: &str = "📖 READ: Investigate note create batch write stall";
+
+/// An archived session with a stored title and no request, as an import leaves it, opened as
+/// `gents --continue` opens it: the shell once it has told `Opened`, and the app it fed.
+async fn continue_archived(node: &ChatNode, archive_revision: i64) -> (Shell, App) {
+    node.session("imported", "a").await;
+    let input = json!({
+        "title": { "text": IMPORTED_TITLE, "source": "generated" },
+        "archived_at": "2026-11-05T12:00:00Z",
+        "archive_revision": archive_revision,
+    });
+    let input = gents_protocol::graphql::graphql_input_literal(&input).unwrap();
+    node.run(&format!(
+        r#"mutation {{ update_AgentSession(filter: {{ session_id: {{ _eq: "imported" }} }}, input: {input}) {{ _docID }} }}"#
+    ))
+    .await;
+    let agent = did("a");
+    let launch = Launch {
+        agent: Some(&agent),
+        session: Some("imported"),
+        ..Default::default()
+    };
+    let shell = open_shell_with(Ok(node.work()), launch);
+    let (mut app, intended) = connected_app();
+    let listed = shell
+        .apply_through(&mut app, |update| matches!(update, Update::Sessions(_)))
+        .await;
+    assert_eq!(
+        listed.last(),
+        Some(&Update::Sessions(Vec::new())),
+        "no list holds an archived session"
+    );
+    shell.intend(intended.try_recv().expect("continuing opens the session"));
+    shell
+        .apply_through(&mut app, |update| is_opened(update, "imported"))
+        .await;
+    (shell, app)
+}
+
+async fn archived_at(node: &ChatNode) -> Value {
+    let read = node
+        .run(r#"{ AgentSession(filter: { session_id: { _eq: "imported" } }) { archived_at } }"#)
+        .await;
+    read["AgentSession"][0]["archived_at"].clone()
+}
+
+#[nuclei::test]
+async fn a_continued_archived_session_keeps_its_title_and_rejoins_the_list() {
+    let node = ChatNode::new().await;
+    let (shell, mut app) = continue_archived(&node, 0).await;
+
+    assert_eq!(app.tabs[0].name, IMPORTED_TITLE);
+    assert_eq!(app.notice, None);
+    assert_eq!(archived_at(&node).await, Value::Null);
+    shell
+        .apply_through(&mut app, |update| lists(update, "imported"))
+        .await;
+    assert_eq!(app.tabs[0].name, IMPORTED_TITLE);
+    shell.close().await;
+}
+
+/// An archive revision at its limit is one the session owner refuses to move.
+#[nuclei::test]
+async fn a_refused_unarchive_still_opens_the_continued_session() {
+    let node = ChatNode::new().await;
+    let (shell, app) = continue_archived(&node, i64::MAX).await;
+
+    assert_eq!(app.tabs[0].name, IMPORTED_TITLE);
+    assert_eq!(app.tabs[0].session.as_deref(), Some("imported"));
+    assert!(
+        app.notice
+            .as_deref()
+            .is_some_and(|notice| notice.starts_with("Could not unarchive this session:")),
+        "{:?}",
+        app.notice
+    );
+    assert_ne!(archived_at(&node).await, Value::Null);
+    shell.close().await;
+}
+
 /// As `gents --continue s1` opens it: `Continue` takes `Begin`'s place, before `Ready`, so no
 /// key the user presses while the session lists load can reach the starter tab first.
 #[nuclei::test]
@@ -1721,6 +1801,7 @@ async fn opening_a_session_sends_its_transcript_and_running_turn() {
 
     let opened = Update::Opened {
         session: "s1".to_string(),
+        name: None,
         lines: vec![
             you("hello", "m0", "t1"),
             blank(),
@@ -2178,6 +2259,7 @@ async fn opening_a_subagent_shows_it_and_streams_it() {
 
     let opened = Update::Opened {
         session: "c1".to_string(),
+        name: None,
         lines: vec![you("look into it", "m0", "c1-r2"), blank()],
     };
     assert_eq!(shell.next().await, turn("c1", "c1-r2"));
@@ -2527,6 +2609,7 @@ async fn an_opening_a_scope_read_overtook_shows_its_own_read() {
 
     let opened = Update::Opened {
         session: "s3".to_string(),
+        name: None,
         lines: vec![you("hello", "m0", "t3"), blank()],
     };
     let told = shell.until(|update| is_opened(update, "s3")).await;

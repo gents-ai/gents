@@ -520,9 +520,13 @@ impl App {
                     self.notice = Some(format!("Submission was not sent: {draft}"));
                 }
             }
-            Update::Opened { session, lines } => {
+            Update::Opened {
+                session,
+                name,
+                lines,
+            } => {
                 let file = self.selected_file();
-                self.opened(&session, lines);
+                self.opened(&session, name, lines);
                 if let Some(tab) = self.showing(&session) {
                     tab.mark_waiting();
                 }
@@ -858,8 +862,8 @@ impl App {
         *self = next;
     }
 
-    /// Binds the starter tab to `session` as `begin` gives it an agent, so it needs no list; the
-    /// first list that holds the session names the tab.
+    /// Binds the starter tab to `session` as `begin` gives it an agent, so it needs no list; its
+    /// opening names the tab, which an archived session's list never would.
     fn continue_session(&mut self, session: String, agent: Option<String>) {
         let first = &self.tabs[0];
         if first.session.is_some() || first.starting || first.agent_picked {
@@ -884,10 +888,13 @@ impl App {
         shown.find(|tab| tab.session.as_deref() == Some(session))
     }
 
-    fn opened(&mut self, session: &str, lines: Vec<ChatLine>) {
+    fn opened(&mut self, session: &str, name: Option<String>, lines: Vec<ChatLine>) {
         let Some(tab) = self.showing(session) else {
             return;
         };
+        if let Some(name) = name {
+            tab.name = name;
+        }
         tab.reopen(lines);
         tab.opening = None;
         // The source tells the prompts again after each open.

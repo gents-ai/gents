@@ -455,6 +455,26 @@ mod tests {
     }
 
     #[test]
+    fn a_continued_session_no_list_holds_titles_the_terminal_once_it_opens() {
+        let mut app = App::new(Vim, 80, 24);
+        app.apply(Update::Continue {
+            session: "s1".to_string(),
+            agent: None,
+        });
+        app.apply(Update::Opened {
+            session: "s1".to_string(),
+            name: Some("📖 READ: Investigate note create batch write stall".to_string()),
+            lines: Vec::new(),
+        });
+        let mut out = Vec::new();
+        sync_title(&app, &mut None, &mut out).unwrap();
+        assert_eq!(
+            out,
+            "\x1b]2;📖 READ: Investigate note create batch write stall\x07".as_bytes()
+        );
+    }
+
+    #[test]
     fn the_terminal_title_names_the_active_session_and_clears_without_one() {
         let mut app = App::new(Vim, 80, 24);
         app.tabs[0].session = Some("s1".to_string());

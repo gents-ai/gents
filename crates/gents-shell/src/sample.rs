@@ -550,6 +550,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
             vec![
                 Update::Opened {
                     session: session.clone(),
+                    name: None,
                     lines,
                 },
                 Update::Running {

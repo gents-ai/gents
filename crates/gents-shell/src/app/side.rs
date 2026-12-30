@@ -220,6 +220,7 @@ mod tests {
         };
         app.apply(Update::Opened {
             session: "s1".to_string(),
+            name: None,
             lines: vec![edit],
         });
         app.show_file(0);
