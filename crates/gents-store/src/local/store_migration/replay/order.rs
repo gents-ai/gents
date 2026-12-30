@@ -111,8 +111,11 @@ fn collection_sub_rank(collection: Collection) -> u8 {
         Collection::Agent => 2,
         Collection::Network => 3,
         Collection::IsolatedWorkspace => 4,
+        Collection::AgentSession => 0,
+        Collection::AgentRequest => 0,
+        Collection::AgentToolCall => 1,
+        Collection::AgentOutputSegment | Collection::ToolFileContent => 0,
         Collection::AgentMessage => 1,
-        Collection::ToolFileContent => 1,
         Collection::ToolFileChange => 2,
         Collection::CompactionEntry | Collection::PruneEntry => 2,
         Collection::RenderedRequest | Collection::ProviderContextReduction => 3,
@@ -225,4 +228,119 @@ pub(super) fn topological_sort_docs(docs: Vec<ResolvedDoc>) -> Result<Vec<Resolv
         }
     }
     Ok(sorted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::local::store_migration::deployment::ActorClass;
+    use crate::local::store_migration::export::{DocIndexMeta, ExportedDocument, SpillHandle};
+    use identity::Did;
+
+    fn make_resolved(
+        collection: Collection,
+        old_doc_id: &str,
+        owner: &Did,
+        phase1_refs: Vec<String>,
+    ) -> ResolvedDoc {
+        ResolvedDoc {
+            doc: ExportedDocument {
+                collection,
+                collection_name: collection.sdl_name().to_owned(),
+                old_doc_id: old_doc_id.to_owned(),
+                fields_spill: SpillHandle {
+                    collection_index: 0,
+                    offset: 0,
+                    len: 0,
+                },
+                meta: DocIndexMeta {
+                    phase1_refs,
+                    ..DocIndexMeta::default()
+                },
+                owner_did: Some(owner.clone()),
+                source_resource: None,
+                relationships: Vec::new(),
+                export_index: 0,
+            },
+            owner_did: owner.clone(),
+            actor_class: ActorClass::ManagedAgent,
+        }
+    }
+
+    #[test]
+    fn topological_sort_batches_referenced_same_tier_collections_before_dependents() {
+        let owner = Did::new("did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK")
+            .expect("valid test did");
+        let mut docs = Vec::new();
+        for i in 0..20 {
+            let seg_id = format!("bae-seg-{i:02}");
+            let msg_id = format!("bae-msg-{i:02}");
+            let content_id = format!("bae-content-{i:02}");
+            let change_id = format!("bae-change-{i:02}");
+            let comp_id = format!("bae-comp-{i:02}");
+            let req_id = format!("bae-req-{i:02}");
+            let call_id = format!("bae-call-{i:02}");
+            docs.push(make_resolved(
+                Collection::AgentMessage,
+                &msg_id,
+                &owner,
+                vec![seg_id.clone(), req_id.clone()],
+            ));
+            docs.push(make_resolved(
+                Collection::AgentOutputSegment,
+                &seg_id,
+                &owner,
+                vec![req_id.clone()],
+            ));
+            docs.push(make_resolved(
+                Collection::ToolFileChange,
+                &change_id,
+                &owner,
+                vec![content_id.clone(), call_id.clone()],
+            ));
+            docs.push(make_resolved(
+                Collection::ToolFileContent,
+                &content_id,
+                &owner,
+                vec![call_id.clone()],
+            ));
+            docs.push(make_resolved(
+                Collection::CompactionEntry,
+                &comp_id,
+                &owner,
+                vec![msg_id, req_id.clone()],
+            ));
+            docs.push(make_resolved(
+                Collection::AgentToolCall,
+                &call_id,
+                &owner,
+                vec![req_id.clone()],
+            ));
+            docs.push(make_resolved(
+                Collection::AgentRequest,
+                &req_id,
+                &owner,
+                Vec::new(),
+            ));
+        }
+
+        let sorted = topological_sort_docs(docs).expect("topological sort succeeds");
+        let last_pos = |col: Collection| {
+            sorted
+                .iter()
+                .rposition(|d| d.doc.collection == col)
+                .expect("collection present")
+        };
+        let first_pos = |col: Collection| {
+            sorted
+                .iter()
+                .position(|d| d.doc.collection == col)
+                .expect("collection present")
+        };
+
+        assert!(last_pos(Collection::AgentRequest) < first_pos(Collection::AgentToolCall));
+        assert!(last_pos(Collection::AgentOutputSegment) < first_pos(Collection::AgentMessage));
+        assert!(last_pos(Collection::ToolFileContent) < first_pos(Collection::ToolFileChange));
+        assert!(last_pos(Collection::AgentMessage) < first_pos(Collection::CompactionEntry));
+    }
 }
