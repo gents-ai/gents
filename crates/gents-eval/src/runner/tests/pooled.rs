@@ -1,5 +1,7 @@
 use super::*;
-use crate::test_support::doubles::{GatedPooledExecutor, PooledScriptedExecutor};
+use crate::test_support::doubles::{
+    DelayedWaveStarvationExecutor, GatedPooledExecutor, PooledScriptedExecutor,
+};
 
 fn mixed_definition(owner: &str) -> Value {
     json!({
@@ -1076,4 +1078,103 @@ fn reserved_pooled_waves_run_id_is_refused() {
         nl_err.to_string().contains("ordinary path component"),
         "expected newline run_id error, got: {nl_err:#}"
     );
+}
+
+#[nuclei::test]
+async fn pooled_wave_is_not_starved_behind_full_dedicated_queue() {
+    let (launching, pack) = launching_mixed().await;
+    let mut req_dedicated = request(&launching, &pack, "run-starve-ded");
+    req_dedicated.definition_id = "pooled-mix-def".into();
+    req_dedicated.cells.truncate(1);
+    req_dedicated.case_ids = Some(vec!["dedicated-server".into()]);
+    req_dedicated.trials_per_case = 6;
+    req_dedicated.concurrency = 2;
+
+    let mut req_pooled = request(&launching, &pack, "run-starve-pool");
+    req_pooled.definition_id = "pooled-mix-def".into();
+    req_pooled.cells.truncate(1);
+    req_pooled.case_ids = Some(vec!["strict-config".into()]);
+    req_pooled.trials_per_case = 2;
+    req_pooled.concurrency = 2;
+
+    let (boot_tx, boot_rx) = nuclei::sync::oneshot::channel();
+    let (booted_tx, booted_rx) = nuclei::sync::oneshot::channel();
+    let (started_tx, mut started_rx) = nuclei::sync::mpsc::unbounded_channel();
+    let executor = DelayedWaveStarvationExecutor::new(boot_rx, booted_tx, started_tx);
+    let mut opts = options();
+    opts.scope = ScopeSelection::Auto;
+
+    let requests = [req_dedicated, req_pooled];
+    let registry = CheckRegistry::builtin();
+    let batch_fut = run_batch(
+        &launching.access,
+        &requests,
+        &executor,
+        &registry,
+        CancellationToken::new(),
+        2,
+        &opts,
+    );
+
+    let driver = async {
+        let mut active = Vec::new();
+        for _ in 0..2 {
+            let (id, is_pooled, release) =
+                nuclei::time::timeout(gents_store::test_support::STALL_CEILING, started_rx.recv())
+                    .await
+                    .expect("first two dedicated trials must start")
+                    .unwrap();
+            assert!(
+                !is_pooled,
+                "dedicated trial should start while wave boots: {id}"
+            );
+            active.push(release);
+        }
+        for _ in 0..32 {
+            nuclei::task::yield_now().await;
+        }
+        boot_tx.send(()).unwrap();
+        nuclei::time::timeout(gents_store::test_support::STALL_CEILING, booted_rx)
+            .await
+            .expect("pooled wave must finish booting")
+            .unwrap();
+        for _ in 0..32 {
+            nuclei::task::yield_now().await;
+        }
+
+        let mut next_order = Vec::new();
+        let mut next_active = Vec::new();
+        for release in active.drain(..) {
+            release.send(()).unwrap();
+            let (_id, is_pooled, next_release) =
+                nuclei::time::timeout(gents_store::test_support::STALL_CEILING, started_rx.recv())
+                    .await
+                    .expect("next trial must acquire freed slot")
+                    .unwrap();
+            next_order.push(is_pooled);
+            next_active.push(next_release);
+        }
+        assert_eq!(
+            next_order,
+            vec![true, true],
+            "booted pooled co-tenants must take the very next freed slots ahead of queued dedicated trials"
+        );
+        for release in next_active {
+            release.send(()).unwrap();
+        }
+        for _ in 0..4 {
+            let (_id, is_pooled, release) =
+                nuclei::time::timeout(gents_store::test_support::STALL_CEILING, started_rx.recv())
+                    .await
+                    .expect("remaining dedicated trials must drain")
+                    .unwrap();
+            assert!(!is_pooled);
+            release.send(()).unwrap();
+        }
+    };
+
+    let (results, ()) = nuclei::join!(batch_fut, driver);
+    let results = results.unwrap();
+    assert_eq!(results[0].outcome.as_ref().unwrap().completed, 6);
+    assert_eq!(results[1].outcome.as_ref().unwrap().completed, 2);
 }

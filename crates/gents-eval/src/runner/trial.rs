@@ -15,8 +15,8 @@ use crate::runner::progress::ProgressWriter;
 use crate::runner::projection::{completion, verdict_draft};
 use crate::runner::spec::trial_spec;
 use crate::runner::{
-    attempt_retryable, case_goal, grade, run_view, view, EvidenceRecord, FrozenRun, InFlight,
-    PlannedTrial, Recorder, StageEvidence, StageProgress, TrialBudget, TrialEvidence,
+    attempt_retryable, case_goal, grade, run_view, view, BudgetPriority, EvidenceRecord, FrozenRun,
+    InFlight, PlannedTrial, Recorder, StageEvidence, StageProgress, TrialBudget, TrialEvidence,
     TrialExecutor, TrialLocator, TrialSpec,
 };
 use crate::{Anchor, OutcomeKind, TrialIdentity, TrialUsage};
@@ -133,13 +133,16 @@ pub(super) enum Slot {
     },
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct TrialContext<'a> {
     pub(super) frozen: &'a FrozenRun,
     pub(super) recorder: &'a dyn Recorder,
     pub(super) executor: &'a dyn TrialExecutor,
     pub(super) registry: &'a CheckRegistry,
     pub(super) cancel: &'a CancellationToken,
+    pub(super) run_budget: Option<&'a TrialBudget>,
     pub(super) trial_budget: Option<&'a TrialBudget>,
+    pub(super) budget_priority: BudgetPriority,
     pub(super) trial_timeout: Option<Duration>,
     pub(super) provider: &'a ProviderGate,
     pub(super) progress: &'a Arc<ProgressWriter>,
@@ -207,7 +210,9 @@ pub(super) async fn execute_trial(
         executor,
         registry,
         cancel,
+        run_budget,
         trial_budget,
+        budget_priority,
         trial_timeout,
         provider,
         progress,
@@ -238,13 +243,24 @@ pub(super) async fn execute_trial(
         Admission::Stopped => return Ok(Slot::Skipped),
         Admission::ProviderDown => return Ok(Slot::ProviderDown),
     }
-    let _permit = if let Some(budget) = trial_budget {
+    let run_permit = if let Some(budget) = run_budget {
+        let permit = nuclei::select! {
+            biased;
+            _ = cancel.cancelled() => return Ok(Slot::Skipped),
+            _ = admission_stopped.cancelled() => return Ok(Slot::Skipped),
+            permit = budget.acquire_with_priority(1, budget_priority) => permit?,
+        };
+        Some(permit)
+    } else {
+        None
+    };
+    let permit = if let Some(budget) = trial_budget {
         let permits_needed = executor.nodes_per_trial();
         let permit = nuclei::select! {
             biased;
             _ = cancel.cancelled() => return Ok(Slot::Skipped),
             _ = admission_stopped.cancelled() => return Ok(Slot::Skipped),
-            permit = budget.acquire_many(permits_needed) => permit?,
+            permit = budget.acquire_with_priority(permits_needed, budget_priority) => permit?,
         };
         Some(permit)
     } else {
@@ -264,6 +280,8 @@ pub(super) async fn execute_trial(
         }
         ProvisionOutcome::TimedOut => {
             executor.discard(&spec.trial_id).await;
+            drop(permit);
+            drop(run_permit);
             if cancel_requested(&frozen.run_dir, cancel) {
                 return Ok(Slot::Skipped);
             }
@@ -355,6 +373,8 @@ pub(super) async fn execute_trial(
         TRIAL_TIMEOUT_TEARDOWN_GRACE,
     )
     .await;
+    drop(permit);
+    drop(run_permit);
     let run_cancelled =
         cancel.is_cancelled() || (executed.timed_out && cancel_requested(&frozen.run_dir, cancel));
     let decided_subject_failure = executed

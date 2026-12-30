@@ -3,9 +3,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use futures::StreamExt;
-use nuclei::sync::{CancellationToken, Semaphore};
+use nuclei::sync::CancellationToken;
 
 use crate::checks::CheckRegistry;
 use crate::runner::cluster::{
@@ -25,9 +25,10 @@ use crate::runner::trial::{
 };
 use crate::runner::{
     backoff_for, plan, pooled_wave_density_budget, settled,
-    warn_if_wave_exceeds_pairwise_write_probes, ActiveWaveGuard, DocumentRecorder, FrozenRun,
-    Isolation, PlannedTrial, ProviderDown, ProviderDownCause, Recorder, RunOptions, RunOutcome,
-    RunRequest, TrialBudget, TrialExecutor, TrialSpec, WaveSlotBudget, EMBEDDED_TRIAL_CEILING,
+    warn_if_wave_exceeds_pairwise_write_probes, ActiveWaveGuard, BudgetPriority, DocumentRecorder,
+    FrozenRun, Isolation, PlannedTrial, ProviderDown, ProviderDownCause, Recorder, RunOptions,
+    RunOutcome, RunRequest, TrialBudget, TrialExecutor, TrialSpec, WaveSlotBudget,
+    EMBEDDED_TRIAL_CEILING,
 };
 use gents_store::config_client::ConfigAccess;
 
@@ -111,7 +112,7 @@ struct RunRoundState {
 struct BatchRunState<'a> {
     frozen: &'a FrozenRun,
     cancel: CancellationToken,
-    run_budget: Arc<Semaphore>,
+    run_budget: TrialBudget,
     provider: ProviderGate,
     progress: Arc<ProgressWriter>,
     held: Option<HolderGuard>,
@@ -156,7 +157,8 @@ impl<'a> BatchRunState<'a> {
         Self {
             frozen,
             cancel: batch_cancel.child_token(),
-            run_budget: Arc::new(Semaphore::new(run_concurrency)),
+            run_budget: TrialBudget::new(run_concurrency)
+                .expect("run_concurrency is clamped to at least 1"),
             provider: ProviderGate::new(options),
             progress,
             held,
@@ -831,7 +833,7 @@ async fn run_batch_wave(ctx: &RoundContext<'_>, mut wave: BatchWave) {
                 biased;
                 () = ctx.batch_cancel.cancelled() => return,
                 _ = all_cancelled => return,
-                permit = budget.0.acquire() => match permit {
+                permit = budget.acquire_many(1) => match permit {
                     Ok(permit) => permit,
                     Err(_) => {
                         fail_participating_runs(
@@ -873,7 +875,9 @@ async fn run_batch_wave(ctx: &RoundContext<'_>, mut wave: BatchWave) {
                             executor: ctx.executor,
                             registry: ctx.registry,
                             cancel: &state.cancel,
+                            run_budget: Some(&state.run_budget),
                             trial_budget: Some(ctx.trial_budget),
+                            budget_priority: BudgetPriority::Pooled,
                             trial_timeout: ctx.trial_timeout,
                             provider: &state.provider,
                             progress: &state.progress,
@@ -1109,37 +1113,19 @@ async fn run_batch_slot(
         return;
     }
 
-    // Acquire per-run cap before entering `execute_trial` (which acquires the
-    // global `trial_budget`), keeping semaphore ordering acyclic:
-    // pooled wave boot (`wave_budget -> install_gate`), pooled trials
-    // (`run_budget -> trial_budget`), dedicated trials
-    // (`run_budget -> trial_budget -> install_gate`).
-    let _run_permit = nuclei::select! {
-        biased;
-        () = state.cancel.cancelled() => return,
-        () = admission_stopped.cancelled() => return,
-        permit = state.run_budget.acquire() => match permit.context("per-run concurrency budget closed") {
-            Ok(permit) => permit,
-            Err(error) => {
-                state.record_error(error);
-                return;
-            }
-        },
-    };
-    if state.stop.load(Ordering::Relaxed)
-        || cancel_requested(&state.frozen.run_dir, &state.cancel)
-        || admission_stopped.is_cancelled()
-    {
-        return;
-    }
-
     let trial_context = TrialContext {
         frozen: state.frozen,
         recorder: ctx.recorder,
         executor: ctx.executor,
         registry: ctx.registry,
         cancel: &state.cancel,
+        run_budget: Some(&state.run_budget),
         trial_budget: Some(ctx.trial_budget),
+        budget_priority: if evidence_in_wave.is_some() {
+            BudgetPriority::Pooled
+        } else {
+            BudgetPriority::Normal
+        },
         trial_timeout: ctx.trial_timeout,
         provider: &state.provider,
         progress: &state.progress,

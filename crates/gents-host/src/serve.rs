@@ -2635,6 +2635,7 @@ fn store_memory(args: &ServeArgs) -> Result<StoreMemory> {
     let preset = match args.store_memory.unwrap_or_default() {
         StoreMemoryArg::Server => StoreMemory::SERVER,
         StoreMemoryArg::Desktop => StoreMemory::DESKTOP,
+        StoreMemoryArg::Eval => StoreMemory::EVAL,
     };
     Ok(StoreMemory {
         block_cache_bytes: mib_or(
@@ -2648,6 +2649,8 @@ fn store_memory(args: &ServeArgs) -> Result<StoreMemory> {
             preset.write_buffer_bytes,
         )?,
         write_buffers: args.write_buffers.map_or(preset.write_buffers, usize::from),
+        compaction_workers: preset.compaction_workers,
+        defradb_workers: preset.defradb_workers,
     })
 }
 
@@ -2846,6 +2849,10 @@ mod server_key_tests {
             StoreMemory::DESKTOP
         );
         assert_eq!(
+            store_memory(&parse_server(&["--store-memory", "eval"])).unwrap(),
+            StoreMemory::EVAL
+        );
+        assert_eq!(
             store_memory(&parse_server(&[
                 "--store-memory",
                 "desktop",
@@ -2861,6 +2868,7 @@ mod server_key_tests {
                 block_cache_bytes: 128 * 1024 * 1024,
                 write_buffer_bytes: 4 * 1024 * 1024,
                 write_buffers: 3,
+                ..StoreMemory::DESKTOP
             }
         );
         for flag in ["--block-cache-mb", "--write-buffer-mb", "--write-buffers"] {

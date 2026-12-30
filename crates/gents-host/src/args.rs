@@ -73,6 +73,7 @@ pub enum StoreMemoryArg {
     #[default]
     Server,
     Desktop,
+    Eval,
 }
 
 pub fn store_key_custody(
@@ -275,7 +276,7 @@ pub struct ServeArgs {
         value_enum,
         value_name = "PRESET",
         env = gents_service::native_service::STORE_MEMORY_ENV,
-        help = "Store memory preset: `server` sizes the block cache and memtables for a busy node, `desktop` for a runtime beside a person's other applications. Defaults to server; the runtime service the desktop app installs selects desktop"
+        help = "Store memory preset: `server` sizes the block cache and memtables for a busy node, `desktop` for a runtime beside a person's other applications, `eval` for lightweight eval child servers. Defaults to server; the runtime service the desktop app installs selects desktop"
     )]
     pub store_memory: Option<StoreMemoryArg>,
     #[arg(

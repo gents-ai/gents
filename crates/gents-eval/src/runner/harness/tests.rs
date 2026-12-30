@@ -431,13 +431,13 @@ fn each_misuse_of_a_harness_name_is_reported() {
             },
         ),
         (
-            "stage quiet_seed: expect_fire: false needs deadline_secs > 60",
+            "stage quiet_seed: expect_fire: false needs deadline_secs > 15",
             &|case| {
                 case["stages"].as_array_mut().unwrap().push(json!({
                     "stage_id": "quiet_seed",
                     "seed": {"collection": "Order", "document": {"id": "1"}},
                     "expect_fire": false,
-                    "deadline_secs": 60,
+                    "deadline_secs": 15,
                     "checks": [{"check": "captured_rows_count", "params": {"name": "x", "min": 0}, "tier": "acceptance"}]
                 }));
             },
@@ -448,7 +448,7 @@ fn each_misuse_of_a_harness_name_is_reported() {
     }
 
     let mut valid: Value = serde_json::from_str(EXAMPLE).unwrap();
-    for deadline in [json!(61), Value::Null] {
+    for deadline in [json!(16), Value::Null] {
         let mut with_quiet = valid.clone();
         with_quiet["stages"].as_array_mut().unwrap().push(json!({
             "stage_id": "quiet_seed",
@@ -466,10 +466,10 @@ fn each_misuse_of_a_harness_name_is_reported() {
         "stage_id": "quiet_seed",
         "seed": {"collection": "Order", "document": {"id": "1"}},
         "expect_fire": false,
-        "deadline_secs": 30,
+        "deadline_secs": 10,
         "checks": [{"check": "captured_rows_count", "params": {"name": "x", "min": 0}, "tier": "acceptance"}]
     }));
     assert!(case_problems(&serde_json::from_value(valid).unwrap(), None)
         .join("\n")
-        .contains("expect_fire: false needs deadline_secs > 60"));
+        .contains("expect_fire: false needs deadline_secs > 15"));
 }

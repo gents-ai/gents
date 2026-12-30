@@ -158,8 +158,127 @@ pub fn trial_ceiling(requested: usize, isolation: Isolation) -> usize {
     }
 }
 
-#[derive(Clone, Debug)]
-pub struct TrialBudget(pub(crate) Arc<nuclei::sync::Semaphore>, usize);
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum BudgetPriority {
+    #[default]
+    Normal,
+    Pooled,
+}
+
+struct BudgetWaiter {
+    needed: usize,
+    tx: nuclei::sync::oneshot::Sender<TrialPermit>,
+}
+
+struct TrialBudgetState {
+    available: usize,
+    high_waiters: std::collections::VecDeque<BudgetWaiter>,
+    normal_waiters: std::collections::VecDeque<BudgetWaiter>,
+}
+
+struct TrialBudgetInner {
+    limit: usize,
+    state: std::sync::Mutex<TrialBudgetState>,
+}
+
+impl TrialBudgetInner {
+    fn lock(&self) -> std::sync::MutexGuard<'_, TrialBudgetState> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn prune_closed(queue: &mut std::collections::VecDeque<BudgetWaiter>) {
+        while queue.front().is_some_and(|waiter| waiter.tx.is_closed()) {
+            queue.pop_front();
+        }
+    }
+
+    fn dispatch(self: &Arc<Self>, state: &mut TrialBudgetState) {
+        loop {
+            Self::prune_closed(&mut state.high_waiters);
+            if let Some(waiter) = state.high_waiters.front() {
+                if state.available < waiter.needed {
+                    return;
+                }
+                let waiter = state
+                    .high_waiters
+                    .pop_front()
+                    .expect("checked non-empty high_waiters");
+                let permit = TrialPermit {
+                    inner: Arc::clone(self),
+                    permits: waiter.needed,
+                };
+                match waiter.tx.send(permit) {
+                    Ok(()) => state.available -= waiter.needed,
+                    Err(permit) => {
+                        let _ = permit.defuse();
+                    }
+                }
+                continue;
+            }
+            Self::prune_closed(&mut state.normal_waiters);
+            if let Some(waiter) = state.normal_waiters.front() {
+                if state.available < waiter.needed {
+                    return;
+                }
+                let waiter = state
+                    .normal_waiters
+                    .pop_front()
+                    .expect("checked non-empty normal_waiters");
+                let permit = TrialPermit {
+                    inner: Arc::clone(self),
+                    permits: waiter.needed,
+                };
+                match waiter.tx.send(permit) {
+                    Ok(()) => state.available -= waiter.needed,
+                    Err(permit) => {
+                        let _ = permit.defuse();
+                    }
+                }
+                continue;
+            }
+            return;
+        }
+    }
+
+    fn release(self: &Arc<Self>, permits: usize) {
+        let mut state = self.lock();
+        state.available = state.available.saturating_add(permits).min(self.limit);
+        self.dispatch(&mut state);
+    }
+}
+
+pub(crate) struct TrialPermit {
+    inner: Arc<TrialBudgetInner>,
+    permits: usize,
+}
+
+impl TrialPermit {
+    fn defuse(mut self) -> usize {
+        std::mem::replace(&mut self.permits, 0)
+    }
+}
+
+impl Drop for TrialPermit {
+    fn drop(&mut self) {
+        if self.permits > 0 {
+            self.inner.release(self.permits);
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct TrialBudget(Arc<TrialBudgetInner>);
+
+impl std::fmt::Debug for TrialBudget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TrialBudget")
+            .field("limit", &self.0.limit)
+            .field("available", &self.available_permits())
+            .finish()
+    }
+}
 
 impl TrialBudget {
     pub fn new(limit: usize) -> Result<Self> {
@@ -168,18 +287,61 @@ impl TrialBudget {
             "trial concurrency must be between 1 and {}",
             nuclei::sync::Semaphore::MAX_PERMITS
         );
-        Ok(Self(Arc::new(nuclei::sync::Semaphore::new(limit)), limit))
+        Ok(Self(Arc::new(TrialBudgetInner {
+            limit,
+            state: std::sync::Mutex::new(TrialBudgetState {
+                available: limit,
+                high_waiters: std::collections::VecDeque::new(),
+                normal_waiters: std::collections::VecDeque::new(),
+            }),
+        })))
     }
 
-    pub(crate) async fn acquire_many(
+    pub(crate) fn available_permits(&self) -> usize {
+        self.0.lock().available
+    }
+
+    pub(crate) async fn acquire_many(&self, count: usize) -> Result<TrialPermit> {
+        self.acquire_with_priority(count, BudgetPriority::Normal)
+            .await
+    }
+
+    pub(crate) async fn acquire_with_priority(
         &self,
         count: usize,
-    ) -> Result<nuclei::sync::OwnedSemaphorePermit> {
-        let needed = count.clamp(1, self.1) as u32;
-        Arc::clone(&self.0)
-            .acquire_many_owned(needed)
-            .await
-            .map_err(|_| anyhow::anyhow!("trial budget closed"))
+        priority: BudgetPriority,
+    ) -> Result<TrialPermit> {
+        let needed = count.clamp(1, self.0.limit);
+        let rx = {
+            let mut state = self.0.lock();
+            TrialBudgetInner::prune_closed(&mut state.high_waiters);
+            TrialBudgetInner::prune_closed(&mut state.normal_waiters);
+            let can_fast_path = match priority {
+                BudgetPriority::Pooled => {
+                    state.high_waiters.is_empty() && state.available >= needed
+                }
+                BudgetPriority::Normal => {
+                    state.high_waiters.is_empty()
+                        && state.normal_waiters.is_empty()
+                        && state.available >= needed
+                }
+            };
+            if can_fast_path {
+                state.available -= needed;
+                return Ok(TrialPermit {
+                    inner: Arc::clone(&self.0),
+                    permits: needed,
+                });
+            }
+            let (tx, rx) = nuclei::sync::oneshot::channel();
+            let waiter = BudgetWaiter { needed, tx };
+            match priority {
+                BudgetPriority::Pooled => state.high_waiters.push_back(waiter),
+                BudgetPriority::Normal => state.normal_waiters.push_back(waiter),
+            }
+            rx
+        };
+        rx.await.map_err(|_| anyhow::anyhow!("trial budget closed"))
     }
 }
 
@@ -502,7 +664,9 @@ pub(crate) async fn execute_frozen(
                 executor,
                 registry,
                 cancel: &cancel,
+                run_budget: None,
                 trial_budget: Some(&run_trial_budget),
+                budget_priority: BudgetPriority::Normal,
                 trial_timeout: options.trial_timeout_secs.map(Duration::from_secs),
                 provider: &provider,
                 progress: &progress,
@@ -775,7 +939,7 @@ async fn run_single_pooled_wave(
                     nuclei::select! {
                         biased;
                         () = ctx.pass_state.admission_stopped.cancelled() => None,
-                        permit = budget.0.acquire() => Some(permit),
+                        permit = budget.acquire_many(1) => Some(permit),
                     }
                 },
             )
@@ -877,8 +1041,12 @@ async fn run_single_pooled_wave(
         "eval pooled wave started on shared server generation"
     );
     let evidence_in_wave = AtomicBool::new(false);
+    let pooled_context = TrialContext {
+        budget_priority: BudgetPriority::Pooled,
+        ..*ctx.trial_context
+    };
     run_planned_group(
-        ctx.trial_context,
+        &pooled_context,
         wave_slots,
         wave_spec.effective_concurrency(),
         ctx.options,
