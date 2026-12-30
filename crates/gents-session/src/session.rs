@@ -37,6 +37,7 @@ pub(crate) use preview::{request_preview_in_txn, visible_reply_preview};
 mod output_replay_tests;
 pub mod query;
 mod request_output;
+pub mod retention;
 mod rows;
 mod sessions;
 pub use sessions::{close_session_with_access, recover_agent_session_relationships_with_access};
