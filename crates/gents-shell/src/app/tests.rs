@@ -1557,7 +1557,6 @@ fn a_subagent_streams_into_the_sidebar_beside_its_parent() {
 
     app.apply(Update::Opened {
         session: "c1".to_string(),
-        name: None,
         lines: vec![said("looking", Tone::Reply, "r1")],
     });
     app.apply(item("c1", said("found it", Tone::Reply, "r2")));
@@ -1704,7 +1703,6 @@ fn the_sidebar_scrolls_its_subagent() {
         press(&mut app, "ctrl-up up enter");
         app.apply(Update::Opened {
             session: "c1".to_string(),
-            name: None,
             lines: numbered(100),
         });
         assert!(find(&right_pane(&app), "message 99").is_some(), "{set:?}");
@@ -1724,7 +1722,6 @@ fn the_sidebar_scrolls_its_subagent() {
     press(&mut app, "ctrl-up up enter");
     app.apply(Update::Opened {
         session: "c1".to_string(),
-        name: None,
         lines: numbered(100),
     });
     press(&mut app, "k");
@@ -3744,7 +3741,6 @@ fn reopening_keeps_your_line_when_only_a_reply_names_the_request() {
     };
     app.apply(Update::Opened {
         session: "s1".to_string(),
-        name: None,
         lines: vec![reply.clone(), blank()],
     });
     assert_eq!(
@@ -4095,7 +4091,6 @@ fn an_unsent_line_read_again_with_its_row_is_sent() {
     app.tick(Instant::now() + SEND_DEADLINE);
     app.apply(Update::Opened {
         session: "s1".to_string(),
-        name: None,
         lines: vec![row_of("hi", "m1", &request)],
     });
     assert_eq!(app.tabs[0].lines, [row_of("hi", "m1", &request)]);
@@ -4165,7 +4160,6 @@ fn an_ended_line_keeps_its_place_and_a_reopen_drops_it() {
     assert_eq!(app.tabs[0].lines, [ended, blank(), later.clone(), blank()]);
     app.apply(Update::Opened {
         session: "s1".to_string(),
-        name: None,
         lines: vec![later.clone()],
     });
     assert_eq!(app.tabs[0].lines, [later]);
@@ -4211,7 +4205,6 @@ fn reopening_keeps_your_lines_the_session_has_not_published() {
     let earlier = said("earlier", Tone::Reply, "m0");
     app.apply(Update::Opened {
         session: "s1".to_string(),
-        name: None,
         lines: vec![earlier.clone(), blank()],
     });
     assert_eq!(
@@ -4252,7 +4245,6 @@ fn opening_a_connected_session_emits_open_and_shows_opened() {
 
     app.apply(Update::Opened {
         session: "flaky recovery test".to_string(),
-        name: None,
         lines: sample_chat(),
     });
     assert_eq!(app.tabs[0].lines, sample_chat());
@@ -4272,7 +4264,6 @@ fn updates_for_a_session_no_tab_shows_are_dropped() {
         item("s1", said("hi", Tone::You, "u1")),
         Update::Opened {
             session: "s1".to_string(),
-            name: None,
             lines: sample_chat(),
         },
         running("s1", crate::sample::running()),
@@ -4730,7 +4721,6 @@ fn a_new_session_tab_takes_the_default_agent() {
 fn opened(session: &str) -> Update {
     Update::Opened {
         session: session.to_string(),
-        name: None,
         lines: sample_chat(),
     }
 }
@@ -5767,7 +5757,6 @@ fn opening_a_session_shows_the_fill_then_still_waiting() {
 
     app.apply(Update::Opened {
         session: "flaky recovery test".to_string(),
-        name: None,
         lines: sample_chat(),
     });
     assert_eq!(app.tabs[0].opening, None);

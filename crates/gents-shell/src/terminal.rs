@@ -455,16 +455,15 @@ mod tests {
     }
 
     #[test]
-    fn a_continued_session_no_list_holds_titles_the_terminal_once_it_opens() {
+    fn a_continued_sessions_name_titles_the_terminal_before_its_transcript_arrives() {
         let mut app = App::new(Vim, 80, 24);
         app.apply(Update::Continue {
             session: "s1".to_string(),
             agent: None,
         });
-        app.apply(Update::Opened {
+        app.apply(Update::Named {
             session: "s1".to_string(),
-            name: Some("📖 READ: Investigate note create batch write stall".to_string()),
-            lines: Vec::new(),
+            name: "📖 READ: Investigate note create batch write stall".to_string(),
         });
         let mut out = Vec::new();
         sync_title(&app, &mut None, &mut out).unwrap();

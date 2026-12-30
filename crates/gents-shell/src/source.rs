@@ -377,10 +377,14 @@ pub enum Update {
         session: String,
         state: SessionState,
     },
+    /// The session's title or preview, which names its tab, listed or not. Told ahead of
+    /// `Opened`, whose transcript can take long to read.
+    Named {
+        session: String,
+        name: String,
+    },
     Opened {
         session: String,
-        /// The session's title or preview, which names its tab, listed or not.
-        name: Option<String>,
         lines: Vec<ChatLine>,
     },
     /// The session's running rows, replaced whole.

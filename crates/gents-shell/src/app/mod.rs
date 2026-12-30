@@ -520,13 +520,14 @@ impl App {
                     self.notice = Some(format!("Submission was not sent: {draft}"));
                 }
             }
-            Update::Opened {
-                session,
-                name,
-                lines,
-            } => {
+            Update::Named { session, name } => {
+                if let Some(tab) = self.showing(&session) {
+                    tab.name = name;
+                }
+            }
+            Update::Opened { session, lines } => {
                 let file = self.selected_file();
-                self.opened(&session, name, lines);
+                self.opened(&session, lines);
                 if let Some(tab) = self.showing(&session) {
                     tab.mark_waiting();
                 }
@@ -888,13 +889,10 @@ impl App {
         shown.find(|tab| tab.session.as_deref() == Some(session))
     }
 
-    fn opened(&mut self, session: &str, name: Option<String>, lines: Vec<ChatLine>) {
+    fn opened(&mut self, session: &str, lines: Vec<ChatLine>) {
         let Some(tab) = self.showing(session) else {
             return;
         };
-        if let Some(name) = name {
-            tab.name = name;
-        }
         tab.reopen(lines);
         tab.opening = None;
         // The source tells the prompts again after each open.

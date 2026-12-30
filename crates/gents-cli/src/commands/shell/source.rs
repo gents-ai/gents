@@ -2769,7 +2769,10 @@ impl Source {
         let listed = fresh.sessions.iter();
         let mut listed = listed.filter(|row| row.node_did == self.principal);
         let found = listed.find(|row| row.session_id == session);
-        let name = found.and_then(items::session_name);
+        if let Some(name) = found.and_then(items::session_name) {
+            let session = session.clone();
+            self.tell(Update::Named { session, name });
+        }
         let archived = found.is_some_and(|row| row.archived_at.is_some());
         if self.continued.take_if(|id| *id == session).is_some() && archived {
             self.unarchive(&access, &session).await;
@@ -2829,7 +2832,6 @@ impl Source {
         let opened = session.clone();
         self.tell(Update::Opened {
             session: opened,
-            name,
             lines,
         });
         if let Some(context) = read.context {

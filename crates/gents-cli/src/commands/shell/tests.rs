@@ -1581,9 +1581,8 @@ async fn begin_follows_agents_before_the_first_session_sweep() {
 
 const IMPORTED_TITLE: &str = "📖 READ: Investigate note create batch write stall";
 
-/// An archived session with a stored title and no request, as an import leaves it, opened as
-/// `gents --continue` opens it: the shell once it has told `Opened`, and the app it fed.
-async fn continue_archived(node: &ChatNode, archive_revision: i64) -> (Shell, App) {
+/// An archived session with a stored title and no request, as an import leaves it.
+async fn import_archived(node: &ChatNode, archive_revision: i64) {
     node.session("imported", "a").await;
     let input = json!({
         "title": { "text": IMPORTED_TITLE, "source": "generated" },
@@ -1595,13 +1594,18 @@ async fn continue_archived(node: &ChatNode, archive_revision: i64) -> (Shell, Ap
         r#"mutation {{ update_AgentSession(filter: {{ session_id: {{ _eq: "imported" }} }}, input: {input}) {{ _docID }} }}"#
     ))
     .await;
+}
+
+/// The imported session opened as `gents --continue` opens it, once the lists are told: the
+/// shell, the app it fed, and the app's opening of the session, not yet sent.
+async fn continue_imported(work: Work) -> (Shell, App, Intent) {
     let agent = did("a");
     let launch = Launch {
         agent: Some(&agent),
         session: Some("imported"),
         ..Default::default()
     };
-    let shell = open_shell_with(Ok(node.work()), launch);
+    let shell = open_shell_with(Ok(work), launch);
     let (mut app, intended) = connected_app();
     let listed = shell
         .apply_through(&mut app, |update| matches!(update, Update::Sessions(_)))
@@ -1611,11 +1615,8 @@ async fn continue_archived(node: &ChatNode, archive_revision: i64) -> (Shell, Ap
         Some(&Update::Sessions(Vec::new())),
         "no list holds an archived session"
     );
-    shell.intend(intended.try_recv().expect("continuing opens the session"));
-    shell
-        .apply_through(&mut app, |update| is_opened(update, "imported"))
-        .await;
-    (shell, app)
+    let open = intended.try_recv().expect("continuing opens the session");
+    (shell, app, open)
 }
 
 async fn archived_at(node: &ChatNode) -> Value {
@@ -1628,7 +1629,12 @@ async fn archived_at(node: &ChatNode) -> Value {
 #[nuclei::test]
 async fn a_continued_archived_session_keeps_its_title_and_rejoins_the_list() {
     let node = ChatNode::new().await;
-    let (shell, mut app) = continue_archived(&node, 0).await;
+    import_archived(&node, 0).await;
+    let (shell, mut app, open) = continue_imported(node.work()).await;
+    shell.intend(open);
+    shell
+        .apply_through(&mut app, |update| is_opened(update, "imported"))
+        .await;
 
     assert_eq!(app.tabs[0].name, IMPORTED_TITLE);
     assert_eq!(app.notice, None);
@@ -1640,11 +1646,38 @@ async fn a_continued_archived_session_keeps_its_title_and_rejoins_the_list() {
     shell.close().await;
 }
 
+/// A large transcript takes long to read, and the tab is named all the while.
+#[nuclei::test]
+async fn a_continued_session_is_named_before_its_transcript_is_read() {
+    let node = ChatNode::new().await;
+    import_archived(&node, 0).await;
+    let fake = FakeGraphql::start(node, |_| None).await;
+    let (shell, mut app, open) = continue_imported(fake.work()).await;
+
+    let mut transcript = fake.hold_answer("AgentMessage");
+    shell.intend(open);
+    while app.tabs[0].name != IMPORTED_TITLE {
+        app.apply(shell.next().await);
+    }
+    transcript.answered().await;
+
+    drop(transcript);
+    shell
+        .apply_through(&mut app, |update| is_opened(update, "imported"))
+        .await;
+    shell.close().await;
+}
+
 /// An archive revision at its limit is one the session owner refuses to move.
 #[nuclei::test]
 async fn a_refused_unarchive_still_opens_the_continued_session() {
     let node = ChatNode::new().await;
-    let (shell, app) = continue_archived(&node, i64::MAX).await;
+    import_archived(&node, i64::MAX).await;
+    let (shell, mut app, open) = continue_imported(node.work()).await;
+    shell.intend(open);
+    shell
+        .apply_through(&mut app, |update| is_opened(update, "imported"))
+        .await;
 
     assert_eq!(app.tabs[0].name, IMPORTED_TITLE);
     assert_eq!(app.tabs[0].session.as_deref(), Some("imported"));
@@ -1801,7 +1834,6 @@ async fn opening_a_session_sends_its_transcript_and_running_turn() {
 
     let opened = Update::Opened {
         session: "s1".to_string(),
-        name: None,
         lines: vec![
             you("hello", "m0", "t1"),
             blank(),
@@ -2259,7 +2291,6 @@ async fn opening_a_subagent_shows_it_and_streams_it() {
 
     let opened = Update::Opened {
         session: "c1".to_string(),
-        name: None,
         lines: vec![you("look into it", "m0", "c1-r2"), blank()],
     };
     assert_eq!(shell.next().await, turn("c1", "c1-r2"));
@@ -2609,7 +2640,6 @@ async fn an_opening_a_scope_read_overtook_shows_its_own_read() {
 
     let opened = Update::Opened {
         session: "s3".to_string(),
-        name: None,
         lines: vec![you("hello", "m0", "t3"), blank()],
     };
     let told = shell.until(|update| is_opened(update, "s3")).await;

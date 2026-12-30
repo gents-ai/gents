@@ -262,7 +262,6 @@ fn a_block_keeps_its_place_as_the_session_tells_its_lines() {
     };
     app.apply(Update::Opened {
         session: session.clone(),
-        name: None,
         lines: vec![told("first reply", "i1"), line("", Tone::Plain)],
     });
     let id = ran(&mut app, &intents, "git status");
@@ -279,7 +278,6 @@ fn a_block_keeps_its_place_as_the_session_tells_its_lines() {
     assert!(first < block && block < second, "{:#?}", screen(&app));
     app.apply(Update::Opened {
         session,
-        name: None,
         lines: vec![
             told("first reply", "i1"),
             line("", Tone::Plain),
