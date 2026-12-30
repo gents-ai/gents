@@ -2,6 +2,7 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
+use std::time::Duration;
 
 use chrono::{DateTime, Local, Utc};
 use edge::Edge as Handle;
@@ -339,6 +340,11 @@ pub(super) const QUESTIONS_WATCHED: &str = r#"subscription { Question { _docID }
 /// The most open core questions put to the reader that the prompts show, newest first.
 const QUESTIONS_READ: u64 = 200;
 
+/// How long a chat read rests before the next one the changes since it asked for: as long as it
+/// took, within these, so a session that changes all the time is not read back to back.
+const CHAT_REST: Duration = Duration::from_millis(250);
+const CHAT_REST_MAX: Duration = Duration::from_secs(2);
+
 /// The node's documents the open sessions show, each watched as the desktop watches them: an
 /// event is only a hint to reread.
 pub(super) const CHAT: [&str; 6] = [
@@ -353,9 +359,19 @@ pub(super) const CHAT: [&str; 6] = [
 /// What a change to `collection` on `node` makes stale: a request's or a session's `change`
 /// the scopes it names, which hold the list, the running turns and the subagents, or the whole
 /// node when it names none or the feed was renewed; messages and tool calls the transcripts, and
-/// inference calls the context meter and served targets. A running turn's live text is read on
-/// every change.
+/// inference calls the context meter and served targets, each of the sessions the `change`
+/// names. A running turn's live text is read when its session or the sessions changed.
 fn stale(node: &str, collection: &str, change: Option<&Value>) -> Stale {
+    let of_sessions = |stale: Stale| match named_sessions(collection, change) {
+        Some(named) => Stale {
+            touched: named.into_iter().map(str::to_owned).collect(),
+            ..stale
+        },
+        None => Stale {
+            all_touched: true,
+            ..stale
+        },
+    };
     match collection {
         "AgentRequest" | "AgentSession" => {
             match change.map(|change| reread(node, collection, change)) {
@@ -369,22 +385,32 @@ fn stale(node: &str, collection: &str, change: Option<&Value>) -> Stale {
                 },
             }
         }
-        "AgentMessage" => Stale {
+        "AgentMessage" => of_sessions(Stale {
             transcripts: true,
             ..Default::default()
-        },
-        "AgentToolCall" => Stale {
+        }),
+        "AgentToolCall" => of_sessions(Stale {
             transcripts: true,
             activities: true,
             ..Default::default()
-        },
-        "InferenceCall" => Stale {
+        }),
+        "InferenceCall" => of_sessions(Stale {
             transcripts: true,
             context: true,
             ..Default::default()
-        },
+        }),
+        "AgentOutputSegment" => of_sessions(Stale::default()),
         _ => Stale::default(),
     }
+}
+
+/// The sessions of the documents `change` to `collection` names, `None` when one cannot be told.
+fn named_sessions<'a>(collection: &str, change: Option<&'a Value>) -> Option<Vec<&'a str>> {
+    let rows = change?.get("data")?.get(collection)?.as_array()?;
+    let sessions = rows.iter().map(|row| row["session_id"].as_str());
+    sessions
+        .map(|session| session.filter(|id| !id.is_empty()))
+        .collect()
 }
 
 #[derive(Clone, Default)]
@@ -395,6 +421,10 @@ struct Stale {
     transcripts: bool,
     activities: bool,
     context: bool,
+    /// The sessions whose messages, tool calls, segments or model calls changed.
+    touched: RapidHashSet<String>,
+    /// A change named no session, or a feed was renewed: every session counts as touched.
+    all_touched: bool,
 }
 
 impl Stale {
@@ -404,7 +434,22 @@ impl Stale {
         self.transcripts |= other.transcripts;
         self.activities |= other.activities;
         self.context |= other.context;
+        self.touched.extend(other.touched);
+        self.all_touched |= other.all_touched;
         self
+    }
+
+    fn touches(&self, session: &str) -> bool {
+        self.all_touched || self.touched.contains(session)
+    }
+
+    /// Whether anything read for the open session `asked` may have changed.
+    fn concerns(&self, asked: &Asking) -> bool {
+        let child_touched = || {
+            let mut children = asked.children.iter();
+            children.any(|child| self.touches(&child.session_id))
+        };
+        self.sessions() || self.touches(&asked.session) || self.activities && child_touched()
     }
 
     /// Whether the sessions, the running turns and the subagents are read.
@@ -445,6 +490,8 @@ enum Watched {
     Unended(Result<Vec<AgentRequestRow>, String>),
     /// The back-off after a failed read of the node is over: read it again.
     NodeDue,
+    /// The rest after a chat read is over: read what changed since.
+    ChatDue,
     Tree(Result<Vec<Change>, String>),
     /// A sign-in's answer, with the token `CancelSignIn` cancels for it.
     SignedIn(CancellationToken, Result<SavedAccount, String>),
@@ -688,7 +735,9 @@ async fn read_chat(
     let observed = store.snapshot();
     let mut sessions = Vec::with_capacity(asking.len());
     for asked in asking {
-        sessions.push(read_session(&access, &node, &observed, asked, &stale, &edits).await);
+        if stale.concerns(&asked) {
+            sessions.push(read_session(&access, &node, &observed, asked, &stale, &edits).await);
+        }
     }
     ChatRead {
         changes,
@@ -794,7 +843,7 @@ async fn read_session(
         context_read,
     } = asked;
     let requester = requester.as_deref();
-    let (transcript, edits) = match stale.transcripts {
+    let (transcript, edits) = match stale.transcripts && stale.touches(&session) {
         true => match read_transcript(access, node, &session, requester, edits).await {
             Ok((transcript, edits)) => {
                 next = transcript.next;
@@ -1036,6 +1085,9 @@ struct Source {
     /// A chat reread is out, and `chat_again` is what one more asked for meanwhile reads.
     chatting: bool,
     chat_again: Option<Stale>,
+    /// When the last chat read began, and whether the one owed after it is resting.
+    chat_began: nuclei::time::Instant,
+    chat_resting: bool,
     /// The reads of the node that failed in a row, which the next one's back-off grows with.
     node_failures: u32,
     /// The back-off after a failed read of the node is pending (`ObserverResync.Slot.waiting`).
@@ -1145,6 +1197,8 @@ impl Source {
             chat_live: RapidHashSet::new(),
             chatting: false,
             chat_again: None,
+            chat_began: nuclei::time::Instant::now(),
+            chat_resting: false,
             node_failures: 0,
             node_waiting: false,
             edits: RapidHashMap::new(),
@@ -2293,6 +2347,12 @@ impl Source {
             Watched::Chatted(read) => self.chatted(*read),
             Watched::Unended(Ok(rows)) => self.tell_ended(rows),
             Watched::Unended(Err(error)) => self.tell(Update::Notice(error)),
+            Watched::ChatDue => {
+                self.chat_resting = false;
+                if let Some(stale) = self.chat_again.take() {
+                    self.reread_chat(stale);
+                }
+            }
             Watched::NodeDue => {
                 self.node_waiting = false;
                 let owed = self.chat_again.take().unwrap_or_default();
@@ -2623,10 +2683,11 @@ impl Source {
                 return;
             }
         }
-        if self.chatting {
+        if self.chatting || self.chat_resting {
             return self.owe(stale);
         }
         self.chatting = true;
+        self.chat_began = nuclei::time::Instant::now();
         if stale.sessions() {
             self.read_ended();
         }
@@ -2713,21 +2774,25 @@ impl Source {
                 self.owe(again);
             }
         }
-        if let Some(stale) = self.chat_again.take() {
-            self.reread_chat(stale);
+        if self.chat_again.is_some() {
+            self.chat_resting = true;
+            let rest = self.chat_began.elapsed().clamp(CHAT_REST, CHAT_REST_MAX);
+            let due = self.watching.clone();
+            self.spawn(async move {
+                nuclei::select! {
+                    () = nuclei::time::sleep(rest) => {
+                        let _ = due.send(Watched::ChatDue);
+                    }
+                    () = due.closed() => {}
+                }
+            });
         }
     }
 
     /// Counts a model call change for the open sessions `change` names, or for every one when
     /// there is none to go by.
     fn calls_changed(&mut self, change: Option<&Value>) {
-        let rows = change.and_then(|change| change.pointer("/data/InferenceCall")?.as_array());
-        let named: Option<Vec<&str>> = rows.and_then(|rows| {
-            let sessions = rows.iter().map(|row| row["session_id"].as_str());
-            sessions
-                .map(|session| session.filter(|id| !id.is_empty()))
-                .collect()
-        });
+        let named = named_sessions("InferenceCall", change);
         for (session, chat) in &mut self.chats {
             let changed = named
                 .as_ref()
@@ -3077,6 +3142,7 @@ impl Source {
             node: true,
             transcripts: true,
             context: true,
+            all_touched: true,
             ..Default::default()
         };
         let node = &self.principal;
@@ -4459,6 +4525,47 @@ mod tests {
             matches!(next, Watched::NodeDue),
             "no read before the back-off ends"
         );
+    }
+
+    #[nuclei::test]
+    async fn a_change_reads_only_the_sessions_it_names() {
+        let (mut source, _told, mut watched, _dirs) = without_runtime().await;
+        source.chats.insert("s1".into(), Default::default());
+        for (session, read) in [("s2", 0), ("s1", 1)] {
+            let rows = serde_json::json!([{ "session_id": session }]);
+            let change = serde_json::json!({ "data": { "AgentMessage": rows } });
+            source.watched(Watched::Changed(Feed::Chat("AgentMessage"), change));
+            let Some(Watched::Chatted(chatted)) = within(watched.recv()).await else {
+                panic!("a chat read");
+            };
+            assert_eq!(chatted.sessions.len(), read, "a change to {session}");
+            source.watched(Watched::Chatted(chatted));
+        }
+    }
+
+    #[nuclei::test]
+    async fn changes_during_a_chat_read_wait_out_its_rest() {
+        let (mut source, _told, mut watched, _dirs) = without_runtime().await;
+        let transcripts = || Stale {
+            transcripts: true,
+            all_touched: true,
+            ..Default::default()
+        };
+
+        source.reread_chat(transcripts());
+        source.reread_chat(transcripts());
+        let first = within(watched.recv()).await.unwrap();
+        source.watched(first);
+        source.reread_chat(transcripts());
+
+        let next = within(watched.recv()).await.unwrap();
+        assert!(
+            matches!(next, Watched::ChatDue),
+            "no read before the rest ends"
+        );
+        source.watched(next);
+        let owed = within(watched.recv()).await.unwrap();
+        assert!(matches!(owed, Watched::Chatted(_)), "the owed read follows");
     }
 
     /// The back-off's timer ends with the source's loop, so a switch does not wait it out: on

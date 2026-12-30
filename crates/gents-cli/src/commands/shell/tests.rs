@@ -2175,16 +2175,13 @@ async fn a_sessions_context_is_read_again_only_after_its_own_calls() {
         });
         searches.count()
     };
-    // Another session's call rereads this one's transcript, not its context: none was found.
+    // Neither another session's call nor a message change searches its context again: none
+    // was found.
     let found_none = searches();
     assert!(found_none > 0, "{:?}", fake.queries());
+    call_changed(&fake, "s2");
     fake.node
         .text(&request, 1, MessageRole::Assistant, "done")
-        .await;
-    call_changed(&fake, "s2");
-    shell.until(is_item).await;
-    fake.node
-        .text(&request, 2, MessageRole::User, "again")
         .await;
     fake.chat_changed("AgentMessage");
     shell.until(is_item).await;
