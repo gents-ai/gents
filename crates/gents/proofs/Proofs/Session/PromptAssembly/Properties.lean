@@ -702,25 +702,87 @@ theorem threaded_turn_fixpoint {row : MessageRow}
   rw [nonemptyAnnouncements_cons_assistant row results S hrow]
   exact ⟨hne, hresults.nonemptyAnnouncements⟩
 
-theorem assemble_spec (skillCount summaryCount conversationLen : Nat)
+theorem assemble_spec (skillCount summaryCount keptUserMessages conversationLen : Nat)
     (instructions : Option String := none) :
-    assemble skillCount summaryCount conversationLen instructions =
+    assemble skillCount summaryCount keptUserMessages conversationLen instructions =
+      Slot.preamble instructions ::
+        (((if summaryCount = 0 then [] else Slot.summaryReminder ::
+              (List.range keptUserMessages).map Slot.keptUserMessage) ++
+            (List.range conversationLen).map Slot.conversation) ++
+          (List.range skillCount).map Slot.skillReminder) ++
+        [Slot.prompt] := rfl
+
+/-- With no kept messages the layers are the order that predates keeping them. -/
+theorem assemble_zero_kept (skillCount summaryCount conversationLen : Nat)
+    (instructions : Option String := none) :
+    assemble skillCount summaryCount 0 conversationLen instructions =
       Slot.preamble instructions ::
         (((if summaryCount = 0 then [] else [Slot.summaryReminder]) ++
             (List.range conversationLen).map Slot.conversation) ++
           (List.range skillCount).map Slot.skillReminder) ++
         [Slot.prompt] := rfl
 
-theorem assemble_head (skillCount summaryCount conversationLen : Nat)
+/-- Kept messages sit after their summary and before the conversation. -/
+theorem assemble_summary_spec (skillCount summaryCount keptUserMessages conversationLen : Nat)
+    (instructions : Option String := none) (hsummary : summaryCount ≠ 0) :
+    assemble skillCount summaryCount keptUserMessages conversationLen instructions =
+      Slot.preamble instructions :: Slot.summaryReminder ::
+        (List.range keptUserMessages).map Slot.keptUserMessage ++
+          (List.range conversationLen).map Slot.conversation ++
+          (List.range skillCount).map Slot.skillReminder ++
+          [Slot.prompt] := by
+  rw [assemble_spec skillCount summaryCount keptUserMessages conversationLen instructions]
+  simp only [if_neg hsummary, List.cons_append, List.nil_append, List.append_assoc]
+
+/-- Kept messages have no summary to follow without a summary, so none appear. -/
+theorem assemble_no_summary_no_kept (skillCount keptUserMessages conversationLen : Nat)
+    (instructions : Option String := none) (index : Nat) :
+    Slot.keptUserMessage index ∉
+      assemble skillCount 0 keptUserMessages conversationLen instructions := by
+  simp [assemble, perTurnRequest, injectSkills, buildLayers]
+
+def isKeptUserMessage : Slot → Bool
+  | .keptUserMessage _ => true
+  | _ => false
+
+private theorem filter_kept_map_range (n : Nat) :
+    ((List.range n).map Slot.keptUserMessage).filter isKeptUserMessage =
+      (List.range n).map Slot.keptUserMessage := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [List.range_succ, List.map_append, List.filter_append, ih]
+    rfl
+
+private theorem filter_map_nil (f : Nat → Slot)
+    (hf : ∀ i, isKeptUserMessage (f i) = false) (n : Nat) :
+    ((List.range n).map f).filter isKeptUserMessage = [] := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [List.range_succ, List.map_append, List.filter_append, ih]
+    simp [hf n]
+
+/-- Every kept message the caller asked for produces exactly one slot. -/
+theorem assemble_kept_count (skillCount summaryCount keptUserMessages conversationLen : Nat)
+    (instructions : Option String := none) (hsummary : summaryCount ≠ 0) :
+    ((assemble skillCount summaryCount keptUserMessages conversationLen instructions).filter
+      isKeptUserMessage).length = keptUserMessages := by
+  rw [assemble_summary_spec skillCount summaryCount keptUserMessages conversationLen
+    instructions hsummary]
+  simp [isKeptUserMessage, List.filter_append, filter_kept_map_range,
+    filter_map_nil, List.length_append, List.length_map, List.length_range]
+
+theorem assemble_head (skillCount summaryCount keptUserMessages conversationLen : Nat)
     (instructions : Option String := none) :
-    (assemble skillCount summaryCount conversationLen instructions).head? =
+    (assemble skillCount summaryCount keptUserMessages conversationLen instructions).head? =
       some (Slot.preamble instructions) := rfl
 
-theorem assemble_last (skillCount summaryCount conversationLen : Nat)
+theorem assemble_last (skillCount summaryCount keptUserMessages conversationLen : Nat)
     (instructions : Option String := none) :
-    (assemble skillCount summaryCount conversationLen instructions).getLast? =
+    (assemble skillCount summaryCount keptUserMessages conversationLen instructions).getLast? =
       some Slot.prompt := by
-  rw [assemble_spec skillCount summaryCount conversationLen instructions,
+  rw [assemble_spec skillCount summaryCount keptUserMessages conversationLen instructions,
     ← List.cons_append, List.getLast?_concat]
 
 example :

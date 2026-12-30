@@ -73,7 +73,7 @@ theorem active_skill_whitelisted (context : Configuration.Context) (node : Strin
 def bindTask (context : Configuration.Context) (node : String)
     (available : Finset Skills.Skill) (task : Template) (binding : Binding)
     (summaryCount conversationLen : Nat) : List (Slot × Option (Finset (VarRef × String))) :=
-  (assemble (activeSkills context node available).card summaryCount conversationLen (some context.instructions)).map
+  (assemble (activeSkills context node available).card summaryCount 0 conversationLen (some context.instructions)).map
     (fun slot => (slot, if slot = .prompt then some (render task binding) else none))
 
 theorem assembled_preamble_literal (context : Configuration.Context) (node : String)
@@ -108,7 +108,7 @@ theorem bound_task_uses_existing_assembler (context : Configuration.Context) (no
     (available : Finset Skills.Skill) (task : Template)
     (binding : Binding) (summaryCount conversationLen : Nat) :
     (bindTask context node available task binding summaryCount conversationLen).map Prod.fst =
-      assemble (activeSkills context node available).card summaryCount conversationLen (some context.instructions) := by
+      assemble (activeSkills context node available).card summaryCount 0 conversationLen (some context.instructions) := by
   simp [bindTask, List.map_map, Function.comp_def]
 
 theorem disabled_skill_adds_no_reminders (context : Configuration.Context) (node : String)
