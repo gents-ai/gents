@@ -77,9 +77,11 @@ pub(super) struct Opening {
     pub(super) unrestricted_agent: Option<String>,
     pub(super) work: Result<Work, String>,
     pub(super) home: PathBuf,
-    /// Where the Working Tree and the branch are read: the home's tool root, else the start
-    /// folder.
+    /// Where the Working Tree and the branch are read: the folder the agent works in, else the
+    /// home's tool root, else the start folder.
     pub(super) tree: Option<PathBuf>,
+    /// The start folder when it lies inside the tool root, which messages then name.
+    pub(super) launch: Option<String>,
     /// The `!` commands running, which the shell ends as it closes, across node switches.
     pub(super) groups: bang::Groups,
 }
@@ -109,6 +111,7 @@ pub(super) async fn run(
         work,
         home,
         tree,
+        launch,
         groups,
     } = opening;
     let (watching, mut watched) = mpsc::unbounded_channel();
@@ -119,6 +122,7 @@ pub(super) async fn run(
     source.node = node;
     source.local = local;
     source.tree = tree;
+    source.launch = launch;
     source.groups = groups;
     source.unrestricted_agent = unrestricted_agent;
     let work = match source.work.clone() {
@@ -994,8 +998,11 @@ struct Source {
     unready: Option<String>,
     /// What `gents` was opened with, told once after the first agents.
     begin: Option<Update>,
-    /// `gents --continue`'s session until it first opens, which unarchives it.
+    /// `gents --continue`'s session, which its first opening unarchives.
     continued: Option<String>,
+    /// The sessions this shell started.
+    started: RapidHashSet<String>,
+    launch: Option<String>,
     /// Whether the readiness subscription is open.
     readiness_live: bool,
     /// A read of the agents is out, and `agents_again` asks for one more when it lands.
@@ -1109,6 +1116,8 @@ impl Source {
             unready: None,
             begin: None,
             continued: None,
+            started: RapidHashSet::new(),
+            launch: None,
             readiness_live: false,
             reading_agents: false,
             agents_again: false,
@@ -2995,7 +3004,8 @@ impl Source {
             self.tell(Update::Named { session, name });
         }
         let archived = found.is_some_and(|row| row.archived_at.is_some());
-        if self.continued.take_if(|id| *id == session).is_some() && archived {
+        let first = self.chats.get(&session).is_none_or(|chat| chat.opened == 0);
+        if first && archived && self.continued.as_ref() == Some(&session) {
             self.unarchive(&access, &session).await;
         }
         let kept = self
@@ -3211,15 +3221,45 @@ impl Source {
 
     /// The session to start on: `session`, or a new one told as `Started`, which its first
     /// request makes.
-    fn session_for(&self, tab: u64, session: Option<String>) -> String {
+    fn session_for(&mut self, tab: u64, session: Option<String>) -> String {
         session.unwrap_or_else(|| {
             let session = uuid::Uuid::new_v4().to_string();
+            self.started.insert(session.clone());
             self.tell(Update::Started {
                 tab,
                 session: session.clone(),
             });
             session
         })
+    }
+
+    /// The folder a message to `session` names: the start folder for a session this shell
+    /// started, else the one the session last worked in, which the `--continue`d session backs
+    /// with the start folder. A steer names the running turn's own, as it joins no turn in
+    /// another folder. A node on another computer is named none.
+    async fn folder(
+        &mut self,
+        access: &ConfigAccess,
+        session: &str,
+        steer: bool,
+    ) -> anyhow::Result<Option<String>> {
+        if !self.node.local {
+            return Ok(None);
+        }
+        if steer {
+            let running = request_folder(access, &self.principal, session, true).await?;
+            if let Some(folder) = running {
+                return Ok(folder);
+            }
+        }
+        if self.started.contains(session) {
+            return Ok(self.launch.clone());
+        }
+        let latest = request_folder(access, &self.principal, session, false).await?;
+        let continued = self.continued.as_deref() == Some(session);
+        Ok(latest
+            .flatten()
+            .or_else(|| self.launch.clone().filter(|_| continued)))
     }
 
     /// A tab with no session gets one first, and `Started` either way. A refused turn is told
@@ -3254,6 +3294,19 @@ impl Source {
             return None;
         }
         let session = self.session_for(tab, session);
+        let steer = delivery == DeliveryChoice::Steer;
+        let cwd = match self.folder(&work.access(), &session, steer).await {
+            Ok(cwd) => cwd,
+            Err(error) => {
+                let message = format!("{error:#}");
+                self.tell(Update::StartFailed {
+                    tab,
+                    message,
+                    request,
+                });
+                return None;
+            }
+        };
         let resent = request
             .clone()
             .is_some_and(|sent| self.unended.insert(sent, session.clone()).is_some());
@@ -3264,6 +3317,7 @@ impl Source {
             content: text,
             request_id: request.clone(),
             input: RequestInput {
+                cwd,
                 unrestricted_run: self.unrestricted_agent.as_deref() == Some(agent),
                 ..input
             },
@@ -3671,11 +3725,13 @@ impl Source {
             });
         }
         let session = self.session_for(tab, session);
+        let access = work.access();
+        let cwd = self.folder(&access, &session, false).await;
         let principal = &self.principal;
         let submitted = async {
-            let access = work.access();
+            let cwd = cwd?;
             let create = crate::request_helpers::goal_request(
-                &access, principal, &session, agent, &objective,
+                &access, principal, &session, agent, &objective, cwd,
             )
             .await?;
             let input = gents_protocol::operations::goal::GoalStartInput {
@@ -3753,6 +3809,38 @@ async fn submit(
     let signer = crate::request_helpers::client_signer(&access)?;
     let sent = gents::operations::request::send(&access, &signer, input).await;
     Ok(sent.map_err(crate::operation_failure::OperationFailure::from)?)
+}
+
+/// The folder of `session`'s latest request, or of its running one: `None` without such a request,
+/// `Some(None)` when it names no folder. A superseded request is neither: a steer folded into a
+/// turn is newer than it and may name none.
+pub(super) async fn request_folder(
+    access: &ConfigAccess,
+    node: &str,
+    session: &str,
+    running: bool,
+) -> anyhow::Result<Option<Option<String>>> {
+    use gents_protocol::document_query::{
+        fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
+    };
+    let counts: fn(RequestLifecycleState) -> bool = if running {
+        |state| RequestLifecycleState::unsettled_execution().any(|unsettled| unsettled == state)
+    } else {
+        |state| state != RequestLifecycleState::Superseded
+    };
+    let latest =
+        gents_session::session::load_latest_request_in_state(access, node, session, counts).await?;
+    let Some(latest) = latest else {
+        return Ok(None);
+    };
+    let query = Query::select(Selection::doc_id().field(fields::INPUT))
+        .filter(Filter::eq(fields::NODE_DID, node))
+        .filter(filed_under_session(node, session))
+        .filter(Filter::eq(fields::REQUEST_ID, &latest.observed.request_id));
+    let response = access.read(&query.render()).await?;
+    let row = response["data"]["AgentRequest"].get(0);
+    let row = anyhow::Context::context(row, "request folder query omitted its row")?;
+    Ok(Some(row["input"]["cwd"].as_str().map(str::to_owned)))
 }
 
 /// The goal's first request, signed by this CLI's User. The goal owner commits it with the goal

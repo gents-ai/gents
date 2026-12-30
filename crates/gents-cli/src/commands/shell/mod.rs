@@ -60,7 +60,31 @@ pub(crate) async fn open(
     });
     // The runtime records no tool root another process can read, so the home's own setting
     // stands for it.
-    let tree = config.tool_root.map(PathBuf::from).or_else(|| cwd.clone());
+    let tool_root = config.tool_root.map(PathBuf::from);
+    let continued = match (&session, &work) {
+        (Some(session), Ok(work)) => {
+            source::request_folder(&work.access(), &config.node_did, session, false)
+                .await
+                .unwrap_or_else(|error| {
+                    tracing::warn!(%error, "the continued session's folder is unread");
+                    None
+                })
+                .flatten()
+        }
+        _ => None,
+    };
+    let start = cwd.clone();
+    let (launch, tree) = nuclei::task::spawn_blocking(move || {
+        let launch = launch_folder(start.as_deref(), tool_root.as_deref());
+        let tree = continued
+            .map(PathBuf::from)
+            .filter(|folder| folder.is_absolute() && folder.is_dir())
+            .or_else(|| launch.as_ref().map(PathBuf::from))
+            .or(tool_root)
+            .or(start);
+        (launch, tree)
+    })
+    .await;
     // herdr-core shows this process's folder as the OS reports it. After this point only a
     // folder typed into "Add a folder" resolves against it: `home` is already absolute
     // (`home_choice`), and the only `current_dir()` read is above.
@@ -111,6 +135,7 @@ pub(crate) async fn open(
         work,
         home,
         tree,
+        launch,
         groups: groups.clone(),
     };
     let source = nuclei::spawn(nodes::drive(
@@ -134,6 +159,41 @@ pub(crate) async fn open(
     groups.end_all().await;
     source.abort();
     ui.context("running the shell")
+}
+
+/// The start folder, when it lies inside the tool root: where the shell's messages ask the agent
+/// to work.
+fn launch_folder(cwd: Option<&Path>, tool_root: Option<&Path>) -> Option<String> {
+    let cwd = std::fs::canonicalize(cwd?).ok()?;
+    let root = std::fs::canonicalize(tool_root?).ok()?;
+    let inside = cwd != root && cwd.starts_with(&root);
+    cwd.into_os_string().into_string().ok().filter(|_| inside)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_start_folder_is_named_only_inside_the_tool_root() {
+    use std::os::unix::fs::symlink;
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let (root, outside) = (base.join("root"), base.join("outside"));
+    let project = root.join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir(&outside).unwrap();
+    symlink(&project, base.join("to-project")).unwrap();
+    symlink(&outside, root.join("to-outside")).unwrap();
+    symlink(&root, base.join("to-root")).unwrap();
+    let named = |cwd: &Path, tool_root: &Path| launch_folder(Some(cwd), Some(tool_root));
+    let inside = project.to_str().map(str::to_owned);
+    assert_eq!(named(&project, &root), inside);
+    assert_eq!(named(&base.join("to-project"), &root), inside);
+    assert_eq!(named(&project, &base.join("to-root")), inside);
+    assert_eq!(named(&root, &root), None);
+    assert_eq!(named(&base.join("to-root"), &root), None);
+    assert_eq!(named(&outside, &root), None);
+    assert_eq!(named(&root.join("to-outside"), &root), None);
+    assert_eq!(named(&project.join("gone"), &root), None);
+    assert_eq!(launch_folder(Some(&project), None), None, "no tool root");
 }
 
 fn explorer_folder<'a>(cwd: Option<&Path>, tree: Option<&'a Path>) -> Option<&'a Path> {

@@ -112,8 +112,8 @@ pub use observations::{
     SessionRequestRefresh, REFUSAL_PROJECTION_EVENT_TARGET,
 };
 pub use observations::{
-    load_latest_request, load_latest_request_in_txn, load_latest_requests_per_session,
-    SessionRequestFact,
+    load_latest_request, load_latest_request_in_state, load_latest_request_in_txn,
+    load_latest_requests_per_session, SessionRequestFact,
 };
 #[cfg(test)]
 pub(crate) use output::count_capture_row_queries;

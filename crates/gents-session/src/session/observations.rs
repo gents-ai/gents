@@ -316,6 +316,20 @@ pub async fn load_latest_request(
     latest_request_fact(decode_request_facts(&response)?)
 }
 
+/// [`load_latest_request`] among the requests whose state `counts` accepts, of any requester.
+pub async fn load_latest_request_in_state(
+    access: &gents_store::config_client::ConfigAccess,
+    node_did: &str,
+    session_id: &str,
+    counts: fn(gents_protocol::request_lifecycle::RequestLifecycleState) -> bool,
+) -> Result<Option<SessionRequestFact>> {
+    let query = scoped_request_fact_query(node_did, session_id, None);
+    let response = access.read(&query).await?;
+    let mut rows = decode_request_facts(&response)?;
+    rows.retain(|row| counts(row.observed.lifecycle_state));
+    latest_request_fact(rows)
+}
+
 pub async fn load_latest_request_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     node_did: &str,
