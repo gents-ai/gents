@@ -478,4 +478,48 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn pack_options_var_accepts_object_and_rejects_non_scalar_values() {
+        let params: ConfigCommandParams = serde_json::from_value(json!({
+            "argv": ["pack", "preview", "install", "./demo"],
+            "options": {
+                "var": {
+                    "AGENT_DID": "did:key:z123",
+                    "RETRIES": 3,
+                    "ENABLED": true
+                }
+            }
+        }))
+        .unwrap();
+        let argv = params.into_argv().unwrap();
+        let (change, _, _) = parse_pack_change(PackOperation::Install, &argv[3..]).unwrap();
+        assert_eq!(
+            change.variables.shared.get("AGENT_DID").map(String::as_str),
+            Some("did:key:z123")
+        );
+        assert_eq!(
+            change.variables.shared.get("RETRIES").map(String::as_str),
+            Some("3")
+        );
+        assert_eq!(
+            change.variables.shared.get("ENABLED").map(String::as_str),
+            Some("true")
+        );
+
+        let nested: ConfigCommandParams = serde_json::from_value(json!({
+            "argv": ["pack", "install", "./demo"],
+            "options": {
+                "var": {
+                    "BAD": {"nested": 1}
+                }
+            }
+        }))
+        .unwrap();
+        let error = nested.into_argv().unwrap_err().to_string();
+        assert!(
+            error.contains("options.var.BAD") && error.contains("NAME=VALUE"),
+            "{error}"
+        );
+    }
 }

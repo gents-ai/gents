@@ -106,10 +106,18 @@ async fn a_shell_less_agent_takes_a_data_pack_from_scaffold_to_installed() {
         &tools,
         &["pack", "preview", "install", "./notes_app"],
         &mut sizes,
-        900,
+        1_100,
     )
     .await;
     assert_eq!(preview["ready"], true, "{preview}");
+    assert_eq!(preview["installed"], false, "{preview}");
+    assert_eq!(preview["next_call"], preview["apply_with"], "{preview}");
+    assert!(
+        preview["note"]
+            .as_str()
+            .is_some_and(|note| note.contains("Preview only")),
+        "{preview}"
+    );
     assert_eq!(preview["artifact_digest"], digest.as_str(), "{preview}");
     let apply_argv = preview["apply_with"]["argv"].as_array().unwrap();
     assert_eq!(

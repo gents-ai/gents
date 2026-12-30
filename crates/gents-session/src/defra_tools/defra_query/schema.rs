@@ -110,19 +110,116 @@ pub fn diagnose_failed_query(
     )
 }
 
-pub(crate) fn discovery_payload(observed: &Observed) -> Value {
+struct FieldIndexFlags {
+    indexed: bool,
+    unique: bool,
+    fulltext: bool,
+    encrypted: bool,
+}
+
+fn collect_visible_indexes(
+    version: &Value,
+    visible: &[String],
+) -> (rapidhash::RapidHashMap<String, FieldIndexFlags>, Vec<Value>) {
+    let mut flags: rapidhash::RapidHashMap<String, FieldIndexFlags> =
+        rapidhash::RapidHashMap::default();
+    let mut indexes = Vec::new();
+    let is_visible = |name: &str| visible.iter().any(|field| field == name);
+
+    for index in version["Indexes"].as_array().into_iter().flatten() {
+        let field_names: Vec<&str> = index["Fields"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|field| field["Name"].as_str())
+            .collect();
+        if field_names.is_empty() || !field_names.iter().all(|name| is_visible(name)) {
+            continue;
+        }
+        let unique = index["Unique"].as_bool() == Some(true)
+            || index["Ordered"]["Unique"].as_bool() == Some(true);
+        for &name in &field_names {
+            let entry = flags.entry(name.to_owned()).or_insert(FieldIndexFlags {
+                indexed: false,
+                unique: false,
+                fulltext: false,
+                encrypted: false,
+            });
+            entry.indexed = true;
+            if unique && field_names.len() == 1 {
+                entry.unique = true;
+            }
+        }
+        indexes.push(json!({
+            "fields": field_names,
+            "unique": unique,
+        }));
+    }
+
+    for (key, kind) in [
+        ("FullTextIndexes", "fulltext"),
+        ("EncryptedIndexes", "encrypted"),
+    ] {
+        for index in version[key].as_array().into_iter().flatten() {
+            let Some(name) = index["FieldName"].as_str() else {
+                continue;
+            };
+            if !is_visible(name) {
+                continue;
+            }
+            let entry = flags.entry(name.to_owned()).or_insert(FieldIndexFlags {
+                indexed: false,
+                unique: false,
+                fulltext: false,
+                encrypted: false,
+            });
+            if kind == "fulltext" {
+                entry.fulltext = true;
+            } else {
+                entry.encrypted = true;
+            }
+            indexes.push(json!({
+                "fields": [name],
+                "kind": kind,
+            }));
+        }
+    }
+
+    (flags, indexes)
+}
+
+pub(crate) fn discovery_payload(observed: &Observed, version: Option<&Value>) -> Value {
     let collection = observed.collection.as_str();
     let visible = observed.visible();
+    let (index_flags, indexes) = version
+        .map(|version| collect_visible_indexes(version, &visible))
+        .unwrap_or_default();
     let fields: Vec<Value> = visible
         .iter()
         .map(|name| {
             let kind = observed.display(name).unwrap_or("unknown");
-            match observed.shape(name) {
+            let mut field = match observed.shape(name) {
                 Some(Shape::One(target) | Shape::Many(target)) => {
                     json!({ "name": name, "type": kind, "relation": target })
                 }
                 _ => json!({ "name": name, "type": kind }),
+            };
+            if let Some(meta) = index_flags.get(name) {
+                let obj = field.as_object_mut().expect("field entry is an object");
+                if meta.indexed {
+                    obj.insert("indexed".to_owned(), json!(true));
+                }
+                if meta.unique {
+                    obj.insert("unique".to_owned(), json!(true));
+                }
+                if meta.fulltext {
+                    obj.insert("fulltext".to_owned(), json!(true));
+                }
+                if meta.encrypted {
+                    obj.insert("encrypted_index".to_owned(), json!(true));
+                }
             }
+            field
         })
         .collect();
     let names: Vec<&str> = visible
@@ -130,14 +227,18 @@ pub(crate) fn discovery_payload(observed: &Observed) -> Value {
         .filter(|name| matches!(observed.shape(name), Some(Shape::Value { .. })))
         .map(String::as_str)
         .collect();
-    json!({
+    let mut payload = json!({
         "collection": collection,
         "discovery": true,
-        "count": fields.len(),
+        "field_count": fields.len(),
         "fields": fields,
         "note": "Restricted fields excluded. Read rows with next_call; read a relation's fields as relation.field.",
         "next_call": {"tool": DB_TOOL_NAME, "args": {"argv": ["query", "find"], "options": {"collection": collection, "fields": names}}},
-    })
+    });
+    if !indexes.is_empty() {
+        payload["indexes"] = json!(indexes);
+    }
+    payload
 }
 
 #[cfg(test)]
@@ -176,7 +277,9 @@ mod tests {
             {"name": "weights", "type": {"kind": "LIST", "name": null, "ofType": {"kind": "NON_NULL", "name": null, "ofType": scalar("Float32")}}},
         ]}}});
         let observed = super::super::relation::parse("InferenceBackend", &response).unwrap();
-        let payload = discovery_payload(&observed);
+        let payload = discovery_payload(&observed, None);
+        assert_eq!(payload["field_count"], 3);
+        assert!(payload.get("count").is_none());
         assert_eq!(
             payload["next_call"],
             json!({"tool": "db", "args": {"argv": ["query", "find"], "options": {"collection": "InferenceBackend", "fields": ["backend_id", "weights"]}}})
@@ -192,6 +295,45 @@ mod tests {
         assert_eq!(
             payload["note"],
             "Restricted fields excluded. Read rows with next_call; read a relation's fields as relation.field."
+        );
+    }
+
+    #[test]
+    fn discovery_surfaces_visible_indexes_and_uniqueness_without_leaking_restricted_fields() {
+        let scalar = |name: &str| json!({"kind": "SCALAR", "name": name, "ofType": null});
+        let response = json!({"data": {"__type": {"fields": [
+            {"name": "backend_id", "type": scalar("String")},
+            {"name": "name", "type": scalar("String")},
+            {"name": "auth", "type": scalar("JSON")},
+        ]}}});
+        let observed = super::super::relation::parse("InferenceBackend", &response).unwrap();
+        let version = json!({
+            "Indexes": [
+                {"Fields": [{"Name": "backend_id"}], "Unique": true},
+                {"Fields": [{"Name": "auth"}], "Unique": true},
+                {"Fields": [{"Name": "backend_id"}, {"Name": "name"}], "Unique": false}
+            ],
+            "FullTextIndexes": [
+                {"FieldName": "name"},
+                {"FieldName": "auth"}
+            ]
+        });
+        let payload = discovery_payload(&observed, Some(&version));
+        assert_eq!(payload["field_count"], 2);
+        assert_eq!(
+            payload["fields"],
+            json!([
+                {"name": "backend_id", "type": "String", "indexed": true, "unique": true},
+                {"name": "name", "type": "String", "indexed": true, "fulltext": true},
+            ])
+        );
+        assert_eq!(
+            payload["indexes"],
+            json!([
+                {"fields": ["backend_id"], "unique": true},
+                {"fields": ["backend_id", "name"], "unique": false},
+                {"fields": ["name"], "kind": "fulltext"},
+            ])
         );
     }
 }

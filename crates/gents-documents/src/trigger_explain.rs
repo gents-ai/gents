@@ -533,6 +533,7 @@ pub async fn explain_trigger_in_txn(
         _ => None,
     };
     let (mut fire_key, mut request_id, mut session_id) = (None, None, None);
+    let mut receipt_unreadable_under_acp = false;
     let attempted_this_doc =
         doc_id.as_ref().is_some() && observation.last_doc.as_ref() == doc_id.as_ref();
     let cursor_at_or_past_arrival = matches!(
@@ -571,6 +572,19 @@ pub async fn explain_trigger_in_txn(
                         ),
                     );
                     trace.passed("materialization", "the fire committed its request");
+                }
+                None if attempted_this_doc
+                    && observation.last_status.as_deref() == Some("fired") =>
+                {
+                    receipt_unreadable_under_acp = true;
+                    trace.not_checked(
+                        "fire",
+                        "trigger recorded last_status \"fired\" for this document, but its TriggerFire receipt is not readable to this caller under ACP",
+                    );
+                    trace.not_checked(
+                        "materialization",
+                        "cannot verify request materialization because the TriggerFire receipt and target session are not readable to this caller under ACP",
+                    );
                 }
                 None => {
                     let status_is_success = matches!(
@@ -712,8 +726,24 @@ pub async fn explain_trigger_in_txn(
                 }
             }
         }
+        None if receipt_unreadable_under_acp => {
+            delivered = format!(
+                "Trigger {trigger_id} recorded last_status \"fired\" for document {}, but its TriggerFire receipt and target session are not readable to this caller under ACP.",
+                doc_id.as_deref().unwrap_or("unknown")
+            );
+            trace.not_checked(
+                "request",
+                "cannot follow request because the TriggerFire receipt and target session are not readable to this caller under ACP",
+            );
+        }
         None => trace.not_checked("request", "no admitted fire to follow"),
     }
+
+    let next_step = if receipt_unreadable_under_acp {
+        "The trigger fired; do not treat the missing receipt as a missed fire. To inspect the receipt or target session, ask the tenant owner or operator to grant Agent#reader or AgentSession#reader on the target agent/session, or verify the trigger's downstream output directly."
+    } else {
+        "Nothing is blocking delivery; use the request and session IDs to inspect the run."
+    };
 
     let metadata = json!({
         "trigger_id": trigger_id,
@@ -743,11 +773,7 @@ pub async fn explain_trigger_in_txn(
         "last_fired_source_doc_id": observation.last_doc,
         "fire_count": observation.fire_count,
     });
-    Ok(trace.finish(
-        delivered,
-        "Nothing is blocking delivery; use the request and session IDs to inspect the run.",
-        metadata,
-    ))
+    Ok(trace.finish(delivered, next_step, metadata))
 }
 
 #[cfg(test)]

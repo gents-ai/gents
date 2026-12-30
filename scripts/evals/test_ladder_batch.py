@@ -482,6 +482,31 @@ elif args[:2] != ["config", "apply"]:
         self.assertIn("requires an initialized GENTS_EVAL_HOME with init.json", result.stderr)
         self.assertFalse(self.log.exists())
 
+    def test_workstation_targets_enable_replay_plaintext_reasoning_and_warn_when_omitted(self):
+        for target_name in ("workstation-1", "workstation-2"):
+            with self.subTest(target=target_name):
+                self.log.unlink(missing_ok=True)
+                result = self.run_ladder("all", "--target", target_name, "--concurrency", "3")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                profile = self.inference_config()["inference_profiles"][0]
+                self.assertIs(profile.get("replay_plaintext_reasoning"), True)
+                self.assertNotIn("replay_plaintext_reasoning is unset or false", result.stderr)
+
+        for value in (None, False):
+            with self.subTest(replay_plaintext_reasoning=value):
+                self.log.unlink(missing_ok=True)
+                target = json.loads((self.scripts / "targets/workstation-2.json").read_text())
+                target["inference_backends"][0]["provider_kind"] = "OpenAiCompatible"
+                if value is None:
+                    target["inference_profiles"][0].pop("replay_plaintext_reasoning", None)
+                else:
+                    target["inference_profiles"][0]["replay_plaintext_reasoning"] = False
+                path = self.root / f"compat-{value}.json"
+                path.write_text(json.dumps(target))
+                result = self.run_ladder("all", "--concurrency", "3", GENTS_EVAL_TARGET_FILE=str(path))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("replay_plaintext_reasoning is unset or false", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

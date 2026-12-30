@@ -113,19 +113,35 @@ impl PackInstaller {
                 .await?;
             let edited_undecided = edited_documents.is_some() && edited == EditedDocuments::Refuse;
             let ready = blockers.is_empty() && classified.blocking.is_empty() && !edited_undecided;
-            return ordered! {
-                "ready": ready, "committed": false,
-                "apply_with": ready.then(|| pack_installer::pack_apply_call(
+            let apply_with = ready.then(|| {
+                pack_installer::pack_apply_call(
                     operation,
                     distribution,
                     args,
                     edited,
                     &classified.movable_tools,
-                )),
-                "next_call": classified.blocking.first().map(|conflict| json!({
-                    "argv": ["tools", "get"],
-                    "options": {"agent": conflict.agent},
-                })),
+                )
+            });
+            let next_call = classified
+                .blocking
+                .first()
+                .map(|conflict| {
+                    json!({
+                        "argv": ["tools", "get"],
+                        "options": {"agent": conflict.agent},
+                    })
+                })
+                .or_else(|| apply_with.clone());
+            let installed = prior
+                .map(serde_json::to_value)
+                .transpose()?
+                .unwrap_or(Value::Bool(false));
+            return ordered! {
+                "ready": ready, "committed": false,
+                "installed": installed,
+                "note": ready.then_some("Preview only — nothing is installed until you run next_call."),
+                "next_call": next_call,
+                "apply_with": apply_with,
                 "installation_blockers": blockers,
                 "pin_conflicts": (!classified.rows.is_empty()).then_some(&classified.rows),
                 "edited_documents": edited_documents,
@@ -133,7 +149,6 @@ impl PackInstaller {
                 "job_blocks": (!job_blocks.is_empty()).then_some(&job_blocks),
                 "operation": verb,
                 "package": distribution.manifest().name, "version": distribution.manifest().version,
-                "installed": prior,
                 "inference": bound_inference(serde_json::to_value(&prepared.inference)?),
                 "dependency_inference": (!prepared.dependency_inference.is_empty()).then_some(&prepared.dependency_inference),
                 "dependencies": (!dependency_receipts.is_empty()).then_some(&dependency_receipts),

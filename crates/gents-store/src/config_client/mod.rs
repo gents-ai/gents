@@ -879,10 +879,18 @@ pub trait ConfigRead: Send + Sync {
     ) -> Result<Value> {
         Err(ConfigClientError::ConfigurationReadUnsupported)
     }
+
+    async fn collection_version(&self, _collection: &str) -> Result<Option<Value>> {
+        Ok(None)
+    }
 }
 
 #[async_trait::async_trait]
 impl ConfigRead for ConfigAccess {
+    async fn collection_version(&self, collection: &str) -> Result<Option<Value>> {
+        Self::collection_version(self, collection).await
+    }
+
     async fn execute_configuration_read(
         &self,
         node_did: &str,
@@ -912,6 +920,10 @@ impl ConfigRead for ConfigAccess {
 
 #[async_trait::async_trait]
 impl ConfigRead for ConfigApplyTxn<'_> {
+    async fn collection_version(&self, collection: &str) -> Result<Option<Value>> {
+        Self::collection_version(self, collection).await
+    }
+
     async fn execute_configuration_read(
         &self,
         node_did: &str,

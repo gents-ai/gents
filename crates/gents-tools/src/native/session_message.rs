@@ -136,7 +136,7 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
                 json!({
                     "ok": true,
                     "tool": AGENT_TOOL_NAME,
-                    "summary": "Delegate to and control agent sessions. new/message run in the background and return a receipt immediately; end your turn so the answer arrives as a message here. When delegating an operational write to a role agent, wait for the role agent to finish rather than performing the write yourself.",
+                    "summary": "Delegate to and control agent sessions. new/message run in the background and return a receipt immediately; end your turn so the answer arrives as a message here. When delegating an operational write to a role agent, wait for the role agent to finish rather than performing the write yourself. To reach another agent, create an agent-target for it and add it to Tools.agents.target_ids.",
                     "verbs": verbs,
                     "allowed_targets": targets,
                     "next_call": { "tool": AGENT_TOOL_NAME, "arguments": { "argv": ["help", "new"] } }
@@ -145,7 +145,7 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
                 json!({
                     "ok": true,
                     "tool": AGENT_TOOL_NAME,
-                    "summary": "Control and inspect agent sessions. message runs in the background and returns a receipt immediately; end your turn so the answer arrives as a message here.",
+                    "summary": "Control and inspect agent sessions. message runs in the background and returns a receipt immediately; end your turn so the answer arrives as a message here. To reach another agent, create an agent-target for it and add it to Tools.agents.target_ids.",
                     "verbs": verbs,
                     "next_call": { "tool": AGENT_TOOL_NAME, "arguments": { "argv": ["help", "message"] } }
                 })
@@ -156,9 +156,9 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
             "verb": "list",
             "usage": { "argv": ["list"] },
             "description": if can_new {
-                "List configured agents you can start with agent new, with their names and descriptions."
+                "List configured agents you can start with agent new, with their names and descriptions. To reach another agent, create an agent-target for it and add it to Tools.agents.target_ids."
             } else {
-                "List configured agent delegation targets (none configured for this agent)."
+                "List configured agent delegation targets (none configured for this agent). To reach another agent, create an agent-target for it and add it to Tools.agents.target_ids."
             },
             "options": {}
         }),
@@ -166,7 +166,7 @@ pub fn render_agent_help(topic: Option<&str>, config: &AgentToolConfig) -> Strin
             "ok": true,
             "verb": "new",
             "usage": { "argv": ["new", "<agent>"], "options": { "prompt": "..." } },
-            "description": "Start an agent on a task in the background. Its answer arrives later as a message here, after any helpers it starts report. A completed turn can have an active Goal. Use sessions output with tool_call_doc_id for the full result. Returns session_id, request_id, and tool_call_id immediately; end your turn instead of polling. Kill the call with process cancel. When workflow (gents/dynamic_workflows) is enabled via script, use it for named background jobs or multi-helper fan-out.",
+            "description": "Start an agent on a task in the background. Its answer arrives later as a message here, after any helpers it starts report. A completed turn can have an active Goal. Use sessions output with tool_call_doc_id for the full result. Returns session_id, request_id, and tool_call_id immediately; end your turn instead of polling. Kill the call with process cancel. When workflow (gents/dynamic_workflows) is enabled via script, use it for named background jobs or multi-helper fan-out. To reach another agent, create an agent-target for it and add it to Tools.agents.target_ids.",
             "options": {
                 "agent": "Target agent name (may also be passed positionally as argv[1]).",
                 "prompt": "Text prompt to send (provide exactly one of prompt/message or task).",
@@ -374,12 +374,12 @@ impl Tool for AgentTool {
             .collect();
         let description = if can_new {
             format!(
-                "Delegate to and control agent sessions. Pass argv=[VERB, ...args] and optional options. Verbs: {}. new/message run in background; end turn for answer.",
+                "Delegate to and control agent sessions. Pass argv=[VERB, ...args] and optional options. Verbs: {}. new/message run in background; end turn for answer. To reach another agent, create an agent-target for it and add it to Tools.agents.target_ids.",
                 verbs.join(", ")
             )
         } else {
             format!(
-                "Control and inspect agent sessions. Pass argv=[VERB, ...args] and optional options. Verbs: {}. message runs in background; end turn for answer.",
+                "Control and inspect agent sessions. Pass argv=[VERB, ...args] and optional options. Verbs: {}. message runs in background; end turn for answer. To reach another agent, create an agent-target for it and add it to Tools.agents.target_ids.",
                 verbs.join(", ")
             )
         };
@@ -407,7 +407,7 @@ impl Tool for AgentTool {
                         "ok": false,
                         "failure_class": "tool_not_allowed",
                         "path": "/agent",
-                        "message": format!("'{agent}' is not an allowed agent for this agent"),
+                        "message": format!("'{agent}' is not an allowed agent for this agent. To reach another agent, create an agent-target for it and add it to Tools.agents.target_ids."),
                         "retryable": false,
                         "service_id": SESSION_SERVICE_ID,
                         "tool_name": Self::NAME,
@@ -599,6 +599,13 @@ mod tests {
         let agent_json = serde_json::to_string(&agent_def).unwrap();
         assert_eq!(agent_def.name, AGENT_TOOL_NAME);
         assert!(agent_def.description.contains("targets: engineer"));
+        assert!(
+            agent_def
+                .description
+                .contains("create an agent-target for it and add it to Tools.agents.target_ids"),
+            "{}",
+            agent_def.description
+        );
         assert!(
             agent_json.len() <= 800,
             "agent definition should stay compact (<=800B), got {}B: {agent_json}",

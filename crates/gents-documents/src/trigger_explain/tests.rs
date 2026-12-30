@@ -275,6 +275,63 @@ async fn explain_surfaces_last_error_and_notes_no_rewind_without_contradiction()
         json!("no receipt for this document")
     );
 
+    set_observation("fired", "", Some(&doc_id)).await?;
+    let acp_unreadable_explanation = home
+        .user_access
+        .transact_readonly("test.trigger_explain.fired_receipt_unreadable", |txn| {
+            let owner = node_did.as_str();
+            let doc_id = doc_id.as_str();
+            Box::pin(
+                async move { explain_trigger_in_txn(txn, owner, "work-trig", Some(doc_id)).await },
+            )
+        })
+        .await?;
+    assert_eq!(
+        step(&acp_unreadable_explanation, "fire")["status"],
+        json!("not_checked"),
+        "{}",
+        acp_unreadable_explanation.metadata
+    );
+    assert!(
+        step(&acp_unreadable_explanation, "fire")["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("ACP"),
+        "{}",
+        acp_unreadable_explanation.metadata
+    );
+    assert_eq!(
+        step(&acp_unreadable_explanation, "materialization")["status"],
+        json!("not_checked"),
+        "{}",
+        acp_unreadable_explanation.metadata
+    );
+    assert_eq!(
+        step(&acp_unreadable_explanation, "request")["status"],
+        json!("not_checked"),
+        "{}",
+        acp_unreadable_explanation.metadata
+    );
+    assert!(
+        acp_unreadable_explanation.answer.contains("fired")
+            && acp_unreadable_explanation.answer.contains("ACP")
+            && !acp_unreadable_explanation.answer.contains("no receipt"),
+        "expected honest ACP-unreadable answer, got: {}",
+        acp_unreadable_explanation.answer
+    );
+    assert!(
+        acp_unreadable_explanation
+            .how_to_proceed
+            .contains("Agent#reader")
+            && acp_unreadable_explanation
+                .how_to_proceed
+                .contains("AgentSession#reader"),
+        "expected ACP grant guidance, got: {}",
+        acp_unreadable_explanation.how_to_proceed
+    );
+
+    set_observation("fired", "stale error from earlier", Some("bae-other-doc")).await?;
+
     let created_second = home
         .node_access()
         .write(
