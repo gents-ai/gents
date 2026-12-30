@@ -64,6 +64,7 @@ import { useFollowUp, useSendKey } from "@/ui/preferences";
 import { GoalDeliveryFeedback } from "./GoalDeliveryFeedback";
 import { WorkflowStrip } from "@/ui/screens/WorkflowsSurface";
 import { ChatDeliveryFeedback } from "./ChatDeliveryFeedback";
+import { SessionQuestionCard } from "./QuestionCard";
 import { SelectedAccessMode } from "./AccessModeChip";
 import { ModelChip } from "./ModelChip";
 import { ActiveNodeLabel } from "@/ui/app/ActiveNodeLabel";
@@ -443,6 +444,7 @@ export function OpenSessionComposer({
       </ComposerEditContext.Provider>
       <GoalDeliveryFeedback />
       <ChatDeliveryFeedback />
+      <SessionQuestionCard nodeDid={nodeDid} sessionId={sessionId} />
       <div
         data-testid="composer"
         ref={attachmentRoot}

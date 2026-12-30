@@ -116,7 +116,24 @@ pub struct ChatSendRequest {
     #[serde(default)]
     #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub question_id: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answer: Option<gents_protocol::question::QuestionResponse>,
+    #[serde(default)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct QuestionObservationRequest {
+    pub client_did: String,
+    pub node_did: String,
+    pub question_id: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]

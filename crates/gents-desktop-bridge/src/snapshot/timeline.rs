@@ -115,6 +115,7 @@ fn render_timeline_order(
                     turn.request_doc_id.as_deref().unwrap_or(&turn.request_id) == key
                 }) {
                     timeline.push(RenderedTimelineItem::PendingUserTurn {
+                        question_reply: pending_turn.question_reply.clone(),
                         item_key: format!("pending-{}", pending_turn.request_id),
                         started_goal_id: pending_turn.started_goal_id.clone(),
                         request_id: pending_turn.request_id.clone(),
@@ -229,6 +230,7 @@ pub(super) fn build_rendered_timeline(
                 (Some(_), _) | (None, true) => (
                     true,
                     Some(RenderedTimelineItem::UserMessage {
+                        question_reply: message.question_reply.clone(),
                         started_goal_id: message.started_goal_id.clone(),
                         item_key: message.message_key.clone(),
                         request_id: message.request_id.clone(),
@@ -374,6 +376,7 @@ mod tests {
 
     fn user_message(key: &str, sequence: i64, content: &str) -> MessageView {
         MessageView {
+            question_reply: None,
             anchors_turn_target: false,
             started_goal_id: None,
             request_turn: None,
@@ -447,6 +450,27 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn question_answer_remains_a_user_message_with_its_structured_choice() {
+        let mut message = user_message("answer", 1, "Decision on colour: Blue");
+        message.question_reply = Some(crate::types::QuestionReplyView {
+            source_doc_id: "question".into(),
+            answer: Some(gents_protocol::question::QuestionResponse {
+                option_ids: vec!["blue".into()],
+                ..Default::default()
+            }),
+        });
+        let timeline = build_rendered_timeline(&[message], &[], &[]);
+        assert!(matches!(
+            timeline.as_slice(),
+            [RenderedTimelineItem::UserMessage {
+                question_reply: Some(reply),
+                ..
+            }] if reply.source_doc_id == "question"
+                && reply.answer.as_ref().unwrap().option_ids == ["blue"]
+        ));
     }
 
     #[test]
@@ -649,6 +673,7 @@ result_range: None, notification: false, tool_call_doc_id: None, tool_name: None
             |request_id: &str, content: &str, origin: Option<crate::types::RequestOriginView>| {
                 (
                     super::PendingTurnView {
+                        question_reply: None,
                         request_id: request_id.into(),
                         started_goal_id: None,
                         request_doc_id: Some(format!("doc-{request_id}")),

@@ -1717,6 +1717,9 @@ export function createDesktopUiHarness(
     async withdrawSubmission() {
       return "withdrawn" as const;
     },
+    async observeQuestion() {
+      throw new Error("Native question observation is unavailable in this harness");
+    },
     async acknowledgeGoalSubmission() {
       throw new Error(
         "Goal submission acknowledgement is unavailable in this fixture.",
@@ -4238,6 +4241,7 @@ function createDeployment(): DeploymentView {
     agentTargets: [],
     datastoreToolSurfaces: [],
     sessions: [],
+    questions: [],
   };
 }
 
