@@ -131,8 +131,8 @@ pub(crate) fn is_queued_turn(row: &AgentRequestRow) -> bool {
 }
 
 /// Stands where a pending request this version cannot read arrived (Lean
-/// `BoundaryInputKind.unreadable`). It carries no queue input, so
-/// [`boundary_candidate`] stops at it.
+/// `BoundaryInputKind.unreadable`). It carries no queue input, so no boundary
+/// walk passes it.
 pub(crate) fn unreadable_marker(doc_id: String) -> AgentRequestRow {
     AgentRequestRow {
         doc_id: Some(doc_id),
@@ -140,9 +140,13 @@ pub(crate) fn unreadable_marker(doc_id: String) -> AgentRequestRow {
     }
 }
 
-pub(crate) fn boundary_candidate(rows: &[AgentRequestRow]) -> Option<&AgentRequestRow> {
-    let mut passed_queue = false;
-    for row in rows {
+/// The next steer from `from` on, and whether a queued turn came before it.
+fn boundary_candidate_from(
+    rows: &[AgentRequestRow],
+    from: usize,
+    mut passed_queue: bool,
+) -> Option<(usize, bool)> {
+    for (index, row) in rows.iter().enumerate().skip(from) {
         if is_queued_turn(row) {
             passed_queue = true;
             continue;
@@ -152,6 +156,7 @@ pub(crate) fn boundary_candidate(rows: &[AgentRequestRow]) -> Option<&AgentReque
             || !matches!(queue.source, QueueSource::User | QueueSource::Steering)
             || queue.policy != QueuePolicy::Append
             || queue.background_completion_wake_version.is_some()
+            || row.execution_origin.as_deref() != Some("interactive")
         {
             return None;
         }
@@ -165,9 +170,28 @@ pub(crate) fn boundary_candidate(rows: &[AgentRequestRow]) -> Option<&AgentReque
                 }
                 _ => false,
             };
-        return (!passed_queue || direct_steer).then_some(row);
+        return (!passed_queue || direct_steer).then_some((index, passed_queue));
     }
     None
+}
+
+/// Lean `SessionQueue.boundaryCandidate`: a steer that does not fit stays pending.
+pub(crate) fn steering_boundary<'a>(
+    head: &AgentRequest,
+    rows: &'a [AgentRequestRow],
+    now: chrono::DateTime<chrono::Utc>,
+) -> Option<&'a AgentRequestRow> {
+    let mut from = 0;
+    let mut passed_queue = false;
+    loop {
+        let (index, passed) = boundary_candidate_from(rows, from, passed_queue)?;
+        let row = &rows[index];
+        if steering_compatible(head, row, now) {
+            return Some(row);
+        }
+        from = index + 1;
+        passed_queue = passed;
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -180,27 +204,34 @@ pub enum SteerAdmissionRefusal {
     Blocked,
 }
 
+/// Lean `QueuedSteering.agentSteerReachable`.
 pub fn steer_reachable(
     head: &AgentRequest,
-    mut pending: Vec<AgentRequestRow>,
+    pending: Vec<AgentRequestRow>,
     candidate_doc_id: &str,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<(), SteerAdmissionRefusal> {
-    while let Some(row) = boundary_candidate(&pending) {
-        if !steering_compatible(head, row, now) {
-            return Err(SteerAdmissionRefusal::Incompatible);
-        }
+    let mut from = 0;
+    let mut passed_queue = false;
+    loop {
+        let (index, passed) = boundary_candidate_from(&pending, from, passed_queue)
+            .ok_or(SteerAdmissionRefusal::Blocked)?;
+        let row = &pending[index];
         let id = row
             .doc_id
             .as_deref()
             .ok_or(SteerAdmissionRefusal::Blocked)?;
+        let compatible = steering_compatible(head, row, now);
         if id == candidate_doc_id {
-            return Ok(());
+            return if compatible {
+                Ok(())
+            } else {
+                Err(SteerAdmissionRefusal::Incompatible)
+            };
         }
-        let id = id.to_owned();
-        pending.retain(|row| row.doc_id.as_deref() != Some(id.as_str()));
+        from = index + 1;
+        passed_queue = passed;
     }
-    Err(SteerAdmissionRefusal::Blocked)
 }
 
 #[cfg(feature = "embedded-node")]
@@ -228,10 +259,7 @@ pub async fn steering_snapshot(
     pending_request_doc_ids.sort();
     let mut inputs = Vec::new();
     let mut remaining = rows;
-    while let Some(row) = boundary_candidate(&remaining) {
-        if !steering_compatible(head, row, chrono::Utc::now()) {
-            break;
-        }
+    while let Some(row) = steering_boundary(head, &remaining, chrono::Utc::now()) {
         let id = row.doc_id.clone().unwrap_or_default();
         let request = AgentRequest::try_from(row.clone())?;
         let verified = match agent_identity {
@@ -407,8 +435,8 @@ mod tests {
                         }
                     })
                     .collect::<Vec<_>>();
-                let actual =
-                    boundary_candidate(&rows).map(|row| row.request_id.parse::<u64>().unwrap());
+                let actual = boundary_candidate_from(&rows, 0, false)
+                    .map(|(index, _)| rows[index].request_id.parse::<u64>().unwrap());
                 actual
             },
         );
@@ -497,8 +525,9 @@ mod tests {
                 ),
             ];
             assert_eq!(
-                boundary_candidate(&rows).and_then(|row| row.doc_id.as_deref()),
-                Some("steer")
+                boundary_candidate_from(&rows, 0, false)
+                    .map(|(index, _)| rows[index].doc_id.as_deref()),
+                Some(Some("steer"))
             );
         }
     }

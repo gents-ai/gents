@@ -2,17 +2,17 @@ import Proofs.Session.SessionQueue.State
 
 namespace SessionQueue
 
-/-- A direct steer may pass any readable queued turn without moving or consuming
-it, whatever its source or policy. Earlier steering inputs retain their own
-order and block later steers when incompatible. An input the runtime cannot
-read may be either, so it blocks. -/
+/-- A steer passes readable queued turns and steers that do not fit the active
+turn. Both keep their place. An input the runtime cannot read, or a steer whose
+author is not admitted, stops the walk. -/
 inductive BoundaryInputKind where
-  | queued | userSteer | agentSteer | blocked | unreadable
+  | queued | userSteer | agentSteer | blocked | unreadable | passedSteer
   deriving DecidableEq, Repr
 
 def boundaryCandidate : List (Nat × BoundaryInputKind) → Option Nat
   | [] => none
   | (_, .queued) :: rest => boundaryCandidate rest
+  | (_, .passedSteer) :: rest => boundaryCandidate rest
   | (id, .agentSteer) :: _ => some id
   | (id, .userSteer) :: _ => some id
   | (_, .blocked) :: _ => none
@@ -39,16 +39,31 @@ instance (active candidate : QueueEntry) : Decidable (steersInto active candidat
   unfold steersInto
   infer_instance
 
-/-- How the intake boundary of the active turn sees one pending entry. A
-readable queued turn is passed whatever its freshness, author or source; a
-steer the active turn may take is a candidate; an entry it cannot read and
-anything else stop intake. -/
+/-- A steer that names the active turn's shape (append, interactive, user or
+steering) without fitting it is passed, not blocked. -/
+def passedSteerEntry (active entry : QueueEntry) : Prop :=
+  entry.delivery = .steer ∧ entry.policy = .append ∧ entry.origin = .interactive ∧
+    (entry.source = .user ∨ entry.source = .steering) ∧ ¬ steersInto active entry
+
+instance (active entry : QueueEntry) : Decidable (passedSteerEntry active entry) := by
+  unfold passedSteerEntry steersInto
+  infer_instance
+
+/-- How the intake boundary of the active turn sees one pending entry: unreadable
+stops the walk; a readable queued turn is passed; a steer that fits and is
+admitted is a candidate; a steer that fits but is not admitted blocks; a steer
+of the active turn's shape that does not fit is passed; anything else blocks. -/
 def boundaryKind (active : QueueEntry) (admitted : List RequestId) (entry : QueueEntry) :
     BoundaryInputKind :=
   if entry.readable = false then .unreadable
   else if entry.delivery = .queue then .queued
-  else if steersInto active entry ∧ entry.requestId ∈ admitted then
-    if entry.source = .user then .userSteer else .agentSteer
+  else if steersInto active entry then
+    if entry.requestId ∈ admitted then
+      if entry.source = .user then .userSteer else .agentSteer
+    else .blocked
+  else if entry.delivery = .steer ∧ entry.policy = .append ∧
+      entry.origin = .interactive ∧
+      (entry.source = .user ∨ entry.source = .steering) then .passedSteer
   else .blocked
 
 /-- The entries intake selects, in created order: each is the boundary
@@ -59,7 +74,7 @@ def steeringRun (active : QueueEntry) (admitted : List RequestId) :
   | [] => []
   | entry :: rest =>
       match boundaryKind active admitted entry with
-      | .queued => steeringRun active admitted rest
+      | .queued | .passedSteer => steeringRun active admitted rest
       | .blocked | .unreadable => []
       | .userSteer | .agentSteer => entry :: steeringRun active admitted rest
 
@@ -69,7 +84,7 @@ def steeringRest (active : QueueEntry) (admitted : List RequestId) :
   | [] => []
   | entry :: rest =>
       match boundaryKind active admitted entry with
-      | .queued => entry :: steeringRest active admitted rest
+      | .queued | .passedSteer => entry :: steeringRest active admitted rest
       | .blocked | .unreadable => entry :: rest
       | .userSteer | .agentSteer => steeringRest active admitted rest
 
@@ -86,28 +101,20 @@ theorem steeringRun_head_is_boundaryCandidate (active : QueueEntry) (admitted : 
 theorem boundaryKind_queued {active entry : QueueEntry} {admitted : List RequestId}
     (h : boundaryKind active admitted entry = .queued) : entry.delivery = .queue := by
   unfold boundaryKind at h
-  split at h
-  · cases h
-  · split at h
-    · rename_i hc
-      exact hc
-    · split at h
-      · split at h <;> cases h
-      · cases h
+  split_ifs at h; simp_all
 
 theorem boundaryKind_steer {active entry : QueueEntry} {admitted : List RequestId}
     (h : boundaryKind active admitted entry = .userSteer ∨
       boundaryKind active admitted entry = .agentSteer) :
     steersInto active entry ∧ entry.requestId ∈ admitted := by
   unfold boundaryKind at h
-  split at h
-  · simp at h
-  · split at h
-    · simp at h
-    · split at h
-      · rename_i hc
-        exact hc
-      · simp at h
+  split_ifs at h <;> simp_all
+
+theorem boundaryKind_passed {active entry : QueueEntry} {admitted : List RequestId}
+    (h : boundaryKind active admitted entry = .passedSteer) :
+    passedSteerEntry active entry := by
+  unfold boundaryKind at h
+  split_ifs at h; simp_all [passedSteerEntry]
 
 theorem steeringRun_steers {active : QueueEntry} {admitted : List RequestId}
     {entries : List QueueEntry} {selected : QueueEntry}
@@ -126,6 +133,7 @@ theorem steeringRun_steers {active : QueueEntry} {admitted : List RequestId}
         · exact ih h
       · simp at h
       · simp at h
+      · exact ih h
 
 theorem steeringRun_append_rest_perm (active : QueueEntry) (admitted : List RequestId)
     (entries : List QueueEntry) :
@@ -140,6 +148,7 @@ theorem steeringRun_append_rest_perm (active : QueueEntry) (admitted : List Requ
       · exact (ih.cons entry)
       · exact List.Perm.refl _
       · exact List.Perm.refl _
+      · exact List.perm_middle.trans (ih.cons entry)
 
 theorem steeringRun_sublist (active : QueueEntry) (admitted : List RequestId)
     (entries : List QueueEntry) : (steeringRun active admitted entries).Sublist entries := by
@@ -152,6 +161,7 @@ theorem steeringRun_sublist (active : QueueEntry) (admitted : List RequestId)
       · exact ih.cons₂ entry
       · exact List.nil_sublist _
       · exact List.nil_sublist _
+      · exact ih.cons entry
 
 theorem steeringRest_sublist (active : QueueEntry) (admitted : List RequestId)
     (entries : List QueueEntry) : (steeringRest active admitted entries).Sublist entries := by
@@ -164,13 +174,15 @@ theorem steeringRest_sublist (active : QueueEntry) (admitted : List RequestId)
       · exact ih.cons entry
       · exact List.Sublist.refl _
       · exact List.Sublist.refl _
+      · exact ih.cons₂ entry
 
-/-- Intake passes only queued turns: whatever it leaves pending ahead
-of a selected entry has queue delivery. -/
-theorem steeringRest_before_selected_is_queued (active : QueueEntry) (admitted : List RequestId)
+/-- Intake passes only queued turns and steers that do not fit the active turn:
+whatever it leaves pending ahead of a selected entry is one of those. -/
+theorem steeringRest_before_selected_is_passed (active : QueueEntry) (admitted : List RequestId)
     (entries : List QueueEntry) (h_order : CreatedOrdered entries) :
     ∀ kept ∈ steeringRest active admitted entries, ∀ selected ∈ steeringRun active admitted entries,
-      kept.orderKey < selected.orderKey → kept.delivery = .queue := by
+      kept.orderKey < selected.orderKey →
+        kept.delivery = .queue ∨ passedSteerEntry active kept := by
   induction entries with
   | nil => intro kept hk; simp [steeringRest] at hk
   | cons entry rest ih =>
@@ -179,7 +191,7 @@ theorem steeringRest_before_selected_is_queued (active : QueueEntry) (admitted :
       cases hk : boundaryKind active admitted entry <;>
         simp only [steeringRun, steeringRest, hk] at h_kept h_selected
       · rcases List.mem_cons.mp h_kept with rfl | h_kept
-        · exact boundaryKind_queued hk
+        · exact Or.inl (boundaryKind_queued hk)
         · exact ih h_order.2 kept h_kept selected h_selected h_lt
       · rcases List.mem_cons.mp h_selected with rfl | h_selected
         · exact absurd h_lt (Nat.not_lt.mpr
@@ -191,5 +203,8 @@ theorem steeringRest_before_selected_is_queued (active : QueueEntry) (admitted :
         · exact ih h_order.2 kept h_kept selected h_selected h_lt
       · simp at h_selected
       · simp at h_selected
+      · rcases List.mem_cons.mp h_kept with rfl | h_kept
+        · exact Or.inr (boundaryKind_passed hk)
+        · exact ih h_order.2 kept h_kept selected h_selected h_lt
 
 end SessionQueue

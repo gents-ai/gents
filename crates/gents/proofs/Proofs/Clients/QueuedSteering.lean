@@ -156,19 +156,51 @@ theorem steer_with_folder_joins_only_that_folder (headFolder : Option Nat) (fold
   simp only [steerFolderFits, Option.isNone_some, Bool.false_or, beq_iff_eq]
   exact eq_comm
 
-/-- Earlier compatible steers are consumed in arrival order. A readable queued
-turn may be passed by a direct steer without changing its position. -/
+/-- Every steer the running turn reads, in arrival order. A queued turn and a
+steer the turn cannot take are passed in place; a blocked or unreadable one ends the walk. -/
+def steerReadWalk : List (Nat × BoundaryInputKind × Bool) → List Nat
+  | [] => []
+  | (_, .queued, _) :: rest => steerReadWalk rest
+  | (_, .passedSteer, _) :: rest => steerReadWalk rest
+  | (_, .blocked, _) :: _ => []
+  | (_, .unreadable, _) :: _ => []
+  | (_, .userSteer, false) :: rest => steerReadWalk rest
+  | (_, .agentSteer, false) :: rest => steerReadWalk rest
+  | (id, .userSteer, true) :: rest => id :: steerReadWalk rest
+  | (id, .agentSteer, true) :: rest => id :: steerReadWalk rest
+
+/-- Earlier steers the turn can take are consumed in arrival order; a steer it
+cannot take is refused, even when a later one is taken. -/
 def agentSteerReachable (target : Nat) (inputs : List (Nat × BoundaryInputKind × Bool)) : Bool :=
-  let rec walk : List (Nat × BoundaryInputKind × Bool) → Bool
-    | [] => false
-    | (_, .queued, _) :: rest => walk rest
-    | (_, .blocked, _) :: _ => false
-    | (_, .unreadable, _) :: _ => false
-    | (id, .userSteer, compatible) :: rest =>
-        compatible && (id == target || walk rest)
-    | (id, .agentSteer, compatible) :: rest =>
-        compatible && (id == target || walk rest)
-  walk inputs
+  (steerReadWalk inputs).contains target
+
+theorem non_fitting_steer_is_passed (target id : Nat) (kind : BoundaryInputKind)
+    (h_kind : kind = .userSteer ∨ kind = .agentSteer)
+    (rest : List (Nat × BoundaryInputKind × Bool)) :
+    (steerReadWalk ((id, kind, false) :: rest)).contains target =
+      (steerReadWalk rest).contains target := by
+  rcases h_kind with rfl | rfl <;> rfl
+
+theorem non_fitting_steer_never_hides_a_later_fitting_steer
+    (passed later : Nat) (kind : BoundaryInputKind)
+    (h_kind : kind = .userSteer ∨ kind = .agentSteer)
+    (rest : List (Nat × BoundaryInputKind × Bool)) :
+    agentSteerReachable later ((passed, kind, false) :: (later, .userSteer, true) :: rest) = true := by
+  unfold agentSteerReachable
+  rw [non_fitting_steer_is_passed later passed kind h_kind]
+  simp [steerReadWalk]
+
+theorem fitting_steers_keep_arrival_order (inputs : List (Nat × BoundaryInputKind × Bool)) :
+    (steerReadWalk inputs).Sublist (inputs.map (fun entry => entry.1)) := by
+  induction inputs with
+  | nil => exact List.Sublist.slnil
+  | cons entry rest ih =>
+      obtain ⟨id, kind, compatible⟩ := entry
+      cases kind <;> cases compatible <;> simp only [steerReadWalk, List.map_cons]
+      all_goals first
+        | exact ih.cons id
+        | exact ih.cons₂ id
+        | exact List.nil_sublist _
 
 def agentSteerReachabilityCases : List (List (Nat × BoundaryInputKind × Bool) × Nat) :=
   [ ([(1, .agentSteer, true)], 1)
@@ -176,6 +208,7 @@ def agentSteerReachabilityCases : List (List (Nat × BoundaryInputKind × Bool) 
   , ([(1, .userSteer, true), (2, .agentSteer, true)], 2)
   , ([(1, .queued, true), (2, .agentSteer, true), (3, .agentSteer, true)], 3)
   , ([(1, .queued, true), (2, .userSteer, true), (3, .agentSteer, true)], 3)
+  , ([(1, .userSteer, false), (2, .agentSteer, true)], 2)
   , ([(1, .agentSteer, false), (2, .agentSteer, true)], 2)
   , ([(1, .blocked, true), (2, .agentSteer, true)], 2)
   , ([(1, .agentSteer, false)], 1)

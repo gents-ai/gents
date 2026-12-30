@@ -95,17 +95,17 @@ theorem queue_delivery_is_passed (active entry : QueueEntry) (rest : List QueueE
     simp [boundaryKind, h_readable, h_queue]
   simp [steeringRun, steeringRest, h]
 
-private theorem steer_barrier (active entry : QueueEntry) (rest : List QueueEntry)
-    (admitted : List RequestId) (h_steer : entry.delivery = .steer)
+private theorem passed_steer_is_passed (active entry : QueueEntry) (rest : List QueueEntry)
+    (admitted : List RequestId) (h_readable : entry.readable = true)
+    (h_steer : entry.delivery = .steer) (h_policy : entry.policy = .append)
+    (h_origin : entry.origin = .interactive)
+    (h_source : entry.source = .user ∨ entry.source = .steering)
     (h_not : ¬ steersInto active entry) :
-    steeringRun active admitted (entry :: rest) = [] := by
-  cases h_readable : entry.readable
-  · have h : boundaryKind active admitted entry = .unreadable := by
-      simp [boundaryKind, h_readable]
-    simp [steeringRun, h]
-  · have h : boundaryKind active admitted entry = .blocked := by
-      simp [boundaryKind, h_readable, h_steer, h_not]
-    simp [steeringRun, h]
+    steeringRun active admitted (entry :: rest) = steeringRun active admitted rest ∧
+      steeringRest active admitted (entry :: rest) = entry :: steeringRest active admitted rest := by
+  have h : boundaryKind active admitted entry = .passedSteer := by
+    simp [boundaryKind, h_readable, h_steer, h_policy, h_origin, h_source, h_not]
+  simp [steeringRun, steeringRest, h]
 
 theorem unreadable_input_is_barrier (active entry : QueueEntry) (rest : List QueueEntry)
     (admitted : List RequestId) (h : entry.readable = false) :
@@ -114,16 +114,50 @@ theorem unreadable_input_is_barrier (active entry : QueueEntry) (rest : List Que
     simp [boundaryKind, h]
   simp [steeringRun, h_kind]
 
-theorem stale_input_is_barrier (active entry : QueueEntry) (rest : List QueueEntry)
-    (admitted : List RequestId) (h_steer : entry.delivery = .steer) (h : entry.fresh = false) :
-    steeringRun active admitted (entry :: rest) = [] :=
-  steer_barrier active entry rest admitted h_steer (by simp [steersInto, h])
+theorem stale_steer_is_passed (active entry : QueueEntry) (rest : List QueueEntry)
+    (admitted : List RequestId) (h_readable : entry.readable = true)
+    (h_steer : entry.delivery = .steer) (h_policy : entry.policy = .append)
+    (h_origin : entry.origin = .interactive)
+    (h_source : entry.source = .user ∨ entry.source = .steering) (h : entry.fresh = false) :
+    steeringRun active admitted (entry :: rest) = steeringRun active admitted rest ∧
+      steeringRest active admitted (entry :: rest) = entry :: steeringRest active admitted rest :=
+  passed_steer_is_passed active entry rest admitted h_readable h_steer h_policy h_origin
+    h_source (by simp [steersInto, h])
 
-theorem different_assignment_is_barrier (active entry : QueueEntry) (rest : List QueueEntry)
-    (admitted : List RequestId) (h_steer : entry.delivery = .steer)
+theorem different_assignment_is_passed (active entry : QueueEntry) (rest : List QueueEntry)
+    (admitted : List RequestId) (h_readable : entry.readable = true)
+    (h_steer : entry.delivery = .steer) (h_policy : entry.policy = .append)
+    (h_origin : entry.origin = .interactive)
+    (h_source : entry.source = .user ∨ entry.source = .steering)
     (different : entry.goalAssignment ≠ active.goalAssignment) :
-    steeringRun active admitted (entry :: rest) = [] :=
-  steer_barrier active entry rest admitted h_steer (by simp [steersInto, different])
+    steeringRun active admitted (entry :: rest) = steeringRun active admitted rest ∧
+      steeringRest active admitted (entry :: rest) = entry :: steeringRest active admitted rest :=
+  passed_steer_is_passed active entry rest admitted h_readable h_steer h_policy h_origin
+    h_source (by simp [steersInto, different])
+
+theorem different_context_is_passed (active entry : QueueEntry) (rest : List QueueEntry)
+    (admitted : List RequestId) (h_readable : entry.readable = true)
+    (h_steer : entry.delivery = .steer) (h_policy : entry.policy = .append)
+    (h_origin : entry.origin = .interactive)
+    (h_source : entry.source = .user ∨ entry.source = .steering)
+    (different : entry.turnContext ≠ active.turnContext) :
+    steeringRun active admitted (entry :: rest) = steeringRun active admitted rest ∧
+      steeringRest active admitted (entry :: rest) = entry :: steeringRest active admitted rest :=
+  passed_steer_is_passed active entry rest admitted h_readable h_steer h_policy h_origin
+    h_source (by simp [steersInto, different])
+
+theorem unadmitted_steer_is_barrier (active entry : QueueEntry) (rest : List QueueEntry)
+    (admitted : List RequestId) (h_fit : steersInto active entry)
+    (h_unadmitted : entry.requestId ∉ admitted) :
+    steeringRun active admitted (entry :: rest) = [] := by
+  cases h_readable : entry.readable
+  · have h : boundaryKind active admitted entry = .unreadable := by
+      simp [boundaryKind, h_readable]
+    simp [steeringRun, h]
+  · have h_steer : entry.delivery = .steer := h_fit.2.1
+    have h : boundaryKind active admitted entry = .blocked := by
+      simp [boundaryKind, h_readable, h_steer, h_fit, h_unadmitted]
+    simp [steeringRun, h]
 
 theorem replacement_preserves_active_and_invalidates_selection
     {target : AgentSession.Scope} {pre post : SessionQueueState}
@@ -166,8 +200,10 @@ theorem intake_preserves_queueOrdered {target : AgentSession.Scope} {pre post : 
       createdOrdered_sublist (steeringRest_sublist _ _ _) h_pend,
       fun _ => ⟨active, hc.2.1, fun folded hfolded => (steeringRun_steers hfolded).1⟩,
       fun kept hkept folded hfolded hlt =>
-        steeringRest_before_selected_is_queued active admitted pre.pending h_pend
-          kept hkept folded hfolded hlt⟩
+        match steeringRest_before_selected_is_passed active admitted pre.pending h_pend
+            kept hkept folded hfolded hlt with
+        | Or.inl h_queue => Or.inl h_queue
+        | Or.inr hp => Or.inr ⟨hp.1, hp.2.1, hp.2.2.1, hp.2.2.2.1⟩⟩
   · contradiction
 
 private theorem orderKeys_of_zip {old fresh : List QueueEntry}
