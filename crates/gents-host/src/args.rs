@@ -413,6 +413,19 @@ pub struct ServeArgs {
         help = "With --apply-root, prune live-only config docs absent from the pack (same as config apply --prune)"
     )]
     pub apply_prune: bool,
+    #[arg(
+        long,
+        env = "GENTS_RECOVERY_MODE",
+        default_value_t = false,
+        help = "Start in fenced Recovery Mode: run startup recovery sweeps and serve operator status/GraphQL without spawning agents, triggers, cron, MCP, or P2P"
+    )]
+    pub recovery: bool,
+    #[arg(
+        long,
+        default_value_t = false,
+        help = "When starting in Recovery Mode, keep P2P sync enabled instead of fencing it off"
+    )]
+    pub recovery_allow_p2p: bool,
 }
 
 impl ServeArgs {

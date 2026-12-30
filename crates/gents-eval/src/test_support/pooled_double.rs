@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use anyhow::Result;
+use futures::future::BoxFuture;
 use nuclei::sync::CancellationToken;
 use rapidhash::{HashMapExt, RapidHashMap};
 use serde_json::json;
@@ -74,7 +75,6 @@ impl PooledScriptedExecutor {
     }
 }
 
-#[async_trait::async_trait]
 impl TrialExecutor for PooledScriptedExecutor {
     fn isolation(&self) -> Isolation {
         Isolation::Process
@@ -88,117 +88,131 @@ impl TrialExecutor for PooledScriptedExecutor {
         true
     }
 
-    async fn begin_pooled_wave(&self, spec: &PooledWaveSpec) -> Result<String> {
-        let server_id = format!("srv-{}", spec.wave_id);
-        self.waves_started
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(spec.clone());
-        let mut active = self
-            .active_wave_by_trial
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for trial_id in &spec.co_tenants {
-            active.insert(trial_id.clone(), (server_id.clone(), spec.clone()));
-        }
-        Ok(server_id)
-    }
-
-    async fn finish_pooled_wave(
-        &self,
-        wave_id: &str,
-        run_oracle: bool,
-    ) -> Result<WaveOracleReport> {
-        self.waves_finished
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push((wave_id.to_owned(), run_oracle));
-        self.active_wave_by_trial
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .retain(|_, (_, spec)| spec.wave_id != wave_id);
-        if run_oracle
-            && self
-                .inject_leak_on_wave
-                .as_deref()
-                .is_some_and(|suffix| wave_id.ends_with(suffix))
-        {
-            return Err(ClusterError::CrossTenantLeak {
-                server_id: format!("srv-{wave_id}"),
-                wave_id: wave_id.to_owned(),
-                co_tenants: vec!["tenant-a".into(), "tenant-b".into()],
-                leak_count: 1,
-                detail: "injected cross-tenant leak".into(),
+    fn begin_pooled_wave<'a>(&'a self, spec: &'a PooledWaveSpec) -> BoxFuture<'a, Result<String>> {
+        Box::pin(async move {
+            let server_id = format!("srv-{}", spec.wave_id);
+            self.waves_started
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(spec.clone());
+            let mut active = self
+                .active_wave_by_trial
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            for trial_id in &spec.co_tenants {
+                active.insert(trial_id.clone(), (server_id.clone(), spec.clone()));
             }
-            .into());
-        }
-        Ok(WaveOracleReport {
-            server_id: format!("srv-{wave_id}"),
-            wave_id: wave_id.to_owned(),
-            probes_run: 2,
-            leaks: Vec::new(),
+            Ok(server_id)
         })
     }
 
-    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
-        default_locator()
+    fn finish_pooled_wave<'a>(
+        &'a self,
+        wave_id: &'a str,
+        run_oracle: bool,
+    ) -> BoxFuture<'a, Result<WaveOracleReport>> {
+        Box::pin(async move {
+            self.waves_finished
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push((wave_id.to_owned(), run_oracle));
+            self.active_wave_by_trial
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .retain(|_, (_, spec)| spec.wave_id != wave_id);
+            if run_oracle
+                && self
+                    .inject_leak_on_wave
+                    .as_deref()
+                    .is_some_and(|suffix| wave_id.ends_with(suffix))
+            {
+                return Err(ClusterError::CrossTenantLeak {
+                    server_id: format!("srv-{wave_id}"),
+                    wave_id: wave_id.to_owned(),
+                    co_tenants: vec!["tenant-a".into(), "tenant-b".into()],
+                    leak_count: 1,
+                    detail: "injected cross-tenant leak".into(),
+                }
+                .into());
+            }
+            Ok(WaveOracleReport {
+                server_id: format!("srv-{wave_id}"),
+                wave_id: wave_id.to_owned(),
+                probes_run: 2,
+                leaks: Vec::new(),
+            })
+        })
     }
 
-    async fn execute(&self, spec: &TrialSpec, _cancel: CancellationToken) -> TrialEvidence {
-        let active = self.active_trials.fetch_add(1, Ordering::SeqCst) + 1;
-        self.peak_active_trials.fetch_max(active, Ordering::SeqCst);
-        self.executed_trials
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(spec.trial_id.clone());
+    fn provision<'a>(&'a self, _spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        Box::pin(async move { default_locator() })
+    }
 
-        let is_not_evidence = spec.script_key.as_ref().is_some_and(|key| {
-            if !self.not_evidence_first_attempt_cases.contains(&key.case_id) {
-                return false;
-            }
-            let mut seen = self
-                .retry_attempts_seen
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let count = seen.entry(key.case_id.clone()).or_insert(0);
-            *count += 1;
-            *count == 1
-        });
-        let mut evidence = if is_not_evidence {
-            ScriptedExecutor::not_evidence("did:key:trial")
-        } else {
-            default_passed_evidence()
-        };
-
-        let pooled = self
-            .active_wave_by_trial
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(&spec.trial_id)
-            .cloned();
-        if let Some((server_id, wave)) = pooled {
-            let workload = wave
-                .workloads
-                .get(&spec.trial_id)
-                .copied()
-                .unwrap_or(PooledWorkload::StrictAcp);
-            evidence.pooled = Some(PooledProvenance {
-                server_id,
-                wave_id: wave.wave_id,
-                co_tenants: wave.co_tenants,
-                pooled_workload: workload,
-            });
-        } else {
-            self.dedicated_trials
+    fn execute<'a>(
+        &'a self,
+        spec: &'a TrialSpec,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        Box::pin(async move {
+            let active = self.active_trials.fetch_add(1, Ordering::SeqCst) + 1;
+            self.peak_active_trials.fetch_max(active, Ordering::SeqCst);
+            self.executed_trials
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .push(spec.trial_id.clone());
-        }
-        self.active_trials.fetch_sub(1, Ordering::SeqCst);
-        evidence
+
+            let is_not_evidence = spec.script_key.as_ref().is_some_and(|key| {
+                if !self.not_evidence_first_attempt_cases.contains(&key.case_id) {
+                    return false;
+                }
+                let mut seen = self
+                    .retry_attempts_seen
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let count = seen.entry(key.case_id.clone()).or_insert(0);
+                *count += 1;
+                *count == 1
+            });
+            let mut evidence = if is_not_evidence {
+                ScriptedExecutor::not_evidence("did:key:trial")
+            } else {
+                default_passed_evidence()
+            };
+
+            let pooled = self
+                .active_wave_by_trial
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get(&spec.trial_id)
+                .cloned();
+            if let Some((server_id, wave)) = pooled {
+                let workload = wave
+                    .workloads
+                    .get(&spec.trial_id)
+                    .copied()
+                    .unwrap_or(PooledWorkload::StrictAcp);
+                evidence.pooled = Some(PooledProvenance {
+                    server_id,
+                    wave_id: wave.wave_id,
+                    co_tenants: wave.co_tenants,
+                    pooled_workload: workload,
+                });
+            } else {
+                self.dedicated_trials
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push(spec.trial_id.clone());
+            }
+            self.active_trials.fetch_sub(1, Ordering::SeqCst);
+            evidence
+        })
     }
 
-    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
-        None
+    fn recollect<'a>(
+        &'a self,
+        _at: &'a TrialLocator,
+        _captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        Box::pin(async move { None })
     }
 }

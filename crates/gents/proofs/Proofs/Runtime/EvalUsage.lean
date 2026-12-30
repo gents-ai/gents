@@ -63,12 +63,14 @@ def total (counts : List (Option Nat)) : Option Nat :=
     pure (count + sum)) (some 0)
 
 def titleAudit (home : Home) (call : Call) : Bool :=
-  home.requests.any fun request => call.request == some request.id && request.purpose == "title-audit"
+  home.requests.any fun request =>
+    call.request == some request.id &&
+      (request.purpose == "title-audit" || request.purpose == "recap")
 
 /-- A trial is charged for every inference call in its home but its session
-title audit's: naming the session is runtime work the subject never asked
-for, and shutdown interrupts it whenever it outlives the stages. A call
-naming no request of the home is charged. -/
+title audit's and recap's: naming and summarizing the session is runtime work the
+subject never asked for, and shutdown interrupts it whenever it outlives the stages.
+A call naming no request of the home is charged. -/
 def charged (home : Home) (call : Call) : Bool :=
   !titleAudit home call
 
@@ -258,6 +260,13 @@ theorem total_unknown_of_missing :
 theorem title_audit_not_charged (home : Home) (call : Call) (request : Request)
     (held : request ∈ home.requests) (named : call.request = some request.id)
     (audit : request.purpose = "title-audit") :
+    charged home call = false := by
+  simp only [charged, titleAudit, Bool.not_eq_false', List.any_eq_true]
+  exact ⟨request, held, by simp [named, audit]⟩
+
+theorem recap_not_charged (home : Home) (call : Call) (request : Request)
+    (held : request ∈ home.requests) (named : call.request = some request.id)
+    (audit : request.purpose = "recap") :
     charged home call = false := by
   simp only [charged, titleAudit, Bool.not_eq_false', List.any_eq_true]
   exact ⟨request, held, by simp [named, audit]⟩

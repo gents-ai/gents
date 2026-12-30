@@ -1,3 +1,5 @@
+import { splitSkillLines } from "@/ui/lib/skillLines";
+import type { NextMessage } from "@/hooks/nextMessages";
 import type {
   DesktopSessionSnapshot,
   PendingTurnView,
@@ -86,3 +88,24 @@ export function pendingInputs(
   if (local) put(local);
   return result;
 }
+
+/** Waiting messages as the tray of pending ones draws them. */
+export const nextTurns = (messages: readonly NextMessage[]): PendingTurnView[] =>
+  messages.map(({ id, content, attachments }) => {
+    const sent = splitSkillLines(content);
+    return {
+      requestId: id,
+      content: sent.text,
+      attachments: attachments.map(({ name, mediaType, data }) => ({
+        name,
+        mediaType,
+        size: Math.floor((data.length * 3) / 4),
+        digest: "",
+      })),
+      selectedSkillIds: sent.skills,
+      lifecycleState: "pending",
+      foldedIntoRequestId: null,
+      origin: null,
+      createdAt: null,
+    };
+  });

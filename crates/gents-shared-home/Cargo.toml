@@ -23,6 +23,7 @@ vera = [
     "gents-store/vera",
     "dep:commonware-codec",
     "dep:pinc-crypto",
+    "dep:vera",
     "dep:vera-embedded",
     "dep:vera-node",
     "dep:objc2-core-foundation",
@@ -58,6 +59,7 @@ tempfile = "3"
 thiserror.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+vera = { workspace = true, optional = true }
 vera-crypto.workspace = true
 vera-embedded = { workspace = true, optional = true, features = ["node"] }
 vera-node = { workspace = true, optional = true }
@@ -78,7 +80,6 @@ gents-shared-home = { path = ".", features = ["test-fixtures"] }
 gents-store = { workspace = true, features = ["test-fixtures"] }
 gents-workspace-hack = { workspace = true }
 tracing-subscriber.workspace = true
-vera.workspace = true
 
 [lints]
 workspace = true

@@ -370,7 +370,7 @@ async fn derive_scoped_children_in_txn(
     }
     let list = graphql_string_list_literal(chain_rows.iter().map(|row| row.as_str()));
     let document = format!(
-        "{{ AgentRequest(filter: {{ caused_by_parent_tool_call_doc_id: {{ _in: {list} }} }}) {{ {FIELDS} requester_did filed_under {{ node_did session_id }} }} }}"
+        "{{ AgentRequest(filter: {{ caused_by_parent_tool_call_doc_id: {{ _in: {list} }} }}) {{ {FIELDS} requester_did filed_under_ref: _filed_underID }} }}"
     );
     let rows: Vec<Value> = read(txn, &document, "AgentRequest").await?;
     let rows = caused_by_their_job(txn, &chain_rows, rows).await?;
@@ -402,7 +402,7 @@ async fn derive_scoped_children_in_txn(
     }
     let list = graphql_string_list_literal(sessions.into_iter().map(String::as_str));
     let document = format!(
-        "{{ AgentRequest(filter: {{ session_id: {{ _in: {list} }} }}) {{ {FIELDS} filed_under {{ node_did session_id }} }} }}"
+        "{{ AgentRequest(filter: {{ session_id: {{ _in: {list} }} }}) {{ {FIELDS} filed_under_ref: _filed_underID }} }}"
     );
     let rows: Vec<Value> = read(txn, &document, "AgentRequest").await?;
     let rows = rows

@@ -1,5 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MemoryNavProvider } from "@gents/shell";
 import type { DesktopSessionSnapshot } from "@source-inc/gents-desktop-client";
 
@@ -11,8 +11,6 @@ import { deployment } from "./config-panel-wiring/fixtures";
 vi.mock("@/ui/screens/BehaviorPicker", () => ({
   AgentPicker: () => <button type="button">Agent</button>,
 }));
-
-beforeEach(() => {});
 
 const NODE = deployment.nodeDid;
 

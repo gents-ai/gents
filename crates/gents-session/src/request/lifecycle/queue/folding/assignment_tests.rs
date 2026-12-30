@@ -142,6 +142,85 @@ async fn goal_assignment_steering_follows_the_lean_model() {
 }
 
 #[nuclei::test]
+async fn boundary_selection_matches_lean() {
+    let temp = tempfile::tempdir().unwrap();
+    let identity = KeyIdentity::load_or_create(temp.path().join("owner.key"), None).unwrap();
+    let head = row(&identity, "head-physical", &Value::Null, None).await;
+    let head = AgentRequest::try_from(head).unwrap();
+    let now = chrono::Utc::now();
+    for case in gents_lean_vocab::families::contracts_steering_boundary_selection::cases::<String>()
+    {
+        let variants: Vec<Option<&str>> = if case
+            .input
+            .inputs
+            .iter()
+            .any(|input| input.kind == "passed_steer")
+        {
+            vec![Some("cwd"), Some("goal_assignment")]
+        } else {
+            vec![None]
+        };
+        for variant in variants {
+            let mut rows = Vec::new();
+            for input in &case.input.inputs {
+                let id = input.id.to_string();
+                let mut pending = match input.kind.as_str() {
+                    "unreadable" => super::super::intake::unreadable_marker(id),
+                    "queued" => row(&identity, &id, &Value::Null, Some(QueueDelivery::Queue)).await,
+                    "user_steer" | "passed_steer" => {
+                        row(&identity, &id, &Value::Null, Some(QueueDelivery::Steer)).await
+                    }
+                    "blocked" => {
+                        let mut pending =
+                            row(&identity, &id, &Value::Null, Some(QueueDelivery::Steer)).await;
+                        pending
+                            .input
+                            .as_mut()
+                            .and_then(|input| input.queue.as_mut())
+                            .unwrap()
+                            .source = QueueSource::Goal;
+                        pending
+                    }
+                    "agent_steer" => {
+                        let mut pending =
+                            row(&identity, &id, &Value::Null, Some(QueueDelivery::Steer)).await;
+                        let queue = pending
+                            .input
+                            .as_mut()
+                            .and_then(|input| input.queue.as_mut())
+                            .unwrap();
+                        queue.source = QueueSource::Steering;
+                        queue.queued_after_request_id = Some(head.request_id.clone());
+                        pending.caused_by_parent_request_doc_id = Some("parent-request".into());
+                        pending.caused_by_parent_tool_call_doc_id = Some("parent-tool-call".into());
+                        pending
+                    }
+                    other => panic!("unknown boundary kind {other}"),
+                };
+                if input.kind == "passed_steer" {
+                    let input = pending.input.as_mut().unwrap();
+                    match variant {
+                        Some("cwd") => input.cwd = Some("/elsewhere".into()),
+                        Some("goal_assignment") => {
+                            input.goal_assignment = Some(GoalAssignmentInput {
+                                goal_id: "other-goal".into(),
+                                root_request_doc_id: None,
+                            });
+                        }
+                        other => panic!("unknown passed steer variant {other:?}"),
+                    }
+                }
+                rows.push(pending);
+            }
+            case.check(
+                super::super::intake::steering_boundary(&head, &rows, now)
+                    .map(|selected| selected.request_id.parse::<u64>().unwrap()),
+            );
+        }
+    }
+}
+
+#[nuclei::test]
 async fn steer_folders_follow_the_lean_model() {
     let temp = tempfile::tempdir().unwrap();
     let identity = KeyIdentity::load_or_create(temp.path().join("owner.key"), None).unwrap();

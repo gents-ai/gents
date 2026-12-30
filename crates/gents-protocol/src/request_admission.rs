@@ -31,6 +31,7 @@ pub enum RequestPurpose {
     Normal,
     TitleAudit,
     AccessReview,
+    Recap,
 }
 
 impl RequestPurpose {
@@ -39,13 +40,14 @@ impl RequestPurpose {
             Self::Normal => "normal",
             Self::TitleAudit => "title-audit",
             Self::AccessReview => "access-review",
+            Self::Recap => "recap",
         }
     }
 
     pub const PUBLIC: Self = Self::Normal;
 
     pub const fn is_auxiliary(self) -> bool {
-        matches!(self, Self::TitleAudit | Self::AccessReview)
+        matches!(self, Self::TitleAudit | Self::AccessReview | Self::Recap)
     }
 
     pub fn is_public(purpose: Option<Self>) -> bool {
@@ -61,6 +63,7 @@ impl TryFrom<&str> for RequestPurpose {
             "normal" => Ok(Self::Normal),
             "title-audit" => Ok(Self::TitleAudit),
             "access-review" => Ok(Self::AccessReview),
+            "recap" => Ok(Self::Recap),
             _ => Err("unknown AgentRequest purpose"),
         }
     }
@@ -83,6 +86,7 @@ mod purpose_wire_tests {
             RequestPurpose::Normal,
             RequestPurpose::TitleAudit,
             RequestPurpose::AccessReview,
+            RequestPurpose::Recap,
         ]);
     }
 
@@ -917,6 +921,9 @@ fn push_request_input(fields: &mut Vec<Vec<u8>>, input: &crate::request_input::R
     }
     if input.withhold_ask {
         push_text(fields, "withhold-ask-v1");
+    }
+    if input.ends_with_answer {
+        push_text(fields, "ends-with-answer-v1");
     }
     if let Some(intent) = input.session_creation {
         push_text(fields, "session-creation-v1");

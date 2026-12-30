@@ -70,20 +70,24 @@ impl AgentDaemon {
                     }
                 }
                 match terminalize_request(lifecycle, stream_writer, terminal, None).await {
-                    Ok(true) if skipped_before_work => {
-                        record_current_request_outcome("completed");
-                        if let Err(error) = gents_session::workspace::release_writer_binding(
-                            &self.node,
-                            self.agent_config.agent_identity.as_ref(),
-                            request,
-                        )
-                        .await
-                        {
-                            tracing::warn!(request_id = %request.request_id, error = %gents_protocol::failure_text::BoundedErrorChain(error.as_ref()),
-                                "failed to release writer workspace binding after skipped task gate");
+                    Ok(won) => {
+                        if won && skipped_before_work {
+                            record_current_request_outcome("completed");
+                            if let Err(error) = gents_session::workspace::release_writer_binding(
+                                &self.node,
+                                self.agent_config.agent_identity.as_ref(),
+                                request,
+                            )
+                            .await
+                            {
+                                tracing::warn!(request_id = %request.request_id, error = %gents_protocol::failure_text::BoundedErrorChain(error.as_ref()),
+                                    "failed to release writer workspace binding after skipped task gate");
+                            }
+                        }
+                        if won || lifecycle.natural_finish_completed() {
+                            self.spawn_session_recap_generation(request);
                         }
                     }
-                    Ok(_) => {}
                     Err(error) => {
                         record_current_request_outcome("terminalization_failed");
                         record_current_failure_class(&error);

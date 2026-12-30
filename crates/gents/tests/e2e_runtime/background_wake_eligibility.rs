@@ -713,6 +713,139 @@ async fn pre_failure_queued_wake_settles_without_inference_when_parent_fails() {
     backend.shutdown().await;
 }
 
+/// A completed request that ends with its answer does not wake when its
+/// background tool completes afterwards; the next turn still reads the result.
+#[nuclei::test(threads = 2)]
+async fn request_ending_with_its_answer_leaves_background_completion_to_the_next_turn() {
+    let root = tempfile::tempdir().unwrap();
+    let child_dir = root.path().join("child-after-answer");
+    nuclei::fs::create_dir(&child_dir).await.unwrap();
+    let mut child = HeldProcess::new(&child_dir).await;
+
+    let marker = "spawn-then-answer";
+    let next_marker = "next-turn-after-answer";
+    let backend = ScriptedBackend::start_with_plans(
+        "default",
+        vec![
+            StreamPlan::new(
+                next_marker,
+                vec![StreamResponse::completes(next_marker, ["read the result"])],
+            ),
+            StreamPlan::new(
+                marker,
+                vec![
+                    StreamResponse::streams(marker, vec![spawn_bash_chunk("spawn-bg-ans", &child)]),
+                    StreamResponse::completes(marker, ["the answer"]),
+                ],
+            ),
+        ],
+    )
+    .unwrap();
+
+    let home = AgentRuntimeHome::start_with_wire_api(
+        "bg-wake-ends-with-answer",
+        None,
+        backend.endpoint(),
+        1,
+        gents_inference::backends::registry::HEALTHY_PROBE_STATUS,
+        Some(gents_loop::openai_wire::OpenAiWireApi::Responses),
+    )
+    .await;
+    let runtime = boot_bg_runtime(&home, root.path()).await;
+
+    let session_id = "ends-with-answer-session";
+    let parent_doc = home
+        .submit_request_with_input(
+            &home.binding.agent_did,
+            "parent-answer-req",
+            session_id,
+            marker,
+            gents_protocol::request_input::RequestInput {
+                ends_with_answer: true,
+                ..Default::default()
+            },
+        )
+        .await;
+    let completed = |doc_id: &str| {
+        format!(
+            r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ _docID lifecycle_state }} }}"#,
+            escape_graphql_string(doc_id)
+        )
+    };
+    rows_when(
+        &home.home.user_access,
+        "AgentRequest",
+        &completed(&parent_doc),
+        |data| data["AgentRequest"][0]["lifecycle_state"].as_str() == Some("completed"),
+    )
+    .await;
+
+    child.release_line().await;
+
+    let tool_query = format!(
+        r#"{{ AgentToolCall(filter: {{ session_id: {{ _eq: "{}" }}, await_mode: {{ _eq: "background" }} }}) {{ _docID status completion_notification_delivered_at }} }}"#,
+        escape_graphql_string(session_id)
+    );
+    let settled = rows_when(
+        &home.home.user_access,
+        "AgentToolCall",
+        &tool_query,
+        |data| {
+            data["AgentToolCall"][0]["status"]
+                .as_str()
+                .is_some_and(|status| {
+                    status == "completed" || status.starts_with("settledWithoutWake:")
+                })
+        },
+    )
+    .await;
+    assert_eq!(
+        settled["AgentToolCall"][0]["status"].as_str(),
+        Some("settledWithoutWake:not resumed: the request ended with its answer"),
+        "{settled}"
+    );
+    let child_doc_id = settled["AgentToolCall"][0]["_docID"].as_str().unwrap();
+
+    let wakes_query = format!(
+        r#"{{ AgentRequest(filter: {{ session_id: {{ _eq: "{}" }}, execution_origin: {{ _eq: "scheduled" }} }}) {{ _docID }} }}"#,
+        escape_graphql_string(session_id)
+    );
+    let wakes = home.home.user_access.read_data(&wakes_query).await;
+    assert!(
+        wakes["AgentRequest"].as_array().unwrap().is_empty(),
+        "a request that ended with its answer must not enqueue a wake: {wakes}"
+    );
+
+    let next_doc = home
+        .submit_request(
+            &home.binding.agent_did,
+            "next-turn-req",
+            session_id,
+            next_marker,
+        )
+        .await;
+    rows_when(
+        &home.home.user_access,
+        "AgentRequest",
+        &completed(&next_doc),
+        |data| data["AgentRequest"][0]["lifecycle_state"].as_str() == Some("completed"),
+    )
+    .await;
+    assert!(
+        backend
+            .observed_completion_bodies()
+            .into_iter()
+            .any(|body| {
+                let body = body.to_string();
+                body.contains(next_marker) && body.contains(child_doc_id)
+            }),
+        "the next turn must receive the background result"
+    );
+
+    let _ = runtime.shutdown().await;
+    backend.shutdown().await;
+}
+
 /// An interrupted parent does not wake when its background tool completes
 /// afterwards.
 #[nuclei::test(threads = 2)]

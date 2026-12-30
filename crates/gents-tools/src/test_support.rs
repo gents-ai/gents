@@ -19,6 +19,12 @@ impl crate::plugin_host::PluginHost for HomePluginHost {
         Some(&self.1)
     }
 
+    fn store_writer(&self) -> Option<gents_pack::plugin::store::StoreWriter> {
+        Some(gents_pack::plugin::store::StoreWriter::Runtime(
+            gents_pack::plugin::store::StoreReadPin::capture(&self.1),
+        ))
+    }
+
     async fn run_source_case(
         &self,
         plugin: gents_pack::source::SealedPlugin<'_>,

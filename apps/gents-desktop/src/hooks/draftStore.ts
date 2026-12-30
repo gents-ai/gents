@@ -1,6 +1,7 @@
 import { useCallback, type SetStateAction } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
+import type { NextMessage } from "./nextMessages";
 
 export type DraftAttachment = {
   id: string;
@@ -15,12 +16,20 @@ export type DraftStore = StoreApi<{
   /** each draft's rich field as the composer last saved it, so its chips
       come back; the text in `drafts` stays what is sent */
   fields: Record<string, string>;
+  /** messages sent while another was on its way, in the order they go out */
+  next: Record<string, readonly NextMessage[]>;
   /** the draft whose composer takes focus once it next accepts input */
   focus: string | null;
 }>;
 
 export function createDraftStore(): DraftStore {
-  return createStore(() => ({ drafts: {}, attachments: {}, fields: {}, focus: null }));
+  return createStore(() => ({
+    drafts: {},
+    attachments: {},
+    fields: {},
+    next: {},
+    focus: null,
+  }));
 }
 
 export function writeDraft(
@@ -89,4 +98,22 @@ export function writeAttachments(
         URL.revokeObjectURL(item.preview);
     return { attachments: { ...state.attachments, [key]: after } };
   });
+}
+
+/** Changes one file, in whichever draft it is by now: the session a first
+    message creates takes that draft over. False once it was removed. */
+export function updateAttachment(
+  store: DraftStore,
+  id: string,
+  change: Partial<DraftAttachment>,
+): boolean {
+  const { attachments } = store.getState();
+  const key = Object.keys(attachments).find((k) =>
+    attachments[k]!.some((a) => a.id === id),
+  );
+  if (key === undefined) return false;
+  writeAttachments(store, key, (items) =>
+    items.map((a) => (a.id === id ? { ...a, ...change } : a)),
+  );
+  return true;
 }

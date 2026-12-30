@@ -28,6 +28,12 @@ pub enum SessionRowError {
     ArchiveRevisionOutOfRange,
     #[error("session preview exceeds the 240-character bound")]
     PreviewTooLong,
+    #[error("session recap text must be nonblank")]
+    BlankRecap,
+    #[error("session recap request_id must be nonblank")]
+    BlankRecapRequest,
+    #[error("session recap exceeds the 600-character bound")]
+    RecapTooLong,
     #[error("session title text must be nonblank")]
     BlankTitle,
     #[error("AgentSession row omitted _docID")]
@@ -88,6 +94,18 @@ pub fn validate_agent_session(session: &AgentSession) -> Result<(), SessionRowEr
             .is_some_and(|preview| preview.chars().count() > 240)
         {
             return Err(SessionRowError::PreviewTooLong);
+        }
+        if let Some(recap) = observation.recap.as_ref() {
+            timestamp("recap.at", &recap.at)?;
+            if recap.text.trim().is_empty() {
+                return Err(SessionRowError::BlankRecap);
+            }
+            if recap.text.chars().count() > 600 {
+                return Err(SessionRowError::RecapTooLong);
+            }
+            if recap.request_id.trim().is_empty() {
+                return Err(SessionRowError::BlankRecapRequest);
+            }
         }
     }
     if session
@@ -160,8 +178,14 @@ pub fn filed_under_filter(node_did: &str, session_id: &str) -> String {
 /// The field that holds the relation a session's row is filed under.
 pub const FILED_UNDER_ID: &str = "_filed_underID";
 
+/// Selects the session a row is filed under. `gents-store` answers it as
+/// `filed_under { _docID node_did session_id }`, reading only the sessions the
+/// rows name. Selecting the relation itself makes DefraDB read every
+/// AgentSession on each query.
+pub const FILED_SESSION_REF: &str = "filed_under_ref: _filed_underID";
+
 /// Selects what [`filed_under_named_session`] reads.
-pub const FILED_UNDER_SELECTION: &str = "node_did session_id filed_under { node_did session_id }";
+pub const FILED_UNDER_SELECTION: &str = "node_did session_id filed_under_ref: _filed_underID";
 
 /// Whether a row read with [`FILED_UNDER_SELECTION`] is filed under the
 /// session its own text names.

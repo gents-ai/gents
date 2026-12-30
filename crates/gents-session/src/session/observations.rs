@@ -176,7 +176,7 @@ fn request_fact_query(filter: &str) -> String {
     format!(
         r#"{{
             AgentRequest({filter}) {{
-                _docID request_id node_did session_id filed_under {{ node_did session_id }} requester_did agent_did created_at lifecycle_state
+                _docID request_id node_did session_id requester_did agent_did created_at lifecycle_state
                 terminalized_at request_hop
             }}
         }}"#
@@ -579,6 +579,11 @@ async fn advance_observation_in_txn(
     }
     let activity = touch_activity_value(&session, now);
     let observation = gents_protocol::session::SessionObservation {
+        recap: session
+            .session
+            .observation
+            .as_ref()
+            .and_then(|v| v.recap.clone()),
         reply_preview: None,
         last_activity_at: activity.clone(),
         preview: Some(normalize_preview(preview_content)),
@@ -698,6 +703,7 @@ pub async fn refresh_session_request_observation_in_txn(
     }
     let activity = touch_activity_value(&session, now);
     let next = gents_protocol::session::SessionObservation {
+        recap: observation.recap.clone(),
         reply_preview: reply_preview.map_or_else(
             || observation.reply_preview.clone(),
             |reply| super::preview::observe_reply_preview(observation, &current, reply),
@@ -714,6 +720,132 @@ pub async fn refresh_session_request_observation_in_txn(
     )
     .await?;
     Ok(true)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RecapNeed {
+    Needed {
+        previous: Option<gents_protocol::session::SessionRecap>,
+    },
+    /// The turn finished without assistant prose, so there is nothing to summarize.
+    NoVisibleReply,
+    /// The session no longer names the turn, or it has not completed.
+    Superseded,
+    SessionUnreadable,
+}
+
+/// Lean: `AgentSession.recapNeed`.
+fn recap_need(
+    observation: Option<&gents_protocol::session::SessionObservation>,
+    request_doc_id: &str,
+    request_id: &str,
+) -> RecapNeed {
+    let Some(observation) = observation else {
+        return RecapNeed::Superseded;
+    };
+    let names_turn = observation.latest_request.as_ref().is_some_and(|latest| {
+        latest.request_doc_id == request_doc_id
+            && latest.request_id == request_id
+            && latest.lifecycle_state
+                == gents_protocol::request_lifecycle::RequestLifecycleState::Completed
+    });
+    if !names_turn {
+        RecapNeed::Superseded
+    } else if observation.reply_preview.is_none() {
+        RecapNeed::NoVisibleReply
+    } else {
+        RecapNeed::Needed {
+            previous: observation.recap.clone(),
+        }
+    }
+}
+
+/// Lean: `AgentSession.observeRecap`. A recap is kept only for the turn the
+/// session still observes as its head.
+fn observe_recap(
+    observation: &gents_protocol::session::SessionObservation,
+    request_doc_id: &str,
+    recap: gents_protocol::session::SessionRecap,
+) -> Option<gents_protocol::session::SessionObservation> {
+    observation
+        .latest_request
+        .as_ref()
+        .is_some_and(|latest| {
+            latest.request_doc_id == request_doc_id && latest.request_id == recap.request_id
+        })
+        .then(|| gents_protocol::session::SessionObservation {
+            recap: Some(recap),
+            ..observation.clone()
+        })
+}
+
+pub async fn session_recap_need(
+    access: &gents_store::config_client::ConfigAccess,
+    turn: &gents_protocol::row::AgentRequest,
+) -> Result<RecapNeed> {
+    let Some(row) = access
+        .transact_readonly("session.needs_recap", |txn| {
+            Box::pin(load_agent_session_row_in_txn(
+                txn,
+                &turn.node_did,
+                &turn.session_id,
+                turn.requester_did.as_deref(),
+            ))
+        })
+        .await?
+    else {
+        return Ok(RecapNeed::SessionUnreadable);
+    };
+    validate_agent_session(&row.session)?;
+    Ok(recap_need(
+        row.session.observation.as_ref(),
+        &turn.doc_id,
+        &turn.request_id,
+    ))
+}
+
+/// Stores the recap of `turn`, only while the session still observes it as its
+/// latest; a session that moved on keeps what it had.
+pub async fn update_session_recap_with_source(
+    access: &gents_store::config_client::ConfigAccess,
+    turn: &gents_protocol::row::AgentRequest,
+    text: &str,
+    at: &str,
+) -> Result<bool> {
+    let recap = gents_protocol::session::SessionRecap {
+        text: text.trim().to_owned(),
+        at: at.to_owned(),
+        request_id: turn.request_id.clone(),
+    };
+    let (node_did, session_id) = (turn.node_did.as_str(), turn.session_id.as_str());
+    let (requester_did, request_doc_id) = (turn.requester_did.as_deref(), turn.doc_id.as_str());
+    access
+        .transact_write("session.update_recap", move |txn| {
+            let recap = recap.clone();
+            Box::pin(async move {
+                let Some(row) =
+                    load_agent_session_row_in_txn(txn, node_did, session_id, requester_did).await?
+                else {
+                    return Ok(false);
+                };
+                validate_agent_session(&row.session)?;
+                let Some(next) = row
+                    .session
+                    .observation
+                    .as_ref()
+                    .and_then(|observation| observe_recap(observation, request_doc_id, recap))
+                else {
+                    return Ok(false);
+                };
+                let mut check = row.session.clone();
+                check.observation = Some(next.clone());
+                validate_agent_session(&check)?;
+                patch_session_in_txn(txn, &row.doc_id, serde_json::json!({"observation": next}))
+                    .await?;
+                Ok::<_, anyhow::Error>(true)
+            })
+        })
+        .await
 }
 
 pub async fn update_session_title_with_source(
@@ -948,6 +1080,9 @@ mod observation_conformance_tests;
 
 #[cfg(test)]
 mod observation_refresh_tests;
+
+#[cfg(test)]
+mod recap_conformance_tests;
 
 #[cfg(test)]
 mod session_hop_tests;

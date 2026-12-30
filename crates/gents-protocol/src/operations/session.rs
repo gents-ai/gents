@@ -528,3 +528,62 @@ impl SessionOperationError {
         }
     }
 }
+
+#[cfg(test)]
+mod recap_wire_tests {
+    use super::*;
+
+    fn entry(observation: serde_json::Value) -> SessionEntry {
+        let session: AgentSession = serde_json::from_value(serde_json::json!({
+            "session_id": "s1", "node_did": "n", "requester_did": "u", "agent_did": "a",
+            "created_at": "2030-01-01T00:00:00Z", "observation": observation,
+        }))
+        .unwrap();
+        SessionEntry {
+            state: SessionState::of(&session),
+            session,
+            request_count: 1,
+            turn_budget: None,
+            turns_used: None,
+            end_reason: None,
+            outstanding_background_work: Vec::new(),
+            turn_targets: Vec::new(),
+            steers: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_sessions_json_carries_its_recap_as_text_at_and_request_id() {
+        let observation = |recap: serde_json::Value| {
+            serde_json::json!({
+                "last_activity_at": "2030-01-01T00:00:00Z",
+                "latest_request": {
+                    "request_doc_id": "bae-1", "request_id": "r1", "lifecycle_state": "completed",
+                },
+                "recap": recap,
+            })
+        };
+        let recap = serde_json::json!({
+            "text": "Parser fixed. Next, say whether to ship.",
+            "at": "2030-01-01T00:00:05Z",
+            "request_id": "r1",
+        });
+
+        let shown = serde_json::to_value(entry(observation(recap.clone()))).unwrap();
+
+        assert_eq!(shown["observation"]["recap"], recap);
+        let without = serde_json::to_value(entry(serde_json::json!({
+            "last_activity_at": "2030-01-01T00:00:00Z",
+        })))
+        .unwrap();
+        assert_eq!(without["observation"]["recap"], serde_json::Value::Null);
+        let extra = serde_json::json!({"text": "t", "at": "2030-01-01T00:00:05Z",
+            "request_id": "r1", "tone": "calm"});
+        assert!(serde_json::from_value::<AgentSession>(serde_json::json!({
+            "session_id": "s1", "node_did": "n", "requester_did": "u", "agent_did": "a",
+            "created_at": "2030-01-01T00:00:00Z",
+            "observation": observation(extra),
+        }))
+        .is_err());
+    }
+}

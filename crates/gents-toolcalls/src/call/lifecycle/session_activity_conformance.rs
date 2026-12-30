@@ -24,6 +24,7 @@ fn observation(
 ) -> SessionObservation {
     let latest = value.latest.as_ref().unwrap();
     SessionObservation {
+        recap: None,
         reply_preview: None,
         last_activity_at: (epoch + Duration::seconds(i64::try_from(value.activity).unwrap()))
             .to_rfc3339_opts(SecondsFormat::Nanos, true),

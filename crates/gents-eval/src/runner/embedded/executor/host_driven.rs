@@ -1,3 +1,4 @@
+use futures::future::BoxFuture;
 use rapidhash::{HashMapExt, RapidHashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -1213,7 +1214,6 @@ async fn close_provisioned(nodes: ProvisionedNodes) {
     }
 }
 
-#[async_trait::async_trait]
 impl TrialExecutor for HostDrivenExecutor {
     fn isolation(&self) -> Isolation {
         self.isolation
@@ -1237,100 +1237,104 @@ impl TrialExecutor for HostDrivenExecutor {
         self.core_pack_archives
     }
 
-    async fn begin_pooled_wave(&self, spec: &PooledWaveSpec) -> Result<String> {
-        if !self.supports_pooled() {
-            return Err(ClusterError::PooledProvisionerUnavailable.into());
-        }
-        let (provisioner, _) = self
-            .pooled_runner
-            .as_ref()
-            .ok_or(ClusterError::PooledProvisionerUnavailable)?;
-        let (evaluator, capability) = self
-            .evaluator
-            .as_ref()
-            .context("pooled wave requires a held operator signing identity")?;
-        let waves_root = self.runs_dir.join("_pooled_waves");
-        let _install_permit = self
-            .install_gate
-            .acquire()
-            .await
-            .context("pooled wave bootstrap semaphore closed")?;
-        let generation = match &self.backend {
-            NodeBackend::ChildProcess { binary } => {
-                PooledServerGeneration::boot_child_process(
-                    binary,
-                    &waves_root,
-                    spec,
-                    evaluator.clone(),
-                    capability.clone(),
-                    provisioner.as_ref(),
-                    self.core_pack_archives,
-                    &self.edge,
-                )
-                .await?
+    fn begin_pooled_wave<'a>(&'a self, spec: &'a PooledWaveSpec) -> BoxFuture<'a, Result<String>> {
+        Box::pin(async move {
+            if !self.supports_pooled() {
+                return Err(ClusterError::PooledProvisionerUnavailable.into());
             }
-            NodeBackend::InProcess { runtime_options } => {
-                PooledServerGeneration::boot_in_process(
-                    runtime_options,
-                    &waves_root,
-                    spec,
-                    evaluator.clone(),
-                    capability.clone(),
-                    provisioner.as_ref(),
-                    self.core_pack_archives,
-                    &self.edge,
-                )
-                .await?
+            let (provisioner, _) = self
+                .pooled_runner
+                .as_ref()
+                .ok_or(ClusterError::PooledProvisionerUnavailable)?;
+            let (evaluator, capability) = self
+                .evaluator
+                .as_ref()
+                .context("pooled wave requires a held operator signing identity")?;
+            let waves_root = self.runs_dir.join("_pooled_waves");
+            let _install_permit = self
+                .install_gate
+                .acquire()
+                .await
+                .context("pooled wave bootstrap semaphore closed")?;
+            let generation = match &self.backend {
+                NodeBackend::ChildProcess { binary } => {
+                    PooledServerGeneration::boot_child_process(
+                        binary,
+                        &waves_root,
+                        spec,
+                        evaluator.clone(),
+                        capability.clone(),
+                        provisioner.as_ref(),
+                        self.core_pack_archives,
+                        &self.edge,
+                    )
+                    .await?
+                }
+                NodeBackend::InProcess { runtime_options } => {
+                    PooledServerGeneration::boot_in_process(
+                        runtime_options,
+                        &waves_root,
+                        spec,
+                        evaluator.clone(),
+                        capability.clone(),
+                        provisioner.as_ref(),
+                        self.core_pack_archives,
+                        &self.edge,
+                    )
+                    .await?
+                }
+            };
+            let server_id = generation.server_id().to_owned();
+            let generation = Arc::new(generation);
+            {
+                self.active_waves
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .insert(spec.wave_id.clone(), generation);
+                let mut trial_waves = self
+                    .trial_waves
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                for trial_id in &spec.co_tenants {
+                    trial_waves.insert(trial_id.clone(), spec.wave_id.clone());
+                }
             }
-        };
-        let server_id = generation.server_id().to_owned();
-        let generation = Arc::new(generation);
-        {
-            self.active_waves
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .insert(spec.wave_id.clone(), generation);
-            let mut trial_waves = self
-                .trial_waves
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            for trial_id in &spec.co_tenants {
-                trial_waves.insert(trial_id.clone(), spec.wave_id.clone());
-            }
-        }
-        Ok(server_id)
+            Ok(server_id)
+        })
     }
 
-    async fn finish_pooled_wave(
-        &self,
-        wave_id: &str,
+    fn finish_pooled_wave<'a>(
+        &'a self,
+        wave_id: &'a str,
         run_oracle: bool,
-    ) -> Result<WaveOracleReport> {
-        let (provisioner, oracle) = self
-            .pooled_runner
-            .as_ref()
-            .ok_or(ClusterError::PooledProvisionerUnavailable)?;
-        let generation = {
-            self.trial_waves
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .retain(|_, assigned| assigned != wave_id);
-            self.active_waves
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .remove(wave_id)
-        };
-        let Some(generation) = generation else {
-            return Ok(WaveOracleReport {
-                server_id: String::new(),
-                wave_id: wave_id.to_owned(),
-                probes_run: 0,
-                leaks: Vec::new(),
-            });
-        };
-        generation
-            .finish(provisioner.as_ref(), oracle.as_ref(), run_oracle)
-            .await
+    ) -> BoxFuture<'a, Result<WaveOracleReport>> {
+        Box::pin(async move {
+            let (provisioner, oracle) = self
+                .pooled_runner
+                .as_ref()
+                .ok_or(ClusterError::PooledProvisionerUnavailable)?;
+            let generation = {
+                self.trial_waves
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .retain(|_, assigned| assigned != wave_id);
+                self.active_waves
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .remove(wave_id)
+            };
+            let Some(generation) = generation else {
+                return Ok(WaveOracleReport {
+                    server_id: String::new(),
+                    wave_id: wave_id.to_owned(),
+                    probes_run: 0,
+                    leaks: Vec::new(),
+                });
+            };
+            generation
+                .finish(provisioner.as_ref(), oracle.as_ref(), run_oracle)
+                .await
+        })
     }
 
     fn abort_pooled_wave(&self, wave_id: &str) {
@@ -1346,88 +1350,106 @@ impl TrialExecutor for HostDrivenExecutor {
         drop(removed);
     }
 
-    async fn provider_answers(&self, spec: &TrialSpec) -> bool {
-        match serde_json::from_value(spec.inference.backend.clone()) {
-            Ok(backend) => {
-                gents_inference::backends::registry::backend_endpoint_answers(&backend).await
+    fn provider_answers<'a>(&'a self, spec: &'a TrialSpec) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            match serde_json::from_value(spec.inference.backend.clone()) {
+                Ok(backend) => {
+                    gents_inference::backends::registry::backend_endpoint_answers(&backend).await
+                }
+                Err(error) => {
+                    tracing::warn!(
+                        %error,
+                        trial_id = %spec.trial_id,
+                        "eval trial backend document is invalid; its provider cannot be asked"
+                    );
+                    true
+                }
             }
-            Err(error) => {
-                tracing::warn!(
-                    %error,
-                    trial_id = %spec.trial_id,
-                    "eval trial backend document is invalid; its provider cannot be asked"
-                );
-                true
-            }
-        }
+        })
     }
 
-    async fn provision(&self, spec: &TrialSpec) -> TrialLocator {
-        if let Some(wave) = self.active_wave_for_trial(&spec.trial_id) {
-            return match self.provision_pooled(spec, wave).await {
+    fn provision<'a>(&'a self, spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        Box::pin(async move {
+            if let Some(wave) = self.active_wave_for_trial(&spec.trial_id) {
+                return match self.provision_pooled(spec, wave).await {
+                    Ok(locator) => locator,
+                    Err(error) => {
+                        tracing::warn!(
+                            error = %format!("{error:#}"),
+                            trial_id = %spec.trial_id,
+                            "pooled eval trial could not be leased"
+                        );
+                        unprovisioned()
+                    }
+                };
+            }
+            match self.provision_cluster(spec).await {
                 Ok(locator) => locator,
                 Err(error) => {
                     tracing::warn!(
                         error = %format!("{error:#}"),
                         trial_id = %spec.trial_id,
-                        "pooled eval trial could not be leased"
+                        "eval trial cluster could not be provisioned"
                     );
                     unprovisioned()
                 }
-            };
-        }
-        match self.provision_cluster(spec).await {
-            Ok(locator) => locator,
-            Err(error) => {
-                tracing::warn!(
-                    error = %format!("{error:#}"),
-                    trial_id = %spec.trial_id,
-                    "eval trial cluster could not be provisioned"
-                );
-                unprovisioned()
             }
-        }
+        })
     }
 
-    async fn discard(&self, trial_id: &str) {
-        let discarded_pooled = self.provisioned_pooled().remove(trial_id);
-        if let Some(discarded) = discarded_pooled {
-            tracing::warn!(trial_id = %trial_id, "pooled eval trial discarded unrun");
-            discarded.wave.register_leased(discarded.leased).await;
-            return;
-        }
-        let discarded = self.provisioned().remove(trial_id);
-        if let Some(discarded) = discarded {
-            tracing::warn!(trial_id = %trial_id, "eval trial cluster discarded unrun");
-            close_provisioned(discarded.nodes).await;
-        }
+    fn discard<'a>(&'a self, trial_id: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let discarded_pooled = self.provisioned_pooled().remove(trial_id);
+            if let Some(discarded) = discarded_pooled {
+                tracing::warn!(trial_id = %trial_id, "pooled eval trial discarded unrun");
+                discarded.wave.register_leased(discarded.leased).await;
+                return;
+            }
+            let discarded = self.provisioned().remove(trial_id);
+            if let Some(discarded) = discarded {
+                tracing::warn!(trial_id = %trial_id, "eval trial cluster discarded unrun");
+                close_provisioned(discarded.nodes).await;
+            }
+        })
     }
 
-    async fn execute(&self, spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence {
-        let taken_pooled = self.provisioned_pooled().remove(&spec.trial_id);
-        if let Some(provisioned) = taken_pooled {
-            return self.run_pooled(spec, cancel, provisioned).await;
-        }
-        let taken = self.provisioned().remove(&spec.trial_id);
-        let Some(provisioned) = taken else {
-            tracing::warn!(
-                trial_id = %spec.trial_id,
-                "eval trial was never provisioned; no cluster to run it in"
-            );
-            return TrialEvidence::infrastructure(unprovisioned());
-        };
-        self.run_provisioned(spec, cancel, provisioned).await
+    fn execute<'a>(
+        &'a self,
+        spec: &'a TrialSpec,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        Box::pin(async move {
+            let taken_pooled = self.provisioned_pooled().remove(&spec.trial_id);
+            if let Some(provisioned) = taken_pooled {
+                return self.run_pooled(spec, cancel, provisioned).await;
+            }
+            let taken = self.provisioned().remove(&spec.trial_id);
+            let Some(provisioned) = taken else {
+                tracing::warn!(
+                    trial_id = %spec.trial_id,
+                    "eval trial was never provisioned; no cluster to run it in"
+                );
+                return TrialEvidence::infrastructure(unprovisioned());
+            };
+            self.run_provisioned(spec, cancel, provisioned).await
+        })
     }
 
-    async fn recollect(&self, at: &TrialLocator, captures: &[Capture]) -> Option<TrialEvidence> {
-        recollect_retained(
-            &self.runs_dir,
-            &self.edge,
-            self.evaluator.as_ref(),
-            at,
-            captures,
-        )
-        .await
+    fn recollect<'a>(
+        &'a self,
+        at: &'a TrialLocator,
+        captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        Box::pin(async move {
+            recollect_retained(
+                &self.runs_dir,
+                &self.edge,
+                self.evaluator.as_ref(),
+                at,
+                captures,
+            )
+            .await
+        })
     }
 }
 

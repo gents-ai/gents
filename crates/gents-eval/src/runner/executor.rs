@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use futures::future::BoxFuture;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use nuclei::sync::CancellationToken;
 use serde::{Deserialize, Serialize};
@@ -618,7 +619,6 @@ fn canonical(value: Value) -> Value {
     }
 }
 
-#[async_trait::async_trait]
 pub trait TrialExecutor: Send + Sync {
     fn isolation(&self) -> Isolation;
 
@@ -650,22 +650,26 @@ pub trait TrialExecutor: Send + Sync {
 
     /// Boots one shared server generation for a conflict-free pooled wave,
     /// returning its unique `server_id`.
-    async fn begin_pooled_wave(
-        &self,
-        _spec: &crate::runner::cluster::PooledWaveSpec,
-    ) -> anyhow::Result<String> {
-        Err(crate::runner::cluster::ClusterError::PooledProvisionerUnavailable.into())
+    fn begin_pooled_wave<'a>(
+        &'a self,
+        _spec: &'a crate::runner::cluster::PooledWaveSpec,
+    ) -> BoxFuture<'a, anyhow::Result<String>> {
+        Box::pin(async move {
+            Err(crate::runner::cluster::ClusterError::PooledProvisionerUnavailable.into())
+        })
     }
 
     /// Drains all tenants leased in `wave_id`, runs the after-wave cross-tenant
     /// isolation oracle when `run_oracle` is true, shuts down the shared server,
     /// and wipes its store cleanly before the next wave begins.
-    async fn finish_pooled_wave(
-        &self,
-        _wave_id: &str,
+    fn finish_pooled_wave<'a>(
+        &'a self,
+        _wave_id: &'a str,
         _run_oracle: bool,
-    ) -> anyhow::Result<crate::runner::cluster::WaveOracleReport> {
-        Err(crate::runner::cluster::ClusterError::PooledProvisionerUnavailable.into())
+    ) -> BoxFuture<'a, anyhow::Result<crate::runner::cluster::WaveOracleReport>> {
+        Box::pin(async move {
+            Err(crate::runner::cluster::ClusterError::PooledProvisionerUnavailable.into())
+        })
     }
 
     /// Synchronously detach and tear down an active pooled wave generation on
@@ -677,16 +681,22 @@ pub trait TrialExecutor: Send + Sync {
     /// failed provisioning returns a locator whose `trial_node_did` is
     /// `"did:unprovisioned"`, and [`Self::execute`] then returns
     /// [`TrialEvidence::infrastructure`].
-    async fn provision(&self, spec: &TrialSpec) -> TrialLocator;
+    fn provision<'a>(&'a self, spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator>;
 
     /// Release a trial that was provisioned and will never run (the embedded
     /// executor holds a booted home between [`Self::provision`] and
     /// [`Self::execute`]); the default does nothing.
-    async fn discard(&self, _trial_id: &str) {}
+    fn discard<'a>(&'a self, _trial_id: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async move {})
+    }
 
     /// Never returns `Err`. Observes `cancel`: on cancellation, interrupts the
     /// current request and returns what it has.
-    async fn execute(&self, spec: &TrialSpec, cancel: CancellationToken) -> TrialEvidence;
+    fn execute<'a>(
+        &'a self,
+        spec: &'a TrialSpec,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence>;
 
     /// Reads captures back out of a home that already ran, when it still
     /// exists. Recollected evidence is capture evidence, not gradeable
@@ -694,13 +704,17 @@ pub trait TrialExecutor: Send + Sync {
     /// which stage submitted them, so the stages this returns are named by
     /// their position in the session (`"0"`, `"1"`, …) and match no case's
     /// `stage_id`, and `interrupted_on_deadline` is unknowable afterwards.
-    async fn recollect(&self, at: &TrialLocator, captures: &[Capture]) -> Option<TrialEvidence>;
+    fn recollect<'a>(
+        &'a self,
+        at: &'a TrialLocator,
+        captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>>;
 
     /// Whether the provider `spec` infers on answers at all, asked after an
     /// attempt that was not evidence and while the run waits out an outage.
     /// An executor without a provider of its own answers `true`.
-    async fn provider_answers(&self, _spec: &TrialSpec) -> bool {
-        true
+    fn provider_answers<'a>(&'a self, _spec: &'a TrialSpec) -> BoxFuture<'a, bool> {
+        Box::pin(async move { true })
     }
 }
 

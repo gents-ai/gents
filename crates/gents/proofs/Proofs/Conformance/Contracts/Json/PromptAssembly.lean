@@ -908,11 +908,13 @@ def auxiliaryKindName : CanonicalOutput.AuxiliaryKind → String
   | .compactionFallback => "compaction_fallback"
   | .title => "title"
   | .accessReview => "access_review"
+  | .recap => "recap"
 
 def auxiliaryKindOfName : Option String → CanonicalOutput.AuxiliaryKind
   | some "compaction_fallback" => .compactionFallback
   | some "title" => .title
   | some "access_review" => .accessReview
+  | some "recap" => .recap
   | _ => .compaction
 
 structure SourceWire where

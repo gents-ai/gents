@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use async_trait::async_trait;
+use futures::future::BoxFuture;
 use gents_store::database_timing::DatabaseTimingReport;
 use gents_store::local::document_acp::DocumentAcp;
 use gents_store::local::home::{write_init_config, StoredInitConfig, EVAL_DIR_NAME};
@@ -756,7 +756,6 @@ impl Drop for ChildProcessNodeControl {
     }
 }
 
-#[async_trait]
 impl NodeControl for ChildProcessNodeControl {
     fn graphql_url(&self) -> String {
         self.shared().graphql_url.clone()
@@ -791,48 +790,62 @@ impl NodeControl for ChildProcessNodeControl {
         self.running.load(Ordering::Acquire)
     }
 
-    async fn wait_exited(&self) {
-        let mut rx = self.shared().exited_rx.clone();
-        let _ = rx.wait_for(|exited| *exited).await;
+    fn wait_exited<'a>(&'a self) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let mut rx = self.shared().exited_rx.clone();
+            let _ = rx.wait_for(|exited| *exited).await;
+        })
     }
 
-    async fn wait_event_sources_ready(&self, _timeout: Duration) -> Result<(), ClusterError> {
-        if !self.is_running() {
-            return Err(ClusterError::EventSources {
-                node_did: self.config.node_did.clone(),
-                detail: "child runtime server is not running".to_owned(),
-            });
-        }
-        let shared = self.shared();
-        if let Some(error) = &shared.event_sources_error {
-            return Err(ClusterError::EventSources {
-                node_did: self.config.node_did.clone(),
-                detail: error.clone(),
-            });
-        }
-        if !shared.event_sources_reconciled {
-            return Err(ClusterError::EventSources {
-                node_did: self.config.node_did.clone(),
-                detail: "child runtime server did not report event sources reconciled".to_owned(),
-            });
-        }
-        Ok(())
+    fn wait_event_sources_ready<'a>(
+        &'a self,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<(), ClusterError>> {
+        Box::pin(async move {
+            if !self.is_running() {
+                return Err(ClusterError::EventSources {
+                    node_did: self.config.node_did.clone(),
+                    detail: "child runtime server is not running".to_owned(),
+                });
+            }
+            let shared = self.shared();
+            if let Some(error) = &shared.event_sources_error {
+                return Err(ClusterError::EventSources {
+                    node_did: self.config.node_did.clone(),
+                    detail: error.clone(),
+                });
+            }
+            if !shared.event_sources_reconciled {
+                return Err(ClusterError::EventSources {
+                    node_did: self.config.node_did.clone(),
+                    detail: "child runtime server did not report event sources reconciled"
+                        .to_owned(),
+                });
+            }
+            Ok(())
+        })
     }
 
-    async fn kill(&self) -> Result<(), ClusterError> {
-        self.force_terminate_live().await;
-        Ok(())
+    fn kill<'a>(&'a self) -> BoxFuture<'a, Result<(), ClusterError>> {
+        Box::pin(async move {
+            self.force_terminate_live().await;
+            Ok(())
+        })
     }
 
-    async fn restart(&self) -> Result<String, ClusterError> {
-        self.shared().restarted = true;
-        self.force_terminate_live().await;
-        self.spawn_inner().await
+    fn restart<'a>(&'a self) -> BoxFuture<'a, Result<String, ClusterError>> {
+        Box::pin(async move {
+            self.shared().restarted = true;
+            self.force_terminate_live().await;
+            self.spawn_inner().await
+        })
     }
 
-    async fn shutdown(&self) -> Result<(), ClusterError> {
-        self.terminate_live(KillMode::Graceful).await;
-        Ok(())
+    fn shutdown<'a>(&'a self) -> BoxFuture<'a, Result<(), ClusterError>> {
+        Box::pin(async move {
+            self.terminate_live(KillMode::Graceful).await;
+            Ok(())
+        })
     }
 }
 
