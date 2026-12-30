@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use defra_node::Node as EmbeddedNode;
@@ -13,6 +14,33 @@ use crate::graphql::{
 };
 use crate::local::store_migration::deployment::{ActorClass, CustodyVerdict};
 use crate::local::store_migration::{AcpProvider, Result, StoreMigrationError};
+
+pub(super) const PHASE1_CREATE_BATCH_MAX_DOCS: usize = 64;
+pub(super) const PHASE1_CREATE_BATCH_MAX_BYTES: usize = 512 * 1024;
+pub(super) const FIELD_COMMIT_ALIAS_BATCH: usize = 32;
+pub(super) const PHASE2_UPDATE_BATCH_MAX_DOCS: usize = 32;
+
+pub(super) fn json_map_byte_len(map: &Map<String, Value>) -> usize {
+    map.iter().fold(2usize, |acc, (k, v)| {
+        acc.saturating_add(k.len())
+            .saturating_add(4)
+            .saturating_add(json_value_byte_len(v))
+    })
+}
+
+fn json_value_byte_len(val: &Value) -> usize {
+    match val {
+        Value::Null | Value::Bool(true) => 4,
+        Value::Bool(false) => 5,
+        Value::Number(n) => n.to_string().len(),
+        Value::String(s) => s.len().saturating_add(2),
+        Value::Array(items) => items.iter().fold(2usize, |acc, item| {
+            acc.saturating_add(json_value_byte_len(item))
+                .saturating_add(1)
+        }),
+        Value::Object(map) => json_map_byte_len(map),
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn execute_mutation_as(
@@ -137,15 +165,53 @@ pub(super) async fn create_document_as(
     input: Map<String, Value>,
     select_version: bool,
 ) -> Result<(String, Option<String>, Option<String>)> {
+    let mut created = create_documents_batch_as(
+        staged,
+        provider,
+        write_cap,
+        nac_owner,
+        owner_did,
+        actor_class,
+        derived_agents,
+        collection_name,
+        vec![input],
+        select_version,
+    )
+    .await?;
+    let (doc_id, composite) = created.pop().ok_or_else(|| {
+        StoreMigrationError::Replay(format!("create_{collection_name} returned empty batch"))
+    })?;
+    Ok((doc_id, composite, None))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn create_documents_batch_as(
+    staged: &Arc<EmbeddedNode>,
+    provider: AcpProvider,
+    write_cap: Option<StagedMigrationWriteCap>,
+    nac_owner: &identity::Did,
+    owner_did: &identity::Did,
+    actor_class: ActorClass,
+    derived_agents: &RapidHashMap<String, DerivedAgentEntry>,
+    collection_name: &str,
+    inputs: Vec<Map<String, Value>>,
+    select_version: bool,
+) -> Result<Vec<(String, Option<String>)>> {
+    let expected = inputs.len();
+    if expected == 0 {
+        return Ok(Vec::new());
+    }
     let ver_sel = if select_version {
         " _version { cid height fieldName }"
     } else {
         ""
     };
     let mutation = format!(
-        "mutation($input: {collection_name}MutationInputArg!) {{ create_{collection_name}(input: $input) {{ _docID{ver_sel} }} }}"
+        "mutation($inputs: [{collection_name}MutationInputArg!]!) {{ create_{collection_name}(input: $inputs) {{ _docID{ver_sel} }} }}"
     );
-    let variables = json!({ "input": Value::Object(input) });
+    let variables = json!({
+        "inputs": inputs.into_iter().map(Value::Object).collect::<Vec<_>>()
+    });
     let response = execute_mutation_as(
         staged,
         provider,
@@ -159,50 +225,178 @@ pub(super) async fn create_document_as(
         &variables,
     )
     .await?;
-    let doc_id = crate::graphql::created_doc_id(&response, collection_name)
-        .map_err(|error| StoreMigrationError::Replay(error.to_string()))?;
-    if !select_version {
-        return Ok((doc_id, None, None));
-    }
-    let rows = mutation_documents(&response, &format!("create_{collection_name}"))
+    let field_name = format!("create_{collection_name}");
+    let rows = mutation_documents(&response, &field_name)
         .map_err(|error| StoreMigrationError::Replay(error.to_string()))?
         .unwrap_or_default();
-    let composite = rows
-        .first()
-        .and_then(|row| {
+    if rows.len() != expected {
+        return Err(StoreMigrationError::Replay(format!(
+            "batched {field_name} returned {} rows (expected {expected})",
+            rows.len()
+        )));
+    }
+    let mut results = Vec::with_capacity(expected);
+    for (idx, row) in rows.iter().enumerate() {
+        let doc_id = row
+            .get("_docID")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                StoreMigrationError::Replay(format!(
+                    "batched {field_name} row {idx} missing _docID"
+                ))
+            })?
+            .to_owned();
+        let composite = if select_version {
             document_composite_version(row, collection_name)
-                .ok()
-                .flatten()
-        })
-        .map(|c| c.cid);
-    Ok((doc_id, composite, None))
+                .map_err(|error| StoreMigrationError::Replay(error.to_string()))?
+                .map(|c| c.cid)
+        } else {
+            None
+        };
+        results.push((doc_id, composite));
+    }
+    Ok(results)
 }
 
-pub(super) async fn query_field_commit_cid(
+pub(super) async fn query_field_commit_cids_batch(
     staged: &Arc<EmbeddedNode>,
     nac_owner: &identity::Did,
-    doc_id: &str,
+    doc_ids: &[String],
     field_name: &str,
-) -> Result<Option<String>> {
-    let query = format!(
-        r#"query {{ _commits(docID: "{}") {{ {FIELD_COMMIT_SELECTION} }} }}"#,
-        escape_graphql_string(doc_id)
-    );
-    let response = ConfigAccess::read_local_as_nac_owner(
+) -> Result<Vec<Option<String>>> {
+    if doc_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut results = Vec::with_capacity(doc_ids.len());
+    for chunk in doc_ids.chunks(FIELD_COMMIT_ALIAS_BATCH) {
+        let mut query = String::from("query {");
+        for (idx, doc_id) in chunk.iter().enumerate() {
+            let escaped = escape_graphql_string(doc_id);
+            let _ = write!(
+                query,
+                r#" w{idx}: _commits(docID: "{escaped}") {{ {FIELD_COMMIT_SELECTION} }}"#
+            );
+        }
+        query.push_str(" }");
+        let response = ConfigAccess::read_local_as_nac_owner(
+            staged,
+            nac_owner,
+            &query,
+            "store_migration.field_commit_batch",
+        )
+        .await
+        .map_err(|error| StoreMigrationError::Replay(error.to_string()))?;
+        let data = response
+            .get("data")
+            .and_then(Value::as_object)
+            .ok_or_else(|| {
+                StoreMigrationError::Replay(
+                    "batched _commits response missing data object".to_owned(),
+                )
+            })?;
+        for (idx, doc_id) in chunk.iter().enumerate() {
+            let commits = data
+                .get(&format!("w{idx}"))
+                .and_then(Value::as_array)
+                .ok_or_else(|| {
+                    StoreMigrationError::Replay(format!(
+                        "batched _commits response missing array for {doc_id}"
+                    ))
+                })?;
+            let cid = highest_field_commit_cid(commits, field_name);
+            results.push(cid);
+        }
+    }
+    Ok(results)
+}
+
+pub(super) fn highest_field_commit_cid(commits: &[Value], field_name: &str) -> Option<String> {
+    commits
+        .iter()
+        .filter(|v| commit_holds_field(v, field_name))
+        .filter_map(|v| {
+            let cid = v.get("cid")?.as_str()?;
+            let height = v.get("height").and_then(Value::as_i64).unwrap_or(0);
+            Some((height, cid))
+        })
+        .max_by_key(|(height, _)| *height)
+        .map(|(_, cid)| cid.to_owned())
+}
+
+pub(super) struct VerifiedUpdateEntry {
+    pub(super) collection_name: String,
+    pub(super) new_doc_id: String,
+    pub(super) update_input: Map<String, Value>,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn apply_verified_updates_batch(
+    staged: &Arc<EmbeddedNode>,
+    provider: AcpProvider,
+    write_cap: Option<StagedMigrationWriteCap>,
+    nac_owner: &identity::Did,
+    owner_did: &identity::Did,
+    actor_class: ActorClass,
+    derived_agents: &RapidHashMap<String, DerivedAgentEntry>,
+    entries: Vec<VerifiedUpdateEntry>,
+) -> Result<()> {
+    if entries.is_empty() {
+        return Ok(());
+    }
+    let label_collection = entries[0].collection_name.clone();
+    let mut var_decls = String::new();
+    let mut body = String::new();
+    let mut vars = Map::with_capacity(entries.len() * 2);
+    let mut expected: Vec<(String, String)> = Vec::with_capacity(entries.len());
+
+    for (idx, entry) in entries.into_iter().enumerate() {
+        if idx > 0 {
+            var_decls.push_str(", ");
+        }
+        let _ = write!(
+            var_decls,
+            "$d{idx}: [ID!], $i{idx}: {}MutationInputArg!",
+            entry.collection_name
+        );
+        let _ = write!(
+            body,
+            " u{idx}: update_{}(docID: $d{idx}, input: $i{idx}) {{ _docID }}",
+            entry.collection_name
+        );
+        vars.insert(
+            format!("d{idx}"),
+            Value::Array(vec![Value::String(entry.new_doc_id.clone())]),
+        );
+        vars.insert(format!("i{idx}"), Value::Object(entry.update_input));
+        expected.push((entry.collection_name, entry.new_doc_id));
+    }
+    let mutation = format!("mutation({var_decls}) {{{body} }}");
+    let variables = Value::Object(vars);
+    let response = execute_mutation_as(
         staged,
+        provider,
+        write_cap,
         nac_owner,
-        &query,
-        "store_migration.field_commit",
+        owner_did,
+        actor_class,
+        derived_agents,
+        &label_collection,
+        &mutation,
+        &variables,
     )
-    .await
-    .map_err(|error| StoreMigrationError::Replay(error.to_string()))?;
-    Ok(response
-        .pointer("/data/_commits")
-        .and_then(Value::as_array)
-        .and_then(|rows| {
-            rows.iter()
-                .find(|v| commit_holds_field(v, field_name))
-                .and_then(|v| v.get("cid").and_then(Value::as_str))
-                .map(str::to_owned)
-        }))
+    .await?;
+    for (idx, (collection_name, new_doc_id)) in expected.iter().enumerate() {
+        let alias = format!("u{idx}");
+        let rows = mutation_documents(&response, &alias)
+            .map_err(|e| StoreMigrationError::Replay(e.to_string()))?
+            .unwrap_or_default();
+        if rows.len() != 1 || rows[0].get("_docID").and_then(Value::as_str) != Some(new_doc_id) {
+            return Err(StoreMigrationError::Replay(format!(
+                "phase2 update_{collection_name} affected {} rows (expected 1 for {new_doc_id})",
+                rows.len()
+            )));
+        }
+    }
+    Ok(())
 }

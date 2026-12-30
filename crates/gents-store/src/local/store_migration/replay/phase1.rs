@@ -3,16 +3,18 @@ use std::sync::Arc;
 
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
-use rapidhash::{HashMapExt, RapidHashMap, RapidHashSet};
+use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use schema::CollectionVersion;
 use serde_json::Value;
 
-use super::acp_replay::{backfill_node_key_relations_phase1, re_register_relationships_phase1};
+use super::acp_replay::re_register_relationships_phase1;
 use super::custom_replay::replay_custom_collections;
-use super::mutate::{create_document_as, query_field_commit_cid};
+use super::mutate::json_map_byte_len;
 use super::phase1_aux::{
     insert_extracted_attachments, replay_tool_file_content, verify_create_gate_preflight,
+    CreateGateAdmittedCache,
 };
+use super::phase1_batch::{PendingBatchItem, Phase1Batch, Phase1BatchState};
 use super::remap::{RemapTable, RemappedDoc};
 use super::rewrite::prepare_phase1_input;
 use super::signatures::{handle_request_admission_signature, resign_retry_budget};
@@ -52,6 +54,48 @@ pub(super) struct Phase1Output {
     pub(super) inserted_attachments: usize,
 }
 
+struct ProgressTracker {
+    completed: usize,
+    total: usize,
+    last_logged_bucket: usize,
+}
+
+impl ProgressTracker {
+    fn new(total: usize) -> Self {
+        Self {
+            completed: 0,
+            total,
+            last_logged_bucket: 0,
+        }
+    }
+
+    fn advance(&mut self, count: usize) {
+        self.completed += count;
+        let bucket = self.completed / 2000;
+        if bucket > self.last_logged_bucket || self.completed == self.total {
+            self.last_logged_bucket = bucket;
+            tracing::info!(
+                completed = self.completed,
+                total = self.total,
+                "phase 1 staged replay progress"
+            );
+        }
+    }
+}
+
+async fn flush_if_present<'a>(
+    pending_batch: &mut Option<Phase1Batch<'a>>,
+    ctx: &Phase1Context<'_>,
+    state: &mut Phase1BatchState<'_>,
+    progress: &mut ProgressTracker,
+) -> Result<()> {
+    if let Some(batch) = pending_batch.take() {
+        let flushed = batch.flush(ctx, state).await?;
+        progress.advance(flushed);
+    }
+    Ok(())
+}
+
 pub(super) async fn execute_phase1_replay(
     ctx: &mut Phase1Context<'_>,
     ordered_docs: &[ResolvedDoc],
@@ -63,6 +107,7 @@ pub(super) async fn execute_phase1_replay(
     let mut pending_acp = Vec::new();
     let mut event_source_cursors = Vec::new();
     let mut resource_doc_map: RapidHashMap<(String, String), String> = RapidHashMap::new();
+    let mut admitted_create_gates: CreateGateAdmittedCache = RapidHashSet::new();
     let household_rels = HouseholdRelationIndex::load();
 
     let policy_id_remap = replay_custom_collections(
@@ -88,6 +133,17 @@ pub(super) async fn execute_phase1_replay(
         })
         .collect();
 
+    let referenced_blocks: RapidHashSet<&str> = ordered_docs
+        .iter()
+        .filter(|e| {
+            matches!(
+                e.doc.collection,
+                Collection::RenderedRequest | Collection::ProviderContextReduction
+            )
+        })
+        .flat_map(|e| e.doc.meta.phase1_refs.iter().map(String::as_str))
+        .collect();
+
     let mut attachments_inserted = false;
     let mut inserted_attachments = 0usize;
     let household_id = ctx.target_ids.id(BuiltInPolicy::Household);
@@ -98,14 +154,28 @@ pub(super) async fn execute_phase1_replay(
         "starting phase 1 staged replay"
     );
 
-    for (idx, entry) in ordered_docs.iter().enumerate() {
+    let mut state = Phase1BatchState {
+        remap: &mut remap,
+        resource_doc_map: &mut resource_doc_map,
+        phase2_items: &mut phase2_items,
+        pending_acp: &mut pending_acp,
+        event_source_cursors: &mut event_source_cursors,
+        household_id,
+        household_rels: &household_rels,
+        referenced_blocks: &referenced_blocks,
+    };
+    let mut pending_batch: Option<Phase1Batch<'_>> = None;
+    let mut progress = ProgressTracker::new(total);
+
+    for entry in ordered_docs {
         let tier = collection_tier(entry.doc.collection);
         if !attachments_inserted && tier >= 3 {
+            flush_if_present(&mut pending_batch, ctx, &mut state, &mut progress).await?;
             inserted_attachments = insert_extracted_attachments(
                 ctx,
                 extracted_attachments,
                 &existing_attachments,
-                &remap,
+                state.remap,
             )
             .await?;
             attachments_inserted = true;
@@ -121,11 +191,91 @@ pub(super) async fn execute_phase1_replay(
         let mut fields = ctx.spill.read_fields(entry.doc.fields_spill)?;
         entry.doc.meta.apply_to_fields(&mut fields);
 
+        if entry.doc.collection == Collection::ToolFileContent {
+            flush_if_present(&mut pending_batch, ctx, &mut state, &mut progress).await?;
+            if let Some(policy) = cv.policy.as_ref().filter(|p| p.id == household_id) {
+                verify_create_gate_preflight(
+                    ctx.staged,
+                    household_id,
+                    state.resource_doc_map,
+                    &mut admitted_create_gates,
+                    entry,
+                    &fields,
+                    &policy.resource_name,
+                )
+                .await?;
+            }
+            let prepared = prepare_phase1_input(
+                entry.doc.collection,
+                &fields,
+                &cv,
+                state.remap,
+                &policy_id_remap,
+            )?;
+            drop(fields);
+            let (new_doc_id, composite_cid, payload_cid) =
+                replay_tool_file_content(ctx, entry, prepared.create_input, state.remap).await?;
+            state.remap.docs.insert(
+                entry.doc.old_doc_id.clone(),
+                RemappedDoc {
+                    collection: entry.doc.collection,
+                    new_doc_id: new_doc_id.clone(),
+                    composite_commit_cid: composite_cid,
+                    payload_field_commit_cid: payload_cid,
+                },
+            );
+            if let Some(policy) = cv.policy.as_ref() {
+                state.resource_doc_map.insert(
+                    (policy.resource_name.clone(), entry.doc.old_doc_id.clone()),
+                    new_doc_id.clone(),
+                );
+            }
+            re_register_relationships_phase1(
+                ctx.staged,
+                household_id,
+                &household_rels,
+                &entry.owner_did,
+                &cv,
+                &new_doc_id,
+                &entry.doc.relationships,
+                state.remap,
+                state.pending_acp,
+            )
+            .await?;
+            if !prepared.deferred_fields.is_empty()
+                || !prepared.deferred_json.is_empty()
+                || !prepared.deferred_json_strings.is_empty()
+            {
+                state.phase2_items.push(Phase2Backfill {
+                    collection: entry.doc.collection,
+                    collection_name: target_name.to_owned(),
+                    new_doc_id,
+                    owner_did: entry.owner_did.clone(),
+                    actor_class: entry.actor_class,
+                    deferred_fields: prepared.deferred_fields,
+                    deferred_json: prepared.deferred_json,
+                    deferred_json_strings: prepared.deferred_json_strings,
+                });
+            }
+            progress.advance(1);
+            continue;
+        }
+
+        let must_flush_before_prepare = pending_batch.as_ref().is_some_and(|batch| {
+            !batch.matches_header(entry)
+                || batch.is_full()
+                || batch.has_intra_batch_dependency(entry, &fields)
+        });
+        if must_flush_before_prepare {
+            flush_if_present(&mut pending_batch, ctx, &mut state, &mut progress).await?;
+        }
+
         if let Some(policy) = cv.policy.as_ref().filter(|p| p.id == household_id) {
             verify_create_gate_preflight(
                 ctx.staged,
                 household_id,
-                &resource_doc_map,
+                state.resource_doc_map,
+                &mut admitted_create_gates,
                 entry,
                 &fields,
                 &policy.resource_name,
@@ -133,8 +283,13 @@ pub(super) async fn execute_phase1_replay(
             .await?;
         }
 
-        let mut prepared =
-            prepare_phase1_input(entry.doc.collection, &fields, &cv, &remap, &policy_id_remap)?;
+        let mut prepared = prepare_phase1_input(
+            entry.doc.collection,
+            &fields,
+            &cv,
+            state.remap,
+            &policy_id_remap,
+        )?;
         if entry.doc.collection == Collection::AgentRequestRetryBudget {
             resign_retry_budget(&mut prepared.create_input, &fields, ctx.node_identity).await?;
         } else if entry.doc.collection == Collection::AgentRequest {
@@ -147,124 +302,53 @@ pub(super) async fn execute_phase1_replay(
             .await?;
         }
 
-        let (new_doc_id, composite_cid, payload_cid) =
-            if entry.doc.collection == Collection::ToolFileContent {
-                replay_tool_file_content(ctx, entry, prepared.create_input, &mut remap).await?
-            } else {
-                let want_ver = matches!(
-                    entry.doc.collection,
-                    Collection::AgentMessage
-                        | Collection::AgentRequest
-                        | Collection::RenderedRequestBlock
-                );
-                let (doc_id, composite, _) = create_document_as(
-                    ctx.staged,
-                    ctx.provider,
-                    ctx.write_cap,
-                    ctx.nac_owner,
-                    &entry.owner_did,
-                    entry.actor_class,
-                    ctx.derived_agents,
-                    target_name,
-                    prepared.create_input,
-                    want_ver,
-                )
-                .await?;
-                let payload_cid = if entry.doc.collection == Collection::RenderedRequestBlock {
-                    query_field_commit_cid(ctx.staged, ctx.nac_owner, &doc_id, "payload").await?
-                } else {
-                    None
-                };
-                (doc_id, composite, payload_cid)
-            };
-
-        if entry.doc.collection == Collection::EventSourceCursor {
-            if let Some(src_col) = fields
-                .get("source_collection")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-            {
-                event_source_cursors.push((
-                    new_doc_id.clone(),
-                    src_col.to_owned(),
-                    entry.owner_did.clone(),
-                    entry.actor_class,
-                ));
-            }
-        }
+        let event_source_collection = (entry.doc.collection == Collection::EventSourceCursor)
+            .then(|| {
+                fields
+                    .get("source_collection")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+            })
+            .flatten();
         drop(fields);
 
-        remap.docs.insert(
-            entry.doc.old_doc_id.clone(),
-            RemappedDoc {
-                collection: entry.doc.collection,
-                new_doc_id: new_doc_id.clone(),
-                composite_commit_cid: composite_cid,
-                payload_field_commit_cid: payload_cid,
-            },
-        );
-        if let Some(policy) = cv.policy.as_ref() {
-            resource_doc_map.insert(
-                (policy.resource_name.clone(), entry.doc.old_doc_id.clone()),
-                new_doc_id.clone(),
-            );
-        }
-
-        re_register_relationships_phase1(
-            ctx.staged,
-            household_id,
-            &household_rels,
-            &entry.owner_did,
-            &cv,
-            &new_doc_id,
-            &entry.doc.relationships,
-            &remap,
-            &mut pending_acp,
-        )
-        .await?;
-
-        if entry.doc.collection == Collection::Node {
-            if let Some(node_did_str) = entry.doc.meta.get("node_did") {
-                backfill_node_key_relations_phase1(
-                    ctx.staged,
-                    household_id,
-                    &household_rels,
-                    ctx.from_lineage,
-                    &entry.owner_did,
-                    &cv,
-                    &new_doc_id,
-                    node_did_str,
-                    &entry.doc.relationships,
-                )
-                .await?;
-            }
-        }
-
-        if !prepared.deferred_fields.is_empty()
-            || !prepared.deferred_json.is_empty()
-            || !prepared.deferred_json_strings.is_empty()
+        let entry_bytes = json_map_byte_len(&prepared.create_input);
+        if pending_batch
+            .as_ref()
+            .is_some_and(|batch| !batch.can_fit_bytes(entry_bytes))
         {
-            phase2_items.push(Phase2Backfill {
-                collection: entry.doc.collection,
-                collection_name: target_name.to_owned(),
-                new_doc_id,
-                owner_did: entry.owner_did.clone(),
-                actor_class: entry.actor_class,
+            flush_if_present(&mut pending_batch, ctx, &mut state, &mut progress).await?;
+        }
+
+        let batch = pending_batch.get_or_insert_with(|| Phase1Batch::new(entry, cv));
+        batch.push(
+            PendingBatchItem {
+                entry,
+                create_input: prepared.create_input,
                 deferred_fields: prepared.deferred_fields,
                 deferred_json: prepared.deferred_json,
                 deferred_json_strings: prepared.deferred_json_strings,
-            });
-        }
+                event_source_collection,
+            },
+            entry_bytes,
+        );
 
-        if (idx + 1) % 2000 == 0 || idx + 1 == total {
-            tracing::info!(completed = idx + 1, total, "phase 1 staged replay progress");
+        if batch.is_full() {
+            flush_if_present(&mut pending_batch, ctx, &mut state, &mut progress).await?;
         }
     }
 
+    flush_if_present(&mut pending_batch, ctx, &mut state, &mut progress).await?;
+
     if !attachments_inserted {
-        inserted_attachments =
-            insert_extracted_attachments(ctx, extracted_attachments, &existing_attachments, &remap)
-                .await?;
+        inserted_attachments = insert_extracted_attachments(
+            ctx,
+            extracted_attachments,
+            &existing_attachments,
+            state.remap,
+        )
+        .await?;
     }
 
     Ok(Phase1Output {

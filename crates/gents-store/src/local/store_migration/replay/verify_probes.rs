@@ -93,7 +93,7 @@ async fn verify_doc_counts(
     expected_counts: &BTreeMap<String, usize>,
 ) -> bool {
     for (collection_name, &expected) in expected_counts {
-        let query = format!("{{ {collection_name} {{ _docID }} }}");
+        let query = format!("{{ COUNT({collection_name}: {{}}) }}");
         let Ok(val) = ConfigAccess::read_local_as_nac_owner(
             staged,
             nac_owner,
@@ -104,9 +104,11 @@ async fn verify_doc_counts(
         else {
             return false;
         };
-        let actual =
-            gents_protocol::graphql::graphql_rows_from_response(&val, collection_name).len();
-        if actual != expected {
+        let actual = val
+            .pointer("/data/COUNT")
+            .and_then(Value::as_u64)
+            .and_then(|count| usize::try_from(count).ok());
+        if actual != Some(expected) {
             return false;
         }
     }

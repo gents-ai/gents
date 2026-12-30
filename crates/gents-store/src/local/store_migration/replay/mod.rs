@@ -32,6 +32,7 @@ mod parents;
 mod payload_rewrite;
 mod phase1;
 mod phase1_aux;
+mod phase1_batch;
 mod phase2;
 mod prior_hop;
 mod remap;

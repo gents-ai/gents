@@ -120,11 +120,30 @@ fn collection_sub_rank(collection: Collection) -> u8 {
     }
 }
 
+fn actor_class_rank(class: crate::local::store_migration::deployment::ActorClass) -> u8 {
+    use crate::local::store_migration::deployment::ActorClass;
+    match class {
+        ActorClass::User => 0,
+        ActorClass::Node => 1,
+        ActorClass::ManagedAgent => 2,
+        ActorClass::ExternalActor => 3,
+    }
+}
+
 pub(super) fn topological_sort_docs(docs: Vec<ResolvedDoc>) -> Result<Vec<ResolvedDoc>> {
     let n = docs.len();
     let mut id_to_idx: RapidHashMap<String, usize> = RapidHashMap::with_capacity(n);
+    let mut owner_rank_map: RapidHashMap<(String, u8), usize> = RapidHashMap::new();
+    let mut owner_ranks: Vec<usize> = Vec::with_capacity(n);
     for (idx, entry) in docs.iter().enumerate() {
         id_to_idx.insert(entry.doc.old_doc_id.clone(), idx);
+        let key = (
+            entry.owner_did.as_str().to_owned(),
+            actor_class_rank(entry.actor_class),
+        );
+        let next_rank = owner_rank_map.len();
+        let rank = *owner_rank_map.entry(key).or_insert(next_rank);
+        owner_ranks.push(rank);
     }
 
     let mut dependents: Vec<Vec<usize>> = vec![Vec::new(); n];
@@ -161,20 +180,23 @@ pub(super) fn topological_sort_docs(docs: Vec<ResolvedDoc>) -> Result<Vec<Resolv
         }
     }
 
-    let mut heap: BinaryHeap<Reverse<(u64, u8, usize)>> = BinaryHeap::new();
+    type TopoHeapKey = (u64, u8, u32, usize, usize);
+    let mut heap: BinaryHeap<Reverse<TopoHeapKey>> = BinaryHeap::new();
     for (idx, &deg) in in_degree.iter().enumerate() {
         if deg == 0 {
             let col = docs[idx].doc.collection;
             heap.push(Reverse((
                 collection_tier(col),
                 collection_sub_rank(col),
+                col as u32,
+                owner_ranks[idx],
                 idx,
             )));
         }
     }
 
     let mut order = Vec::with_capacity(n);
-    while let Some(Reverse((_, _, idx))) = heap.pop() {
+    while let Some(Reverse((_, _, _, _, idx))) = heap.pop() {
         order.push(idx);
         for &next in &dependents[idx] {
             in_degree[next] -= 1;
@@ -183,6 +205,8 @@ pub(super) fn topological_sort_docs(docs: Vec<ResolvedDoc>) -> Result<Vec<Resolv
                 heap.push(Reverse((
                     collection_tier(col),
                     collection_sub_rank(col),
+                    col as u32,
+                    owner_ranks[next],
                     next,
                 )));
             }
