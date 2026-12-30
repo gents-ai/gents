@@ -198,20 +198,6 @@ export function setDirectoryDialogForTests(dialog: DirectoryDialog | null) {
 export const canPickDirectory = () =>
   inNativeShell() || directoryDialogForTests !== null;
 
-export async function confirmPluginMessage(
-  plugin: string,
-  content: string,
-): Promise<boolean> {
-  const message = `${plugin} wants to send this message to the selected chat:\n\n${content}`;
-  if (!inNativeShell()) return window.confirm(message);
-  const { confirm } = await import("@tauri-apps/plugin-dialog");
-  return confirm(message, {
-    title: `Message from ${plugin}`,
-    okLabel: "Send message",
-    cancelLabel: "Cancel",
-  });
-}
-
 export interface EvalOAuthConfirmProfile {
   profileId: string;
   displayName?: string | null;
@@ -396,6 +382,18 @@ export function menuBarShown() {
 /** Shows or hides the menu bar icon at once and keeps the choice. */
 export function setMenuBarShown(shown: boolean) {
   return invoke<void>("desktop_set_menu_bar_shown", { shown });
+}
+
+/** Keeps this Mac from sleeping on its own, or lets it again, on macOS
+    (`bridge/keep_awake.rs`). */
+export function keepAwake(on: boolean) {
+  return invoke<void>("desktop_keep_awake", { on });
+}
+
+/** Whether the system writes times with a 24-hour clock, on macOS, where a
+    web view can't tell; null when it doesn't say. */
+export function system24HourClock() {
+  return invoke<boolean | null>("desktop_24_hour_clock");
 }
 
 /** Whether Gents starts when the person signs in, read from the system's

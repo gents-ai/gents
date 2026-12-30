@@ -178,4 +178,52 @@ theorem unresolved_or_pending_node_admits_only_node_owned (nodeState : NodeState
   rcases hState with rfl | rfl <;>
     cases subject <;> cases tier <;> cases author <;> simp_all [admit]
 
+/-- What an `EventSourceCursor` row's `consumer` field decodes to. -/
+inductive CursorConsumerScope where
+  | invalid
+  | node
+  | tenant
+  deriving DecidableEq, Repr
+
+/-- Key-binding evidence checked on an `EventSourceCursor` row before
+configuration admission classifies its author. -/
+structure CursorScopeInput where
+  ownerMatchesNode : Bool
+  sourceCollectionNonEmpty : Bool
+  consumer : CursorConsumerScope
+  cursorKeyMatches : Bool
+  deriving DecidableEq, Repr
+
+/-- Scope decision for an `EventSourceCursor` row before `admit`: invalid or
+inconsistent scope metadata is refused outright rather than falling back to the
+Node tier. -/
+inductive CursorScope where
+  | refused
+  | node
+  | tenant
+  deriving DecidableEq, Repr
+
+def classifyCursorScope (input : CursorScopeInput) : CursorScope :=
+  if input.ownerMatchesNode ∧ input.sourceCollectionNonEmpty ∧ input.cursorKeyMatches then
+    match input.consumer with
+    | .invalid => .refused
+    | .node => .node
+    | .tenant => .tenant
+  else
+    .refused
+
+theorem invalid_or_mismatched_cursor_scope_is_refused (input : CursorScopeInput)
+    (h : ¬ input.ownerMatchesNode ∨ ¬ input.sourceCollectionNonEmpty ∨
+      input.consumer = .invalid ∨ ¬ input.cursorKeyMatches) :
+    classifyCursorScope input = .refused := by
+  rcases input with ⟨owner, source, consumer, key⟩
+  cases owner <;> cases source <;> cases consumer <;> cases key <;> simp_all [classifyCursorScope]
+
+theorem admitted_cursor_scope_binds_key_and_owner (input : CursorScopeInput)
+    (h : classifyCursorScope input ≠ .refused) :
+    input.ownerMatchesNode = true ∧ input.sourceCollectionNonEmpty = true ∧
+      input.cursorKeyMatches = true ∧ input.consumer ≠ .invalid := by
+  rcases input with ⟨owner, source, consumer, key⟩
+  cases owner <;> cases source <;> cases consumer <;> cases key <;> simp_all [classifyCursorScope]
+
 end Identity.ConfigurationAdmission

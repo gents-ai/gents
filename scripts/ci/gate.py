@@ -325,9 +325,11 @@ TS_JOBS = {
         "npm --prefix apps/gents-desktop run build:sandbox",
         "npm --prefix apps/gents-desktop run perf:mobile -- --runs=3 --output=test-results/mobile-performance/ci",
     ],
+    # The dev server serves the journeys; ts-unit is what proves the production
+    # build, so only the plugin frames' runtime is built here.
     "ts-browser": [
         "npm run build:packages",
-        "npm --prefix apps/gents-desktop run build",
+        "npm --prefix apps/gents-desktop run build:sandbox",
         "npm --prefix apps/gents-desktop run test:ui:e2e",
     ],
     "ts-fuzz": [

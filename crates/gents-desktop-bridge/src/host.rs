@@ -650,6 +650,10 @@ impl ClientHost {
                 )
                 .await?,
             ),
+            ClientCommand::SessionOutline(args) => encode(
+                crate::commands::session_outline(&self.core, args.session_id, Some(args.node_did))
+                    .await?,
+            ),
             ClientCommand::SessionContextDetails { request } => {
                 encode(crate::commands::session_context_details(&self.core, request).await?)
             }

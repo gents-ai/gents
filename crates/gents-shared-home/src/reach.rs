@@ -175,6 +175,9 @@ pub(crate) async fn await_port(data: &Path, own: &str) -> Result<()> {
         return Ok(());
     };
     let (host, dialed) = (host(deployment.interface), dialed(&deployment, own));
+    if !dialed {
+        return Ok(());
+    }
     let mut attempt = 0;
     while listen_port(true, free(host, kept.port()), dialed) == Port::Awaited {
         let Some(delay) = wait_delay(attempt) else {

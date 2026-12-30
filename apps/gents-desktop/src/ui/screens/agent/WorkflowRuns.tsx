@@ -9,6 +9,7 @@ import { runAt } from "@/ui/screens/WorkflowRun";
 import { span, useMinute } from "@/ui/screens/time";
 import { EmptyList } from "./ListDetail";
 import { Group } from "./rows";
+import { useTimeFormat } from "@/ui/lib/times";
 
 export const ACTIVE_STATES: JobState[] = ["running", "paused", "awaiting_user"];
 export const ALL_STATES: JobState[] = [
@@ -105,6 +106,7 @@ export function RunHistory({
   observed: unknown;
   onOpen: (run: JobView) => void;
 }) {
+  useTimeFormat();
   const { runs, error } = useJobs(
     { nodeDid, states: ALL_STATES, ...(plugin ? { plugin } : {}) },
     observed,

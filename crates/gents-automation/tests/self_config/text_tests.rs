@@ -355,11 +355,11 @@ async fn own_tools_refuse_a_group_set_that_silently_drops_existing_settings() {
     assert!(
         error.contains("datastore.enable_defra_query")
             && error.contains("datastore.datastore_tool_surface_ids item \\\"engineer-notes\\\"")
-            && error.contains("allow-drop"),
+            && error.contains("allow_drop"),
         "{error}"
     );
     let exact_error = refused(&tools, json!({"argv":["tools","preview","update"],"target_id":tools_id,"set":{"datastore":partial}})).await;
-    assert!(exact_error.contains("allow-drop"), "{exact_error}");
+    assert!(exact_error.contains("allow_drop"), "{exact_error}");
     let exact_lockout = refused(&tools, json!({"argv":["tools","update"],"target_id":tools_id,"set":{"self_config":{"enable_self_config":false}}})).await;
     assert!(exact_lockout.contains("no-lockout"), "{exact_lockout}");
     let error = refused(

@@ -65,7 +65,13 @@ pub struct TelemetryGuard {
 }
 
 fn with_default_transport_noise_filters(filter: EnvFilter) -> EnvFilter {
-    const NOISE_DIRECTIVES: &[&str] = &["p2p=warn", "defra_pinc=warn", "pinc=warn"];
+    const NOISE_DIRECTIVES: &[&str] = &[
+        "p2p=warn",
+        "defra_pinc=warn",
+        "pinc=warn",
+        // Upstream defradb.rs emits spurious FK-join warnings on primary AgentSession.filed_under joins.
+        "query::plan::type_join::join_side=error",
+    ];
     // Equal-specificity directives added later replace earlier ones. Parse the
     // built-in noise floor first so explicit RUST_LOG directives remain the
     // final authority for any transport target they mention.
@@ -235,4 +241,28 @@ fn resolve_hostname() -> String {
     gents_protocol::host::hostname()
         .map(|host| host.to_string_lossy().to_string())
         .unwrap_or_else(|_| DEFAULT_HOSTNAME.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::with_default_transport_noise_filters;
+    use tracing_subscriber::EnvFilter;
+
+    #[test]
+    fn default_noise_filter_mutes_defra_type_join_fk_warning_unless_overridden() {
+        let default = with_default_transport_noise_filters(EnvFilter::new("info")).to_string();
+        assert!(
+            default.contains("query::plan::type_join::join_side=error"),
+            "{default}"
+        );
+        let overridden = with_default_transport_noise_filters(EnvFilter::new(
+            "info,query::plan::type_join::join_side=warn",
+        ))
+        .to_string();
+        assert!(
+            overridden.contains("query::plan::type_join::join_side=warn")
+                && !overridden.contains("query::plan::type_join::join_side=error"),
+            "{overridden}"
+        );
+    }
 }

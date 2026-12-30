@@ -1,3 +1,4 @@
+import { dateAndTime } from "@/ui/lib/times";
 import type { NodeView } from "@/hooks/fleetStore";
 import { agentReadiness } from "@/ui/lib/agent-readiness";
 import type {
@@ -110,8 +111,7 @@ export function triggerReadiness(deployment: NodeView, t: TriggerView): Readines
       ok: true,
       note: `Last run failed${t.lastError ? `: ${t.lastError}` : ""}`,
     };
-  if (t.nextRunAt)
-    return { ok: true, note: `Next ${new Date(t.nextRunAt).toLocaleString()}` };
+  if (t.nextRunAt) return { ok: true, note: `Next ${dateAndTime(t.nextRunAt)}` };
   return { ok: true, note: null };
 }
 

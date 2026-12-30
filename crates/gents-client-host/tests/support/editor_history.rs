@@ -1,6 +1,7 @@
 use super::{read_session, Attachment};
 use anyhow::{ensure, Context, Result};
 use gents_inference::test_support::scripted_backend::StreamResponse;
+use gents_loop::compaction::summary::{compaction_request_prompt, ContinuationCheckpoint};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_store::config_client::ConfigAccess;
 use serde_json::{json, Value};
@@ -21,6 +22,15 @@ pub struct ProfileEvidence(std::path::PathBuf);
 
 #[cfg(feature = "editor-e2e")]
 impl ProfileEvidence {
+    const DIAGNOSTICS: [&'static str; 6] = [
+        "runtime.log",
+        "runtime.err",
+        "client-host.log",
+        "editor.log",
+        "editor-history-seed-progress.json",
+        "editor-history-seed-failure.json",
+    ];
+
     pub fn from_env(root: &Path) -> Result<Option<Self>> {
         if std::env::var("GENTS_VSCODE_HISTORY_PROFILE").as_deref() != Ok("1") {
             return Ok(None);
@@ -66,6 +76,13 @@ impl ProfileEvidence {
                 "complete":false, "nativeComplete":false, "phase":"native-setup-or-seeding",
             }))?,
         )?;
+        for name in Self::DIAGNOSTICS {
+            match std::fs::remove_file(artifacts.join(name)) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
         Ok(Self(artifacts))
     }
 
@@ -87,14 +104,7 @@ impl ProfileEvidence {
                     "native-setup-or-seeding"
                 });
                 std::fs::write(&path, serde_json::to_vec_pretty(&report)?)?;
-                for name in [
-                    "runtime.log",
-                    "runtime.err",
-                    "client-host.log",
-                    "editor.log",
-                    "editor-history-seed-progress.json",
-                    "editor-history-seed-failure.json",
-                ] {
+                for name in Self::DIAGNOSTICS {
                     let source = root.join(name);
                     if source.exists() {
                         std::fs::copy(source, self.0.join(name))?;
@@ -149,12 +159,34 @@ impl Options {
     }
 }
 
+fn history_checkpoint() -> String {
+    serde_json::to_string(&ContinuationCheckpoint {
+        goal: "Answer each numbered history turn in order.".into(),
+        completed_work: vec!["Read the workspace instructions.".into()],
+        next_actions: vec!["Continue with the next numbered request.".into()],
+        ..Default::default()
+    })
+    .expect("serializing a fixture checkpoint")
+}
+
 pub fn reply(request: &Value, options: Options) -> Option<StreamResponse> {
     let message = request["messages"]
         .as_array()?
         .iter()
         .rev()
         .find(|message| message["role"] == "user")?;
+    let checkpoint = |text: &str| text.trim() == compaction_request_prompt();
+    if options.profile
+        && match &message["content"] {
+            Value::String(text) => checkpoint(text),
+            Value::Array(parts) => parts
+                .iter()
+                .any(|part| part["text"].as_str().is_some_and(checkpoint)),
+            _ => false,
+        }
+    {
+        return Some(StreamResponse::text(history_checkpoint()));
+    }
     let sequence = |text: &str| text.strip_prefix(INPUT_PREFIX)?.parse::<usize>().ok();
     let turn = match &message["content"] {
         Value::String(text) => sequence(text),
@@ -573,6 +605,27 @@ fn history_options_validate_explicit_qualification_scope() {
 }
 
 #[test]
+fn history_profile_answers_compaction_separately_from_user_turns() {
+    let options = Options::parse(Some("1000"), Some("1")).unwrap();
+    let checkpoint = history_checkpoint();
+    gents_loop::compaction::summary::parse_fallback_checkpoint(&checkpoint).unwrap();
+    for content in [
+        json!(compaction_request_prompt()),
+        json!([{"type":"text","text":compaction_request_prompt()}]),
+    ] {
+        let request = json!({"messages":[
+            {"role":"user","content":"History fixture turn 985"},
+            {"role":"user","content":content}
+        ]});
+        assert_eq!(
+            reply(&request, options),
+            Some(StreamResponse::text(checkpoint.clone()))
+        );
+        assert!(reply(&request, Options::parse(None, None).unwrap()).is_none());
+    }
+}
+
+#[test]
 fn history_profile_can_answer_one_followup_after_the_seeded_turns() {
     let options = Options::parse(None, None).unwrap();
     let request = |turn| json!({"messages":[{"role":"user","content":format!("History fixture turn {turn}")}]});
@@ -622,7 +675,10 @@ fn history_profile_replaces_stale_success_before_seeding_and_preserves_failure()
     let root = tempfile::tempdir()?;
     let report = artifacts.path().join("editor-history-profile.json");
     std::fs::write(&report, r#"{"complete":true,"seededTurns":120}"#)?;
+    let stale = artifacts.path().join("editor-history-seed-failure.json");
+    std::fs::write(&stale, "previous failure")?;
     let evidence = ProfileEvidence::begin(artifacts.path().to_owned())?;
+    assert!(!stale.exists());
     let started: Value = serde_json::from_slice(&std::fs::read(&report)?)?;
     assert_eq!(started["complete"], false);
     assert!(started.get("seededTurns").is_none());
