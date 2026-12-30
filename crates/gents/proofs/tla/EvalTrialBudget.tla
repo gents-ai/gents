@@ -33,6 +33,7 @@ CONSTANTS
   DispatchOnWaiterDrop,        \* TRUE: `BudgetAcquireFuture::drop` calls `dispatch()`
   ReturnPermitOnDropAfterSend, \* TRUE: dropped `TrialPermit` returns permits
   RecheckOutageEnabled,        \* TRUE: `execute_trial` re-checks `provider.is_suspected()`
+  ReadmitOnSuspect,            \* TRUE: suspected permit holder returns to `idle` (`admit`) instead of `stopped`
   PooledPriorityEnabled,       \* TRUE: `highQueue` is served before `normalQueue`
   AllowOutage,                 \* TRUE: `w1` may suspect an outage before releasing permit
   AllowCancel,                 \* TRUE: `w2` may be cancelled before or after send
@@ -43,6 +44,7 @@ CONSTANTS
 ASSUME /\ DispatchOnWaiterDrop \in BOOLEAN
        /\ ReturnPermitOnDropAfterSend \in BOOLEAN
        /\ RecheckOutageEnabled \in BOOLEAN
+       /\ ReadmitOnSuspect \in BOOLEAN
        /\ PooledPriorityEnabled \in BOOLEAN
        /\ AllowOutage \in BOOLEAN
        /\ AllowCancel \in BOOLEAN
@@ -103,33 +105,27 @@ FilterLive(q, st) ==
 DispatchOnce(avail, hq, nq, st) ==
   LET hq1 == FilterLive(hq, st)
       nq1 == FilterLive(nq, st)
-  IN IF PooledPriorityEnabled
-     THEN IF hq1 # <<>> /\ avail >= Need(Head(hq1))
-          THEN [avail |-> avail - Need(Head(hq1)),
-                hq |-> Tail(hq1),
-                nq |-> nq1,
-                st |-> [st EXCEPT ![Head(hq1)] = "sent"],
-                bypassed |-> FALSE]
-          ELSE IF hq1 = <<>> /\ nq1 # <<>> /\ avail >= Need(Head(nq1))
-          THEN [avail |-> avail - Need(Head(nq1)),
-                hq |-> hq1,
-                nq |-> Tail(nq1),
-                st |-> [st EXCEPT ![Head(nq1)] = "sent"],
-                bypassed |-> FALSE]
-          ELSE [avail |-> avail, hq |-> hq1, nq |-> nq1, st |-> st, bypassed |-> FALSE]
-     ELSE IF nq1 # <<>> /\ avail >= Need(Head(nq1))
-          THEN [avail |-> avail - Need(Head(nq1)),
-                hq |-> hq1,
-                nq |-> Tail(nq1),
-                st |-> [st EXCEPT ![Head(nq1)] = "sent"],
-                bypassed |-> (hq1 # <<>>)]
-          ELSE IF hq1 # <<>> /\ avail >= Need(Head(hq1))
-          THEN [avail |-> avail - Need(Head(hq1)),
-                hq |-> Tail(hq1),
-                nq |-> nq1,
-                st |-> [st EXCEPT ![Head(hq1)] = "sent"],
-                bypassed |-> FALSE]
-          ELSE [avail |-> avail, hq |-> hq1, nq |-> nq1, st |-> st, bypassed |-> FALSE]
+      pick ==
+        IF PooledPriorityEnabled
+        THEN IF hq1 # <<>> /\ avail >= Need(Head(hq1))
+             THEN [who |-> Head(hq1), hq |-> Tail(hq1), nq |-> nq1]
+             ELSE IF hq1 = <<>> /\ nq1 # <<>> /\ avail >= Need(Head(nq1))
+             THEN [who |-> Head(nq1), hq |-> hq1, nq |-> Tail(nq1)]
+             ELSE [who |-> "none", hq |-> hq1, nq |-> nq1]
+        ELSE IF nq1 # <<>> /\ avail >= Need(Head(nq1))
+             THEN [who |-> Head(nq1), hq |-> hq1, nq |-> Tail(nq1)]
+             ELSE IF hq1 # <<>> /\ avail >= Need(Head(hq1))
+             THEN [who |-> Head(hq1), hq |-> Tail(hq1), nq |-> nq1]
+             ELSE [who |-> "none", hq |-> hq1, nq |-> nq1]
+      eligiblePooled == hq1 # <<>> /\ avail >= Need(Head(hq1))
+      bypassed == pick.who # "none" /\ Priority(pick.who) = "normal" /\ eligiblePooled
+  IN IF pick.who = "none"
+     THEN [avail |-> avail, hq |-> pick.hq, nq |-> pick.nq, st |-> st, bypassed |-> FALSE]
+     ELSE [avail |-> avail - Need(pick.who),
+           hq |-> pick.hq,
+           nq |-> pick.nq,
+           st |-> [st EXCEPT ![pick.who] = "sent"],
+           bypassed |-> bypassed]
 
 Dispatch(avail, hq, nq, st) ==
   LET r1 == DispatchOnce(avail, hq, nq, st)
@@ -228,7 +224,8 @@ CancelAfterSend ==
 EnterExecution(a) ==
   /\ state[a] = "holding"
   /\ IF providerStatus # "healthy" /\ RecheckOutageEnabled
-     THEN LET st1 == [state EXCEPT ![a] = "idle"]
+     THEN LET nextState == IF ReadmitOnSuspect THEN "idle" ELSE "stopped"
+              st1 == [state EXCEPT ![a] = nextState]
               res == Dispatch(available + Need(a), highQueue, normalQueue, st1)
           IN /\ available' = res.avail
              /\ highQueue' = res.hq
@@ -272,11 +269,13 @@ FinishWithOutage ==
 
 ProviderRecover ==
   /\ providerStatus = "suspected"
+  /\ \E a \in Actors : state[a] = "idle"
   /\ providerStatus' = "healthy"
   /\ UNCHANGED <<available, normalQueue, highQueue, state, outageTriggered, ranAfterOutage, normalBypassedPooled>>
 
 ProviderConfirmDown ==
   /\ providerStatus = "suspected"
+  /\ \E a \in Actors : state[a] = "idle"
   /\ providerStatus' = "down"
   /\ UNCHANGED <<available, normalQueue, highQueue, state, outageTriggered, ranAfterOutage, normalBypassedPooled>>
 
@@ -303,6 +302,10 @@ Spec ==
 
 AllLiveActorsFinish ==
   <>(\A a \in Actors : state[a] \in {"done", "cancelled", "stopped"})
+
+RecoveredActorsFinishDone ==
+  ([](providerStatus # "down")) =>
+    <>(\A a \in Actors : state[a] \in {"done", "cancelled"})
 
 LiveActorsFinishAfterW2Cancel ==
   (state["w2"] = "cancelled") ~> (\A a \in Actors : state[a] \in {"done", "cancelled", "stopped"})

@@ -249,14 +249,19 @@ async fn observe_async_sources(access: &ConfigAccess, scope: &TrialScope) -> Res
     classify_async_sources(&response)
 }
 
+enum CallbackLookup<'a> {
+    Unique(&'a Value),
+    Ambiguous,
+}
+
 fn failed_callback_invocation_is_final(
-    callbacks_by_id: &RapidHashMap<&str, &Value>,
+    callbacks_by_id: &RapidHashMap<&str, CallbackLookup<'_>>,
     row: &Value,
 ) -> bool {
     let Some(callback_id) = row.get("callback_id").and_then(Value::as_str) else {
         return false;
     };
-    let Some(handler_raw) = callbacks_by_id.get(callback_id) else {
+    let Some(CallbackLookup::Unique(handler_raw)) = callbacks_by_id.get(callback_id) else {
         return false;
     };
     let Ok(handler) = serde_json::from_value::<CallbackHandler>((*handler_raw).clone()) else {
@@ -316,14 +321,21 @@ fn classify_async_sources(response: &Value) -> Result<(bool, bool)> {
     }
 
     if !has_slow && !callback_invocations.is_empty() {
-        let callbacks_by_id: RapidHashMap<&str, &Value> = callbacks
-            .iter()
-            .filter_map(|row| {
-                let id = row.get("callback_id").and_then(Value::as_str)?;
-                let handler = row.get("handler")?;
-                Some((id, handler))
-            })
-            .collect();
+        let mut callbacks_by_id: RapidHashMap<&str, CallbackLookup<'_>> =
+            RapidHashMap::with_capacity_and_hasher(callbacks.len(), Default::default());
+        for row in callbacks {
+            let Some(id) = row.get("callback_id").and_then(Value::as_str) else {
+                continue;
+            };
+            let entry = match row.get("handler") {
+                Some(handler) => CallbackLookup::Unique(handler),
+                None => CallbackLookup::Ambiguous,
+            };
+            callbacks_by_id
+                .entry(id)
+                .and_modify(|existing| *existing = CallbackLookup::Ambiguous)
+                .or_insert(entry);
+        }
         for row in callback_invocations {
             match row.get("lifecycle_state").and_then(Value::as_str) {
                 Some("succeeded" | "denied") => {}
@@ -705,6 +717,37 @@ mod tests {
             "action_journal": "[]"
         }]);
 
+        let mut duplicate_callback_id_payload = empty_snapshot();
+        duplicate_callback_id_payload["data"]["Callback"] = json!([
+            {
+                "_docID": "cb1",
+                "callback_id": "cb-shared",
+                "handler": {
+                    "kind": "plugin",
+                    "plugin": "test/cb",
+                    "digest": "sha256:0",
+                    "max_attempts": 3
+                }
+            },
+            {
+                "_docID": "cb2",
+                "callback_id": "cb-shared",
+                "handler": {
+                    "kind": "plugin",
+                    "plugin": "test/cb",
+                    "digest": "sha256:0",
+                    "max_attempts": 1
+                }
+            }
+        ]);
+        duplicate_callback_id_payload["data"]["CallbackInvocation"] = json!([{
+            "_docID": "ci1",
+            "callback_id": "cb-shared",
+            "lifecycle_state": "failed",
+            "attempts": 2,
+            "action_journal": "[]"
+        }]);
+
         for slow_payload in [
             with_collection(
                 "Trigger",
@@ -724,6 +767,7 @@ mod tests {
                 json!([{"_docID": "ci1", "callback_id": "missing-cb", "lifecycle_state": "failed", "attempts": 3}]),
             ),
             retryable_failed_payload,
+            duplicate_callback_id_payload,
             with_collection(
                 "CommandTaskRun",
                 json!([{"_docID": "cr1", "state": "pending"}]),
@@ -799,22 +843,22 @@ mod tests {
 
         assert!(settled);
         let history = observed.into_inner();
-        let wake_running = history
+        let wake_idx = history
             .iter()
-            .position(|(_, total, running)| *total == 2 && *running == 1);
-        let wake_finished = wake_running.and_then(|idx| {
+            .position(|(t, total, running)| *t == 20 && *total == 2 && *running == 1);
+        let wake_finished = wake_idx.and_then(|idx| {
             history[idx + 1..]
                 .iter()
-                .position(|(_, total, running)| *total == 2 && *running == 0)
+                .position(|(t, total, running)| *t > 20 && *total == 2 && *running == 0)
                 .map(|offset| idx + 1 + offset)
         });
         assert!(
-            wake_running.is_some(),
-            "Full -> FastEvent transition at t=20s must recheck counts and observe the running wake request; saw {history:?}"
+            wake_idx.is_some(),
+            "Full -> FastEvent transition at t=20s must recheck counts at t=20s and observe the running wake request before waiting again; saw {history:?}"
         );
         assert!(
             wake_finished.is_some(),
-            "settle must wait until the observed wake request completes before settling; saw {history:?}"
+            "settle must wait until the observed wake request completes after t=20s before settling; saw {history:?}"
         );
     }
 
