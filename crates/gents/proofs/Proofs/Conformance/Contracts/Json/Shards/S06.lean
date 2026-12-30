@@ -11,6 +11,7 @@ import Proofs.Conformance.PathNamespace
 import Proofs.Conformance.PluginJobStep
 import Proofs.Conformance.RootCandidates.BashSelection
 import Proofs.Conformance.RootCandidates.StartupAdmission
+import Proofs.Conformance.SessionRecap
 import Proofs.Conformance.SessionReplyPreview
 import Proofs.Conformance.ToolDispatch
 import Proofs.Conformance.ToolTimeouts

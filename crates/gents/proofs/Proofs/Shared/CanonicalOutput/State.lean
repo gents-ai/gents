@@ -19,6 +19,7 @@ inductive AuxiliaryKind where
   | compactionFallback
   | title
   | accessReview
+  | recap
   deriving DecidableEq, Repr
 
 inductive Source where

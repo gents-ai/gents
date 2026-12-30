@@ -398,6 +398,7 @@ fn active_background_request_keeps_interrupt_and_queue_visible_after_public_comp
     };
     let mut header = session();
     header.observation = Some(SessionObservation {
+        recap: None,
         reply_preview: None,
         last_activity_at: "2026-04-21T12:00:01Z".into(),
         preview: Some("person text".into()),
@@ -461,6 +462,7 @@ fn queued_and_folded_observations_retain_the_active_owners_trigger() {
         }
         let mut header = session();
         header.observation = Some(SessionObservation {
+            recap: None,
             reply_preview: None,
             last_activity_at: "2026-04-21T12:00:01Z".into(),
             preview: None,

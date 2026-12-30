@@ -64,9 +64,20 @@ pub struct SessionObservation {
     pub preview: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_preview: Option<String>,
+    /// A short plain-speech summary of where the session stands after its last visible turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recap: Option<SessionRecap>,
     /// An unobserved referenced request must not fall back to an older local request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub latest_request: Option<SessionRequestObservation>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionRecap {
+    pub text: String,
+    pub at: String,
+    pub request_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

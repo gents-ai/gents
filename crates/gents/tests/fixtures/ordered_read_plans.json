@@ -394,6 +394,21 @@
   },
   {
     "read": {
+      "path": "crates/gents-session/src/session/output/sequenced.rs",
+      "collection": "AgentMessage",
+      "arguments": "filter: { $GENTS_session_scope$ }, order: { sequence: DESC }, limit: 1"
+    },
+    "bindings": [
+      {
+        "session_scope": "@session"
+      },
+      {
+        "session_scope": "@session-absent"
+      }
+    ]
+  },
+  {
+    "read": {
       "path": "crates/gents-session/src/session/message/inspection.rs",
       "collection": "AgentMessage",
       "arguments": "filter: {$GENTS_scope$$GENTS_request_filter$$GENTS_bounds$$GENTS_role$}, order: {sequence: DESC}, limit: $GENTS_0$"

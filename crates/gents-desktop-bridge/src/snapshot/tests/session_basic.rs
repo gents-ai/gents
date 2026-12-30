@@ -8,6 +8,7 @@ fn session(id: &str, node: &str, latest: Option<(&str, RequestLifecycleState)>) 
             source: SessionTitleSource::User,
         }),
         observation: latest.map(|(request_id, lifecycle_state)| SessionObservation {
+            recap: None,
             reply_preview: None,
             last_activity_at: "2026-04-21T12:01:00Z".to_string(),
             preview: Some("follow up question".to_string()),

@@ -114,6 +114,46 @@ fn enter_sends_and_appends_a_sample_reply() {
 }
 
 #[test]
+fn a_recap_draws_faint_after_the_last_turn_until_the_session_moves_on() {
+    let mut app = with_sample_session(App::new(Vim, 132, 36));
+    app.tabs[app.active].session = Some("s1".to_string());
+    let recap = "Parser fixed. Next, say whether to ship.";
+    app.apply(Update::Recap {
+        session: "s1".to_string(),
+        recap: Some(recap.to_string()),
+    });
+
+    let (row, column) = find(&screen(&app), recap).expect("the recap shows");
+    assert_eq!(buffer(&app)[(column, row)].fg, theme::FAINT);
+    let rows = app.conversation_rows(80);
+    let last = rows.last().expect("conversation rows");
+    assert_eq!((last.0.as_str(), last.1), (recap, Tone::Faint));
+
+    app.apply(Update::Opened {
+        session: "s1".to_string(),
+        lines: Vec::new(),
+    });
+    assert_eq!(find(&screen(&app), recap), None);
+    assert!(app
+        .conversation_rows(80)
+        .iter()
+        .all(|(_, tone)| *tone != Tone::Faint));
+
+    app.apply(Update::Recap {
+        session: "s1".to_string(),
+        recap: Some(recap.to_string()),
+    });
+    press(&mut app, "i");
+    type_text(&mut app, "ship it");
+    press(&mut app, "enter");
+    assert_eq!(
+        find(&screen(&app), recap),
+        None,
+        "a sent message outdates it"
+    );
+}
+
+#[test]
 fn enter_sends_a_draft_with_text_from_the_box_as_typed() {
     let mut app = App::new(Vim, 132, 36);
     type_text(&mut app, "   ");

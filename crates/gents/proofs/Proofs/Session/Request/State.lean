@@ -9,6 +9,8 @@ inductive RequestPurpose where
   | normal
   | titleAudit
   | accessReview
+  /-- A short summary of where a session stands after a completed turn; audit-only like a title. -/
+  | recap
   deriving DecidableEq, Repr
 
 namespace RequestPurpose
@@ -17,11 +19,13 @@ def toWire : RequestPurpose → String
   | .normal => "normal"
   | .titleAudit => "title-audit"
   | .accessReview => "access-review"
+  | .recap => "recap"
 
 def fromWire? : String → Option RequestPurpose
   | "normal" => some .normal
   | "title-audit" => some .titleAudit
   | "access-review" => some .accessReview
+  | "recap" => some .recap
   | _ => none
 
 theorem fromWire_toWire (purpose : RequestPurpose) :
@@ -32,7 +36,7 @@ theorem missing_purpose_is_not_normal : fromWire? "" = none := by rfl
 
 def isAuxiliary : RequestPurpose → Bool
   | .normal => false
-  | .titleAudit | .accessReview => true
+  | .titleAudit | .accessReview | .recap => true
 
 end RequestPurpose
 

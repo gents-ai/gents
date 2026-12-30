@@ -603,6 +603,11 @@ impl App {
                     self.read_tree();
                 }
             }
+            Update::Recap { session, recap } => {
+                if let Some(tab) = self.showing(&session) {
+                    tab.recap = recap;
+                }
+            }
             Update::Context { session, context } => {
                 if let Some(tab) = self.showing(&session) {
                     tab.context = Some(context);
@@ -874,8 +879,9 @@ impl App {
         };
         tab.reopen(lines);
         tab.opening = None;
-        // The source tells the prompts again after each open.
+        // The source tells the prompts and the recap again after each open.
         tab.prompts.clear();
+        tab.recap = None;
         self.settle();
         // Opening left an empty tab in input mode; a user who has acted since keeps their mode.
         let active = &self.tabs[self.active];
@@ -1900,6 +1906,7 @@ impl App {
         tab.starting = tab.session.is_none();
         tab.input.clear();
         tab.scroll = 0;
+        tab.recap = None;
         let intent = match sending {
             Sending::Text => self.compose(self.active, text, images, false),
             Sending::Steer => self.compose(self.active, text, images, true),

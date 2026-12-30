@@ -178,7 +178,7 @@ issuance is signed by that agent; the Node DID remains routing and peer admissio
 def runtimeRequesterScope (request : AgentRequestSemantics)
     (evidence : RuntimeInternalEvidence) : Did :=
   match request.purpose with
-  | .titleAudit | .accessReview => request.agentDid
+  | .titleAudit | .accessReview | .recap => request.agentDid
   | .normal => evidence.sessionScope.getD request.agentDid
 
 def exactRuntimeInternalEvidence
@@ -259,7 +259,7 @@ def requestPurposeAllowed
     (runtimeEvidence : Option RuntimeInternalEvidence) : Prop :=
   match request.purpose with
   | .normal => True
-  | .titleAudit | .accessReview => auxiliaryPurposeAllowed request admission runtimeEvidence
+  | .titleAudit | .accessReview | .recap => auxiliaryPurposeAllowed request admission runtimeEvidence
 
 instance (request : AgentRequestSemantics) (admission : AgentRequestAdmission)
     (runtimeEvidence : Option RuntimeInternalEvidence) :
@@ -267,7 +267,7 @@ instance (request : AgentRequestSemantics) (admission : AgentRequestAdmission)
   cases hpurpose : request.purpose with
   | normal =>
     simpa [requestPurposeAllowed, hpurpose] using (inferInstance : Decidable True)
-  | titleAudit | accessReview =>
+  | titleAudit | accessReview | recap =>
     cases runtimeEvidence with
     | none =>
       simpa [requestPurposeAllowed, hpurpose, auxiliaryPurposeAllowed] using

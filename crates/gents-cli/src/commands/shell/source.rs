@@ -892,6 +892,8 @@ struct Chat {
     queue: Option<PendingQueueSnapshot>,
     /// What its tab was last told of the queue, none before the first.
     queued: Option<Vec<Queued>>,
+    /// The recap its tab was last told, none before the first.
+    recap: Option<String>,
 }
 
 /// One message the source submitted successfully.
@@ -2426,6 +2428,7 @@ impl Source {
         };
         if published {
             self.tell_sessions();
+            self.tell_recaps();
             self.tell_turns();
         }
         for session in read.sessions {
@@ -2572,6 +2575,25 @@ impl Source {
         if listed != self.listed {
             self.listed = listed.clone();
             self.tell(Update::Sessions(listed));
+        }
+    }
+
+    /// Each open session's recap, when it differs from what its tab was last told.
+    fn tell_recaps(&mut self) {
+        let snapshot = self.store.snapshot();
+        let mut changed = Vec::new();
+        for (session, chat) in &mut self.chats {
+            let recap = items::recap(&snapshot, &self.principal, session);
+            if chat.recap != recap {
+                chat.recap = recap.clone();
+                changed.push(Update::Recap {
+                    session: session.clone(),
+                    recap,
+                });
+            }
+        }
+        for update in changed {
+            self.tell(update);
         }
     }
 
@@ -2778,6 +2800,7 @@ impl Source {
         chat.opened += 1;
         chat.queue = None;
         chat.queued = None;
+        chat.recap = None;
         chat.requester = requester;
         chat.next = transcript.next;
         chat.turn = turn.clone();
@@ -2822,6 +2845,7 @@ impl Source {
             });
         }
         self.tell_queue(&session, read.queue);
+        self.tell_recaps();
         // A new tab shows no prompts until it is told them.
         self.told.remove(&session);
         self.tell_prompts();

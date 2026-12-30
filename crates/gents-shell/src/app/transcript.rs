@@ -242,6 +242,8 @@ pub struct Tab {
     /// Up on the box's first line walking your sent messages.
     pub(crate) walk: Option<Walk>,
     pub context: Option<Context>,
+    /// Where the session stands after its last turn, drawn faint after the conversation.
+    pub recap: Option<String>,
     /// While the box runs a shell command: the message draft set aside, which takes each
     /// finished command's badge until the box holds a message again.
     pub shell: Option<Lines>,
@@ -331,6 +333,7 @@ impl Tab {
             open: RapidHashSet::new(),
             walk: None,
             context: None,
+            recap: None,
             shell: None,
             runs: Vec::new(),
             wrapped: Wrapped::default(),
@@ -581,6 +584,12 @@ impl Tab {
         rows.extend(cards.flat_map(|(_, card)| card).map(card_row));
         runs.extend(self.runs.iter().filter(|run| !self.anchored(run)));
         run_rows(runs, width, &mut rows);
+        if let Some(recap) = &self.recap {
+            let shown = joined_rows(recap, usize::from(width)).into_iter();
+            rows.extend(
+                shown.map(|(row, join)| (row, Tone::Faint, None, Marks::new(), join, None)),
+            );
+        }
         rows
     }
 

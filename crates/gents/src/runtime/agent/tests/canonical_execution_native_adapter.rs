@@ -1521,7 +1521,9 @@ impl NativeCanonicalExecutionAdapter {
                     );
                     None
                 }
-                RequestPurpose::TitleAudit | RequestPurpose::AccessReview => {
+                RequestPurpose::TitleAudit
+                | RequestPurpose::AccessReview
+                | RequestPurpose::Recap => {
                     let binding = seed
                         .title_binding
                         .as_ref()
@@ -2860,6 +2862,9 @@ impl NativeCanonicalExecution {
                     }
                     wire::AuxiliaryKind::AccessReview => {
                         gents_protocol::rendered_request::CaptureScopeKind::AccessReview
+                    }
+                    wire::AuxiliaryKind::Recap => {
+                        gents_protocol::rendered_request::CaptureScopeKind::Recap
                     }
                 },
                 *scope,

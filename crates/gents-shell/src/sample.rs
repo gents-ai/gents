@@ -26,6 +26,8 @@ pub enum Tone {
     You,
     /// An agent's prose.
     Reply,
+    /// Dimmed text the conversation does not say: the session's recap.
+    Faint,
     /// A row of a reply's code block: on a tinted block across the conversation.
     Code,
     /// A changed file in the conversation, which opens that file's diff.

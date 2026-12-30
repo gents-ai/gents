@@ -86,6 +86,8 @@ pub enum CaptureScopeKind {
     OneShot,
     /// A workspace access review with audit-only output.
     AccessReview,
+    /// A short session recap of the completed turn.
+    Recap,
 }
 
 impl CaptureScopeKind {
@@ -97,6 +99,7 @@ impl CaptureScopeKind {
             Self::Title => "title",
             Self::OneShot => "oneshot",
             Self::AccessReview => "access_review",
+            Self::Recap => "recap",
         }
     }
 
@@ -108,6 +111,7 @@ impl CaptureScopeKind {
             "title" => Some(Self::Title),
             "oneshot" => Some(Self::OneShot),
             "access_review" => Some(Self::AccessReview),
+            "recap" => Some(Self::Recap),
             _ => None,
         }
     }
@@ -117,6 +121,7 @@ impl CaptureScopeKind {
         match self {
             Self::Title => RequestPurpose::TitleAudit,
             Self::AccessReview => RequestPurpose::AccessReview,
+            Self::Recap => RequestPurpose::Recap,
             Self::Inference | Self::Compaction | Self::CompactionFallback | Self::OneShot => {
                 RequestPurpose::Normal
             }

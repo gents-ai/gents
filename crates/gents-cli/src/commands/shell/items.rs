@@ -67,6 +67,20 @@ pub(super) fn sessions(store: &ClientStore, node: &str, today: NaiveDate) -> Vec
         .collect()
 }
 
+/// Where `session` stands after its latest turn, once that turn has its recap.
+pub(super) fn recap(store: &ClientStore, node: &str, session: &str) -> Option<String> {
+    store
+        .sessions
+        .iter()
+        .filter(|row| row.node_did == node && row.session_id == session)
+        .find_map(|row| {
+            let observation = row.observation.as_ref()?;
+            let recap = observation.recap.as_ref()?;
+            let latest = observation.latest_request.as_ref()?;
+            (latest.request_id == recap.request_id).then(|| recap.text.clone())
+        })
+}
+
 /// The session's title, or the first line of `preview`.
 fn session_title(title: Option<&String>, preview: Option<&str>) -> String {
     let previewed = preview.and_then(|text| text.lines().next());
@@ -1131,6 +1145,37 @@ mod tests {
             (listed[0].agent.as_str(), listed[0].tab.as_str()),
             ("a", "fix login")
         );
+    }
+
+    #[test]
+    fn a_recap_shows_only_while_its_turn_is_the_latest() {
+        let observed = |latest: &str| {
+            json!({ "observation": { "last_activity_at": noon(today()),
+                "latest_request": { "request_doc_id": format!("bae-{latest}"),
+                    "request_id": latest, "lifecycle_state": "completed" },
+                "recap": { "text": "Parser fixed. Next, say whether to ship.",
+                    "at": noon(today()), "request_id": "r1" } } })
+        };
+        let store = |latest: &str| {
+            ClientStore::from_rows(ClientStoreRows {
+                sessions: vec![
+                    session("s1", &noon(today()), observed(latest)),
+                    session("s2", &noon(today()), json!({})),
+                ],
+                ..Default::default()
+            })
+        };
+
+        assert_eq!(
+            recap(&store("r1"), "n", "s1").as_deref(),
+            Some("Parser fixed. Next, say whether to ship.")
+        );
+        assert_eq!(
+            recap(&store("r2"), "n", "s1"),
+            None,
+            "a newer turn hides the recap of the one before"
+        );
+        assert_eq!(recap(&store("r1"), "n", "s2"), None);
     }
 
     #[test]

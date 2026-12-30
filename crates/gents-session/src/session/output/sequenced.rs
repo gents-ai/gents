@@ -65,6 +65,26 @@ pub(in crate::session) async fn load_sequenced_messages(
     .await
 }
 
+/// The session's newest canonical sequence, read without decoding any message.
+pub(in crate::session) async fn newest_sequence_using(
+    access: ReadAccess<'_, '_>,
+    session_id: &str,
+    node_did: &str,
+    requester_did: Option<&str>,
+) -> Result<Option<u32>> {
+    let session_scope = filed_session_scope_filter(node_did, session_id, requester_did);
+    let query = format!(
+        "{{ AgentMessage(filter: {{ {session_scope} }}, order: {{ sequence: DESC }}, limit: 1) {{ sequence }} }}"
+    );
+    let response = access.query(&query, "load_newest_message_sequence").await?;
+    response
+        .pointer("/data/AgentMessage/0/sequence")
+        .and_then(serde_json::Value::as_u64)
+        .map(u32::try_from)
+        .transpose()
+        .context("newest canonical sequence exceeds u32")
+}
+
 pub async fn load_sequenced_messages_using(
     access: ReadAccess<'_, '_>,
     session_id: &str,

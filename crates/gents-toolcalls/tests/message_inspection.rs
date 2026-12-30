@@ -291,6 +291,7 @@ async fn trigger_worker_inspection_reads_canonical_output_status_and_goal() {
         Some(signer.did()),
     );
     let observation = gents_protocol::session::SessionObservation {
+        recap: None,
         reply_preview: None,
         last_activity_at: chrono::Utc::now().to_rfc3339(),
         preview: None,

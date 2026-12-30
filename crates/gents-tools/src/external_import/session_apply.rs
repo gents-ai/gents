@@ -960,6 +960,7 @@ async fn update_session_metadata_in_txn(
             .find(|turn| turn.role == gents_protocol::output::MessageRole::Assistant)
             .map(|turn| super::adapters::truncate_chars(&turn.text, 200));
         let observation = SessionObservation {
+            recap: None,
             last_activity_at: session.ended_at.clone(),
             preview,
             reply_preview,

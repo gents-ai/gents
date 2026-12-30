@@ -1165,8 +1165,10 @@ pub(super) fn token_usage_for_rows(
     let title_audit_docs: rapidhash::RapidHashSet<&str> = requests
         .iter()
         .filter(|request| {
-            request.purpose.as_deref()
-                == Some(gents_protocol::request_admission::RequestPurpose::TitleAudit.as_str())
+            use gents_protocol::request_admission::RequestPurpose;
+            [RequestPurpose::TitleAudit, RequestPurpose::Recap]
+                .iter()
+                .any(|purpose| request.purpose.as_deref() == Some(purpose.as_str()))
         })
         .map(|request| request.doc_id.as_str())
         .collect();

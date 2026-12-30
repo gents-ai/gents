@@ -5,6 +5,7 @@ fn stale_session(state: RequestLifecycleState) -> AgentSession {
     AgentSession {
         agent_did: "amy-default".into(),
         observation: Some(SessionObservation {
+            recap: None,
             reply_preview: None,
             last_activity_at: "2026-04-21T12:02:00Z".into(),
             preview: Some("done".into()),
