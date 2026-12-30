@@ -127,22 +127,18 @@ impl PackInstaller {
                     &classified.movable_tools,
                 )
             });
-            let next_call = classified
-                .blocking
-                .first()
-                .map(|conflict| {
-                    json!({
-                        "argv": ["tools", "get"],
-                        "options": {"agent": conflict.agent},
-                    })
+            let next_call = classified.blocking.first().map(|conflict| {
+                json!({
+                    "argv": ["tools", "get"],
+                    "options": {"agent": conflict.agent},
                 })
-                .or_else(|| apply_with.clone());
+            });
             return ordered! {
                 "ready": ready, "committed": false,
                 "installed": preview_installed,
-                "note": ready.then_some("Preview only — no changes are applied until you run next_call."),
-                "next_call": next_call,
+                "note": ready.then_some("Preview only — no changes are applied until you run apply_with."),
                 "apply_with": apply_with,
+                "next_call": next_call,
                 "installation_blockers": blockers,
                 "pin_conflicts": (!classified.rows.is_empty()).then_some(&classified.rows),
                 "edited_documents": edited_documents,

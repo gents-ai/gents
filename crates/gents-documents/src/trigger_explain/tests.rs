@@ -822,13 +822,35 @@ async fn explain_reports_command_task_fire_without_blaming_acp() -> Result<()> {
         })
         .await?;
     assert_eq!(step(&sched_explanation, "task")["status"], json!("passed"));
+    assert_eq!(
+        step(&sched_explanation, "request")["status"],
+        json!("not_checked")
+    );
     assert!(
-        !sched_explanation.answer.contains("ACP")
+        step(&sched_explanation, "request")["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("command tasks"),
+        "{}",
+        sched_explanation.metadata
+    );
+    assert!(
+        sched_explanation.answer.contains("command task")
+            && sched_explanation.answer.contains("fired")
+            && !sched_explanation.answer.contains("ACP")
+            && !sched_explanation.answer.contains("Pass a source document"),
+        "{}",
+        sched_explanation.answer
+    );
+    assert!(
+        sched_explanation.how_to_proceed.contains("CommandTaskRun")
+            && !sched_explanation
+                .how_to_proceed
+                .contains("request and session IDs")
             && !sched_explanation
                 .how_to_proceed
                 .contains("AgentSession#reader"),
-        "{} | {}",
-        sched_explanation.answer,
+        "{}",
         sched_explanation.how_to_proceed
     );
 

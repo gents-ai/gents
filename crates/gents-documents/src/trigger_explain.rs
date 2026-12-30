@@ -711,10 +711,18 @@ pub async fn explain_trigger_in_txn(
         }
     }
 
-    let mut delivered = format!(
-        "Trigger {trigger_id} is healthy; last status {}. Pass a source document to trace one delivery.",
-        observation.last_status.as_deref().unwrap_or("none")
-    );
+    let mut delivered = if is_command_task && fire_scope.is_none() {
+        format!(
+            "Trigger {trigger_id} is healthy (command task); last status {} (fire_count {}).",
+            observation.last_status.as_deref().unwrap_or("none"),
+            observation.fire_count
+        )
+    } else {
+        format!(
+            "Trigger {trigger_id} is healthy; last status {}. Pass a source document to trace one delivery.",
+            observation.last_status.as_deref().unwrap_or("none")
+        )
+    };
     match &request_id {
         Some(id) => {
             let filed = gents_protocol::session::filed_under_filter(
@@ -783,6 +791,12 @@ pub async fn explain_trigger_in_txn(
                 "cannot follow request because no readable TriggerFire receipt was found for this caller",
             );
         }
+        None if is_command_task => {
+            trace.not_checked(
+                "request",
+                "command tasks run directly on the node and do not create an AgentRequest",
+            );
+        }
         None => trace.not_checked("request", "no admitted fire to follow"),
     }
 
@@ -792,6 +806,9 @@ pub async fn explain_trigger_in_txn(
         }
         UnreceiptedFire::AgentReceiptUnavailable => {
             "The trigger recorded a fire, so do not treat the missing receipt as a missed fire. A likely cause is ACP visibility on the target agent/session; verify the trigger's downstream output directly, or ask the tenant owner or operator for Agent#reader or AgentSession#reader to inspect the receipt and session."
+        }
+        UnreceiptedFire::None if is_command_task => {
+            "Command tasks run directly on the node without creating an AgentRequest or AgentSession; inspect the Trigger's last_run or CommandTaskRun records/logs to check command execution."
         }
         UnreceiptedFire::None => {
             "Nothing is blocking delivery; use the request and session IDs to inspect the run."

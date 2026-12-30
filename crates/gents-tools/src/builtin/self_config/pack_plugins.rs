@@ -59,16 +59,12 @@ impl PackInstaller {
                     &classified.movable_tools,
                 )
             });
-            let next_call = classified
-                .blocking
-                .first()
-                .map(|conflict| {
-                    json!({
-                        "argv": ["tools", "get"],
-                        "options": {"agent": conflict.agent},
-                    })
+            let next_call = classified.blocking.first().map(|conflict| {
+                json!({
+                    "argv": ["tools", "get"],
+                    "options": {"agent": conflict.agent},
                 })
-                .or_else(|| apply_with.clone());
+            });
             let installed = plan
                 .installed
                 .map(serde_json::to_value)
@@ -79,10 +75,10 @@ impl PackInstaller {
                 "committed": false,
                 "ready": ready,
                 "installed": installed,
-                "note": ready.then_some("Preview only — no changes are applied until you run next_call."),
+                "note": ready.then_some("Preview only — no changes are applied until you run apply_with."),
                 "operation": verb,
-                "next_call": next_call,
                 "apply_with": apply_with,
+                "next_call": next_call,
                 "operator_action": (!plan.blockers.is_empty()).then_some("Resolve installation_blockers through their existing owners. Plugin authority or increased limits require operator approval of this exact artifact through the plugin grant owner; model input cannot grant it. Repeat this pinned preview after approval."),
                 "installation_blockers": plan.blockers,
                 "pin_conflicts": (!classified.rows.is_empty()).then_some(&classified.rows),

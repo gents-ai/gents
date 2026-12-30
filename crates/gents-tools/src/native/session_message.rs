@@ -376,12 +376,12 @@ impl Tool for AgentTool {
             .collect();
         let description = if can_new {
             format!(
-                "Delegate to and control agent sessions. Pass argv=[VERB, ...args] and optional options. Verbs: {}. new/message run in background; end turn for answer. {AGENT_TARGET_WIRING_HINT}",
+                "Delegate to and control agent sessions. Pass argv=[VERB, ...args] and options. Verbs: {}. new/message run in background; end turn for answer. {AGENT_TARGET_WIRING_HINT}",
                 verbs.join(", ")
             )
         } else {
             format!(
-                "Control and inspect agent sessions. Pass argv=[VERB, ...args] and optional options. Verbs: {}. message runs in background; end turn for answer. {AGENT_TARGET_WIRING_HINT}",
+                "Control and inspect agent sessions. Pass argv=[VERB, ...args] and options. Verbs: {}. message runs in background; end turn for answer. {AGENT_TARGET_WIRING_HINT}",
                 verbs.join(", ")
             )
         };
@@ -602,9 +602,7 @@ mod tests {
         assert_eq!(agent_def.name, AGENT_TOOL_NAME);
         assert!(agent_def.description.contains("targets: engineer"));
         assert!(
-            agent_def
-                .description
-                .contains("create an agent-target for it and add it to Tools.agents.target_ids"),
+            agent_def.description.contains(AGENT_TARGET_WIRING_HINT),
             "{}",
             agent_def.description
         );
