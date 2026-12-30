@@ -122,16 +122,13 @@ export function SelectedPendingTray({
   const queued = useMemo(
     () =>
       pending
-        ? [
-            ...pendingInputs(
-              pending,
-              published,
-              localQueued && local?.sessionId === pending.sessionId ? local : null,
-            ),
-            ...nextTurns(next),
-          ]
+        ? pendingInputs(
+            pending,
+            published,
+            localQueued && local?.sessionId === pending.sessionId ? local : null,
+          )
         : NO_TURNS,
-    [pending, published, localQueued, local, next],
+    [pending, published, localQueued, local],
   );
   if (!pending?.sessionId) return null;
   const { nodeDid, sessionId, latestRequestId, latestRequestDocId } = pending;
@@ -169,6 +166,7 @@ export function SelectedPendingTray({
       key={JSON.stringify([nodeDid, sessionId])}
       resolving={resolving}
       queued={queued}
+      next={next}
       queue={queue}
       onEdit={onEdit}
       onSteer={running ? onSteer : undefined}
@@ -179,7 +177,8 @@ export function SelectedPendingTray({
 }
 
 export function PendingTray({
-  queued,
+  queued = NO_TURNS,
+  next = NO_NEXT,
   resolving,
   queue = null,
   onEdit,
@@ -187,7 +186,9 @@ export function PendingTray({
   editingDocId = null,
   onBeginEdit,
 }: {
-  queued: readonly PendingTurnView[];
+  queued?: readonly PendingTurnView[];
+  /** messages waiting for the one on its way, behind the queue */
+  next?: readonly NextMessage[];
   resolving?: { requestId: string; run: () => Promise<void> } | null;
   queue?: readonly PendingQueueEntryView[] | null;
   onEdit?: (edit: QueueEdit) => Promise<void>;
@@ -195,7 +196,15 @@ export function PendingTray({
   editingDocId?: string | null;
   onBeginEdit?: (entry: PendingQueueEntryView) => void;
 }) {
-  const rows = useMemo(() => pendingRows(queued, queue), [queued, queue]);
+  const rows = useMemo(
+    () => pendingRows([...queued, ...nextTurns(next)], queue),
+    [queued, next, queue],
+  );
+  /* one waiting here leaves for the box or to be sent, not picked up */
+  const handed = useMemo(() => {
+    const here = new Set(next.map((message) => message.id));
+    return rows.filter((row) => !here.has(row.turn.requestId));
+  }, [rows, next]);
   const [busy, setBusy] = useState(false);
   const steeringNow = useRef(false);
   const [steering, setSteering] = useState<string | null>(null);
@@ -288,7 +297,7 @@ export function PendingTray({
     );
   };
   const taken = useTaken(queue, edited);
-  const leaving = useLeavingRows(rows, edited);
+  const leaving = useLeavingRows(handed, edited);
   const reorder = useDragReorder<HTMLDivElement>({
     axis: "y",
     keys: rows.map((row) => row.turn.requestId),

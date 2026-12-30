@@ -243,8 +243,10 @@ export function OpenSessionComposer({
     textarea.current?.focus();
     /* the caret goes after a text the box opened with */
     const caret = window.getSelection();
-    if (textarea.current) caret?.selectAllChildren(textarea.current);
-    caret?.collapseToEnd();
+    if (textarea.current) {
+      caret?.selectAllChildren(textarea.current);
+      caret?.collapseToEnd();
+    }
   }, [focusRequested, blocked, drafts]);
 
   const attachments = useAttachmentDraft(

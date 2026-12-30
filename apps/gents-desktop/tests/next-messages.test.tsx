@@ -114,6 +114,7 @@ async function landed(
 const box = () => screen.getByLabelText("Message");
 const enter = (text: string) => typeText(box(), `${text}{Enter}`);
 const waiting = () => screen.queryAllByTestId("queued-input").map((r) => r.textContent);
+const pickedUp = () => screen.queryByText("Picked up");
 const contents = (sent: ChatSendRequest[]) => sent.map((request) => request.content);
 
 describe("Enter while a message is on its way", () => {
@@ -130,6 +131,8 @@ describe("Enter while a message is on its way", () => {
 
     await landed(app, held);
     expect(contents(sent)).toEqual(["first", "second"]);
+    /* the agent has not taken it up: it is only on its way now */
+    expect(pickedUp()).toBeNull();
     await landed(app, held);
     expect(contents(sent)).toEqual(["first", "second", "third"]);
     expect(composerText(box())).toBe("a fourth, not sent yet");
@@ -160,6 +163,7 @@ describe("Enter while a message is on its way", () => {
     await act(async () => held.shift()!.fail());
     expect(contents(sent)).toEqual(["first"]);
     expect(waiting()).toEqual([]);
+    expect(pickedUp()).toBeNull();
     expect(composerText(box())).toBe("second\n\nthird, half");
   });
 
@@ -248,6 +252,16 @@ describe("Enter while a message is on its way", () => {
     expect(app.drafts.getState().attachments[app.project().draftKey]).toEqual([]);
     await landed(app, held);
     await waitFor(() => expect(sent[1]?.attachments).toEqual([content]));
+  });
+
+  it("gives a message back on New session too, when the first one fails", async () => {
+    const { held } = open(null);
+    await enter("first");
+    await enter("second");
+    await act(async () => held.shift()!.fail());
+    expect(waiting()).toEqual([]);
+    expect(pickedUp()).toBeNull();
+    expect(composerText(box())).toBe("second");
   });
 
   it("goes along to the session that a first message creates", async () => {

@@ -37,7 +37,6 @@ import {
 } from "./composerParts";
 import { GOAL_COMMAND, useAgentChoice, useComposerSend } from "./useComposerSend";
 import { useNextMessages } from "./useNextMessages";
-import { nextTurns } from "@/ui/screens/pendingInputs";
 import { PendingTray } from "@/ui/screens/PendingTray";
 import { GoalDeliveryFeedback } from "./GoalDeliveryFeedback";
 import { ChatDeliveryFeedback } from "./ChatDeliveryFeedback";
@@ -158,8 +157,8 @@ function NewSessionComposer() {
     sendError !== null,
     (message) => void sendNext(message),
   );
-  const waiting = useMemo(() => nextTurns(next), [next]);
   const onItsWay = messageOnItsWay(sendStatus);
+  const waits = onItsWay || next.length > 0;
   const blocked = sendStatus.kind === "disabled" && !onItsWay;
   const attachmentRoot = useRef<HTMLDivElement | null>(null);
   const textarea = useRef<HTMLDivElement | null>(null);
@@ -199,7 +198,7 @@ function NewSessionComposer() {
   });
   return (
     <div>
-      <PendingTray queued={waiting} />
+      <PendingTray next={next} />
       <div
         data-testid="composer"
         ref={attachmentRoot}
@@ -229,7 +228,7 @@ function NewSessionComposer() {
                 goalMode.mode
                   ? (text) => void goalMode.submit(text)
                   : (text) =>
-                      onItsWay
+                      waits
                         ? sendAfter(text, slash.prepare(text))
                         : void send(text, undefined, undefined, slash.prepare(text))
               }

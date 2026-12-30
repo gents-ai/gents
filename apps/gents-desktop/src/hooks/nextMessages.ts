@@ -120,7 +120,10 @@ export function followNextMessages(
     if (!created) return takeBackNext(drafts, from);
     carryDraft(drafts, from, draftKey);
     /* the session's own box takes over from the one being typed in */
-    if (document.activeElement?.closest('[data-slot="composer"]'))
+    if (
+      typeof document !== "undefined" &&
+      document.activeElement?.closest('[data-slot="composer"]')
+    )
       focusDraft(drafts, draftKey);
   });
   selection.subscribe((state) => {
