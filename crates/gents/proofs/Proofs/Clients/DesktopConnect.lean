@@ -188,34 +188,57 @@ theorem unanswered_enrollment_is_pending (o : Observation) (serving : o.node = .
 grant derives. -/
 theorem connected_desktop_holds_the_enrollment_grant (s : State) (request desktop : String)
     (o : Observation) (approved : Step.approve ∈ (connect o).steps)
+    (admitted : levelStep s request desktop derived = .admit)
     (fresh : s.receipts.any (·.request == request) = false) (t : Tuple) (d : t ∈ derived) :
     holds (grantsAfter s request desktop o) desktop t = true := by
   unfold grantsAfter
   rw [if_pos (List.contains_iff_mem.mpr approved)]
-  exact approve_derives_all s request desktop fresh t d
+  exact approve_derives_all s request desktop .operator admitted fresh t d
 
 /-- Nothing more: every tuple held after a connect was held before, or is one
-the enrollment grant derives for the desktop. -/
+the operator enrollment grant derives for the desktop. -/
 theorem connect_grants_nothing_more (s : State) (request desktop : String) (o : Observation)
     (a : Held) (h : a ∈ (grantsAfter s request desktop o).held) :
-    a ∈ s.held ∨ (a.subject = desktop ∧ a.tuple ∈ derived) := by
+    a ∈ s.held ∨ (a.subject = desktop ∧ a.tuple ∈ Level.operator.tuples) := by
   unfold grantsAfter at h
   split at h
   · simp only [applyDecision, grant] at h
     split at h
-    · split at h
-      · rename_i r _
-        rcases List.mem_append.mp h with old | new
+    · exact Or.inl h
+    · rename_i admitted
+      simp only [bne_iff_ne, ne_eq, Decidable.not_not] at admitted
+      split at h
+      · split at h
+        · rename_i r live
+          split at h
+          · rcases List.mem_append.mp h with old | new
+            · exact Or.inl old
+            · obtain ⟨t, mem, rfl⟩ := List.mem_map.mp new
+              have hreq : r.requested.contains t = true := by
+                simp only [reissued, List.mem_filter, Bool.and_eq_true] at mem
+                exact mem.2.1.2
+              have inOp : t ∈ Level.operator.tuples := by
+                unfold levelStep at admitted
+                split at admitted
+                · cases admitted
+                · rename_i noDiff
+                  cases hc : Level.operator.tuples.contains t
+                  · exfalso
+                    apply noDiff
+                    have ⟨rmem, rreq, rnotW⟩ := liveReceipt_spec live
+                    refine List.any_eq_true.mpr ⟨r, rmem, ?_⟩
+                    simp only [rreq, rnotW, beq_self_eq_true, Bool.not_false, Bool.and_self,
+                      Bool.true_and, Bool.or_eq_true]
+                    exact Or.inl (List.any_eq_true.mpr ⟨t, List.contains_iff_mem.mp hreq, by
+                      simp only [hc, Bool.not_false]⟩)
+                  · exact List.contains_iff_mem.mp hc
+              exact Or.inr ⟨rfl, inOp⟩
+          · exact Or.inl h
+        · exact Or.inl h
+      · rcases List.mem_append.mp h with old | new
         · exact Or.inl old
         · obtain ⟨t, mem, rfl⟩ := List.mem_map.mp new
-          have keep := (List.mem_filter.mp mem).2
-          simp only [Bool.and_eq_true] at keep
-          exact Or.inr ⟨rfl, List.contains_iff_mem.mp keep.1⟩
-      · exact Or.inl h
-    · rcases List.mem_append.mp h with old | new
-      · exact Or.inl old
-      · obtain ⟨t, mem, rfl⟩ := List.mem_map.mp new
-        exact Or.inr ⟨rfl, (List.mem_filter.mp (List.mem_filter.mp mem).1).1⟩
+          exact Or.inr ⟨rfl, (List.mem_filter.mp (List.mem_filter.mp mem).1).1⟩
   · exact Or.inl h
 
 /-- The node's other subjects, its CLI User and its Agents, hold exactly what
@@ -227,24 +250,28 @@ theorem connect_leaves_other_subjects_untouched (s : State) (request desktop : S
   split
   · simp only [applyDecision, grant]
     split
+    · rfl
     · split
+      · split
+        · split
+          · unfold holds
+            apply Bool.eq_iff_iff.mpr
+            simp only [reissue, List.contains_iff_mem, List.mem_append, List.mem_map]
+            constructor
+            · rintro (old | ⟨u, _, hu⟩)
+              · exact old
+              · exact absurd (congrArg Held.subject hu).symm other
+            · exact Or.inl
+          · rfl
+        · rfl
       · unfold holds
         apply Bool.eq_iff_iff.mpr
-        simp only [reissue, List.contains_iff_mem, List.mem_append, List.mem_map]
+        simp only [List.contains_iff_mem, List.mem_append, List.mem_map]
         constructor
         · rintro (old | ⟨u, _, hu⟩)
           · exact old
           · exact absurd (congrArg Held.subject hu).symm other
         · exact Or.inl
-      · rfl
-    · unfold holds
-      apply Bool.eq_iff_iff.mpr
-      simp only [List.contains_iff_mem, List.mem_append, List.mem_map]
-      constructor
-      · rintro (old | ⟨u, _, hu⟩)
-        · exact old
-        · exact absurd (congrArg Held.subject hu).symm other
-      · exact Or.inl
   · rfl
 
 /-- Connecting again after a connect only makes sure the client runs. -/

@@ -455,6 +455,7 @@ fn export_all(dir: &Path) -> Result<(), String> {
         BackendDisplayState,
         InstalledPacksView,
         JoinRequestView,
+        JoinRequestApprovalLevel,
         JoinRequestDecideRequest,
         JoinRequestDecision,
         JoinRequestDecisionView,
