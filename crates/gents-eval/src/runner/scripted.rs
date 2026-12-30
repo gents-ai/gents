@@ -1,3 +1,4 @@
+use futures::future::BoxFuture;
 use rapidhash::{HashMapExt, RapidHashMap};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Mutex;
@@ -139,7 +140,6 @@ impl Default for ScriptedExecutor {
     }
 }
 
-#[async_trait::async_trait]
 impl TrialExecutor for ScriptedExecutor {
     fn isolation(&self) -> Isolation {
         Isolation::Embedded
@@ -149,33 +149,47 @@ impl TrialExecutor for ScriptedExecutor {
         true
     }
 
-    async fn provider_answers(&self, _spec: &TrialSpec) -> bool {
-        self.provider
-            .lock()
-            .expect("the scripted provider answers")
-            .pop_front()
-            .unwrap_or(true)
+    fn provider_answers<'a>(&'a self, _spec: &'a TrialSpec) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            self.provider
+                .lock()
+                .expect("the scripted provider answers")
+                .pop_front()
+                .unwrap_or(true)
+        })
     }
 
-    async fn provision(&self, spec: &TrialSpec) -> TrialLocator {
-        self.scripted(spec)
-            .map(|evidence| evidence.locator.clone())
-            .unwrap_or_else(unprovisioned)
+    fn provision<'a>(&'a self, spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        Box::pin(async move {
+            self.scripted(spec)
+                .map(|evidence| evidence.locator.clone())
+                .unwrap_or_else(unprovisioned)
+        })
     }
 
-    async fn execute(&self, spec: &TrialSpec, _cancel: CancellationToken) -> TrialEvidence {
-        if let Some(key) = spec.script_key.as_ref() {
-            if let Ok(mut calls) = self.calls.lock() {
-                calls.push(key.clone());
+    fn execute<'a>(
+        &'a self,
+        spec: &'a TrialSpec,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        Box::pin(async move {
+            if let Some(key) = spec.script_key.as_ref() {
+                if let Ok(mut calls) = self.calls.lock() {
+                    calls.push(key.clone());
+                }
             }
-        }
-        self.scripted(spec)
-            .cloned()
-            .unwrap_or_else(|| TrialEvidence::infrastructure(unprovisioned()))
+            self.scripted(spec)
+                .cloned()
+                .unwrap_or_else(|| TrialEvidence::infrastructure(unprovisioned()))
+        })
     }
 
-    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
-        None
+    fn recollect<'a>(
+        &'a self,
+        _at: &'a TrialLocator,
+        _captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        Box::pin(async move { None })
     }
 }
 
