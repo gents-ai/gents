@@ -11,18 +11,22 @@ use super::rolling::{
     deadline_elapsed, largest_fitting_summary_chunk, summarize_checkpoint, summary_chunk,
     RollingSummaryWindow, SummaryChunkPrep,
 };
-use super::summary::{compaction_prompt, format_summary, ContinuationCheckpoint};
+use super::summary::{
+    checkpoint_text, compaction_prompt, format_summary, original_task_section, original_task_text,
+    ContinuationCheckpoint,
+};
 use super::{
-    apply_reduction_decision, bounded_summary, empty_prefix_fallback, fixed_input_tokens,
-    merge_optional_params, pre_split_action, provider_view, rolling_plan_is_valid,
-    rolling_step_input, sanitize_history_for_provider, CompactionError, EmptyPrefixFallback,
-    FileActivity, PreSplitAction, ReductionAdmission, ReductionError, ReductionOptions,
-    ReductionOutcome, ReductionResult, Result, MAX_CLAUDE_GUIDED_SUMMARY_RETRIES,
+    apply_reduction_decision, empty_prefix_fallback, fixed_input_tokens, merge_optional_params,
+    pre_split_action, provider_view, rolling_plan_is_valid, rolling_step_input,
+    sanitize_history_for_provider, CompactionError, EmptyPrefixFallback, FileActivity,
+    PreSplitAction, ReductionAdmission, ReductionError, ReductionOptions, ReductionOutcome,
+    ReductionResult, Result, MAX_CLAUDE_GUIDED_SUMMARY_RETRIES,
     MAX_COMPACTION_SUMMARY_FILE_LIST_MAX, MAX_COMPACTION_SUMMARY_MAX_OUTPUT_TOKENS,
 };
 use crate::provider::model::DynProviderModel;
 use crate::provider_input::budget::{
-    compaction_retention_target, configured_output_ceiling, summary_output_ceiling,
+    checkpoint_reserve, compaction_retention_target, configured_output_ceiling,
+    summary_output_ceiling,
 };
 
 pub trait ReductionEngine: Send + Sync {
@@ -120,10 +124,29 @@ impl ProviderReductionEngine {
         )
     }
 
+    /// The section with the request's own prompt, and its token estimate.
+    fn checkpoint_original_task(
+        &self,
+        options: &ReductionOptions,
+        admission: ReductionAdmission,
+        counter: &crate::provider_input::ProviderInputCounter,
+    ) -> Result<Option<(String, usize)>> {
+        let Some(task) = options.original_task.as_deref() else {
+            return Ok(None);
+        };
+        let tokens = counter
+            .estimate_message_request(&[Message::user(original_task_text(task))])
+            .map_err(CompactionError::ProjectCompactable)?;
+        Ok(
+            original_task_section(task, tokens, admission.effective_input_budget())
+                .map(|section| (section, tokens)),
+        )
+    }
+
     /// The checkpoint's reserve is the summary call's output cap, in output
-    /// tokens. Counted as estimator units it is conservative: replayed as
-    /// input, a summary of that many provider tokens estimates at most that
-    /// many (the ratio is at least one).
+    /// tokens, plus the original task. Counted as estimator units it is
+    /// conservative: replayed as input, a summary of that many provider tokens
+    /// estimates at most that many (the ratio is at least one).
     pub fn retention_target(
         &self,
         configured_keep_recent: usize,
@@ -132,18 +155,28 @@ impl ProviderReductionEngine {
         options: &ReductionOptions,
         context_window: usize,
     ) -> Result<usize, CompactionError> {
-        let compactable_input_tokens = self
+        let counter = self
             .source_input_counter
             .as_ref()
-            .unwrap_or(&self.config.provider_input_counter)
+            .unwrap_or(&self.config.provider_input_counter);
+        let compactable_input_tokens = counter
             .estimate_message_request(compactable_messages)
             .map_err(CompactionError::ProjectCompactable)?;
         let fixed_input = fixed_input_tokens(admission.input_tokens(), compactable_input_tokens);
+        let task_reserve = self
+            .checkpoint_original_task(options, admission, counter)?
+            .map_or(0, |(_, tokens)| tokens);
         Ok(compaction_retention_target(
             configured_keep_recent,
             admission.effective_input_budget(),
             fixed_input,
-            self.summary_max_output_tokens(options, self.summary_context_window(context_window)),
+            checkpoint_reserve(
+                self.summary_max_output_tokens(
+                    options,
+                    self.summary_context_window(context_window),
+                ),
+                task_reserve,
+            ),
         ))
     }
 
@@ -189,6 +222,9 @@ impl ReductionEngine for ProviderReductionEngine {
                 .as_deref()
                 .unwrap_or(self.config.provider_input_counter.as_ref());
             let context_window = self.summary_context_window(source_context_window);
+            let original_task = self
+                .checkpoint_original_task(options, admission, counter)?
+                .map(|(section, _)| section);
             let original_token_estimate = counter
                 .estimate_message_request(&messages)
                 .map_err(CompactionError::ProjectOriginal)?;
@@ -463,15 +499,18 @@ impl ReductionEngine for ProviderReductionEngine {
                     } else {
                         (&[][..], &[][..], &[][..])
                     };
-                rolling_summary = Some(bounded_summary(format_summary(
-                    &checkpoint,
-                    step_files_read,
-                    step_files_modified,
-                    step_commands_run,
-                    options
-                        .summary_file_list_max
-                        .clamp(1, MAX_COMPACTION_SUMMARY_FILE_LIST_MAX),
-                )));
+                rolling_summary = Some(checkpoint_text(
+                    format_summary(
+                        &checkpoint,
+                        step_files_read,
+                        step_files_modified,
+                        step_commands_run,
+                        options
+                            .summary_file_list_max
+                            .clamp(1, MAX_COMPACTION_SUMMARY_FILE_LIST_MAX),
+                    ),
+                    original_task.as_deref(),
+                ));
             }
 
             let summary = rolling_summary

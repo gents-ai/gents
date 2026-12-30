@@ -390,6 +390,7 @@ impl AgentDaemon {
                 .transpose()?,
         );
         turn_compaction_options.configuration_guard = in_flight_selection.configuration_guard();
+        turn_compaction_options.original_task = Some(request.content.clone());
         let turn_node = self.node.clone();
         let turn_agent_did = self.agent_config.agent_did.clone();
         let turn_agent_signer = self

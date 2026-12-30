@@ -49,6 +49,32 @@ def blank (text : String) : Bool := text.toList.all fun character =>
   (9 ≤ code && code ≤ 13) || (0x2000 ≤ code && code ≤ 0x200A) ||
     [0x20, 0x85, 0xA0, 0x1680, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000].contains code
 
+/-- The heading of the verbatim original-task section. -/
+def originalTaskHeading : String := "## Original task"
+
+/-- The request's own prompt, stated word for word only when it is non-blank and
+four times its token estimate fits the input budget. -/
+def originalTaskSection (task : String) (taskTokens budget : Nat) : Option String :=
+  if blank task then none
+  else if budget < 4 * taskTokens then none
+  else some (originalTaskHeading ++ "\n\n" ++ task)
+
+theorem original_task_carried_unchanged (task : String) (taskTokens budget : Nat)
+    (hblank : blank task = false) (hfit : 4 * taskTokens ≤ budget) :
+    originalTaskSection task taskTokens budget =
+      some (originalTaskHeading ++ "\n\n" ++ task) := by
+  simp [originalTaskSection, hblank, Nat.not_lt.mpr hfit]
+
+theorem blank_original_task_adds_nothing (task : String) (taskTokens budget : Nat)
+    (hblank : blank task = true) :
+    originalTaskSection task taskTokens budget = none := by
+  simp [originalTaskSection, hblank]
+
+theorem oversized_original_task_adds_nothing (task : String) (taskTokens budget : Nat)
+    (hblank : blank task = false) (hlarge : budget < 4 * taskTokens) :
+    originalTaskSection task taskTokens budget = none := by
+  simp [originalTaskSection, hblank, hlarge]
+
 def decode (fields : List (String × Json)) : Option Json := do
   let names := fields.map Prod.fst
   if names.eraseDups.length != names.length then none else do

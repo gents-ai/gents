@@ -1,6 +1,27 @@
 use super::*;
 
 #[test]
+fn original_task_section_matches_the_executed_model() {
+    gents_lean_vocab::families::compaction_checkpoint_original_task_section::replay(|i| {
+        original_task_section(&i.task, i.task_tokens as usize, i.budget as usize)
+    });
+}
+
+#[test]
+fn a_long_summary_never_cuts_the_original_task() {
+    let task = "Fix the flaky compaction test, then report what is unverified.";
+    let section = original_task_section(task, 12, 48).expect("the task fits");
+    let summary = "progress line\n".repeat(10_000);
+    let bounded = crate::compaction::bounded_summary(summary.clone());
+    assert!(bounded.len() < summary.len());
+    assert_eq!(
+        checkpoint_text(summary.clone(), Some(&section)),
+        format!("{bounded}\n\n## Original task\n\n{task}")
+    );
+    assert_eq!(checkpoint_text(summary, None), bounded);
+}
+
+#[test]
 fn active_summary_ranges_match_executed_model() {
     gents_lean_vocab::families::compaction_checkpoint_active_summaries::replay(|entries| {
         active_summaries(entries).to_vec()

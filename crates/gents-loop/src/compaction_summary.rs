@@ -178,6 +178,30 @@ fn sanitized_items(items: &[String]) -> Vec<String> {
 
 const WORKING_TITLE: &str = "# Continuation checkpoint (working state)\n";
 
+/// Lean `Compaction.Checkpoint.originalTaskHeading`.
+pub const ORIGINAL_TASK_HEADING: &str = "## Original task";
+
+pub fn original_task_text(task: &str) -> String {
+    format!("{ORIGINAL_TASK_HEADING}\n\n{task}")
+}
+
+/// Lean `Compaction.Checkpoint.originalTaskSection`.
+pub fn original_task_section(task: &str, task_tokens: usize, budget: usize) -> Option<String> {
+    if task.trim().is_empty() || budget < task_tokens.saturating_mul(4) {
+        return None;
+    }
+    Some(original_task_text(task))
+}
+
+/// The summary is cut to size first, so a long task cannot push the progress out.
+pub fn checkpoint_text(summary: String, original_task: Option<&str>) -> String {
+    let summary = super::bounded_summary(summary);
+    match original_task {
+        Some(section) => format!("{summary}\n\n{section}"),
+        None => summary,
+    }
+}
+
 pub(crate) fn active_summaries(entries: &[String]) -> &[String] {
     let start = entries
         .iter()

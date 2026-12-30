@@ -124,6 +124,29 @@ theorem compaction_post_request_within_recovery_band
     Nat.min_le_right _ _
   omega
 
+/-- The whole reserve a checkpoint costs the request it replaces: the rolling
+summary's output cap plus the original-task section's tokens. -/
+def checkpointReserve (summaryReserve taskReserve : Nat) : Nat :=
+  summaryReserve + taskReserve
+
+theorem checkpoint_reserve_adds_nothing (summaryReserve : Nat) :
+    checkpointReserve summaryReserve 0 = summaryReserve := by
+  simp [checkpointReserve]
+
+/-- The recovery band invariant with the task section reserved: fixed layers
+plus the checkpoint reserve plus the target stay within the band, so a
+checkpoint that states the task cannot push the next turn over it. -/
+theorem compaction_post_request_within_recovery_band_checkpoint
+    (configuredKeepRecent effectiveInputBudget fixedInput summaryReserve taskReserve : Nat)
+    (hfits : fixedInput + checkpointReserve summaryReserve taskReserve ≤
+      recoveryBandBudget effectiveInputBudget) :
+    fixedInput + checkpointReserve summaryReserve taskReserve +
+        compactionRetentionTarget configuredKeepRecent effectiveInputBudget fixedInput
+          (checkpointReserve summaryReserve taskReserve) ≤
+      recoveryBandBudget effectiveInputBudget :=
+  compaction_post_request_within_recovery_band configuredKeepRecent effectiveInputBudget
+    fixedInput (checkpointReserve summaryReserve taskReserve) hfits
+
 /-- When nothing binds but the band, the retained tail is exactly what the
 band leaves: the band is filled, not under-used. -/
 theorem compaction_retention_fills_recovery_band

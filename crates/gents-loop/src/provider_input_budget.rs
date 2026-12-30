@@ -59,6 +59,11 @@ pub fn recovery_band_budget(effective_input_budget: usize) -> usize {
         / u128::from(UNIT_INPUT_RATIO_BASIS_POINTS)) as usize
 }
 
+/// Lean `PromptAssembly.Budget.checkpointReserve`.
+pub fn checkpoint_reserve(summary_reserve_tokens: usize, task_reserve_tokens: usize) -> usize {
+    summary_reserve_tokens.saturating_add(task_reserve_tokens)
+}
+
 /// The retained tail's budget after a reduction: the configured keep-recent
 /// cap, else what the recovery band leaves after the fixed layers and the
 /// checkpoint's reserve (the summary call's output cap), floored at zero. So

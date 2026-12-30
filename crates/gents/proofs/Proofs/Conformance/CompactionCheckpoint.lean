@@ -168,4 +168,35 @@ def claudeOutputConfig : Conformance.Family OutputInput (Option OutputConfig) wh
            ({ kind := (format.getObjValAs? String "type").toOption.getD ""
               schema := canonical (format.getObjValD "schema") } : OutputFormat) } : OutputConfig)
 
+structure OriginalTaskInput where
+  name : String
+  task : String
+  taskTokens : Nat
+  budget : Nat
+  deriving ToJson
+
+private def taskCase
+    (name : String) (task : String) (taskTokens budget : Nat) : OriginalTaskInput :=
+  { name, task, taskTokens, budget }
+
+/-- The verbatim original-task section: none for a blank request or one whose
+four-times estimate does not fit the budget, the exact text otherwise. -/
+@[conformance_family]
+def originalTaskSection : Conformance.Family OriginalTaskInput (Option String) where
+  inputs :=
+    [ taskCase "prose" "Fix the flaky compaction test, then report what is unverified." 12 1000
+    , taskCase "line-breaks" "line one\n\nline two\r\n- a bullet\n  indented" 9 1000
+    , taskCase "non-ascii" "café ✓ — keep this exact text" 8 1000
+    , taskCase "padded" "  padded  " 2 1000
+    , taskCase "empty" "" 0 1000
+    , taskCase "whitespace-only" (String.mk <| ([0x20, 0x09, 0x0A, 0x2003, 0x3000] : List Nat).map Char.ofNat) 3 1000
+    , taskCase "zero-tokens-fits-empty-budget" "task" 0 0
+    , taskCase "boundary-exact" "task" 10 40
+    , taskCase "boundary-one-under" "task" 10 39
+    , taskCase "boundary-one-over" "task" 10 41
+    , taskCase "zero-budget" "task" 1 0
+    ]
+  model := fun i =>
+    Compaction.Checkpoint.originalTaskSection i.task i.taskTokens i.budget
+
 end Conformance.CompactionCheckpoint

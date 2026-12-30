@@ -58,4 +58,25 @@ def retention : Family RetentionInput RetentionOutput where
       rollingSummaryInputBudget :=
         PromptAssembly.Budget.rollingSummaryInputBudget i.effectiveInputBudget summaryOutput }
 
+structure ReserveInput where
+  name : String
+  summaryReserve : Nat
+  taskReserve : Nat
+  deriving ToJson
+
+/-- The checkpoint's reserve covers both the summary call's output cap and the
+original-task section the checkpoint repeats verbatim. -/
+@[conformance_family]
+def checkpointReserve : Family ReserveInput Nat where
+  inputs :=
+    [ { name := "no-reserve", summaryReserve := 0, taskReserve := 0 }
+    , { name := "summary-only", summaryReserve := 512, taskReserve := 0 }
+    , { name := "task-only", summaryReserve := 0, taskReserve := 512 }
+    , { name := "equal-halves", summaryReserve := 512, taskReserve := 512 }
+    , { name := "summary-dominates", summaryReserve := 32768, taskReserve := 4096 }
+    , { name := "task-dominates", summaryReserve := 4096, taskReserve := 32768 }
+    ]
+  model := fun i =>
+    PromptAssembly.Budget.checkpointReserve i.summaryReserve i.taskReserve
+
 end Conformance.PromptAssemblyBudget

@@ -200,6 +200,16 @@ fn production_compaction_retention_follows_the_lean_budget_model() {
 }
 
 #[test]
+fn production_checkpoint_reserve_follows_the_lean_budget_model() {
+    gents_lean_vocab::families::prompt_assembly_budget_checkpoint_reserve::replay(|input| {
+        crate::provider_input::budget::checkpoint_reserve(
+            input.summary_reserve as usize,
+            input.task_reserve as usize,
+        ) as u64
+    });
+}
+
+#[test]
 fn machine_width_budget_arithmetic_is_exact_and_fail_closed() {
     let third = usize::MAX / 3;
     for value in [0, 1, third, third.saturating_add(1), usize::MAX] {
