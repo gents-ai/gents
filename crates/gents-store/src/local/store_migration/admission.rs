@@ -289,6 +289,15 @@ pub fn startup_decision_error(
             if let Err(err) = crate::local::backend_protection::refuse_other_lineage(data) {
                 return Some(StoreMigrationError::Backend(err));
             }
+            if let Err(err) = crate::local::document_acp::recorded_deployment(data) {
+                return Some(StoreMigrationError::DocumentAcp(err));
+            }
+            if inspection.deployment.home_deployment == HomeDeployment::UnknownOrCorrupt {
+                return Some(StoreMigrationError::UnsupportedDeployment {
+                    reason: "deployment metadata is missing or inconsistent with manifest"
+                        .to_owned(),
+                });
+            }
             Some(StoreMigrationError::InconsistentPaths {
                 data: data.to_path_buf(),
             })

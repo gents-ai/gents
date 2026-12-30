@@ -209,3 +209,30 @@ async fn solo_vera_and_shared_vera_deployment_refusals_leave_home_byte_identical
     drop(lock);
     Ok(())
 }
+
+#[nuclei::test]
+async fn earlier_version_vera_record_surfaces_document_acp_error_byte_identically() -> TestResult {
+    let fixture = super::create_fresh_1_0_home(96).await?;
+    let record_path = fixture.data.join(document_acp::DEPLOYMENT_RECORD);
+    let old_record = br#"{"consensus_key":"recorded","connection":{"role":"solo"}}"#.to_vec();
+    fs::write(&record_path, &old_record)?;
+    let before = store_bytes(&fixture.data)?;
+
+    let err =
+        admit_startup_store(&fixture.data).expect_err("earlier-version Vera record must fail");
+    assert!(
+        matches!(
+            err,
+            StoreMigrationError::DocumentAcp(
+                document_acp::DocumentAcpError::OldEmbeddedHome { .. }
+            )
+        ),
+        "unexpected error: {err:?}"
+    );
+    assert!(
+        err.to_string().contains("earlier version of Gents"),
+        "{err}"
+    );
+    assert_eq!(store_bytes(&fixture.data)?, before);
+    Ok(())
+}

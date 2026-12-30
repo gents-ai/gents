@@ -140,6 +140,8 @@ pub enum StoreMigrationError {
     #[error(transparent)]
     Backend(#[from] crate::local::backend_protection::BackendProtectionError),
     #[error(transparent)]
+    DocumentAcp(#[from] crate::local::document_acp::DocumentAcpError),
+    #[error(transparent)]
     StorageBackend(#[from] crate::local::storage_backend::StorageBackendError),
     #[error(transparent)]
     Io(#[from] std::io::Error),
