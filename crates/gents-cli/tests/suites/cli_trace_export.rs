@@ -297,6 +297,32 @@ async fn trace_export_refuses_run_id_and_filters_by_request_id_with_stamp_run_id
         node.shutdown().await?;
     }
 
+    for scope in [
+        &["--session-id", "session-1"][..],
+        &["--request-id", "req-1"][..],
+        &[][..],
+    ] {
+        let mut arguments = vec![
+            "utils",
+            "debug",
+            "trace",
+            "export",
+            "--home",
+            agent_home.to_str().context("agent home utf8")?,
+            "--limit",
+            "1",
+        ];
+        arguments.extend_from_slice(scope);
+        let output = run_cli_text(tempdir.path(), &arguments)?;
+        let row: Value = serde_json::from_str(&output)
+            .with_context(|| format!("expected one in-scope trace for {scope:?}: {output}"))?;
+        assert_ne!(row["tool_call_id"], "call-elsewhere");
+        if !scope.is_empty() {
+            assert_eq!(row["session_id"], "session-1");
+            assert_eq!(row["request_id"], "req-1");
+        }
+    }
+
     let refused = run_cli_text(
         tempdir.path(),
         &[

@@ -1,0 +1,7 @@
+{
+  "identifier": "keep-awake",
+  "description": "The main view keeps this Mac from sleeping on its own while an agent on it works, when that is on in Settings.",
+  "windows": ["main"],
+  "platforms": ["macOS"],
+  "permissions": ["keep-awake"]
+}

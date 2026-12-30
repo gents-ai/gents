@@ -80,7 +80,15 @@ pub async fn decide(
     let Ok(caller) = ClientAuthorization::from_http(&actor, &headers) else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
-    respond(owner.decide(caller, decision).await)
+    respond(
+        owner
+            .decide(
+                caller,
+                decision,
+                gents_protocol::operations::p2p::EnrollmentLevel::Operator,
+            )
+            .await,
+    )
 }
 
 pub async fn invite(

@@ -398,6 +398,8 @@ pub async fn save_tools(
     commit: bool,
 ) -> Result<ToolsReceipt, ToolsFailure> {
     if commit {
+        let _enrollment_gate =
+            gents_store::identity::lock_client_access_gate_for_access(access).await;
         access
             .transact_write("operations.tools.save", |txn| {
                 Box::pin(save_in_txn(txn, owner, input, actor, commit))

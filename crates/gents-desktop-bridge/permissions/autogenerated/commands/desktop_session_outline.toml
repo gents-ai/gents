@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-desktop-session-outline"
+description = "Enables the desktop_session_outline command without any pre-configured scope."
+commands.allow = ["desktop_session_outline"]
+
+[[permission]]
+identifier = "deny-desktop-session-outline"
+description = "Denies the desktop_session_outline command without any pre-configured scope."
+commands.deny = ["desktop_session_outline"]

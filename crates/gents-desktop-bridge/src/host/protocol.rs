@@ -287,6 +287,8 @@ pub enum ClientCommand {
     SessionLiveDelta(SessionLiveDeltaArgs),
     #[serde(rename = "desktop_session_rows")]
     SessionRows(SessionRowsArgs),
+    #[serde(rename = "desktop_session_outline")]
+    SessionOutline(SessionOutlineArgs),
     #[serde(rename = "desktop_session_goal")]
     SessionGoal(SessionGoalArgs),
     #[serde(rename = "desktop_session_provenance")]
@@ -396,6 +398,7 @@ impl ClientCommand {
         "desktop_session_context_details",
         "desktop_session_live_delta",
         "desktop_session_rows",
+        "desktop_session_outline",
         "desktop_session_goal",
         "desktop_session_provenance",
         "desktop_goal_control",
@@ -470,6 +473,14 @@ pub struct SessionRowsArgs {
     pub window: crate::types::SessionRowsWindow,
     #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SessionOutlineArgs {
+    pub session_id: String,
+    pub node_did: String,
 }
 
 #[derive(Debug, Deserialize)]

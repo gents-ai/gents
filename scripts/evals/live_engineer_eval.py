@@ -54,6 +54,7 @@ import os
 import pathlib
 import shutil
 import signal
+import secrets
 import socket
 import subprocess
 import sys
@@ -450,7 +451,7 @@ def run_contained(args, out, work, result, selected, *, case=None, deadline=None
         result.update(outcome="error", reason="a contained run reaches the model through a relay on this machine; "
                                               "GENTS_CI_LIVE_MODEL_BASE_URL must be http://127.0.0.1:<port>/v1")
         return None
-    name = f"live-{args.scope}-{int(time.time())}"
+    name = f"live-{args.scope}-{secrets.token_hex(5)}"
     run_dir = args.container_root / name
     command = ["start", "--name", name, "--image", args.image, "--target", str(work / f"{TARGET}.json"),
                "--suites-dir", str(args.suites_dir),
@@ -540,6 +541,9 @@ def run_case(args, out, home, work, result):
     complete = stats["finished"] == args.trials and observed == expected
     reason = (f"{stats['passes']} of {stats['finished']} graded trials passed; "
               f"{args.min_pass_rate:.0%} of {args.trials} required")
+    if result["stopped_at_deadline"]:
+        complete = False
+        reason += "; stopped at the deadline"
     if unfinished > 0:
         reason += f"; {unfinished} of {args.trials} planned trials have no grade"
     if observed - expected:
@@ -617,6 +621,8 @@ def run_suites(args, out, home, work, result):
     unfinished = sum(row["trials"] - row["finished"] for row in suite_rows)
     missing = [row["suite"] for row in suite_rows if not row["trials"]]
     failures = []
+    if result["stopped_at_deadline"]:
+        failures.append("stopped at the deadline")
     if unfinished:
         failures.append(f"{unfinished} of {len(rows)} trials did not finish with a grade")
     if expected != observed:

@@ -15,6 +15,7 @@ import {
   partyName,
   scopeText,
 } from "./parts";
+import { useTimeFormat } from "@/ui/lib/times";
 
 /** The requests waiting for a decision, as one strip at the top of the
     section: its count, opening to each request with its lease, Approve and
@@ -77,6 +78,7 @@ function RequestRow({
   nodeName: string;
   request: JoinRequest;
 }) {
+  useTimeFormat();
   const sharing = useSharingActions();
   const [lease, setLease] = useState(String(DEFAULT_LEASE_SECONDS));
   const [busy, setBusy] = useState<"approve" | "deny" | null>(null);

@@ -2068,6 +2068,121 @@ async fn goal_task_workspace_activation_retry_is_idempotent() {
     node.shutdown().await.unwrap();
 }
 
+/// `WorkspaceRebinding.tla`: a schedule's occurrence delivered again after its
+/// integrator released the workspace, before the request ended.
+#[nuclei::test]
+async fn a_repeated_delivery_leaves_the_workspace_its_request_released() {
+    let (db, _user, _client_access, behavior) =
+        signed_materializer_agent("workspace-repeated").await;
+    let node = db.node.clone();
+    let agent_did = behavior.agent_did.clone();
+    let agent_identity = behavior.agent_identity.clone();
+    let owner = behavior.node_did().to_owned();
+    let access = agent_access(&node, &behavior);
+    publish_workspace_for_agent(&access, "ws-repeated", &owner, &agent_did).await;
+    access
+            .write(
+                "test.seal_workspace",
+                r#"mutation { update_IsolatedWorkspace(filter: {workspace_id: {_eq: "ws-repeated"}}, input: {lifecycle_state: "sealed", seal_hash: "seal"}) { _docID } }"#,
+            )
+            .await
+            .unwrap();
+    let snapshot = snapshot_with_agent_and_schedules(behavior, RapidHashMap::new());
+    let (_snapshot_tx, snapshot_rx) = watch::channel(snapshot);
+    let materializer = ProductionMaterializer::new(node.clone(), snapshot_rx);
+    let context = serde_json::json!({"version": 1, "source_fields": {
+        "workspace_id": "ws-repeated",
+        "workspace_owner_node_did": owner,
+        "workspace_authority": "integrate",
+    }})
+    .to_string();
+    let task = workspace_writer_task(&agent_did);
+    let deliver = async || {
+        materializer
+            .materialize(FireMaterialization {
+                task: &task,
+                trigger_id: Some("trigger-repeated"),
+                trigger_kind: TriggerKind::Schedule,
+                trigger_doc_id: Some("trigger-repeated-doc"),
+                source_doc_id: None,
+                correlation: None,
+                trigger_context: Some(&context),
+                rendered_prompt: "prompt",
+                rendered_goal_objective: None,
+                durable_fire_key: "due-2030-01-01",
+                delivery: None,
+                prepared_ids: None,
+            })
+            .await
+    };
+    let observe = async || {
+        let response = access
+            .execute("{ AgentRequest { lifecycle_state } WorkspaceBinding { lifecycle_state } }")
+            .await
+            .unwrap();
+        let states = |collection: &str| -> Vec<String> {
+            response["data"][collection]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| row["lifecycle_state"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        (states("AgentRequest"), states("WorkspaceBinding"))
+    };
+
+    let request_id = deliver().await.unwrap();
+    let response = access
+        .execute(&format!(
+            "{{ AgentRequest {{ {} }} }}",
+            gents_protocol::request_admission::SIGNED_REQUEST_FIELDS
+        ))
+        .await
+        .unwrap();
+    let row: gents_protocol::row::AgentRequestRow =
+        serde_json::from_value(response["data"]["AgentRequest"][0].clone()).unwrap();
+    let mut running = gents_session::request::lifecycle::RequestLifecycle::new_with_node_did(
+        node.clone(),
+        row.try_into().unwrap(),
+        60,
+    );
+    running.bind_managed_agent(agent_identity.as_ref()).unwrap();
+    assert_eq!(
+        running.claim().await.unwrap(),
+        gents_session::request::lifecycle::ClaimOutcome::Claimed
+    );
+    assert_eq!(observe().await.1, ["active"]);
+    gents_session::workspace::release_writer_binding(
+        &node,
+        agent_identity.as_ref(),
+        running.request(),
+    )
+    .await
+    .unwrap();
+
+    let repeated = deliver().await;
+    assert!(
+        matches!(
+            &repeated,
+            Err(MaterializeError::Duplicate(duplicate)) if duplicate.request_id == request_id
+        ),
+        "{repeated:?}"
+    );
+    assert_eq!(observe().await.1, ["released"]);
+    running
+        .terminalize_owned(
+            gents_session::request::lifecycle::RequestTerminalOutcome::Failed,
+            gents_protocol::output::TerminalOutput::NoMessage,
+            Some("the run ended"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        observe().await,
+        (vec!["failed".to_owned()], vec!["released".to_owned()])
+    );
+}
+
 async fn claimed_trigger_request(
     node: &Arc<defra_node::Node>,
     agent: &ResolvedAgent,
@@ -2663,6 +2778,7 @@ impl StagedWriters {
             &self.lineage,
         )
         .await
+        .map(|admission| admission == gents_session::workspace::WorkspaceAdmission::Admitted)
     }
 
     async fn interrupt(&self, index: usize) {

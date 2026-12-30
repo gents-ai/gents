@@ -16,6 +16,8 @@ mod finalize;
 #[cfg(feature = "embedded-node")]
 mod gate;
 mod home_provider;
+#[cfg(feature = "embedded-node")]
+mod managed_relations;
 mod native;
 mod owned_rows;
 mod owner_staged;

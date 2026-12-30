@@ -2397,7 +2397,7 @@ fn is_mutation(document: &str, variables: Option<&Value>) -> Result<bool> {
 }
 
 #[cfg(feature = "embedded-node")]
-fn native_observation_error(error: defra_node::Error) -> ConfigClientError {
+pub(super) fn native_observation_error(error: defra_node::Error) -> ConfigClientError {
     if retry::is_native_conflict(&error) {
         return retry::transaction_conflict(ConflictSource::TypedError);
     }

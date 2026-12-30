@@ -10,6 +10,37 @@ use gents_protocol::output::{
 };
 use gents_protocol::request_input::{QueueDelivery, RequestInput};
 
+#[test]
+fn request_settings_follow_dispatch_and_stay_with_the_physical_request() {
+    let mut rows = requests();
+    rows[0].executed_model_name = Some("dispatch-model".into());
+    rows[0].executed_reasoning_effort = Some("low".into());
+    rows[0].executed_service_tier = Some("fast".into());
+    let head = serde_json::to_value(request_turn(&rows[0]).unwrap()).unwrap();
+    assert_eq!(head["requestDocId"], "doc-head");
+    assert_eq!(
+        head["executedInference"],
+        serde_json::json!({"modelName":"dispatch-model", "reasoningEffort":"low", "serviceTier":"fast"})
+    );
+    let pending = serde_json::to_value(request_turn(&rows[1]).unwrap()).unwrap();
+    assert!(pending.get("executedInference").is_none());
+    let empty = ClientStore::default();
+    let snapshot = |rows: &[AgentRequestRow]| {
+        let view = project(&empty, &empty, &ownership(rows), rows, true);
+        serde_json::to_value(view).unwrap()
+    };
+    assert_eq!(
+        snapshot(&rows)["latestExecutedInference"],
+        head["executedInference"]
+    );
+    rows[0].executed_model_name = Some(" ".into());
+    assert!(snapshot(&rows).get("latestExecutedInference").is_none());
+    rows[0].executed_model_name = Some("dispatch-model".into());
+    rows[0].doc_id = None;
+    assert!(executed_inference(&rows[0]).is_none());
+    assert!(request_turn(&rows[0]).is_none());
+}
+
 fn requests() -> Vec<AgentRequestRow> {
     let mut requests = vec![AgentRequestRow {
         doc_id: Some("doc-head".into()),

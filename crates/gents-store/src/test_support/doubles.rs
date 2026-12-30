@@ -23,6 +23,7 @@ use crate::config_client::{
 #[cfg(feature = "vera")]
 use crate::identity::NativeTuples;
 use crate::identity::{EnrollmentGrantTuple, KeyIdentity, NodeIdentity, TupleChanges};
+use gents_protocol::operations::p2p::EnrollmentLevel;
 
 pub(crate) struct PanicPublicationObserver;
 
@@ -227,14 +228,14 @@ pub(crate) struct FailingTupleChanges<'a> {
 
 #[cfg(feature = "vera")]
 impl TupleChanges for FailingTupleChanges<'_> {
-    async fn issue(&self, tuple: EnrollmentGrantTuple) -> Result<(), ConfigClientError> {
+    async fn issue(&self, tuple: &EnrollmentGrantTuple) -> Result<(), ConfigClientError> {
         if self.issues.fetch_add(1, Ordering::SeqCst) == self.fail_at {
             return Err(ConfigClientError::RelationshipActorRequired);
         }
         self.inner.issue(tuple).await
     }
 
-    async fn remove(&self, tuple: EnrollmentGrantTuple) -> Result<(), ConfigClientError> {
+    async fn remove(&self, tuple: &EnrollmentGrantTuple) -> Result<(), ConfigClientError> {
         self.inner.remove(tuple).await
     }
 }
@@ -262,7 +263,7 @@ impl InMemoryTuples {
 
     pub(crate) fn held(&self) -> Vec<EnrollmentGrantTuple> {
         let held = self.held.lock().unwrap();
-        EnrollmentGrantTuple::derived()
+        EnrollmentGrantTuple::of_level(&EnrollmentLevel::Operator)
             .into_iter()
             .filter(|tuple| held.contains(tuple))
             .collect()
@@ -270,23 +271,23 @@ impl InMemoryTuples {
 }
 
 impl TupleChanges for InMemoryTuples {
-    async fn issue(&self, tuple: EnrollmentGrantTuple) -> Result<(), ConfigClientError> {
+    async fn issue(&self, tuple: &EnrollmentGrantTuple) -> Result<(), ConfigClientError> {
         let call = self.issues.fetch_add(1, Ordering::SeqCst);
         if self.fail_at == Some(call) {
             return Err(ConfigClientError::RelationshipActorRequired);
         }
         let mut held = self.held.lock().unwrap();
-        if !held.contains(&tuple) {
-            held.push(tuple);
+        if !held.contains(tuple) {
+            held.push(tuple.clone());
         }
         Ok(())
     }
 
-    async fn remove(&self, tuple: EnrollmentGrantTuple) -> Result<(), ConfigClientError> {
+    async fn remove(&self, tuple: &EnrollmentGrantTuple) -> Result<(), ConfigClientError> {
         if self.removals_fail {
             return Err(ConfigClientError::RelationshipActorRequired);
         }
-        self.held.lock().unwrap().retain(|held| *held != tuple);
+        self.held.lock().unwrap().retain(|held| held != tuple);
         Ok(())
     }
 }

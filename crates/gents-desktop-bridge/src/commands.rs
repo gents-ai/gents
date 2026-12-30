@@ -56,4 +56,6 @@ pub use task::{
 };
 pub use tool_service::{save_tool_service_config, test_tool_service_config};
 
-pub use session::{message_attachments, session_context_details, session_rows, session_snapshot};
+pub use session::{
+    message_attachments, session_context_details, session_outline, session_rows, session_snapshot,
+};

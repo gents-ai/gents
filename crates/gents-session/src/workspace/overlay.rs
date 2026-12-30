@@ -157,7 +157,7 @@ pub async fn resolve_request_workspace_overlay_with_identity(
         workspace_authority: request.workspace_authority.clone(),
         workspace_seal_hash: request.workspace_seal_hash.clone(),
     };
-    let bound = super::runtime::materialize_workspace_binding(
+    let admission = super::runtime::materialize_workspace_binding(
         node,
         &request.request_id,
         &request.doc_id,
@@ -165,13 +165,22 @@ pub async fn resolve_request_workspace_overlay_with_identity(
         &lineage,
     )
     .await?;
-    if !bound {
-        return Err(
-            anyhow::Error::new(crate::request::lifecycle::ExecutionOwnershipLost).context(format!(
-                "request {} ended before its workspace was bound",
-                request.request_id
-            )),
-        );
+    match admission {
+        super::runtime::WorkspaceAdmission::Admitted => {}
+        super::runtime::WorkspaceAdmission::Ended => {
+            return Err(
+                anyhow::Error::new(crate::request::lifecycle::ExecutionOwnershipLost).context(
+                    format!(
+                        "request {} ended before its workspace was bound",
+                        request.request_id
+                    ),
+                ),
+            );
+        }
+        super::runtime::WorkspaceAdmission::Released => bail!(
+            "request {} released its workspace before this execution",
+            request.request_id
+        ),
     }
     if artifact_requested {
         overlay.workspace_artifact = Some(

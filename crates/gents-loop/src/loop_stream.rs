@@ -397,6 +397,7 @@ fn owned_loop_stream(
                 || provider_profile == crate::provider_input::ProviderInputProfile::ClaudeMessages;
         let mut active_reduction_keys = config.active_reduction_keys.clone();
         let mut reduction_chain_keys = config.reduction_chain_keys.clone();
+        let mut reductions_counted = reduction_chain_keys.len();
         let mut uncertain_reduction_keys = Vec::new();
 
         'turns: loop {
@@ -1692,6 +1693,10 @@ fn owned_loop_stream(
 
             let tool_scope = config.tool_context.runtime();
             let tool_context = config.tool_context.clone();
+            if reduction_chain_keys.len() > reductions_counted {
+                reductions_counted = reduction_chain_keys.len();
+                turn_progress.reduce();
+            }
             // The calls this accepted turn dispatched, with what each returned:
             // Lean `TurnProgress.Print`, read after dispatch because a skipped or
             // denied call still counts.

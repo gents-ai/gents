@@ -213,9 +213,6 @@ async fn explicit_steer_checks_the_physical_head_at_publication() {
     let mut human = caused.clone();
     human.requester_did = Some("did:test:human".to_owned());
     contexts.push(("human requester", human));
-    let mut cwd = caused.clone();
-    cwd.input.cwd = Some("/different-cwd".to_owned());
-    contexts.push(("cwd", cwd));
     let mut skills = caused.clone();
     skills
         .input
@@ -264,6 +261,13 @@ async fn explicit_steer_checks_the_physical_head_at_publication() {
             panic!("a steer without a Goal planned a Goal request")
         }
     };
+    let mut cwd = caused.clone();
+    cwd.input.cwd = Some("/different-cwd".to_owned());
+    assert_eq!(
+        publication(&cwd),
+        "steer",
+        "a steer that names no folder joins a turn in any folder"
+    );
     let refusals = contexts
         .iter()
         .map(|(_, head)| publication(head))
