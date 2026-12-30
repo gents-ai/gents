@@ -1,7 +1,14 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { Toaster } from "@gents/ui/components/sonner";
 import { toast } from "sonner";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { plainError } from "@/lib/plainError";
 import { shownFailure } from "@/hooks/actionFailure";
@@ -14,8 +21,43 @@ const bridge = (code: string, message: string, retryable?: boolean) =>
   });
 
 afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   toast.dismiss();
   cleanup();
+});
+
+it("measures a pop-up again when its Details open", async () => {
+  /* the page has no layout here, so the sizes are given */
+  let sized = () => {};
+  let height = 40;
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(run: () => void) {
+        sized = run;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(
+    () => height,
+  );
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    () => ({ height }) as DOMRect,
+  );
+  render(<Toaster />);
+  act(() => toastFailure("save it", bridge("endpointUnreachable", "os error 61")));
+  const popup = (await screen.findByText("Details")).closest("li")!;
+  const held = () => popup.style.getPropertyValue("--initial-height");
+  expect(held()).toBe("40px");
+  fireEvent.click(screen.getByText("Details"));
+  height = 120;
+  await act(async () => sized());
+  await waitFor(() => expect(held()).toBe("120px"));
+  expect(screen.getByText("os error 61")).toBeVisible();
+  expect(screen.getAllByText("Details")).toHaveLength(1);
 });
 
 describe("a failure in plain words", () => {
