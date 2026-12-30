@@ -95,28 +95,33 @@ pub async fn send_chat_message(
         session_id: request.session_id.clone(),
         request_id: request.request_id.clone(),
     };
-    let ordinary_replay = Some(MessageSendInput {
-        node_did: node_did.clone(),
-        session_id: request.session_id.clone(),
-        request_id: request.request_id.clone(),
-        agent_did: request.agent_did.clone(),
-        content: request.content.trim().to_string(),
-        input: gents_protocol::request_input::RequestInput {
-            cwd: request
-                .cwd
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_owned),
-            captured_context: request.captured_context.clone().unwrap_or_default(),
-            attachments: request.attachments.clone().unwrap_or_default(),
-            ..Default::default()
-        },
-        delivery: request.delivery.into(),
-        valid_until: None,
-    });
+    let ordinary_replay =
+        (request.answer.is_none() && request.question_id.is_none()).then(|| MessageSendInput {
+            node_did: node_did.clone(),
+            session_id: request.session_id.clone(),
+            request_id: request.request_id.clone(),
+            agent_did: request.agent_did.clone(),
+            content: request.content.trim().to_string(),
+            input: gents_protocol::request_input::RequestInput {
+                cwd: request
+                    .cwd
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_owned),
+                captured_context: request.captured_context.clone().unwrap_or_default(),
+                attachments: request.attachments.clone().unwrap_or_default(),
+                ..Default::default()
+            },
+            delivery: request.delivery.into(),
+            valid_until: None,
+        });
     let checked = core
-        .send_message_with_replay_binding(route, ordinary_replay, chat_body(&request))
+        .send_message_with_replay_binding(
+            route,
+            ordinary_replay,
+            chat_body(core, &request, &node_did),
+        )
         .await;
     match checked {
         Ok(submitted) => Ok(submitted.into()),
@@ -136,13 +141,52 @@ pub async fn send_chat_message(
     }
 }
 
-async fn chat_body(request: &ChatSendRequest) -> Result<MessageSendBody> {
+async fn chat_body(
+    core: &ClientRuntime,
+    request: &ChatSendRequest,
+    node_did: &str,
+) -> Result<MessageSendBody> {
     let captured_context = request.captured_context.clone().unwrap_or_default();
     let attachments = request.attachments.clone().unwrap_or_default();
+    let (content, question_reply, asking_agent) = match &request.answer {
+        Some(answer) => {
+            if !request.content.trim().is_empty()
+                || !captured_context.is_empty()
+                || !attachments.is_empty()
+            {
+                bail!("an answer renders its own content; send empty content");
+            }
+            let prepared = super::question::prepare_question_reply(
+                core,
+                node_did,
+                request.question_id.as_deref(),
+                request.session_id.as_deref(),
+                request.agent_did.as_deref(),
+                answer,
+            )
+            .await?;
+            (
+                prepared.content,
+                Some(prepared.question_reply),
+                Some(prepared.agent_did),
+            )
+        }
+        None => {
+            if request
+                .question_id
+                .as_deref()
+                .is_some_and(|id| !id.trim().is_empty())
+            {
+                bail!("answering a question requires an answer");
+            }
+            (request.content.trim().to_string(), None, None)
+        }
+    };
     Ok(MessageSendBody {
-        agent_did: request.agent_did.clone(),
-        content: request.content.trim().to_string(),
+        agent_did: asking_agent.or_else(|| request.agent_did.clone()),
+        content,
         input: gents_protocol::request_input::RequestInput {
+            question_reply,
             cwd: chat_folder(request.cwd.as_deref())?,
             captured_context,
             attachments,

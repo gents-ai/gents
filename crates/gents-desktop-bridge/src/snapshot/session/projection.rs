@@ -1956,6 +1956,25 @@ pub(super) fn project_transcript_rows(
                                 && request.requester_did == origin.message.requester_did
                         })
                 });
+            let authored_source = input_request.or_else(|| {
+                let origin = resolved_origin?;
+                let doc_id = origin.message.request_doc_id.as_deref()?;
+                let request = canonical_dependencies?
+                    .origin_requests
+                    .iter()
+                    .find(|request| {
+                        request.doc_id.as_deref() == Some(doc_id)
+                            && request.node_did.as_deref() == Some(origin.message.node_did.as_str())
+                            && request.session_id.as_deref()
+                                == Some(origin.message.session_id.as_str())
+                            && request.requester_did == origin.message.requester_did
+                    })?;
+                let (owner_doc, owner_key) =
+                    gents_session::request::lifecycle::input_message_owner(request)?;
+                (origin.message.request_doc_id.as_deref() == Some(owner_doc.as_str())
+                    && origin.message.message_key == owner_key)
+                    .then_some(request)
+            });
             let projection = project_message_with_dependencies(
                 row,
                 &observed_messages,
@@ -2036,6 +2055,9 @@ pub(super) fn project_transcript_rows(
             };
 
             MessageView {
+                question_reply: (origin_message.role == gents_protocol::output::MessageRole::User)
+                    .then(|| authored_source.and_then(super::question_reply_view))
+                    .flatten(),
                 started_goal_id: None,
                 request_turn: row
                     .message

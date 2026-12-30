@@ -64,6 +64,8 @@ async fn deliver(
             captured_context: None,
             attachments: Some(files),
             delivery,
+            question_id: None,
+            answer: None,
             cwd: None,
         },
     )

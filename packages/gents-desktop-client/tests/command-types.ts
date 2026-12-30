@@ -97,3 +97,9 @@ invoke("desktop_session_archive", {
     expectedRevision: 1,
   },
 });
+
+invoke("desktop_question_observe", {
+  request: { clientDid: "reader", nodeDid: "runtime", questionId: "question" },
+});
+// @ts-expect-error The exact reader identity is required for a question observation.
+invoke("desktop_question_observe", { request: { questionId: "question" } });

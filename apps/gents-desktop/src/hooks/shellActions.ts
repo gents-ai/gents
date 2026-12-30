@@ -8,6 +8,7 @@ import { createChatActions } from "./chatActions";
 import { createConfigActions } from "./configActions";
 import { createHostActions } from "./hostActions";
 import { createPeerActions } from "./peerActions";
+import { createQuestionActions } from "./questionActions";
 import { createSelectionActions } from "./selectionActions";
 import { createTaskActions } from "./taskActions";
 import { selection } from "./selectionStore";
@@ -80,6 +81,14 @@ export function createShellActions({
       api,
       stores,
       project,
+      refreshSession: reads.refreshSession,
+      refreshSnapshot,
+      reportFailure,
+      sendAttachments,
+    }),
+    ...createQuestionActions({
+      api,
+      stores,
       refreshSession: reads.refreshSession,
       refreshSnapshot,
       reportFailure,

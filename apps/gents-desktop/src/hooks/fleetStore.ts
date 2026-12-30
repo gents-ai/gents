@@ -3,6 +3,7 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import {
   type DeploymentView,
   type DesktopClientSnapshot,
+  type QuestionView,
   type SessionSummary,
   type UnkeptChangeView,
 } from "@source-inc/gents-desktop-client";
@@ -17,7 +18,15 @@ export const sessionKeyOf = (session: {
 }): SessionKey =>
   `${session.nodeDid}\u0000${session.sessionId}\u0000${session.requesterDid ?? ""}`;
 
-export type NodeView = Omit<DeploymentView, "sessions">;
+export type NodeView = Omit<DeploymentView, "sessions" | "questions">;
+
+export const questionSessionKey = (nodeDid: string, sessionId: string) =>
+  `${nodeDid}\u0000${sessionId}`;
+
+export const isOpenQuestion = (question: QuestionView): boolean =>
+  question.status === "open" && !question.answered;
+
+const NO_QUESTIONS: readonly QuestionView[] = [];
 
 export type FleetState = {
   nodeKeys: readonly NodeKey[];
@@ -25,6 +34,8 @@ export type FleetState = {
   sessions: Readonly<Record<SessionKey, SessionSummary>>;
   sessionsOf: Readonly<Record<NodeKey, readonly SessionSummary[]>>;
   byNodeSessionId: Readonly<Record<NodeKey, ReadonlyMap<string, SessionSummary>>>;
+  questionsOf: Readonly<Record<NodeKey, readonly QuestionView[]>>;
+  openQuestionsBySession: Readonly<Record<string, readonly QuestionView[]>>;
   parentOf: Readonly<Record<SessionKey, SessionSummary>>;
   workersOf: Readonly<Record<SessionKey, readonly SessionSummary[]>>;
   bySessionId: Readonly<Record<string, SessionSummary>>;
@@ -60,12 +71,25 @@ export function listedSession(
   return fleet.byNodeSessionId[nodeKeyOf({ nodeDid })]?.get(sessionId) ?? null;
 }
 
+export function openQuestionsForSession(
+  fleet: Pick<FleetState, "openQuestionsBySession">,
+  nodeDid: string | null | undefined,
+  sessionId: string | null | undefined,
+): readonly QuestionView[] {
+  if (!nodeDid || !sessionId) return NO_QUESTIONS;
+  return (
+    fleet.openQuestionsBySession[questionSessionKey(nodeDid, sessionId)] ?? NO_QUESTIONS
+  );
+}
+
 const EMPTY: FleetState = {
   nodeKeys: [],
   nodes: {},
   sessions: {},
   sessionsOf: {},
   byNodeSessionId: {},
+  questionsOf: {},
+  openQuestionsBySession: {},
   parentOf: {},
   workersOf: {},
   bySessionId: {},
@@ -86,9 +110,11 @@ function reconcile(prev: FleetState, snapshot: DesktopClientSnapshot): FleetStat
   const sessions: Record<SessionKey, SessionSummary> = {};
   const sessionsOf: Record<NodeKey, readonly SessionSummary[]> = {};
   const byNodeSessionId: Record<NodeKey, ReadonlyMap<string, SessionSummary>> = {};
+  const questionsOf: Record<NodeKey, readonly QuestionView[]> = {};
+  const openQuestionsBySessionMutable: Record<string, QuestionView[]> = {};
   for (const deployment of deployments) {
     const key = nodeKeyOf(deployment);
-    const { sessions: listed, ...node } = deployment;
+    const { sessions: listed, questions: listedQuestions = [], ...node } = deployment;
     nodes[key] = keep(prev.nodes[key], node);
     const own = listed.map((session) => {
       const sessionKey = sessionKeyOf(session);
@@ -105,6 +131,22 @@ function reconcile(prev: FleetState, snapshot: DesktopClientSnapshot): FleetStat
         if (!byId.has(session.sessionId)) byId.set(session.sessionId, session);
       byNodeSessionId[key] = byId;
     }
+    const prevNodeQuestions = new Map(
+      (prev.questionsOf[key] ?? []).map((item) => [item.questionId, item]),
+    );
+    const ownQuestions = listedQuestions.map((question) =>
+      keep(prevNodeQuestions.get(question.questionId), question),
+    );
+    questionsOf[key] = keepList(prev.questionsOf[key], ownQuestions);
+    for (const question of questionsOf[key]) {
+      if (!isOpenQuestion(question) || !question.sessionId) continue;
+      const scope = questionSessionKey(question.nodeDid, question.sessionId);
+      (openQuestionsBySessionMutable[scope] ??= []).push(question);
+    }
+  }
+  const openQuestionsBySession: Record<string, readonly QuestionView[]> = {};
+  for (const [scope, list] of Object.entries(openQuestionsBySessionMutable)) {
+    openQuestionsBySession[scope] = keepList(prev.openQuestionsBySession[scope], list);
   }
   const nodeKeys = deployments.map(nodeKeyOf);
   const unkept = (snapshot.client?.unkeptChanges ?? []).map((entry, i) =>
@@ -126,6 +168,15 @@ function reconcile(prev: FleetState, snapshot: DesktopClientSnapshot): FleetStat
     byNodeSessionId: sameRecord(prev.byNodeSessionId, byNodeSessionId)
       ? prev.byNodeSessionId
       : byNodeSessionId,
+    questionsOf: sameRecord(prev.questionsOf, questionsOf)
+      ? prev.questionsOf
+      : questionsOf,
+    openQuestionsBySession: sameRecord(
+      prev.openQuestionsBySession,
+      openQuestionsBySession,
+    )
+      ? prev.openQuestionsBySession
+      : openQuestionsBySession,
     unkeptChanges: keepList(prev.unkeptChanges, unkept),
     ...lineage,
   };
