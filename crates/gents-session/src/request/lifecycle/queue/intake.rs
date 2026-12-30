@@ -435,9 +435,8 @@ mod tests {
                         }
                     })
                     .collect::<Vec<_>>();
-                let actual = boundary_candidate_from(&rows, 0, false)
-                    .map(|(index, _)| rows[index].request_id.parse::<u64>().unwrap());
-                actual
+                boundary_candidate_from(&rows, 0, false)
+                    .map(|(index, _)| rows[index].request_id.parse::<u64>().unwrap())
             },
         );
     }
