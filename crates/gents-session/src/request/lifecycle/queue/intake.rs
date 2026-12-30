@@ -334,7 +334,7 @@ pub fn steering_compatible(
                 && queue.key.is_none()
                 && queue.interrupted_request_id.is_none()
                 && queue.background_completion_wake_version.is_none()
-        }) && input.cwd == head.input.cwd
+        }) && super::folding::folder_fits(head, input)
             && input.selected_skill_ids == head.input.selected_skill_ids
             && input.unrestricted_run == head.input.unrestricted_run
             && input.withhold_ask == head.input.withhold_ask

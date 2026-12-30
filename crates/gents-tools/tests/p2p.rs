@@ -145,7 +145,7 @@ async fn node_requested_enrollment_is_approved_by_the_offering_node() {
             &server_tool,
             json!({
                 "argv": ["enrollment", "approve", request_id],
-                "options": { "lease_seconds": invalid }
+                "options": { "level": "operator", "lease_seconds": invalid }
             }),
         )
         .await
@@ -153,7 +153,7 @@ async fn node_requested_enrollment_is_approved_by_the_offering_node() {
         assert!(error.contains("lease_seconds"), "{error}");
     }
     let mut approve = approve;
-    approve["options"] = json!({"lease_seconds": 7_776_000});
+    approve["options"]["lease_seconds"] = json!(7_776_000);
     let refused = call_raw(&server_tool, approve).await.unwrap_err();
     assert!(refused.contains("no Agent identity"), "{refused}");
     gents_p2p::p2p_reconcile::GraphqlEnrollmentStore::new(
@@ -358,6 +358,18 @@ async fn argv_options_schema_and_progressive_help_guide_p2p_calls() {
             json!({"argv":["enrollment","approve"]}),
             "request_id must be a nonempty string",
         ),
+        (
+            json!({"argv":["enrollment","approve","enroll-x"]}),
+            "approval needs a level",
+        ),
+        (
+            json!({"argv":["enrollment","approve","enroll-x"],"options":{"level":"admin"}}),
+            "use `participant` or `operator`",
+        ),
+        (
+            json!({"argv":["enrollment","approve","enroll-x"],"options":{"level":"operator","agents":["worker"]}}),
+            "needs the `participant` level",
+        ),
     ] {
         let error = call_raw(&tool, args.clone()).await.unwrap_err();
         assert!(error.contains(expected), "{args}: {error}");
@@ -495,7 +507,7 @@ async fn deny_is_signed_and_a_shared_offer_names_the_single_use_rule() {
         .await;
     let error = call_raw(
         &server_tool,
-        json!({"argv":["enrollment","approve",ids[1]]}),
+        json!({"argv":["enrollment","approve",ids[1]],"options":{"level":"operator"}}),
     )
     .await
     .unwrap_err();
@@ -600,6 +612,14 @@ async fn non_approval_decision_standing_replays_lean_on_signed_home() {
     }
 }
 
+fn decision_call(verb: &str, request_id: &str) -> Value {
+    let mut call = json!({"argv":["enrollment",verb,request_id]});
+    if verb == "approve" {
+        call["options"] = json!({"level":"operator"});
+    }
+    call
+}
+
 #[nuclei::test]
 async fn p2p_tool_enrollment_decisions_enforce_acp_node_administrator_standing() {
     let server = gents_session::test_support::test_p2p_home("engineer-acp-server").await;
@@ -681,12 +701,9 @@ async fn p2p_tool_enrollment_decisions_enforce_acp_node_administrator_standing()
 
     // Without Agent identity, approve, deny and revoke are all refused.
     for verb in ["approve", "deny", "revoke"] {
-        let err = call_raw(
-            &base_server_tool,
-            json!({"argv":["enrollment",verb,request1]}),
-        )
-        .await
-        .unwrap_err();
+        let err = call_raw(&base_server_tool, decision_call(verb, &request1))
+            .await
+            .unwrap_err();
         assert!(err.contains("no Agent identity"), "{verb}: {err}");
     }
 
@@ -697,7 +714,7 @@ async fn p2p_tool_enrollment_decisions_enforce_acp_node_administrator_standing()
         ("runtime_reader", &reader_tool),
     ] {
         for verb in ["approve", "deny"] {
-            let err = call_raw(tool, json!({"argv":["enrollment",verb,request1]}))
+            let err = call_raw(tool, decision_call(verb, &request1))
                 .await
                 .unwrap_err();
             assert!(
@@ -718,11 +735,7 @@ async fn p2p_tool_enrollment_decisions_enforce_acp_node_administrator_standing()
 
     // An administrator Agent (like the Engineer) approves through the tool,
     // granting Node administration and committing the approval.
-    let approved = call(
-        &admin_tool,
-        json!({"argv":["enrollment","approve",request1]}),
-    )
-    .await;
+    let approved = call(&admin_tool, decision_call("approve", &request1)).await;
     assert_eq!(approved["outcome"]["state"], "approved", "{approved}");
     let candidate_did = identity::Did::new(candidate.node_identity.did()).unwrap();
     assert!(

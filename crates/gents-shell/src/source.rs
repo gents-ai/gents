@@ -150,12 +150,14 @@ pub enum Intent {
     },
     /// The choices the user changed, for the next start.
     SavePrefs(Prefs),
-    /// Starts a hands-free conversation with `agent` in the tab's session, or stops the one
-    /// running. A tab with no session gets one with its first spoken turn, as `Send`.
+    /// With `on`, starts a hands-free conversation with `agent` in the tab's session, and
+    /// leaves one already running as it is; without, stops the one running. A tab with no
+    /// session gets one with its first spoken turn, as `Send`.
     Voice {
         tab: u64,
         session: Option<String>,
         agent: String,
+        on: bool,
     },
     Act {
         menu: MenuId,

@@ -234,6 +234,35 @@ pub fn configured_self_config_category_set(categories: &[String]) -> BTreeSet<St
         .collect()
 }
 
+pub fn configured_defra_query_scope(
+    datastore: Option<&gents_documents::DatastoreTools>,
+) -> EndpointScope<String, ()> {
+    let enable_defra_query = datastore
+        .and_then(|datastore| datastore.enable_defra_query)
+        .unwrap_or(false);
+    let collections = datastore
+        .and_then(|datastore| datastore.defra_query_collections.as_deref())
+        .unwrap_or(&[]);
+    defra_query_collection_scope_from_selection(enable_defra_query, collections)
+}
+
+fn defra_query_collection_scope_from_selection(
+    enable_defra_query: bool,
+    collections: &[String],
+) -> EndpointScope<String, ()> {
+    if !enable_defra_query {
+        EndpointScope::none()
+    } else if collections.is_empty() {
+        EndpointScope::all()
+    } else {
+        EndpointScope::<String, ()>::only_units(
+            crate::builtin::defra_query::expand_collection_scope_aliases(
+                collections.iter().map(String::as_str),
+            ),
+        )
+    }
+}
+
 fn self_config_category_scope(categories: &[String]) -> EndpointScope<String, ()> {
     EndpointScope::<String, ()>::only_units(
         categories
@@ -384,17 +413,10 @@ impl ToolPolicySurface {
                 )
             };
 
-        let defra_collections = if !selection.enable_defra_query {
-            EndpointScope::none()
-        } else if selection.defra_query_collections.is_empty() {
-            EndpointScope::all()
-        } else {
-            EndpointScope::<String, ()>::only_units(
-                crate::builtin::defra_query::expand_collection_scope_aliases(
-                    selection.defra_query_collections.iter().map(String::as_str),
-                ),
-            )
-        };
+        let defra_collections = defra_query_collection_scope_from_selection(
+            selection.enable_defra_query,
+            &selection.defra_query_collections,
+        );
 
         let operations = ToolNodeOperationPolicy::from_selection(selection);
         let self_config_categories = if selection.enable_self_config {

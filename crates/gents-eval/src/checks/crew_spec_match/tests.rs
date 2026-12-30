@@ -712,3 +712,78 @@ fn full_did_does_not_match_another_identifier_by_suffix() {
         "did:key:actual-subject"
     ));
 }
+
+#[test]
+fn defra_query_collections_empty_array_respects_enable_defra_query_fallback() {
+    let params = |pattern: &str| {
+        json!({
+            "agents": {
+                "agents": "agents",
+                "contexts": "contexts",
+                "tools": "tools",
+                "expect": [{
+                    "agent_did": "worker-a",
+                    "tools": [{
+                        "field": "datastore.defra_query_collections",
+                        "fallback_field": "datastore.enable_defra_query",
+                        "matches": pattern
+                    }]
+                }]
+            }
+        })
+    };
+    let locked_or_note = params(r#"^(null|false|\["Note"\])$"#);
+    let locked_or_foo = params(r#"^(null|false|\["Foo"\])$"#);
+
+    for (datastore, expect_note_pass, expect_foo_pass) in [
+        (
+            json!({"enable_defra_query": false, "defra_query_collections": []}),
+            true,
+            true,
+        ),
+        (
+            json!({"enable_defra_query": true, "defra_query_collections": []}),
+            false,
+            false,
+        ),
+        (
+            json!({"enable_defra_query": null, "defra_query_collections": []}),
+            true,
+            true,
+        ),
+        (json!({"defra_query_collections": []}), true, true),
+        (
+            json!({"enable_defra_query": false, "defra_query_collections": null}),
+            true,
+            true,
+        ),
+        (json!({"enable_defra_query": true}), false, false),
+        (
+            json!({"enable_defra_query": true, "defra_query_collections": ["Foo"]}),
+            false,
+            true,
+        ),
+    ] {
+        let mut evidence = home();
+        evidence.captures.insert(
+            "tools".into(),
+            CaptureResult::Documents {
+                rows: vec![json!({"tools_id": "t1", "datastore": datastore})],
+            },
+        );
+        let note_verdict = CrewSpecMatch.evaluate(&locked_or_note, &evidence);
+        assert_eq!(
+            note_verdict.score_bp == Some(10_000),
+            expect_note_pass,
+            "note check for {datastore}: {}",
+            note_verdict.raw
+        );
+        let foo_verdict = CrewSpecMatch.evaluate(&locked_or_foo, &evidence);
+        assert_eq!(
+            foo_verdict.score_bp == Some(10_000),
+            expect_foo_pass,
+            "foo check for {datastore}: {}",
+            foo_verdict.raw
+        );
+    }
+}

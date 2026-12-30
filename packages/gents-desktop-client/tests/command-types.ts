@@ -46,15 +46,27 @@ invoke("desktop_join_request_decide", {
   request: {
     nodeDid: "did:key:z6MkNode",
     requestId: "request",
-    decision: { kind: "approve", leaseSeconds: 30 * 24 * 60 * 60 },
+    decision: {
+      kind: "approve",
+      leaseSeconds: 30 * 24 * 60 * 60,
+      level: "operator",
+    },
   },
 });
 invoke("desktop_join_request_decide", {
   request: {
     nodeDid: "did:key:z6MkNode",
     requestId: "request",
-    // @ts-expect-error An approval carries its lease.
+    // @ts-expect-error An approval carries its lease and explicit level.
     decision: { kind: "approve" },
+  },
+});
+invoke("desktop_join_request_decide", {
+  request: {
+    nodeDid: "did:key:z6MkNode",
+    requestId: "request",
+    // @ts-expect-error An approval carries an explicit level.
+    decision: { kind: "approve", leaseSeconds: 30 * 24 * 60 * 60 },
   },
 });
 

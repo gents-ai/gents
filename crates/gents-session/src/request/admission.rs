@@ -1384,6 +1384,7 @@ async fn verify_runtime_source_binding(
                 row.caused_by_trigger_kind.as_deref().unwrap_or_default(),
                 source,
                 row.caused_by_trigger_doc_id.as_deref(),
+                Some(row.request_id.as_str()),
                 target_agent_did,
                 required_row_string(row.node_did.as_deref(), "node_did")?,
             )
@@ -1501,12 +1502,50 @@ pub async fn load_request_context_in_txn(
     Ok((Some(context), tools, targets))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OnceTriggerStatus {
+    Fired,
+    Duplicate,
+    Other,
+}
+
+impl OnceTriggerStatus {
+    fn from_wire(value: Option<&str>) -> Self {
+        match value {
+            Some("fired") => Self::Fired,
+            Some("duplicate") => Self::Duplicate,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// Lean `Triggers.ScheduleOccurrence.onceTriggerAvailability`.
+fn once_trigger_availability(
+    trigger_enabled: bool,
+    is_schedule_kind: bool,
+    next_run_at_absent: bool,
+    status: OnceTriggerStatus,
+    schedule_is_once: bool,
+    disarmed_request_matches: bool,
+) -> bool {
+    trigger_enabled
+        || (is_schedule_kind
+            && next_run_at_absent
+            && matches!(
+                status,
+                OnceTriggerStatus::Fired | OnceTriggerStatus::Duplicate
+            )
+            && schedule_is_once
+            && disarmed_request_matches)
+}
+
 #[cfg(feature = "embedded-node")]
 async fn verify_automated_trigger_source(
     node: &Arc<EmbeddedNode>,
     kind: &str,
     trigger_id: &str,
     trigger_doc_id: Option<&str>,
+    request_id: Option<&str>,
     target_agent_did: &str,
     node_did: &str,
 ) -> AdmissionResult<()> {
@@ -1519,6 +1558,16 @@ async fn verify_automated_trigger_source(
         task_id: String,
         source: gents_documents::TriggerSource,
         enabled: bool,
+        #[serde(default)]
+        next_run_at: Option<String>,
+        #[serde(default)]
+        last_status: Option<String>,
+        #[serde(default)]
+        last_fired_source_doc_id: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct ScheduleRow {
+        cadence: serde_json::Value,
     }
     #[derive(Deserialize)]
     struct TaskRow {
@@ -1526,7 +1575,7 @@ async fn verify_automated_trigger_source(
         enabled: bool,
     }
     use gents_protocol::document_query::{
-        fields::{task as task_fields, trigger as trigger_fields},
+        fields::{schedule as schedule_fields, task as task_fields, trigger as trigger_fields},
         Filter, Query, Selection,
     };
     let doc = required_row_string(trigger_doc_id, "trigger document ID")?;
@@ -1539,7 +1588,10 @@ async fn verify_automated_trigger_source(
             .field(trigger_fields::NODE_DID)
             .field(trigger_fields::TASK_ID)
             .field(trigger_fields::SOURCE)
-            .field(trigger_fields::ENABLED),
+            .field(trigger_fields::ENABLED)
+            .field(trigger_fields::NEXT_RUN_AT)
+            .field(trigger_fields::LAST_STATUS)
+            .field(trigger_fields::LAST_FIRED_SOURCE_DOC_ID),
     )
     .filter(Filter::eq(trigger_fields::DOC_ID, doc))
     .limit(1)
@@ -1557,8 +1609,81 @@ async fn verify_automated_trigger_source(
         "runtime trigger no longer exists; it was removed before this fire ran",
     )?;
     let trigger = &triggers[0];
+    let tenant_id = trigger.tenant_id.as_deref().unwrap_or("");
+    let status = OnceTriggerStatus::from_wire(trigger.last_status.as_deref());
+    let disarmed_request_matches = trigger
+        .last_fired_source_doc_id
+        .as_deref()
+        .is_some_and(|stamped| !stamped.is_empty() && request_id == Some(stamped));
+    let schedule_is_once = if !trigger.enabled
+        && kind == "schedule"
+        && trigger.next_run_at.is_none()
+        && matches!(
+            status,
+            OnceTriggerStatus::Fired | OnceTriggerStatus::Duplicate
+        )
+        && disarmed_request_matches
+    {
+        // A one-shot (`ScheduleCadence::Once`) trigger disarms itself
+        // (`enabled = false`, `next_run_at = null`, `last_fired_source_doc_id = request_id`)
+        // immediately after publishing its single request so a crash cannot
+        // re-fire it. Confirm the referenced Schedule is actually `once`.
+        // Once self-disarm has persisted, disabling the referenced `Task`
+        // (checked below) remains the revocation control for an already-queued fire.
+        match &trigger.source {
+            gents_documents::TriggerSource::Schedule { schedule_id } => {
+                let schedule_tenant_filter = if tenant_id.is_empty() {
+                    Filter::any([
+                        Filter::eq(schedule_fields::TENANT_ID, ""),
+                        Filter::is_null(schedule_fields::TENANT_ID),
+                    ])
+                } else {
+                    Filter::eq(schedule_fields::TENANT_ID, tenant_id)
+                };
+                let schedule_query = Query::select(
+                    Selection::doc_id()
+                        .field(schedule_fields::TENANT_ID)
+                        .field(schedule_fields::CADENCE),
+                )
+                .filter(Filter::eq(schedule_fields::SCHEDULE_ID, schedule_id))
+                .filter(Filter::eq(schedule_fields::NODE_DID, node_did))
+                .filter(schedule_tenant_filter)
+                .limit(2)
+                .render();
+                let schedules: Vec<ScheduleRow> = access
+                    .run_configuration(node_did, &schedule_query, &["Schedule"])
+                    .await
+                    .map_err(AgentRequestAdmissionError::unavailable)
+                    .and_then(|response| {
+                        serde_json::from_value(response["data"]["Schedule"].clone())
+                            .map_err(AgentRequestAdmissionError::denied)
+                    })?;
+                matches!(
+                    schedules.as_slice(),
+                    [schedule]
+                        if matches!(
+                            serde_json::from_value::<gents_documents::ScheduleCadence>(
+                                schedule.cadence.clone()
+                            ),
+                            Ok(gents_documents::ScheduleCadence::Once { .. })
+                        )
+                )
+            }
+            _ => false,
+        }
+    } else {
+        false
+    };
+    let trigger_available = once_trigger_availability(
+        trigger.enabled,
+        kind == "schedule",
+        trigger.next_run_at.is_none(),
+        status,
+        schedule_is_once,
+        disarmed_request_matches,
+    );
     deny_if(
-        trigger.enabled
+        trigger_available
             && trigger.trigger_id == trigger_id
             && trigger.node_did == node_did
             && matches!(
@@ -1568,7 +1693,6 @@ async fn verify_automated_trigger_source(
             ),
         "runtime trigger physical source, node, kind, or availability changed",
     )?;
-    let tenant_id = trigger.tenant_id.as_deref().unwrap_or("");
     let task_tenant_filter = if tenant_id.is_empty() {
         Filter::any([
             Filter::eq(task_fields::TENANT_ID, ""),
@@ -2406,6 +2530,7 @@ mod tests {
             "event",
             "trigger-1",
             Some(&trigger_doc_id),
+            None,
             "agent-1",
             "did:key:target",
         )
@@ -2432,6 +2557,7 @@ mod tests {
             "event",
             "trigger-1",
             Some(&trigger_doc_id),
+            None,
             "agent-1",
             "did:key:target"
         )
@@ -2462,8 +2588,236 @@ mod tests {
             "event",
             "trigger-1",
             Some(&trigger_doc_id),
+            None,
             "agent-1",
             "did:key:target"
+        )
+        .await
+        .is_err());
+    }
+
+    #[test]
+    fn once_trigger_availability_matches_lean() {
+        use gents_lean_vocab::families::triggers_schedule_occurrence_once_trigger_availability as family;
+        family::replay::<String>(|input| {
+            let status = match input.status.as_str() {
+                "fired" => super::OnceTriggerStatus::Fired,
+                "duplicate" => super::OnceTriggerStatus::Duplicate,
+                "other" => super::OnceTriggerStatus::Other,
+                other => panic!("unknown status {other}"),
+            };
+            super::once_trigger_availability(
+                input.trigger_enabled,
+                input.is_schedule_kind,
+                input.next_run_at_absent,
+                status,
+                input.schedule_is_once,
+                input.disarmed_request_matches,
+            )
+        });
+    }
+
+    #[nuclei::test]
+    async fn self_disarmed_once_schedule_trigger_admits_its_matching_request_only() {
+        let node_db = gents_store::test_support::TestStore::start(
+            "self-disarmed-once-schedule-admission",
+            crate::test_support::no_lifecycle_plugins(),
+        )
+        .await;
+        let node = node_db.node.clone();
+        let at = "2026-12-29T19:36:17Z";
+        let response = node
+            .execute(
+                r#"mutation {
+                    create_Task(input: {
+                        task_id: "once-task", node_did: "did:key:target", agent_did: "agent-1",
+                        prompt_template: "run once", enabled: true
+                    }) { _docID }
+                    create_Schedule(input: {
+                        schedule_id: "once-sched", node_did: "did:key:target",
+                        cadence: {kind: "once", at: "2026-12-29T19:36:17Z"}
+                    }) { _docID }
+                    trigger: create_Trigger(input: {
+                        trigger_id: "once-trigger", node_did: "did:key:target", task_id: "once-task",
+                        source: {kind: "schedule", schedule_id: "once-sched"},
+                        enabled: true, next_run_at: "2026-12-29T19:36:17Z", concurrency: "serial"
+                    }) { _docID }
+                }"#,
+            )
+            .await;
+        assert!(!response.has_errors(), "{:?}", response.errors);
+        let trigger_doc_id = response.data.as_ref().unwrap()["trigger"][0]["_docID"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let req_id = "trigger-request:once-fire-1";
+
+        // 1. Disarm via the real one-shot disarm helper while enabled -> admits exact request_id.
+        gents_documents::disarm_one_shot_trigger_runtime_fields(
+            &node,
+            "did:key:target",
+            "once-trigger",
+            at,
+            gents_documents::TriggerRuntimeUpdate {
+                last_fired_source_doc_id: Some(req_id.into()),
+                last_status: Some("fired".into()),
+                fire_count_delta: Some(1),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        super::verify_automated_trigger_source(
+            &node,
+            "schedule",
+            "once-trigger",
+            Some(&trigger_doc_id),
+            Some(req_id),
+            "agent-1",
+            "did:key:target",
+        )
+        .await
+        .unwrap();
+
+        // 2. Mismatched / stale request_id is denied.
+        assert!(super::verify_automated_trigger_source(
+            &node,
+            "schedule",
+            "once-trigger",
+            Some(&trigger_doc_id),
+            Some("trigger-request:other"),
+            "agent-1",
+            "did:key:target",
+        )
+        .await
+        .is_err());
+
+        // 3. Crash-recovery duplicate with fire_count == 0 (and goal-backed request ID) is admitted.
+        let goal_req_id = "task-goal-request:once-goal-1";
+        let response = node
+            .execute(
+                r#"mutation {
+                    update_Trigger(
+                        filter: { trigger_id: { _eq: "once-trigger" } },
+                        input: { enabled: true, next_run_at: "2026-12-29T19:36:17Z", fire_count: 0, last_fired_source_doc_id: null, last_status: null }
+                    ) { _docID }
+                }"#,
+            )
+            .await;
+        assert!(!response.has_errors(), "{:?}", response.errors);
+        gents_documents::disarm_one_shot_trigger_runtime_fields(
+            &node,
+            "did:key:target",
+            "once-trigger",
+            at,
+            gents_documents::TriggerRuntimeUpdate {
+                last_fired_source_doc_id: Some(goal_req_id.into()),
+                last_status: Some("duplicate".into()),
+                fire_count_delta: None,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        super::verify_automated_trigger_source(
+            &node,
+            "schedule",
+            "once-trigger",
+            Some(&trigger_doc_id),
+            Some(goal_req_id),
+            "agent-1",
+            "did:key:target",
+        )
+        .await
+        .unwrap();
+
+        // 4. Operator disable BEFORE disarm callback lands blocks stamping -> denied.
+        let op_req_id = "trigger-request:operator-disabled";
+        let response = node
+            .execute(
+                r#"mutation {
+                    update_Trigger(
+                        filter: { trigger_id: { _eq: "once-trigger" } },
+                        input: { enabled: false, next_run_at: "2026-12-29T19:36:17Z", last_fired_source_doc_id: null, last_status: null }
+                    ) { _docID }
+                }"#,
+            )
+            .await;
+        assert!(!response.has_errors(), "{:?}", response.errors);
+        gents_documents::disarm_one_shot_trigger_runtime_fields(
+            &node,
+            "did:key:target",
+            "once-trigger",
+            at,
+            gents_documents::TriggerRuntimeUpdate {
+                last_fired_source_doc_id: Some(op_req_id.into()),
+                last_status: Some("fired".into()),
+                fire_count_delta: Some(1),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(super::verify_automated_trigger_source(
+            &node,
+            "schedule",
+            "once-trigger",
+            Some(&trigger_doc_id),
+            Some(op_req_id),
+            "agent-1",
+            "did:key:target",
+        )
+        .await
+        .is_err());
+
+        // 5. Budget-stopped trigger is denied even with matching stamped request ID.
+        let response = node
+            .execute(
+                r#"mutation {
+                    update_Trigger(
+                        filter: { trigger_id: { _eq: "once-trigger" } },
+                        input: { enabled: false, next_run_at: null, last_status: "budget_exhausted", last_fired_source_doc_id: "trigger-request:once-fire-1" }
+                    ) { _docID }
+                }"#,
+            )
+            .await;
+        assert!(!response.has_errors(), "{:?}", response.errors);
+        assert!(super::verify_automated_trigger_source(
+            &node,
+            "schedule",
+            "once-trigger",
+            Some(&trigger_doc_id),
+            Some(req_id),
+            "agent-1",
+            "did:key:target",
+        )
+        .await
+        .is_err());
+
+        // 6. Disabled cron trigger is denied even with last_status: "fired" and matching ID.
+        let response = node
+            .execute(
+                r#"mutation {
+                    update_Trigger(
+                        filter: { trigger_id: { _eq: "once-trigger" } },
+                        input: { last_status: "fired" }
+                    ) { _docID }
+                    update_Schedule(
+                        filter: { schedule_id: { _eq: "once-sched" } },
+                        input: { cadence: {kind: "cron", expression: "0 9 * * *", timezone: "UTC"} }
+                    ) { _docID }
+                }"#,
+            )
+            .await;
+        assert!(!response.has_errors(), "{:?}", response.errors);
+        assert!(super::verify_automated_trigger_source(
+            &node,
+            "schedule",
+            "once-trigger",
+            Some(&trigger_doc_id),
+            Some(req_id),
+            "agent-1",
+            "did:key:target",
         )
         .await
         .is_err());
@@ -2559,6 +2913,7 @@ mod tests {
             "event",
             "trigger-1",
             Some(&trigger),
+            None,
             home.agent_did(),
             &node_did,
         )

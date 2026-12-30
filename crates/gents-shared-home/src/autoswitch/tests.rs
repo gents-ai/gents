@@ -309,7 +309,10 @@ async fn two_backups_take_over_a_home_whose_active_device_is_gone() -> anyhow::R
         &paired.active_home.data,
         &paired.active,
         &paired.owner,
-        &request(third_home.identity.did(), Some(free_listen()?)),
+        &request(
+            third_home.identity.did(),
+            Some(third_home.reserve_listen()?),
+        ),
     )
     .await?;
     let third_key = pairing.device_key();
@@ -412,7 +415,10 @@ async fn unconfirmed_handover_stays_fenced_and_redelivers_journaled_certificate(
         &paired.backup_home.data,
         &paired.backup,
         &paired.owner,
-        &request(third_home.identity.did(), Some(free_listen()?)),
+        &request(
+            third_home.identity.did(),
+            Some(third_home.reserve_listen()?),
+        ),
     )
     .await?;
     assert_eq!(third_pairing.devices().len(), 3);

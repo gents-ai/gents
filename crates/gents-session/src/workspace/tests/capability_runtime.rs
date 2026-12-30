@@ -669,3 +669,11 @@ fn a_request_is_bindable_as_lean_decides() {
         crate::workspace::request_bindable(i.state)
     });
 }
+
+#[test]
+fn a_request_is_admitted_to_its_workspace_as_lean_decides() {
+    gents_lean_vocab::families::workspace_fire_admission::replay::<
+        crate::workspace::WorkspaceAdmission,
+        gents_protocol::request_lifecycle::RequestLifecycleState,
+    >(|i| crate::workspace::workspace_admission(i.state, i.released));
+}

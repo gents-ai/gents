@@ -176,4 +176,35 @@ theorem ended_request_is_never_activated {pre : RequestContext}
     intro hs; rw [hs] at h; revert h; decide
   simp [RequestContext.step?, this]
 
+/-- The answer to a request that asks for the workspace it names. -/
+inductive Admission where
+  /-- It holds the workspace. -/
+  | admitted
+  /-- It ended, and holds nothing. -/
+  | ended
+  /-- It gave the workspace up, and holds nothing. -/
+  | released
+  deriving DecidableEq, Repr
+
+/-- Decision: a request is given its workspace once. Its execution releases the
+binding when it is done with the workspace, after the seal or the integration,
+and its terminal write then has no binding left to release. A request that asks
+again after that does so because its trigger's delivery was repeated, and a
+binding made active for it would outlive it. A request that waits for a backend
+or a person keeps its binding, so none needs a released one back. -/
+def admission (state : RequestState) (released : Bool) : Admission :=
+  if !bindable state then .ended
+  else if released then .released
+  else .admitted
+
+theorem a_released_workspace_is_never_given_back (state : RequestState) :
+    admission state true ≠ .admitted := by
+  unfold admission
+  split <;> simp
+
+theorem only_a_live_request_that_released_nothing_is_admitted
+    (state : RequestState) (released : Bool) :
+    admission state released = .admitted ↔ bindable state = true ∧ released = false := by
+  cases h : bindable state <;> cases released <;> simp [admission, h]
+
 end WorkspaceFire

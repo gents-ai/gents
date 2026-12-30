@@ -29,18 +29,18 @@ pub struct OwedSettlementReport {
     pub standings: Vec<OwedStanding>,
 }
 
-/// Where a client reads the Node administration removals its home owes that
+/// Where a client reads the enrollment access removals its home owes that
 /// the caller may complete (Lean `Identity.EnrollmentGrant.settlementStep`).
 pub const OWED_REMOVALS_PATH: &str = "/owed/removals";
 
-/// One member whose Node administration removal waits for a client of the
+/// One member whose enrollment access removal waits for a client of the
 /// Node owner or a Node administrator.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OwedRemoval {
     pub member_did: String,
-    /// The member still holds the `administrator` relation.
-    pub administrator_held: bool,
+    /// The member still holds a relation whose removal is owed.
+    pub relation_held: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

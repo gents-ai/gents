@@ -121,27 +121,31 @@ pub(super) async fn apply_pack_documents_with_plugins(
             install.previous = crate::plugin::store::projected_plugins(&staged.previous_plugins());
             install.installed = crate::plugin::store::projected_plugins(&plugins);
             let install = &install;
-            let result = match approval {
-                Some((scope, approver)) => access
-                    .transact_verified_pack_with_approver(
-                        "pack.documents.install",
-                        scope,
-                        approver,
-                        |txn| {
-                            Box::pin(
-                                async move { install.apply(txn.approved_interpreter()?).await },
-                            )
-                        },
-                    )
-                    .await
-                    .map_err(|failure| (failure.error, failure.unconfirmed)),
-                None => access
-                    .transact_signed_conflict_rebuild_with_finality(
-                        "pack.documents.install",
-                        |txn| Box::pin(install.apply(txn)),
-                    )
-                    .await
-                    .map_err(|failure| (failure.error, failure.unconfirmed)),
+            let result = {
+                let _enrollment_gate =
+                    gents_store::identity::lock_client_access_gate_for_access(&access).await;
+                match approval {
+                    Some((scope, approver)) => access
+                        .transact_verified_pack_with_approver(
+                            "pack.documents.install",
+                            scope,
+                            approver,
+                            |txn| {
+                                Box::pin(
+                                    async move { install.apply(txn.approved_interpreter()?).await },
+                                )
+                            },
+                        )
+                        .await
+                        .map_err(|failure| (failure.error, failure.unconfirmed)),
+                    None => access
+                        .transact_signed_conflict_rebuild_with_finality(
+                            "pack.documents.install",
+                            |txn| Box::pin(install.apply(txn)),
+                        )
+                        .await
+                        .map_err(|failure| (failure.error, failure.unconfirmed)),
+                }
             };
             let rejected = matches!(&result, Err((_, false)));
             let finished = staged.finish(!rejected).await;

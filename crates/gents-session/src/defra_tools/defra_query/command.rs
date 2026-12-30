@@ -655,13 +655,23 @@ pub(super) async fn execute_typed_command(
     let requested: Vec<String> = if command == "count" {
         vec!["_docID".into()]
     } else {
-        let Some(raw_fields) = args.options.get("fields").cloned() else {
-            return Err(SelectionRefusal {
-                message: "options.fields is required; call db with argv:[\"query\",\"fields\"] to discover names"
-                    .into(),
-                next_call: json!({"tool": DB_TOOL_NAME, "args": {"argv": ["query", "fields"], "options": {"collection": collection}}}),
+        let raw_fields = match args.options.get("fields") {
+            None | Some(Value::Null) => {
+                return Err(SelectionRefusal {
+                    message: "options.fields is required; call db with argv:[\"query\",\"fields\"] to discover names"
+                        .into(),
+                    next_call: json!({"tool": DB_TOOL_NAME, "args": {"argv": ["query", "fields"], "options": {"collection": collection}}}),
+                }
+                .into());
             }
-            .into());
+            Some(Value::String(s)) if s.trim() == "*" => {
+                return Err(SelectionRefusal {
+                    message: "wildcard field \"*\" cannot be selected in find/search/explain; call db with argv:[\"query\",\"fields\"] to discover the collection's queryable fields, then pass explicit field names in options.fields".into(),
+                    next_call: json!({"tool": DB_TOOL_NAME, "args": {"argv": ["query", "fields"], "options": {"collection": collection}}}),
+                }
+                .into());
+            }
+            Some(value) => value.clone(),
         };
         let fields: Vec<String> = serde_json::from_value(raw_fields)
             .context("options.fields must be an array of field names")?;
