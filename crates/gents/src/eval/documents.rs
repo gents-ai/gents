@@ -303,42 +303,76 @@ pub async fn load_run(
     owner: &str,
     run_id: &str,
 ) -> Result<Option<RunRecord>> {
-    let found = rows(
-        access,
-        "eval.load_run",
-        format!(
-            r#"{{ EvalRun(filter: {{ owner_node_did: {{ _eq: "{owner}" }}, run_id: {{ _eq: "{run_id}" }} }}) {{ run_id owner_node_did evaluator_did origin created_at invalidated }} }}"#,
-            owner = escape_graphql_string(owner),
-            run_id = escape_graphql_string(run_id),
-        ),
-        "EvalRun",
-    )
-    .await?;
-    found
-        .first()
-        .map(|row| {
-            Ok(RunRecord {
-                run_id: row["run_id"].as_str().context("run_id")?.into(),
-                owner: row["owner_node_did"]
-                    .as_str()
-                    .context("owner_node_did")?
-                    .into(),
-                evaluator_did: row["evaluator_did"]
-                    .as_str()
-                    .context("evaluator_did")?
-                    .into(),
-                origin: serde_json::from_value(row["origin"].clone())
-                    .context("decoding run origin")?,
-                created_at: row["created_at"].as_str().context("created_at")?.into(),
-                invalidated: match &row["invalidated"] {
-                    Value::Null => None,
-                    value => Some(
-                        serde_json::from_value(value.clone()).context("decoding invalidation")?,
-                    ),
-                },
-            })
+    use gents_protocol::document_query::{fields::eval_run as fields, Filter, Query};
+    let query = Query::select(eval_run_selection())
+        .filter(Filter::eq(fields::OWNER_NODE_DID, owner))
+        .filter(Filter::eq(fields::RUN_ID, run_id))
+        .render();
+    Ok(run_records(access, "eval.load_run", query)
+        .await?
+        .into_iter()
+        .next())
+}
+
+/// Every run `owner` has, in one read and in no particular order.
+pub async fn list_runs(access: &ConfigAccess, owner: &str) -> Result<Vec<RunRecord>> {
+    use gents_protocol::document_query::{fields::eval_run as fields, Filter, Query};
+    let query = Query::select(eval_run_selection())
+        .filter(Filter::eq(fields::OWNER_NODE_DID, owner))
+        .render();
+    run_records(access, "eval.list_runs", query).await
+}
+
+fn eval_run_selection(
+) -> gents_protocol::document_query::Selection<gents_protocol::document_query::fields::eval_run::Doc>
+{
+    use gents_protocol::document_query::{fields::eval_run as fields, Selection};
+    Selection::new()
+        .field(fields::RUN_ID)
+        .field(fields::OWNER_NODE_DID)
+        .field(fields::EVALUATOR_DID)
+        .field(fields::ORIGIN)
+        .field(fields::CREATED_AT)
+        .field(fields::INVALIDATED)
+}
+
+async fn run_records(
+    access: &ConfigAccess,
+    operation: &'static str,
+    query: gents_protocol::document_query::Rendered,
+) -> Result<Vec<RunRecord>> {
+    let response = access
+        .transact_readonly(operation, |txn| {
+            let query = &query;
+            Box::pin(async move { txn.run(query).await })
         })
-        .transpose()
+        .await?;
+    response["data"]["EvalRun"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(run_record)
+        .collect()
+}
+
+fn run_record(row: &Value) -> Result<RunRecord> {
+    Ok(RunRecord {
+        run_id: row["run_id"].as_str().context("run_id")?.into(),
+        owner: row["owner_node_did"]
+            .as_str()
+            .context("owner_node_did")?
+            .into(),
+        evaluator_did: row["evaluator_did"]
+            .as_str()
+            .context("evaluator_did")?
+            .into(),
+        origin: serde_json::from_value(row["origin"].clone()).context("decoding run origin")?,
+        created_at: row["created_at"].as_str().context("created_at")?.into(),
+        invalidated: match &row["invalidated"] {
+            Value::Null => None,
+            value => Some(serde_json::from_value(value.clone()).context("decoding invalidation")?),
+        },
+    })
 }
 
 async fn update_authored_record(
