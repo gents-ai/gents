@@ -483,9 +483,9 @@ structure ReadParentInput where
   hasStartedAt : Bool
   deriving ToJson
 
-private def readParentDepths : List Nat :=
-  [0, 1, ToolPolicy.PluginCalls.maxCompositionDepth - 1,
-    ToolPolicy.PluginCalls.maxCompositionDepth, ToolPolicy.PluginCalls.maxCompositionDepth + 1]
+private def readParentAncestries : List (Nat × Bool) :=
+  [ (0, false), (1, false), (ToolPolicy.PluginCalls.maxCompositionDepth - 1, false)
+  , (ToolPolicy.PluginCalls.maxCompositionDepth, false), (0, true) ]
 
 private def readParentStates : List String :=
   ToolExecution.ToolCallState.all.map (·.toDefraDB) ++ ["unknown"]
@@ -493,11 +493,10 @@ private def readParentStates : List String :=
 @[conformance_family]
 def readParentEligibility : Family ReadParentInput Bool where
   inputs :=
-    readParentDepths.flatMap fun parentDepth =>
-      [false, true].flatMap fun spawnedByPluginChild =>
-        readParentStates.flatMap fun parentState =>
-          [false, true].map fun hasStartedAt =>
-            { parentDepth, spawnedByPluginChild, parentState, hasStartedAt }
+    readParentAncestries.flatMap fun (parentDepth, spawnedByPluginChild) =>
+      readParentStates.flatMap fun parentState =>
+        [false, true].map fun hasStartedAt =>
+          { parentDepth, spawnedByPluginChild, parentState, hasStartedAt }
   model := fun i =>
     let depth := if i.spawnedByPluginChild then none else some i.parentDepth
     pluginEffectReadParentEligible depth (ToolExecution.ToolCallState.fromDefraDB? i.parentState)

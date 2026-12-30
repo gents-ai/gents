@@ -269,24 +269,24 @@ mod tests {
     #[test]
     fn read_parent_eligibility_conforms_to_lean() {
         gents_lean_vocab::families::plugin_effects_read_parent_eligibility::replay(|input| {
-            let ancestry = if input.spawned_by_plugin_child {
-                let mut current = PluginCompositionAncestry::root()
+            let parent = if input.spawned_by_plugin_child {
+                assert_eq!(input.parent_depth, 0);
+                PluginCompositionAncestry::root()
                     .into_plugin_effect()
-                    .map(PluginCompositionAncestry::into_spawned_background);
-                for _ in 0..input.parent_depth {
-                    current = current.and_then(PluginCompositionAncestry::into_plugin_effect);
-                }
-                current
+                    .expect("depth 1 plugin effect is representable")
+                    .into_spawned_background()
             } else {
-                let mut current = Some(PluginCompositionAncestry::root());
+                let mut current = PluginCompositionAncestry::root();
                 for _ in 0..input.parent_depth {
-                    current = current.and_then(PluginCompositionAncestry::into_plugin_effect);
+                    current = current
+                        .into_plugin_effect()
+                        .expect("emitted parent depth is representable");
                 }
                 current
             };
             let started_at = input.has_started_at.then_some("2026-01-01T00:00:00Z");
-            ancestry
-                .and_then(|parent| parent.into_read_plugin_effect(&input.parent_state, started_at))
+            parent
+                .into_read_plugin_effect(&input.parent_state, started_at)
                 .is_some()
         });
     }
