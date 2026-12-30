@@ -314,7 +314,7 @@ impl ConfigAccess {
                 crate::acp_telemetry::AcpOpTimer::start_graphql(&request.query);
             let acp_collection = acp_collection.to_owned();
             let mut response = node.execute_request(request).await;
-            if let Some(data) = response.data.as_mut() {
+            if let (false, Some(data)) = (response.has_errors(), response.data.as_mut()) {
                 let sessions = |variables| async move {
                     let mut request = query::QueryRequest::new(crate::filed_session::SESSIONS)
                         .with_identity(actor)

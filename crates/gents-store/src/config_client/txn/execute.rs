@@ -1871,7 +1871,7 @@ impl ConfigApplyTxn<'_> {
             )
         };
         let mut response = send(document, variables).await?;
-        if let Some(data) = response.data.as_mut() {
+        if let (false, Some(data)) = (response.has_errors(), response.data.as_mut()) {
             let sessions = |variables| {
                 let read = send(crate::filed_session::SESSIONS, Some(variables));
                 async move {

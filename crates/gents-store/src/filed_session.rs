@@ -13,14 +13,18 @@ pub(crate) const SESSIONS: &str =
 
 /// The response key of [`FILED_SESSION_REF`].
 const REFERENCE: &str = "filed_under_ref";
+/// The root a cursor read answers its collections under.
+const CURSOR: &str = "_cursor";
 
 /// The session document a row names. A selection that also has
 /// `_filed_underID` itself asks for one field twice, which DefraDB answers
-/// under only one of the two names.
+/// under only one of the two names. An empty name is left out: as a `docID`
+/// argument it would name no document and so read every session.
 fn reference_of(row: &Map<String, Value>) -> Option<&str> {
     row.get(REFERENCE)?
         .as_str()
         .or_else(|| row.get(FILED_UNDER_ID)?.as_str())
+        .filter(|id| !id.is_empty())
 }
 
 /// Replaces each row's `filed_under_ref` in the data `document` answered with
@@ -37,8 +41,7 @@ where
     if !document.contains(FILED_SESSION_REF) {
         return Ok(());
     }
-    let mut ids = RapidHashSet::default();
-    collect(data, &mut ids);
+    let ids: RapidHashSet<&str> = rows(data).filter_map(reference_of).collect();
     let mut sessions = RapidHashMap::default();
     if !ids.is_empty() {
         let answer = read(json!({ "ids": ids })).await?;
@@ -51,43 +54,64 @@ where
             }));
         }
     }
-    fill(data, &sessions);
+    rows_mut(data).for_each(|row| fill(row, &sessions));
     Ok(())
 }
 
-fn collect<'a>(value: &'a Value, ids: &mut RapidHashSet<&'a str>) {
-    match value {
-        Value::Array(values) => values.iter().for_each(|value| collect(value, ids)),
-        Value::Object(row) => {
-            ids.extend(reference_of(row));
-            row.values().for_each(|value| collect(value, ids));
-        }
-        _ => {}
-    }
+// Only the rows a response answers with are filled, at its roots and under a
+// cursor read's `_cursor`. What a row holds is stored content, which an author
+// may give any keys.
+fn rows(data: &Value) -> impl Iterator<Item = &Map<String, Value>> {
+    data.as_object()
+        .into_iter()
+        .flat_map(Map::iter)
+        .flat_map(|(name, root)| {
+            let (page, root) = if name == CURSOR {
+                (root.as_object(), None)
+            } else {
+                (None, Some(root))
+            };
+            page.into_iter().flat_map(Map::values).chain(root)
+        })
+        .flat_map(|root| match root {
+            Value::Array(rows) => rows.as_slice(),
+            row => std::slice::from_ref(row),
+        })
+        .filter_map(Value::as_object)
 }
 
-fn fill(value: &mut Value, sessions: &RapidHashMap<String, Value>) {
-    match value {
-        Value::Array(values) => values.iter_mut().for_each(|value| fill(value, sessions)),
-        Value::Object(row) => {
-            row.values_mut().for_each(|value| fill(value, sessions));
-            let reference = reference_of(row).map(str::to_owned);
-            if row.remove(REFERENCE).is_none() {
-                return;
-            }
-            let session = reference
-                .as_deref()
-                .and_then(|id| sessions.get(id))
-                .cloned()
-                .unwrap_or_default();
-            row.insert("filed_under".to_owned(), session);
-            if let (Some(plain @ Value::Null), Some(reference)) =
-                (row.get_mut(FILED_UNDER_ID), reference)
-            {
-                *plain = Value::String(reference);
-            }
-        }
-        _ => {}
+fn rows_mut(data: &mut Value) -> impl Iterator<Item = &mut Map<String, Value>> {
+    data.as_object_mut()
+        .into_iter()
+        .flat_map(Map::iter_mut)
+        .flat_map(|(name, root)| {
+            let (page, root) = if name == CURSOR {
+                (root.as_object_mut(), None)
+            } else {
+                (None, Some(root))
+            };
+            page.into_iter().flat_map(Map::values_mut).chain(root)
+        })
+        .flat_map(|root| match root {
+            Value::Array(rows) => rows.as_mut_slice(),
+            row => std::slice::from_mut(row),
+        })
+        .filter_map(Value::as_object_mut)
+}
+
+fn fill(row: &mut Map<String, Value>, sessions: &RapidHashMap<String, Value>) {
+    let reference = reference_of(row).map(str::to_owned);
+    if row.remove(REFERENCE).is_none() {
+        return;
+    }
+    let session = reference
+        .as_deref()
+        .and_then(|id| sessions.get(id))
+        .cloned()
+        .unwrap_or_default();
+    row.insert("filed_under".to_owned(), session);
+    if let (Some(plain @ Value::Null), Some(reference)) = (row.get_mut(FILED_UNDER_ID), reference) {
+        *plain = Value::String(reference);
     }
 }
 
@@ -100,13 +124,16 @@ mod tests {
         let document =
             format!("{{ view_0: AgentRequest {{ {FILED_SESSION_REF} }} AgentMessage {{ x }} }}");
         let session = json!({ "_docID": "s1", "node_did": "n", "session_id": "one" });
+        let stored = json!({ "filed_under_ref": "forged" });
         let mut data = json!({
             "view_0": [
-                { "filed_under_ref": "s1" },
+                { "filed_under_ref": "s1", "input": stored },
                 { "filed_under_ref": "unreadable" },
                 { "filed_under_ref": null },
+                { "filed_under_ref": "" },
                 { "filed_under_ref": "s1" },
             ],
+            "AgentMessage": [{ "blocks": [stored] }],
         });
         let mut reads = Vec::new();
         attach::<_, ()>(&document, &mut data, |variables| {
@@ -120,11 +147,13 @@ mod tests {
             data,
             json!({
                 "view_0": [
-                    { "filed_under": session },
+                    { "filed_under": session, "input": stored },
+                    { "filed_under": null },
                     { "filed_under": null },
                     { "filed_under": null },
                     { "filed_under": session },
                 ],
+                "AgentMessage": [{ "blocks": [stored] }],
             })
         );
         assert_eq!(reads.len(), 1);
@@ -155,6 +184,41 @@ mod tests {
         .unwrap();
         let row = json!({ "_filed_underID": "s1", "filed_under": session });
         assert_eq!(data, json!({ "AgentRequest": [row.clone(), row] }));
+    }
+
+    #[nuclei::test]
+    async fn a_cursor_reads_rows_are_answered() {
+        let document = format!("{{ _cursor {{ AgentRequest {{ {FILED_SESSION_REF} }} }} }}");
+        let session = json!({ "_docID": "s1", "node_did": "n", "session_id": "one" });
+        let mut data = json!({
+            "_cursor": {
+                "AgentRequest": [{ "filed_under_ref": "s1" }],
+                "_pageInfo": { "hasNext": false },
+            },
+        });
+        attach::<_, ()>(&document, &mut data, |_| {
+            std::future::ready(Ok(Some(json!({ "AgentSession": [session.clone()] }))))
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            data["_cursor"]["AgentRequest"],
+            json!([{ "filed_under": session }])
+        );
+    }
+
+    #[cfg(feature = "embedded-node")]
+    #[nuclei::test]
+    async fn a_name_that_is_no_document_is_not_an_error() {
+        let store =
+            crate::test_support::TestStore::start("filed-session-unknown", Default::default())
+                .await;
+        let access = store.client_access(store.node_identity.as_ref());
+        let response = access
+            .execute_with_variables(SESSIONS, &json!({ "ids": ["not-a-document"] }))
+            .await
+            .unwrap();
+        assert_eq!(response["data"]["AgentSession"], json!([]));
     }
 
     #[nuclei::test]
