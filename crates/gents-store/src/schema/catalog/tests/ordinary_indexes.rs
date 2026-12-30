@@ -2460,3 +2460,65 @@ async fn agent_message_request_sequence_and_inference_call_session_context_index
 
     node.shutdown().await.expect("shut down test node");
 }
+
+#[nuclei::test]
+async fn recent_interrupts_are_found_without_reading_every_session() {
+    use gents_protocol::schemas::{AGENT_SESSION_INTERRUPT, AGENT_SESSION_INTERRUPT_NAME};
+    let node = fresh_node().await;
+    crate::test_support::register_with_related(&node, AGENT_SESSION_INTERRUPT)
+        .await
+        .unwrap();
+    let base = baseline(gents_protocol::schemas::HomePolicyIds::node_store());
+    let entry = base
+        .iter()
+        .find(|entry| entry.name == AGENT_SESSION_INTERRUPT_NAME)
+        .expect("AgentSessionInterrupt baseline");
+    let indexes: Vec<_> = ORDINARY_INDEXES
+        .iter()
+        .copied()
+        .filter(|index| index.collection == AGENT_SESSION_INTERRUPT_NAME)
+        .collect();
+    ensure(
+        node.as_ref(),
+        &Catalog {
+            baseline: std::slice::from_ref(entry),
+            ordinary_indexes: &indexes,
+        },
+    )
+    .await
+    .unwrap();
+    for i in 0..40 {
+        crate::test_support::bare_session(&node, "did:key:node", &format!("session-{i}")).await;
+    }
+    for (session, at) in [
+        ("session-3", "2026-12-01T00:00:00Z"),
+        ("session-7", "2026-12-29T12:00:00Z"),
+    ] {
+        let updated = node
+            .execute(&format!(
+                r#"mutation {{ update_AgentSessionInterrupt(filter: {{ session_id: {{ _eq: "{session}" }} }}, input: {{ interrupted_at: "{at}" }}) {{ _docID }} }}"#
+            ))
+            .await;
+        assert!(!updated.has_errors(), "{:?}", updated.errors);
+    }
+
+    let recent = r#"query { AgentSessionInterrupt(filter: {
+        node_did: { _eq: "did:key:node" },
+        interrupted_at: { _ge: "2026-12-28T12:00:00Z" }
+    }, order: { interrupted_at: DESC }, limit: 16) { _docID session_id interrupted_at } }"#;
+    assert_indexed_query(
+        node.as_ref(),
+        recent,
+        "AgentSessionInterrupt_node_interrupted",
+        2,
+    )
+    .await;
+    let found = node.execute(recent).await;
+    assert!(!found.has_errors(), "{:?}", found.errors);
+    let data = found.data.unwrap();
+    let rows = data["AgentSessionInterrupt"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{data}");
+    assert_eq!(rows[0]["session_id"].as_str(), Some("session-7"));
+
+    node.shutdown().await.expect("shut down test node");
+}

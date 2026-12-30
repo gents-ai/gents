@@ -33,6 +33,11 @@ pub async fn apply_plan(
     operation: &'static str,
     plan: DesiredStateApplyPlan,
 ) -> Result<()> {
+    let _enrollment_gate = if plan.may_change_agent_reach() {
+        Some(gents_store::identity::lock_client_access_gate_for_access(access).await)
+    } else {
+        None
+    };
     access
         .transact_write(operation, |txn| {
             let plan = &plan;

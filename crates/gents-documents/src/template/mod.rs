@@ -406,6 +406,25 @@ fn guards_undefined(compiled: &minijinja::Template<'_, '_>) -> bool {
         })
 }
 
+/// Whether `text` compiles to its own literal text alone, so every fire
+/// renders it to exactly `text`.
+pub fn is_literal_template(text: &str) -> bool {
+    environment().template_from_str(text).is_ok_and(|compiled| {
+        let instructions = &machinery::get_compiled_template(&compiled).instructions;
+        let mut literal = String::with_capacity(text.len());
+        (0..)
+            .map_while(|index| instructions.get(index))
+            .all(|instruction| match instruction {
+                Instruction::EmitRaw(raw) => {
+                    literal.push_str(raw);
+                    true
+                }
+                _ => false,
+            })
+            && literal == text
+    })
+}
+
 pub fn template_guards_undefined(template: &str) -> bool {
     environment()
         .template_from_str(template)

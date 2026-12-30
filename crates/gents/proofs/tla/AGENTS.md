@@ -110,7 +110,10 @@ in `generated/traces/`. The pinned TLC rejects `-dumpTrace`. Its `-tool`
 state messages carry the numbered full snapshots and named actions. The
 generator drops source locations, recovers actor identities from state changes
 and compares two fresh runs byte for byte. The contract gate checks
-the generated files against TLC. The vocabulary tests check that each has one
+the generated files against TLC: `traces --check` records the digest of each
+trace under a digest of the bytes it depends on and compares every file with
+its digest. It runs TLC for a configuration with no whole record, or whose
+files do not match its record, and for every configuration under `--fresh`. The vocabulary tests check that each has one
 replay consumer or a boundary in `trace-coverage.json` with an active test
 that exercises the internal step.
 

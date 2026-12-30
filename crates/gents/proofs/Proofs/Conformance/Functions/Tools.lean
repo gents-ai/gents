@@ -11,6 +11,7 @@ import Proofs.Tools.ToolPolicy.CallEnvelope
 import Proofs.Tools.ToolPolicy.WorkspacePermissions
 import Proofs.Tools.ToolPolicy.AdvertisedSurface
 import Proofs.Tools.SelfConfig.ToolsSave
+import Proofs.Tools.SelfConfig.TriggerDestination
 import Proofs.Tools.WorkspaceRootOperations
 import Proofs.Tools.SchemaCollections
 import Proofs.Tools.SourceInstall
@@ -88,6 +89,14 @@ attribute [conformance_function] holdsOperatorGrant ownControlBinds sharedOutcom
   dropRefused
 
 end SelfConfig.ToolsSave
+
+namespace SelfConfig.TriggerDestination
+
+deriving instance Lean.ToJson for CallerSession, Outcome
+
+attribute [conformance_function] resolve
+
+end SelfConfig.TriggerDestination
 
 namespace WorkspaceRootOperations
 

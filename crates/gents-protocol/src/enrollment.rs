@@ -59,8 +59,8 @@ pub use offer::{
     renewal_challenge_matches, EnrollmentOfferRecord,
 };
 pub use operator::{
-    EnrollmentCandidateRequestCommand, EnrollmentOperatorAction, EnrollmentOperatorDecisionCommand,
-    EnrollmentOperatorQuery, EnrollmentOperatorQueryCommand,
+    validate_approval_lease_seconds, EnrollmentCandidateRequestCommand, EnrollmentOperatorAction,
+    EnrollmentOperatorDecisionCommand, EnrollmentOperatorQuery, EnrollmentOperatorQueryCommand,
 };
 pub use renewal_intent::{RenewalIntent, RenewalOfferResponse, RENEWAL_INTENT_VALIDITY_SECONDS};
 pub use request::{

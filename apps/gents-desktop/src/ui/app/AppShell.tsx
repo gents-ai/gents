@@ -8,6 +8,7 @@ import "@/ui/screens/surfaces";
 import { useApp } from "./AppContext";
 import { PaneBarSlotContext } from "./PaneBar";
 import { CustomizeNavDialog } from "./CustomizeNav";
+import { NodeSwitcherSheet } from "./NodeSwitcher";
 import { Rail } from "./Rail";
 import { RailFlyout } from "./RailFlyout";
 import { SettingsLink } from "./SettingsLink";
@@ -228,6 +229,7 @@ export function AppShell({
           <DockSheet route={route} layout={layout} />
           <CustomizeNavDialog />
           <PanelPicker route={route} />
+          <NodeSwitcherSheet />
         </div>
       </PaneBarSlotContext.Provider>
     </MorphProvider>

@@ -86,12 +86,47 @@ class BuildSpaceTests(unittest.TestCase):
             unittest.mock.call(["cargo", "clean", "--target-dir", str(self.target)], check=True),
         ])
 
-    def keep_with(self, free, *used):
+    def side_trees(self):
+        for name in build_space.SIDE_TREES:
+            (self.target / name / "ci-native").mkdir(parents=True)
+        (self.target / "ci-native").mkdir()
+        return [self.target / name for name in build_space.SIDE_TREES]
+
+    def test_side_trees_are_reclaimed_before_any_cargo_artifact(self):
+        trees = self.side_trees()
+        self.run_with_target_size(151, 90)
+        self.clean.assert_not_called()
+        self.assertEqual([tree for tree in trees if tree.exists()], [])
+        self.assertTrue((self.target / "ci-native").is_dir())
+
+    def test_workspace_artifacts_follow_side_trees_that_do_not_free_enough(self):
+        trees = self.side_trees()
+        self.run_with_target_size(151, 151, 90)
+        self.clean.assert_called_once_with(
+            ["cargo", "clean", "--workspace", "--target-dir", str(self.target)], check=True)
+        self.assertEqual([tree for tree in trees if tree.exists()], [])
+
+    def test_a_tree_that_fits_keeps_its_side_trees(self):
+        trees = self.side_trees()
+        self.run_with_target_size(150)
+        self.assertEqual([tree for tree in trees if not tree.is_dir()], [])
+
+    def test_a_linked_side_tree_is_not_followed(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "kept").write_text("keep")
+        (self.target / "vera").symlink_to(outside)
+        self.run_with_target_size(151, 90)
+        self.assertEqual((outside / "kept").read_text(), "keep")
+        self.clean.assert_called_once_with(
+            ["cargo", "clean", "--workspace", "--target-dir", str(self.target)], check=True)
+
+    def keep_with(self, free, *used, limits=(70, 150)):
         with patch.object(build_space.shutil, "disk_usage",
                           return_value=Usage(100, 0, free * GIB)), \
                 patch.object(build_space, "tree_size",
                              side_effect=[size * GIB for size in used]):
-            kept = build_space.keep_target(self.target, 70, 150)
+            kept = build_space.keep_target(self.target, *limits)
         self.assertEqual(self.marker.read_text(), "keep")
         return kept
 
@@ -105,14 +140,34 @@ class BuildSpaceTests(unittest.TestCase):
         self.assertTrue(self.keep_with(150, 200))
         self.clean.assert_not_called()
 
-    def test_short_host_reclaims_the_kept_tree_before_giving_it_up(self):
-        # 200 GiB free with an empty tree leaves 130 at the cap, under the floor.
-        self.assertFalse(self.keep_with(200, 0, 0, 0))
-        self.assertEqual(self.clean.call_args_list, [
-            unittest.mock.call(["cargo", "clean", "--workspace", "--target-dir",
-                                str(self.target)], check=True),
-            unittest.mock.call(["cargo", "clean", "--target-dir", str(self.target)], check=True),
-        ])
+    def test_a_short_host_gives_up_a_tree_under_its_cap_without_emptying_it(self):
+        for used in (0, 30, 70):
+            with self.subTest(used=used):
+                self.assertFalse(self.keep_with(200 - used, used))
+        self.clean.assert_not_called()
+
+    def test_a_tree_under_its_cap_keeps_its_side_trees_on_a_short_host(self):
+        trees = self.side_trees()
+        self.assertFalse(self.keep_with(170, 30))
+        self.assertEqual([tree for tree in trees if not tree.is_dir()], [])
+        self.clean.assert_not_called()
+
+    def test_reclaiming_stops_once_the_tree_is_under_its_cap(self):
+        trees = self.side_trees()
+        self.assertFalse(self.keep_with(100, 100, 60))
+        self.assertEqual([tree for tree in trees if tree.exists()], [])
+        self.clean.assert_not_called()
+
+    def test_the_portable_hosts_keep_their_trees(self):
+        inventory = json.loads(build_space.INVENTORY.read_text())
+        for role in ("portable", "linux_lint"):
+            limits = build_space.target_limits({"RUNNER_NAME": "runner-a", "GENTS_CI_RUNNER_ROLE": role}, inventory)
+            self.assertLessEqual(sum(limits), 146)
+            for used in (0, 10, 90):
+                with self.subTest(role=role, used=used):
+                    self.assertTrue(self.keep_with(146 - used, used, limits=limits))
+            self.assertFalse(self.keep_with(129, 10, limits=limits))
+        self.clean.assert_not_called()
 
     def test_reclaiming_an_over_cap_tree_can_restore_the_floor(self):
         # 100 GiB used of a 70 GiB cap with 140 free misses the floor; emptying

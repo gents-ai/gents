@@ -317,4 +317,67 @@ theorem cached_cursor_never_wakes (hasPendingAdvance matchesPendingOccurrence : 
 theorem pending_external_edit_records_cache_only :
     batchWakeAction true false false = .recordCacheOnly := rfl
 
+inductive OnceTriggerStatus where
+  | fired
+  | duplicate
+  | other
+  deriving DecidableEq, Repr
+
+/-- Whether an automated trigger's availability check passes at request
+admission when `ScheduleCadence::Once` self-disarms (`enabled = false`,
+`next_run_at = null`, `last_fired_source_doc_id = request_id`) immediately on
+request publication so a crash cannot re-fire it.
+
+An enabled trigger always passes availability; a disabled trigger passes only
+when it is a `schedule` trigger whose `Schedule` cadence is `once`, whose
+cursor is cleared (`nextRunAtAbsent`), whose runtime status is `fired` or
+`duplicate` (never `budget_exhausted` or unset), and whose stamped self-disarm
+request ID matches the admitting request (`disarmedRequestMatches`). -/
+def onceTriggerAvailability
+    (triggerEnabled isScheduleKind nextRunAtAbsent : Bool)
+    (status : OnceTriggerStatus)
+    (scheduleIsOnce disarmedRequestMatches : Bool) : Bool :=
+  triggerEnabled ||
+    (isScheduleKind && nextRunAtAbsent &&
+      (status == .fired || status == .duplicate) &&
+      scheduleIsOnce && disarmedRequestMatches)
+
+theorem disabled_non_schedule_denied
+    (nextRunAtAbsent scheduleIsOnce disarmedRequestMatches : Bool)
+    (status : OnceTriggerStatus) :
+    onceTriggerAvailability false false nextRunAtAbsent status scheduleIsOnce
+      disarmedRequestMatches = false := by
+  cases status <;> rfl
+
+theorem disabled_non_once_denied
+    (isScheduleKind nextRunAtAbsent disarmedRequestMatches : Bool)
+    (status : OnceTriggerStatus) :
+    onceTriggerAvailability false isScheduleKind nextRunAtAbsent status false
+      disarmedRequestMatches = false := by
+  cases isScheduleKind <;> cases nextRunAtAbsent <;> cases status <;>
+    cases disarmedRequestMatches <;> rfl
+
+theorem disabled_other_status_denied
+    (isScheduleKind nextRunAtAbsent scheduleIsOnce disarmedRequestMatches : Bool) :
+    onceTriggerAvailability false isScheduleKind nextRunAtAbsent .other scheduleIsOnce
+      disarmedRequestMatches = false := by
+  cases isScheduleKind <;> cases nextRunAtAbsent <;> cases scheduleIsOnce <;>
+    cases disarmedRequestMatches <;> rfl
+
+theorem disabled_unmatched_request_denied
+    (isScheduleKind nextRunAtAbsent scheduleIsOnce : Bool)
+    (status : OnceTriggerStatus) :
+    onceTriggerAvailability false isScheduleKind nextRunAtAbsent status scheduleIsOnce
+      false = false := by
+  cases isScheduleKind <;> cases nextRunAtAbsent <;> cases status <;>
+    cases scheduleIsOnce <;> rfl
+
+theorem disabled_with_cursor_denied
+    (isScheduleKind scheduleIsOnce disarmedRequestMatches : Bool)
+    (status : OnceTriggerStatus) :
+    onceTriggerAvailability false isScheduleKind false status scheduleIsOnce
+      disarmedRequestMatches = false := by
+  cases isScheduleKind <;> cases status <;> cases scheduleIsOnce <;>
+    cases disarmedRequestMatches <;> rfl
+
 end Triggers.ScheduleOccurrence

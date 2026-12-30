@@ -99,6 +99,7 @@ function LocalPacksPanel({
     await refreshSettings();
   }
   const {
+    question,
     busy,
     setBusy,
     install,
@@ -184,6 +185,7 @@ function LocalPacksPanel({
 
   return (
     <div>
+      {question}
       <PackInstallReview
         request={review}
         node={deployment}

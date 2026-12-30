@@ -34,7 +34,7 @@ use gents_session::surface_root::tenant_ceiling::{
 };
 pub use modes::ToolCeiling;
 pub use output_budget::configured_output_budget;
-pub use policy::configured_self_config_category_set;
+pub use policy::{configured_defra_query_scope, configured_self_config_category_set};
 pub use policy::{
     EndpointScope, RuntimeToolAvailability, ToolPolicyBash, ToolPolicySurface, ToolPolicyVersion,
     TOOL_POLICY_V1,

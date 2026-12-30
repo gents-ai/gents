@@ -76,6 +76,27 @@ impl DesiredStateApplyPlan {
         Self::from_bundle_value(&serde_json::to_value(config)?, true)
     }
 
+    /// Whether this plan writes or removes any collection that participates in
+    /// `AgentReach` (`Agent`, `AgentContext`, `Tools`, or `AgentTarget`) and
+    /// therefore must be serialized under `ClientAccessGuard` against
+    /// enrollment approvals.
+    pub fn may_change_agent_reach(&self) -> bool {
+        let touches = |collection: Collection| {
+            matches!(
+                collection,
+                Collection::Agent
+                    | Collection::AgentContext
+                    | Collection::Tools
+                    | Collection::AgentTarget
+            )
+        };
+        self.documents.iter().any(|doc| touches(doc.collection))
+            || self
+                .removals
+                .iter()
+                .any(|(collection, _, _)| touches(*collection))
+    }
+
     fn from_bundle_value(bundle: &Value, require_node: bool) -> Result<Self> {
         let mut documents = Vec::new();
         for collection in Collection::ALL {

@@ -237,7 +237,7 @@ describe("the runtime's join requests as sharing", () => {
     expect(api.decideJoinRequest).toHaveBeenLastCalledWith({
       nodeDid: OWN,
       requestId: "request-1",
-      decision: { kind: "approve", leaseSeconds: 90 * DAY },
+      decision: { kind: "approve", leaseSeconds: 90 * DAY, level: "operator" },
     });
     await sharing.deny(OWN, "request-2");
     expect(api.decideJoinRequest).toHaveBeenLastCalledWith({

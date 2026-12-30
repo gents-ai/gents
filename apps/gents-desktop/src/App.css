@@ -182,6 +182,39 @@
     -webkit-user-select: none;
     user-select: none;
   }
+
+  /* Where the system's scrollbars take room (followScrollbarStyle), every
+     scroller of the app's own draws the kit's thin bar in place of the
+     system's wide one. Ones that float are left to the system: a styled bar
+     would take room and never hide. A scroller's own classes win over this. */
+  :root[data-scrollbars="classic"] :not([data-scrollbar-probe]) {
+    &::-webkit-scrollbar {
+      width: 10px;
+      height: 10px;
+    }
+    &::-webkit-scrollbar-track,
+    &::-webkit-scrollbar-corner {
+      background-color: transparent;
+    }
+    &::-webkit-scrollbar-thumb {
+      border: 2px solid transparent;
+      border-radius: 9999px;
+      background-color: var(--color-border);
+      background-clip: padding-box;
+    }
+  }
+}
+
+/* A bar that takes room, on a scroller inside a grid or flex row such as the
+   transcript's: WebKit measures the row before the bar appears and keeps that
+   height, so the bar covers the line under it. A reply's code blocks and
+   tables keep the bar's room from the start. A code block takes it out of its
+   own padding, so it is no taller than with a bar that floats. */
+:root[data-scrollbars="classic"] .prose-app :is(pre, [data-slot="reply-table"]) {
+  overflow-x: scroll;
+}
+:root[data-scrollbars="classic"] .prose-app pre {
+  padding-bottom: max(0px, calc(1em - 10px));
 }
 
 html,

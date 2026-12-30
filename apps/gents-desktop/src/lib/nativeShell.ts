@@ -198,20 +198,6 @@ export function setDirectoryDialogForTests(dialog: DirectoryDialog | null) {
 export const canPickDirectory = () =>
   inNativeShell() || directoryDialogForTests !== null;
 
-export async function confirmPluginMessage(
-  plugin: string,
-  content: string,
-): Promise<boolean> {
-  const message = `${plugin} wants to send this message to the selected chat:\n\n${content}`;
-  if (!inNativeShell()) return window.confirm(message);
-  const { confirm } = await import("@tauri-apps/plugin-dialog");
-  return confirm(message, {
-    title: `Message from ${plugin}`,
-    okLabel: "Send message",
-    cancelLabel: "Cancel",
-  });
-}
-
 export interface EvalOAuthConfirmProfile {
   profileId: string;
   displayName?: string | null;

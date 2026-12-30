@@ -1737,6 +1737,8 @@ async fn initialize_runtime_home(
         }
     }
     if existing_default_agent.is_none() {
+        let _enrollment_gate =
+            gents_store::identity::lock_client_access_gate_for_access(access).await;
         access
             .transact_write("init.provision_engineer", |txn| {
                 let default_agent_did = &default_agent_did;
@@ -1783,6 +1785,7 @@ async fn publish_home_config(
     let created_by = access
         .actor_did()
         .context("bootstrap requires the client's identity")?;
+    let _enrollment_gate = gents_store::identity::lock_client_access_gate_for_access(access).await;
     access
         .transact_write("init.initialize_runtime_home", |txn| {
             let mut documents = documents.clone();

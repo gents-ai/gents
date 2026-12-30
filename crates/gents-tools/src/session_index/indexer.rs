@@ -8,7 +8,7 @@ use gents_protocol::output::MessagePublication;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_session::session::output::{
     access::ReadAccess,
-    sequenced::{load_sequenced_messages_using, SequencedMessageFilter},
+    sequenced::{load_sequenced_messages_using, OutputReads, SequencedMessageFilter},
 };
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 use rapidhash::RapidHashSet;
@@ -306,6 +306,11 @@ async fn prepare_session_batch(
                         through_sequence: u32::try_from(target_end_seq).ok(),
                         exclude_request_doc_id: None,
                         replay_profile: None,
+                        output_reads: if after_sequence.is_some() {
+                            OutputReads::ReferencedSources
+                        } else {
+                            OutputReads::WholeRequests
+                        },
                     },
                 )
                 .await?;

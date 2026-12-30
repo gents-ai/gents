@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 
 import { AppShell } from "@/ui/app/AppShell";
+import { NodeSwitcherSheet } from "@/ui/app/NodeSwitcher";
 import { NavPanel } from "@/ui/app/RailFlyout";
+import { NewSession } from "@/ui/screens/session/NewSession";
 import { emptyFilter, type SessionFilter } from "@/ui/lib/session-filter";
 import { SessionFilters } from "@/ui/screens/SessionFilters";
 import { deployment } from "./config-panel-wiring/fixtures";
@@ -49,6 +51,7 @@ describe("on a narrow window", () => {
       app,
       <TooltipProvider>
         <NavPanel route={{ name: "sessions" }} settings={null} syncRow={false} />
+        <NodeSwitcherSheet />
       </TooltipProvider>,
     );
     const user = userEvent.setup({ pointerEventsCheck: 0 });
@@ -289,5 +292,69 @@ describe("on a narrow window", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Sidebar" })).toBeNull(),
     );
+  });
+
+  it("hands off between the Sidebar and Switch node sheets without stacking", async () => {
+    const app = testApp({
+      deployments: [
+        node(),
+        node({
+          nodeDid: "did:key:z6MkJuno",
+          label: "Juno",
+          local: false,
+          node: { ...deployment.node, nodeDid: "did:key:z6MkJuno", displayName: null },
+        }),
+      ],
+      selection: { nodeDid: deployment.nodeDid },
+    });
+    renderIn(
+      app,
+      <TooltipProvider>
+        <AppShell route={{ name: "session", sessionId: null }}>
+          <NewSession />
+        </AppShell>
+      </TooltipProvider>,
+    );
+
+    const dialogCounts: number[] = [];
+    const record = () =>
+      dialogCounts.push(document.querySelectorAll('[role="dialog"]').length);
+    const observer = new MutationObserver(record);
+    observer.observe(document.body, {
+      attributes: true,
+      childList: true,
+      subtree: true,
+    });
+
+    try {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      const bar = screen.getByTestId("window-bar");
+
+      /* open Sidebar, then open Switch node from inside Sidebar */
+      await user.click(within(bar).getByRole("button", { name: "Menu" }));
+      const sidebar = await screen.findByRole("dialog", { name: "Sidebar" });
+      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+
+      await user.click(within(sidebar).getByRole("button", { name: "Switch node" }));
+      const switcher = await screen.findByRole("dialog", { name: "Switch node" });
+      expect(screen.queryByRole("dialog", { name: "Sidebar" })).toBeNull();
+      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+
+      /* clicking Menu while Switch node is open closes Switch node first */
+      await user.click(within(bar).getByRole("button", { name: "Menu", hidden: true }));
+      expect(await screen.findByRole("dialog", { name: "Sidebar" })).toBeVisible();
+      expect(switcher).not.toBeInTheDocument();
+      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+
+      /* opening Switch node from NewSession while Sidebar is open closes Sidebar first */
+      await user.click(screen.getByTitle("Choose a node"));
+      expect(await screen.findByRole("dialog", { name: "Switch node" })).toBeVisible();
+      expect(screen.queryByRole("dialog", { name: "Sidebar" })).toBeNull();
+      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+
+      expect(Math.max(0, ...dialogCounts)).toBeLessThanOrEqual(1);
+    } finally {
+      observer.disconnect();
+    }
   });
 });

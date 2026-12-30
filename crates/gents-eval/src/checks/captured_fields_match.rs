@@ -70,6 +70,10 @@ impl FieldPath {
         self.field == field && self.fallback_field.is_none()
     }
 
+    pub(crate) fn matches_fallback(&self, field: &str, fallback: &str) -> bool {
+        self.field == field && self.fallback_field.as_deref() == Some(fallback)
+    }
+
     pub(crate) fn resolve(&self, mut lookup: impl FnMut(&str) -> Option<Value>) -> Option<Value> {
         let actual = lookup(&self.field);
         match &self.fallback_field {

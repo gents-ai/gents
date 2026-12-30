@@ -1,0 +1,56 @@
+name: Test browser cache
+
+# Keeps a copy of the test browsers on main, where every pull request and merge
+# queue entry can read it. CI doesn't run on main by day and its nightly run
+# leaves the browser suites out, so without this each pull request downloads the
+# browsers and keeps a copy of its own. `setup-node` saves npm's downloads here
+# in the same way.
+on:
+  push:
+    branches: [main]
+    paths:
+      - package-lock.json
+      - .github/actions/test-browsers/**
+      - .github/scripts/install-browser-deps.sh
+      - .github/workflows/test-browser-cache.yml
+  # Daily, because the runner image is part of the key, and a copy nobody read
+  # for a week is deleted.
+  schedule:
+    - cron: "43 5 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: test-browser-cache-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  save:
+    name: save (${{ matrix.browsers }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # What ci.yml's desktop-ui job asks for.
+        browsers: [chromium webkit, chromium]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install workspace frontend dependencies
+        run: npm ci
+
+      - name: Install the browsers
+        uses: ./.github/actions/test-browsers
+        with:
+          browsers: ${{ matrix.browsers }}

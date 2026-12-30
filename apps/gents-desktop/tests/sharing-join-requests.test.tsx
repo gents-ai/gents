@@ -249,7 +249,7 @@ describe("requests to join on the Sharing page", () => {
     expect(api.decideJoinRequest).toHaveBeenCalledWith({
       nodeDid: OWN,
       requestId: "request-laptop",
-      decision: { kind: "approve", leaseSeconds: 90 * DAY },
+      decision: { kind: "approve", leaseSeconds: 90 * DAY, level: "operator" },
     });
     const access = await screen.findByRole("list", { name: "Who has access" });
     expect(api.listJoinMembers).toHaveBeenCalledTimes(2);
@@ -269,7 +269,7 @@ describe("requests to join on the Sharing page", () => {
     await user.click(within(row).getByRole("button", { name: "Approve" }));
     expect(api.decideJoinRequest).toHaveBeenCalledWith(
       expect.objectContaining({
-        decision: { kind: "approve", leaseSeconds: 30 * DAY },
+        decision: { kind: "approve", leaseSeconds: 30 * DAY, level: "operator" },
       }),
     );
   });
