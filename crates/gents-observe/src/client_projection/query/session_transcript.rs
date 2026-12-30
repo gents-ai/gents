@@ -493,7 +493,7 @@ async fn load_page_canonical_dependencies(
     }
     // Query one source per aliased view rather than OR-ing multiple sources in
     // one filter: DefraDB skips `_or` during index selection and falls back to
-    // a node/request scan instead of `AgentOutputSegment_request_doc_id_source`.
+    // a node/request scan instead of `AgentOutputSegment_request_source_key_ordinal`.
     // Wave-batching takes at most one source per request per wave and shrinks
     // each subsequent wave's limit by the rows already read for that request,
     // keeping each request's materialized rows bounded by

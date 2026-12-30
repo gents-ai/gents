@@ -350,10 +350,10 @@ fn joined_fetches(plan: &serde_json::Value, joined: bool) -> u64 {
     }
 }
 
-/// DefraDB takes a condition on a JSON value inside `_and` for one on a related
-/// document, and then joins the filed session without its filter.
+/// A source read is bounded by what it names: one session, and the segments of its source
+/// among the request's others of the same kind.
 #[nuclei::test]
-async fn a_source_read_loads_only_the_session_it_names() -> anyhow::Result<()> {
+async fn a_source_read_loads_only_its_session_and_its_source() -> anyhow::Result<()> {
     let db = gents_store::test_support::TestStore::start(
         "transcript-source-read",
         gents_session::test_support::no_lifecycle_plugins(),
@@ -364,16 +364,95 @@ async fn a_source_read_loads_only_the_session_it_names() -> anyhow::Result<()> {
         gents_store::test_support::bare_session(&db.node, node_did, &format!("other-{session}"))
             .await;
     }
-    gents_store::test_support::bare_session(&db.node, node_did, "read-session").await;
+    let access = ConfigAccess::local_as(db.node.clone(), node_did.parse()?);
+    let turn = |turn_index| -> anyhow::Result<OutputSource> {
+        Ok(OutputSource::ProviderTurn {
+            scope: "inference.1".parse()?,
+            turn_index,
+            attempt: 0,
+        })
+    };
+    let tool = |id: &str| OutputSource::ToolCall {
+        tool_call_doc_id: id.into(),
+    };
+    let authored = |key: &str| OutputSource::Authored { key: key.into() };
+    let sources = [
+        turn(1)?,
+        turn(2)?,
+        tool("tool-1"),
+        tool("tool-2"),
+        OutputSource::ToolEffectArguments {
+            tool_call_doc_id: "tool-1".into(),
+        },
+        authored("first"),
+        authored("second"),
+    ];
+    for source in &sources {
+        let segment = OutputSegment {
+            node_did: node_did.into(),
+            requester_did: None,
+            session_id: "read-session".into(),
+            request_doc_id: "read-request".into(),
+            source: source.clone(),
+            writer: OutputWriter::RequestExecution {
+                execution_generation: "read-generation".into(),
+            },
+            ordinal: None,
+            runs: Vec::new(),
+            stream_bytes_after: None,
+            payload: String::new(),
+            close: Some(SourceClose::Retracted),
+            created_at: "2026-11-12T00:00:00Z".into(),
+        };
+        access
+            .write_with_variables(
+                "test.transcript_views.source_read",
+                CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
+                &gents_store::test_support::filed_create_variables_as(
+                    &access,
+                    CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
+                    output_segment_create_variables(&segment)?,
+                )
+                .await,
+            )
+            .await?;
+    }
     let mut view = SegmentRows::new(Scope::Session(SessionScope {
         node_did: node_did.into(),
         session_id: "read-session".into(),
         requester_did: None,
     }));
     view.request_doc_ids = Some(vec!["read-request".into()]);
-    view.sources = vec![source(Source::Authored, true)];
+    let mut reads = sources
+        .iter()
+        .map(|source| (vec![source.clone()], 1))
+        .collect::<Vec<_>>();
+    reads.push((vec![tool("tool-2"), authored("first")], 2));
+    for (named, matching) in reads {
+        view.sources = named;
+        let read = view.query(node_did).render();
+        let plan = access
+            .execute_with_variables(
+                &read
+                    .document
+                    .replacen(") {", ") @explain(type: execute) {", 1),
+                &read.variables,
+            )
+            .await?;
+        let joined = joined_fetches(&plan, false);
+        assert_eq!(joined, 1, "{:?}: {plan}", view.sources);
+        // DefraDB narrows the index by one source only; several share the request's range.
+        if view.sources.len() == 1 {
+            let segments = joined_fetches(&plan, true) - joined;
+            assert_eq!(segments, matching, "{:?}: {plan}", view.sources);
+        }
+        assert_eq!(access.read_view(&view).await?.len() as u64, matching);
+    }
+    // The live tail of a session names no source, only the provider's inference turns.
+    view.sources.clear();
+    view.provider_live_only = true;
     let read = view.query(node_did).render();
-    let plan = ConfigAccess::local_as(db.node.clone(), node_did.parse()?)
+    let plan = access
         .execute_with_variables(
             &read
                 .document
@@ -382,6 +461,7 @@ async fn a_source_read_loads_only_the_session_it_names() -> anyhow::Result<()> {
         )
         .await?;
     assert_eq!(joined_fetches(&plan, false), 1, "{plan}");
+    assert_eq!(access.read_view(&view).await?.len(), 2);
     db.node.shutdown().await?;
     Ok(())
 }

@@ -3,8 +3,7 @@ use gents_protocol::document_query::{
         agent_message as message, agent_output_segment as segment, agent_tool_call as tool,
         compaction_entry as compaction,
     },
-    filed_under_session, filed_under_sessions, kind, Direction, Field, Filter, JsonPath, Query,
-    Selection,
+    filed_under_session, filed_under_sessions, kind, Direction, Field, Filter, Query, Selection,
 };
 use gents_protocol::output::{OutputSegment, OutputSource, TranscriptMessage};
 use gents_protocol::schemas::FiledUnderSession;
@@ -336,42 +335,6 @@ impl View for MessageSequences {
     }
 }
 
-const SOURCE_KIND: JsonPath<segment::Doc, kind::Str> = JsonPath::new(segment::SOURCE, &["kind"]);
-const SOURCE_SCOPE: JsonPath<segment::Doc, kind::Str> = JsonPath::new(segment::SOURCE, &["scope"]);
-const SOURCE_TURN: JsonPath<segment::Doc, kind::Int> =
-    JsonPath::new(segment::SOURCE, &["turn_index"]);
-const SOURCE_ATTEMPT: JsonPath<segment::Doc, kind::Int> =
-    JsonPath::new(segment::SOURCE, &["attempt"]);
-const SOURCE_TOOL: JsonPath<segment::Doc, kind::Str> =
-    JsonPath::new(segment::SOURCE, &["tool_call_doc_id"]);
-const SOURCE_KEY: JsonPath<segment::Doc, kind::Str> = JsonPath::new(segment::SOURCE, &["key"]);
-
-// DefraDB uses the first JSON leaf for the request/source index. Put
-// the selective coordinate before shared values such as the source kind.
-fn source_filter(source: &OutputSource) -> Filter<segment::Doc> {
-    match source {
-        OutputSource::ProviderTurn {
-            scope,
-            turn_index,
-            attempt,
-        } => Filter::json_eq(SOURCE_TURN, *turn_index)
-            .and(Filter::json_eq(SOURCE_ATTEMPT, *attempt))
-            .and(Filter::json_eq(SOURCE_SCOPE, scope.to_string()))
-            .and(Filter::json_eq(SOURCE_KIND, "provider_turn")),
-        OutputSource::ToolCall { tool_call_doc_id } => {
-            Filter::json_eq(SOURCE_TOOL, tool_call_doc_id)
-                .and(Filter::json_eq(SOURCE_KIND, "tool_call"))
-        }
-        OutputSource::ToolEffectArguments { tool_call_doc_id } => {
-            Filter::json_eq(SOURCE_TOOL, tool_call_doc_id)
-                .and(Filter::json_eq(SOURCE_KIND, "tool_effect_arguments"))
-        }
-        OutputSource::Authored { key } => {
-            Filter::json_eq(SOURCE_KEY, key).and(Filter::json_eq(SOURCE_KIND, "authored"))
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct SegmentRows {
     pub scope: Scope,
@@ -438,16 +401,22 @@ impl View for SegmentRows {
         if !self.exclude_document_ids.is_empty() {
             query = query.filter(Filter::none_of(segment::DOC_ID, &self.exclude_document_ids));
         }
+        // A source is matched on the scalar `source_key`, indexed with the request. A
+        // condition inside the JSON `source` can be taken by DefraDB for one on a related
+        // document, which then joins the filed session without its filter.
         query = match self.sources.as_slice() {
             [] => query,
-            [source] => query.filter(source_filter(source)),
-            sources => query.filter(Filter::any(sources.iter().map(source_filter))),
+            [source] => query.filter(Filter::eq(segment::SOURCE_KEY, source.canonical_key())),
+            sources => query.filter(Filter::any_of(
+                segment::SOURCE_KEY,
+                sources.iter().map(OutputSource::canonical_key),
+            )),
         };
         if self.provider_live_only {
-            query = query.filter(
-                Filter::json_eq(SOURCE_KIND, "provider_turn")
-                    .and(Filter::json_like(SOURCE_SCOPE, "inference.%")),
-            );
+            query = query.filter(Filter::like(
+                segment::SOURCE_KEY,
+                "provider_turn:inference.%",
+            ));
         }
         if let Some(limit) = self.limit {
             query = query.limit(limit);
