@@ -871,6 +871,11 @@ jobs:
       contains(fromJSON(needs.plan.outputs.jobs), 'build:portable')
     runs-on: ${{ matrix.runs_on }}
     timeout-minutes: ${{ matrix.timeout }}
+    # Read only by `shard`, which exists only when the matrix is the one archive entry.
+    outputs:
+      archive_backend: ${{ steps.s3-archive-upload.outputs.uploaded == 'true' && 's3' || 'artifact' }}
+      archive_attempt: ${{ github.run_attempt }}
+      archive_manifest_sha256: ${{ steps.s3-archive-upload.outputs.manifest_sha256 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.archives) }}
@@ -940,8 +945,19 @@ jobs:
           path: .gate/lean-contract
           key: lean-contract-v1-${{ needs.plan.outputs.lean_sources_hash }}
 
-      - name: Upload the ${{ matrix.archive }} test archive
+      - name: Upload the ${{ matrix.archive }} test archive to the S3 cache
+        id: s3-archive-upload
         if: ${{ !matrix.run }}
+        run: >-
+          python3 scripts/ci/archive_s3.py upload
+          --dir "${{ runner.temp }}/gents-tests"
+          --archive "${{ matrix.archive }}"
+          --run-id "${{ github.run_id }}"
+          --run-attempt "${{ github.run_attempt }}"
+          --fallback-on-error
+
+      - name: Upload the ${{ matrix.archive }} test archive
+        if: ${{ !matrix.run && steps.s3-archive-upload.outputs.uploaded != 'true' }}
         uses: actions/upload-artifact@v7
         with:
           name: gents-tests-${{ matrix.archive }}
@@ -1020,7 +1036,19 @@ jobs:
       - name: Install cargo-nextest
         run: .github/scripts/setup-nextest.sh
 
+      - name: Download the ${{ matrix.archive }} test archive from the S3 cache
+        id: s3-archive-download
+        if: ${{ needs.build.outputs.archive_backend == 's3' }}
+        run: >-
+          python3 scripts/ci/archive_s3.py download
+          --dir "${{ runner.temp }}/gents-tests"
+          --archive "${{ matrix.archive }}"
+          --run-id "${{ github.run_id }}"
+          --run-attempt "${{ needs.build.outputs.archive_attempt }}"
+          --expected-manifest-sha256 "${{ needs.build.outputs.archive_manifest_sha256 }}"
+
       - name: Download the ${{ matrix.archive }} test archive
+        if: ${{ needs.build.outputs.archive_backend != 's3' }}
         uses: actions/download-artifact@v7
         with:
           name: gents-tests-${{ matrix.archive }}
