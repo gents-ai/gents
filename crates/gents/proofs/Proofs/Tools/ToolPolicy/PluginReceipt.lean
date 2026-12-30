@@ -108,4 +108,83 @@ theorem replay_requires_identical_evidence (prior receipt : Receipt)
   simp only [decide] at h
   split at h <;> simp_all
 
+theorem shared_row_second_receipt_conflicts (terminal : Terminal) (first second : Receipt)
+    (hne : published terminal first ≠ published terminal second) :
+    let row := step ⟨false, none⟩ terminal first
+    decide row.terminal row.receipt (published terminal second) = .conflict := by
+  simp only [step, decide, hne, ↓reduceIte]
+
+/-- Classification of a `config batch` operation for upfront batch admission.
+`help` takes precedence over `nestedBatch` and `pluginRun`, matching
+`ConfigCommandTool::dispatch`. -/
+inductive ConfigBatchItem where
+  | ordinary | help | nestedBatch | pluginRun
+  deriving DecidableEq, Repr
+
+def ConfigBatchItem.producesPluginReceipt : ConfigBatchItem → Bool
+  | .pluginRun => true
+  | _ => false
+
+inductive BatchAdmission where
+  | admitted
+  | rejectedNestedBatch (index : Nat)
+  | rejectedPluginRun (index : Nat)
+  deriving DecidableEq, Repr
+
+def admitBatchAt : Nat → List ConfigBatchItem → BatchAdmission
+  | _, [] => .admitted
+  | idx, item :: rest =>
+    match item with
+    | .nestedBatch => .rejectedNestedBatch idx
+    | .pluginRun => .rejectedPluginRun idx
+    | .ordinary | .help => admitBatchAt (idx + 1) rest
+
+def admitBatch (items : List ConfigBatchItem) : BatchAdmission :=
+  admitBatchAt 0 items
+
+def batchPluginReceipts (items : List ConfigBatchItem) : Nat :=
+  (items.filter ConfigBatchItem.producesPluginReceipt).length
+
+private theorem admitBatchAt_admitted_excludes_forbidden (idx : Nat)
+    (items : List ConfigBatchItem) (h : admitBatchAt idx items = .admitted) :
+    ∀ item ∈ items, item ≠ .pluginRun ∧ item ≠ .nestedBatch := by
+  induction items generalizing idx with
+  | nil =>
+    intro _ hm
+    cases hm
+  | cons x xs ih =>
+    cases x with
+    | nestedBatch => simp [admitBatchAt] at h
+    | pluginRun => simp [admitBatchAt] at h
+    | ordinary | help =>
+      intro item hm
+      rcases List.mem_cons.mp hm with rfl | hmem
+      · exact ⟨by decide, by decide⟩
+      · exact ih (idx + 1) h item hmem
+
+theorem admitted_batch_emits_zero_plugin_receipts (items : List ConfigBatchItem)
+    (h : admitBatch items = .admitted) :
+    batchPluginReceipts items = 0 := by
+  have hno := admitBatchAt_admitted_excludes_forbidden 0 items h
+  unfold batchPluginReceipts
+  have hfilter : items.filter ConfigBatchItem.producesPluginReceipt = [] := by
+    rw [List.filter_eq_nil_iff]
+    intro item hm
+    cases item with
+    | pluginRun => exact absurd rfl (hno .pluginRun hm).1
+    | ordinary | help | nestedBatch => simp [ConfigBatchItem.producesPluginReceipt]
+  simp [hfilter]
+
+theorem batch_with_plugin_run_is_rejected (items : List ConfigBatchItem)
+    (h : ConfigBatchItem.pluginRun ∈ items) :
+    admitBatch items ≠ .admitted := by
+  intro hadm
+  exact (admitBatchAt_admitted_excludes_forbidden 0 items hadm .pluginRun h).1 rfl
+
+theorem batch_with_nested_batch_is_rejected (items : List ConfigBatchItem)
+    (h : ConfigBatchItem.nestedBatch ∈ items) :
+    admitBatch items ≠ .admitted := by
+  intro hadm
+  exact (admitBatchAt_admitted_excludes_forbidden 0 items hadm .nestedBatch h).2 rfl
+
 end ToolPolicy.PluginReceipt
