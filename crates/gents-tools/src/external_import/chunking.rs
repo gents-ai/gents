@@ -981,6 +981,7 @@ mod tests {
             byte_len: 0,
             content_hash: String::new(),
             prefix_hash_at_cursor: None,
+            whole_file_digest: None,
             path_class: PathClass::Normal,
             project_path: None,
             repo_name: None,

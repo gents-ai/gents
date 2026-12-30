@@ -9,9 +9,9 @@ use serde_json::{Map, Value};
 use super::{
     cursor_prefix_len, cursor_stat_unchanged, derive_title, is_symlink, mtime_to_rfc3339,
     normalize_rfc3339, parallel_map, push_turn, record_secret_skip, repo_name_from_path,
-    resolve_bounded_dir, sanitize_tool_arg, scan_skills_dir, stat_safe_file, stream_safe_lines,
-    truncate_chars, DiscoveryContext, ExternalSourceAdapter, SafeFileStat,
-    MAX_TOOL_OUTPUT_SNIPPET_CHARS,
+    resolve_bounded_dir, sanitize_tool_arg, scan_skills_dir, stat_safe_file,
+    stream_lines_outside_slot, truncate_chars, DiscoveryContext, ExternalSourceAdapter,
+    SafeFileStat, MAX_TOOL_OUTPUT_SNIPPET_CHARS,
 };
 use crate::external_import::filter::{classify_session_path, is_secret_path};
 use crate::external_import::types::{
@@ -185,6 +185,12 @@ struct OmpSessionState {
     usage: ClaudeUsageAccumulator,
 }
 
+/// omp keeps the session title in a fixed-width first line and rewrites it in
+/// place, so that line is no part of the history the cursor's digest covers.
+fn is_title_slot(line: &[u8]) -> bool {
+    line.starts_with(b"{\"type\":\"title\",") && line.ends_with(b"\n")
+}
+
 fn parse_omp_session(
     omp_dir: &Path,
     file: &OmpSessionFile,
@@ -199,32 +205,38 @@ fn parse_omp_session(
     let mut turns = Vec::new();
     let mut header_seen = false;
 
-    let meta = stream_safe_lines(Some(omp_dir), &file.path, prefix_len, |line_idx, line| {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            return true;
-        }
-        let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
-            return true;
-        };
-        let Some(kind) = value.get("type").and_then(Value::as_str) else {
-            return true;
-        };
-        match kind {
-            "title" => {
-                if let Some(title) = non_empty_str(&value, "title") {
-                    state.title = Some(title.to_owned());
+    let meta = stream_lines_outside_slot(
+        Some(omp_dir),
+        &file.path,
+        prefix_len,
+        is_title_slot,
+        |line_idx, line| {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                return true;
+            }
+            let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
+                return true;
+            };
+            let Some(kind) = value.get("type").and_then(Value::as_str) else {
+                return true;
+            };
+            match kind {
+                "title" => {
+                    if let Some(title) = non_empty_str(&value, "title") {
+                        state.title = Some(title.to_owned());
+                    }
                 }
+                "session" if !header_seen => {
+                    header_seen = true;
+                    read_header(&value, &mut state);
+                }
+                _ if !header_seen => return false,
+                _ => read_entry(kind, &value, line_idx, options, &mut state, &mut turns),
             }
-            "session" if !header_seen => {
-                header_seen = true;
-                read_header(&value, &mut state);
-            }
-            _ if !header_seen => return false,
-            _ => read_entry(kind, &value, line_idx, options, &mut state, &mut turns),
-        }
-        true
-    })?;
+            true
+        },
+    )?;
     let native_id = state.native_id?;
     let session_id = format!("ext:omp:{native_id}");
 
@@ -256,6 +268,7 @@ fn parse_omp_session(
         byte_len: meta.byte_len,
         content_hash: meta.content_hash,
         prefix_hash_at_cursor: meta.prefix_hash_at_cursor,
+        whole_file_digest: meta.whole_file_digest,
         path_class,
         project_path: state.project_path,
         repo_name,

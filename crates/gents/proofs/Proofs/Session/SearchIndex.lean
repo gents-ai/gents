@@ -227,10 +227,12 @@ theorem stale_coverage_retries : decideCommit .alreadyCovered .stale = .retryFro
   rfl
 
 /-- Decision: an import owns a session's index when the importer wrote every
-    message of the session. A session continued natively holds turns the
-    source does not, so an import only appends to its index. -/
-def importOwnsIndex (messages : TailOwnership) : Bool :=
-  messages == .externalImportOnly
+    message of the session and the source it read holds every turn the index
+    covers. A session continued natively holds turns the source does not, and
+    an index reaching past the source was written by a later read of it, such as
+    another import's. In both cases the import only appends. -/
+def importOwnsIndex (messages : TailOwnership) (sourceCoversIndex : Bool) : Bool :=
+  messages == .externalImportOnly && sourceCoversIndex
 
 /-- An import that owns an index writes the chunks the session should hold at
     the current cut and that it lacks, and retires those it should not hold.

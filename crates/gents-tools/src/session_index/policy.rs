@@ -138,8 +138,8 @@ pub fn decide_commit(check: WatermarkCheck, cut: CutCheck) -> CommitDecision {
 }
 
 /// Owner of `SessionSearchIndex.importOwnsIndex` (`Proofs/Session/SearchIndex.lean`).
-pub(crate) fn import_owns_index(messages: TailOwnership) -> bool {
-    messages == TailOwnership::ExternalImportOnly
+pub(crate) fn import_owns_index(messages: TailOwnership, source_covers_index: bool) -> bool {
+    messages == TailOwnership::ExternalImportOnly && source_covers_index
 }
 
 /// Owner of `SessionSearchIndex.classifyWatermark` (`Proofs/Session/SearchIndex.lean`).
@@ -319,6 +319,8 @@ mod tests {
     #[test]
     fn import_owns_index_matches_lean_model() {
         use gents_lean_vocab::families::session_search_index_import_owns_index as fam;
-        fam::replay(|input: &fam::Input<TailOwnership>| import_owns_index(input.messages));
+        fam::replay(|input: &fam::Input<TailOwnership>| {
+            import_owns_index(input.messages, input.source_covers_index)
+        });
     }
 }

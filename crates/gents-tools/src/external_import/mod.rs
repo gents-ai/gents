@@ -211,12 +211,18 @@ async fn build_plan(
             ),
             Some(cursor) => {
                 let offset = compare_offset(cursor.last_byte_offset, session.byte_len);
-                let prefix = compare_prefix_hash(
-                    cursor.content_hash.as_deref(),
-                    offset,
+                let compare = |content: &str, prefix: Option<&str>| {
+                    compare_prefix_hash(cursor.content_hash.as_deref(), offset, content, prefix)
+                };
+                let mut prefix = compare(
                     &session.content_hash,
                     session.prefix_hash_at_cursor.as_deref(),
                 );
+                if let (PrefixRelation::Diverged, Some(whole)) =
+                    (prefix, &session.whole_file_digest)
+                {
+                    prefix = compare(&whole.content_hash, whole.prefix_hash_at_cursor.as_deref());
+                }
                 (
                     cursor.status,
                     offset,
@@ -371,6 +377,26 @@ async fn apply_bounded(
         }
     }
 
+    apply_plan(
+        access,
+        target,
+        options,
+        plan,
+        on_progress,
+        session_concurrency,
+    )
+    .await
+}
+
+/// Writes what `plan` found, against whatever the home holds by now.
+async fn apply_plan(
+    access: &ConfigAccess,
+    target: &ImportTarget<'_>,
+    options: &ImportOptions,
+    plan: EvaluatedPlan,
+    on_progress: Option<&(dyn Fn(&ImportProgress) + Send + Sync)>,
+    session_concurrency: usize,
+) -> Result<ImportApplyReport, ExternalImportError> {
     let agent_doc_id = load_agent_doc_id(access, target.node_did, target.agent_did).await?;
 
     let mut report = ImportApplyReport {

@@ -73,24 +73,48 @@ impl Session {
         self.run(home, true).await
     }
 
-    async fn run(&self, home: &AgentHome, force: bool) -> anyhow::Result<ImportApplyReport> {
-        let roots = ImportRoots {
+    fn roots(&self) -> ImportRoots {
+        ImportRoots {
             claude_dir: Some(self.dir.path().to_owned()),
             ..Default::default()
-        };
-        let options = ImportOptions {
-            include_env: false,
-            include_tmp: true,
-            force,
-            ..Default::default()
-        };
-        let target = ImportTarget {
-            node_did: home.home.node_did(),
-            agent_did: home.agent_did(),
-            requester_did: Some(home.home.user.did()),
-        };
-        Ok(apply_import(&home.home.user_access, &target, &roots, &options, None).await?)
+        }
     }
+
+    async fn run(&self, home: &AgentHome, force: bool) -> anyhow::Result<ImportApplyReport> {
+        import_roots(home, &self.roots(), force).await
+    }
+}
+
+fn options(force: bool) -> ImportOptions {
+    ImportOptions {
+        include_env: false,
+        include_tmp: true,
+        force,
+        ..Default::default()
+    }
+}
+
+fn target(home: &AgentHome) -> ImportTarget<'_> {
+    ImportTarget {
+        node_did: home.home.node_did(),
+        agent_did: home.agent_did(),
+        requester_did: Some(home.home.user.did()),
+    }
+}
+
+async fn import_roots(
+    home: &AgentHome,
+    roots: &ImportRoots,
+    force: bool,
+) -> anyhow::Result<ImportApplyReport> {
+    Ok(apply_import(
+        &home.home.user_access,
+        &target(home),
+        roots,
+        &options(force),
+        None,
+    )
+    .await?)
 }
 
 async fn rows(home: &AgentHome, collection: &str, field: &str) -> anyhow::Result<Vec<Value>> {
@@ -548,5 +572,194 @@ async fn a_lost_append_after_a_rewritten_overview_resumes_every_chunk() -> anyho
     let expected = active_chunks(&fresh).await?;
     assert!(expected.len() > 64, "the append crosses a chunk unit");
     assert_eq!(active_chunks(&interrupted).await?, expected);
+    Ok(())
+}
+
+async fn session_ids(home: &AgentHome) -> anyhow::Result<Vec<String>> {
+    let mut ids: Vec<String> = rows(home, "AgentSession", "session_id")
+        .await?
+        .iter()
+        .map(|row| row["session_id"].as_str().expect("session id").to_owned())
+        .collect();
+    ids.sort_unstable();
+    Ok(ids)
+}
+
+#[nuclei::test]
+async fn a_failed_first_import_is_finished_by_the_next_one() -> anyhow::Result<()> {
+    let home = AgentHome::start("bulk-import-first-failed").await;
+    let session = Session::new(TURNS)?;
+
+    // The tenth mutation is past the first unit's commit, and this failure is
+    // not one the import runs again for.
+    let (report, _) =
+        ConfigApplyTxn::with_successful_mutation_failure_at(Some(10), session.import(&home)).await;
+    let report = report?;
+    assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
+    let written = stored(&home).await?.sequences.len();
+    assert!(written > 0 && written < TURNS, "{written} turns committed");
+
+    session.append(TURNS..TURNS + 2, |_| None)?;
+    let report = session.import(&home).await?;
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    assert_eq!(session_ids(&home).await?, ["ext:claude:bulk-session"]);
+    assert_eq!(report.messages_written, TURNS + 2 - written);
+    assert_eq!(stored(&home).await?.sequences.len(), TURNS + 2);
+    Ok(())
+}
+
+/// An omp log: a fixed-width title slot omp rewrites in place, a header, then
+/// entries it appends.
+struct OmpLog {
+    dir: tempfile::TempDir,
+}
+
+impl OmpLog {
+    const SESSION_ID: &'static str = "ext:omp:omp-session";
+
+    fn new() -> anyhow::Result<Self> {
+        let dir = tempfile::tempdir()?;
+        std::fs::create_dir_all(dir.path().join("sessions/-bulk"))?;
+        Ok(Self { dir })
+    }
+
+    fn path(&self) -> std::path::PathBuf {
+        self.dir.path().join("sessions/-bulk/omp-session.jsonl")
+    }
+
+    fn write(&self, title: &str, turns: usize) -> anyhow::Result<()> {
+        let slot = format!(
+            r#"{{"type":"title","v":1,"title":"{title}","updatedAt":"2026-12-01T12:00:00Z","pad":""#
+        );
+        let mut log = format!("{slot}{:pad$}\"}}\n", "", pad = 253 - slot.len());
+        let header = json!({
+            "type": "session",
+            "version": 3,
+            "id": "omp-session",
+            "timestamp": "2026-12-01T12:00:00Z",
+            "cwd": self.dir.path(),
+        });
+        log.push_str(&format!("{header}\n"));
+        for turn in 0..turns {
+            let role = if turn % 2 == 0 { "user" } else { "assistant" };
+            let entry = json!({
+                "type": "message",
+                "id": format!("entry-{turn}"),
+                "timestamp": format!("2026-12-01T12:00:{turn:02}Z"),
+                "message": {
+                    "role": role,
+                    "content": [{"type": "text", "text": format!("Turn {turn} of the omp log.")}],
+                }
+            });
+            log.push_str(&format!("{entry}\n"));
+        }
+        std::fs::write(self.path(), log)?;
+        Ok(())
+    }
+
+    async fn import(&self, home: &AgentHome, force: bool) -> anyhow::Result<ImportApplyReport> {
+        let roots = ImportRoots {
+            omp_dir: Some(self.dir.path().to_owned()),
+            ..Default::default()
+        };
+        let report = import_roots(home, &roots, force).await?;
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        Ok(report)
+    }
+}
+
+#[nuclei::test]
+async fn an_omp_title_rewrite_is_not_a_rewrite_of_the_session() -> anyhow::Result<()> {
+    let home = AgentHome::start("bulk-import-omp-title").await;
+    let log = OmpLog::new()?;
+    log.write("", 4)?;
+    assert_eq!(log.import(&home, false).await?.sessions_imported, 1);
+
+    log.write("Named since", 6)?;
+    let report = log.import(&home, false).await?;
+    assert_eq!(session_ids(&home).await?, [OmpLog::SESSION_ID]);
+    assert_eq!(report.sessions_appended, 1);
+    assert_eq!(report.messages_written, 2);
+
+    log.write("Named again", 6)?;
+    let report = log.import(&home, false).await?;
+    assert_eq!(report.sessions_reindexed, 0);
+    assert_eq!(session_ids(&home).await?, [OmpLog::SESSION_ID]);
+    Ok(())
+}
+
+#[nuclei::test]
+async fn a_cursor_holding_the_digest_of_the_whole_omp_log_still_appends() -> anyhow::Result<()> {
+    use sha2::{Digest as _, Sha256};
+
+    let home = AgentHome::start("bulk-import-omp-whole-digest").await;
+    let log = OmpLog::new()?;
+    log.write("Named", 4)?;
+    log.import(&home, false).await?;
+
+    let whole: String = Sha256::digest(std::fs::read(log.path())?)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let cursor = rows(&home, "ExternalImportCursor", "_docID").await?;
+    let doc_id = cursor[0]["_docID"].as_str().expect("cursor");
+    let mutation = format!(
+        "mutation($input: ExternalImportCursorMutationInputArg!) {{ \
+         update_ExternalImportCursor(docID: \"{doc_id}\", input: $input) {{ _docID }} }}"
+    );
+    home.home
+        .user_access
+        .transact_signed_conflict_rebuild("test.whole_digest", |txn| {
+            Box::pin(async {
+                txn.execute_client_signed_update(
+                    &mutation,
+                    &json!({ "input": { "content_hash": whole } }),
+                    gents_protocol::schemas::EXTERNAL_IMPORT_CURSOR,
+                )
+                .await?;
+                anyhow::Ok(())
+            })
+        })
+        .await?;
+
+    assert_eq!(log.import(&home, true).await?.sessions_reindexed, 1);
+    assert_eq!(session_ids(&home).await?, [OmpLog::SESSION_ID]);
+    log.write("Named", 6)?;
+    assert_eq!(log.import(&home, false).await?.sessions_appended, 1);
+    assert_eq!(session_ids(&home).await?, [OmpLog::SESSION_ID]);
+    Ok(())
+}
+
+#[nuclei::test]
+async fn an_import_planned_before_a_faster_one_leaves_what_that_one_wrote() -> anyhow::Result<()> {
+    let home = AgentHome::start("bulk-import-two-importers").await;
+    let fresh = AgentHome::start("bulk-import-two-importers-fresh").await;
+    let session = Session::new(6)?;
+    assert!(session.import(&home).await?.errors.is_empty());
+    session.append(6..8, |_| None)?;
+
+    let access = &home.home.user_access;
+    let (target, options) = (target(&home), options(false));
+    let slow = super::build_plan(
+        access,
+        target.node_did,
+        target.agent_did,
+        &session.roots(),
+        &options,
+    )
+    .await?;
+
+    session.append(8..10, |_| None)?;
+    for home in [&home, &fresh] {
+        assert!(session.import(home).await?.errors.is_empty());
+    }
+    super::apply_plan(access, &target, &options, slow, None, 1).await?;
+
+    assert_eq!(active_chunks(&home).await?, active_chunks(&fresh).await?);
+    let source = std::fs::metadata(session.dir.path().join("projects/-bulk/bulk.jsonl"))?;
+    let cursors = rows(&home, "ExternalImportCursor", "status last_byte_offset").await?;
+    assert_eq!(cursors.len(), 1);
+    assert_eq!(cursors[0]["status"], "imported");
+    assert_eq!(cursors[0]["last_byte_offset"], source.len());
     Ok(())
 }

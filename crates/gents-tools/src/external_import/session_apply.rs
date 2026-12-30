@@ -38,7 +38,9 @@ use super::chunking::{
     write_session_chunks_in_txn, ChunkIndexScope, PreparedChunk,
 };
 use super::types::{DiscoveredInferenceCall, DiscoveredSession, DiscoveredTurn, ExternalSource};
-use super::watermark::{upsert_cursor_in_txn, CursorStatus, CursorWrite, StoredCursor, SyncAction};
+use super::watermark::{
+    load_cursor_in_txn, upsert_cursor_in_txn, CursorStatus, CursorWrite, StoredCursor, SyncAction,
+};
 use crate::session_index::policy::import_owns_index;
 use crate::session_index::TailOwnership;
 
@@ -215,9 +217,10 @@ pub(crate) async fn apply_one_session(
     };
     let (target_session_id, previous_session_id) = match action {
         SyncAction::ReindexNewGeneration => {
-            let prev_id = cursor
-                .and_then(|c| c.session_id.clone())
-                .unwrap_or_else(|| session.session_id.clone());
+            let prev_id = match cursor.and_then(|c| c.session_id.clone()) {
+                Some(id) => id,
+                None => resolve_base_session_id_for_agent(ctx, &session.session_id).await?,
+            };
             let base = strip_generation_suffix(&prev_id);
             let next_id = format!("{base}:v{}", cursor_plan.target_generation);
             (next_id, Some(prev_id))
@@ -329,7 +332,11 @@ pub(crate) async fn apply_one_session(
         desired()
     } else {
         let state = load_active_chunk_state(ctx.access, ctx.node_did, &target_session_id).await?;
-        let plan = if import_owns_index(ownership) {
+        // An index that reaches past this source was written by a later read
+        // of it, such as another import's.
+        let covers =
+            state.max_turn_end <= session.turns.last().map(|turn| i64::from(turn.sequence));
+        let plan = if import_owns_index(ownership, covers) {
             state.plan_import(desired())
         } else {
             state.plan_continued(session, &target_session_id, cut)
@@ -860,15 +867,19 @@ pub(crate) async fn record_errored_cursor(
     let agent_doc_id = ctx.agent_doc_id.to_owned();
     let source = session.source.as_str();
     let source_path = session.source_path.clone();
-    let session_id = cursor
-        .and_then(|c| c.session_id.clone())
-        .unwrap_or_else(|| session.session_id.clone());
+    // A cursor another import moved since this one was planned is that import's.
+    let planned = cursor.map(|c| (c.generation, c.last_byte_offset));
+    // Without an earlier cursor the watermark is the source this attempt read,
+    // so the next run finishes the same session. Its id stays unset and is
+    // resolved again.
+    let session_id = cursor.and_then(|c| c.session_id.clone());
     let generation = cursor.map_or(0, |c| c.generation);
-    let last_offset = cursor.map_or(0, |c| c.last_byte_offset);
+    let last_offset = cursor.map_or(session.byte_len, |c| c.last_byte_offset);
     let last_step = cursor.map_or(0, |c| c.last_step_index);
-    let content_hash = cursor
-        .and_then(|c| c.content_hash.clone())
-        .unwrap_or_default();
+    let content_hash = cursor.map_or_else(
+        || session.content_hash.clone(),
+        |c| c.content_hash.clone().unwrap_or_default(),
+    );
     let include_tool_outputs = ctx.include_tool_outputs;
     let reason = super::adapters::truncate_chars(error_detail, 240);
 
@@ -885,6 +896,10 @@ pub(crate) async fn record_errored_cursor(
             let reason = reason.clone();
             let now = now.clone();
             Box::pin(async move {
+                let current = load_cursor_in_txn(txn, &agent_doc_id, &cursor_key).await?;
+                if current.map(|c| (c.generation, c.last_byte_offset)) != planned {
+                    return Ok(());
+                }
                 upsert_cursor_in_txn(
                     txn,
                     None,
@@ -896,7 +911,7 @@ pub(crate) async fn record_errored_cursor(
                         agent_doc_id: &agent_doc_id,
                         source,
                         source_path: &source_path,
-                        session_id: Some(&session_id),
+                        session_id: session_id.as_deref(),
                         last_mtime_ms: 0,
                         last_byte_offset: last_offset,
                         last_step_index: last_step,
@@ -909,6 +924,7 @@ pub(crate) async fn record_errored_cursor(
                     },
                 )
                 .await
+                .map(drop)
             })
         })
         .await

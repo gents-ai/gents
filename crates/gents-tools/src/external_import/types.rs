@@ -190,6 +190,13 @@ pub struct DiscoveredInferenceCall {
     pub usage: gents_protocol::usage::TokenUsage,
 }
 
+/// A source's digests: over all of it, and over it up to the stored cursor.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SourceDigest {
+    pub content_hash: String,
+    pub prefix_hash_at_cursor: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DiscoveredSession {
     pub source: ExternalSource,
@@ -201,6 +208,10 @@ pub struct DiscoveredSession {
     pub byte_len: i64,
     pub content_hash: String,
     pub prefix_hash_at_cursor: Option<String>,
+    /// Set when the digests above leave out a slot the source rewrites in
+    /// place: a cursor stored before they did holds these.
+    #[serde(default)]
+    pub whole_file_digest: Option<SourceDigest>,
     pub path_class: PathClass,
     pub project_path: Option<String>,
     pub repo_name: Option<String>,

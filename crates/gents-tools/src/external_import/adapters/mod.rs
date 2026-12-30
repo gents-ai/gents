@@ -21,7 +21,7 @@ use sha2::{Digest as _, Sha256};
 use super::filter::{is_ephemeral_project_path, is_secret_path, EnvEntryKind, PathClass};
 use super::types::{
     DiscoveredBundle, DiscoveredEnvItem, DiscoveredSession, DiscoveredTurn, EnvPayload,
-    ExternalSource, ImportOptions, ImportRoots, SkippedItem,
+    ExternalSource, ImportOptions, ImportRoots, SkippedItem, SourceDigest,
 };
 use super::watermark::{stat_may_skip, CursorStatus, StoredCursor};
 
@@ -229,6 +229,7 @@ pub(crate) struct StreamedSessionMeta {
     pub byte_len: i64,
     pub content_hash: String,
     pub prefix_hash_at_cursor: Option<String>,
+    pub whole_file_digest: Option<SourceDigest>,
 }
 
 pub(crate) fn cursor_prefix_len(
@@ -248,6 +249,22 @@ pub(crate) fn stream_safe_lines<F>(
     root: Option<&Path>,
     path: &Path,
     prefix_len: Option<usize>,
+    on_line: F,
+) -> Option<StreamedSessionMeta>
+where
+    F: FnMut(usize, &str) -> bool,
+{
+    stream_lines_outside_slot(root, path, prefix_len, |_| false, on_line)
+}
+
+/// [`stream_safe_lines`] for a source that rewrites a first line in place: when
+/// `is_slot` names that line, the content digests leave it out, and a source a
+/// cursor already covers also reports the digests of every byte.
+pub(crate) fn stream_lines_outside_slot<F>(
+    root: Option<&Path>,
+    path: &Path,
+    prefix_len: Option<usize>,
+    is_slot: fn(&[u8]) -> bool,
     mut on_line: F,
 ) -> Option<StreamedSessionMeta>
 where
@@ -268,6 +285,8 @@ where
     let mut reader = BufReader::with_capacity(64 * 1024, file);
     let mut full_hasher = Sha256::new();
     let mut prefix_hash: Option<String> = None;
+    let mut whole_hasher: Option<Sha256> = None;
+    let mut whole_prefix_hash: Option<String> = None;
     let mut bytes_read: usize = 0;
     let mut line_idx: usize = 0;
     let mut buf = Vec::with_capacity(8 * 1024);
@@ -281,17 +300,28 @@ where
         if bytes_read.saturating_add(read) as u64 > MAX_SESSION_FILE_BYTES {
             return None;
         }
+        let slot = line_idx == 0 && is_slot(&buf);
+        if slot && prefix_len.is_some() {
+            whole_hasher = Some(Sha256::new());
+        }
         if let Some(target_len) = prefix_len {
             if prefix_hash.is_none() && bytes_read < target_len {
                 let remaining = target_len - bytes_read;
                 if remaining <= read {
-                    let mut prefix_hasher = full_hasher.clone();
-                    prefix_hasher.update(&buf[..remaining]);
-                    prefix_hash = Some(digest_to_hex(&prefix_hasher.finalize()));
+                    let head = &buf[..remaining];
+                    let content_head = if slot { &[][..] } else { head };
+                    prefix_hash = Some(digest_with(full_hasher.clone(), content_head));
+                    whole_prefix_hash =
+                        whole_hasher.clone().map(|hasher| digest_with(hasher, head));
                 }
             }
         }
-        full_hasher.update(&buf);
+        if !slot {
+            full_hasher.update(&buf);
+        }
+        if let Some(hasher) = &mut whole_hasher {
+            hasher.update(&buf);
+        }
         bytes_read += read;
 
         let line = String::from_utf8_lossy(&buf);
@@ -302,16 +332,24 @@ where
     }
 
     let content_hash = digest_to_hex(&full_hasher.finalize());
-    let prefix_hash_at_cursor = prefix_len
-        .filter(|&target| target > 0 && target < bytes_read)
-        .and(prefix_hash);
+    let within = prefix_len.is_some_and(|target| target > 0 && target < bytes_read);
+    let whole_file_digest = whole_hasher.map(|hasher| SourceDigest {
+        content_hash: digest_to_hex(&hasher.finalize()),
+        prefix_hash_at_cursor: whole_prefix_hash.filter(|_| within),
+    });
     let byte_len = i64::try_from(bytes_read).unwrap_or(i64::MAX);
     Some(StreamedSessionMeta {
         mtime_ms,
         byte_len,
         content_hash,
-        prefix_hash_at_cursor,
+        prefix_hash_at_cursor: prefix_hash.filter(|_| within),
+        whole_file_digest,
     })
+}
+
+fn digest_with(mut hasher: Sha256, tail: &[u8]) -> String {
+    hasher.update(tail);
+    digest_to_hex(&hasher.finalize())
 }
 
 fn digest_to_hex(digest: &[u8]) -> String {
