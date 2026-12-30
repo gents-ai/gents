@@ -1276,6 +1276,113 @@ mod tests {
     use gents_protocol::output::MessageRole;
 
     #[test]
+    fn turn_targets_follow_their_turns_messages() {
+        let mut request = AgentRequestRow {
+            doc_id: Some("request-doc".into()),
+            request_id: "request-1".into(),
+            session_id: Some("session".into()),
+            node_did: Some("did:test:amy".into()),
+            ..Default::default()
+        };
+        let mut rows = ClientStoreRows::default();
+        push_canonical_text_message(
+            &mut rows,
+            "asked",
+            "session",
+            Some("request-doc"),
+            1,
+            MessageRole::User,
+            "question",
+        );
+        rows.transcript_messages[0].message.message_key =
+            authored_prompt_message_key("request-doc");
+        push_canonical_text_message(
+            &mut rows,
+            "reply",
+            "session",
+            Some("request-doc"),
+            2,
+            MessageRole::Assistant,
+            "answer",
+        );
+        let project = |rows, request: &AgentRequestRow| {
+            let store = ClientStore::from_rows(rows);
+            let mut by_doc = RapidHashMap::default();
+            by_doc.insert("request-doc", request);
+            project_transcript_rows(&store.transcript("session"), None, &[request], &by_doc, &[]).0
+        };
+        let pending = project(rows.clone(), &request);
+        assert!(pending[0].anchors_turn_target);
+        assert!(!pending[1].anchors_turn_target);
+        request.terminal_output = Some(gents_protocol::output::TerminalOutput::Message {
+            message_doc_id: "reply".into(),
+        });
+        let targets = [gents_protocol::served_target::ServedTurn {
+            request_id: "request-1".into(),
+            backend_id: "opencode-go".into(),
+            model_name: "kimi-k3.1-pro".into(),
+            switched_from: Some(gents_protocol::served_target::ServedTarget {
+                backend_id: "zai-glm".into(),
+                model_name: "glm-5.3".into(),
+            }),
+            switch_reason: Some(gents_protocol::served_target::SwitchReason {
+                kind: gents_protocol::served_target::SwitchReasonKind::UsageLimit,
+                backend_id: "zai-glm".into(),
+                resets_at: Some("2026-12-18T18:00:00Z".into()),
+            }),
+            notice: Some(
+                "Switched to opencode-go / kimi-k3.1-pro: zai-glm usage limit, resets 18:00."
+                    .into(),
+            ),
+        }];
+        let mut split = Vec::new();
+        for row in &rows.transcript_messages {
+            let page = project(
+                ClientStoreRows {
+                    transcript_messages: vec![row.clone()],
+                    output_segments: rows.output_segments.clone(),
+                    ..Default::default()
+                },
+                &request,
+            );
+            let mut items = build_rendered_timeline(&page, &[], &[]);
+            insert_turn_targets(&mut items, &page, &targets);
+            split.extend(items);
+        }
+        let messages = project(rows, &request);
+        assert_eq!(split.len(), 3);
+        assert!(matches!(
+            &split[2],
+            RenderedTimelineItem::TurnTarget { sequence: 2, .. }
+        ));
+        let mut timeline = build_rendered_timeline(&messages, &[], &[]);
+        insert_turn_targets(&mut timeline, &messages, &targets);
+        assert_eq!(timeline.len(), 3);
+        assert!(matches!(
+            &timeline[2],
+            RenderedTimelineItem::TurnTarget {
+                request_id,
+                sequence,
+                backend_id,
+                model_name,
+                notice: Some(notice),
+                ..
+            } if request_id == "request-1"
+                && *sequence == 2
+                && backend_id == "opencode-go"
+                && model_name == "kimi-k3.1-pro"
+                && notice.contains("zai-glm usage limit")
+        ));
+        assert_eq!(
+            timeline
+                .iter()
+                .filter(|item| matches!(item, RenderedTimelineItem::TurnTarget { .. }))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
     fn fresh_folded_projection_does_not_need_a_replica_copy_to_show_content() {
         let capture = serde_json::from_value::<gents_protocol::request_input::CapturedContext>(
             serde_json::json!({
