@@ -1,4 +1,5 @@
-use futures::future::{BoxFuture, FutureExt as _};
+use std::sync::Arc;
+
 use futures::stream::{self, StreamExt as _};
 use rapidhash::{HashSetExt, RapidHashSet};
 use schema::CollectionVersion;
@@ -6,13 +7,14 @@ use serde_json::{Map, Value};
 
 use super::mutate::PHASE1_CREATE_BATCH_MAX_DOCS;
 use super::phase1::Phase1Context;
-use super::phase1_batch::{BatchFlushOutput, PendingBatchItem, Phase1Batch, Phase1BatchState};
-use super::remap::RemapTable;
+use super::phase1_batch::{
+    BatchFlushOutput, PendingBatchItem, Phase1Batch, Phase1BatchState, WaveSharedContext,
+};
 use super::ResolvedDoc;
 use crate::local::backend_protection::migration_worker_count;
 use crate::local::store_migration::catalog::{edges_for_collection, Collection, ReplayPhase};
 use crate::local::store_migration::deployment::ActorClass;
-use crate::local::store_migration::Result;
+use crate::local::store_migration::{Result, StoreMigrationError};
 
 pub(super) struct Phase1Wave {
     concurrency: usize,
@@ -155,43 +157,41 @@ impl Phase1Wave {
             return Ok(0);
         }
         let batches = std::mem::take(&mut self.batches);
+        let shared = WaveSharedContext {
+            staged: Arc::clone(ctx.staged),
+            from_lineage: ctx.from_lineage,
+            provider: ctx.provider,
+            write_cap: ctx.write_cap,
+            nac_owner: ctx.nac_owner.clone(),
+            derived_agents: Arc::clone(ctx.derived_agents),
+            household_id: Arc::clone(&state.household_id),
+            household_rels: Arc::clone(&state.household_rels),
+            referenced_blocks: Arc::clone(&state.referenced_blocks),
+            prior_remap: Arc::clone(state.remap),
+        };
         let outputs: Vec<(usize, BatchFlushOutput)> = if batches.len() == 1 {
             let batch = batches.into_iter().next().expect("checked len == 1");
-            let out = batch
-                .execute_concurrent(
-                    ctx,
-                    state.household_id,
-                    state.household_rels,
-                    state.referenced_blocks,
-                    state.remap,
-                )
-                .await?;
+            let out = batch.execute_concurrent(&shared).await?;
+            drop(shared);
             vec![(0, out)]
         } else {
-            let household_id = state.household_id;
-            let household_rels = state.household_rels;
-            let referenced_blocks = state.referenced_blocks;
-            let prior_remap: &RemapTable = state.remap;
-            let futs: Vec<BoxFuture<'_, Result<(usize, BatchFlushOutput)>>> = batches
-                .into_iter()
-                .enumerate()
-                .map(|(idx, batch)| {
-                    run_indexed_batch(
-                        idx,
-                        batch,
-                        ctx,
-                        household_id,
-                        household_rels,
-                        referenced_blocks,
-                        prior_remap,
-                    )
-                    .boxed()
-                })
-                .collect();
-            let results: Vec<Result<(usize, BatchFlushOutput)>> = stream::iter(futs)
-                .buffer_unordered(self.concurrency)
-                .collect()
-                .await;
+            let results: Vec<Result<(usize, BatchFlushOutput)>> =
+                stream::iter(batches.into_iter().enumerate())
+                    .map(|(idx, batch)| {
+                        let shared = shared.clone();
+                        nuclei::spawn(async move {
+                            let out = batch.execute_concurrent(&shared).await?;
+                            Ok((idx, out))
+                        })
+                        .join()
+                    })
+                    .buffer_unordered(self.concurrency)
+                    .map(|joined| {
+                        joined.map_err(|error| StoreMigrationError::Join(error.to_string()))?
+                    })
+                    .collect()
+                    .await;
+            drop(shared);
             let mut ordered = Vec::with_capacity(results.len());
             for res in results {
                 ordered.push(res?);
@@ -200,11 +200,13 @@ impl Phase1Wave {
             ordered
         };
 
+        let remap_mut =
+            Arc::get_mut(state.remap).expect("phase 1 wave tasks completed before remap mutation");
         let mut flushed = 0usize;
         for (_, out) in outputs {
             flushed += out.count;
             for (old_id, mapped) in out.remapped {
-                state.remap.docs.insert(old_id, mapped);
+                remap_mut.docs.insert(old_id, mapped);
             }
             for (key, new_id) in out.resource_docs {
                 state.resource_doc_map.insert(key, new_id);
@@ -216,27 +218,6 @@ impl Phase1Wave {
         }
         Ok(flushed)
     }
-}
-
-async fn run_indexed_batch(
-    idx: usize,
-    batch: Phase1Batch,
-    ctx: &Phase1Context<'_>,
-    household_id: &str,
-    household_rels: &crate::local::store_migration::catalog::HouseholdRelationIndex,
-    referenced_blocks: &RapidHashSet<String>,
-    prior_remap: &RemapTable,
-) -> Result<(usize, BatchFlushOutput)> {
-    let out = batch
-        .execute_concurrent(
-            ctx,
-            household_id,
-            household_rels,
-            referenced_blocks,
-            prior_remap,
-        )
-        .await?;
-    Ok((idx, out))
 }
 
 pub(super) fn relationship_target_doc_id(subject: &str) -> Option<&str> {

@@ -234,7 +234,10 @@ pub async fn stage_and_verify_rebuild(
     let mut snapshot =
         export_source_snapshot(source, Arc::clone(&ctx.store_key), ctx.node_identity.did()).await?;
 
-    let derived_agents = derive_managed_agents(&snapshot, ctx.node_identity.as_ref())?;
+    let derived_agents = Arc::new(derive_managed_agents(
+        &snapshot,
+        ctx.node_identity.as_ref(),
+    )?);
     let (mut resolved_docs, quarantined_durable, mut quarantined_counts) = resolve_batch_ownership(
         requested_provider,
         snapshot.durable_docs,
@@ -291,7 +294,7 @@ pub async fn stage_and_verify_rebuild(
             custom_policies: &snapshot.custom_policies,
             extracted_attachments: &extracted_attachments,
             tool_file_versions: &snapshot.tool_file_versions,
-            derived_agents: &derived_agents,
+            derived_agents: Arc::clone(&derived_agents),
             spill: &snapshot.spill,
             ctx,
             connection: &connection,

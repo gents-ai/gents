@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use defra_core::RequestContext;
 use defra_node::Node as EmbeddedNode;
+use futures::stream::{self, StreamExt as _};
 use gents_protocol::schemas::HomePolicyIds;
 use rapidhash::{RapidHashMap, RapidHashSet};
 use schema::CollectionVersion;
@@ -15,7 +16,9 @@ use super::verify_acp::{
 };
 use super::{AcpVerifyEntry, ResolvedCustomCollection};
 use crate::config_client::ConfigAccess;
-use crate::local::backend_protection::{require_runtime_may_start, validate_policy_binding};
+use crate::local::backend_protection::{
+    migration_worker_count, require_runtime_may_start, validate_policy_binding,
+};
 use crate::local::store_migration::verify::VerifyChecks;
 use crate::local::store_migration::{Result, StoreMigrationError};
 use crate::node_scope::ContextCalls as _;
@@ -25,14 +28,14 @@ pub(super) struct VerificationInput<'a> {
     pub(super) from_lineage: u64,
     pub(super) nac_owner: &'a identity::Did,
     pub(super) node_did: &'a str,
-    pub(super) acp_verify_entries: &'a [AcpVerifyEntry],
+    pub(super) acp_verify_entries: &'a Arc<Vec<AcpVerifyEntry>>,
     pub(super) expected_agents: &'a RapidHashSet<String>,
     pub(super) custom_collections: &'a [ResolvedCustomCollection],
     pub(super) expected_counts: &'a BTreeMap<String, usize>,
     pub(super) extra_nac_grants: &'a RapidHashMap<String, Vec<String>>,
     pub(super) external_owners: &'a BTreeSet<String>,
-    pub(super) remap: &'a RemapTable,
-    pub(super) target_schemas: &'a RapidHashMap<String, CollectionVersion>,
+    pub(super) remap: &'a Arc<RemapTable>,
+    pub(super) target_schemas: &'a Arc<RapidHashMap<String, CollectionVersion>>,
     pub(super) target_ids: &'a HomePolicyIds,
 }
 
@@ -92,23 +95,39 @@ async fn verify_doc_counts(
     nac_owner: &identity::Did,
     expected_counts: &BTreeMap<String, usize>,
 ) -> bool {
-    for (collection_name, &expected) in expected_counts {
-        let query = format!("{{ COUNT({collection_name}: {{}}) }}");
-        let Ok(val) = ConfigAccess::read_local_as_nac_owner(
-            staged,
-            nac_owner,
-            &query,
-            "store_migration.verify_count",
-        )
-        .await
-        else {
-            return false;
-        };
-        let actual = val
-            .pointer("/data/COUNT")
-            .and_then(Value::as_u64)
-            .and_then(|count| usize::try_from(count).ok());
-        if actual != Some(expected) {
+    let concurrency = migration_worker_count();
+    let entries: Vec<(String, usize)> = expected_counts
+        .iter()
+        .map(|(name, &expected)| (name.clone(), expected))
+        .collect();
+    let mut checks = stream::iter(entries)
+        .map(|(collection_name, expected)| {
+            let staged = Arc::clone(staged);
+            let nac_owner = nac_owner.clone();
+            nuclei::spawn(async move {
+                let query = format!("{{ COUNT({collection_name}: {{}}) }}");
+                let Ok(val) = ConfigAccess::read_local_as_nac_owner(
+                    &staged,
+                    &nac_owner,
+                    &query,
+                    "store_migration.verify_count",
+                )
+                .await
+                else {
+                    return false;
+                };
+                let actual = val
+                    .pointer("/data/COUNT")
+                    .and_then(Value::as_u64)
+                    .and_then(|count| usize::try_from(count).ok());
+                actual == Some(expected)
+            })
+            .join()
+        })
+        .buffer_unordered(concurrency);
+
+    while let Some(joined) = checks.next().await {
+        if !matches!(joined, Ok(true)) {
             return false;
         }
     }

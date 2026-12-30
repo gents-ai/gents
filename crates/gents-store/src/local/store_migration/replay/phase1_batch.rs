@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
+use defra_node::Node as EmbeddedNode;
 use rapidhash::{RapidHashMap, RapidHashSet};
 use schema::CollectionVersion;
 use serde_json::{Map, Value};
@@ -9,12 +11,14 @@ use super::mutate::{
     create_documents_batch_as, query_field_commit_cids_batch, PHASE1_CREATE_BATCH_MAX_BYTES,
     PHASE1_CREATE_BATCH_MAX_DOCS,
 };
-use super::phase1::Phase1Context;
 use super::remap::{RemapTable, RemappedDoc};
-use super::{AcpVerifyEntry, PendingAcpRelationship, Phase2Backfill, ResolvedDoc};
+use super::stage::StagedMigrationWriteCap;
+use super::{
+    AcpVerifyEntry, DerivedAgentEntry, PendingAcpRelationship, Phase2Backfill, ResolvedDoc,
+};
 use crate::local::store_migration::catalog::{Collection, HouseholdRelationIndex};
 use crate::local::store_migration::deployment::ActorClass;
-use crate::local::store_migration::Result;
+use crate::local::store_migration::{AcpProvider, Result};
 
 pub(super) struct PendingBatchItem {
     pub(super) old_doc_id: String,
@@ -38,15 +42,29 @@ pub(super) struct Phase1Batch {
 }
 
 pub(super) struct Phase1BatchState<'a> {
-    pub(super) remap: &'a mut RemapTable,
+    pub(super) remap: &'a mut Arc<RemapTable>,
     pub(super) resource_doc_map: &'a mut RapidHashMap<(String, String), String>,
     pub(super) phase2_items: &'a mut Vec<Phase2Backfill>,
     pub(super) pending_acp: &'a mut Vec<PendingAcpRelationship>,
     pub(super) event_source_cursors: &'a mut Vec<(String, String, identity::Did, ActorClass)>,
     pub(super) acp_verify_entries: &'a mut Vec<AcpVerifyEntry>,
-    pub(super) household_id: &'a str,
-    pub(super) household_rels: &'a HouseholdRelationIndex,
-    pub(super) referenced_blocks: &'a RapidHashSet<String>,
+    pub(super) household_id: Arc<str>,
+    pub(super) household_rels: Arc<HouseholdRelationIndex>,
+    pub(super) referenced_blocks: Arc<RapidHashSet<String>>,
+}
+
+#[derive(Clone)]
+pub(super) struct WaveSharedContext {
+    pub(super) staged: Arc<EmbeddedNode>,
+    pub(super) from_lineage: u64,
+    pub(super) provider: AcpProvider,
+    pub(super) write_cap: Option<StagedMigrationWriteCap>,
+    pub(super) nac_owner: identity::Did,
+    pub(super) derived_agents: Arc<RapidHashMap<String, DerivedAgentEntry>>,
+    pub(super) household_id: Arc<str>,
+    pub(super) household_rels: Arc<HouseholdRelationIndex>,
+    pub(super) referenced_blocks: Arc<RapidHashSet<String>>,
+    pub(super) prior_remap: Arc<RemapTable>,
 }
 
 pub(super) struct BatchFlushOutput {
@@ -100,11 +118,7 @@ impl Phase1Batch {
 
     pub(super) async fn execute_concurrent(
         self,
-        ctx: &Phase1Context<'_>,
-        household_id: &str,
-        household_rels: &HouseholdRelationIndex,
-        referenced_blocks: &RapidHashSet<String>,
-        prior_remap: &RemapTable,
+        shared: &WaveSharedContext,
     ) -> Result<BatchFlushOutput> {
         let count = self.items.len();
         if count == 0 {
@@ -138,13 +152,13 @@ impl Phase1Batch {
         }
 
         let created = create_documents_batch_as(
-            ctx.staged,
-            ctx.provider,
-            ctx.write_cap,
-            ctx.nac_owner,
+            &shared.staged,
+            shared.provider,
+            shared.write_cap,
+            &shared.nac_owner,
             &self.owner_did,
             self.actor_class,
-            ctx.derived_agents,
+            &shared.derived_agents,
             self.collection_name,
             inputs,
             want_ver,
@@ -158,15 +172,15 @@ impl Phase1Batch {
             for (pos, ((old_doc_id, _, _, _, _, _, _), (new_doc_id, _))) in
                 meta_items.iter().zip(created.iter()).enumerate()
             {
-                if referenced_blocks.contains(old_doc_id.as_str()) {
+                if shared.referenced_blocks.contains(old_doc_id.as_str()) {
                     needed_positions.push(pos);
                     needed_doc_ids.push(new_doc_id.clone());
                 }
             }
             if !needed_doc_ids.is_empty() {
                 let cids = query_field_commit_cids_batch(
-                    ctx.staged,
-                    ctx.nac_owner,
+                    &shared.staged,
+                    &shared.nac_owner,
                     &needed_doc_ids,
                     "payload",
                 )
@@ -238,14 +252,14 @@ impl Phase1Batch {
             }
 
             re_register_relationships_phase1(
-                ctx.staged,
-                household_id,
-                household_rels,
+                &shared.staged,
+                &shared.household_id,
+                &shared.household_rels,
                 &self.owner_did,
                 &self.cv,
                 &new_doc_id,
                 &relationships,
-                prior_remap,
+                &shared.prior_remap,
                 &mut pending_acp,
             )
             .await?;
@@ -253,10 +267,10 @@ impl Phase1Batch {
             if self.collection == Collection::Node {
                 if let Some(ref node_did_str) = node_did {
                     backfill_node_key_relations_phase1(
-                        ctx.staged,
-                        household_id,
-                        household_rels,
-                        ctx.from_lineage,
+                        &shared.staged,
+                        &shared.household_id,
+                        &shared.household_rels,
+                        shared.from_lineage,
                         &self.owner_did,
                         &self.cv,
                         &new_doc_id,

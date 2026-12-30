@@ -236,7 +236,7 @@ async fn export_from_node(
         });
     }
 
-    let spill_mutex = Mutex::new(spill);
+    let spill_mutex = Arc::new(Mutex::new(spill));
     let builtin = export_builtin_collections_concurrent(
         node,
         &nac_owner,
@@ -253,7 +253,10 @@ async fn export_from_node(
     let extra_nac_grants =
         collect_extra_nac_grants(node, &owner_ctx, &nac_owner, node_did, &observed_actors).await?;
 
-    let spill = spill_mutex
+    let spill = Arc::try_unwrap(spill_mutex)
+        .map_err(|_| {
+            StoreMigrationError::Export("spill writer still referenced after export".to_owned())
+        })?
         .into_inner()
         .map_err(|_| StoreMigrationError::Export("spill writer mutex poisoned".to_owned()))?
         .finish()?;

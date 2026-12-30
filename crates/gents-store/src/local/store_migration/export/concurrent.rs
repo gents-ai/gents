@@ -71,7 +71,7 @@ pub(super) async fn export_builtin_collections_concurrent(
     nac_owner: &identity::Did,
     source_data: &Path,
     targets: Vec<BuiltinTarget>,
-    spill_mutex: &Mutex<SpillWriter>,
+    spill_mutex: &Arc<Mutex<SpillWriter>>,
     concurrency: usize,
 ) -> Result<ConcurrentDurableExport> {
     let enumerated: Vec<Result<EnumeratedCollection>> = stream::iter(targets)
@@ -79,44 +79,13 @@ pub(super) async fn export_builtin_collections_concurrent(
             let node = Arc::clone(node);
             let nac_owner = nac_owner.clone();
             let source_data = source_data.to_path_buf();
-            async move {
-                match collection_disposition(target.collection) {
-                    CollectionDisposition::Durable => {
-                        let doc_ids =
-                            list_collection_doc_ids(&node, &nac_owner, &target.cv.name).await?;
-                        Ok(EnumeratedCollection::Durable {
-                            col_order: target.col_order,
-                            collection: target.collection,
-                            cv: target.cv,
-                            doc_ids,
-                        })
-                    }
-                    CollectionDisposition::EphemeralDrop => {
-                        let count = ephemeral::check_unsettled_ephemeral(
-                            &node,
-                            &nac_owner,
-                            &source_data,
-                            target.collection,
-                            &target.cv,
-                        )
-                        .await?;
-                        Ok(EnumeratedCollection::Dropped {
-                            name: target.name,
-                            count,
-                        })
-                    }
-                    CollectionDisposition::ReindexableDrop | CollectionDisposition::RetiredDrop => {
-                        let ids =
-                            list_collection_doc_ids(&node, &nac_owner, &target.cv.name).await?;
-                        Ok(EnumeratedCollection::Dropped {
-                            name: target.name,
-                            count: ids.len(),
-                        })
-                    }
-                }
-            }
+            nuclei::spawn(async move {
+                enumerate_builtin_target(&node, &nac_owner, &source_data, target).await
+            })
+            .join()
         })
         .buffer_unordered(concurrency)
+        .map(|joined| joined.map_err(|error| StoreMigrationError::Join(error.to_string()))?)
         .collect()
         .await;
 
@@ -164,8 +133,17 @@ pub(super) async fn export_builtin_collections_concurrent(
     }
 
     let chunk_results: Vec<Result<DurableChunkResult>> = stream::iter(chunk_tasks)
-        .map(|task| export_durable_chunk(node, nac_owner, spill_mutex, task))
+        .map(|task| {
+            let node = Arc::clone(node);
+            let nac_owner = nac_owner.clone();
+            let spill = Arc::clone(spill_mutex);
+            nuclei::spawn(
+                async move { export_durable_chunk(&node, &nac_owner, &spill, task).await },
+            )
+            .join()
+        })
         .buffer_unordered(concurrency)
+        .map(|joined| joined.map_err(|error| StoreMigrationError::Join(error.to_string()))?)
         .collect()
         .await;
 
@@ -209,6 +187,46 @@ pub(super) async fn export_builtin_collections_concurrent(
         dropped_collection_counts,
         observed_actors,
     })
+}
+
+async fn enumerate_builtin_target(
+    node: &Arc<EmbeddedNode>,
+    nac_owner: &identity::Did,
+    source_data: &Path,
+    target: BuiltinTarget,
+) -> Result<EnumeratedCollection> {
+    match collection_disposition(target.collection) {
+        CollectionDisposition::Durable => {
+            let doc_ids = list_collection_doc_ids(node, nac_owner, &target.cv.name).await?;
+            Ok(EnumeratedCollection::Durable {
+                col_order: target.col_order,
+                collection: target.collection,
+                cv: target.cv,
+                doc_ids,
+            })
+        }
+        CollectionDisposition::EphemeralDrop => {
+            let count = ephemeral::check_unsettled_ephemeral(
+                node,
+                nac_owner,
+                source_data,
+                target.collection,
+                &target.cv,
+            )
+            .await?;
+            Ok(EnumeratedCollection::Dropped {
+                name: target.name,
+                count,
+            })
+        }
+        CollectionDisposition::ReindexableDrop | CollectionDisposition::RetiredDrop => {
+            let ids = list_collection_doc_ids(node, nac_owner, &target.cv.name).await?;
+            Ok(EnumeratedCollection::Dropped {
+                name: target.name,
+                count: ids.len(),
+            })
+        }
+    }
 }
 
 async fn export_durable_chunk(

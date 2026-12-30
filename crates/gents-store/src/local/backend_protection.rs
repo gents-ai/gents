@@ -403,7 +403,7 @@ pub(crate) fn configure_temporary_node(
 }
 
 pub(crate) fn migration_worker_count() -> usize {
-    std::thread::available_parallelism().map_or(4, |n| n.get().clamp(2, 8))
+    std::thread::available_parallelism().map_or(4, |n| n.get().max(2))
 }
 
 pub(crate) fn migration_node_workers(name: &str) -> workers::Config {

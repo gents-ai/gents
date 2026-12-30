@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use defra_node::Node as EmbeddedNode;
+use futures::stream::{self, StreamExt as _};
 use rapidhash::{HashMapExt, RapidHashMap};
 use serde_json::{Map, Value};
 
@@ -18,6 +19,7 @@ use super::stage::StagedMigrationWriteCap;
 use super::{DerivedAgentEntry, PendingAcpRelationship, Phase2Backfill};
 use crate::config_client::ConfigAccess;
 use crate::graphql::escape_graphql_string;
+use crate::local::backend_protection::migration_worker_count;
 use crate::local::store_migration::catalog::{
     edges_for_collection, resolve_field_reference, Collection, FieldReferenceResolution,
     ReplayPhase,
@@ -35,7 +37,7 @@ pub(super) async fn execute_phase2_backfill(
     pending_acp: Vec<PendingAcpRelationship>,
     event_source_cursors: Vec<(String, String, identity::Did, ActorClass)>,
     remap: &RemapTable,
-    derived_agents: &RapidHashMap<String, DerivedAgentEntry>,
+    derived_agents: &Arc<RapidHashMap<String, DerivedAgentEntry>>,
 ) -> Result<usize> {
     tracing::info!(
         pending_acp = pending_acp.len(),
@@ -145,6 +147,7 @@ pub(super) async fn execute_phase2_backfill(
         });
     }
 
+    let mut update_batches: Vec<(identity::Did, ActorClass, Vec<VerifiedUpdateEntry>)> = Vec::new();
     for (owner_did, actor_class, entries) in actor_groups {
         let mut batch: Vec<VerifiedUpdateEntry> = Vec::with_capacity(PHASE2_UPDATE_BATCH_MAX_DOCS);
         let mut batch_bytes = 0usize;
@@ -154,39 +157,46 @@ pub(super) async fn execute_phase2_backfill(
                 && (batch.len() >= PHASE2_UPDATE_BATCH_MAX_DOCS
                     || batch_bytes.saturating_add(entry_bytes) > PHASE1_CREATE_BATCH_MAX_BYTES)
             {
-                let count = batch.len();
-                apply_verified_updates_batch(
-                    staged,
-                    provider,
-                    write_cap,
-                    nac_owner,
-                    &owner_did,
-                    actor_class,
-                    derived_agents,
-                    std::mem::take(&mut batch),
-                )
-                .await?;
-                applied += count;
+                update_batches.push((owner_did.clone(), actor_class, std::mem::take(&mut batch)));
                 batch_bytes = 0;
             }
             batch_bytes = batch_bytes.saturating_add(entry_bytes);
             batch.push(entry);
         }
         if !batch.is_empty() {
-            let count = batch.len();
-            apply_verified_updates_batch(
-                staged,
-                provider,
-                write_cap,
-                nac_owner,
-                &owner_did,
-                actor_class,
-                derived_agents,
-                batch,
-            )
-            .await?;
-            applied += count;
+            update_batches.push((owner_did, actor_class, batch));
         }
+    }
+
+    let concurrency = migration_worker_count();
+    let batch_results: Vec<Result<usize>> = stream::iter(update_batches)
+        .map(|(owner_did, actor_class, batch)| {
+            let staged = Arc::clone(staged);
+            let nac_owner = nac_owner.clone();
+            let derived_agents = Arc::clone(derived_agents);
+            let count = batch.len();
+            nuclei::spawn(async move {
+                apply_verified_updates_batch(
+                    &staged,
+                    provider,
+                    write_cap,
+                    &nac_owner,
+                    &owner_did,
+                    actor_class,
+                    &derived_agents,
+                    batch,
+                )
+                .await?;
+                Ok(count)
+            })
+            .join()
+        })
+        .buffer_unordered(concurrency)
+        .map(|joined| joined.map_err(|error| StoreMigrationError::Join(error.to_string()))?)
+        .collect()
+        .await;
+    for res in batch_results {
+        applied += res?;
     }
 
     for (cursor_doc_id, source_collection, owner_did, actor_class) in event_source_cursors {

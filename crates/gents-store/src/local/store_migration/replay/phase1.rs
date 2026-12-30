@@ -40,7 +40,7 @@ pub(super) struct Phase1Context<'a> {
     pub(super) node_identity: &'a dyn NodeIdentity,
     pub(super) source_policy_ids: &'a BTreeMap<String, String>,
     pub(super) custom_policies: &'a BTreeMap<String, acp::Policy>,
-    pub(super) derived_agents: &'a RapidHashMap<String, DerivedAgentEntry>,
+    pub(super) derived_agents: &'a Arc<RapidHashMap<String, DerivedAgentEntry>>,
     pub(super) target_schemas: &'a mut RapidHashMap<String, CollectionVersion>,
     pub(super) target_ids: &'a HomePolicyIds,
     pub(super) tool_file_versions: &'a RapidHashMap<String, Vec<ToolFileVersion>>,
@@ -48,11 +48,11 @@ pub(super) struct Phase1Context<'a> {
 }
 
 pub(super) struct Phase1Output {
-    pub(super) remap: RemapTable,
+    pub(super) remap: Arc<RemapTable>,
     pub(super) phase2_items: Vec<Phase2Backfill>,
     pub(super) pending_acp: Vec<PendingAcpRelationship>,
     pub(super) event_source_cursors: Vec<(String, String, identity::Did, ActorClass)>,
-    pub(super) acp_verify_entries: Vec<AcpVerifyEntry>,
+    pub(super) acp_verify_entries: Arc<Vec<AcpVerifyEntry>>,
     pub(super) inserted_attachments: usize,
 }
 
@@ -105,20 +105,20 @@ pub(super) async fn execute_phase1_replay(
     extracted_attachments: &[ExtractedAttachment],
 ) -> Result<Phase1Output> {
     let total = ordered_docs.len();
-    let mut remap = RemapTable::with_capacity(total);
+    let mut remap = Arc::new(RemapTable::with_capacity(total));
     let mut phase2_items = Vec::new();
     let mut pending_acp = Vec::new();
     let mut event_source_cursors = Vec::new();
     let mut acp_verify_entries = Vec::new();
     let mut resource_doc_map: RapidHashMap<(String, String), String> = RapidHashMap::new();
     let mut admitted_create_gates: CreateGateAdmittedCache = RapidHashSet::new();
-    let household_rels = HouseholdRelationIndex::load();
+    let household_rels = Arc::new(HouseholdRelationIndex::load());
 
     let policy_id_remap = replay_custom_collections(
         ctx,
         custom_collections,
         &household_rels,
-        &mut remap,
+        Arc::get_mut(&mut remap).expect("custom replay precedes wave tasks"),
         &mut pending_acp,
     )
     .await?;
@@ -137,20 +137,23 @@ pub(super) async fn execute_phase1_replay(
         })
         .collect();
 
-    let referenced_blocks: RapidHashSet<String> = ordered_docs
-        .iter()
-        .filter(|e| {
-            matches!(
-                e.doc.collection,
-                Collection::RenderedRequest | Collection::ProviderContextReduction
-            )
-        })
-        .flat_map(|e| e.doc.meta.phase1_refs.iter().cloned())
-        .collect();
+    let referenced_blocks: Arc<RapidHashSet<String>> = Arc::new(
+        ordered_docs
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e.doc.collection,
+                    Collection::RenderedRequest | Collection::ProviderContextReduction
+                )
+            })
+            .flat_map(|e| e.doc.meta.phase1_refs.iter().cloned())
+            .collect(),
+    );
 
     let mut attachments_inserted = false;
     let mut inserted_attachments = 0usize;
-    let household_id = ctx.target_ids.id(BuiltInPolicy::Household);
+    let household_id_str = ctx.target_ids.id(BuiltInPolicy::Household);
+    let household_id: Arc<str> = Arc::from(household_id_str);
     let mut wave = Phase1Wave::new();
     tracing::info!(
         durable_docs = total,
@@ -167,8 +170,8 @@ pub(super) async fn execute_phase1_replay(
         event_source_cursors: &mut event_source_cursors,
         acp_verify_entries: &mut acp_verify_entries,
         household_id,
-        household_rels: &household_rels,
-        referenced_blocks: &referenced_blocks,
+        household_rels: Arc::clone(&household_rels),
+        referenced_blocks,
     };
     let mut progress = ProgressTracker::new(total);
 
@@ -180,7 +183,7 @@ pub(super) async fn execute_phase1_replay(
                 ctx,
                 extracted_attachments,
                 &existing_attachments,
-                state.remap,
+                state.remap.as_ref(),
             )
             .await?;
             attachments_inserted = true;
@@ -198,10 +201,10 @@ pub(super) async fn execute_phase1_replay(
 
         if entry.doc.collection == Collection::ToolFileContent {
             flush_wave(&mut wave, ctx, &mut state, &mut progress).await?;
-            if let Some(policy) = cv.policy.as_ref().filter(|p| p.id == household_id) {
+            if let Some(policy) = cv.policy.as_ref().filter(|p| p.id == household_id_str) {
                 verify_create_gate_preflight(
                     ctx.staged,
-                    household_id,
+                    household_id_str,
                     state.resource_doc_map,
                     &mut admitted_create_gates,
                     &entry,
@@ -214,13 +217,15 @@ pub(super) async fn execute_phase1_replay(
                 entry.doc.collection,
                 &fields,
                 &cv,
-                state.remap,
+                state.remap.as_ref(),
                 &policy_id_remap,
             )?;
             drop(fields);
+            let remap_mut = Arc::get_mut(state.remap)
+                .expect("phase 1 wave tasks completed before remap mutation");
             let (new_doc_id, composite_cid, payload_cid) =
-                replay_tool_file_content(ctx, &entry, prepared.create_input, state.remap).await?;
-            state.remap.docs.insert(
+                replay_tool_file_content(ctx, &entry, prepared.create_input, remap_mut).await?;
+            remap_mut.docs.insert(
                 entry.doc.old_doc_id.clone(),
                 RemappedDoc {
                     collection: entry.doc.collection,
@@ -237,13 +242,13 @@ pub(super) async fn execute_phase1_replay(
             }
             re_register_relationships_phase1(
                 ctx.staged,
-                household_id,
+                household_id_str,
                 &household_rels,
                 &entry.owner_did,
                 &cv,
                 &new_doc_id,
                 &entry.doc.relationships,
-                state.remap,
+                state.remap.as_ref(),
                 state.pending_acp,
             )
             .await?;
@@ -280,10 +285,10 @@ pub(super) async fn execute_phase1_replay(
             flush_wave(&mut wave, ctx, &mut state, &mut progress).await?;
         }
 
-        if let Some(policy) = cv.policy.as_ref().filter(|p| p.id == household_id) {
+        if let Some(policy) = cv.policy.as_ref().filter(|p| p.id == household_id_str) {
             verify_create_gate_preflight(
                 ctx.staged,
-                household_id,
+                household_id_str,
                 state.resource_doc_map,
                 &mut admitted_create_gates,
                 &entry,
@@ -297,7 +302,7 @@ pub(super) async fn execute_phase1_replay(
             entry.doc.collection,
             &fields,
             &cv,
-            state.remap,
+            state.remap.as_ref(),
             &policy_id_remap,
         )?;
         if entry.doc.collection == Collection::AgentRequestRetryBudget {
@@ -367,7 +372,7 @@ pub(super) async fn execute_phase1_replay(
             ctx,
             extracted_attachments,
             &existing_attachments,
-            state.remap,
+            state.remap.as_ref(),
         )
         .await?;
     }
@@ -377,7 +382,7 @@ pub(super) async fn execute_phase1_replay(
         phase2_items,
         pending_acp,
         event_source_cursors,
-        acp_verify_entries,
+        acp_verify_entries: Arc::new(acp_verify_entries),
         inserted_attachments,
     })
 }

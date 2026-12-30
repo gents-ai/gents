@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use defra_core::RequestContext;
 use defra_node::Node as EmbeddedNode;
-use futures::future::{BoxFuture, FutureExt as _};
 use futures::stream::{self, StreamExt as _};
 use gents_protocol::schemas::BuiltInPolicy;
 use rapidhash::RapidHashMap;
@@ -20,35 +19,59 @@ use crate::local::store_migration::catalog::{
 use crate::local::store_migration::{Result, StoreMigrationError};
 use crate::node_scope::ContextCalls as _;
 
+const ACP_VERIFY_CHUNK_MAX: usize = 256;
+
 pub(super) async fn verify_acp_relationship_parity(input: &VerificationInput<'_>) -> bool {
-    let acp = input.staged.document_acp();
-    let household_id = input.target_ids.id(BuiltInPolicy::Household);
-    let household_rels = HouseholdRelationIndex::load();
+    let household_id: Arc<str> = Arc::from(input.target_ids.id(BuiltInPolicy::Household));
+    let household_rels = Arc::new(HouseholdRelationIndex::load());
     let concurrency = migration_worker_count();
 
-    let futs: Vec<BoxFuture<'_, bool>> = input
-        .acp_verify_entries
-        .iter()
-        .map(|entry| {
-            verify_one_durable_acp(
-                acp.as_ref(),
-                household_id,
-                &household_rels,
-                input.from_lineage,
-                input.target_schemas,
-                input.remap,
-                entry,
-            )
-            .boxed()
-        })
-        .collect();
-    let mut checks = stream::iter(futs).buffer_unordered(concurrency);
+    if !input.acp_verify_entries.is_empty() {
+        let total = input.acp_verify_entries.len();
+        let chunk_size = total.div_ceil(concurrency).clamp(1, ACP_VERIFY_CHUNK_MAX);
+        let ranges = (0..total)
+            .step_by(chunk_size)
+            .map(|start| start..(start + chunk_size).min(total));
+        let mut checks = stream::iter(ranges)
+            .map(|range| {
+                let staged = Arc::clone(input.staged);
+                let household_id = Arc::clone(&household_id);
+                let household_rels = Arc::clone(&household_rels);
+                let from_lineage = input.from_lineage;
+                let target_schemas = Arc::clone(input.target_schemas);
+                let remap = Arc::clone(input.remap);
+                let entries = Arc::clone(input.acp_verify_entries);
+                nuclei::spawn(async move {
+                    let acp = staged.document_acp();
+                    for entry in &entries[range] {
+                        if !verify_one_durable_acp(
+                            acp.as_ref(),
+                            &household_id,
+                            &household_rels,
+                            from_lineage,
+                            &target_schemas,
+                            &remap,
+                            entry,
+                        )
+                        .await
+                        {
+                            return false;
+                        }
+                    }
+                    true
+                })
+                .join()
+            })
+            .buffer_unordered(concurrency);
 
-    while let Some(ok) = checks.next().await {
-        if !ok {
-            return false;
+        while let Some(joined) = checks.next().await {
+            if !matches!(joined, Ok(true)) {
+                return false;
+            }
         }
     }
+
+    let acp = input.staged.document_acp();
     for col in input.custom_collections {
         let Some(cv) = input.target_schemas.get(&col.schema.name) else {
             return false;
@@ -62,7 +85,7 @@ pub(super) async fn verify_acp_relationship_parity(input: &VerificationInput<'_>
             };
             if !check_doc_rels_present(
                 acp.as_ref(),
-                household_id,
+                &household_id,
                 &household_rels,
                 input.from_lineage,
                 &doc.owner_did,

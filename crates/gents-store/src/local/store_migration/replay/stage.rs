@@ -50,7 +50,7 @@ pub(super) struct StageBuildInput<'a> {
     pub(super) custom_policies: &'a BTreeMap<String, acp::Policy>,
     pub(super) extracted_attachments: &'a [ExtractedAttachment],
     pub(super) tool_file_versions: &'a RapidHashMap<String, Vec<ToolFileVersion>>,
-    pub(super) derived_agents: &'a RapidHashMap<String, DerivedAgentEntry>,
+    pub(super) derived_agents: Arc<RapidHashMap<String, DerivedAgentEntry>>,
     pub(super) spill: &'a SpillStore,
     pub(super) ctx: &'a MigrationExecutionContext,
     pub(super) connection: &'a VeraConnection,
@@ -215,7 +215,7 @@ pub(super) async fn build_and_probe_stage(
                     &staged,
                     &nac_owner_clone,
                     &node_did,
-                    derived_agents,
+                    &derived_agents,
                     extra_nac_grants,
                     &external_owners,
                 )
@@ -236,7 +236,7 @@ pub(super) async fn build_and_probe_stage(
                     node_identity: node_identity.as_ref(),
                     source_policy_ids: &source_policy_ids,
                     custom_policies,
-                    derived_agents,
+                    derived_agents: &derived_agents,
                     target_schemas: &mut target_schemas,
                     target_ids,
                     tool_file_versions,
@@ -250,6 +250,7 @@ pub(super) async fn build_and_probe_stage(
                 )
                 .await?;
 
+                let target_schemas = Arc::new(target_schemas);
                 let phase2_count = execute_phase2_backfill(
                     &staged,
                     provider,
@@ -259,7 +260,7 @@ pub(super) async fn build_and_probe_stage(
                     p1.pending_acp,
                     p1.event_source_cursors,
                     &p1.remap,
-                    derived_agents,
+                    &derived_agents,
                 )
                 .await?;
 
