@@ -766,10 +766,11 @@ impl ConfigApplyTxn<'_> {
                     .await?;
                 let status = response.status();
                 if !status.is_success() {
-                    return Err(ConfigClientError::RelationshipStatus {
+                    return Err(ConfigClientError::refused_relationship(
+                        endpoint,
                         status,
-                        body: response.text().await?,
-                    });
+                        response.text().await?,
+                    ));
                 }
                 Ok(())
             }
@@ -954,10 +955,11 @@ impl ConfigApplyTxn<'_> {
                         .await?;
                     let status = response.status();
                     if !status.is_success() {
-                        return Err(ConfigClientError::RelationshipStatus {
+                        return Err(ConfigClientError::refused_relationship(
+                            endpoint,
                             status,
-                            body: response.text().await?,
-                        });
+                            response.text().await?,
+                        ));
                     }
                 }
                 Ok(())
@@ -1158,10 +1160,11 @@ impl ConfigApplyTxn<'_> {
                 })), id)?.send().await?;
                     let status = response.status();
                     if !status.is_success() {
-                        return Err(ConfigClientError::RelationshipStatus {
+                        return Err(ConfigClientError::refused_relationship(
+                            endpoint,
                             status,
-                            body: response.text().await?,
-                        });
+                            response.text().await?,
+                        ));
                     }
                 }
             }

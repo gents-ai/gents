@@ -296,3 +296,26 @@ async fn authorization_expiry_after_a_unit_committed_resumes_without_duplicates(
 ) -> anyhow::Result<()> {
     loss_is_resumed("bulk-import-expired-later", Loss::AuthorizationExpired, 10).await
 }
+
+#[nuclei::test]
+async fn a_loss_that_repeats_ends_the_session_in_an_error_and_a_later_import_completes(
+) -> anyhow::Result<()> {
+    let home = AgentHome::start("bulk-import-exhausted").await;
+    let session = Session::new(TURNS)?;
+
+    let report =
+        ConfigApplyTxn::with_signing_connection_reset_from(1, session.import(&home)).await?;
+    assert_eq!(report.errors.len(), 1, "{:?}", report.errors);
+    assert!(
+        report.errors[0].contains("Connection reset without closing handshake"),
+        "{:?}",
+        report.errors
+    );
+    assert_eq!(report.messages_written, 0);
+
+    let report = session.import(&home).await?;
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    assert_eq!(report.messages_written, TURNS);
+    assert_complete(&stored(&home).await?);
+    Ok(())
+}

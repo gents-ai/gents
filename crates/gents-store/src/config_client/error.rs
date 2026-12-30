@@ -747,10 +747,13 @@ impl ConfigClientError {
     /// store error is a transient contention or timeout failure, and whether
     /// its write outcome may have landed despite returning an error.
     pub fn transient_store_class(&self) -> StoreTransientClass {
+        if gents_protocol::database_error::is_storage_full(self) {
+            return StoreTransientClass::NotTransient;
+        }
         if self.lost_before_commit() {
             return StoreTransientClass::TransientUncommitted;
         }
-        if gents_protocol::database_error::is_storage_full(self) || self.is_permission_denied() {
+        if self.is_permission_denied() {
             return StoreTransientClass::NotTransient;
         }
         match self.access() {
@@ -935,10 +938,27 @@ impl ConfigClientError {
         matches!(self.access(), Self::StorageFailure(_))
     }
 
+    /// A relationship request the node refused. When its request authorization
+    /// had expired, the endpoint's cached bearer is the stale one, so the next
+    /// request mints a fresh bearer.
+    pub(crate) fn refused_relationship(
+        endpoint: &super::GraphqlEndpoint,
+        status: net::http::StatusCode,
+        body: String,
+    ) -> Self {
+        let refused = Self::RelationshipStatus { status, body };
+        if refused.lost_before_commit() {
+            endpoint.memory.forget_bearer();
+        }
+        refused
+    }
+
     /// Whether the attempt ended before it could commit, on the transaction's
-    /// own carrier: the signing connection reset, or the request's
-    /// authorization expired before its transaction's turn.
+    /// own carrier: the signing connection reset (while connecting or while
+    /// signing), or the request's authorization expired before its
+    /// transaction's turn or before dispatch.
     fn lost_before_commit(&self) -> bool {
+        use async_tungstenite::tungstenite::error::ProtocolError;
         use gents_protocol::database_error::is_authorization_expired_message;
 
         match self.access() {
@@ -951,14 +971,21 @@ impl ConfigClientError {
                     db::stream::signing::ClientSigningError::Connection(_)
                 )
             ),
+            Self::ClientAgentConnection(source) => matches!(
+                source.as_ref(),
+                crate::ws::WsConnectError::Handshake(
+                    crate::ws::WsError::Io(_)
+                        | crate::ws::WsError::Protocol(ProtocolError::ResetWithoutClosingHandshake)
+                )
+            ),
             Self::RelationshipStatus { status, body }
             | Self::DocumentRelationshipStatus { status, body } => {
                 *status == net::http::StatusCode::FORBIDDEN
                     && is_authorization_expired_message(body)
             }
-            other => other.database_failure().is_some_and(
-                gents_protocol::database_error::GraphqlFailure::is_authorization_expired,
-            ),
+            other => other.database_failure().is_some_and(|failure| {
+                failure.is_authorization_expired() || failure.expired_before_dispatch()
+            }),
         }
     }
 
@@ -1541,12 +1568,55 @@ mod lost_before_commit_tests {
             ))),
             StoreTransientClass::TransientUncommitted
         );
+        let handshake = |error: crate::ws::WsError| {
+            ConfigClientError::ClientAgentConnection(Box::new(
+                crate::ws::WsConnectError::Handshake(error),
+            ))
+        };
+        assert_eq!(
+            class(handshake(crate::ws::WsError::Protocol(
+                async_tungstenite::tungstenite::error::ProtocolError::ResetWithoutClosingHandshake
+            ))),
+            StoreTransientClass::TransientUncommitted
+        );
+        let dispatch = GraphqlFailure::new(
+            "update",
+            serde_json::json!([{
+                "message": "permission denied: request authorization expired before dispatch",
+                "extensions": { "code": PERMISSION_DENIED_CODE }
+            }]),
+        );
+        assert_eq!(
+            class(ConfigClientError::Database(dispatch)),
+            StoreTransientClass::TransientUncommitted
+        );
+        let mixed = |refusal: serde_json::Value| {
+            ConfigClientError::Database(GraphqlFailure::new(
+                "update",
+                serde_json::json!([
+                    refusal,
+                    {
+                        "message": expired,
+                        "extensions": { "code": PERMISSION_DENIED_CODE }
+                    }
+                ]),
+            ))
+        };
         for refused in [
             relationship(
                 net::http::StatusCode::FORBIDDEN,
                 "permission denied: no access",
             ),
             relationship(net::http::StatusCode::INTERNAL_SERVER_ERROR, &expired),
+            handshake(crate::ws::WsError::AlreadyClosed),
+            mixed(serde_json::json!({
+                "message": "permission denied: no access",
+                "extensions": { "code": PERMISSION_DENIED_CODE }
+            })),
+            mixed(serde_json::json!({
+                "message": "storage full",
+                "extensions": { "code": "STORAGE_FULL" }
+            })),
         ] {
             assert_eq!(class(refused), StoreTransientClass::NotTransient);
         }

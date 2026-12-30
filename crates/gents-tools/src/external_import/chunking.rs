@@ -29,6 +29,13 @@ pub(crate) struct PreparedChunk {
     pub chunk_cut: Option<String>,
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct CutChunk {
+    pub doc_id: String,
+    pub cut: String,
+    pub hash: String,
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ActiveChunkState {
     pub active_doc_ids: Vec<String>,
@@ -37,7 +44,7 @@ pub(crate) struct ActiveChunkState {
     pub max_turn_end: Option<i64>,
     pub has_overview: bool,
     /// The chunks that record a cut, which an overview does not.
-    pub cut_doc_ids: Vec<String>,
+    pub cut_chunks: Vec<CutChunk>,
     pub cuts: RapidHashSet<String>,
 }
 
@@ -49,6 +56,55 @@ impl ActiveChunkState {
         } else {
             CutCheck::Current
         }
+    }
+
+    pub(crate) fn cut_doc_ids(&self) -> Vec<String> {
+        self.cut_chunks
+            .iter()
+            .map(|chunk| chunk.doc_id.clone())
+            .collect()
+    }
+
+    /// The chunks cut some other way than `cut`, which a recut replaces.
+    pub(crate) fn stale_doc_ids(&self, cut: ChunkCut) -> Vec<String> {
+        let recorded = cut.recorded();
+        self.cut_chunks
+            .iter()
+            .filter(|chunk| chunk.cut != recorded)
+            .map(|chunk| chunk.doc_id.clone())
+            .collect()
+    }
+
+    /// The chunks of `expected` still to write, numbered from
+    /// `next_chunk_index`. A chunk whose content is stored is skipped; on a
+    /// recut a stored chunk of another cut is written again at `cut`, unless
+    /// an earlier attempt of the same import already wrote it there.
+    pub(crate) fn chunks_to_write(
+        &self,
+        expected: Vec<PreparedChunk>,
+        recut: bool,
+        cut: ChunkCut,
+        next_chunk_index: &mut i64,
+    ) -> Vec<PreparedChunk> {
+        let recorded = cut.recorded();
+        let written_at_cut: RapidHashSet<&str> = self
+            .cut_chunks
+            .iter()
+            .filter(|chunk| chunk.cut == recorded)
+            .map(|chunk| chunk.hash.as_str())
+            .collect();
+        let mut missing = Vec::new();
+        for mut chunk in expected {
+            let replaced = recut
+                && chunk.chunk_cut.is_some()
+                && !written_at_cut.contains(chunk.content_hash.as_str());
+            if replaced || !self.existing_hashes.contains(&chunk.content_hash) {
+                chunk.chunk_index = *next_chunk_index;
+                *next_chunk_index += 1;
+                missing.push(chunk);
+            }
+        }
+        missing
     }
 }
 
@@ -111,6 +167,38 @@ pub struct HybridChunkSearch {
     pub hits: Vec<SessionChunkHit>,
 }
 
+fn render_turn_entry(turn: &DiscoveredTurn) -> String {
+    let role_label = match turn.role {
+        MessageRole::User => "User",
+        MessageRole::Assistant => "Assistant",
+        MessageRole::System => "System",
+    };
+    format!("{role_label}: {}", turn.text.trim())
+}
+
+/// The turns an append has still to index: those after the highest indexed
+/// turn, and that turn itself when it is cut into pieces of its own, because
+/// an attempt that failed between two of its chunk units stored only some of
+/// them. The pieces it already stored are told by content hash and skipped.
+pub(crate) fn turns_to_append(
+    turns: &[DiscoveredTurn],
+    highest_indexed: Option<i64>,
+    cut: ChunkCut,
+) -> Vec<DiscoveredTurn> {
+    let Some(highest) = highest_indexed else {
+        return turns.to_vec();
+    };
+    turns
+        .iter()
+        .filter(|turn| {
+            let sequence = i64::from(turn.sequence);
+            sequence > highest
+                || (sequence == highest && render_turn_entry(turn).chars().count() > cut.chars())
+        })
+        .cloned()
+        .collect()
+}
+
 pub(crate) fn build_session_chunks(
     session: &DiscoveredSession,
     target_session_id: &str,
@@ -147,12 +235,7 @@ pub(crate) fn build_session_chunks(
     let mut end_seq: i64 = 0;
 
     for turn in turns_slice {
-        let role_label = match turn.role {
-            MessageRole::User => "User",
-            MessageRole::Assistant => "Assistant",
-            MessageRole::System => "System",
-        };
-        let entry = format!("{role_label}: {}", turn.text.trim());
+        let entry = render_turn_entry(turn);
         if entry.chars().count() > cut.chars() {
             flush_chunk(
                 target_session_id,
@@ -434,7 +517,15 @@ pub(crate) async fn load_active_chunk_state_in_txn(
         if let Some(cut) = row.get("chunk_cut").and_then(Value::as_str) {
             state.cuts.insert(cut.to_owned());
             if let Some(doc_id) = row.get("_docID").and_then(Value::as_str) {
-                state.cut_doc_ids.push(doc_id.to_owned());
+                state.cut_chunks.push(CutChunk {
+                    doc_id: doc_id.to_owned(),
+                    cut: cut.to_owned(),
+                    hash: row
+                        .get("content_hash")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                });
             }
         }
         let turn_start = row.get("turn_start").and_then(Value::as_i64).unwrap_or(0);

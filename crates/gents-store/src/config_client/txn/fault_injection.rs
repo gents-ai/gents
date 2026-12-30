@@ -134,6 +134,7 @@ nuclei::task_local! {
 struct LossBeforeCommit {
     after: usize,
     authorization_expired: bool,
+    every_time: bool,
     count: AtomicUsize,
 }
 
@@ -145,7 +146,8 @@ pub(super) async fn after_successful_mutation_for_test(
     operation: Option<&'static str>,
 ) -> Result<()> {
     if let Ok(loss) = LOSS_BEFORE_COMMIT.try_with(Arc::clone) {
-        if loss.count.fetch_add(1, Ordering::Relaxed) + 1 == loss.after {
+        let reached = loss.count.fetch_add(1, Ordering::Relaxed) + 1;
+        if reached == loss.after || (loss.every_time && reached > loss.after) {
             return Err(if loss.authorization_expired {
                 ConfigClientError::RelationshipStatus {
                     status: net::http::StatusCode::FORBIDDEN,
@@ -377,7 +379,18 @@ impl ConfigApplyTxn<'_> {
     where
         F: Future,
     {
-        Self::with_loss_before_commit_after(after, false, future).await
+        Self::with_loss_before_commit_after(after, false, false, future).await
+    }
+
+    /// Resets the signing connection of every successful mutation of
+    /// `future` from the `after`-th on: a peer that never stays up.
+    pub async fn with_signing_connection_reset_from<F>(after: usize, future: F) -> F::Output
+    where
+        F: Future,
+    {
+        Self::with_loss_before_commit_after(after, false, true, future)
+            .await
+            .0
     }
 
     /// Answers the `after`-th successful mutation of `future`, once, with the
@@ -387,12 +400,13 @@ impl ConfigApplyTxn<'_> {
     where
         F: Future,
     {
-        Self::with_loss_before_commit_after(after, true, future).await
+        Self::with_loss_before_commit_after(after, true, false, future).await
     }
 
     async fn with_loss_before_commit_after<F>(
         after: usize,
         authorization_expired: bool,
+        every_time: bool,
         future: F,
     ) -> (F::Output, bool)
     where
@@ -402,6 +416,7 @@ impl ConfigApplyTxn<'_> {
         let loss = Arc::new(LossBeforeCommit {
             after,
             authorization_expired,
+            every_time,
             count: AtomicUsize::new(0),
         });
         let output = LOSS_BEFORE_COMMIT.scope(Arc::clone(&loss), future).await;

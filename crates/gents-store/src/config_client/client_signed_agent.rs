@@ -782,10 +782,6 @@ pub(super) async fn execute_batch(
     let signer = client_signer(endpoint)?;
     let ids = endpoint.home_policy_ids().await?;
     let ws_url = client_sign_ws_url(endpoint)?;
-    let authorization = endpoint
-        .runtime_authorization()
-        .await?
-        .ok_or(ConfigClientError::ClientAgentSignerRequired)?;
 
     let (inputs, mut graph) = nuclei::task::spawn_blocking(move || {
         let schemas = signing_schema_arc(&schema, &collection, ids)?;
@@ -801,6 +797,11 @@ pub(super) async fn execute_batch(
     .join()
     .await
     .map_err(|error| ConfigClientError::ClientAgentGraphJoin(error.to_string()))??;
+
+    let authorization = endpoint
+        .runtime_authorization()
+        .await?
+        .ok_or(ConfigClientError::ClientAgentSignerRequired)?;
 
     let mut socket = nuclei::time::timeout(
         Duration::from_secs(90),

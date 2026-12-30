@@ -105,8 +105,8 @@ pub const AUTHORIZATION_EXPIRED_BEFORE_TURN: &str =
 /// `permission_denied` query error (HTTP 403 on the relationship endpoints, a
 /// GraphQL error elsewhere) whose text contains
 /// [`AUTHORIZATION_EXPIRED_BEFORE_TURN`], before it stages anything.
-pub fn is_authorization_expired_message(text: &str) -> bool {
-    text.contains(AUTHORIZATION_EXPIRED_BEFORE_TURN)
+pub fn is_authorization_expired_message(message: &str) -> bool {
+    message.contains(AUTHORIZATION_EXPIRED_BEFORE_TURN)
 }
 
 /// How DefraDB's message for a create its access policy refused starts; the
@@ -188,14 +188,14 @@ impl GraphqlFailure {
 
     /// Whether DefraDB refused a statement because the transaction's
     /// authorization expired before its turn
-    /// ([`is_authorization_expired_message`]).
+    /// ([`is_authorization_expired_message`]): the only error of the answer,
+    /// as a permission denial or without a code.
     pub fn is_authorization_expired(&self) -> bool {
-        self.errors.as_array().into_iter().flatten().any(|error| {
-            error
-                .get("message")
-                .and_then(Value::as_str)
-                .is_some_and(is_authorization_expired_message)
-        })
+        matches!(
+            self.sole_error(),
+            Some((message, None | Some(PERMISSION_DENIED_CODE)))
+                if is_authorization_expired_message(message)
+        )
     }
 
     fn sole_error(&self) -> Option<(&str, Option<&str>)> {
@@ -365,6 +365,27 @@ mod tests {
         ));
         for (errors, expected) in [
             (serde_json::json!([{"message": expired}]), true),
+            (
+                serde_json::json!([{
+                    "message": expired,
+                    "extensions": {"code": PERMISSION_DENIED_CODE}
+                }]),
+                true,
+            ),
+            (
+                serde_json::json!([{
+                    "message": expired,
+                    "extensions": {"code": "STORAGE_FULL"}
+                }]),
+                false,
+            ),
+            (
+                serde_json::json!([
+                    {"message": "permission denied: no access", "extensions": {"code": PERMISSION_DENIED_CODE}},
+                    {"message": expired}
+                ]),
+                false,
+            ),
             (serde_json::json!([{"message": "permission denied"}]), false),
             (serde_json::json!([]), false),
         ] {

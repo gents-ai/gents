@@ -34,7 +34,7 @@ use sha2::{Digest as _, Sha256};
 
 use super::chunking::{
     build_session_chunks, embed_chunks, load_active_chunk_state, supersede_chunk_docs,
-    write_session_chunks_in_txn, ChunkIndexScope, PreparedChunk,
+    turns_to_append, write_session_chunks_in_txn, ChunkIndexScope, PreparedChunk,
 };
 use super::types::{DiscoveredInferenceCall, DiscoveredSession, DiscoveredTurn, ExternalSource};
 use super::watermark::{upsert_cursor_in_txn, CursorStatus, CursorWrite, StoredCursor, SyncAction};
@@ -141,6 +141,16 @@ async fn resolve_base_session_id_for_agent(
 
 const SESSION_ATTEMPTS: u32 = 3;
 
+// Sessions that lose a connection together rerun apart: the delay grows with
+// the attempt and is spread by the session's own identity.
+fn resume_backoff(session_id: &str, attempt: u32) -> std::time::Duration {
+    let spread = session_id.bytes().fold(u64::from(attempt), |hash, byte| {
+        hash.wrapping_mul(1_099_511_628_211)
+            .wrapping_add(u64::from(byte))
+    });
+    std::time::Duration::from_millis(250 * u64::from(attempt) + spread % 250)
+}
+
 /// Runs [`apply_one_session`], and again from the start when it failed on a
 /// loss that never reached a commit
 /// ([`StoreTransientClass::TransientUncommitted`]: a signing connection that
@@ -171,6 +181,7 @@ pub(crate) async fn apply_one_session_resuming(
                     error = %format!("{error:#}"),
                     "resuming an external session import after a loss before commit"
                 );
+                nuclei::time::sleep(resume_backoff(&session.session_id, attempt)).await;
                 attempt += 1;
             }
             Err(error) => return Err(error),
@@ -317,23 +328,17 @@ pub(crate) async fn apply_one_session(
         let mut next_chunk_index = chunk_state.max_chunk_index.map_or(0, |max| max + 1);
         match action {
             SyncAction::AppendIncremental => {
-                let unindexed_turns: Vec<DiscoveredTurn> = match chunk_state.max_turn_end {
-                    Some(max_end) => session
-                        .turns
-                        .iter()
-                        .filter(|turn| i64::from(turn.sequence) > max_end)
-                        .cloned()
-                        .collect(),
-                    None => session.turns.clone(),
-                };
-                build_session_chunks(
+                let unindexed_turns =
+                    turns_to_append(&session.turns, chunk_state.max_turn_end, cut);
+                let built = build_session_chunks(
                     session,
                     &target_session_id,
                     next_chunk_index,
                     &unindexed_turns,
                     !chunk_state.has_overview,
                     cut,
-                )
+                );
+                chunk_state.chunks_to_write(built, false, cut, &mut next_chunk_index)
             }
             _ => {
                 let expected =
@@ -348,18 +353,9 @@ pub(crate) async fn apply_one_session(
                     chunk_state.max_turn_end <= source_end,
                 );
                 if recut {
-                    previous_chunk_doc_ids.extend(chunk_state.cut_doc_ids);
+                    previous_chunk_doc_ids.extend(chunk_state.stale_doc_ids(cut));
                 }
-                let mut missing = Vec::new();
-                for mut chunk in expected {
-                    let replaced = recut && chunk.chunk_cut.is_some();
-                    if replaced || !chunk_state.existing_hashes.contains(&chunk.content_hash) {
-                        chunk.chunk_index = next_chunk_index;
-                        next_chunk_index += 1;
-                        missing.push(chunk);
-                    }
-                }
-                missing
+                chunk_state.chunks_to_write(expected, recut, cut, &mut next_chunk_index)
             }
         }
     };
@@ -543,26 +539,6 @@ fn bounded_ranges(
     ranges
 }
 
-// The pieces of one oversized turn share a `turn_end`, and a resume skips every
-// turn up to the highest stored `turn_end`, so a unit boundary never falls
-// between them.
-fn keep_turns_whole(ranges: Vec<Range<usize>>, chunks: &[PreparedChunk]) -> Vec<Range<usize>> {
-    let mut whole = Vec::with_capacity(ranges.len());
-    let mut start = 0;
-    for range in ranges {
-        let mut end = range.end;
-        while end > start && end < chunks.len() && chunks[end - 1].turn_end == chunks[end].turn_end
-        {
-            end += 1;
-        }
-        if end > start {
-            whole.push(start..end);
-            start = end;
-        }
-    }
-    whole
-}
-
 fn plan_units<'a>(
     turns: &'a [DiscoveredTurn],
     calls: &'a [DiscoveredInferenceCall],
@@ -576,16 +552,13 @@ fn plan_units<'a>(
         UNIT_MAX_TURN_BYTES,
     );
     let call_ranges = bounded_ranges(calls.iter().map(|_| 0), calls_per_unit, usize::MAX);
-    let chunk_ranges = keep_turns_whole(
-        bounded_ranges(
-            chunks
-                .iter()
-                .zip(embeddings)
-                .map(|(chunk, vector)| chunk.text.len() + vector.len() * EMBEDDING_FLOAT_BYTES),
-            UNIT_MAX_CHUNKS,
-            UNIT_MAX_CHUNK_BYTES,
-        ),
-        chunks,
+    let chunk_ranges = bounded_ranges(
+        chunks
+            .iter()
+            .zip(embeddings)
+            .map(|(chunk, vector)| chunk.text.len() + vector.len() * EMBEDDING_FLOAT_BYTES),
+        UNIT_MAX_CHUNKS,
+        UNIT_MAX_CHUNK_BYTES,
     );
     let count = turn_ranges
         .len()
@@ -1810,6 +1783,7 @@ fn decode_sequences(response: &Value) -> RapidHashSet<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::external_import::chunking::{ActiveChunkState, CutChunk};
     use gents_protocol::output::reconstruction::{reconstruct_message, ObservedSegment};
     use gents_protocol::output::MessageRole;
 
@@ -1969,34 +1943,103 @@ mod tests {
     }
 
     #[test]
-    fn the_pieces_of_one_oversized_turn_share_a_unit() {
-        let chunks: Vec<PreparedChunk> = (0..140)
-            .map(|index| {
-                let turn_end = if (60..80).contains(&index) { 60 } else { index };
-                PreparedChunk {
-                    chunk_index: index,
-                    turn_start: turn_end,
-                    turn_end,
-                    text: String::new(),
-                    content_hash: format!("hash-{index}"),
-                    chunk_cut: None,
-                }
+    fn the_chunks_of_an_oversized_turn_stay_within_each_statements_bounds() {
+        let chunks: Vec<PreparedChunk> = (0..500)
+            .map(|index| PreparedChunk {
+                chunk_index: index,
+                turn_start: 7,
+                turn_end: 7,
+                text: "x".repeat(40_000),
+                content_hash: format!("hash-{index}"),
+                chunk_cut: None,
             })
             .collect();
-        let embeddings = vec![Vec::new(); chunks.len()];
+        let embeddings = vec![vec![0.0; 384]; chunks.len()];
         let units = plan_units(&[], &[], &chunks, &embeddings, UNIT_MAX_NEW_CALLS);
         let covered: Vec<i64> = units
             .iter()
             .flat_map(|unit| unit.chunks.iter().map(|chunk| chunk.chunk_index))
             .collect();
-        assert_eq!(covered, (0..140).collect::<Vec<i64>>());
-        for pair in units.windows(2) {
-            let (last, first) = (pair[0].chunks.last(), pair[1].chunks.first());
-            assert_ne!(
-                last.map(|chunk| chunk.turn_end),
-                first.map(|chunk| chunk.turn_end),
-                "a unit boundary splits one turn"
+        assert_eq!(covered, (0..500).collect::<Vec<i64>>());
+        for unit in &units {
+            let bytes: usize = unit
+                .chunks
+                .iter()
+                .zip(unit.embeddings)
+                .map(|(chunk, vector)| chunk.text.len() + vector.len() * EMBEDDING_FLOAT_BYTES)
+                .sum();
+            assert!(unit.chunks.len() <= UNIT_MAX_CHUNKS);
+            assert!(
+                bytes <= UNIT_MAX_CHUNK_BYTES,
+                "{bytes} bytes in {} chunks",
+                unit.chunks.len()
             );
         }
+    }
+
+    #[test]
+    fn an_append_resume_reindexes_the_oversized_turn_an_attempt_left_half_written() {
+        let cut = gents_documents::memory_chunking::MemoryCuts::resolve(None)
+            .expect("default cuts")
+            .session;
+        let mut turns: Vec<DiscoveredTurn> = (0..8).map(|seq| turn(seq, 100)).collect();
+        turns[5] = turn(5, cut.chars() * 3);
+        let sequences = |highest| -> Vec<u32> {
+            turns_to_append(&turns, highest, cut)
+                .iter()
+                .map(|turn| turn.sequence)
+                .collect()
+        };
+        assert_eq!(sequences(None), (0..8).collect::<Vec<u32>>());
+        assert_eq!(sequences(Some(5)), vec![5, 6, 7]);
+        assert_eq!(sequences(Some(4)), vec![5, 6, 7]);
+        assert_eq!(sequences(Some(6)), vec![7]);
+    }
+
+    #[test]
+    fn a_retried_recut_keeps_what_an_earlier_attempt_wrote_at_the_new_cut() {
+        let cut = gents_documents::memory_chunking::MemoryCuts::resolve(None)
+            .expect("default cuts")
+            .session;
+        let chunk = |hash: &str| PreparedChunk {
+            chunk_index: 0,
+            turn_start: 1,
+            turn_end: 1,
+            text: hash.to_owned(),
+            content_hash: hash.to_owned(),
+            chunk_cut: Some(cut.recorded()),
+        };
+        let stored = |doc_id: &str, cut: String, hash: &str| CutChunk {
+            doc_id: doc_id.to_owned(),
+            cut,
+            hash: hash.to_owned(),
+        };
+        let state = ActiveChunkState {
+            existing_hashes: ["old", "kept"].map(str::to_owned).into_iter().collect(),
+            cut_chunks: vec![
+                stored("old-doc", "1000/100".to_owned(), "old"),
+                stored("kept-doc", cut.recorded(), "kept"),
+            ],
+            cuts: ["1000/100".to_owned(), cut.recorded()]
+                .into_iter()
+                .collect(),
+            ..Default::default()
+        };
+        assert_eq!(state.stale_doc_ids(cut), vec!["old-doc".to_owned()]);
+        let mut next = 10;
+        let written = state.chunks_to_write(
+            vec![chunk("old"), chunk("kept"), chunk("new")],
+            true,
+            cut,
+            &mut next,
+        );
+        assert_eq!(
+            written
+                .iter()
+                .map(|chunk| (chunk.content_hash.as_str(), chunk.chunk_index))
+                .collect::<Vec<_>>(),
+            vec![("old", 10), ("new", 11)]
+        );
+        assert_eq!(next, 12);
     }
 }
