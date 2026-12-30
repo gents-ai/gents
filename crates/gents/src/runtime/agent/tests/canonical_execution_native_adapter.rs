@@ -919,7 +919,8 @@ impl NativeCanonicalExecution {
                 gents_protocol::rendered_request::CaptureScopeKind::Compaction
                 | gents_protocol::rendered_request::CaptureScopeKind::CompactionFallback
                 | gents_protocol::rendered_request::CaptureScopeKind::Title
-                | gents_protocol::rendered_request::CaptureScopeKind::AccessReview => {
+                | gents_protocol::rendered_request::CaptureScopeKind::AccessReview
+                | gents_protocol::rendered_request::CaptureScopeKind::Recap => {
                     wire::Source::Auxiliary {
                         auxiliary_kind: match scope.kind {
                             gents_protocol::rendered_request::CaptureScopeKind::Compaction => {
@@ -933,6 +934,9 @@ impl NativeCanonicalExecution {
                             }
                             gents_protocol::rendered_request::CaptureScopeKind::AccessReview => {
                                 wire::AuxiliaryKind::AccessReview
+                            }
+                            gents_protocol::rendered_request::CaptureScopeKind::Recap => {
+                                wire::AuxiliaryKind::Recap
                             }
                             _ => anyhow::bail!("native provider scope is not modeled"),
                         },

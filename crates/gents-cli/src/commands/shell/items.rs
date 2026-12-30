@@ -77,7 +77,9 @@ pub(super) fn recap(store: &ClientStore, node: &str, session: &str) -> Option<St
             let observation = row.observation.as_ref()?;
             let recap = observation.recap.as_ref()?;
             let latest = observation.latest_request.as_ref()?;
-            (latest.request_id == recap.request_id).then(|| recap.text.clone())
+            let text = clean(&recap.text);
+            let text = text.trim();
+            (latest.request_id == recap.request_id && !text.is_empty()).then(|| text.to_owned())
         })
 }
 
@@ -1155,6 +1157,28 @@ mod tests {
             (listed[0].agent.as_str(), listed[0].tab.as_str()),
             ("a", "fix login")
         );
+    }
+
+    #[test]
+    fn a_recap_is_drawn_without_terminal_escapes_or_carriage_returns() {
+        let recapped = |text: &str| {
+            let observation = json!({ "observation": { "last_activity_at": noon(today()),
+                "latest_request": { "request_doc_id": "bae-r1", "request_id": "r1",
+                    "lifecycle_state": "completed" },
+                "recap": { "text": text, "at": noon(today()), "request_id": "r1" } } });
+            let store = ClientStore::from_rows(ClientStoreRows {
+                sessions: vec![session("s1", &noon(today()), observation)],
+                ..Default::default()
+            });
+            recap(&store, "n", "s1")
+        };
+
+        assert_eq!(
+            recapped("\u{1b}]0;owned\u{7}\u{1b}[31mParser\u{1b}[0m fixed.\r Next, ship.\u{1b}[2J")
+                .as_deref(),
+            Some("Parser fixed. Next, ship.")
+        );
+        assert_eq!(recapped("\u{1b}[2J\r "), None);
     }
 
     #[test]
