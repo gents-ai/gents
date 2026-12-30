@@ -377,6 +377,12 @@ pub enum Update {
         session: String,
         state: SessionState,
     },
+    /// The session's title or preview, which names its tab, listed or not. Told ahead of
+    /// `Opened`, whose transcript can take long to read.
+    Named {
+        session: String,
+        name: String,
+    },
     Opened {
         session: String,
         lines: Vec<ChatLine>,
@@ -903,7 +909,7 @@ pub enum Input {
     /// Reading the terminal failed: the shell ends with this error.
     TerminalError(io::Error),
     Runtime(Update),
-    SwitchNode(NodeRef, std::sync::mpsc::Sender<Intent>),
+    SwitchNode(NodeRef, String, std::sync::mpsc::Sender<Intent>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
