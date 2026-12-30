@@ -2,9 +2,11 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
+use gents_documents::CallbackHandler;
 use gents_protocol::document_query::{fields, Filter, Query, QuerySet, Selection};
 use gents_protocol::goal_status::GoalStatus;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
+use rapidhash::RapidHashMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -168,18 +170,6 @@ pub(super) fn settle_quiet_window(
     }
 }
 
-struct FailedCallbackInvocation {
-    callback_id: String,
-    action_journal: Option<String>,
-    attempts: i64,
-}
-
-struct AsyncSourceClassification {
-    has_fast: bool,
-    has_slow: bool,
-    failed_invocations: Vec<FailedCallbackInvocation>,
-}
-
 fn required_rows<'a>(
     data: &'a serde_json::Map<String, Value>,
     collection: &str,
@@ -203,6 +193,12 @@ async fn observe_async_sources(access: &ConfigAccess, scope: &TrialScope) -> Res
     let schedule_q = Query::select(Selection::doc_id())
         .filter(Filter::eq(fields::schedule::NODE_DID, &scope.node_did))
         .limit(1);
+    let callback_q = Query::select(
+        Selection::doc_id()
+            .field(fields::callback::CALLBACK_ID)
+            .field(fields::callback::HANDLER),
+    )
+    .filter(Filter::eq(fields::callback::NODE_DID, &scope.node_did));
     let callback_binding_q =
         Query::select(Selection::doc_id().field(fields::callback_binding::ENABLED)).filter(
             Filter::eq(fields::callback_binding::NODE_DID, &scope.node_did),
@@ -241,6 +237,7 @@ async fn observe_async_sources(access: &ConfigAccess, scope: &TrialScope) -> Res
         .plain(&trigger_q)
         .plain(&event_source_q)
         .plain(&schedule_q)
+        .plain(&callback_q)
         .plain(&callback_binding_q)
         .plain(&callback_invocation_q)
         .plain(&command_task_run_q)
@@ -249,29 +246,34 @@ async fn observe_async_sources(access: &ConfigAccess, scope: &TrialScope) -> Res
         .plain(&bg_tool_q)
         .render();
     let response = access.read_for_decision(&read).await?;
-    let mut classified = classify_async_sources(&response)?;
-    if !classified.has_slow {
-        for failed in classified.failed_invocations {
-            let final_state =
-                gents_automation::triggers::callback::invocation_is_final_with_access(
-                    access,
-                    &scope.node_did,
-                    &failed.callback_id,
-                    "failed",
-                    failed.action_journal.as_deref(),
-                    failed.attempts,
-                )
-                .await?;
-            if !final_state {
-                classified.has_slow = true;
-                break;
-            }
-        }
-    }
-    Ok((classified.has_fast, classified.has_slow))
+    classify_async_sources(&response)
 }
 
-fn classify_async_sources(response: &Value) -> Result<AsyncSourceClassification> {
+fn failed_callback_invocation_is_final(
+    callbacks_by_id: &RapidHashMap<&str, &Value>,
+    row: &Value,
+) -> bool {
+    let Some(callback_id) = row.get("callback_id").and_then(Value::as_str) else {
+        return false;
+    };
+    let Some(handler_raw) = callbacks_by_id.get(callback_id) else {
+        return false;
+    };
+    let Ok(handler) = serde_json::from_value::<CallbackHandler>((*handler_raw).clone()) else {
+        return false;
+    };
+    let action_journal = row.get("action_journal").and_then(Value::as_str);
+    let attempts = row.get("attempts").and_then(Value::as_i64).unwrap_or(0);
+    gents_automation::triggers::callback::invocation_is_final_for_handler(
+        &handler,
+        "failed",
+        action_journal,
+        attempts,
+    )
+    .unwrap_or(false)
+}
+
+fn classify_async_sources(response: &Value) -> Result<(bool, bool)> {
     let data = response
         .get("data")
         .and_then(Value::as_object)
@@ -279,6 +281,7 @@ fn classify_async_sources(response: &Value) -> Result<AsyncSourceClassification>
     let triggers = required_rows(data, "Trigger")?;
     let event_sources = required_rows(data, "EventSource")?;
     let schedules = required_rows(data, "Schedule")?;
+    let callbacks = required_rows(data, "Callback")?;
     let callback_bindings = required_rows(data, "CallbackBinding")?;
     let callback_invocations = required_rows(data, "CallbackInvocation")?;
     let command_task_runs = required_rows(data, "CommandTaskRun")?;
@@ -312,26 +315,28 @@ fn classify_async_sources(response: &Value) -> Result<AsyncSourceClassification>
         has_slow = true;
     }
 
-    let mut failed_invocations = Vec::new();
-    for row in callback_invocations {
-        match row.get("lifecycle_state").and_then(Value::as_str) {
-            Some("succeeded" | "denied") => {}
-            Some("failed") => {
-                failed_invocations.push(FailedCallbackInvocation {
-                    callback_id: row
-                        .get("callback_id")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_owned(),
-                    action_journal: row
-                        .get("action_journal")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned),
-                    attempts: row.get("attempts").and_then(Value::as_i64).unwrap_or(0),
-                });
-            }
-            _ => {
-                has_slow = true;
+    if !has_slow && !callback_invocations.is_empty() {
+        let callbacks_by_id: RapidHashMap<&str, &Value> = callbacks
+            .iter()
+            .filter_map(|row| {
+                let id = row.get("callback_id").and_then(Value::as_str)?;
+                let handler = row.get("handler")?;
+                Some((id, handler))
+            })
+            .collect();
+        for row in callback_invocations {
+            match row.get("lifecycle_state").and_then(Value::as_str) {
+                Some("succeeded" | "denied") => {}
+                Some("failed") => {
+                    if !failed_callback_invocation_is_final(&callbacks_by_id, row) {
+                        has_slow = true;
+                        break;
+                    }
+                }
+                _ => {
+                    has_slow = true;
+                    break;
+                }
             }
         }
     }
@@ -373,11 +378,7 @@ fn classify_async_sources(response: &Value) -> Result<AsyncSourceClassification>
         has_slow = true;
     }
 
-    Ok(AsyncSourceClassification {
-        has_fast,
-        has_slow,
-        failed_invocations,
-    })
+    Ok((has_fast, has_slow))
 }
 
 /// Absent `budget` waits until the trial is quiet.
@@ -555,6 +556,7 @@ mod tests {
                 "Trigger": [],
                 "EventSource": [],
                 "Schedule": [],
+                "Callback": [],
                 "CallbackBinding": [],
                 "CallbackInvocation": [],
                 "CommandTaskRun": [],
@@ -601,13 +603,16 @@ mod tests {
 
     #[test]
     fn classify_async_sources_separates_fast_slow_inactive_and_rejects_incomplete() {
-        let empty = classify_async_sources(&empty_snapshot()).unwrap();
-        assert!(!empty.has_fast && !empty.has_slow && empty.failed_invocations.is_empty());
+        assert_eq!(
+            classify_async_sources(&empty_snapshot()).unwrap(),
+            (false, false)
+        );
 
         for incomplete in [
             json!({}),
             json!({"data": {}}),
             with_collection("Trigger", serde_json::Value::Null),
+            with_collection("Callback", serde_json::Value::Null),
             with_collection("Goal", json!({"not": "an array"})),
         ] {
             assert!(
@@ -621,10 +626,27 @@ mod tests {
                 "Trigger": [{"_docID": "t1", "enabled": false, "source": {"kind": "event"}}],
                 "EventSource": [],
                 "Schedule": [],
+                "Callback": [{
+                    "_docID": "cb1",
+                    "callback_id": "cb-exhausted",
+                    "handler": {
+                        "kind": "plugin",
+                        "plugin": "test/cb",
+                        "digest": "sha256:0",
+                        "max_attempts": 2
+                    }
+                }],
                 "CallbackBinding": [{"_docID": "c1", "enabled": false}],
                 "CallbackInvocation": [
                     {"_docID": "ci1", "lifecycle_state": "succeeded"},
-                    {"_docID": "ci2", "lifecycle_state": "denied"}
+                    {"_docID": "ci2", "lifecycle_state": "denied"},
+                    {
+                        "_docID": "ci3",
+                        "callback_id": "cb-exhausted",
+                        "lifecycle_state": "failed",
+                        "attempts": 2,
+                        "action_journal": "[]"
+                    }
                 ],
                 "CommandTaskRun": [
                     {"_docID": "cr1", "state": "succeeded"},
@@ -647,7 +669,7 @@ mod tests {
             }
         }))
         .unwrap();
-        assert!(!inactive.has_fast && !inactive.has_slow && inactive.failed_invocations.is_empty());
+        assert_eq!(inactive, (false, false));
 
         for fast_payload in [
             with_collection(
@@ -656,23 +678,32 @@ mod tests {
             ),
             with_collection("EventSource", json!([{"_docID": "e1"}])),
         ] {
-            let classified = classify_async_sources(&fast_payload).unwrap();
+            let (has_fast, has_slow) = classify_async_sources(&fast_payload).unwrap();
             assert_eq!(
-                settle_quiet_window(true, classified.has_fast, classified.has_slow),
+                settle_quiet_window(true, has_fast, has_slow),
                 QuiescenceWindow::FastEvent,
                 "{fast_payload}"
             );
         }
 
-        let failed_inv = classify_async_sources(&with_collection(
-            "CallbackInvocation",
-            json!([{"_docID": "ci1", "callback_id": "cb-1", "lifecycle_state": "failed", "attempts": 3}]),
-        ))
-        .unwrap();
-        assert!(!failed_inv.has_slow);
-        assert_eq!(failed_inv.failed_invocations.len(), 1);
-        assert_eq!(failed_inv.failed_invocations[0].callback_id, "cb-1");
-        assert_eq!(failed_inv.failed_invocations[0].attempts, 3);
+        let mut retryable_failed_payload = empty_snapshot();
+        retryable_failed_payload["data"]["Callback"] = json!([{
+            "_docID": "cb1",
+            "callback_id": "cb-retryable",
+            "handler": {
+                "kind": "plugin",
+                "plugin": "test/cb",
+                "digest": "sha256:0",
+                "max_attempts": 3
+            }
+        }]);
+        retryable_failed_payload["data"]["CallbackInvocation"] = json!([{
+            "_docID": "ci1",
+            "callback_id": "cb-retryable",
+            "lifecycle_state": "failed",
+            "attempts": 1,
+            "action_journal": "[]"
+        }]);
 
         for slow_payload in [
             with_collection(
@@ -688,6 +719,11 @@ mod tests {
                 "CallbackInvocation",
                 json!([{"_docID": "ci1", "lifecycle_state": "running"}]),
             ),
+            with_collection(
+                "CallbackInvocation",
+                json!([{"_docID": "ci1", "callback_id": "missing-cb", "lifecycle_state": "failed", "attempts": 3}]),
+            ),
+            retryable_failed_payload,
             with_collection(
                 "CommandTaskRun",
                 json!([{"_docID": "cr1", "state": "pending"}]),
@@ -706,9 +742,9 @@ mod tests {
                 json!([{"_docID": "tc1", "completion_notification_delivered_at": null}]),
             ),
         ] {
-            let classified = classify_async_sources(&slow_payload).unwrap();
+            let (has_fast, has_slow) = classify_async_sources(&slow_payload).unwrap();
             assert_eq!(
-                settle_quiet_window(true, classified.has_fast, classified.has_slow),
+                settle_quiet_window(true, has_fast, has_slow),
                 QuiescenceWindow::Full,
                 "{slow_payload}"
             );
@@ -721,6 +757,7 @@ mod tests {
         let clock_secs = std::cell::Cell::new(0u64);
         let count_reads = std::sync::atomic::AtomicUsize::new(0);
         let source_reads = std::sync::atomic::AtomicUsize::new(0);
+        let observed = std::cell::RefCell::new(Vec::<(u64, usize, usize)>::new());
 
         let settled = settle_trial_with(
             SETTLE_QUIET,
@@ -736,13 +773,15 @@ mod tests {
             },
             || {
                 let step = count_reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                async move {
-                    match step {
-                        0 | 1 => Ok((1, 0)),
-                        2 => Ok((2, 1)),
-                        _ => Ok((2, 0)),
-                    }
-                }
+                let counts = match step {
+                    0 | 1 => (1, 0),
+                    2 => (2, 1),
+                    _ => (2, 0),
+                };
+                observed
+                    .borrow_mut()
+                    .push((clock_secs.get(), counts.0, counts.1));
+                std::future::ready(Ok(counts))
             },
             || {
                 let step = source_reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -759,10 +798,23 @@ mod tests {
         .unwrap();
 
         assert!(settled);
-        assert_eq!(
-            count_reads.load(std::sync::atomic::Ordering::SeqCst),
-            5,
-            "Full -> FastEvent transition at t=20s must recheck counts, observe the wake request (2,1), and only settle after it finishes"
+        let history = observed.into_inner();
+        let wake_running = history
+            .iter()
+            .position(|(_, total, running)| *total == 2 && *running == 1);
+        let wake_finished = wake_running.and_then(|idx| {
+            history[idx + 1..]
+                .iter()
+                .position(|(_, total, running)| *total == 2 && *running == 0)
+                .map(|offset| idx + 1 + offset)
+        });
+        assert!(
+            wake_running.is_some(),
+            "Full -> FastEvent transition at t=20s must recheck counts and observe the running wake request; saw {history:?}"
+        );
+        assert!(
+            wake_finished.is_some(),
+            "settle must wait until the observed wake request completes before settling; saw {history:?}"
         );
     }
 
@@ -807,6 +859,26 @@ mod tests {
                 .await;
         create_document(
             &access,
+            "eval.test.exhausted_callback",
+            "Callback",
+            &json!({
+                "callback_id": "cb-exhausted",
+                "node_did": home.did(),
+                "display_name": "Exhausted",
+                "handler": {
+                    "kind": "plugin",
+                    "plugin": "test/cb",
+                    "digest": "sha256:0",
+                    "max_attempts": 2
+                },
+                "enabled": true
+            }),
+            None,
+        )
+        .await
+        .unwrap();
+        create_document(
+            &access,
             "eval.test.exhausted_failed_invocation",
             "CallbackInvocation",
             &json!({
@@ -814,11 +886,11 @@ mod tests {
                 "invocation_id": "inv-exhausted",
                 "owner_node_did": home.did(),
                 "agent_did": "did:key:agent",
-                "callback_id": "missing-cb",
+                "callback_id": "cb-exhausted",
                 "configuration_generation": "gen-1",
                 "idempotency_key": "idem-exhausted",
                 "lifecycle_state": "failed",
-                "attempts": 1,
+                "attempts": 2,
                 "action_journal": "[]",
                 "created_at": "2026-01-01T00:00:00Z"
             }),
@@ -830,7 +902,7 @@ mod tests {
         assert_eq!(
             observe_async_sources(&access, &snapshot).await.unwrap(),
             (false, false),
-            "exhausted or orphaned failed CallbackInvocation must not force a 60s window"
+            "exhausted failed CallbackInvocation with present Callback must not force a 60s window"
         );
 
         create_document(
