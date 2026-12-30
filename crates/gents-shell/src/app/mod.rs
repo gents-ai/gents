@@ -555,10 +555,11 @@ impl App {
                 message,
                 request,
             } => {
-                self.start_failed(tab, message);
+                let message = bang::clean(message.as_bytes());
                 if let Some(request) = request {
-                    self.replied(&request, false);
+                    self.replied(&request, Some(&message));
                 }
+                self.start_failed(tab, message);
                 self.stop_working(tab);
             }
             Update::OpenFailed { session, message } => {
@@ -583,7 +584,7 @@ impl App {
                 tone,
             } => self.delta(&session, item, &text, tone),
             Update::Turn { session, turn } => {
-                let answered = self.replied(&turn, true);
+                let answered = self.replied(&turn, None);
                 let own = sent::follows_turn(answered, self.started_accepted(&turn));
                 if let Some(tab) = self.showing(&session) {
                     if own {
@@ -594,7 +595,7 @@ impl App {
                 }
             }
             Update::Accepted { session, request } => {
-                if self.replied(&request, true) {
+                if self.replied(&request, None) {
                     self.accepted.push(request);
                 }
                 if let Some(id) = self.showing(&session).map(|tab| tab.id) {

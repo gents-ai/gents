@@ -253,6 +253,13 @@ fn parse_omp_session(
     let rel_path = file.path.strip_prefix(omp_dir).unwrap_or(&file.path);
     let path_class = classify_session_path(rel_path, state.project_path.as_deref(), is_sidechain);
     let repo_name = state.project_path.as_deref().and_then(repo_name_from_path);
+    if file.nested && state.title.is_none() {
+        state.title = file
+            .path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .map(str::to_owned);
+    }
     let title = derive_title(state.title, state.first_user_text.as_deref());
     let parent_native_id = state
         .parent_session
@@ -573,7 +580,7 @@ mod tests {
             jsonl(&[
                 json!({"type": "session", "version": 3, "id": "0198b2", "timestamp": "2026-12-01T10:01:00.000Z", "cwd": repo_str, "parentSession": "0198a1", "forkTrigger": "task"}),
                 json!({"type": "message", "id": "s1", "parentId": null, "timestamp": "2026-12-01T10:01:01.000Z",
-                       "message": {"role": "user", "content": "Find callers of release.sh"}}),
+                       "message": {"role": "user", "content": "Complete assignment thoroughly:\nFind callers of release.sh"}}),
             ]),
         )
         .unwrap();
@@ -641,6 +648,7 @@ mod tests {
             .expect("subagent session");
         assert_eq!(sub.path_class, PathClass::Sidechain);
         assert_eq!(sub.parent_native_id.as_deref(), Some("0198a1"));
+        assert_eq!(sub.title.as_deref(), Some("explore"));
     }
 
     #[test]

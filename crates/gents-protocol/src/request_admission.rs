@@ -918,6 +918,9 @@ fn push_request_input(fields: &mut Vec<Vec<u8>>, input: &crate::request_input::R
     if input.withhold_ask {
         push_text(fields, "withhold-ask-v1");
     }
+    if input.ends_with_answer {
+        push_text(fields, "ends-with-answer-v1");
+    }
     if let Some(intent) = input.session_creation {
         push_text(fields, "session-creation-v1");
         push_text(

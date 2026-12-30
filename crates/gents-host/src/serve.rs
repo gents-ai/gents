@@ -542,6 +542,56 @@ async fn read_boot_last_error(home_dir: &Path, user_home: Option<&Path>) -> Opti
     gents_service::repair::reason::read_last_error(user_home?, None).await
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct HostRecoveryFence {
+    in_recovery_mode: bool,
+    p2p_transport: P2pTransportArg,
+    force_meta_only_tools: bool,
+    allow_device_hub: bool,
+    enable_mcp: bool,
+    fenced_subsystems: Vec<String>,
+}
+
+fn resolve_host_recovery_fence(
+    boot_posture: gents_service::boot_sentinel::BootPosture,
+    args: &ServeArgs,
+    network_settings: &gents_service::network_settings::NetworkSettings,
+) -> HostRecoveryFence {
+    let policy =
+        gents_service::boot_sentinel::subsystem_policy(boot_posture, args.recovery_allow_p2p);
+    let p2p_transport = if !policy.p2p_sync {
+        P2pTransportArg::None
+    } else {
+        args.resolve_p2p_transport(network_settings, None)
+    };
+    HostRecoveryFence {
+        in_recovery_mode: boot_posture.is_recovery(),
+        p2p_transport,
+        force_meta_only_tools: boot_posture.is_recovery(),
+        allow_device_hub: policy.p2p_sync && !boot_posture.is_recovery(),
+        enable_mcp: args.enable_mcp && policy.packs_plugins_mcp,
+        fenced_subsystems: gents_service::boot_sentinel::fenced_subsystems_for_policy(policy),
+    }
+}
+
+fn should_run_automatic_staged_migration(
+    needs_staged_migration: bool,
+    boot_posture: gents_service::boot_sentinel::BootPosture,
+) -> Result<bool> {
+    if !needs_staged_migration {
+        return Ok(false);
+    }
+    match boot_posture {
+        gents_service::boot_sentinel::BootPosture::Normal
+        | gents_service::boot_sentinel::BootPosture::NormalTrial => Ok(true),
+        gents_service::boot_sentinel::BootPosture::Recovery { .. } => anyhow::bail!(
+            "automatic staged store migration is deferred in Recovery Mode so data/ is not \
+             mutated automatically; inspect the store or run `gents runtime recovery promote` \
+             and restart to run the migration"
+        ),
+    }
+}
+
 async fn serve_foreground(
     mut args: ServeArgs,
     executor: edge::Edge,
@@ -616,22 +666,50 @@ async fn serve_foreground(
             .saturating_add(gents::runtime::shutdown::node_close_budget()),
     )
     .await?;
-    let boot_id = {
+    let (boot_id, boot_outcome, recovery_bundle_meta, recovery_bundle_path) = {
         let user_home = gents_service::native_service::user_home().ok();
         let last_error = read_boot_last_error(&home_dir, user_home.as_deref()).await;
         let sentinel_home = home_dir.clone();
         let runtime_version = client.version().version.to_owned();
+        let explicit_recovery = args.recovery;
+        let allow_p2p_in_recovery = args.recovery_allow_p2p;
         match nuclei::task::spawn_blocking(move || {
-            gents_service::boot_sentinel::record_boot_start(
+            let outcome = gents_service::boot_sentinel::record_boot_start_with_p2p(
                 &sentinel_home,
                 &runtime_version,
-                false,
-                last_error,
-            )
+                explicit_recovery,
+                allow_p2p_in_recovery,
+                last_error.clone(),
+            )?;
+            let bundle = if outcome.recommended_posture.is_recovery() {
+                match gents_service::boot_sentinel::write_recovery_bundle(
+                    &sentinel_home,
+                    &outcome,
+                    allow_p2p_in_recovery,
+                    None,
+                    last_error,
+                ) {
+                    Ok((path, bundle)) => {
+                        let file_name = path
+                            .file_name()
+                            .and_then(|name| name.to_str())
+                            .unwrap_or_default()
+                            .to_owned();
+                        Some((path, bundle.metadata(file_name)))
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "could not write initial recovery evidence bundle");
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            Ok::<_, gents_service::boot_sentinel::BootSentinelError>((outcome, bundle))
         })
         .await
         {
-            Ok(outcome) => {
+            Ok((outcome, bundle)) => {
                 if let Some(unclean) = outcome.recorded_unclean_exit.as_ref() {
                     tracing::warn!(
                         prior_boot_id = %unclean.boot_id,
@@ -642,14 +720,32 @@ async fn serve_foreground(
                         "detected unclean exit from previous runtime boot"
                     );
                 }
-                Some(outcome.sentinel.boot_id)
+                let boot_id = outcome.sentinel.boot_id.clone();
+                let (bundle_path, bundle_meta) = match bundle {
+                    Some((path, meta)) => (Some(path), Some(meta)),
+                    None => (None, None),
+                };
+                (Some(boot_id), Some(outcome), bundle_meta, bundle_path)
             }
             Err(error) => {
                 tracing::warn!(%error, "could not record runtime boot sentinel");
-                None
+                (None, None, None, None)
             }
         }
     };
+    let boot_posture = boot_outcome.as_ref().map_or(
+        gents_service::boot_sentinel::BootPosture::Recovery {
+            cause: if args.recovery {
+                gents_service::boot_sentinel::RecoveryCause::Manual
+            } else {
+                gents_service::boot_sentinel::RecoveryCause::CrashLoop
+            },
+        },
+        |outcome| outcome.recommended_posture,
+    );
+    let recovery_unclean_streak = boot_outcome
+        .as_ref()
+        .map_or(0, |outcome| outcome.history.unclean_streak);
     let backend_store_key =
         Arc::new(gents_store::local::store_key::open_home_store_key(&home_dir, &data_dir).await?);
     let node_name = args
@@ -657,39 +753,40 @@ async fn serve_foreground(
         .clone()
         .or_else(|| init_config.as_ref().map(|config| config.node_name.clone()))
         .unwrap_or_else(|| DEFAULT_NODE_NAME.to_string());
-    let preloaded_identity = if needs_staged_migration {
-        let server_identity =
-            resolve_server_identity(&args, init_config.as_ref(), &home_dir, &node_name)?;
-        let migration_ctx = gents_store::local::store_migration::MigrationExecutionContext {
-            store_key: Arc::clone(&backend_store_key),
-            node_identity: Arc::clone(&server_identity.identity),
-            user_custody_held: true,
-            unreachable_owner_policy:
-                gents_store::local::store_migration::UnreachableOwnerPolicy::FailClosed,
+    let preloaded_identity =
+        if should_run_automatic_staged_migration(needs_staged_migration, boot_posture)? {
+            let server_identity =
+                resolve_server_identity(&args, init_config.as_ref(), &home_dir, &node_name)?;
+            let migration_ctx = gents_store::local::store_migration::MigrationExecutionContext {
+                store_key: Arc::clone(&backend_store_key),
+                node_identity: Arc::clone(&server_identity.identity),
+                user_custody_held: true,
+                unreachable_owner_policy:
+                    gents_store::local::store_migration::UnreachableOwnerPolicy::FailClosed,
+            };
+            if let Some(report) = gents_store::local::store_migration::execute_staged_migration(
+                &data_dir,
+                &store_lock,
+                gents_store::local::store_migration::InvocationMode::AutomaticOnStart,
+                &migration_ctx,
+            )
+            .await?
+            {
+                tracing::info!(
+                    home = %home_dir.display(),
+                    from_lineage = report.from_lineage,
+                    to_lineage = report.to_lineage,
+                    durable_docs = report.durable_docs_migrated,
+                    extracted_attachments = report.extracted_attachments,
+                    phase2_patches = report.phase2_patches_applied,
+                    verify = ?report.verify_outcome,
+                    "completed automatic staged store migration on startup"
+                );
+            }
+            Some(server_identity)
+        } else {
+            None
         };
-        if let Some(report) = gents_store::local::store_migration::execute_staged_migration(
-            &data_dir,
-            &store_lock,
-            gents_store::local::store_migration::InvocationMode::AutomaticOnStart,
-            &migration_ctx,
-        )
-        .await?
-        {
-            tracing::info!(
-                home = %home_dir.display(),
-                from_lineage = report.from_lineage,
-                to_lineage = report.to_lineage,
-                durable_docs = report.durable_docs_migrated,
-                extracted_attachments = report.extracted_attachments,
-                phase2_patches = report.phase2_patches_applied,
-                verify = ?report.verify_outcome,
-                "completed automatic staged store migration on startup"
-            );
-        }
-        Some(server_identity)
-    } else {
-        None
-    };
     let protected_backend = gents_store::local::backend_protection::ProtectedBackendStore::open(
         &data_dir,
         &backend_store_key,
@@ -703,7 +800,19 @@ async fn serve_foreground(
         "startup stage completed"
     );
     let network_settings = gents_service::network_settings::NetworkSettings::read(&home_dir)?;
-    let p2p_transport = args.resolve_p2p_transport(&network_settings, None);
+    let recovery_fence = resolve_host_recovery_fence(boot_posture, &args, &network_settings);
+    let in_recovery_mode = recovery_fence.in_recovery_mode;
+    let recovery_fenced_subsystems = recovery_fence.fenced_subsystems.clone();
+    if in_recovery_mode {
+        tracing::warn!(
+            posture = ?boot_posture,
+            unclean_streak = recovery_unclean_streak,
+            allow_p2p_in_recovery = args.recovery_allow_p2p,
+            fenced_subsystems = ?recovery_fenced_subsystems,
+            "starting gents runtime in fenced Recovery Mode"
+        );
+    }
+    let p2p_transport = recovery_fence.p2p_transport;
     args.p2p_transport = Some(p2p_transport);
     args.fill_unset_network(&network_settings);
     let http_ip = args
@@ -789,55 +898,75 @@ async fn serve_foreground(
         elapsed_ms = u64::try_from(preflight_started.elapsed().as_millis()).unwrap_or(u64::MAX),
         "startup stage completed"
     );
-    let effective_tool_ceiling = args
-        .tool_ceiling
-        .or_else(|| init_config.as_ref().map(|config| config.tool_ceiling))
-        .unwrap_or(ToolCeilingArg::MetaOnly);
-    let configured_tool_root = args.tool_root.clone().or_else(|| {
-        init_config
-            .as_ref()
-            .and_then(|config| config.tool_root.as_ref().map(PathBuf::from))
-    });
-    let effective_tool_root = match (effective_tool_ceiling, configured_tool_root) {
-        (ToolCeilingArg::Readonly, None) => Some(resolve_default_tool_root(None)?),
-        (_, root) => root,
-    };
-    let mut tool_ceiling =
-        host_tool_ceiling(effective_tool_ceiling, effective_tool_root.as_deref())?;
-    if args.enable_lsp {
-        tool_ceiling = tool_ceiling.with_lsp(true);
-    }
-    if let Some(bash_mode) = args.bash_mode {
-        tool_ceiling = clamp_tool_ceiling_bash(tool_ceiling, bash_mode);
-    }
-    if !args.deny_read_paths.is_empty() {
-        tool_ceiling = tool_ceiling.with_denied_read_paths(args.deny_read_paths.iter().cloned());
-    }
-    tool_ceiling = tool_ceiling.with_command_timeout_secs(args.command_timeout_secs);
-    if let Some(max_secs) = args.command_timeout_max_secs {
-        tool_ceiling = tool_ceiling.with_command_timeout_max_secs(max_secs);
-    }
-    let effective_command_timeout_max_secs = args
-        .command_timeout_max_secs
-        .unwrap_or(args.command_timeout_secs)
-        .max(args.command_timeout_secs)
-        .max(1);
-    tracing::info!(
-        command_timeout_secs = args.command_timeout_secs.max(1),
-        command_timeout_max_secs = effective_command_timeout_max_secs,
-        "configured foreground command timeout default and ceiling"
-    );
-    for cli_tool_arg in &args.cli_tools {
-        tool_ceiling = tool_ceiling.with_cli_tool(parse_cli_tool_arg(cli_tool_arg)?);
-    }
+    let (effective_tool_ceiling, effective_tool_root, tool_ceiling, effective_cli_tools) =
+        if recovery_fence.force_meta_only_tools {
+            (
+                ToolCeilingArg::MetaOnly,
+                None,
+                gents_tools::surface::ToolCeiling::meta_only(),
+                Vec::new(),
+            )
+        } else {
+            let effective_tool_ceiling = args
+                .tool_ceiling
+                .or_else(|| init_config.as_ref().map(|config| config.tool_ceiling))
+                .unwrap_or(ToolCeilingArg::MetaOnly);
+            let configured_tool_root = args.tool_root.clone().or_else(|| {
+                init_config
+                    .as_ref()
+                    .and_then(|config| config.tool_root.as_ref().map(PathBuf::from))
+            });
+            let effective_tool_root = match (effective_tool_ceiling, configured_tool_root) {
+                (ToolCeilingArg::Readonly, None) => Some(resolve_default_tool_root(None)?),
+                (_, root) => root,
+            };
+            let mut tool_ceiling =
+                host_tool_ceiling(effective_tool_ceiling, effective_tool_root.as_deref())?;
+            if args.enable_lsp {
+                tool_ceiling = tool_ceiling.with_lsp(true);
+            }
+            if let Some(bash_mode) = args.bash_mode {
+                tool_ceiling = clamp_tool_ceiling_bash(tool_ceiling, bash_mode);
+            }
+            if !args.deny_read_paths.is_empty() {
+                tool_ceiling =
+                    tool_ceiling.with_denied_read_paths(args.deny_read_paths.iter().cloned());
+            }
+            tool_ceiling = tool_ceiling.with_command_timeout_secs(args.command_timeout_secs);
+            if let Some(max_secs) = args.command_timeout_max_secs {
+                tool_ceiling = tool_ceiling.with_command_timeout_max_secs(max_secs);
+            }
+            let effective_command_timeout_max_secs = args
+                .command_timeout_max_secs
+                .unwrap_or(args.command_timeout_secs)
+                .max(args.command_timeout_secs)
+                .max(1);
+            tracing::info!(
+                command_timeout_secs = args.command_timeout_secs.max(1),
+                command_timeout_max_secs = effective_command_timeout_max_secs,
+                "configured foreground command timeout default and ceiling"
+            );
+            for cli_tool_arg in &args.cli_tools {
+                tool_ceiling = tool_ceiling.with_cli_tool(parse_cli_tool_arg(cli_tool_arg)?);
+            }
+            (
+                effective_tool_ceiling,
+                effective_tool_root,
+                tool_ceiling,
+                args.cli_tools.clone(),
+            )
+        };
 
-    let own_hub_member = if args.always_on.is_some() && p2p_transport != P2pTransportArg::None {
+    let own_hub_member = if recovery_fence.allow_device_hub
+        && args.always_on.is_some()
+        && p2p_transport != P2pTransportArg::None
+    {
         let path = server_p2p_key_path(&home_dir, &args)?;
         Some(gents_shared_home::device_hub::device_peer_id(&executor, &path).await?)
     } else {
         None
     };
-    let device_hub = match args.always_on {
+    let device_hub = match args.always_on.filter(|_| recovery_fence.allow_device_hub) {
         Some(bind) => Some(
             gents_shared_home::device_hub::run_device_hub(
                 &executor,
@@ -870,18 +999,19 @@ async fn serve_foreground(
     let enrollment_offer_issuer = crate::http::enrollment::empty_issuer_handle();
     let enrollment_decisions = crate::http::enrollment::empty_decision_service_handle();
     let activation_runtime = Arc::new(nuclei::sync::OnceCell::new());
-    let mcp_options = args
-        .enable_mcp
-        .then(|| crate::http::mcp_server::McpServiceOptions {
-            scope: if args.mcp_query_collections.is_empty() {
-                gents_session::defra_tools::defra_query::CollectionScope::all()
-            } else {
-                gents_session::defra_tools::defra_query::CollectionScope::restricted(
-                    args.mcp_query_collections.clone(),
-                )
-            },
-            write_collections: args.mcp_write_collections.iter().cloned().collect(),
-        });
+    let mcp_options =
+        recovery_fence
+            .enable_mcp
+            .then(|| crate::http::mcp_server::McpServiceOptions {
+                scope: if args.mcp_query_collections.is_empty() {
+                    gents_session::defra_tools::defra_query::CollectionScope::all()
+                } else {
+                    gents_session::defra_tools::defra_query::CollectionScope::restricted(
+                        args.mcp_query_collections.clone(),
+                    )
+                },
+                write_collections: args.mcp_write_collections.iter().cloned().collect(),
+            });
     let (activation_tx, activation_rx) = watch::channel(RuntimeActivationObservation::default());
     let mut event_sources_rx = activation_rx.clone();
     let replicated_schema = Arc::new(nuclei::sync::OnceCell::new());
@@ -916,7 +1046,7 @@ async fn serve_foreground(
                         })
                 })
                 .transpose(),
-            cli_tools: args.cli_tools.clone(),
+            cli_tools: effective_cli_tools,
             home: Some(home_dir.to_string_lossy().into_owned()),
             store_dir: Some(data_dir.clone()),
             mcp: mcp_options,
@@ -939,6 +1069,19 @@ async fn serve_foreground(
     let eval_supervisor = runtime_routers.scrape_state.eval_supervisor.clone();
     eval_supervisor.set_edge(executor.clone());
     let scrape_state = runtime_routers.scrape_state;
+    scrape_state.set_recovery_status(crate::http::router::RecoveryRuntimeStatus {
+        posture: boot_posture,
+        in_recovery_mode,
+        fenced_subsystems: recovery_fenced_subsystems.clone(),
+        allow_p2p_in_recovery: boot_outcome
+            .as_ref()
+            .map_or(in_recovery_mode && args.recovery_allow_p2p, |outcome| {
+                outcome.sentinel.allow_p2p_in_recovery
+            }),
+        unclean_streak: recovery_unclean_streak,
+        latest_bundle: recovery_bundle_meta,
+    });
+    let recovery_status_state = scrape_state.clone();
     let owner_staged = gents_store::config_client::OwnerStagedRoute::new();
     let extra_routes = runtime_routers.contract.merge(
         embedded_http_probe_router(&bind_probe_path, bind_probe_token.clone())
@@ -1047,6 +1190,7 @@ async fn serve_foreground(
         listener.spawn(scrape_state, runtime.shutdown_tx.subscribe())
     });
     let mut database_timing = None;
+    let soak_passed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let serving = async {
         let http_bind_started = Instant::now();
         wait_for_embedded_http_bind(http_addr, &bind_probe_path, &bind_probe_token).await?;
@@ -1246,6 +1390,7 @@ async fn serve_foreground(
                     activation_tx,
                 })),
                 prior_run_observation,
+                recovery_mode: in_recovery_mode,
                 ..Default::default()
             },
         )
@@ -1301,6 +1446,167 @@ async fn serve_foreground(
             agent.run(shutdown_rx).await
         });
         let outcome: Result<()> = async {
+            if in_recovery_mode {
+                loop {
+                    if matches!(
+                        *ready_rx.borrow(),
+                        ProcessLifecycleState::Recovering | ProcessLifecycleState::Ready
+                    ) {
+                        break;
+                    }
+
+                    nuclei::select! {
+                        changed = ready_rx.changed() => {
+                            if changed.is_err() {
+                                return runtime_exit_before_readiness(runtime.join().await);
+                            }
+                        }
+                        result = runtime.join() => return result,
+                    }
+                }
+
+                if let (Some(bundle_path), Some(report)) = (
+                    recovery_bundle_path.clone(),
+                    activation_runtime
+                        .get()
+                        .and_then(|runtime| runtime.last_startup_recovery()),
+                ) {
+                    match nuclei::task::spawn_blocking(move || {
+                        let file_name = bundle_path
+                            .file_name()
+                            .and_then(|name| name.to_str())
+                            .unwrap_or_default()
+                            .to_owned();
+                        let updated =
+                            gents_service::boot_sentinel::update_recovery_bundle_startup_report(
+                                &bundle_path,
+                                report,
+                            )?;
+                        Ok::<_, gents_service::boot_sentinel::BootSentinelError>(
+                            updated.metadata(file_name),
+                        )
+                    })
+                    .await
+                    {
+                        Ok(updated_meta) => {
+                            recovery_status_state.update_recovery_latest_bundle(Some(updated_meta));
+                        }
+                        Err(error) => {
+                            tracing::warn!(
+                                %error,
+                                "could not attach startup recovery report to recovery evidence bundle"
+                            );
+                        }
+                    }
+                }
+
+                let p2p_status =
+                    load_local_server_p2p_status(node.as_ref(), p2p_transport, p2p_admission)
+                        .await?;
+                write_runtime_state(
+                    &home_dir,
+                    &StoredRuntimeState {
+                        home: home_dir.to_string_lossy().to_string(),
+                        graphql: graphql_url.clone(),
+                        node_name: node_name.clone(),
+                        node_did: identity.did().to_string(),
+                        default_agent_did: String::new(),
+                        p2p_transport: p2p_status
+                            .get("p2p_transport")
+                            .and_then(Value::as_str)
+                            .unwrap_or(P2pTransportArg::None.as_str())
+                            .to_string(),
+                        p2p_peer_id: p2p_status
+                            .get("p2p_peer_id")
+                            .and_then(Value::as_str)
+                            .map(ToOwned::to_owned),
+                        p2p_listen_addresses: p2p_status
+                            .get("p2p_listen_addresses")
+                            .and_then(Value::as_array)
+                            .map(|rows| {
+                                rows.iter()
+                                    .filter_map(Value::as_str)
+                                    .map(ToOwned::to_owned)
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
+                        p2p_admission: p2p_admission_state,
+                        p2p_hub_count: gents_p2p::p2p::broadcast_gating::configured_hub_count(
+                            &node,
+                        ),
+                    },
+                )?;
+                if let Some((expected, updated)) = startup
+                    .as_ref()
+                    .and_then(|startup| startup.pending_config.as_ref())
+                {
+                    crate::prepare_runtime::commit_root_change(&home_dir, expected, updated)?;
+                }
+                serve_lifecycle.mark_ready();
+                if args.report_database_time {
+                    let timing = gents_store::database_timing::DatabaseTiming::for_node(&node);
+                    let before = timing.elapsed();
+                    database_timing = Some((timing, before));
+                }
+
+                let output = json!({
+                    "status": "serving",
+                    "node_readiness": Value::Null,
+                    "readiness_status": "recovery",
+                    "home": home_dir,
+                    "node_name": node_name,
+                    "node_did": identity.did(),
+                    "default_agent_did": "",
+                    "tool_ceiling": format_tool_ceiling(effective_tool_ceiling),
+                    "tool_root": effective_tool_root,
+                    "runnable_agents": json!([]),
+                    "unavailable_agents": json!([]),
+                    "graphql": graphql_url,
+                    "p2p_transport": p2p_status
+                        .get("p2p_transport")
+                        .cloned()
+                        .unwrap_or(Value::String(P2pTransportArg::None.as_str().to_string())),
+                    "p2p_peer_id": p2p_status.get("p2p_peer_id").cloned().unwrap_or(Value::Null),
+                    "p2p_listen_addresses": p2p_status
+                        .get("p2p_listen_addresses")
+                        .cloned()
+                        .unwrap_or_else(|| json!([])),
+                    "p2p_admission": p2p_status.get("p2p_admission").cloned().unwrap_or(Value::Null),
+                    "apply_root": Value::Null,
+                    "recovery": recovery_status_state.recovery_status(),
+                });
+                if !started_as_backup {
+                    drop(native_reservation.take());
+                    if let Some(crate::prepare_runtime::PreparedStartup {
+                        reservation,
+                        outcome,
+                        ..
+                    }) = startup.take()
+                    {
+                        let report =
+                            gents_protocol::serve_lifecycle::preparation::RuntimePreparationResult::Ready {
+                                outcome,
+                                home: home_dir.to_string_lossy().into_owned(),
+                                node_did: identity.did().to_owned(),
+                                graphql: graphql_url.clone(),
+                                build: gents_store::service::executable_build_id().await?,
+                            };
+                        if let Err(error) = crate::prepare_runtime::emit(report).await {
+                            tracing::warn!(%error, "runtime preparation channel closed after recovery readiness; native work remains owned");
+                        }
+                        drop(reservation);
+                    } else {
+                        client.report(&output)?;
+                    }
+                }
+                tracing::warn!(
+                    posture = ?boot_posture,
+                    fenced_subsystems = ?recovery_fenced_subsystems,
+                    "gents server is running in fenced Recovery Mode; inspect with `gents runtime recovery status` or `gents runtime recovery inspect`, then run `gents runtime recovery promote` and restart when ready"
+                );
+                return runtime.join().await;
+            }
+
             loop {
                 if *ready_rx.borrow() == ProcessLifecycleState::Ready {
                     break;
@@ -1529,6 +1835,7 @@ async fn serve_foreground(
                 Err(error) => return Err(error),
             };
             serve_lifecycle.mark_ready();
+            soak_passed.store(true, std::sync::atomic::Ordering::Release);
             if args.report_database_time {
                 let timing = gents_store::database_timing::DatabaseTiming::for_node(&node);
                 let before = timing.elapsed();
@@ -1662,8 +1969,13 @@ async fn serve_foreground(
     if runtime_result.is_ok() {
         if let Some(boot_id) = boot_id {
             let sentinel_home = home_dir.clone();
+            let soak_ok = soak_passed.load(std::sync::atomic::Ordering::Acquire);
             if let Err(error) = nuclei::task::spawn_blocking(move || {
-                gents_service::boot_sentinel::record_clean_shutdown(&sentinel_home, &boot_id)
+                gents_service::boot_sentinel::record_clean_shutdown_with_soak(
+                    &sentinel_home,
+                    &boot_id,
+                    soak_ok,
+                )
             })
             .await
             {
@@ -2907,6 +3219,132 @@ mod server_key_tests {
             fs::metadata(&key).unwrap().permissions().mode() & 0o777,
             0o644
         );
+    }
+
+    #[test]
+    fn recovery_flags_and_env_parse_on_server_args() {
+        {
+            let _unset = gents_store::test_support::EnvVarGuard::unset("GENTS_RECOVERY_MODE");
+            let default_args = parse_server(&[]);
+            assert!(!default_args.recovery);
+            assert!(!default_args.recovery_allow_p2p);
+
+            let explicit = parse_server(&["--recovery", "--recovery-allow-p2p"]);
+            assert!(explicit.recovery);
+            assert!(explicit.recovery_allow_p2p);
+        }
+        {
+            let _env = gents_store::test_support::EnvVarGuard::set("GENTS_RECOVERY_MODE", "true");
+            let from_env = parse_server(&[]);
+            assert!(from_env.recovery);
+            assert!(!from_env.recovery_allow_p2p);
+        }
+        {
+            let _env = gents_store::test_support::EnvVarGuard::set("GENTS_RECOVERY_MODE", "false");
+            let from_env_false = parse_server(&[]);
+            assert!(!from_env_false.recovery);
+            let cli_override = parse_server(&["--recovery"]);
+            assert!(cli_override.recovery);
+        }
+    }
+
+    #[test]
+    fn host_recovery_fence_enforces_subsystem_matrix() {
+        use gents_service::boot_sentinel::{BootPosture, RecoveryCause};
+        let _unset = gents_store::test_support::EnvVarGuard::unset("GENTS_P2P_TRANSPORT");
+        let network = gents_service::network_settings::NetworkSettings::default();
+
+        let normal_args = parse_server(&["--enable-mcp", "--p2p-transport", "pinc"]);
+        let normal = resolve_host_recovery_fence(BootPosture::Normal, &normal_args, &network);
+        assert!(!normal.in_recovery_mode);
+        assert_eq!(normal.p2p_transport, P2pTransportArg::Pinc);
+        assert!(!normal.force_meta_only_tools);
+        assert!(normal.allow_device_hub);
+        assert!(normal.enable_mcp);
+        assert!(normal.fenced_subsystems.is_empty());
+
+        let recovery_default = resolve_host_recovery_fence(
+            BootPosture::Recovery {
+                cause: RecoveryCause::CrashLoop,
+            },
+            &normal_args,
+            &network,
+        );
+        assert!(recovery_default.in_recovery_mode);
+        assert_eq!(recovery_default.p2p_transport, P2pTransportArg::None);
+        assert!(recovery_default.force_meta_only_tools);
+        assert!(!recovery_default.allow_device_hub);
+        assert!(!recovery_default.enable_mcp);
+        assert_eq!(
+            recovery_default.fenced_subsystems,
+            vec![
+                "request_claiming",
+                "automation",
+                "packs_plugins_mcp",
+                "p2p_sync",
+                "search_indexer_and_embed",
+                "voice_and_media",
+            ]
+        );
+
+        let recovery_p2p_args = parse_server(&[
+            "--recovery",
+            "--recovery-allow-p2p",
+            "--enable-mcp",
+            "--p2p-transport",
+            "pinc",
+        ]);
+        let recovery_with_p2p = resolve_host_recovery_fence(
+            BootPosture::Recovery {
+                cause: RecoveryCause::Manual,
+            },
+            &recovery_p2p_args,
+            &network,
+        );
+        assert!(recovery_with_p2p.in_recovery_mode);
+        assert_eq!(recovery_with_p2p.p2p_transport, P2pTransportArg::Pinc);
+        assert!(recovery_with_p2p.force_meta_only_tools);
+        assert!(!recovery_with_p2p.allow_device_hub);
+        assert!(!recovery_with_p2p.enable_mcp);
+        assert_eq!(
+            recovery_with_p2p.fenced_subsystems,
+            vec![
+                "request_claiming",
+                "automation",
+                "packs_plugins_mcp",
+                "search_indexer_and_embed",
+                "voice_and_media",
+            ]
+        );
+    }
+
+    #[test]
+    fn automatic_staged_migration_is_deferred_in_recovery_mode() {
+        use gents_service::boot_sentinel::{BootPosture, RecoveryCause};
+
+        assert!(!should_run_automatic_staged_migration(
+            false,
+            BootPosture::Recovery {
+                cause: RecoveryCause::CrashLoop,
+            },
+        )
+        .expect("no migration needed"));
+        assert!(
+            should_run_automatic_staged_migration(true, BootPosture::Normal)
+                .expect("normal boot allows migration")
+        );
+        assert!(
+            should_run_automatic_staged_migration(true, BootPosture::NormalTrial)
+                .expect("normal trial boot allows migration")
+        );
+        for cause in [RecoveryCause::CrashLoop, RecoveryCause::Manual] {
+            let err = should_run_automatic_staged_migration(true, BootPosture::Recovery { cause })
+                .expect_err("recovery mode must defer automatic staged migration");
+            assert!(
+                err.to_string().contains("deferred in Recovery Mode"),
+                "unexpected error: {err}"
+            );
+        }
     }
 }
 

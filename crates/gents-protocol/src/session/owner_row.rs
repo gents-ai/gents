@@ -160,8 +160,14 @@ pub fn filed_under_filter(node_did: &str, session_id: &str) -> String {
 /// The field that holds the relation a session's row is filed under.
 pub const FILED_UNDER_ID: &str = "_filed_underID";
 
+/// Selects the session a row is filed under. `gents-store` answers it as
+/// `filed_under { _docID node_did session_id }`, reading only the sessions the
+/// rows name. Selecting the relation itself makes DefraDB read every
+/// AgentSession on each query.
+pub const FILED_SESSION_REF: &str = "filed_under_ref: _filed_underID";
+
 /// Selects what [`filed_under_named_session`] reads.
-pub const FILED_UNDER_SELECTION: &str = "node_did session_id filed_under { node_did session_id }";
+pub const FILED_UNDER_SELECTION: &str = "node_did session_id filed_under_ref: _filed_underID";
 
 /// Whether a row read with [`FILED_UNDER_SELECTION`] is filed under the
 /// session its own text names.

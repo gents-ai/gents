@@ -98,6 +98,68 @@ impl OperatorGrants {
     pub fn bounded_by(&self, stored: &Self, held: &Self) -> bool {
         self.unheld_by(stored, held).is_empty()
     }
+
+    pub fn for_pack_install<'a>(
+        &self,
+        declared: impl IntoIterator<Item = (&'a str, PackCollectionOwnership)>,
+    ) -> Self {
+        let mut effective = self.clone();
+        if self.pack_authority {
+            for (collection, ownership) in declared {
+                if pack_authority_write_collection_admitted(self.pack_authority, ownership) {
+                    effective.write_collections.insert(collection.to_owned());
+                }
+            }
+        }
+        effective
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PackCollectionInputs {
+    pub declared_by_this_pack: bool,
+    pub published_by_this_pack_in_this_install: bool,
+    pub already_live_before_install: bool,
+    pub recorded_introduced_by_this_pack: bool,
+    pub recorded_declared_by_other_pack: bool,
+    pub published_by_other_pack_in_same_graph: bool,
+    pub protected_or_managed: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PackCollectionOwnership {
+    pub pre_existing: bool,
+    pub owned_by_this_pack: bool,
+    pub owned_by_other_pack: bool,
+    pub protected_or_managed: bool,
+}
+
+pub fn derive_pack_collection_fact(
+    inputs: PackCollectionInputs,
+) -> Option<PackCollectionOwnership> {
+    if !inputs.declared_by_this_pack {
+        return None;
+    }
+    let pre_existing = inputs.already_live_before_install
+        || !inputs.published_by_this_pack_in_this_install
+        || inputs.published_by_other_pack_in_same_graph;
+    Some(PackCollectionOwnership {
+        pre_existing,
+        owned_by_this_pack: inputs.recorded_introduced_by_this_pack,
+        owned_by_other_pack: inputs.recorded_declared_by_other_pack
+            || inputs.published_by_other_pack_in_same_graph,
+        protected_or_managed: inputs.protected_or_managed,
+    })
+}
+
+pub fn pack_authority_write_collection_admitted(
+    pack_authority: bool,
+    ownership: PackCollectionOwnership,
+) -> bool {
+    pack_authority
+        && !ownership.protected_or_managed
+        && !ownership.owned_by_other_pack
+        && (!ownership.pre_existing || ownership.owned_by_this_pack)
 }
 
 /// Lean `SelfConfig.keepsGrants`; `stored` is `None` when no document is
@@ -270,6 +332,57 @@ mod lean_bound_tests {
         };
         gents_lean_vocab::families::contracts_policy_grant_bound::replay(|i| {
             grants(i.candidate_policy).bounded_by(&grants(i.stored_policy), &grants(i.held_policy))
+        });
+    }
+
+    #[test]
+    fn contracts_pack_collection_fact_derivation_matches_lean() {
+        use gents_lean_vocab::families::contracts_pack_collection_fact_derivation as family;
+        family::replay(|i| {
+            derive_pack_collection_fact(PackCollectionInputs {
+                declared_by_this_pack: i.declared_by_this_pack,
+                published_by_this_pack_in_this_install: i.published_by_this_pack_in_this_install,
+                already_live_before_install: i.already_live_before_install,
+                recorded_introduced_by_this_pack: i.recorded_introduced_by_this_pack,
+                recorded_declared_by_other_pack: i.recorded_declared_by_other_pack,
+                published_by_other_pack_in_same_graph: i.published_by_other_pack_in_same_graph,
+                protected_or_managed: i.protected_or_managed,
+            })
+            .map(|fact| family::PackCollectionFactWire {
+                pre_existing: fact.pre_existing,
+                owned_by_this_pack: fact.owned_by_this_pack,
+                owned_by_other_pack: fact.owned_by_other_pack,
+                protected_or_managed: fact.protected_or_managed,
+            })
+        });
+    }
+
+    #[test]
+    fn contracts_pack_authority_write_grant_bound_matches_lean() {
+        gents_lean_vocab::families::contracts_pack_authority_write_grant_bound::replay(|i| {
+            let collection = "TripPlace";
+            let make_grants = |has_write: bool, pack_authority: bool| OperatorGrants {
+                pack_authority,
+                write_collections: if has_write {
+                    BTreeSet::from([collection.to_owned()])
+                } else {
+                    BTreeSet::new()
+                },
+                ..Default::default()
+            };
+            let candidate = make_grants(i.candidate_write, false);
+            let stored = make_grants(i.stored_write, false);
+            let held = make_grants(i.held_write, i.held_pack_authority);
+            let effective = held.for_pack_install(std::iter::once((
+                collection,
+                PackCollectionOwnership {
+                    pre_existing: i.pre_existing,
+                    owned_by_this_pack: i.owned_by_this_pack,
+                    owned_by_other_pack: i.owned_by_other_pack,
+                    protected_or_managed: i.protected_or_managed,
+                },
+            )));
+            candidate.bounded_by(&stored, &effective)
         });
     }
 
