@@ -58,8 +58,9 @@ pub(crate) async fn open(
         let cwd = cwd.clone().filter(|cwd| cwd.is_absolute());
         gents_shell::resume::Resume::new(exe, home.clone(), cwd)
     });
+    // The runtime records no tool root another process can read, so the home's own setting
+    // stands for it.
     let tool_root = config.tool_root.map(PathBuf::from);
-    let launch = launch_folder(cwd.as_deref(), tool_root.as_deref());
     let continued = match (&session, &work) {
         (Some(session), Ok(work)) => {
             source::request_folder(&work.access(), &config.node_did, session, false)
@@ -72,15 +73,18 @@ pub(crate) async fn open(
         }
         _ => None,
     };
-    // Where the agent works: the continued session's folder, else the start folder messages name.
-    // The runtime records no tool root another process can read, so the home's own setting
-    // stands for it.
-    let tree = continued
-        .map(PathBuf::from)
-        .filter(|folder| folder.is_absolute() && folder.is_dir())
-        .or_else(|| launch.as_ref().map(PathBuf::from))
-        .or(tool_root)
-        .or_else(|| cwd.clone());
+    let start = cwd.clone();
+    let (launch, tree) = nuclei::task::spawn_blocking(move || {
+        let launch = launch_folder(start.as_deref(), tool_root.as_deref());
+        let tree = continued
+            .map(PathBuf::from)
+            .filter(|folder| folder.is_absolute() && folder.is_dir())
+            .or_else(|| launch.as_ref().map(PathBuf::from))
+            .or(tool_root)
+            .or(start);
+        (launch, tree)
+    })
+    .await;
     // herdr-core shows this process's folder as the OS reports it. After this point only a
     // folder typed into "Add a folder" resolves against it: `home` is already absolute
     // (`home_choice`), and the only `current_dir()` read is above.

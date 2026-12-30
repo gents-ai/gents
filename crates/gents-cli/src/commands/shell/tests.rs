@@ -1412,6 +1412,9 @@ async fn a_session_opened_from_the_list_is_not_moved_to_the_start_folder() {
     let node = ChatNode::new().await;
     worked_in(&node, "own", Some("/tool/own")).await;
     worked_in(&node, "bare", None).await;
+    worked_in(&node, "folded", Some("/tool/own")).await;
+    // A steer folded into a turn is newer than it and may name no folder.
+    ran(&node, "folded", "steer", "superseded", None).await;
     let agent = did("a");
     let launch = Launch {
         folder: Some("/tool/project"),
@@ -1419,7 +1422,11 @@ async fn a_session_opened_from_the_list_is_not_moved_to_the_start_folder() {
     };
     let shell = open_shell_with(Ok(node.work()), launch);
 
-    for (session, folder) in [("own", Some("/tool/own")), ("bare", None)] {
+    for (session, folder) in [
+        ("own", Some("/tool/own")),
+        ("bare", None),
+        ("folded", Some("/tool/own")),
+    ] {
         let next = send(0, Some(session), &agent, "more");
         let named = sent_folder(&shell, &node, next).await;
         assert_eq!(named.as_deref(), folder, "{session}");

@@ -3565,7 +3565,8 @@ async fn submit(
 }
 
 /// The folder of `session`'s latest request, or of its running one: `None` without such a request,
-/// `Some(None)` when it names no folder.
+/// `Some(None)` when it names no folder. A superseded request is neither: a steer folded into a
+/// turn is newer than it and may name none.
 pub(super) async fn request_folder(
     access: &ConfigAccess,
     node: &str,
@@ -3573,26 +3574,26 @@ pub(super) async fn request_folder(
     running: bool,
 ) -> anyhow::Result<Option<Option<String>>> {
     use gents_protocol::document_query::{
-        fields::agent_request as fields, filed_under_session, Direction, Filter, Query, Selection,
+        fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
     };
-    let mut query = Query::select(Selection::doc_id().field(fields::INPUT))
+    let counts: fn(RequestLifecycleState) -> bool = if running {
+        |state| RequestLifecycleState::unsettled_execution().any(|unsettled| unsettled == state)
+    } else {
+        |state| state != RequestLifecycleState::Superseded
+    };
+    let latest =
+        gents_session::session::load_latest_request_in_state(access, node, session, counts).await?;
+    let Some(latest) = latest else {
+        return Ok(None);
+    };
+    let query = Query::select(Selection::doc_id().field(fields::INPUT))
         .filter(Filter::eq(fields::NODE_DID, node))
-        .filter(Filter::eq(fields::SESSION_ID, session))
         .filter(filed_under_session(node, session))
-        .filter(Filter::eq(fields::PURPOSE, "normal"));
-    if running {
-        query = query.filter(Filter::any_of(
-            fields::LIFECYCLE_STATE,
-            RequestLifecycleState::unsettled_execution().map(RequestLifecycleState::as_str),
-        ));
-    }
-    let query = query.order_by(fields::CREATED_AT, Direction::Desc).limit(1);
+        .filter(Filter::eq(fields::REQUEST_ID, &latest.observed.request_id));
     let response = access.read(&query.render()).await?;
-    let rows = response["data"]["AgentRequest"].as_array();
-    let rows = anyhow::Context::context(rows, "request folder query omitted its rows")?;
-    Ok(rows
-        .first()
-        .map(|row| row["input"]["cwd"].as_str().map(str::to_owned)))
+    let row = response["data"]["AgentRequest"].get(0);
+    let row = anyhow::Context::context(row, "request folder query omitted its row")?;
+    Ok(Some(row["input"]["cwd"].as_str().map(str::to_owned)))
 }
 
 /// The goal's first request, signed by this CLI's User. The goal owner commits it with the goal
