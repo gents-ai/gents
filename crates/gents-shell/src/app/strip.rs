@@ -9,6 +9,13 @@ use crate::source::{MenuAct, MenuRow, QueueChange, Queued};
 use rapidhash::RapidHashSet;
 use ratatui::text::Span;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unsent {
+    pub request: String,
+    pub text: String,
+    pub reason: String,
+}
+
 /// A row of the strip as drawn, top to bottom.
 pub(crate) enum StripRow<'a> {
     Running(&'a Running),
@@ -16,8 +23,7 @@ pub(crate) enum StripRow<'a> {
     Finished(Vec<&'a Running>),
     /// A message the runtime holds, and whether it runs next.
     Queued(&'a Queued, bool),
-    /// A message that was not sent: its request and text.
-    Unsent(&'a str, &'a str),
+    Unsent(&'a Unsent),
 }
 
 /// What a strip row is, held across updates.
@@ -37,7 +43,7 @@ impl StripRow<'_> {
             StripRow::Running(row) => StripKey::Running(row.opens.clone()),
             StripRow::Finished(_) => StripKey::Finished,
             StripRow::Queued(entry, _) => StripKey::Queued(entry.request_doc_id.clone()),
-            StripRow::Unsent(request, _) => StripKey::Unsent(request.to_string()),
+            StripRow::Unsent(message) => StripKey::Unsent(message.request.clone()),
         }
     }
 
@@ -51,7 +57,7 @@ impl StripRow<'_> {
             }
             (StripRow::Queued(entry, _), StripKey::Queued(doc)) => entry.request_doc_id == *doc,
             (StripRow::Queued(entry, _), StripKey::Unsent(request)) => entry.request_id == *request,
-            (StripRow::Unsent(shown, _), StripKey::Unsent(request)) => shown == request,
+            (StripRow::Unsent(message), StripKey::Unsent(request)) => message.request == *request,
             _ => false,
         }
     }
@@ -82,8 +88,7 @@ impl Tab {
         }
         let queued = self.queued.iter().enumerate();
         strip.extend(queued.map(|(at, entry)| StripRow::Queued(entry, at == 0)));
-        let unsent = self.unsent.iter();
-        strip.extend(unsent.map(|(request, text)| StripRow::Unsent(request, text)));
+        strip.extend(self.unsent.iter().map(StripRow::Unsent));
         strip
     }
 
@@ -135,8 +140,8 @@ impl App {
             Some(StripRow::Queued(entry, _)) => {
                 return self.ask(clip(first_line(&entry.text), room), queued_rows(entry));
             }
-            Some(StripRow::Unsent(request, text)) => {
-                let request = request.to_string();
+            Some(StripRow::Unsent(message)) => {
+                let request = message.request.clone();
                 let rows = vec![
                     menu_row(
                         " retry",
@@ -147,7 +152,7 @@ impl App {
                     ),
                     menu_row(" discard", Tone::Plain, MenuAct::DiscardSend { request }),
                 ];
-                return self.ask(clip(first_line(text), room), rows);
+                return self.ask(clip(first_line(&message.text), room), rows);
             }
             None => return,
         };
@@ -236,7 +241,7 @@ fn queued_rows(entry: &Queued) -> Vec<MenuRow> {
     rows
 }
 
-fn first_line(text: &str) -> &str {
+pub(crate) fn first_line(text: &str) -> &str {
     text.lines().next().unwrap_or_default()
 }
 

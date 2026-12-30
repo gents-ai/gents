@@ -259,7 +259,7 @@ impl Intent {
             Self::Send { tab, request, .. } => {
                 return Some(Update::StartFailed {
                     tab,
-                    message: NOT_SENT.to_string(),
+                    message: "The runtime source could not take the message.".to_string(),
                     request: Some(request),
                 });
             }
