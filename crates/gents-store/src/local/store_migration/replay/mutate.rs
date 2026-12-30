@@ -4,6 +4,7 @@ use defra_node::Node as EmbeddedNode;
 use rapidhash::RapidHashMap;
 use serde_json::{json, Map, Value};
 
+use super::stage::StagedMigrationWriteCap;
 use super::DerivedAgentEntry;
 use crate::config_client::ConfigAccess;
 use crate::graphql::{document_composite_version, escape_graphql_string, mutation_documents};
@@ -14,6 +15,7 @@ use crate::local::store_migration::{AcpProvider, Result, StoreMigrationError};
 pub(super) async fn execute_mutation_as(
     staged: &Arc<EmbeddedNode>,
     provider: AcpProvider,
+    write_cap: Option<StagedMigrationWriteCap>,
     nac_owner: &identity::Did,
     owner_did: &identity::Did,
     actor_class: ActorClass,
@@ -52,16 +54,31 @@ pub(super) async fn execute_mutation_as(
                 .await
                 .map_err(|error| StoreMigrationError::Replay(error.to_string()))
         }
-        ActorClass::User => ConfigAccess::execute_staged_migration_write_as_actor(
-            staged,
-            nac_owner,
-            owner_did,
-            mutation,
-            variables,
-            "store_migration.user",
-        )
-        .await
-        .map_err(|error| StoreMigrationError::Replay(error.to_string())),
+        ActorClass::User if provider == AcpProvider::Local => {
+            let cap = write_cap.ok_or_else(|| StoreMigrationError::OwnerCustodyRefused {
+                collection: collection_name.to_owned(),
+                doc_id: String::new(),
+                owner_did: owner_did.as_str().to_owned(),
+                verdict: CustodyVerdict::RefuseUserCustodyUnavailable,
+            })?;
+            ConfigAccess::execute_staged_migration_write_as_actor(
+                cap,
+                staged,
+                nac_owner,
+                owner_did,
+                mutation,
+                variables,
+                "store_migration.user",
+            )
+            .await
+            .map_err(|error| StoreMigrationError::Replay(error.to_string()))
+        }
+        ActorClass::User => Err(StoreMigrationError::OwnerCustodyRefused {
+            collection: collection_name.to_owned(),
+            doc_id: String::new(),
+            owner_did: owner_did.as_str().to_owned(),
+            verdict: CustodyVerdict::RefuseUserCustodyUnavailable,
+        }),
         ActorClass::Node => {
             ConfigAccess::transact_local_write::<_, crate::config_client::ConfigClientError, _>(
                 staged,
@@ -77,7 +94,14 @@ pub(super) async fn execute_mutation_as(
             .map_err(|error| StoreMigrationError::Replay(error.to_string()))
         }
         ActorClass::ExternalActor if provider == AcpProvider::Local => {
+            let cap = write_cap.ok_or_else(|| StoreMigrationError::OwnerCustodyRefused {
+                collection: collection_name.to_owned(),
+                doc_id: String::new(),
+                owner_did: owner_did.as_str().to_owned(),
+                verdict: CustodyVerdict::RefuseExternalOwnerUnreachable,
+            })?;
             ConfigAccess::execute_staged_migration_write_as_actor(
+                cap,
                 staged,
                 nac_owner,
                 owner_did,
@@ -101,6 +125,7 @@ pub(super) async fn execute_mutation_as(
 pub(super) async fn create_document_as(
     staged: &Arc<EmbeddedNode>,
     provider: AcpProvider,
+    write_cap: Option<StagedMigrationWriteCap>,
     nac_owner: &identity::Did,
     owner_did: &identity::Did,
     actor_class: ActorClass,
@@ -121,6 +146,7 @@ pub(super) async fn create_document_as(
     let response = execute_mutation_as(
         staged,
         provider,
+        write_cap,
         nac_owner,
         owner_did,
         actor_class,

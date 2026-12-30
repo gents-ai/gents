@@ -1,144 +1,23 @@
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use defra_core::RequestContext;
 use defra_node::Node as EmbeddedNode;
-use gents_protocol::schemas::BuiltInPolicy;
 use rapidhash::{RapidHashMap, RapidHashSet};
 use serde_json::{json, Map, Value};
 
-use super::acp_replay::re_register_relationships_phase1;
 use super::mutate::{create_document_as, execute_mutation_as};
 use super::ownership::classify_actor_class;
 use super::phase1::Phase1Context;
 use super::remap::RemapTable;
-use super::{DerivedAgentEntry, PendingAcpRelationship, ResolvedCustomCollection, ResolvedDoc};
-use crate::graphql::{document_composite_version, mutation_documents};
+use super::stage::StagedMigrationWriteCap;
+use super::{DerivedAgentEntry, ResolvedDoc};
+use crate::config_client::ConfigAccess;
+use crate::graphql::{document_composite_version, escape_graphql_string, mutation_documents};
 use crate::local::store_migration::attachments::ExtractedAttachment;
 use crate::local::store_migration::catalog::{
     check_migrated_create, edges_for_collection, gated_resource_spec, Collection, ParentField,
 };
 use crate::local::store_migration::deployment::ActorClass;
-use crate::local::store_migration::export::{
-    collection_version_to_sdl, find_matching_policy_counter, policy_to_yaml,
-};
 use crate::local::store_migration::{AcpProvider, Result, StoreMigrationError};
-use crate::node_scope::ContextCalls as _;
-
-pub(super) async fn replay_custom_collections(
-    ctx: &mut Phase1Context<'_>,
-    custom_collections: &[ResolvedCustomCollection],
-    remap: &mut RemapTable,
-    pending_acp: &mut Vec<PendingAcpRelationship>,
-) -> Result<()> {
-    let owner_ctx = RequestContext::default().with_identity(Some(ctx.nac_owner.to_string()));
-    let custom_policy_map = register_custom_policies(ctx, &owner_ctx).await?;
-    for col in custom_collections {
-        let sdl = collection_version_to_sdl(
-            &col.schema,
-            ctx.source_policy_ids,
-            ctx.target_ids,
-            &custom_policy_map,
-        )?;
-        let created = ctx
-            .staged
-            .add_collection_as(&owner_ctx, &sdl)
-            .await
-            .map_err(|error| StoreMigrationError::CustomCollection {
-                collection: col.schema.name.clone(),
-                reason: error.to_string(),
-            })?;
-        let cv = created
-            .into_iter()
-            .find(|c| c.name == col.schema.name)
-            .ok_or_else(|| StoreMigrationError::CustomCollection {
-                collection: col.schema.name.clone(),
-                reason: "staged node did not register custom collection".to_owned(),
-            })?;
-        ctx.target_schemas.insert(cv.name.clone(), cv.clone());
-        for doc in &col.docs {
-            let fields = ctx.spill.read_fields(doc.doc.fields_spill)?;
-            let mut input = Map::new();
-            for (k, v) in fields {
-                if !v.is_null() {
-                    input.insert(k, v);
-                }
-            }
-            let (new_id, _, _) = create_document_as(
-                ctx.staged,
-                ctx.provider,
-                ctx.nac_owner,
-                &doc.owner_did,
-                doc.actor_class,
-                ctx.derived_agents,
-                &cv.name,
-                input,
-                false,
-            )
-            .await?;
-            remap.custom_docs.insert(
-                doc.doc.old_doc_id.clone(),
-                (cv.name.clone(), new_id.clone()),
-            );
-            re_register_relationships_phase1(
-                ctx.staged,
-                &doc.owner_did,
-                &cv,
-                &new_id,
-                &doc.doc.relationships,
-                remap,
-                pending_acp,
-            )
-            .await?;
-        }
-    }
-    Ok(())
-}
-
-async fn register_custom_policies(
-    ctx: &Phase1Context<'_>,
-    owner_ctx: &RequestContext,
-) -> Result<BTreeMap<String, String>> {
-    let mut mapped = BTreeMap::new();
-    for (old_id, policy) in ctx.custom_policies {
-        let is_builtin = [
-            ("household", BuiltInPolicy::Household),
-            ("client_journal", BuiltInPolicy::ClientJournal),
-            ("tool_file_change", BuiltInPolicy::ToolFileChange),
-        ]
-        .iter()
-        .any(|(key, builtin)| {
-            old_id == ctx.target_ids.id(*builtin)
-                || ctx
-                    .source_policy_ids
-                    .get(*key)
-                    .is_some_and(|known| known == old_id)
-        });
-        if is_builtin {
-            continue;
-        }
-        let yaml = policy_to_yaml(policy)?;
-        let new_id = if let Some(counter) = find_matching_policy_counter(&yaml, old_id) {
-            ctx.staged
-                .add_dac_policy_with_counter_as(owner_ctx, &yaml, counter)
-                .await
-        } else {
-            ctx.staged.add_dac_policy_as(owner_ctx, &yaml).await
-        }
-        .map_err(|error| StoreMigrationError::CustomCollection {
-            collection: policy.name.clone(),
-            reason: format!("registering custom policy {old_id}: {error}"),
-        })?;
-        tracing::info!(
-            policy_name = %policy.name,
-            old_id,
-            new_id = %new_id,
-            "registered custom pack DAC policy on staged store"
-        );
-        mapped.insert(old_id.clone(), new_id);
-    }
-    Ok(mapped)
-}
 
 pub(super) async fn verify_create_gate_preflight(
     staged: &Arc<EmbeddedNode>,
@@ -205,6 +84,7 @@ pub(super) async fn replay_tool_file_content(
         return create_document_as(
             ctx.staged,
             ctx.provider,
+            ctx.write_cap,
             ctx.nac_owner,
             &entry.owner_did,
             entry.actor_class,
@@ -215,8 +95,12 @@ pub(super) async fn replay_tool_file_content(
         )
         .await;
     }
-    base_input.remove("text");
-    base_input.remove("blob");
+    let expected_text = base_input
+        .remove("text")
+        .and_then(|v| v.as_str().map(str::to_owned));
+    let expected_blob = base_input
+        .remove("blob")
+        .and_then(|v| v.as_str().map(str::to_owned));
     let (v0_text, v0_blob) = ctx.spill.read_tool_file_version(versions[0].spill)?;
     if let Some(t) = v0_text {
         base_input.insert("text".to_owned(), Value::String(t));
@@ -227,6 +111,7 @@ pub(super) async fn replay_tool_file_content(
     let (new_id, mut last_cid, _) = create_document_as(
         ctx.staged,
         ctx.provider,
+        ctx.write_cap,
         ctx.nac_owner,
         &entry.owner_did,
         entry.actor_class,
@@ -261,6 +146,7 @@ pub(super) async fn replay_tool_file_content(
         let cid = update_tool_file_version(
             ctx.staged,
             ctx.provider,
+            ctx.write_cap,
             ctx.nac_owner,
             &entry.owner_did,
             entry.actor_class,
@@ -274,13 +160,66 @@ pub(super) async fn replay_tool_file_content(
             .insert(ver.old_cid.clone(), cid.clone());
         last_cid = Some(cid);
     }
+    verify_tool_file_current_content(
+        ctx.staged,
+        &entry.owner_did,
+        &new_id,
+        expected_text.as_deref(),
+        expected_blob.as_deref(),
+    )
+    .await?;
     Ok((new_id, last_cid, None))
+}
+
+async fn verify_tool_file_current_content(
+    staged: &Arc<EmbeddedNode>,
+    owner_did: &identity::Did,
+    new_doc_id: &str,
+    expected_text: Option<&str>,
+    expected_blob: Option<&str>,
+) -> Result<()> {
+    let query = format!(
+        r#"{{ ToolFileContent(docID: ["{}"]) {{ _docID text blob }} }}"#,
+        escape_graphql_string(new_doc_id)
+    );
+    let resp = ConfigAccess::transact_local_readonly(
+        staged,
+        Some(owner_did.clone()),
+        "store_migration.verify_tool_file",
+        |txn| {
+            let query = query.clone();
+            Box::pin(async move {
+                let mut resp = txn.execute(&query).await?;
+                txn.retain_rows_owned_by_actor(&mut resp, "ToolFileContent")
+                    .await?;
+                Ok::<_, crate::config_client::ConfigClientError>(resp)
+            })
+        },
+    )
+    .await
+    .map_err(|error| StoreMigrationError::Replay(error.to_string()))?;
+    let rows = gents_protocol::graphql::graphql_rows_from_response(&resp, "ToolFileContent");
+    if rows.len() != 1 {
+        return Err(StoreMigrationError::Replay(format!(
+            "ToolFileContent readback for {new_doc_id} returned {} rows (expected 1)",
+            rows.len()
+        )));
+    }
+    let actual_text = rows[0].get("text").and_then(Value::as_str);
+    let actual_blob = rows[0].get("blob").and_then(Value::as_str);
+    if actual_text != expected_text || actual_blob != expected_blob {
+        return Err(StoreMigrationError::Replay(format!(
+            "ToolFileContent {new_doc_id} replayed head diverged from exported current content"
+        )));
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
 async fn update_tool_file_version(
     staged: &Arc<EmbeddedNode>,
     provider: AcpProvider,
+    write_cap: Option<StagedMigrationWriteCap>,
     nac_owner: &identity::Did,
     owner_did: &identity::Did,
     actor_class: ActorClass,
@@ -293,6 +232,7 @@ async fn update_tool_file_version(
     let response = execute_mutation_as(
         staged,
         provider,
+        write_cap,
         nac_owner,
         owner_did,
         actor_class,
@@ -307,6 +247,12 @@ async fn update_tool_file_version(
         .ok_or_else(|| {
             StoreMigrationError::Replay("ToolFileContent update returned no rows".to_owned())
         })?;
+    if rows.len() != 1 {
+        return Err(StoreMigrationError::Replay(format!(
+            "ToolFileContent update returned {} rows (expected 1)",
+            rows.len()
+        )));
+    }
     let commit = document_composite_version(&rows[0], "ToolFileContent")
         .map_err(|e| StoreMigrationError::Replay(e.to_string()))?
         .ok_or_else(|| {
@@ -367,6 +313,7 @@ pub(super) async fn insert_extracted_attachments(
         let _ = create_document_as(
             ctx.staged,
             ctx.provider,
+            ctx.write_cap,
             ctx.nac_owner,
             &owner,
             actor_class,

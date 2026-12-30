@@ -53,7 +53,8 @@ fn store_migration_contract_matches_lean_model() {
     families::store_migration_classify_promoted_journal::replay(|input| {
         classify_promoted_journal(
             input.matches_target,
-            input.matches_older_source,
+            input.manifest_matches_promoted_journal,
+            input.prior_target_verified,
             input.valid_hop,
             input.stage_exists,
         )

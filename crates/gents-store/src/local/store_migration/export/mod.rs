@@ -21,17 +21,25 @@ use crate::node_scope::ContextCalls as _;
 
 mod custom_policy;
 mod custom_schema;
+mod custom_schema_parity;
+mod ephemeral;
 mod meta;
 mod nac_grants;
 mod reader;
 mod spill;
-pub(crate) use custom_policy::{find_matching_policy_counter, policy_to_yaml};
+pub(crate) use custom_policy::{
+    find_matching_policy_yaml_and_counter, policies_structurally_equal, policy_to_yaml,
+};
 pub(crate) use custom_schema::collection_version_to_sdl;
-pub use custom_schema::ToolFileVersion;
+pub(crate) use custom_schema_parity::verify_custom_schema_parity;
+pub use ephemeral::ToolFileVersion;
 pub use meta::DocIndexMeta;
 use nac_grants::{collect_extra_nac_grants, harvest_actor_dids};
-use reader::{fetch_row_chunk, list_collection_doc_ids, read_doc_acp, selectable_field_names};
-use spill::SpillWriter;
+use reader::{
+    export_custom_rows, fetch_row_chunk, list_collection_doc_ids, read_doc_acp,
+    selectable_field_names,
+};
+pub(crate) use spill::SpillWriter;
 pub use spill::{SpillHandle, SpillStore};
 
 const EXPORT_BATCH_SIZE: usize = 64;
@@ -71,6 +79,7 @@ pub struct SourceSnapshot {
     pub custom_collections: Vec<ExportedCustomCollection>,
     pub custom_policies: BTreeMap<String, acp::Policy>,
     pub tool_file_versions: RapidHashMap<String, Vec<ToolFileVersion>>,
+    pub source_doc_counts: RapidHashMap<String, usize>,
     pub dropped_collection_counts: RapidHashMap<String, usize>,
     pub extra_nac_grants: RapidHashMap<String, Vec<String>>,
     pub spill: SpillStore,
@@ -118,7 +127,7 @@ pub async fn export_source_snapshot(
                     .await
                     .map_err(|error| StoreMigrationError::Export(error.to_string()))?,
             );
-            let exported = export_from_node(&node, &source_ref, &node_did, spill_path).await;
+            let exported = export_from_node(&node, &source_ref, &node_did, &key, spill_path).await;
             let shutdown = node.shutdown().await;
             drop(node);
             let _ = crate::local::home::wait_for_engine_release(&open_path).await;
@@ -148,6 +157,7 @@ async fn export_from_node(
     node: &Arc<EmbeddedNode>,
     source_data: &Path,
     node_did: &str,
+    store_key: &StoreKey,
     spill_path: std::path::PathBuf,
 ) -> Result<SourceSnapshot> {
     let nac_owner = node
@@ -175,9 +185,10 @@ async fn export_from_node(
     let mut state = ExportState {
         durable_docs: Vec::new(),
         tool_file_versions: RapidHashMap::new(),
+        source_doc_counts: RapidHashMap::new(),
         observed_actors: BTreeSet::new(),
         export_index: 0,
-        spill: SpillWriter::create(spill_path)?,
+        spill: SpillWriter::create(spill_path, store_key)?,
     };
     let mut custom_collections = Vec::new();
     let mut custom_policies: BTreeMap<String, acp::Policy> = BTreeMap::new();
@@ -206,10 +217,13 @@ async fn export_from_node(
                     }
                 }
             }
+            let custom_idx = 0x8000_0000u32 | (custom_collections.len() as u32);
             let docs = export_custom_rows(
                 node,
                 &nac_owner,
                 cv,
+                custom_idx,
+                &mut state.source_doc_counts,
                 &mut state.observed_actors,
                 &mut state.spill,
             )
@@ -225,7 +239,7 @@ async fn export_from_node(
                 export_collection_rows(node, &nac_owner, collection, cv, &mut state).await?;
             }
             CollectionDisposition::EphemeralDrop => {
-                let count = custom_schema::check_unsettled_ephemeral(
+                let count = ephemeral::check_unsettled_ephemeral(
                     node,
                     &nac_owner,
                     source_data,
@@ -266,6 +280,7 @@ async fn export_from_node(
         custom_collections,
         custom_policies,
         tool_file_versions: state.tool_file_versions,
+        source_doc_counts: state.source_doc_counts,
         dropped_collection_counts,
         extra_nac_grants,
         spill,
@@ -275,6 +290,7 @@ async fn export_from_node(
 struct ExportState {
     durable_docs: Vec<ExportedDocument>,
     tool_file_versions: RapidHashMap<String, Vec<ToolFileVersion>>,
+    source_doc_counts: RapidHashMap<String, usize>,
     observed_actors: BTreeSet<String>,
     export_index: usize,
     spill: SpillWriter,
@@ -288,6 +304,9 @@ async fn export_collection_rows(
     state: &mut ExportState,
 ) -> Result<()> {
     let doc_ids = list_collection_doc_ids(node, nac_owner, &cv.name).await?;
+    state
+        .source_doc_counts
+        .insert(collection.sdl_name().to_owned(), doc_ids.len());
     if doc_ids.is_empty() {
         return Ok(());
     }
@@ -297,6 +316,8 @@ async fn export_collection_rows(
         cv.name
     );
     let acp = node.document_acp();
+    let col_idx = collection as u32;
+    let mut exported = 0usize;
 
     for chunk in doc_ids.chunks(EXPORT_BATCH_SIZE) {
         let rows = fetch_row_chunk(node, nac_owner, &cv.name, &query, chunk).await?;
@@ -310,14 +331,15 @@ async fn export_collection_rows(
                 &mut state.observed_actors,
             );
             let meta = DocIndexMeta::from_fields(collection, &fields);
-            let fields_spill = state.spill.append_fields(&fields)?;
+            let fields_spill = state.spill.append_fields(col_idx, &fields)?;
             drop(fields);
             if collection == Collection::ToolFileContent {
-                let versions = custom_schema::export_tool_file_versions(
+                let versions = ephemeral::export_tool_file_versions(
                     node,
                     nac_owner,
                     &cv.name,
                     &old_doc_id,
+                    col_idx,
                     &mut state.spill,
                 )
                 .await?;
@@ -337,46 +359,15 @@ async fn export_collection_rows(
                 export_index: state.export_index,
             });
             state.export_index += 1;
+            exported += 1;
         }
+    }
+    if exported != doc_ids.len() {
+        return Err(StoreMigrationError::Export(format!(
+            "collection {} exported {exported} docs, expected {}",
+            cv.name,
+            doc_ids.len()
+        )));
     }
     Ok(())
-}
-
-async fn export_custom_rows(
-    node: &Arc<EmbeddedNode>,
-    nac_owner: &identity::Did,
-    cv: &CollectionVersion,
-    observed_actors: &mut BTreeSet<String>,
-    spill: &mut SpillWriter,
-) -> Result<Vec<ExportedCustomDocument>> {
-    let doc_ids = list_collection_doc_ids(node, nac_owner, &cv.name).await?;
-    if doc_ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    let selection = selectable_field_names(cv).join(" ");
-    let query = format!(
-        "query($ids: [ID!]) {{ {}(docID: $ids) {{ {selection} }} }}",
-        cv.name
-    );
-    let acp = node.document_acp();
-    let mut docs = Vec::with_capacity(doc_ids.len());
-
-    for chunk in doc_ids.chunks(EXPORT_BATCH_SIZE) {
-        let rows = fetch_row_chunk(node, nac_owner, &cv.name, &query, chunk).await?;
-        for (old_doc_id, fields) in rows {
-            let (owner_did, source_resource, relationships) =
-                read_doc_acp(acp.as_ref(), nac_owner, cv, &old_doc_id).await?;
-            harvest_actor_dids(&fields, &owner_did, &relationships, observed_actors);
-            let fields_spill = spill.append_fields(&fields)?;
-            docs.push(ExportedCustomDocument {
-                collection_name: cv.name.clone(),
-                old_doc_id,
-                fields_spill,
-                owner_did,
-                source_resource,
-                relationships,
-            });
-        }
-    }
-    Ok(docs)
 }

@@ -9,12 +9,16 @@ use schema::CollectionVersion;
 use serde_json::Value;
 
 use super::remap::RemapTable;
+use super::verify_acp::{
+    verify_acp_relationship_parity, verify_external_owner_nac_posture,
+    verify_projection_acp_bindings,
+};
 use super::{ResolvedCustomCollection, ResolvedDoc};
 use crate::config_client::ConfigAccess;
 use crate::local::backend_protection::{require_runtime_may_start, validate_policy_binding};
 use crate::local::store_migration::catalog::Collection;
 use crate::local::store_migration::verify::VerifyChecks;
-use crate::local::store_migration::Result;
+use crate::local::store_migration::{Result, StoreMigrationError};
 use crate::node_scope::ContextCalls as _;
 
 pub(super) struct VerificationInput<'a> {
@@ -24,6 +28,8 @@ pub(super) struct VerificationInput<'a> {
     pub(super) ordered_docs: &'a [ResolvedDoc],
     pub(super) custom_collections: &'a [ResolvedCustomCollection],
     pub(super) expected_counts: &'a BTreeMap<String, usize>,
+    pub(super) extra_nac_grants: &'a RapidHashMap<String, Vec<String>>,
+    pub(super) external_owners: &'a BTreeSet<String>,
     pub(super) remap: &'a RemapTable,
     pub(super) target_schemas: &'a RapidHashMap<String, CollectionVersion>,
     pub(super) target_ids: &'a HomePolicyIds,
@@ -39,9 +45,11 @@ pub(super) async fn run_pre_seal_verification(
         crate::schema::catalog::validate_existing_schema(input.staged, input.target_ids)
             .await
             .is_ok();
+    let bindings_ok = verify_projection_acp_bindings(input.staged, input.nac_owner).await?;
     let counts_ok = verify_doc_counts(input.staged, input.nac_owner, input.expected_counts).await;
     let rels_ok = verify_acp_relationship_parity(input).await;
-    let read_ok = verify_acp_read_probe(input.staged, input.nac_owner, input.expected_counts).await;
+    let read_ok =
+        verify_acp_read_probe(input.staged, input.nac_owner, input.expected_counts).await?;
     let identity_ok = verify_identity_parity(
         input.staged,
         input.nac_owner,
@@ -50,22 +58,30 @@ pub(super) async fn run_pre_seal_verification(
     )
     .await;
     let write_ok = verify_nac_write_posture(input.staged, input.nac_owner, input.node_did).await;
+    let ext_nac_ok = verify_external_owner_nac_posture(
+        input.staged,
+        input.extra_nac_grants,
+        input.external_owners,
+    )
+    .await?;
     tracing::info!(
         policy_ok,
         schema_ok,
+        bindings_ok,
         counts_ok,
         rels_ok,
         read_ok,
         identity_ok,
         write_ok,
+        ext_nac_ok,
         "completed pre-seal verification gates"
     );
     Ok(VerifyChecks {
         doc_count_parity: counts_ok,
         identity_did_parity: identity_ok,
         acp_read_probe: read_ok && rels_ok,
-        acp_write_probe: write_ok,
-        schema_compatible: policy_ok && schema_ok,
+        acp_write_probe: write_ok && ext_nac_ok,
+        schema_compatible: policy_ok && schema_ok && bindings_ok,
         ..VerifyChecks::default()
     })
 }
@@ -134,30 +150,34 @@ async fn verify_acp_read_probe(
     staged: &Arc<EmbeddedNode>,
     nac_owner: &identity::Did,
     expected_counts: &BTreeMap<String, usize>,
-) -> bool {
+) -> Result<bool> {
     let outsider_seed = rand::random::<[u8; 32]>();
     let Some(outsider_did) = crypto::ed25519_key_from_seed(&outsider_seed)
         .ok()
         .and_then(|kp| identity::RawIdentity::from_bytes(crypto::KeyType::Ed25519, &kp).ok())
         .and_then(|raw| identity::Identity::did(&raw).ok())
     else {
-        return false;
+        return Ok(false);
     };
     let owner_ctx = RequestContext::default().with_identity(Some(nac_owner.to_string()));
-    let _ = staged
-        .add_nac_actor_relationship_as(
-            &owner_ctx,
-            acp::nac::NodePermission::CollectionGet.as_str(),
-            outsider_did.as_str(),
-        )
-        .await;
-    let _ = staged
-        .add_nac_actor_relationship_as(
-            &owner_ctx,
-            acp::nac::NodePermission::DocumentRead.as_str(),
-            outsider_did.as_str(),
-        )
-        .await;
+    let probe_perms = [
+        acp::nac::NodePermission::CollectionGet,
+        acp::nac::NodePermission::DocumentRead,
+    ];
+    let mut granted = Vec::with_capacity(probe_perms.len());
+    for perm in probe_perms {
+        let existed = staged
+            .add_nac_actor_relationship_as(&owner_ctx, perm.as_str(), outsider_did.as_str())
+            .await
+            .map_err(|error| {
+                StoreMigrationError::Replay(format!(
+                    "granting temporary ACP probe NAC {perm:?}: {error}"
+                ))
+            })?;
+        if !existed {
+            granted.push(perm);
+        }
+    }
     let probe = if expected_counts.get("Node").copied().unwrap_or(0) > 0 {
         Some(("Node", expected_counts["Node"]))
     } else if expected_counts.get("Agent").copied().unwrap_or(0) > 0 {
@@ -196,125 +216,17 @@ async fn verify_acp_read_probe(
             outsider_rows == 0 && owner_rows == expected
         }
     };
-    let _ = staged
-        .delete_nac_actor_relationship_as(
-            &owner_ctx,
-            acp::nac::NodePermission::CollectionGet.as_str(),
-            outsider_did.as_str(),
-        )
-        .await;
-    let _ = staged
-        .delete_nac_actor_relationship_as(
-            &owner_ctx,
-            acp::nac::NodePermission::DocumentRead.as_str(),
-            outsider_did.as_str(),
-        )
-        .await;
-    result
-}
-
-async fn verify_acp_relationship_parity(input: &VerificationInput<'_>) -> bool {
-    let acp = input.staged.document_acp();
-    for entry in input.ordered_docs {
-        let Some(cv) = input.target_schemas.get(entry.doc.collection.sdl_name()) else {
-            return false;
-        };
-        let Some(policy) = cv.policy.as_ref() else {
-            continue;
-        };
-        let Some(mapped) = input.remap.docs.get(&entry.doc.old_doc_id) else {
-            return false;
-        };
-        if !check_doc_rels_present(
-            acp.as_ref(),
-            &entry.owner_did,
-            &policy.id,
-            &policy.resource_name,
-            &mapped.new_doc_id,
-            &entry.doc.relationships,
-            input.remap,
-        )
-        .await
-        {
-            return false;
-        }
-    }
-    for col in input.custom_collections {
-        let Some(cv) = input.target_schemas.get(&col.schema.name) else {
-            return false;
-        };
-        let Some(policy) = cv.policy.as_ref() else {
-            continue;
-        };
-        for doc in &col.docs {
-            let Some((_, new_id)) = input.remap.custom_docs.get(&doc.doc.old_doc_id) else {
-                return false;
-            };
-            if !check_doc_rels_present(
-                acp.as_ref(),
-                &doc.owner_did,
-                &policy.id,
-                &policy.resource_name,
-                new_id,
-                &doc.doc.relationships,
-                input.remap,
-            )
+    for perm in granted {
+        staged
+            .delete_nac_actor_relationship_as(&owner_ctx, perm.as_str(), outsider_did.as_str())
             .await
-            {
-                return false;
-            }
-        }
+            .map_err(|error| {
+                StoreMigrationError::Replay(format!(
+                    "revoking temporary ACP probe NAC {perm:?}: {error}"
+                ))
+            })?;
     }
-    true
-}
-
-async fn check_doc_rels_present(
-    acp: &dyn acp::DocumentACP,
-    owner: &identity::Did,
-    policy_id: &str,
-    resource: &str,
-    new_doc_id: &str,
-    source_rels: &[acp::DocumentRelationship],
-    remap: &RemapTable,
-) -> bool {
-    let expected: BTreeSet<(String, String)> = source_rels
-        .iter()
-        .filter(|r| r.relation != "owner")
-        .map(|r| (r.relation.clone(), remap_subject_str(&r.subject, remap)))
-        .collect();
-    if expected.is_empty() {
-        return true;
-    }
-    let Ok(actual) = acp
-        .list_relationships(owner, policy_id, resource, new_doc_id)
-        .await
-    else {
-        return false;
-    };
-    let observed: BTreeSet<(String, String)> = actual
-        .into_iter()
-        .filter(|r| r.relation != "owner")
-        .map(|r| (r.relation, r.subject))
-        .collect();
-    expected.is_subset(&observed)
-}
-
-fn remap_subject_str(raw: &str, remap: &RemapTable) -> String {
-    if raw == "*" || raw.starts_with("did:") {
-        return raw.to_owned();
-    }
-    let Some((res, rest)) = raw.split_once(':') else {
-        return raw.to_owned();
-    };
-    if rest == "*" {
-        return raw.to_owned();
-    }
-    let (old_id, rel) = match rest.split_once('#') {
-        Some((id, r)) => (id, r),
-        None => (rest, ""),
-    };
-    let new_id = remap.lookup_any(old_id).unwrap_or(old_id);
-    acp::Subject::entity_set(res, new_id, rel).to_string()
+    Ok(result)
 }
 
 async fn verify_nac_write_posture(

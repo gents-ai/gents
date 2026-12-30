@@ -20,7 +20,7 @@ use crate::local::store_migration::export::{
 use crate::local::store_migration::{AcpProvider, Result, StoreMigrationError};
 use crate::node_scope::ContextCalls as _;
 
-const TEMP_EXTERNAL_PERMS: &[acp::nac::NodePermission] = &[
+pub(super) const TEMP_EXTERNAL_PERMS: &[acp::nac::NodePermission] = &[
     acp::nac::NodePermission::CollectionGet,
     acp::nac::NodePermission::DocumentRead,
     acp::nac::NodePermission::DocumentUpdate,
@@ -35,13 +35,18 @@ pub(super) fn derive_managed_agents(
         if doc.collection != Collection::Agent {
             continue;
         }
-        let Some(agent_did) = doc.meta.get("agent_did") else {
-            continue;
-        };
         let doc_node_did = doc.meta.get("node_did").unwrap_or_default();
         if !doc_node_did.is_empty() && doc_node_did != node_identity.did() {
             continue;
         }
+        let Some(agent_did) = doc.meta.get("agent_did").filter(|s| !s.is_empty()) else {
+            return Err(StoreMigrationError::OwnerCustodyRefused {
+                collection: doc.collection_name.clone(),
+                doc_id: doc.old_doc_id.clone(),
+                owner_did: String::new(),
+                verdict: CustodyVerdict::RefuseAgentDerivationMismatch,
+            });
+        };
         let nonce = doc.meta.get("creation_nonce").unwrap_or_default();
         if !is_valid_agent_creation_nonce(nonce) {
             return Err(StoreMigrationError::OwnerCustodyRefused {
@@ -119,9 +124,10 @@ pub(super) fn resolve_batch_ownership(
     derived_agents: &RapidHashMap<String, DerivedAgentEntry>,
     user_custody_held: bool,
     policy: UnreachableOwnerPolicy,
-) -> Result<(Vec<ResolvedDoc>, usize)> {
+) -> Result<(Vec<ResolvedDoc>, usize, RapidHashMap<String, usize>)> {
     let mut resolved = Vec::with_capacity(docs.len());
     let mut quarantined = 0usize;
+    let mut quarantined_by_collection: RapidHashMap<String, usize> = RapidHashMap::new();
     let mut external_preserved = 0usize;
     for doc in docs {
         let owner_did = match doc.owner_did.clone() {
@@ -151,6 +157,9 @@ pub(super) fn resolve_batch_ownership(
             && verdict == CustodyVerdict::RefuseExternalOwnerUnreachable
         {
             quarantined += 1;
+            *quarantined_by_collection
+                .entry(doc.collection.sdl_name().to_owned())
+                .or_default() += 1;
         } else {
             return Err(StoreMigrationError::OwnerCustodyRefused {
                 collection: doc.collection_name,
@@ -166,7 +175,7 @@ pub(super) fn resolve_batch_ownership(
         quarantined,
         "resolved durable document ownership custody"
     );
-    Ok((resolved, quarantined))
+    Ok((resolved, quarantined, quarantined_by_collection))
 }
 
 pub(super) fn resolve_custom_ownership(
@@ -177,9 +186,14 @@ pub(super) fn resolve_custom_ownership(
     derived_agents: &RapidHashMap<String, DerivedAgentEntry>,
     user_custody_held: bool,
     policy: UnreachableOwnerPolicy,
-) -> Result<(Vec<ResolvedCustomCollection>, usize)> {
+) -> Result<(
+    Vec<ResolvedCustomCollection>,
+    usize,
+    RapidHashMap<String, usize>,
+)> {
     let mut out = Vec::with_capacity(collections.len());
     let mut quarantined = 0usize;
+    let mut quarantined_by_collection: RapidHashMap<String, usize> = RapidHashMap::new();
     for col in collections {
         let mut docs = Vec::with_capacity(col.docs.len());
         for doc in col.docs {
@@ -207,6 +221,9 @@ pub(super) fn resolve_custom_ownership(
                 && verdict == CustodyVerdict::RefuseExternalOwnerUnreachable
             {
                 quarantined += 1;
+                *quarantined_by_collection
+                    .entry(col.schema.name.clone())
+                    .or_default() += 1;
             } else {
                 return Err(StoreMigrationError::OwnerCustodyRefused {
                     collection: doc.collection_name,
@@ -221,7 +238,7 @@ pub(super) fn resolve_custom_ownership(
             docs,
         });
     }
-    Ok((out, quarantined))
+    Ok((out, quarantined, quarantined_by_collection))
 }
 
 pub(super) async fn grant_target_nac(
@@ -264,18 +281,22 @@ pub(super) async fn grant_target_nac(
     let nac = staged.nac_manager();
     let mut temp_grants = Vec::new();
     for actor in external_owners {
-        let Ok(actor_did) = identity::Did::new(actor) else {
-            continue;
-        };
+        let actor_did = identity::Did::new(actor).map_err(|error| {
+            StoreMigrationError::Replay(format!("invalid external owner DID {actor}: {error}"))
+        })?;
         for &perm in TEMP_EXTERNAL_PERMS {
-            if nac
+            let already = nac
                 .check_permission(&actor_did, perm)
                 .await
-                .unwrap_or(false)
-            {
+                .map_err(|error| {
+                    StoreMigrationError::Replay(format!(
+                        "checking NAC permission {perm:?} for {actor}: {error}"
+                    ))
+                })?;
+            if already {
                 continue;
             }
-            staged
+            let existed = staged
                 .add_nac_actor_relationship_as(&owner_ctx, perm.as_str(), actor)
                 .await
                 .map_err(|error| {
@@ -283,7 +304,9 @@ pub(super) async fn grant_target_nac(
                         "granting temporary migration NAC {perm:?} to {actor}: {error}"
                     ))
                 })?;
-            temp_grants.push((actor.clone(), perm));
+            if !existed {
+                temp_grants.push((actor.clone(), perm));
+            }
         }
     }
     Ok(temp_grants)

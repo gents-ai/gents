@@ -25,11 +25,24 @@ use crate::local::store_migration::manifest::LegacyStoreManifest;
 use crate::local::store_migration::verify::VerifyChecks;
 use crate::local::store_migration::{AcpProvider, Result, StoreMigrationError};
 
+/// Capability token proving the caller holds an isolated Local-ACP staged
+/// migration node; constructible solely inside this module.
+#[derive(Clone, Copy)]
+pub(crate) struct StagedMigrationWriteCap(());
+
+impl StagedMigrationWriteCap {
+    fn new() -> Self {
+        Self(())
+    }
+}
+
 pub(super) struct StageBuildInput<'a> {
     pub(super) stage: &'a Path,
     pub(super) manifest: &'a LegacyStoreManifest,
     pub(super) provider: AcpProvider,
     pub(super) nac_owner: &'a identity::Did,
+    pub(super) source_doc_counts: &'a RapidHashMap<String, usize>,
+    pub(super) quarantined_counts: &'a RapidHashMap<String, usize>,
     pub(super) extra_nac_grants: &'a RapidHashMap<String, Vec<String>>,
     pub(super) ordered_docs: &'a [ResolvedDoc],
     pub(super) custom_collections: &'a [ResolvedCustomCollection],
@@ -44,23 +57,51 @@ pub(super) struct StageBuildInput<'a> {
 }
 
 fn compute_independent_expected_counts(
+    source_doc_counts: &RapidHashMap<String, usize>,
+    quarantined_counts: &RapidHashMap<String, usize>,
     ordered_docs: &[ResolvedDoc],
     custom_collections: &[ResolvedCustomCollection],
     inserted_attachments: usize,
-) -> BTreeMap<String, usize> {
+) -> Result<BTreeMap<String, usize>> {
     let mut expected: BTreeMap<String, usize> = BTreeMap::new();
+    for (col_name, &source_count) in source_doc_counts {
+        let quarantined = quarantined_counts.get(col_name).copied().unwrap_or(0);
+        let surviving = source_count.checked_sub(quarantined).ok_or_else(|| {
+            StoreMigrationError::Replay(format!(
+                "quarantined count {quarantined} exceeds source count {source_count} for {col_name}"
+            ))
+        })?;
+        expected.insert(col_name.clone(), surviving);
+    }
+
+    let mut replayed: BTreeMap<String, usize> = BTreeMap::new();
     for entry in ordered_docs {
-        *expected
+        *replayed
             .entry(entry.doc.collection.sdl_name().to_owned())
             .or_default() += 1;
+    }
+    for col in custom_collections {
+        replayed.insert(col.schema.name.clone(), col.docs.len());
+    }
+    for (col_name, &exp) in &expected {
+        let got = replayed.get(col_name).copied().unwrap_or(0);
+        if got != exp {
+            return Err(StoreMigrationError::Replay(format!(
+                "export-to-replay count mismatch for {col_name}: source expected {exp}, replay batch has {got}"
+            )));
+        }
+    }
+    for (col_name, &got) in &replayed {
+        if !expected.contains_key(col_name) && got > 0 {
+            return Err(StoreMigrationError::Replay(format!(
+                "replay batch contains unexpected collection {col_name} ({got} docs) absent from source counts"
+            )));
+        }
     }
     if inserted_attachments > 0 {
         *expected.entry("Attachment".to_owned()).or_default() += inserted_attachments;
     }
-    for col in custom_collections {
-        expected.insert(col.schema.name.clone(), col.docs.len());
-    }
-    expected
+    Ok(expected)
 }
 
 fn collect_external_owners(
@@ -94,9 +135,12 @@ pub(super) async fn build_and_probe_stage(
     let nac_owner_clone = input.nac_owner.clone();
     let document_acp = input.manifest.document_acp;
     let provider = input.provider;
+    let write_cap = (provider == AcpProvider::Local).then(StagedMigrationWriteCap::new);
     let source_policy_ids = input.manifest.policy_ids.clone();
     let connection = input.connection.clone();
     let target_ids = input.target_ids;
+    let source_doc_counts = input.source_doc_counts;
+    let quarantined_counts = input.quarantined_counts;
     let extra_nac_grants = input.extra_nac_grants;
     let ordered_docs = input.ordered_docs;
     let custom_collections = input.custom_collections;
@@ -177,6 +221,7 @@ pub(super) async fn build_and_probe_stage(
                 let mut p1_ctx = Phase1Context {
                     staged: &staged,
                     provider,
+                    write_cap,
                     nac_owner: &nac_owner_clone,
                     node_identity: node_identity.as_ref(),
                     source_policy_ids: &source_policy_ids,
@@ -198,6 +243,7 @@ pub(super) async fn build_and_probe_stage(
                 let phase2_count = execute_phase2_backfill(
                     &staged,
                     provider,
+                    write_cap,
                     &nac_owner_clone,
                     p1.phase2_items,
                     p1.pending_acp,
@@ -210,10 +256,12 @@ pub(super) async fn build_and_probe_stage(
                 revoke_temp_migration_nac(&staged, &nac_owner_clone, &temp_grants).await?;
 
                 let expected_counts = compute_independent_expected_counts(
+                    source_doc_counts,
+                    quarantined_counts,
                     ordered_docs,
                     custom_collections,
                     p1.inserted_attachments,
-                );
+                )?;
                 let checks = run_pre_seal_verification(&VerificationInput {
                     staged: &staged,
                     nac_owner: &nac_owner_clone,
@@ -221,6 +269,8 @@ pub(super) async fn build_and_probe_stage(
                     ordered_docs,
                     custom_collections,
                     expected_counts: &expected_counts,
+                    extra_nac_grants,
+                    external_owners: &external_owners,
                     remap: &p1.remap,
                     target_schemas: &target_schemas,
                     target_ids,
@@ -233,13 +283,16 @@ pub(super) async fn build_and_probe_stage(
 
             let shutdown = staged.shutdown().await;
             drop(staged);
-            let _ = crate::local::home::wait_for_engine_release(&stage_path).await;
-            match (run_result, shutdown) {
-                (Err(err), _) => Err(err),
-                (Ok(_), Err(err)) => Err(StoreMigrationError::Replay(format!(
+            let release = crate::local::home::wait_for_engine_release(&stage_path).await;
+            match (run_result, shutdown, release) {
+                (Err(err), _, _) => Err(err),
+                (Ok(_), Err(err), _) => Err(StoreMigrationError::Replay(format!(
                     "shutting down staged migration node: {err}"
                 ))),
-                (Ok(ok), Ok(())) => Ok(ok),
+                (Ok(_), Ok(()), Err(err)) => Err(StoreMigrationError::Replay(format!(
+                    "waiting for staged migration engine release: {err}"
+                ))),
+                (Ok(ok), Ok(()), Ok(())) => Ok(ok),
             }
         }
         .boxed(),

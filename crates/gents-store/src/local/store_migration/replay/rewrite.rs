@@ -52,6 +52,7 @@ pub(super) fn prepare_phase1_input(
     fields: &Map<String, Value>,
     cv: &CollectionVersion,
     remap: &RemapTable,
+    policy_id_remap: &RapidHashMap<String, String>,
 ) -> Result<Phase1Prepared> {
     let mut field_kinds: RapidHashMap<&str, &FieldKind> = RapidHashMap::new();
     for field in &cv.fields {
@@ -121,7 +122,7 @@ pub(super) fn prepare_phase1_input(
                 val = Value::String(new_id.to_owned());
             }
         }
-        rewrite_phase1_field(col, name, &mut val, fields, remap)?;
+        rewrite_phase1_field(col, name, &mut val, fields, remap, policy_id_remap)?;
         create_input.insert(name.clone(), val);
     }
 
@@ -164,6 +165,7 @@ fn rewrite_phase1_field(
     val: &mut Value,
     all_fields: &Map<String, Value>,
     remap: &RemapTable,
+    policy_id_remap: &RapidHashMap<String, String>,
 ) -> Result<()> {
     let col_name = col.sdl_name();
     match (col, name) {
@@ -280,6 +282,17 @@ fn rewrite_phase1_field(
                     CONTROL_JSON_DOC_ID_KEYS,
                     remap,
                 )?);
+            }
+        }
+        (
+            Collection::ProjectionAcpBinding,
+            "policy_id" | "staged_policy_id" | "previous_policy_id",
+        )
+        | (Collection::CertifiedAssignmentState, "policy_id") => {
+            if let Some(old_id) = val.as_str().filter(|s| !s.is_empty()) {
+                if let Some(new_id) = policy_id_remap.get(old_id) {
+                    *val = Value::String(new_id.clone());
+                }
             }
         }
         _ => {}

@@ -76,7 +76,8 @@ pub enum JournalState {
 
 pub fn classify_promoted_journal(
     matches_target: bool,
-    matches_older_source: bool,
+    manifest_matches_promoted_journal: bool,
+    prior_target_verified: bool,
     valid_hop: bool,
     stage_exists: bool,
 ) -> JournalState {
@@ -84,7 +85,7 @@ pub fn classify_promoted_journal(
         JournalState::Corrupt
     } else if matches_target {
         JournalState::Promoted
-    } else if matches_older_source {
+    } else if manifest_matches_promoted_journal && prior_target_verified {
         JournalState::StalePromotedPriorHop
     } else {
         JournalState::Corrupt

@@ -110,11 +110,8 @@ ResetStaleStage ==
   /\ Action = "retire_source"
   /\ RequireSourceDigestBeforeRetire
   /\ stagedForGen # sourceGen
-  /\ stage' = FALSE
-  /\ rows' = {}
-  /\ manifest' = FALSE
   /\ phase' = "staging"
-  /\ UNCHANGED <<process, source, retired, sourceGen, stagedForGen, acceptedOnce>>
+  /\ UNCHANGED <<process, source, stage, retired, rows, manifest, sourceGen, stagedForGen, acceptedOnce>>
 
 RetireSource ==
   /\ pc = "dispatch"

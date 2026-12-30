@@ -27,6 +27,7 @@ mod lineage3_e2e;
 mod lineage4_e2e;
 mod lineage4_seed;
 mod refusals;
+mod remediation_regressions;
 mod spill_e2e;
 mod synthetic_policy_id;
 mod synthetic_resource_rebind;

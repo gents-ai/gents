@@ -8,14 +8,15 @@ use schema::CollectionVersion;
 use serde_json::Value;
 
 use super::acp_replay::re_register_relationships_phase1;
+use super::custom_replay::replay_custom_collections;
 use super::mutate::{create_document_as, query_field_commit_cid};
 use super::phase1_aux::{
-    insert_extracted_attachments, replay_custom_collections, replay_tool_file_content,
-    verify_create_gate_preflight,
+    insert_extracted_attachments, replay_tool_file_content, verify_create_gate_preflight,
 };
 use super::remap::{RemapTable, RemappedDoc};
 use super::rewrite::prepare_phase1_input;
 use super::signatures::{handle_request_admission_signature, resign_retry_budget};
+use super::stage::StagedMigrationWriteCap;
 use super::{
     DerivedAgentEntry, PendingAcpRelationship, Phase2Backfill, ResolvedCustomCollection,
     ResolvedDoc,
@@ -30,6 +31,7 @@ use crate::local::store_migration::{AcpProvider, Result, StoreMigrationError};
 pub(super) struct Phase1Context<'a> {
     pub(super) staged: &'a Arc<EmbeddedNode>,
     pub(super) provider: AcpProvider,
+    pub(super) write_cap: Option<StagedMigrationWriteCap>,
     pub(super) nac_owner: &'a identity::Did,
     pub(super) node_identity: &'a dyn NodeIdentity,
     pub(super) source_policy_ids: &'a BTreeMap<String, String>,
@@ -61,7 +63,8 @@ pub(super) async fn execute_phase1_replay(
     let mut event_source_cursors = Vec::new();
     let mut resource_doc_map: RapidHashMap<(String, String), String> = RapidHashMap::new();
 
-    replay_custom_collections(ctx, custom_collections, &mut remap, &mut pending_acp).await?;
+    let policy_id_remap =
+        replay_custom_collections(ctx, custom_collections, &mut remap, &mut pending_acp).await?;
 
     let existing_attachments: RapidHashSet<(String, String)> = ordered_docs
         .iter()
@@ -122,7 +125,8 @@ pub(super) async fn execute_phase1_replay(
             .await?;
         }
 
-        let mut prepared = prepare_phase1_input(entry.doc.collection, &fields, &cv, &remap)?;
+        let mut prepared =
+            prepare_phase1_input(entry.doc.collection, &fields, &cv, &remap, &policy_id_remap)?;
         if entry.doc.collection == Collection::AgentRequestRetryBudget {
             resign_retry_budget(&mut prepared.create_input, &fields, ctx.node_identity).await?;
         } else if entry.doc.collection == Collection::AgentRequest {
@@ -148,6 +152,7 @@ pub(super) async fn execute_phase1_replay(
                 let (doc_id, composite, _) = create_document_as(
                     ctx.staged,
                     ctx.provider,
+                    ctx.write_cap,
                     ctx.nac_owner,
                     &entry.owner_did,
                     entry.actor_class,

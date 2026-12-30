@@ -11,6 +11,7 @@ use super::payload_rewrite::{
 };
 use super::remap::RemapTable;
 use super::rewrite::CONTROL_JSON_DOC_ID_KEYS;
+use super::stage::StagedMigrationWriteCap;
 use super::{DerivedAgentEntry, PendingAcpRelationship, Phase2Backfill};
 use crate::config_client::ConfigAccess;
 use crate::graphql::{escape_graphql_string, mutation_documents};
@@ -22,6 +23,7 @@ use crate::local::store_migration::{AcpProvider, Result, StoreMigrationError};
 pub(super) async fn execute_phase2_backfill(
     staged: &Arc<EmbeddedNode>,
     provider: AcpProvider,
+    write_cap: Option<StagedMigrationWriteCap>,
     nac_owner: &identity::Did,
     items: Vec<Phase2Backfill>,
     pending_acp: Vec<PendingAcpRelationship>,
@@ -100,6 +102,7 @@ pub(super) async fn execute_phase2_backfill(
         apply_verified_update(
             staged,
             provider,
+            write_cap,
             nac_owner,
             &item.owner_did,
             item.actor_class,
@@ -119,6 +122,7 @@ pub(super) async fn execute_phase2_backfill(
         apply_verified_update(
             staged,
             provider,
+            write_cap,
             nac_owner,
             &owner_did,
             actor_class,
@@ -196,6 +200,7 @@ fn remap_deferred_json(
 async fn apply_verified_update(
     staged: &Arc<EmbeddedNode>,
     provider: AcpProvider,
+    write_cap: Option<StagedMigrationWriteCap>,
     nac_owner: &identity::Did,
     owner_did: &identity::Did,
     actor_class: ActorClass,
@@ -214,6 +219,7 @@ async fn apply_verified_update(
     let response = execute_mutation_as(
         staged,
         provider,
+        write_cap,
         nac_owner,
         owner_did,
         actor_class,

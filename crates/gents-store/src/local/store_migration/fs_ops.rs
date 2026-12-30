@@ -24,10 +24,15 @@ pub(crate) fn sync_tree(root: &Path) -> Result<()> {
         let entry = entry?;
         let path = entry.path();
         let meta = fs::symlink_metadata(&path)?;
+        if meta.file_type().is_symlink() {
+            return Err(StoreMigrationError::SymlinkPath { path });
+        }
         if meta.is_dir() {
             sync_tree(&path)?;
         } else if meta.is_file() {
             File::open(&path)?.sync_all()?;
+        } else {
+            return Err(StoreMigrationError::SpecialFile { path });
         }
     }
     sync_directory(root)

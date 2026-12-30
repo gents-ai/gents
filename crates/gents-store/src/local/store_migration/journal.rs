@@ -93,6 +93,52 @@ pub(crate) fn save_journal(
     sync_directory(parent)
 }
 
+fn remove_spill_artifact(data: &Path) -> Result<()> {
+    let spill = spill_file_path(data);
+    if !exists_no_symlink(&spill)? {
+        return Ok(());
+    }
+    let meta = fs::symlink_metadata(&spill)?;
+    if meta.is_dir() {
+        fs::remove_dir_all(&spill)?;
+    } else if meta.is_file() {
+        fs::remove_file(&spill)?;
+    } else {
+        return Err(StoreMigrationError::SpecialFile { path: spill });
+    }
+    Ok(())
+}
+
+pub(crate) fn rebind_staging_journal(
+    data: &Path,
+    from_lineage: u64,
+    to_lineage: u64,
+    change_kind: ChangeKind,
+) -> Result<()> {
+    let Some(mut journal) = load_journal(data)? else {
+        return Err(StoreMigrationError::NotBegun {
+            data: data.to_path_buf(),
+        });
+    };
+    if journal.phase != MigrationPhase::Staging {
+        return Err(StoreMigrationError::JournalMismatch {
+            data: data.to_path_buf(),
+        });
+    }
+    if journal.from_lineage != from_lineage
+        || journal.to_lineage != to_lineage
+        || journal.change_kind != change_kind
+        || journal.source_digest.is_some()
+    {
+        journal.from_lineage = from_lineage;
+        journal.to_lineage = to_lineage;
+        journal.change_kind = change_kind;
+        journal.source_digest = None;
+        save_journal(data, &journal, false)?;
+    }
+    Ok(())
+}
+
 pub fn abort_staging_clean(data: &Path) -> Result<()> {
     let Some(journal) = load_journal(data)? else {
         return Ok(());
@@ -111,10 +157,7 @@ pub fn abort_staging_clean(data: &Path) -> Result<()> {
     if exists_no_symlink(&export_scratch)? {
         let _ = fs::remove_dir_all(&export_scratch);
     }
-    let spill = spill_file_path(data);
-    if exists_no_symlink(&spill)? {
-        let _ = fs::remove_file(&spill);
-    }
+    let _ = remove_spill_artifact(data);
     fs::remove_file(journal_path(data))?;
     sync_directory(parent_dir(data))
 }
@@ -152,10 +195,7 @@ pub fn begin_staged_migration(
     if exists_no_symlink(&export_scratch)? {
         fs::remove_dir_all(&export_scratch)?;
     }
-    let spill = spill_file_path(data);
-    if exists_no_symlink(&spill)? {
-        fs::remove_file(&spill)?;
-    }
+    remove_spill_artifact(data)?;
     if exists_no_symlink(&staging_path(data))? || exists_no_symlink(&retired_path(data))? {
         return Err(StoreMigrationError::UnrecordedArtifacts {
             data: data.to_path_buf(),
@@ -260,6 +300,9 @@ where
                             .into());
                         }
                         stale_resets += 1;
+                        journal.phase = MigrationPhase::Staging;
+                        journal.source_digest = None;
+                        save_journal(data, &journal, false)?;
                         let stage_wipe = staging_path(data);
                         nuclei::task::spawn_blocking(move || -> Result<()> {
                             if exists_no_symlink(&stage_wipe)? {
@@ -271,9 +314,6 @@ where
                         .join()
                         .await
                         .map_err(|e| StoreMigrationError::Join(e.to_string()))??;
-                        journal.phase = MigrationPhase::Staging;
-                        journal.source_digest = None;
-                        save_journal(data, &journal, false)?;
                         continue;
                     }
                 }
@@ -322,10 +362,7 @@ pub fn finish_staged_migration(data: &Path, target_accepted: bool) -> Result<()>
     if exists_no_symlink(&export_scratch)? {
         let _ = fs::remove_dir_all(&export_scratch);
     }
-    let spill = spill_file_path(data);
-    if exists_no_symlink(&spill)? {
-        let _ = fs::remove_file(&spill);
-    }
+    let _ = remove_spill_artifact(data);
     fs::remove_file(journal_path(data))?;
     sync_directory(parent_dir(data))
 }

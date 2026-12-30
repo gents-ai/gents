@@ -138,12 +138,19 @@ pub fn inspect_startup_admission(
             MigrationPhase::Verified => JournalState::Verified,
             MigrationPhase::Promoted => {
                 let matches_target = j.to_lineage == LINEAGE_VERSION;
-                let matches_older_source = source_manifest
-                    .as_ref()
-                    .is_some_and(|m| m.lineage == j.to_lineage && m.lineage < LINEAGE_VERSION);
+                let manifest_matches_promoted = source_manifest.as_ref().is_some_and(|m| {
+                    m.lineage == j.to_lineage
+                        && m.lineage < LINEAGE_VERSION
+                        && m.migrated_from.is_none_or(|from| from == j.from_lineage)
+                });
+                let prior_target_verified = data_exists
+                    && data.join("MANIFEST").is_file()
+                    && exists_no_symlink(&data.join(format!("{MARKER_PREFIX}{}", j.to_lineage)))
+                        .unwrap_or(false);
                 classify_promoted_journal(
                     matches_target,
-                    matches_older_source,
+                    manifest_matches_promoted,
+                    prior_target_verified,
                     j.from_lineage < j.to_lineage,
                     stage_exists,
                 )

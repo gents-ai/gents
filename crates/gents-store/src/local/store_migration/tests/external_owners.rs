@@ -299,3 +299,81 @@ resources:
     drop(lock);
     Ok(())
 }
+
+#[nuclei::test]
+async fn prior_hop_reclaim_refuses_contradicting_migrated_from_missing_manifest_or_bad_hmac(
+) -> TestResult {
+    let fixture = create_legacy_pre_governed_home(86, 4).await?;
+    fs::create_dir(retired_path(&fixture.data))?;
+    let retired_marker = retired_path(&fixture.data).join("prior-hop");
+    fs::write(&retired_marker, b"v3-source-bytes")?;
+
+    let mut manifest = read_versioned_manifest(&fixture.data)?.expect("v4 manifest");
+    manifest.migrated_from = Some(2);
+    fs::write(
+        manifest_path(&fixture.data),
+        serde_json::to_vec_pretty(&manifest)?,
+    )?;
+    save_journal(
+        &fixture.data,
+        &StagedMigrationJournal {
+            version: MIGRATION_JOURNAL_VERSION,
+            from_lineage: 3,
+            to_lineage: 4,
+            change_kind: ChangeKind::PolicyIdOrRuleChange,
+            phase: MigrationPhase::Promoted,
+            source_digest: None,
+        },
+        true,
+    )?;
+    let contradicting =
+        inspect_startup_admission(&fixture.data, InvocationMode::ExplicitMigrate, true);
+    assert_eq!(contradicting.journal, JournalState::Corrupt);
+    assert_eq!(contradicting.decision, StartupDecision::RefuseCorrupt);
+
+    let lock = home::lock_store(&fixture.home, &fixture.data)?;
+    let ctx = MigrationExecutionContext {
+        store_key: Arc::new(fixture.key.clone_for_test()),
+        node_identity: Arc::clone(&fixture.node),
+        user_custody_held: true,
+        unreachable_owner_policy: UnreachableOwnerPolicy::FailClosed,
+    };
+    assert!(
+        execute_staged_migration(&fixture.data, &lock, InvocationMode::ExplicitMigrate, &ctx)
+            .await
+            .is_err()
+    );
+    assert_eq!(fs::read(&retired_marker)?, b"v3-source-bytes");
+
+    manifest.migrated_from = Some(3);
+    fs::write(
+        manifest_path(&fixture.data),
+        serde_json::to_vec_pretty(&manifest)?,
+    )?;
+    let marker_file = fixture.data.join(".gents-private-backend-v4");
+    let orig_marker = fs::read(&marker_file)?;
+    fs::write(&marker_file, b"tampered-hmac")?;
+    assert!(
+        execute_staged_migration(&fixture.data, &lock, InvocationMode::ExplicitMigrate, &ctx)
+            .await
+            .is_err()
+    );
+    assert_eq!(fs::read(&retired_marker)?, b"v3-source-bytes");
+
+    fs::write(&marker_file, orig_marker)?;
+    let engine_manifest = fixture.data.join("MANIFEST");
+    let saved_manifest = fs::read(&engine_manifest)?;
+    fs::remove_file(&engine_manifest)?;
+    let missing_engine =
+        inspect_startup_admission(&fixture.data, InvocationMode::ExplicitMigrate, true);
+    assert_eq!(missing_engine.journal, JournalState::Corrupt);
+    assert!(
+        execute_staged_migration(&fixture.data, &lock, InvocationMode::ExplicitMigrate, &ctx)
+            .await
+            .is_err()
+    );
+    assert_eq!(fs::read(&retired_marker)?, b"v3-source-bytes");
+    fs::write(&engine_manifest, saved_manifest)?;
+    drop(lock);
+    Ok(())
+}

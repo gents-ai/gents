@@ -370,21 +370,25 @@ inductive JournalState where
 /-- Classify a `promoted` migration journal relative to the live store's
 manifest lineage and the binary's target lineage:
 - `matchesTarget`: `journal.to_lineage == target_lineage`
-- `matchesOlderSource`: `journal.to_lineage == source_manifest.lineage ∧ source_manifest.lineage < target_lineage`
+- `manifestMatchesPromotedJournal`: `source_manifest.lineage == journal.to_lineage ∧ source_manifest.lineage < target_lineage ∧ source_manifest.migrated_from.isNoneOr (· == journal.from_lineage)`
+- `priorTargetVerified`: prior-hop target store has `MANIFEST` and verified provenance HMAC for `journal.to_lineage`
 - `validHop`: `journal.from_lineage < journal.to_lineage`
 - `stageExists`: `data.migration-stage/` unexpectedly exists alongside a promoted journal
 
 A completed prior-hop promoted journal matching an older live source lineage is
-safely reclaimable under the store lock before starting the next hop; any
-mismatched lineage, non-ascending hop, or stray staging directory fails closed
-as `.corrupt`. -/
+safely reclaimable under the store lock before starting the next hop only when
+the live manifest matches the promoted journal (without contradicting
+`migrated_from`) and the prior target is verified; any mismatched lineage,
+contradicting `migrated_from`, unverified prior target, non-ascending hop, or
+stray staging directory fails closed as `.corrupt`. -/
 def classifyPromotedJournal
-    (matchesTarget matchesOlderSource validHop stageExists : Bool) : JournalState :=
+    (matchesTarget manifestMatchesPromotedJournal priorTargetVerified validHop stageExists : Bool) :
+    JournalState :=
   if !validHop || stageExists then
     .corrupt
   else if matchesTarget then
     .promoted
-  else if matchesOlderSource then
+  else if manifestMatchesPromotedJournal && priorTargetVerified then
     .stalePromotedPriorHop
   else
     .corrupt
@@ -760,22 +764,32 @@ theorem promoted_local_home_opens_and_finishes_on_next_start
   cases invocation <;> cases signerReady <;> rfl
 
 theorem prior_hop_promoted_journal_reclaimable_iff
-    (matchesTarget matchesOlderSource validHop stageExists : Bool) :
-    classifyPromotedJournal matchesTarget matchesOlderSource validHop stageExists =
+    (matchesTarget manifestMatchesPromotedJournal priorTargetVerified validHop stageExists : Bool) :
+    classifyPromotedJournal matchesTarget manifestMatchesPromotedJournal priorTargetVerified
+        validHop stageExists =
       .stalePromotedPriorHop ↔
-      matchesTarget = false ∧ matchesOlderSource = true ∧ validHop = true ∧ stageExists = false := by
-  cases matchesTarget <;> cases matchesOlderSource <;> cases validHop <;> cases stageExists <;>
-    decide
+      matchesTarget = false ∧ manifestMatchesPromotedJournal = true ∧
+        priorTargetVerified = true ∧ validHop = true ∧ stageExists = false := by
+  cases matchesTarget <;> cases manifestMatchesPromotedJournal <;>
+    cases priorTargetVerified <;> cases validHop <;> cases stageExists <;> decide
 
 theorem mismatched_promoted_journal_is_corrupt
-    (validHop stageExists : Bool) :
-    classifyPromotedJournal false false validHop stageExists = .corrupt := by
-  cases validHop <;> cases stageExists <;> rfl
+    (priorTargetVerified validHop stageExists : Bool) :
+    classifyPromotedJournal false false priorTargetVerified validHop stageExists = .corrupt := by
+  cases priorTargetVerified <;> cases validHop <;> cases stageExists <;> rfl
+
+theorem unverified_prior_hop_is_corrupt
+    (manifestMatchesPromotedJournal validHop stageExists : Bool) :
+    classifyPromotedJournal false manifestMatchesPromotedJournal false validHop stageExists =
+      .corrupt := by
+  cases manifestMatchesPromotedJournal <;> cases validHop <;> cases stageExists <;> decide
 
 theorem stage_present_poisons_promoted_journal
-    (matchesTarget matchesOlderSource validHop : Bool) :
-    classifyPromotedJournal matchesTarget matchesOlderSource validHop true = .corrupt := by
-  cases matchesTarget <;> cases matchesOlderSource <;> cases validHop <;> rfl
+    (matchesTarget manifestMatchesPromotedJournal priorTargetVerified validHop : Bool) :
+    classifyPromotedJournal matchesTarget manifestMatchesPromotedJournal priorTargetVerified
+        validHop true = .corrupt := by
+  cases matchesTarget <;> cases manifestMatchesPromotedJournal <;>
+    cases priorTargetVerified <;> cases validHop <;> rfl
 
 theorem stale_prior_hop_promoted_journal_admits_local_migration
     (invocation : InvocationMode) :

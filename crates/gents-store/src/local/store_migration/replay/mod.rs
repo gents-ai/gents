@@ -1,38 +1,30 @@
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use schema::CollectionVersion;
-use serde_json::{Map, Value};
-
 use super::admission::{inspect_startup_admission, startup_decision_error};
-use super::catalog::Collection;
 use super::deployment::{
-    admit_deployment_migration, inspect_home_deployment, plan_policy_bundle_rotation, ActorClass,
-    InvocationMode, JournalState, StartupDecision, UnreachableOwnerPolicy,
+    admit_deployment_migration, inspect_home_deployment, plan_policy_bundle_rotation,
+    InvocationMode, JournalState, StartupDecision,
 };
-use super::export::{export_source_snapshot, ExportedCustomDocument, ExportedDocument};
+use super::export::export_source_snapshot;
 use super::fs_ops::verify_store_lock_matches;
 use super::journal::{
-    abort_staging_clean, begin_staged_migration, exists_no_symlink, finish_staged_migration,
-    load_journal, retired_path, run_staged_migration,
+    abort_staging_clean, begin_staged_migration, exists_no_symlink, load_journal,
+    rebind_staging_journal, retired_path, run_staged_migration,
 };
 use super::manifest::{read_versioned_manifest, ManifestPolicyIds, StoreManifest};
-use super::plan::{rc9_upgrade_plan, UpgradeStrategy};
-use super::verify::{
-    seal_stage_in_order, verification_transition, VerificationTransition, VerifyOutcome,
-};
+use super::plan::rc9_upgrade_plan;
+use super::verify::{seal_stage_in_order, verification_transition, VerificationTransition};
 use super::{
     AcpProvider, MigrationPhase, Result, StoreMigrationError, LINEAGE_VERSION,
     STORE_CONTRACT_VERSION,
 };
-use crate::identity::NodeIdentity;
 use crate::local::document_acp::{self, DocumentAcp};
 use crate::local::store_compat;
-use crate::local::store_key::StoreKey;
 
 mod acp_replay;
 mod cid_rewrite;
+mod custom_replay;
 mod mutate;
 mod order;
 mod ownership;
@@ -41,82 +33,26 @@ mod payload_rewrite;
 mod phase1;
 mod phase1_aux;
 mod phase2;
+mod prior_hop;
 mod remap;
 mod rewrite;
 mod signatures;
 mod stage;
+mod types;
+mod verify_acp;
 mod verify_probes;
 
 use order::{prepare_replay_batch, topological_sort_docs};
 use ownership::{derive_managed_agents, resolve_batch_ownership, resolve_custom_ownership};
 use parents::synthesize_parent_links;
+use prior_hop::verify_and_reclaim_prior_hop;
+pub(crate) use stage::StagedMigrationWriteCap;
 use stage::{build_and_probe_stage, StageBuildInput};
-
-#[derive(Clone)]
-pub struct MigrationExecutionContext {
-    pub store_key: Arc<StoreKey>,
-    pub node_identity: Arc<dyn NodeIdentity>,
-    pub user_custody_held: bool,
-    pub unreachable_owner_policy: UnreachableOwnerPolicy,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StagedMigrationReport {
-    pub from_lineage: u64,
-    pub to_lineage: u64,
-    pub from_contract: u64,
-    pub to_contract: u64,
-    pub strategy: UpgradeStrategy,
-    pub durable_docs_migrated: usize,
-    pub custom_docs_migrated: usize,
-    pub extracted_attachments: usize,
-    pub phase2_patches_applied: usize,
-    pub quarantined_external_docs: usize,
-    pub verify_outcome: VerifyOutcome,
-}
-
-pub(super) struct DerivedAgentEntry {
-    pub(super) identity: Arc<dyn NodeIdentity>,
-    pub(super) signer: crate::identity::ManagedAgentSigner,
-}
-
-pub(super) struct ResolvedDoc {
-    pub(super) doc: ExportedDocument,
-    pub(super) owner_did: identity::Did,
-    pub(super) actor_class: ActorClass,
-}
-
-pub(super) struct ResolvedCustomDoc {
-    pub(super) doc: ExportedCustomDocument,
-    pub(super) owner_did: identity::Did,
-    pub(super) actor_class: ActorClass,
-}
-
-pub(super) struct ResolvedCustomCollection {
-    pub(super) schema: CollectionVersion,
-    pub(super) docs: Vec<ResolvedCustomDoc>,
-}
-
-pub(super) struct Phase2Backfill {
-    pub(super) collection: Collection,
-    pub(super) collection_name: String,
-    pub(super) new_doc_id: String,
-    pub(super) owner_did: identity::Did,
-    pub(super) actor_class: ActorClass,
-    pub(super) deferred_fields: Map<String, Value>,
-    pub(super) deferred_json: Map<String, Value>,
-    pub(super) deferred_json_strings: BTreeMap<String, String>,
-}
-
-pub(super) struct PendingAcpRelationship {
-    pub(super) collection_name: String,
-    pub(super) policy_id: String,
-    pub(super) resource_name: String,
-    pub(super) new_doc_id: String,
-    pub(super) owner_did: identity::Did,
-    pub(super) relation: String,
-    pub(super) raw_subject: String,
-}
+use types::{
+    DerivedAgentEntry, PendingAcpRelationship, Phase2Backfill, ResolvedCustomCollection,
+    ResolvedCustomDoc, ResolvedDoc,
+};
+pub use types::{MigrationExecutionContext, StagedMigrationReport};
 
 pub async fn execute_staged_migration(
     data: &Path,
@@ -150,16 +86,7 @@ pub async fn execute_staged_migration(
                 }
             })?;
             if inspection.journal == JournalState::StalePromotedPriorHop {
-                tracing::info!(
-                    from_lineage = plan.from_lineage,
-                    to_lineage = plan.to_lineage,
-                    "reclaiming completed prior-hop promoted migration artifacts before staging"
-                );
-                let reclaim = data.to_path_buf();
-                nuclei::task::spawn_blocking(move || finish_staged_migration(&reclaim, true))
-                    .join()
-                    .await
-                    .map_err(|e| StoreMigrationError::Join(e.to_string()))??;
+                verify_and_reclaim_prior_hop(data, ctx).await?;
             }
             begin_staged_migration(
                 data,
@@ -168,7 +95,30 @@ pub async fn execute_staged_migration(
                 plan.primary_change_kind(),
             )?;
         }
-        StartupDecision::ResumeStagedMigration => {}
+        StartupDecision::ResumeStagedMigration => {
+            if let Some(journal) = load_journal(data)? {
+                if journal.phase == MigrationPhase::Staging {
+                    let plan = inspection.upgrade_plan.ok_or_else(|| {
+                        let (from_lineage, from_contract) = inspection
+                            .source_manifest
+                            .as_ref()
+                            .map_or((0, 0), |m| (m.lineage, m.contract_version));
+                        StoreMigrationError::NoUpgradePath {
+                            from_lineage,
+                            from_contract,
+                            to_lineage: LINEAGE_VERSION,
+                            to_contract: STORE_CONTRACT_VERSION,
+                        }
+                    })?;
+                    rebind_staging_journal(
+                        data,
+                        plan.from_lineage,
+                        plan.to_lineage,
+                        plan.primary_change_kind(),
+                    )?;
+                }
+            }
+        }
         _ => {
             return Err(
                 startup_decision_error(data, &inspection).unwrap_or_else(|| {
@@ -283,7 +233,7 @@ pub async fn stage_and_verify_rebuild(
         export_source_snapshot(source, Arc::clone(&ctx.store_key), ctx.node_identity.did()).await?;
 
     let derived_agents = derive_managed_agents(&snapshot, ctx.node_identity.as_ref())?;
-    let (mut resolved_docs, quarantined_durable) = resolve_batch_ownership(
+    let (mut resolved_docs, quarantined_durable, mut quarantined_counts) = resolve_batch_ownership(
         requested_provider,
         snapshot.durable_docs,
         &snapshot.nac_owner,
@@ -292,15 +242,19 @@ pub async fn stage_and_verify_rebuild(
         ctx.user_custody_held,
         ctx.unreachable_owner_policy,
     )?;
-    let (resolved_custom, quarantined_custom) = resolve_custom_ownership(
-        requested_provider,
-        snapshot.custom_collections,
-        &snapshot.nac_owner,
-        ctx.node_identity.did(),
-        &derived_agents,
-        ctx.user_custody_held,
-        ctx.unreachable_owner_policy,
-    )?;
+    let (resolved_custom, quarantined_custom, quarantined_custom_counts) =
+        resolve_custom_ownership(
+            requested_provider,
+            snapshot.custom_collections,
+            &snapshot.nac_owner,
+            ctx.node_identity.did(),
+            &derived_agents,
+            ctx.user_custody_held,
+            ctx.unreachable_owner_policy,
+        )?;
+    for (col, count) in quarantined_custom_counts {
+        *quarantined_counts.entry(col).or_default() += count;
+    }
 
     synthesize_parent_links(&mut resolved_docs, &plan)?;
     let (ordered_docs, extracted_attachments) = prepare_replay_batch(
@@ -326,6 +280,8 @@ pub async fn stage_and_verify_rebuild(
             manifest: &manifest,
             provider: requested_provider,
             nac_owner: &snapshot.nac_owner,
+            source_doc_counts: &snapshot.source_doc_counts,
+            quarantined_counts: &quarantined_counts,
             extra_nac_grants: &snapshot.extra_nac_grants,
             ordered_docs: &ordered_docs,
             custom_collections: &resolved_custom,

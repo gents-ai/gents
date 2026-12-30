@@ -128,3 +128,66 @@ async fn paginated_chunk_export_and_spill_store_round_trips_large_payloads_clean
     drop(lock);
     Ok(())
 }
+
+#[test]
+fn encrypted_spill_store_protects_plaintext_permissions_aad_and_refuses_symlinks() -> TestResult {
+    use super::super::export::{SpillHandle, SpillWriter};
+    use crate::local::store_key::StoreKey;
+    use serde_json::{Map, Value};
+
+    let tmp = tempfile::tempdir()?;
+    let data = tmp.path().join("data");
+    let spill_dir = spill_file_path(&data);
+    let key = StoreKey::generate_for_test();
+
+    let mut writer = SpillWriter::create(spill_dir.clone(), &key)?;
+    let mut fields = Map::new();
+    fields.insert(
+        "secret_token".to_owned(),
+        Value::String("PACK_SECRET_DO_NOT_LEAK_98765".to_owned()),
+    );
+    let handle = writer.append_fields(7, &fields)?;
+    let store = writer.finish()?;
+
+    let raw_bytes = std::fs::read(store.path())?;
+    assert!(
+        !raw_bytes
+            .windows(b"PACK_SECRET_DO_NOT_LEAK_98765".len())
+            .any(|w| w == b"PACK_SECRET_DO_NOT_LEAK_98765"),
+        "plaintext secret must never appear in spill file on disk"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        assert_eq!(
+            std::fs::metadata(&spill_dir)?.permissions().mode() & 0o777,
+            0o700
+        );
+        assert_eq!(
+            std::fs::metadata(store.path())?.permissions().mode() & 0o777,
+            0o600
+        );
+    }
+
+    assert_eq!(store.read_fields(handle)?, fields);
+    let wrong_col = SpillHandle {
+        collection_index: handle.collection_index + 1,
+        ..handle
+    };
+    assert!(store.read_fields(wrong_col).is_err());
+    drop(store);
+    assert!(!spill_dir.exists());
+
+    #[cfg(unix)]
+    {
+        let victim = tmp.path().join("victim.txt");
+        std::fs::write(&victim, b"preserve-me")?;
+        std::os::unix::fs::symlink(&victim, &spill_dir)?;
+        let err = SpillWriter::create(spill_dir.clone(), &key)
+            .err()
+            .expect("symlink spill path must be refused");
+        assert!(matches!(err, StoreMigrationError::SymlinkPath { .. }));
+        assert_eq!(std::fs::read(&victim)?, b"preserve-me");
+    }
+    Ok(())
+}

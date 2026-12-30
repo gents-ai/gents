@@ -56,7 +56,7 @@ pub(super) fn prepare_replay_batch(
             validate_request_input(input)?;
         }
         if fields != before {
-            entry.doc.fields_spill = spill.append_fields(&fields)?;
+            entry.doc.fields_spill = spill.append_fields(entry.doc.collection as u32, &fields)?;
         }
     }
 
@@ -94,7 +94,8 @@ pub(super) fn prepare_replay_batch(
                     )?;
                 }
                 if fields != before {
-                    entry.doc.fields_spill = spill.append_fields(&fields)?;
+                    entry.doc.fields_spill =
+                        spill.append_fields(entry.doc.collection as u32, &fields)?;
                 }
             }
         }
