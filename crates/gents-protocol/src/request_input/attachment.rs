@@ -434,11 +434,13 @@ impl super::RequestInput<RequestAttachment> {
             queue: self.queue,
             goal_continuation: self.goal_continuation,
             goal_assignment: self.goal_assignment,
+            question_reply: self.question_reply,
             captured_context: self.captured_context,
             attachments,
             unrestricted_run: self.unrestricted_run,
             max_turns: self.max_turns,
             write_within: self.write_within,
+            withhold_ask: self.withhold_ask,
         };
         Ok((input, files))
     }

@@ -275,6 +275,41 @@ impl AgentRequestRow {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionRow {
+    #[serde(rename = "_docID")]
+    pub doc_id: String,
+    pub question_key: String,
+    pub node_did: String,
+    pub asker_did: String,
+    pub addressee_did: String,
+    pub status: String,
+    pub title: String,
+    pub question: String,
+    #[serde(default)]
+    pub session_id: Option<String>,
+    #[serde(default)]
+    pub request_id: Option<String>,
+    #[serde(default)]
+    pub reply_agent_did: Option<String>,
+    pub created_at: String,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionAnswerRow {
+    #[serde(rename = "_docID")]
+    pub doc_id: String,
+    pub question_doc_id: String,
+    pub answerer_did: String,
+    pub answer: String,
+    pub question_hash: String,
+    #[serde(default)]
+    pub reply_request_doc_id: Option<String>,
+    pub created_at: String,
+}
+
 // AgentMessage has no row type: `output::TranscriptMessage` is the single
 // canonical shape.
 

@@ -115,6 +115,8 @@ def resource : Family ResourceInput (Option String) where
     "SourceWorkspace",
     "SourceFile",
     "SourceReceipt",
+    "Question",
+    "QuestionAnswer",
     "UnboundCollection"].map fun collection => { collection }
   model := fun i => networkProtocolResource i.collection
 

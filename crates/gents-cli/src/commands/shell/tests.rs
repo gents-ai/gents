@@ -4704,6 +4704,11 @@ async fn working_tree_reads_land_in_order() {
     for _ in 0..3 {
         shell.intend(read_tree());
     }
+    shell.intend(Intent::Refresh);
+    let update = shell.next().await;
+    assert!(matches!(update, Update::Jobs { .. }), "{update:?}");
+    let update = shell.next().await;
+    assert!(matches!(update, Update::Background { .. }), "{update:?}");
     held.release().await;
 
     let first = shell.until(is_tree).await;

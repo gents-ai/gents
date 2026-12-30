@@ -63,6 +63,10 @@ import Proofs.Session.Fleet
 import Proofs.Session.AgentSession
 import Proofs.Session.SessionQueue.Archive
 import Proofs.Session.SessionFork
+import Proofs.Session.Question.State
+import Proofs.Session.Question.Addressee
+import Proofs.Session.Question.Question
+import Proofs.Session.Question.Reply
 import Proofs.Session.SessionRecovery
 import Proofs.Observe.FileInventory
 import Proofs.Observe.RetrySummary
@@ -167,6 +171,7 @@ import Proofs.Documents.DocumentOperations
 import Proofs.Documents.VoiceDictionary
 import Proofs.Documents.VoiceProfile
 import Proofs.Tools.SelfConfig.ToolsSave
+import Proofs.Tools.SelfConfig.TriggerDestination
 import Proofs.Tools.EditMatch
 import Proofs.Automation.EventDelivery
 import Proofs.Conformance.EventDelivery
@@ -235,5 +240,6 @@ import Proofs.Tools.ExternalImport
 import Proofs.Tools.SourceInstall
 import Proofs.Store.Identity.Tenant
 import Proofs.Store.Identity.TenantEnrollment
+import Proofs.Store.Identity.QuestionAccess
 import Proofs.Tools.SelfConfig.TenantToolsCeiling
 import Proofs.Automation.EventDelivery.TenantProbe

@@ -313,6 +313,8 @@ pub enum RequestOperationError {
         session_agent: String,
         requested: String,
     },
+    #[error("question {question_id} cannot take this reply: {reason}")]
+    QuestionCause { question_id: String, reason: String },
     #[error("request {request_id} was not found on node {node_did}")]
     NotFound {
         node_did: String,
@@ -435,6 +437,7 @@ impl RequestOperationError {
             Self::NoDefaultAgent { .. } => "no_default_agent",
             Self::AgentUnavailable { .. } => "agent_unavailable",
             Self::SessionAgentMismatch { .. } => "session_agent_mismatch",
+            Self::QuestionCause { .. } => "question_cause",
             Self::NotFound { .. } => "request_not_found",
             Self::Ambiguous { .. } => "request_ambiguous",
             Self::ReissueParentState { .. } => "reissue_parent_state",
@@ -477,6 +480,9 @@ impl RequestOperationError {
             Self::NoDefaultAgent { .. }
             | Self::AgentUnavailable { .. }
             | Self::SessionAgentMismatch { .. } => NextCall::List { resource: "agent" },
+            Self::QuestionCause { .. } => NextCall::Inspect {
+                resource: "session",
+            },
             Self::ConflictingActiveRequests { .. }
             | Self::ReissueNotLatest { .. }
             | Self::NotFound { .. }

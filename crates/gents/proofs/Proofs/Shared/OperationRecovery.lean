@@ -541,6 +541,8 @@ inductive RequestError where
   | noDefaultAgent
   | agentUnavailable
   | sessionAgentMismatch
+  /-- The reply names a question it cannot answer. Look at the session that asked. -/
+  | questionCause
   | notFound
   | ambiguous
   | reissueParentState
@@ -572,6 +574,7 @@ def requestErrorCode (error : RequestError) : String :=
   | .noDefaultAgent => "no_default_agent"
   | .agentUnavailable => "agent_unavailable"
   | .sessionAgentMismatch => "session_agent_mismatch"
+  | .questionCause => "question_cause"
   | .notFound => "request_not_found"
   | .ambiguous => "request_ambiguous"
   | .reissueParentState => "reissue_parent_state"
@@ -597,6 +600,7 @@ def requestNextCall (error : RequestError) : NextCall :=
   | .passthrough => NextCall.verbHelp "request" "submit"
   | .identityRequired | .nodeUnavailable => NextCall.inspect "node"
   | .noDefaultAgent | .agentUnavailable | .sessionAgentMismatch => NextCall.list "agent"
+  | .questionCause => NextCall.inspect "session"
   | .conflictingActiveRequests | .reissueNotLatest | .notFound | .ambiguous =>
       NextCall.list "session"
   | .reissueParentState | .reissueNotInteractive | .waitTimedOut

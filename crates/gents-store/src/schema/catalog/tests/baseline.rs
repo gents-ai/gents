@@ -1167,3 +1167,115 @@ async fn health_rows_are_unique_per_node_and_service_under_competing_creates() {
     }
     node.shutdown().await.expect("shut down test node");
 }
+
+/// The household policy as it was before it held the question resources,
+/// which are its last two.
+fn household_policy_before_questions() -> &'static str {
+    let policy = gents_protocol::schemas::AGENT_OWNERSHIP_POLICY;
+    let questions = policy
+        .find("  - name: questions\n")
+        .expect("the household policy holds the question resources");
+    assert!(policy[questions..].contains("  - name: question_answers\n"));
+    assert_eq!(policy[questions..].matches("\n  - name: ").count(), 1);
+    &policy[..questions]
+}
+
+/// The question resources are part of the household policy's ID, so a store
+/// from before them holds its collections under another policy. This build
+/// has no step that moves them.
+#[nuclei::test]
+async fn a_store_from_before_the_question_resources_is_refused_and_left_as_it_is() {
+    use gents_protocol::schemas::{
+        BuiltInPolicy, HomePolicyIds, AGENT_SESSION_NAME, QUESTION_ANSWER_NAME, QUESTION_NAME,
+    };
+    let ids = HomePolicyIds::node_store();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let node = defra_node::Node::builder()
+        .data_path(dir.path())
+        .with_node_identity_did(common::node_identity())
+        .build()
+        .await
+        .expect("build node");
+    let context = common::node_context(&node);
+    let mut earlier_household = None;
+    for policy in BuiltInPolicy::ALL {
+        let definition = match policy {
+            BuiltInPolicy::Household => household_policy_before_questions(),
+            _ => policy.definition(),
+        };
+        let id = node
+            .add_dac_policy_with_counter_as(&context, definition, 0)
+            .await
+            .expect("earlier policy");
+        if policy == BuiltInPolicy::Household {
+            earlier_household = Some(id);
+        }
+    }
+    let earlier_household = earlier_household.expect("the earlier household policy");
+    assert_ne!(earlier_household, ids.id(BuiltInPolicy::Household));
+    let earlier_sdl = baseline(ids)
+        .iter()
+        .filter(|entry| entry.name != QUESTION_NAME && entry.name != QUESTION_ANSWER_NAME)
+        .map(|entry| {
+            entry
+                .sdl
+                .replace(BuiltInPolicy::Household.placeholder(), &earlier_household)
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    node.add_collection(&ids.render(&earlier_sdl))
+        .await
+        .expect("register earlier baseline");
+    let create = r#"mutation {
+        create_AgentSession(input: { node_did: "did:key:before-questions", agent_did: "did:key:before-questions", session_id: "before-questions" }) { session_id }
+    }"#;
+    let response = node
+        .execute(&crate::test_support::filed_rows(&node, create).await)
+        .await;
+    assert!(
+        !response.has_errors(),
+        "seed session: {:?}",
+        response.errors
+    );
+    let session_before = node
+        .get_collection(AGENT_SESSION_NAME)
+        .expect("get_collection")
+        .expect("the session collection");
+
+    let error = ensure_runtime(&node)
+        .await
+        .expect_err("a store bound to the earlier household policy does not open");
+    assert!(
+        matches!(error, SchemaError::IncompatibleIdentityPolicy { .. }),
+        "{error}"
+    );
+
+    assert!(node
+        .get_dac_policy_as(&context, ids.id(BuiltInPolicy::Household))
+        .await
+        .expect("read policy")
+        .is_none());
+    for name in [QUESTION_NAME, QUESTION_ANSWER_NAME] {
+        assert!(node.get_collection(name).expect("get_collection").is_none());
+    }
+    assert_eq!(
+        node.get_collection(AGENT_SESSION_NAME)
+            .expect("get_collection")
+            .expect("the session collection"),
+        session_before
+    );
+    let response = node
+        .execute(
+            r#"{ AgentSession(filter: {session_id: {_eq: "before-questions"}}) { session_id } }"#,
+        )
+        .await;
+    let rows = response
+        .data
+        .as_ref()
+        .and_then(|data| data.get("AgentSession"))
+        .and_then(serde_json::Value::as_array)
+        .expect("AgentSession rows");
+    assert_eq!(rows.len(), 1);
+    node.shutdown().await.expect("shut down test node");
+    std::mem::forget(dir);
+}

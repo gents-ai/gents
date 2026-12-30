@@ -131,6 +131,7 @@ async fn behavior_proposer(
             timeout_secs: args.proposer_timeout_secs,
             poll_secs: 1,
             quiet: args.json,
+            withhold_ask: true,
         },
         preamble,
     ))
@@ -207,6 +208,9 @@ fn ensure_tool_less(
                 .map(|cli| cli.name.clone()),
         );
     }
+    // Every managed Agent carries `ask` on its static surface; `behavior_proposer`
+    // withholds `ask` from every proposer turn via `RequestInput::withhold_ask`.
+    names.retain(|name| name != gents_protocol::tool_names::ASK_TOOL_NAME);
     anyhow::ensure!(
         names.is_empty(),
         "proposer agent {agent_did} has tools {names:?}; a proposer must be tool-less"

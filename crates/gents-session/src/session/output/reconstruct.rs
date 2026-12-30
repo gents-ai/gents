@@ -265,6 +265,14 @@ pub(super) async fn load_referenced_segments(
         {
             cache.requests.remove(&key);
         }
+        let source_key = (key, closure.segment.source.clone());
+        if cache
+            .sources
+            .get(&source_key)
+            .is_some_and(|rows| rows.iter().all(|row| row.doc_id != closure.doc_id))
+        {
+            cache.sources.remove(&source_key);
+        }
     }
     let mut sources = Vec::new();
     let mut seen = RapidHashSet::new();
@@ -280,17 +288,17 @@ pub(super) async fn load_referenced_segments(
     // of one physical ID must reach the shared integrity checker, not become
     // last-writer-wins here. Exact duplicates are harmless to reconstruction.
     let mut records = Vec::new();
+    let mut read_sources = Vec::new();
     for (request_doc_id, source) in &sources {
         if cache.source_reads {
-            if let Some(rows) = cache
-                .sources
-                .get(&(request_key(scope(request_doc_id)), source.clone()))
-            {
+            let key = (request_key(scope(request_doc_id)), source.clone());
+            if let Some(rows) = cache.sources.get(&key) {
                 records.extend(rows.iter().cloned());
             } else {
-                records.extend(
-                    source_rows(access, scope(request_doc_id), source, requester_did).await?,
-                );
+                let rows =
+                    source_rows(access, scope(request_doc_id), source, requester_did).await?;
+                records.extend(rows.iter().cloned());
+                read_sources.push((key, rows));
             }
             continue;
         }
@@ -308,6 +316,7 @@ pub(super) async fn load_referenced_segments(
     // additional facts, so reuse its scan only within one opted-in pass.
     if matches!(access, ReadAccess::Txn(_)) || cache.reuse_node_scans {
         cache.requests.extend(local);
+        cache.sources.extend(read_sources);
     }
     Ok(records)
 }
@@ -478,7 +487,12 @@ pub(super) async fn reconstruct_scoped_message_with_facts(
     // A node scan reused from an earlier message may predate this message's
     // payload segments; an incomplete result from it is re-read once.
     let reused = if cache.reuse_node_scans && !matches!(access, ReadAccess::Txn(_)) {
-        cache.requests.keys().cloned().collect::<BTreeSet<_>>()
+        cache
+            .requests
+            .keys()
+            .chain(cache.sources.keys().map(|(request, _)| request))
+            .cloned()
+            .collect::<BTreeSet<_>>()
     } else {
         BTreeSet::new()
     };
@@ -504,6 +518,7 @@ pub(super) async fn reconstruct_scoped_message_with_facts(
         if error.is_incomplete() && !stale.is_empty() {
             for request in &stale {
                 cache.requests.remove(request);
+                cache.sources.retain(|(key, _), _| key != request);
             }
             segments = load_referenced_segments(
                 access,

@@ -904,6 +904,20 @@ fn push_request_input(fields: &mut Vec<Vec<u8>>, input: &crate::request_input::R
         push_text(fields, "write-within-v1");
         push_text(fields, &calls.to_string());
     }
+    if let Some(reply) = &input.question_reply {
+        push_text(fields, "question-reply-v1");
+        push_text(fields, &reply.source_doc_id);
+        push_text(fields, &reply.question_hash);
+        push_text(fields, &reply.answer.option_ids.len().to_string());
+        for option_id in &reply.answer.option_ids {
+            push_text(fields, option_id);
+        }
+        push_input_option(fields, reply.answer.free_text.as_deref());
+        push_text(fields, if reply.answer.skip { "true" } else { "false" });
+    }
+    if input.withhold_ask {
+        push_text(fields, "withhold-ask-v1");
+    }
     if let Some(intent) = input.session_creation {
         push_text(fields, "session-creation-v1");
         push_text(
