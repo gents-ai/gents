@@ -53,6 +53,7 @@ const GOAL_OBSERVED_COLLECTIONS: &[&str] = &[
     "AgentToolCall",
     "NodeReadiness",
     "NodeRuntime",
+    "Question",
 ];
 
 fn continuation_evidence_is_current(observed: &GoalDocument, current: &GoalDocument) -> bool {
@@ -1906,6 +1907,7 @@ mod tests {
             "AgentToolCall",
             "NodeReadiness",
             "NodeRuntime",
+            "Question",
         ] {
             assert!(
                 GOAL_OBSERVED_COLLECTIONS.contains(&required),

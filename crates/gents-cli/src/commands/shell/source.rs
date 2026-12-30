@@ -21,6 +21,7 @@ use gents_observe::client_projection::store::ClientStore;
 use gents_protocol::node_readiness::{
     AgentReadinessState, AgentReadinessUnavailableReason, NodeReadinessSnapshot,
 };
+use gents_protocol::operations::question::{QuestionListInput, QuestionListScope, QuestionView};
 use gents_protocol::operations::request::{
     DeliveryChoice, MessageSendInput, RequestInterruptInput, RequestReceipt,
 };
@@ -58,6 +59,7 @@ use super::{
 };
 use crate::commands::accounts::account_rows;
 use crate::commands::config::crud::{query_collection_sorted, SKILL_SPEC};
+use crate::commands::question;
 use gents_session::session::caused::{load_caused_sessions_as, CausedSession};
 
 /// What the shell opens with. `work` is why the shell has no runtime when it is `Err`.
@@ -169,6 +171,8 @@ pub(super) async fn run(
     source.node_settled(settled, error);
     source.listed = items::sessions(&source.store.snapshot(), &source.principal, today());
     source.tell(Update::Sessions(source.listed.clone()));
+    let asked = read_asked(work.clone(), source.principal.clone(), true).await;
+    source.asked(asked);
     source.reread_work();
     // The queue is this home's own files, so only this computer's node reads its answers, and
     // following it creates its folders, which must not bring back a home that is gone.
@@ -325,6 +329,12 @@ fn today() -> chrono::NaiveDate {
 /// update.
 pub(super) const WATCHED: &str = r#"subscription { AgentToolCall(filter: { _or: [{ has_job_pin: { _eq: true } }, { await_mode: { _eq: "background" } }] }) { _docID } }"#;
 
+/// Any change to a core question. Each event is only a hint to reread.
+pub(super) const QUESTIONS_WATCHED: &str = r#"subscription { Question { _docID } }"#;
+
+/// The most open core questions put to the reader that the prompts show, newest first.
+const QUESTIONS_READ: u64 = 200;
+
 /// The node's documents the open sessions show, each watched as the desktop watches them: an
 /// event is only a hint to reread.
 pub(super) const CHAT: [&str; 6] = [
@@ -405,11 +415,12 @@ impl Stale {
 
 type Changes = GraphqlSubscription;
 
-/// What a subscription watches: the work views' tool calls, the node's readiness,
-/// or one of the chat's collections.
+/// What a subscription watches: the work views' tool calls, the core questions, the node's
+/// readiness, or one of the chat's collections.
 #[derive(Clone, Copy)]
 enum Feed {
     Work,
+    Questions,
     Readiness,
     Chat(&'static str),
 }
@@ -422,6 +433,9 @@ enum Watched {
     /// The subscription's bearer is due for renewal: subscribe again and reread.
     Renew(Feed),
     Read(Box<Read>),
+    Asked(Box<Asked>),
+    /// The sent replies' requests as read again.
+    Replied(Vec<AgentRequestRow>),
     Chatted(Box<ChatRead>),
     /// The requests the shell sent whose end was not read yet, as read again.
     Unended(Result<Vec<AgentRequestRow>, String>),
@@ -446,6 +460,12 @@ struct Read {
     jobs: Result<Vec<Job>, String>,
     background: Result<Vec<BackgroundCall>, String>,
     at: DateTime<Local>,
+}
+
+/// One reread of the open core questions put to the reader, done off the chat loop.
+struct Asked {
+    question_changes: Option<Result<Changes, String>>,
+    questions: Result<Vec<QuestionView>, String>,
 }
 
 /// The node replays nothing, so a change between a read and the subscription opened after it
@@ -533,6 +553,55 @@ async fn forward(mut changes: Changes, feed: Feed, watching: mpsc::UnboundedSend
 
 fn not_live(error: &str) -> String {
     format!("jobs are not live: show the Workflows view to read them again ({error})")
+}
+
+fn prompts_not_live(error: Option<&str>) -> String {
+    match error {
+        Some(error) => format!("questions are not live ({error})"),
+        None => "questions are not live".to_string(),
+    }
+}
+
+async fn read_requests(
+    access: &ConfigAccess,
+    docs: &[String],
+) -> anyhow::Result<Vec<AgentRequestRow>> {
+    use gents_protocol::document_query::{
+        fields::agent_request as fields, Filter, Query, Selection,
+    };
+    let selection = Selection::doc_id()
+        .field(fields::REQUEST_ID)
+        .field(fields::LIFECYCLE_STATE)
+        .field(fields::FAILURE_REASON);
+    let query = Query::select(selection)
+        .filter(Filter::any_of(
+            fields::DOC_ID,
+            docs.iter().map(String::as_str),
+        ))
+        .render();
+    let response = access.read(&query).await?;
+    Ok(serde_json::from_value(
+        response["data"]["AgentRequest"].clone(),
+    )?)
+}
+
+/// Subscribes to `Question` changes before listing open questions put to the reader.
+async fn read_asked(work: Work, node: String, subscribe: bool) -> Asked {
+    let question_changes = watch(&work, QUESTIONS_WATCHED, subscribe).await;
+    let access = work.access();
+    let input = QuestionListInput {
+        node_did: node,
+        scope: QuestionListScope::Open,
+        session_id: None,
+        limit: QUESTIONS_READ,
+    };
+    let questions = gents_session::operations::question::list(&access, &input)
+        .await
+        .map_err(|error| format!("{:#}", question::failure(error)));
+    Asked {
+        question_changes,
+        questions,
+    }
 }
 
 /// Each native file edit's recorded changes, by its tool call: `None` once read and found
@@ -976,15 +1045,24 @@ struct Source {
     /// The node this run is on, and this computer's.
     node: NodeRef,
     local: NodeRef,
+    /// Whether the core question subscription is open, so the prompts need no reread until it says.
+    questions_live: bool,
+    /// A question read is out, and `ask_again` asks for one more when it lands.
+    asking: bool,
+    ask_again: bool,
     /// A working-tree read is out, and `tree_again` asks for one more meanwhile.
     reading_tree: bool,
     tree_again: bool,
     /// The prompts each open session was last told.
     told: RapidHashMap<String, Vec<Prompt>>,
-    /// Open approvals not claimed by any open session or its tracked subagents, last told globally.
+    /// The open core questions put to the reader as last read.
+    questions: Vec<QuestionView>,
+    /// Open approvals and questions not claimed by any open session or its tracked subagents.
     told_global: Vec<Prompt>,
-    /// Listed subagents with an open approval, which their parent's row names.
+    /// Listed subagents with an open approval or question, which their parent's row names.
     waiting: RapidHashSet<String>,
+    /// The replies this shell sent, by request document and their question's title, until each ends.
+    replies: Vec<(String, String)>,
     /// The waiting sign-in's token, which `CancelSignIn` takes and cancels. Its answer clears it.
     signing_in: Option<CancellationToken>,
     /// The id each kind's new form last opened with.
@@ -1060,11 +1138,16 @@ impl Source {
             principal,
             node: this_computer(),
             local: this_computer(),
+            questions_live: false,
+            asking: false,
+            ask_again: false,
             reading_tree: false,
             tree_again: false,
             told: RapidHashMap::new(),
+            questions: Vec::new(),
             told_global: Vec::new(),
             waiting: RapidHashSet::new(),
+            replies: Vec::new(),
             signing_in: None,
             new_ids: RapidHashMap::new(),
             pack_query: String::new(),
@@ -1364,6 +1447,7 @@ impl Source {
                 });
             }
             Intent::Refresh => self.reread_work(),
+            Intent::Reply { item, text, picks } => self.reply(&item, &text, &picks).await,
             Intent::RunShell { id, command, .. } => self.run_shell(id, command),
             Intent::StopShell { id } => self.stop_shell(id),
             Intent::Approve { item, choice } => self.approve(item, choice).await,
@@ -2056,14 +2140,82 @@ impl Source {
         });
     }
 
+    fn reread_prompts(&mut self) {
+        let Ok(work) = self.work.clone() else {
+            return;
+        };
+        if self.asking {
+            self.ask_again = true;
+            return;
+        }
+        self.asking = true;
+        let subscribe = !self.questions_live;
+        let (node, done) = (self.principal.clone(), self.watching.clone());
+        self.spawn(async move {
+            let asked = read_asked(work, node, subscribe).await;
+            let _ = done.send(Watched::Asked(Box::new(asked)));
+        });
+    }
+
+    /// The sent replies' requests, read again off the chat loop. A failed read waits for the
+    /// next change.
+    fn reread_replies(&mut self) {
+        let Ok(work) = self.work.clone() else {
+            return;
+        };
+        if self.replies.is_empty() {
+            return;
+        }
+        let docs: Vec<String> = self.replies.iter().map(|(doc, _)| doc.clone()).collect();
+        let done = self.watching.clone();
+        self.spawn(async move {
+            if let Ok(rows) = read_requests(&work.access(), &docs).await {
+                let _ = done.send(Watched::Replied(rows));
+            }
+        });
+    }
+
+    /// A sent reply that ended is no longer followed, and one the runtime failed is told with
+    /// its reason.
+    fn replied(&mut self, rows: Vec<AgentRequestRow>) {
+        for row in rows {
+            let Some(state) = row.lifecycle_state.filter(|state| state.is_terminal()) else {
+                continue;
+            };
+            let sent = self
+                .replies
+                .iter()
+                .position(|(doc, _)| row.doc_id.as_ref() == Some(doc));
+            let Some(at) = sent else {
+                continue;
+            };
+            let (_, title) = self.replies.remove(at);
+            if state == RequestLifecycleState::Failed {
+                let why = row.failure_reason.unwrap_or_default();
+                self.tell(Update::Notice(format!(
+                    "your answer to \"{title}\" failed: {why}"
+                )));
+            }
+        }
+    }
+
     fn watched(&mut self, event: Watched) {
         match event {
             Watched::Changed(Feed::Work, _) => self.reread_work(),
+            Watched::Changed(Feed::Questions, _) => self.reread_prompts(),
             Watched::Changed(Feed::Chat(collection), change) => {
                 // A turn starting or ending, or a session starting, subscribes the views again
                 // once their feed has ended.
-                if matches!(collection, "AgentRequest" | "AgentSession") && !self.live {
-                    self.reread_work();
+                if matches!(collection, "AgentRequest" | "AgentSession") {
+                    if !self.live {
+                        self.reread_work();
+                    }
+                    if !self.questions_live {
+                        self.reread_prompts();
+                    }
+                    if collection == "AgentRequest" {
+                        self.reread_replies();
+                    }
                 }
                 self.reread_chat(stale(&self.principal, collection, Some(&change)));
             }
@@ -2074,6 +2226,10 @@ impl Source {
                 }
                 self.tell_jobs();
                 self.tell_background();
+            }
+            Watched::Ended(Feed::Questions, error) => {
+                self.questions_live = false;
+                self.tell(Update::Notice(prompts_not_live(error.as_deref())));
             }
             // The next action that may change the agents reads them and subscribes again.
             Watched::Ended(Feed::Readiness, _) => self.readiness_live = false,
@@ -2092,11 +2248,17 @@ impl Source {
                 self.live = false;
                 self.reread_work();
             }
+            Watched::Renew(Feed::Questions) => {
+                self.questions_live = false;
+                self.reread_prompts();
+            }
             Watched::Renew(Feed::Chat(collection)) => {
                 self.chat_live.remove(collection);
                 self.reread_chat(stale(&self.principal, collection, None));
             }
             Watched::Read(read) => self.landed(*read),
+            Watched::Asked(asked) => self.asked(*asked),
+            Watched::Replied(rows) => self.replied(rows),
             Watched::Chatted(read) => self.chatted(*read),
             Watched::Unended(Ok(rows)) => self.tell_ended(rows),
             Watched::Unended(Err(error)) => self.tell(Update::Notice(error)),
@@ -2157,11 +2319,63 @@ impl Source {
         approvals::PromptOrigin { agent, session }
     }
 
-    /// The waiting tool approvals, as each session's prompts and its subagents' rows, each where
-    /// it changed.
+    /// The open questions read, followed until their feed ends; a failed read keeps the last list.
+    fn asked(&mut self, asked: Asked) {
+        self.asking = false;
+        match asked.question_changes {
+            Some(Ok(changes)) => {
+                self.questions_live = true;
+                let watching = self.watching.clone();
+                self.runtime
+                    .spawn(forward(changes, Feed::Questions, watching));
+            }
+            Some(Err(error)) => self.tell(Update::Notice(prompts_not_live(Some(&error)))),
+            None => {}
+        }
+        match asked.questions {
+            Ok(questions) => {
+                self.questions = questions;
+                self.tell_prompts();
+            }
+            Err(error) => self.tell(Update::Notice(format!("questions: {error}"))),
+        }
+        if std::mem::take(&mut self.ask_again) {
+            self.reread_prompts();
+        }
+    }
+
+    /// The User this shell signs as, to whom core questions are put.
+    fn reader(&self) -> String {
+        let reader = self.work.as_ref().ok();
+        reader
+            .and_then(|work| work.access().actor_did())
+            .unwrap_or_default()
+    }
+
+    /// Resolves originating agent and session labels for a core question shown outside its tab.
+    fn question_origin(&self, asked: &QuestionView) -> approvals::PromptOrigin {
+        let agent = self
+            .told_agents
+            .iter()
+            .find(|agent| agent.id == asked.asker_did)
+            .map(|agent| agent.name.clone())
+            .or_else(|| Some(asked.asker_did.clone()));
+        let session = asked.session_id.as_deref().map(|id| {
+            self.listed
+                .iter()
+                .find(|session| session.id == id)
+                .map(|session| session.name.clone())
+                .unwrap_or_else(|| id.to_owned())
+        });
+        approvals::PromptOrigin { agent, session }
+    }
+
+    /// The waiting tool approvals and open core questions, as each session's prompts and its
+    /// subagents' rows, each where it changed.
     fn tell_prompts(&mut self) {
         let approvals = self.waiting_approvals();
-        let prompts = |session: &str| work::prompts(&approvals, session);
+        let reader = self.reader();
+        let prompts = |session: &str| work::prompts(&approvals, &self.questions, &reader, session);
         for session in &self.open {
             let prompts = prompts(session);
             let told = self.told.get(session).map_or(&[][..], Vec::as_slice);
@@ -2175,8 +2389,12 @@ impl Source {
         }
         let global = work::prompts_where(
             &approvals,
+            &self.questions,
+            &reader,
             |request| work::is_unclaimed(request, &self.open, &self.parents),
             |request| Some(self.prompt_origin(request)),
+            |asked| work::question_is_unclaimed(asked, &self.open, &self.parents),
+            |asked| Some(self.question_origin(asked)),
         );
         if self.told_global != global {
             self.told_global = global.clone();
@@ -2345,6 +2563,9 @@ impl Source {
                 let watching = self.watching.clone();
                 self.runtime
                     .spawn(forward(changes, Feed::Chat(collection), watching));
+                if collection == "AgentRequest" {
+                    self.reread_replies();
+                }
                 None
             }
             Err(error) => Some(error),
@@ -2898,6 +3119,32 @@ impl Source {
             };
             let _ = updates.send(Input::Runtime(Update::ApprovalDiff { item, diff }));
         });
+    }
+
+    /// The answer is a request the core question caused, sent without waiting: the claim
+    /// decides it, the question's feed then drops the prompt, and a refusal ends the request
+    /// with its reason.
+    async fn reply(&mut self, item: &str, text: &str, picks: &[usize]) {
+        let Ok(work) = self.work.clone() else {
+            return;
+        };
+        let answered = async {
+            use gents_session::operations::question as operations;
+            let access = work.access();
+            let asked = operations::get(&access, item)
+                .await
+                .map_err(|error| question::failure_on(error, item))?;
+            let response = work::response_from(text, picks, &asked).map_err(anyhow::Error::msg)?;
+            let prepared = operations::prepare_reply(&asked, response)
+                .map_err(|error| question::failure_on(error, item))?;
+            let receipt = question::send_reply(&access, prepared).await?;
+            anyhow::Ok((receipt.request_doc_id, asked.title))
+        };
+        match answered.await {
+            Ok(sent) => self.replies.push(sent),
+            Err(error) => self.tell(Update::Notice(format!("{error:#}"))),
+        }
+        self.reread_prompts();
     }
 
     /// The node's enabled skills, sorted by name, narrowed to the agent's context as admission

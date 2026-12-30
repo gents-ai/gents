@@ -349,6 +349,7 @@ impl Tab {
             .iter()
             .filter_map(|prompt| match &prompt.answer {
                 Answer::Approve { tool, .. } => tool.as_deref(),
+                Answer::Choose { .. } => None,
             });
         let asked: Vec<&str> = asked.collect();
         let waits = |item: &str| {
