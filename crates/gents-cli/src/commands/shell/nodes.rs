@@ -46,7 +46,7 @@ pub(super) async fn drive(
     runtime: Handle,
 ) {
     let (home, local) = (first.home.clone(), first.local.clone());
-    let tree = first.tree.clone();
+    let (tree, launch) = (first.tree.clone(), first.launch.clone());
     let groups = first.groups.clone();
     let mut opening = first;
     let _ = updates.send(Input::Runtime(Update::Node(opening.node.clone())));
@@ -57,13 +57,13 @@ pub(super) async fn drive(
         };
         opening = if node.did == local.did {
             let work = work::work_for(&home).await;
-            opening_on(node, &local, work, &home, tree.clone())
+            opening_on(node, &local, work, &home, (tree.clone(), launch.clone()))
         } else {
             let work = match find(&home, &node.did).await {
                 Ok(record) => work::work_for_remote(&home, &record).await,
                 Err(why) => Err(why),
             };
-            opening_on(node, &local, work, &home, None)
+            opening_on(node, &local, work, &home, (None, None))
         };
         opening.groups = groups.clone();
         let (sender, receiver) = intent_channel(&runtime);
@@ -133,7 +133,7 @@ fn opening_on(
     local: &NodeRef,
     work: Result<work::Work, String>,
     home: &Path,
-    tree: Option<PathBuf>,
+    (tree, launch): (Option<PathBuf>, Option<String>),
 ) -> Opening {
     Opening {
         node,
@@ -145,6 +145,7 @@ fn opening_on(
         work,
         home: home.to_path_buf(),
         tree,
+        launch,
         groups: bang::Groups::default(),
     }
 }
@@ -803,7 +804,8 @@ pub(super) mod tests {
             name: "rack-7".to_string(),
             local: false,
         };
-        let first = opening_on(rack.clone(), &studio, Ok(node.work()), home.path(), None);
+        let folders = (None, None);
+        let first = opening_on(rack.clone(), &studio, Ok(node.work()), home.path(), folders);
         let (intents, updates) = driven(first);
         assert_eq!(told(&updates).await, Update::Node(rack));
 
@@ -829,7 +831,7 @@ pub(super) mod tests {
         Told,
         nuclei::Task<Option<NodeRef>>,
     ) {
-        let first = opening_on(on.clone(), studio, Err("off".into()), home, None);
+        let first = opening_on(on.clone(), studio, Err("off".into()), home, (None, None));
         let (intents, mut intended) = mpsc::unbounded_channel();
         let (updates, told) = std::sync::mpsc::channel();
         let told = std::sync::Arc::new(std::sync::Mutex::new(told));
@@ -911,7 +913,7 @@ pub(super) mod tests {
             &studio,
             Err("off".into()),
             home.path(),
-            None,
+            (None, None),
         );
         let (intents, updates) = driven(first);
         assert_eq!(told(&updates).await, Update::Node(studio.clone()));
@@ -1485,7 +1487,7 @@ pub(super) mod tests {
             &studio,
             Err("off".into()),
             home.path(),
-            None,
+            (None, None),
         );
         let (intents, updates) = driven(first);
         assert_eq!(told(&updates).await, Update::Node(studio.clone()));
