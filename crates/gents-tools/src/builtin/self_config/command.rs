@@ -431,6 +431,12 @@ fn config_help_resource(argv: &[String]) -> Option<Option<&str>> {
     None
 }
 
+pub(super) fn is_plugin_run_command(argv: &[String]) -> bool {
+    config_help_resource(argv).is_none()
+        && matches!(argv.first().map(String::as_str), Some("plugin"))
+        && matches!(argv.get(1).map(String::as_str), Some("run"))
+}
+
 pub fn is_help_call(args: &Value) -> bool {
     serde_json::from_value::<ConfigCommandParams>(args.clone())
         .ok()

@@ -324,12 +324,7 @@ mod tool_writes {
         stamped.finish().await;
     }
 
-    async fn run_via_config_plugin_run(
-        name: &str,
-        home: &tempfile::TempDir,
-        record: &store::InstalledPlugin,
-        input: Value,
-    ) -> Finished {
+    async fn run_config_tool_call(name: &str, home: &tempfile::TempDir, args: Value) -> Finished {
         let admission = published_admission(PublishedAdmissionOptions {
             name: name.to_owned(),
             ..Default::default()
@@ -392,10 +387,9 @@ mod tool_writes {
             )
         }
         .call();
-        let coordinate = format!("{}/{}", record.namespace, record.name);
         let outcome = gents_loop::tool_call_lifecycle::runtime::call_tool_managed(
             tool.as_ref(),
-            json!({"argv": ["plugin", "run", coordinate], "options": {"input": input}}).to_string(),
+            args.to_string(),
             &scope_call,
         )
         .await;
@@ -417,14 +411,21 @@ mod tool_writes {
             }
             other => panic!("unexpected tool outcome: {other:?}"),
         };
-        let tool_row = call
-            .access()
-            .unwrap()
-            .execute(&format!(
-                r#"{{ AgentToolCall(docID: "{doc_id}") {{ lifecycle_state plugin_execution_receipt }} }}"#
-            ))
-            .await
-            .unwrap()["data"]["AgentToolCall"][0]
+        let tool_query = {
+            use gents_protocol::document_query::{
+                fields::agent_tool_call as fields, Filter, Query, Selection,
+            };
+            Query::select(
+                Selection::new()
+                    .field(fields::LIFECYCLE_STATE)
+                    .field(fields::PLUGIN_EXECUTION_RECEIPT),
+            )
+            .filter(Filter::eq(fields::DOC_ID, &doc_id))
+            .limit(2)
+            .render()
+        };
+        let tool_row = call.access().unwrap().read(&tool_query).await.unwrap()["data"]
+            ["AgentToolCall"][0]
             .clone();
         Finished {
             node,
@@ -432,6 +433,21 @@ mod tool_writes {
             tool_row,
             result,
         }
+    }
+
+    async fn run_via_config_plugin_run(
+        name: &str,
+        home: &tempfile::TempDir,
+        record: &store::InstalledPlugin,
+        input: Value,
+    ) -> Finished {
+        let coordinate = format!("{}/{}", record.namespace, record.name);
+        run_config_tool_call(
+            name,
+            home,
+            json!({"argv": ["plugin", "run", coordinate], "options": {"input": input}}),
+        )
+        .await
     }
 
     #[nuclei::test]
@@ -523,6 +539,105 @@ mod tool_writes {
         );
         assert_eq!(unserved_receipt.output_digest, None);
         unserved.finish().await;
+    }
+
+    #[nuclei::test]
+    async fn config_batch_rejects_plugin_run_before_any_operation_runs() {
+        let (home, mut record) = installed_echo();
+        let (declaration, fields) = grant(&["Plain"], &[], &[("Plain", &["body"])]);
+        record.declaration.data = Some(declaration);
+        record.data_collection_fields = fields;
+        store::write_record(home.path(), &record).unwrap();
+        let coordinate = format!("{}/{}", record.namespace, record.name);
+
+        let mixed = run_config_tool_call(
+            "config-batch-rejects-plugin-run-mixed",
+            &home,
+            json!({
+                "argv": ["batch"],
+                "options": {
+                    "operations": [
+                        {"argv": ["plugin", "list"]},
+                        {
+                            "argv": ["plugin", "run", coordinate],
+                            "options": {"input": {"writes": [insert("Plain", "should-not-run")]}}
+                        }
+                    ]
+                }
+            }),
+        )
+        .await;
+        assert_eq!(mixed.tool_row["lifecycle_state"], "failed");
+        assert!(mixed.tool_row["plugin_execution_receipt"].is_null());
+        assert!(mixed.bodies("Plain").await.is_empty());
+        let mixed_err: Value = serde_json::from_str(mixed.result.as_ref().unwrap_err()).unwrap();
+        let mixed_message = mixed_err["error"].as_str().unwrap();
+        assert!(
+            mixed_message.contains("batch item 1")
+                && mixed_message.contains("plugin run cannot be batched")
+                && mixed_message.contains("no operations ran"),
+            "{mixed_err}"
+        );
+        assert!(
+            mixed_err.get("batch").is_none_or(Value::is_null),
+            "{mixed_err}"
+        );
+        mixed.finish().await;
+
+        let pair = run_config_tool_call(
+            "config-batch-rejects-plugin-run-pair",
+            &home,
+            json!({
+                "argv": ["batch"],
+                "options": {
+                    "operations": [
+                        {
+                            "argv": ["plugin", "run", coordinate],
+                            "options": {"input": {"writes": [insert("Plain", "first")]}}
+                        },
+                        {
+                            "argv": ["plugin", "run", coordinate],
+                            "options": {"input": {"writes": [insert("Plain", "second")]}}
+                        }
+                    ]
+                }
+            }),
+        )
+        .await;
+        assert_eq!(pair.tool_row["lifecycle_state"], "failed");
+        assert!(pair.tool_row["plugin_execution_receipt"].is_null());
+        assert!(pair.bodies("Plain").await.is_empty());
+        let pair_err: Value = serde_json::from_str(pair.result.as_ref().unwrap_err()).unwrap();
+        let pair_message = pair_err["error"].as_str().unwrap();
+        assert!(
+            pair_message.contains("batch item 0")
+                && pair_message.contains("plugin run cannot be batched")
+                && pair_message.contains("no operations ran"),
+            "{pair_err}"
+        );
+        assert!(
+            pair_err.get("batch").is_none_or(Value::is_null),
+            "{pair_err}"
+        );
+        pair.finish().await;
+
+        let help = run_config_tool_call(
+            "config-batch-allows-plugin-run-help",
+            &home,
+            json!({
+                "argv": ["batch"],
+                "options": {
+                    "operations": [
+                        {"argv": ["plugin", "run", "--help"]}
+                    ]
+                }
+            }),
+        )
+        .await;
+        assert_eq!(help.tool_row["lifecycle_state"], "completed");
+        assert!(help.tool_row["plugin_execution_receipt"].is_null());
+        assert!(help.result.is_ok(), "{:?}", help.result);
+        help.finish().await;
     }
 }
 

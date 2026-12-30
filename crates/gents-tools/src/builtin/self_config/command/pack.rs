@@ -478,4 +478,28 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn is_plugin_run_command_matches_executions_and_excludes_help_or_other_verbs() {
+        let words = |raw: &[&str]| {
+            raw.iter()
+                .map(|word| (*word).to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert!(is_plugin_run_command(&words(&["plugin", "run"])));
+        assert!(is_plugin_run_command(&words(&[
+            "plugin",
+            "run",
+            "team/demo"
+        ])));
+        assert!(!is_plugin_run_command(&words(&["plugin", "run", "--help"])));
+        assert!(!is_plugin_run_command(&words(&["plugin", "run", "-h"])));
+        assert!(!is_plugin_run_command(&words(&["plugin", "list"])));
+        assert!(!is_plugin_run_command(&words(&[
+            "plugin",
+            "get",
+            "team/demo"
+        ])));
+        assert!(!is_plugin_run_command(&words(&["task", "run", "t1"])));
+    }
 }

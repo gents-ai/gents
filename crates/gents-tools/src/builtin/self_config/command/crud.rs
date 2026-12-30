@@ -556,6 +556,10 @@ impl ConfigCommandTool {
                     "batch item {index}: nested batches are not supported; no operations ran"
                 );
                 anyhow::ensure!(
+                    !is_plugin_run_command(&argv),
+                    "batch item {index}: plugin run cannot be batched because each plugin execution owns its own tool-call receipt; invoke config plugin run directly (or via script); no operations ran"
+                );
+                anyhow::ensure!(
                     experience.is_none() || accepts_experience(&argv),
                     "batch item {index}: experience is recorded only by an edit, create, clone, disable, default or update write; remove it from this operation; no operations ran"
                 );

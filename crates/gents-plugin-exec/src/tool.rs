@@ -340,11 +340,12 @@ impl PluginTool {
     }
 
     /// One call through the rounds a tool call drives, inside the tool call
-    /// that asked for it: the plugin's `writes` commit with that call's row.
-    /// An output that is only a request the host did not serve is an error
-    /// naming the service and the call that serves it, never the plugin's
-    /// result; a result that carries a request-shaped field is returned with
-    /// a note saying that field was not served.
+    /// that asked for it: both the plugin's execution receipt and any deferred
+    /// `writes` commit on that call's row, so one physical tool call holds at
+    /// most one plugin run. An output that is only a request the host did not
+    /// serve is an error naming the service and the call that serves it, never
+    /// the plugin's result; a result that carries a request-shaped field is
+    /// returned with a note saying that field was not served.
     pub(crate) async fn run_once(
         &self,
         input: serde_json::Value,
