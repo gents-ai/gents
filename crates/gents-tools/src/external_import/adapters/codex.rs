@@ -732,7 +732,6 @@ pub(crate) fn parse_codex_session(
         byte_len: meta.byte_len,
         content_hash: meta.content_hash,
         prefix_hash_at_cursor: meta.prefix_hash_at_cursor,
-        whole_file_digest: meta.whole_file_digest,
         path_class,
         project_path,
         repo_name,

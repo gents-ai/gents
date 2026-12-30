@@ -211,18 +211,12 @@ async fn build_plan(
             ),
             Some(cursor) => {
                 let offset = compare_offset(cursor.last_byte_offset, session.byte_len);
-                let compare = |content: &str, prefix: Option<&str>| {
-                    compare_prefix_hash(cursor.content_hash.as_deref(), offset, content, prefix)
-                };
-                let mut prefix = compare(
+                let prefix = compare_prefix_hash(
+                    cursor.content_hash.as_deref(),
+                    offset,
                     &session.content_hash,
                     session.prefix_hash_at_cursor.as_deref(),
                 );
-                if let (PrefixRelation::Diverged, Some(whole)) =
-                    (prefix, &session.whole_file_digest)
-                {
-                    prefix = compare(&whole.content_hash, whole.prefix_hash_at_cursor.as_deref());
-                }
                 (
                     cursor.status,
                     offset,

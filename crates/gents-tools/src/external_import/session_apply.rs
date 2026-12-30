@@ -879,8 +879,9 @@ pub(crate) async fn record_errored_cursor(
     let agent_doc_id = ctx.agent_doc_id.to_owned();
     let source = session.source.as_str();
     let source_path = session.source_path.clone();
-    // A cursor another import moved since this one was planned is that import's.
-    let planned = cursor.map(|c| (c.generation, c.last_byte_offset));
+    // A cursor another import moved or finished since this one was planned is
+    // that import's.
+    let planned = cursor.map(|c| (c.generation, c.last_byte_offset, c.status));
     // Without an earlier cursor the watermark is the source this attempt read,
     // so the next run finishes the same session. Its id stays unset and is
     // resolved again.
@@ -909,7 +910,7 @@ pub(crate) async fn record_errored_cursor(
             let now = now.clone();
             Box::pin(async move {
                 let current = load_cursor_in_txn(txn, &agent_doc_id, &cursor_key).await?;
-                if current.map(|c| (c.generation, c.last_byte_offset)) != planned {
+                if current.map(|c| (c.generation, c.last_byte_offset, c.status)) != planned {
                     return Ok(());
                 }
                 upsert_cursor_in_txn(

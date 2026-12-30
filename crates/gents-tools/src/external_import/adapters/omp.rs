@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use gents_protocol::output::MessageRole;
 use rapidhash::RapidHashMap;
+use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use super::{
@@ -188,7 +189,13 @@ struct OmpSessionState {
 /// omp keeps the session title in a fixed-width first line and rewrites it in
 /// place, so that line is no part of the history the cursor's digest covers.
 fn is_title_slot(line: &[u8]) -> bool {
-    line.starts_with(b"{\"type\":\"title\",") && line.ends_with(b"\n")
+    #[derive(Deserialize)]
+    struct Entry<'a> {
+        #[serde(rename = "type")]
+        kind: Option<&'a str>,
+    }
+    line.ends_with(b"\n")
+        && serde_json::from_slice::<Entry<'_>>(line).is_ok_and(|entry| entry.kind == Some("title"))
 }
 
 fn parse_omp_session(
@@ -275,7 +282,6 @@ fn parse_omp_session(
         byte_len: meta.byte_len,
         content_hash: meta.content_hash,
         prefix_hash_at_cursor: meta.prefix_hash_at_cursor,
-        whole_file_digest: meta.whole_file_digest,
         path_class,
         project_path: state.project_path,
         repo_name,
@@ -649,6 +655,14 @@ mod tests {
         assert_eq!(sub.path_class, PathClass::Sidechain);
         assert_eq!(sub.parent_native_id.as_deref(), Some("0198a1"));
         assert_eq!(sub.title.as_deref(), Some("explore"));
+    }
+
+    #[test]
+    fn a_title_slot_is_known_by_its_type_whatever_the_key_order() {
+        assert!(is_title_slot(b"{\"type\":\"title\",\"title\":\"a\"}\n"));
+        assert!(is_title_slot(b"{\"title\":\"a\", \"type\":\"title\"}   \n"));
+        assert!(!is_title_slot(b"{\"type\":\"session\",\"title\":\"a\"}\n"));
+        assert!(!is_title_slot(b"{\"type\":\"title\",\"title\":\"a\"}"));
     }
 
     #[test]

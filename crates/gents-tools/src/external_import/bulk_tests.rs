@@ -699,48 +699,6 @@ async fn an_omp_title_rewrite_is_not_a_rewrite_of_the_session() -> anyhow::Resul
 }
 
 #[nuclei::test]
-async fn a_cursor_holding_the_digest_of_the_whole_omp_log_still_appends() -> anyhow::Result<()> {
-    use sha2::{Digest as _, Sha256};
-
-    let home = AgentHome::start("bulk-import-omp-whole-digest").await;
-    let log = OmpLog::new()?;
-    log.write("Named", 4)?;
-    log.import(&home, false).await?;
-
-    let whole: String = Sha256::digest(std::fs::read(log.path())?)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    let cursor = rows(&home, "ExternalImportCursor", "_docID").await?;
-    let doc_id = cursor[0]["_docID"].as_str().expect("cursor");
-    let mutation = format!(
-        "mutation($input: ExternalImportCursorMutationInputArg!) {{ \
-         update_ExternalImportCursor(docID: \"{doc_id}\", input: $input) {{ _docID }} }}"
-    );
-    home.home
-        .user_access
-        .transact_signed_conflict_rebuild("test.whole_digest", |txn| {
-            Box::pin(async {
-                txn.execute_client_signed_update(
-                    &mutation,
-                    &json!({ "input": { "content_hash": whole } }),
-                    gents_protocol::schemas::EXTERNAL_IMPORT_CURSOR,
-                )
-                .await?;
-                anyhow::Ok(())
-            })
-        })
-        .await?;
-
-    assert_eq!(log.import(&home, true).await?.sessions_reindexed, 1);
-    assert_eq!(session_ids(&home).await?, [OmpLog::SESSION_ID]);
-    log.write("Named", 6)?;
-    assert_eq!(log.import(&home, false).await?.sessions_appended, 1);
-    assert_eq!(session_ids(&home).await?, [OmpLog::SESSION_ID]);
-    Ok(())
-}
-
-#[nuclei::test]
 async fn an_import_planned_before_a_faster_one_leaves_what_that_one_wrote() -> anyhow::Result<()> {
     let home = AgentHome::start("bulk-import-two-importers").await;
     let fresh = AgentHome::start("bulk-import-two-importers-fresh").await;
@@ -835,5 +793,36 @@ async fn an_omp_retitle_reaches_the_session_unless_a_user_named_it() -> anyhow::
     log.write("Named again", 8)?;
     log.import(&home, false).await?;
     assert_eq!(title(&home).await?, "Mine");
+    Ok(())
+}
+
+#[nuclei::test]
+async fn a_late_failure_does_not_undo_the_retry_that_finished_the_session() -> anyhow::Result<()> {
+    let home = AgentHome::start("bulk-import-late-failure").await;
+    let session = Session::new(6)?;
+    let (report, _) =
+        ConfigApplyTxn::with_successful_mutation_failure_at(Some(1), session.import(&home)).await;
+    assert_eq!(report?.errors.len(), 1);
+
+    let access = &home.home.user_access;
+    let (target, options) = (target(&home), options(false));
+    let slow = super::build_plan(
+        access,
+        target.node_did,
+        target.agent_did,
+        &session.roots(),
+        &options,
+    )
+    .await?;
+    assert!(session.import(&home).await?.errors.is_empty());
+
+    let (report, _) = ConfigApplyTxn::with_successful_mutation_failure_at(
+        Some(1),
+        super::apply_plan(access, &target, &options, slow, None, 1),
+    )
+    .await;
+    assert_eq!(report?.errors.len(), 1);
+    let cursors = rows(&home, "ExternalImportCursor", "status").await?;
+    assert_eq!(cursors[0]["status"], "imported");
     Ok(())
 }
