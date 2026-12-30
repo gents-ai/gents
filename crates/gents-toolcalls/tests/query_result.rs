@@ -786,6 +786,31 @@ async fn nested_plugin_effect_result_enforces_depth_cap_and_spawned_child_bounda
         "{cancelled_err:#}"
     );
 
+    access
+        .write(
+            "test.corrupt_parent_unknown_lifecycle_state",
+            &format!(
+                r#"mutation {{ update_AgentToolCall(docID: "{}", input: {{ lifecycle_state: "unrecognized", started_at: "{}" }}) {{ _docID }} }}"#,
+                escape_graphql_string(&pending_parent_doc),
+                escape_graphql_string(&chrono::Utc::now().to_rfc3339()),
+            ),
+        )
+        .await
+        .unwrap();
+    let unknown_state_err = load_tool_call_result(
+        &access,
+        &under_pending_doc,
+        &node_did,
+        &session_id,
+        requester.as_deref(),
+    )
+    .await
+    .expect_err("plugin effect under an unrecognized parent lifecycle state must fail closed");
+    assert!(
+        format!("{unknown_state_err:#}").contains("plugin effect lacks exact accepted provenance"),
+        "{unknown_state_err:#}"
+    );
+
     let spawn_args = serde_json::json!({
         "argv": ["spawn", "script"],
         "options": {"arguments": {"script": "child"}}

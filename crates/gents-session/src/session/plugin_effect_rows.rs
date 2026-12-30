@@ -8,6 +8,7 @@ use gents_protocol::output::{
 use gents_protocol::plugin_tool_call_limits::{
     MAX_COMPOSITION_DEPTH, MAX_EFFECTS, MAX_PAYLOAD_BYTES,
 };
+use gents_protocol::tool_call::ToolCallState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PluginCompositionAncestry {
@@ -48,6 +49,21 @@ impl PluginCompositionAncestry {
                 plugin_effect_depth: self.plugin_effect_depth + 1,
                 spawned_by_plugin_child: false,
             })
+        } else {
+            None
+        }
+    }
+
+    pub fn into_read_plugin_effect(
+        self,
+        parent_lifecycle_state: &str,
+        parent_started_at: Option<&str>,
+    ) -> Option<Self> {
+        let state = ToolCallState::from_persisted(parent_lifecycle_state)?;
+        let dispatched = !matches!(state, ToolCallState::Pending)
+            && parent_started_at.is_some_and(|value| !value.trim().is_empty());
+        if dispatched {
+            self.into_plugin_effect()
         } else {
             None
         }
@@ -244,4 +260,34 @@ pub fn receipt_from_decoded_rows(
         "plugin receipt is not tool output"
     );
     Ok(Some(reconstructed.text))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PluginCompositionAncestry;
+
+    #[test]
+    fn read_parent_eligibility_conforms_to_lean() {
+        gents_lean_vocab::families::plugin_effects_read_parent_eligibility::replay(|input| {
+            let ancestry = if input.spawned_by_plugin_child {
+                let mut current = PluginCompositionAncestry::root()
+                    .into_plugin_effect()
+                    .map(PluginCompositionAncestry::into_spawned_background);
+                for _ in 0..input.parent_depth {
+                    current = current.and_then(PluginCompositionAncestry::into_plugin_effect);
+                }
+                current
+            } else {
+                let mut current = Some(PluginCompositionAncestry::root());
+                for _ in 0..input.parent_depth {
+                    current = current.and_then(PluginCompositionAncestry::into_plugin_effect);
+                }
+                current
+            };
+            let started_at = input.has_started_at.then_some("2026-01-01T00:00:00Z");
+            ancestry
+                .and_then(|parent| parent.into_read_plugin_effect(&input.parent_state, started_at))
+                .is_some()
+        });
+    }
 }

@@ -1135,15 +1135,13 @@ async fn accept_derived(
         "derived tool changed its parent request or sequence"
     );
     if is_effect {
-        let composition = if parent_call
-            .started_at
-            .as_deref()
-            .is_some_and(|value| !value.trim().is_empty())
-            && parent_call.lifecycle_state != "pending"
-            && call.tool_call_key.as_deref() == Some(call.tool_call_id.as_str())
+        let composition = if call.tool_call_key.as_deref() == Some(call.tool_call_id.as_str())
             && accepted.message.outcome == OutputOutcome::Complete
         {
-            parent.composition.into_plugin_effect()
+            parent.composition.into_read_plugin_effect(
+                &parent_call.lifecycle_state,
+                parent_call.started_at.as_deref(),
+            )
         } else {
             None
         }

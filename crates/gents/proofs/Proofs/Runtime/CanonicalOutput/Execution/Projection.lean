@@ -536,6 +536,82 @@ def pluginEffectParentAdmissible (world : World) (parent : OwnedTool) : Bool :=
   | some depth => depth < ToolPolicy.PluginCalls.maxCompositionDepth
   | none => false
 
+/-- Whether a persisted parent tool-call state and dispatch timestamp provide
+historical evidence that the parent entered `running` and could therefore have
+admitted a plugin effect child. A `pending` call, a `cancelled`-before-dispatch
+call lacking `startedAt`, or an unrecognized persisted state never dispatched. -/
+def pluginEffectParentDispatched (state : Option ToolExecution.ToolCallState)
+    (hasStartedAt : Bool) : Bool :=
+  match state with
+  | some .running | some .completed | some .failed | some .timedOut | some .cancelled =>
+      hasStartedAt
+  | some .pending | none => false
+
+/-- Whether a parent with composition depth `parentDepth` (`none` when broken
+or spawned by a plugin child), persisted lifecycle `state`, and dispatch
+timestamp `hasStartedAt` may historically own a plugin effect child on result
+reads. -/
+def pluginEffectReadParentEligible (parentDepth : Option Nat)
+    (state : Option ToolExecution.ToolCallState) (hasStartedAt : Bool) : Bool :=
+  match parentDepth with
+  | some depth =>
+      depth < ToolPolicy.PluginCalls.maxCompositionDepth &&
+        pluginEffectParentDispatched state hasStartedAt
+  | none => false
+
+def pluginEffectReadParentAdmissible (world : World) (parent : OwnedTool) : Bool :=
+  pluginEffectReadParentEligible
+    (pluginEffectDepth (world.toolContexts.length + 1) world parent)
+    (some parent.context.state)
+    parent.context.startedAt.isSome
+
+theorem pluginEffectReadParentEligible_rejects_pending (parentDepth : Option Nat)
+    (hasStartedAt : Bool) :
+    pluginEffectReadParentEligible parentDepth (some .pending) hasStartedAt = false := by
+  cases parentDepth <;> simp [pluginEffectReadParentEligible, pluginEffectParentDispatched]
+
+theorem pluginEffectReadParentEligible_rejects_unknown_state (parentDepth : Option Nat)
+    (hasStartedAt : Bool) :
+    pluginEffectReadParentEligible parentDepth none hasStartedAt = false := by
+  cases parentDepth <;> simp [pluginEffectReadParentEligible, pluginEffectParentDispatched]
+
+theorem pluginEffectReadParentEligible_rejects_unstarted (parentDepth : Option Nat)
+    (state : Option ToolExecution.ToolCallState) :
+    pluginEffectReadParentEligible parentDepth state false = false := by
+  cases parentDepth with
+  | none => rfl
+  | some depth =>
+      cases state with
+      | none => simp [pluginEffectReadParentEligible, pluginEffectParentDispatched]
+      | some s => cases s <;> simp [pluginEffectReadParentEligible, pluginEffectParentDispatched]
+
+theorem pluginEffectReadParentEligible_rejects_at_or_above_cap (depth : Nat)
+    (h : ToolPolicy.PluginCalls.maxCompositionDepth ≤ depth)
+    (state : Option ToolExecution.ToolCallState) (hasStartedAt : Bool) :
+    pluginEffectReadParentEligible (some depth) state hasStartedAt = false := by
+  have hlt : ¬ (depth < ToolPolicy.PluginCalls.maxCompositionDepth) := Nat.not_lt.mpr h
+  simp [pluginEffectReadParentEligible, hlt]
+
+theorem pluginEffectReadParentEligible_rejects_spawned_by_plugin_child
+    (state : Option ToolExecution.ToolCallState) (hasStartedAt : Bool) :
+    pluginEffectReadParentEligible none state hasStartedAt = false := rfl
+
+theorem pluginEffectReadParentAdmissible_of_admitted_parent (world : World) (parent : OwnedTool)
+    (hadm : pluginEffectParentAdmissible world parent = true)
+    (hstate : parent.context.state ≠ .pending)
+    (hstarted : parent.context.startedAt.isSome = true) :
+    pluginEffectReadParentAdmissible world parent = true := by
+  unfold pluginEffectReadParentAdmissible pluginEffectReadParentEligible
+  unfold pluginEffectParentAdmissible at hadm
+  cases hdepth : pluginEffectDepth (world.toolContexts.length + 1) world parent with
+  | none => simp [hdepth] at hadm
+  | some depth =>
+      simp [hdepth] at hadm
+      cases hs : parent.context.state with
+      | pending => exact absurd hs hstate
+      | running | completed | failed | timedOut | cancelled =>
+          simp [hadm, pluginEffectParentDispatched, hstarted]
+
 def pluginEffectInvocationValid (world : World) (generation : Generation)
     (admission : PluginEffectAdmission) : Bool :=
   match ownedToolByDocument? world admission.parentToolDoc with
