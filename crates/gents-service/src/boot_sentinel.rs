@@ -416,12 +416,12 @@ fn redact_url_credentials(input: &str) -> String {
 }
 
 fn is_auth_scheme(token: &str) -> bool {
-    let trimmed = token.trim_matches(|c: char| matches!(c, '"' | '\'' | ',' | ';' | '(' | ')'));
+    let trimmed = token.trim_matches(['"', '\'', ',', ';', '(', ')']);
     trimmed.eq_ignore_ascii_case("bearer") || trimmed.eq_ignore_ascii_case("basic")
 }
 
 fn has_secret_prefix(token: &str) -> bool {
-    let trimmed = token.trim_start_matches(|c: char| matches!(c, '"' | '\'' | '(' | '[' | '{'));
+    let trimmed = token.trim_start_matches(['"', '\'', '(', '[', '{']);
     SECRET_TOKEN_PREFIXES
         .iter()
         .any(|prefix| trimmed.starts_with(prefix))
