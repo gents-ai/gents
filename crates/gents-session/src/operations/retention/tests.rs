@@ -97,7 +97,7 @@ async fn create_session_started_by(
 }
 
 async fn planned(home: &AgentHome) -> Vec<RetentionPlanRow> {
-    super::plan(&home.node_access(), &input(home))
+    super::plan(&home.user_access, &input(home))
         .await
         .unwrap()
         .sessions
@@ -150,6 +150,14 @@ async fn create_trigger_and_task(
         &home.user_access,
         vec![
             (
+                Collection::EventSource,
+                json!({
+                    "node_did": node_did,
+                    "event_source_id": "events",
+                    "source_collection": "AlertItem",
+                }),
+            ),
+            (
                 Collection::Task,
                 json!({
                     "node_did": node_did,
@@ -164,6 +172,7 @@ async fn create_trigger_and_task(
                     "node_did": node_did,
                     "trigger_id": trigger_id,
                     "task_id": task_id,
+                    "source": { "kind": "event", "event_source_id": "events" },
                     "session_id_template": session_id_template,
                     "enabled": enabled,
                 }),
@@ -195,7 +204,7 @@ async fn file(
 
 async fn count(home: &AgentHome, collection: &str) -> usize {
     let response = home
-        .node_access()
+        .user_access
         .execute(&format!("{{ {collection} {{ _docID }} }}"))
         .await
         .unwrap();
