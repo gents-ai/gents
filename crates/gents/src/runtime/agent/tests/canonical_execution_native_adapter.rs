@@ -316,6 +316,12 @@ async fn claim_fixture_request(
     Ok(())
 }
 
+static NATIVE_EXECUTION_HOMES: gents_store::test_support::template_pool::TemplateHomePool<
+    gents_protocol::agent_identity::AgentIdentityBinding,
+> = gents_store::test_support::template_pool::TemplateHomePool::new("native-canonical-execution");
+
+const SCRIPTS_AT_ONCE: usize = 8;
+
 pub(crate) struct NativeCanonicalExecutionAdapter;
 
 pub(crate) struct NativeCanonicalExecution {
@@ -1544,12 +1550,12 @@ impl NativeCanonicalExecutionAdapter {
                 title_binding.map_or(seed.request_id, |binding| binding.logical_request)
             );
             let initial_session_id = format!("lean-session-{}", seed.session_id);
-            let signed_home = gents_documents::test_support::SignedHome::enroll(
-                crate::support::trial_store("lean-canonical-execution").await,
+            let (signed_home, binding) = crate::support::trial_signed_home(
+                &NATIVE_EXECUTION_HOMES,
                 "lean-canonical-execution",
+                gents_inference::test_support::default_agent,
             )
             .await;
-            let binding = gents_inference::test_support::default_agent(&signed_home).await;
             let (db, user, owner) = signed_home.into_parts();
             let identity = db.node_identity.clone();
             let node_did = identity.did().to_owned();
@@ -3127,23 +3133,29 @@ async fn run_script(
     observations
 }
 
-#[nuclei::test]
+#[nuclei::test(threads = 4)]
 async fn every_generated_native_execution_script_runs_to_completion() {
-    for case in gents_lean_vocab::families::native_execution_contracts_script::cases() {
-        let (seed, operations) = decoded_script(&case.input.seed, &case.input.operations);
-        let observations = run_script(
-            &case.input.name,
-            &seed,
-            case.input.query_document,
-            &operations,
-        )
+    use futures::StreamExt as _;
+
+    futures::stream::iter(gents_lean_vocab::families::native_execution_contracts_script::cases())
+        .map(|case| async move {
+            let (seed, operations) = decoded_script(&case.input.seed, &case.input.operations);
+            let observations = run_script(
+                &case.input.name,
+                &seed,
+                case.input.query_document,
+                &operations,
+            )
+            .await;
+            case.check(Some(
+                gents_lean_vocab::families::native_execution_contracts_script::ScriptOutput {
+                    observations,
+                },
+            ));
+        })
+        .buffer_unordered(SCRIPTS_AT_ONCE)
+        .collect::<()>()
         .await;
-        case.check(Some(
-            gents_lean_vocab::families::native_execution_contracts_script::ScriptOutput {
-                observations,
-            },
-        ));
-    }
 }
 
 /// Negative controls outside Lean's valid Time domain: a missing durable
