@@ -48,6 +48,25 @@ fn group_help_lists_its_own_subcommands() -> Result<()> {
 }
 
 #[test]
+fn import_help_names_omp_and_explains_scheduled_sync() -> Result<()> {
+    let home = tempfile::tempdir()?;
+    let preview = run_cli_text(home.path(), &["import", "preview", "--help"])?;
+    assert!(preview.contains("Oh My Pi (omp)"), "{preview}");
+
+    for args in [
+        &["import", "hook", "--help"][..],
+        &["import", "hook", "install", "--help"],
+    ] {
+        let help = run_cli_text(home.path(), args)?;
+        assert!(
+            help.contains("schedule `gents import sync --source omp`"),
+            "{help}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn status_without_runtime_suggests_setting_up_the_home() -> Result<()> {
     let tempdir = tempfile::tempdir().context("creating tempdir")?;
     let home_dir = tempdir.path().join("home");

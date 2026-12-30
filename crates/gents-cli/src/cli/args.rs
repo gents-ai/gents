@@ -244,7 +244,7 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: ExportCommand,
     },
-    #[command(about = "Import local Claude, Codex and Antigravity history and config")]
+    #[command(about = "Import local agent history and configuration")]
     Import {
         #[command(subcommand)]
         command: ImportCommand,
