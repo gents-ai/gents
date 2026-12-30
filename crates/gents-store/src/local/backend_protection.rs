@@ -413,6 +413,17 @@ pub(crate) fn migration_node_workers(name: &str) -> workers::Config {
     }
 }
 
+pub(crate) fn migration_regolith_options() -> storage::RegolithStoreOptions {
+    let mut options =
+        super::storage_backend::regolith_options(super::storage_backend::StoreMemory::SERVER);
+    let compactions = (migration_worker_count() / 2).clamp(4, 16);
+    options.engine = options
+        .engine
+        .max_write_buffer_number(6)
+        .max_background_compactions(compactions);
+    options
+}
+
 pub(crate) fn configure_migration_node(
     builder: defra_node::NodeBuilder,
     name: &str,
@@ -420,6 +431,7 @@ pub(crate) fn configure_migration_node(
     builder
         .with_workers(migration_node_workers(name))
         .with_compiled_queries(false)
+        .with_query_timeout(std::time::Duration::ZERO)
 }
 
 /// A temporary node makes its own pool the process default and stops it

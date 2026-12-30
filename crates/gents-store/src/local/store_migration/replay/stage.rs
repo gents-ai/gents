@@ -12,7 +12,8 @@ use super::phase2::execute_phase2_backfill;
 use super::verify_probes::{run_pre_seal_verification, VerificationInput};
 use super::{DerivedAgentEntry, MigrationExecutionContext, ResolvedCustomCollection, ResolvedDoc};
 use crate::local::backend_protection::{
-    configure_migration_node, with_default_pool_held, BackendProtectionError,
+    configure_migration_node, migration_regolith_options, with_default_pool_held,
+    BackendProtectionError,
 };
 use crate::local::document_acp::{self, VeraConnection};
 use crate::local::storage_backend::StoreMemory;
@@ -169,6 +170,7 @@ pub(super) async fn build_and_probe_stage(
                     .map_err(|error| StoreMigrationError::Replay(error.to_string()))?,
                 "defra-mig-stage",
             )
+            .with_regolith_options(migration_regolith_options())
             .with_storage_durability(storage::backends::DurabilityMode::Eventual)
             .with_node_identity_did(node_did.clone())
             .with_node_acp_owner(nac_owner_clone.as_str());
