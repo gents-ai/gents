@@ -830,7 +830,6 @@ def promptAssemblyJsonSyntaxHeal : Family JsonSyntaxHealInput JsonSyntaxHealOutp
 
 structure TailDedupObservationWire where
   callId : String
-  validAnchorId : Bool
   tool : String
   args : String
   body : String
@@ -842,7 +841,6 @@ structure TailDedupObservationWire where
 def tailDedupObservationWire (obs : PromptAssembly.TailDedup.Observation) :
     TailDedupObservationWire :=
   { callId := obs.callId
-    validAnchorId := obs.validAnchorId
     tool := obs.tool
     args := obs.args
     body := obs.body
@@ -853,7 +851,6 @@ def tailDedupObservationWire (obs : PromptAssembly.TailDedup.Observation) :
 def tailDedupObservationOfWire (wire : TailDedupObservationWire) :
     PromptAssembly.TailDedup.Observation :=
   { callId := wire.callId
-    validAnchorId := wire.validAnchorId
     tool := wire.tool
     args := wire.args
     body := wire.body
@@ -874,7 +871,7 @@ structure TailDedupOutput where
   deriving Lean.ToJson
 
 /-- Deterministic forward deduplication of read-only tool results: production
-`gents_loop::loop_stream::tail_dedup::dedup_observations`. -/
+`gents_loop::loop_stream::tail_dedup::dedup_projected_messages`. -/
 @[conformance_family]
 def promptAssemblyTailDedup : Family TailDedupInput TailDedupOutput where
   inputs := PromptAssembly.TailDedup.cases.map fun c =>

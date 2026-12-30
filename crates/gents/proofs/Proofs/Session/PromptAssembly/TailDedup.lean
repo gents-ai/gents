@@ -1,3 +1,7 @@
+import Proofs.Shared.ReceiptStubIds
+import Proofs.Shared.ToolResultText
+import Proofs.Session.PromptAssembly.ToolCallIdentity
+
 namespace PromptAssembly.TailDedup
 
 /-!
@@ -16,6 +20,10 @@ post-prune message list (`assemble_chat_history`) so that:
    a subsequent identical read in the retained suffix automatically renders in
    full as the new anchor (`receipt_anchor_soundness`), so no receipt can ever
    dangle after compaction or pruning.
+4. Anchor IDs follow `PromptAssembly.ToolCallIdentity.project` and are validated
+   by `Shared.ReceiptStubIds.validReceiptId`, guaranteeing emitted receipts
+   contain no `{` when tool names contain no `{` and therefore pass through
+   `ToolResultText.wire` verbatim (`receipt_survives_tool_result_text`).
 -/
 
 /-- Decision: minimum UTF-8 byte length of a read-only tool result before
@@ -24,12 +32,34 @@ Chosen above the typical ~120-byte receipt length so small outputs stay inline
 verbatim without churn. -/
 def minDedupBytes : Nat := 200
 
+/-- Wire-visible anchor ID derived from `PromptAssembly.ToolCallIdentity.project`:
+Responses wires address tool results by their non-empty `call_id` (falling back
+to `nativeId`), while Claude/Chat wires address them by `nativeId`. -/
+def anchorId (responses : Bool) (identity : PromptAssembly.ToolCallIdentity.Identity) : String :=
+  if responses then
+    match (PromptAssembly.ToolCallIdentity.project true identity).callId with
+    | some cid => if cid.isEmpty then identity.nativeId else cid
+    | none => identity.nativeId
+  else
+    (PromptAssembly.ToolCallIdentity.project false identity).nativeId
+
+theorem anchorId_non_responses (identity : PromptAssembly.ToolCallIdentity.Identity) :
+    anchorId false identity = identity.nativeId := rfl
+
+theorem anchorId_responses_prefers_nonempty_call_id (native call : String)
+    (h : call.isEmpty = false) :
+    anchorId true ⟨native, some call⟩ = call := by
+  simp [anchorId, PromptAssembly.ToolCallIdentity.project, h]
+
+theorem anchorId_responses_falls_back_on_none (native : String) :
+    anchorId true ⟨native, none⟩ = native := by
+  simp [anchorId, PromptAssembly.ToolCallIdentity.project]
+
 /-- A tool-result observation in live post-compaction, post-prune context order.
 Every field is directly observable from the rendered `Message` rows and tool
-registry, with no unobservable runtime state. -/
+registry, with anchor validity decided by `Shared.ReceiptStubIds.validReceiptId`. -/
 structure Observation where
   callId : String
-  validAnchorId : Bool
   tool : String
   args : String
   body : String
@@ -41,7 +71,105 @@ structure Observation where
 /-- Compact model-facing receipt emitted when a later duplicate read in the
 same write epoch is replaced. -/
 def receipt (tool earlierCallId : String) (originalBytes : Nat) : String :=
-  s!"[unchanged from earlier {tool} call {earlierCallId}; original_bytes={originalBytes}; reuse that output or re-run {tool} if needed]"
+  "[unchanged from earlier " ++ tool ++ " call " ++ earlierCallId ++
+    "; original_bytes=" ++ toString originalBytes ++
+    "; reuse that output or re-run " ++ tool ++ " if needed]"
+
+private theorem allowed_receipt_id_char_ne_open_brace (c : Char)
+    (h : Shared.ReceiptStubIds.isAllowedReceiptIdChar c = true) : c ≠ '{' := by
+  intro heq
+  subst heq
+  simp [Shared.ReceiptStubIds.isAllowedReceiptIdChar] at h
+
+private theorem digit_chars_no_open_brace (n : Nat) :
+    ∀ c ∈ (toString n).toList, c ≠ '{' := by
+  intro c hc heq
+  subst heq
+  have hmem : '{' ∈ (Nat.toDigits 10 n) := by
+    simpa [toString, Nat.repr] using hc
+  have hdig : ∀ cs, cs = Nat.toDigits 10 n → '{' ∉ cs := by
+    intro cs hcs
+    subst hcs
+    unfold Nat.toDigits
+    have hgo : ∀ fuel m acc, '{' ∉ acc → '{' ∉ Nat.toDigitsCore 10 fuel m acc := by
+      intro fuel
+      induction fuel with
+      | zero => intro m acc hacc; exact hacc
+      | succ f ih =>
+        intro m acc hacc
+        unfold Nat.toDigitsCore
+        have hd : Nat.digitChar (m % 10) ≠ '{' := by
+          have hlt : m % 10 < 10 := Nat.mod_lt m (by decide)
+          have hcases : m % 10 = 0 ∨ m % 10 = 1 ∨ m % 10 = 2 ∨ m % 10 = 3 ∨ m % 10 = 4 ∨
+              m % 10 = 5 ∨ m % 10 = 6 ∨ m % 10 = 7 ∨ m % 10 = 8 ∨ m % 10 = 9 := by omega
+          rcases hcases with h | h | h | h | h | h | h | h | h | h <;> simp [h, Nat.digitChar]
+        dsimp only
+        split
+        · intro hmem'
+          rcases List.mem_cons.mp hmem' with heq' | htail
+          · exact hd heq'.symm
+          · exact hacc htail
+        · exact ih (m / 10) (Nat.digitChar (m % 10) :: acc) (by
+            intro hmem'
+            rcases List.mem_cons.mp hmem' with heq' | htail
+            · exact hd heq'.symm
+            · exact hacc htail)
+    exact hgo (n + 1) n [] (by simp)
+  exact hdig _ rfl hmem
+
+private theorem valid_receipt_id_no_open_brace (id : String)
+    (hvalid : Shared.ReceiptStubIds.validReceiptId id = true) :
+    ∀ c ∈ id.toList, c ≠ '{' := by
+  unfold Shared.ReceiptStubIds.validReceiptId at hvalid
+  simp only [Bool.and_eq_true, List.all_eq_true] at hvalid
+  intro c hc
+  exact allowed_receipt_id_char_ne_open_brace c (hvalid.2 c hc)
+
+/-- Knitting theorem with `Shared.ReceiptStubIds` and `Shared.ToolResultText`:
+whenever the tool name contains no `{` and the anchor ID passes
+`Shared.ReceiptStubIds.validReceiptId`, the emitted receipt contains no `{` and
+is therefore sent verbatim (`ToolResultText.Wire.asIs`) by `tool_result_text`. -/
+theorem receipt_survives_tool_result_text (tool earlierCallId : String) (originalBytes : Nat)
+    (htool : ∀ c ∈ tool.toList, c ≠ '{')
+    (hvalid : Shared.ReceiptStubIds.validReceiptId earlierCallId = true) :
+    ((receipt tool earlierCallId originalBytes).toList.any (· == '{')) = false ∧
+      ToolResultText.wire .one
+        ((receipt tool earlierCallId originalBytes).toList.any (· == '{')) false = .asIs := by
+  have hno : ∀ c ∈ (receipt tool earlierCallId originalBytes).toList, c ≠ '{' := by
+    intro c hc
+    have hcid := valid_receipt_id_no_open_brace earlierCallId hvalid
+    have hnum := digit_chars_no_open_brace originalBytes
+    have hlit1 : ∀ x ∈ "[unchanged from earlier ".toList, x ≠ '{' := by decide
+    have hlit2 : ∀ x ∈ " call ".toList, x ≠ '{' := by decide
+    have hlit3 : ∀ x ∈ "; original_bytes=".toList, x ≠ '{' := by decide
+    have hlit4 : ∀ x ∈ "; reuse that output or re-run ".toList, x ≠ '{' := by decide
+    have hlit5 : ∀ x ∈ " if needed]".toList, x ≠ '{' := by decide
+    have hexpand : (receipt tool earlierCallId originalBytes).toList =
+        "[unchanged from earlier ".toList ++ tool.toList ++ " call ".toList ++
+          earlierCallId.toList ++ "; original_bytes=".toList ++
+          (toString originalBytes).toList ++
+          "; reuse that output or re-run ".toList ++ tool.toList ++
+          " if needed]".toList := by
+      simp only [receipt, String.toList, String.data_append, List.append_assoc]
+    rw [hexpand] at hc
+    simp only [List.mem_append] at hc
+    rcases hc with (((((((h | h) | h) | h) | h) | h) | h) | h) | h
+    · exact hlit1 c h
+    · exact htool c h
+    · exact hlit2 c h
+    · exact hcid c h
+    · exact hlit3 c h
+    · exact hnum c h
+    · exact hlit4 c h
+    · exact htool c h
+    · exact hlit5 c h
+  have hany : ((receipt tool earlierCallId originalBytes).toList.any (· == '{')) = false := by
+    cases h : (receipt tool earlierCallId originalBytes).toList.any (· == '{') with
+    | false => rfl
+    | true =>
+      obtain ⟨c, hc, heq⟩ := List.any_eq_true.mp h
+      exact absurd (beq_iff_eq.mp heq) (hno c hc)
+  exact ⟨hany, by rw [hany]; exact ToolResultText.text_without_braces_is_never_touched .one false⟩
 
 /-- Whether an observation may anchor or be replaced by forward dedup. -/
 def eligible (obs : Observation) : Bool :=
@@ -77,7 +205,7 @@ private def step (idx epoch : Nat) (seen : List SeenEntry)
       else
         (epoch, seen, obs.body)
     | none =>
-      if obs.validAnchorId then
+      if Shared.ReceiptStubIds.validReceiptId obs.callId then
         let entry : SeenEntry :=
           { epoch, tool := obs.tool, args := obs.args, body := obs.body,
             callId := obs.callId, index := idx }
@@ -93,9 +221,10 @@ private def dedupGo (idx epoch : Nat) (seen : List SeenEntry) :
     out :: dedupGo (idx + 1) epoch' seen' rest
 
 /-- Pure forward deduplication over live post-compaction, post-prune
-observations. The earliest eligible observation with a valid wire anchor ID in
-each write epoch stays verbatim; later identical eligible observations in the
-same epoch become compact receipts when strictly shorter. -/
+observations. The earliest eligible observation whose wire anchor ID passes
+`Shared.ReceiptStubIds.validReceiptId` in each write epoch stays verbatim;
+later identical eligible observations in the same epoch become compact receipts
+when strictly shorter. -/
 def dedup (history : List Observation) : List String :=
   dedupGo 0 0 [] history
 
@@ -211,7 +340,7 @@ private def SeenSound (full : List Observation) (fullOut : List String)
       full[e.index]? = some anchor ∧
       fullOut[e.index]? = some anchor.body ∧
       eligible anchor = true ∧
-      anchor.validAnchorId = true ∧
+      Shared.ReceiptStubIds.validReceiptId anchor.callId = true ∧
       anchor.callId = e.callId ∧
       anchor.tool = e.tool ∧
       anchor.args = e.args ∧
@@ -230,7 +359,7 @@ private theorem dedupGo_anchor_soundness (full : List Observation) (fullOut : Li
       full[j]? = some anchor ∧
       fullOut[j]? = some anchor.body ∧
       eligible anchor = true ∧
-      anchor.validAnchorId = true ∧
+      Shared.ReceiptStubIds.validReceiptId anchor.callId = true ∧
       anchor.tool = obs.tool ∧
       anchor.args = obs.args ∧
       anchor.body = obs.body ∧
@@ -277,7 +406,6 @@ private theorem dedupGo_anchor_soundness (full : List Observation) (fullOut : Li
       simp only [dedupGo, List.getElem?_cons_succ] at hout
       have hnextSound : SeenSound full fullOut (idx + 1) (step idx epoch seen head).2.1 := by
         intro e he
-        have hstep := step idx epoch seen head
         unfold step at he
         split at he
         · obtain ⟨hidx, restProps⟩ := hsound e he
@@ -337,8 +465,9 @@ private theorem dedupGo_anchor_soundness (full : List Observation) (fullOut : Li
       simpa [Nat.add_assoc, Nat.add_comm 1 m] using hres
 
 /-- Receipt soundness: every emitted receipt at index `i` points to an earlier
-eligible observation `j < i` with a valid anchor ID, identical `(tool, args,
-body)`, and whose output is verbatim in `dedup history` (never dangling). -/
+eligible observation `j < i` whose anchor ID passes
+`Shared.ReceiptStubIds.validReceiptId`, with identical `(tool, args, body)`,
+and whose output is verbatim in `dedup history` (never dangling). -/
 theorem receipt_anchor_soundness (history : List Observation) (i : Nat)
     (obs : Observation) (out : String)
     (hobs : history[i]? = some obs)
@@ -348,7 +477,7 @@ theorem receipt_anchor_soundness (history : List Observation) (i : Nat)
       history[j]? = some anchor ∧
       (dedup history)[j]? = some anchor.body ∧
       eligible anchor = true ∧
-      anchor.validAnchorId = true ∧
+      Shared.ReceiptStubIds.validReceiptId anchor.callId = true ∧
       anchor.tool = obs.tool ∧
       anchor.args = obs.args ∧
       anchor.body = obs.body ∧
@@ -370,18 +499,21 @@ private def repeatChar (c : Char) (n : Nat) : String :=
   String.mk (List.replicate n c)
 
 private def readObs (callId tool args body : String) : Observation :=
-  { callId, validAnchorId := true, tool, args, body, isRead := true,
-    hasAttachments := false, isStubbed := false }
+  { callId, tool, args, body, isRead := true, hasAttachments := false, isStubbed := false }
 
 private def writeObs (callId tool args body : String) : Observation :=
-  { callId, validAnchorId := true, tool, args, body, isRead := false,
-    hasAttachments := false, isStubbed := false }
+  { callId, tool, args, body, isRead := false, hasAttachments := false, isStubbed := false }
 
 def cases : List DedupCase :=
   let body200 := repeatChar 'x' minDedupBytes
   let body199 := repeatChar 'x' (minDedupBytes - 1)
   let multibyte200 := repeatChar 'é' 100
-  let longId := repeatChar 'i' 140
+  let validLongId := repeatChar 'i' 120
+  let overMaxId := repeatChar 'i' (Shared.ReceiptStubIds.maxReceiptIdBytes + 1)
+  let stubBody :=
+    "[tool: read, call_id: call_1, session_id: " ++ repeatChar 's' 50 ++
+      ", request_id: " ++ repeatChar 'r' 50 ++
+      ", 900 bytes, pruned for context — full output: sessions {\"argv\":[\"transcript\"]}]"
   [ { name := "empty_history"
       history := []
       appendSuffix := [readObs "call_1" "read" "{\"path\":\"a.rs\"}" body200] }
@@ -416,11 +548,14 @@ def cases : List DedupCase :=
   , { name := "multibyte_200_bytes_deduped"
       history := [readObs "call_1" "read" "{\"path\":\"a.rs\"}" multibyte200]
       appendSuffix := [readObs "call_2" "read" "{\"path\":\"a.rs\"}" multibyte200] }
-  , { name := "stubbed_prefix_never_anchors_later_read_renders_full"
-      history := [{ readObs "call_1" "read" "{\"path\":\"a.rs\"}" body200 with isStubbed := true }]
-      appendSuffix := [readObs "call_2" "read" "{\"path\":\"a.rs\"}" body200] }
+  , { name := "stubbed_prefix_never_anchors_later_stub_renders_verbatim"
+      history := [{ readObs "call_1" "read" "{\"path\":\"a.rs\"}" stubBody with isStubbed := true }]
+      appendSuffix := [{ readObs "call_2" "read" "{\"path\":\"a.rs\"}" stubBody with isStubbed := true }] }
   , { name := "invalid_anchor_id_never_anchors"
-      history := [{ readObs "bad id" "read" "{\"path\":\"a.rs\"}" body200 with validAnchorId := false }]
+      history := [readObs "bad id" "read" "{\"path\":\"a.rs\"}" body200]
+      appendSuffix := [readObs "call_2" "read" "{\"path\":\"a.rs\"}" body200] }
+  , { name := "over_128_byte_anchor_id_never_anchors"
+      history := [readObs overMaxId "read" "{\"path\":\"a.rs\"}" body200]
       appendSuffix := [readObs "call_2" "read" "{\"path\":\"a.rs\"}" body200] }
   , { name := "attachment_prefix_never_anchors"
       history := [{ readObs "call_1" "read" "{\"path\":\"a.rs\"}" body200 with hasAttachments := true }]
@@ -429,7 +564,7 @@ def cases : List DedupCase :=
       history := [readObs "call_1" "read" "{\"path\":\"a.rs\"}" body200]
       appendSuffix := [{ readObs "call_2" "read" "{\"path\":\"a.rs\"}" body200 with hasAttachments := true }] }
   , { name := "no_expansion_floor_keeps_body_when_receipt_not_shorter"
-      history := [readObs longId "read" "{\"path\":\"a.rs\"}" body200]
+      history := [readObs validLongId "read" "{\"path\":\"a.rs\"}" body200]
       appendSuffix := [readObs "call_2" "read" "{\"path\":\"a.rs\"}" body200] }
   , { name := "same_turn_write_barrier_separates_reads"
       history := []

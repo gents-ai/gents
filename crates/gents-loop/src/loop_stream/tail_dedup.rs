@@ -3,6 +3,7 @@ use gents_protocol::message::{
 };
 use rapidhash::{HashMapExt, RapidHashMap};
 
+use crate::claude_messages_body::ReplayWire;
 use crate::provider_input::ProviderInputProfile;
 use crate::tool::{ToolCallEnvelope, ToolDyn, ToolFootprint};
 
@@ -14,15 +15,14 @@ use super::turn_threading::{
 const MIN_DEDUP_BYTES: usize = 200;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Observation {
-    pub call_id: String,
-    pub valid_anchor_id: bool,
-    pub tool: String,
-    pub args: String,
-    pub body: String,
-    pub is_read: bool,
-    pub has_attachments: bool,
-    pub is_stubbed: bool,
+struct Observation {
+    call_id: String,
+    tool: String,
+    args: String,
+    body: String,
+    is_read: bool,
+    has_attachments: bool,
+    is_stubbed: bool,
 }
 
 fn receipt(tool: &str, earlier_call_id: &str, original_bytes: usize) -> String {
@@ -35,7 +35,7 @@ fn eligible(obs: &Observation) -> bool {
     obs.is_read && !obs.has_attachments && !obs.is_stubbed && obs.body.len() >= MIN_DEDUP_BYTES
 }
 
-pub(super) fn dedup_observations(history: &[Observation]) -> Vec<String> {
+fn dedup_observations(history: &[Observation]) -> Vec<String> {
     let mut epoch: usize = 0;
     let mut seen: RapidHashMap<(usize, &str, &str, &str), &str> = RapidHashMap::new();
     let mut out = Vec::with_capacity(history.len());
@@ -64,7 +64,7 @@ pub(super) fn dedup_observations(history: &[Observation]) -> Vec<String> {
                 out.push(obs.body.clone());
             }
         } else {
-            if obs.valid_anchor_id {
+            if crate::receipt_ids::valid_receipt_id(&obs.call_id) {
                 seen.insert(key, obs.call_id.as_str());
             }
             out.push(obs.body.clone());
@@ -86,18 +86,15 @@ fn is_read_footprint(
 }
 
 fn wire_anchor_id(profile: ProviderInputProfile, result: &ToolResult) -> String {
-    match profile {
-        ProviderInputProfile::OpenAiResponsesNormalized
-        | ProviderInputProfile::ChatGptCodexResponses
-        | ProviderInputProfile::XaiResponses => result
+    if profile.replay_wire() == Some(ReplayWire::Responses) {
+        result
             .call_id
             .as_deref()
             .filter(|id| !id.is_empty())
             .unwrap_or(result.id.as_str())
-            .to_owned(),
-        ProviderInputProfile::OpenAiChatCompletions
-        | ProviderInputProfile::OpenRouterChatCompletions
-        | ProviderInputProfile::ClaudeMessages => result.id.clone(),
+            .to_owned()
+    } else {
+        result.id.clone()
     }
 }
 
@@ -161,11 +158,8 @@ pub(super) fn dedup_projected_messages(
                             ),
                             None => (String::new(), String::new(), false),
                         };
-                        let call_id = wire_anchor_id(profile, result);
-                        let valid_anchor_id = crate::receipt_ids::valid_receipt_id(&call_id);
                         observations.push(Observation {
-                            call_id,
-                            valid_anchor_id,
+                            call_id: wire_anchor_id(profile, result),
                             tool,
                             args,
                             body: tool_result_text(&result.content),
@@ -212,43 +206,12 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
     use std::sync::Arc;
 
-    use gents_protocol::message::{ToolCall, ToolFunction};
+    use gents_protocol::message::{DocumentSourceKind, Image, ToolCall, ToolFunction};
 
     use crate::loop_stream::build_request;
     use crate::test_support::doubles::ReadEchoTool;
     use crate::test_support::fixed_tool::FixedTool;
     use crate::test_support::owned_loop::test_loop_config;
-
-    #[test]
-    fn production_tail_dedup_follows_the_lean_model() {
-        use gents_lean_vocab::families::contracts_prompt_assembly_tail_dedup::{
-            replay, TailDedupInput, TailDedupObservationWire, TailDedupOutput,
-        };
-        let to_obs = |obs: &TailDedupObservationWire| Observation {
-            call_id: obs.call_id.clone(),
-            valid_anchor_id: obs.valid_anchor_id,
-            tool: obs.tool.clone(),
-            args: obs.args.clone(),
-            body: obs.body.clone(),
-            is_read: obs.is_read,
-            has_attachments: obs.has_attachments,
-            is_stubbed: obs.is_stubbed,
-        };
-        replay(|case: &TailDedupInput| {
-            let prefix: Vec<Observation> = case.history.iter().map(to_obs).collect();
-            let mut combined = prefix.clone();
-            combined.extend(case.append_suffix.iter().map(to_obs));
-            let prefix_rendered = dedup_observations(&prefix);
-            let combined_rendered = dedup_observations(&combined);
-            let prefix_preserved =
-                combined_rendered.get(..prefix_rendered.len()) == Some(prefix_rendered.as_slice());
-            TailDedupOutput {
-                prefix_rendered,
-                combined_rendered,
-                prefix_preserved,
-            }
-        });
-    }
 
     fn assistant_call(
         id: &str,
@@ -296,6 +259,81 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn production_tail_dedup_follows_the_lean_model() {
+        use gents_lean_vocab::families::contracts_prompt_assembly_tail_dedup::{
+            replay, TailDedupInput, TailDedupObservationWire, TailDedupOutput,
+        };
+        let tools: Vec<Box<dyn ToolDyn>> = vec![
+            Box::new(FixedTool::new("read", "ok").with_footprint(ToolFootprint::Read)),
+            Box::new(FixedTool::new("edit", "ok").with_footprint(ToolFootprint::Barrier)),
+            Box::new(FixedTool::new("bash", "ok").with_footprint(ToolFootprint::Barrier)),
+        ];
+        let to_messages = |items: &[TailDedupObservationWire]| -> Vec<Message> {
+            let mut msgs = Vec::with_capacity(items.len() * 2);
+            for obs in items {
+                let parsed_args = serde_json::from_str::<serde_json::Value>(&obs.args)
+                    .unwrap_or_else(|_| serde_json::Value::String(obs.args.clone()));
+                msgs.push(assistant_call(
+                    &obs.call_id,
+                    Some(&obs.call_id),
+                    &obs.tool,
+                    parsed_args,
+                ));
+                let mut content = vec![ToolResultContent::text(&obs.body)];
+                if obs.has_attachments {
+                    content.push(ToolResultContent::Image(Image {
+                        data: DocumentSourceKind::Base64("AAAA".to_owned()),
+                        media_type: None,
+                        detail: None,
+                        additional_params: None,
+                    }));
+                }
+                let result = ToolResult {
+                    id: obs.call_id.clone(),
+                    call_id: Some(obs.call_id.clone()),
+                    content,
+                };
+                assert_eq!(
+                    crate::compaction::history::is_stub_shaped(&result),
+                    obs.is_stubbed,
+                    "stub premise mismatch on {}",
+                    obs.call_id
+                );
+                msgs.push(Message::User {
+                    content: vec![UserContent::ToolResult(result)],
+                });
+            }
+            msgs
+        };
+        replay(|case: &TailDedupInput| {
+            let mut prefix_msgs = to_messages(&case.history);
+            let mut combined_msgs = prefix_msgs.clone();
+            combined_msgs.extend(to_messages(&case.append_suffix));
+            dedup_projected_messages(
+                ProviderInputProfile::OpenAiResponsesNormalized,
+                &tools,
+                &ToolCallEnvelope::default(),
+                &mut prefix_msgs,
+            );
+            dedup_projected_messages(
+                ProviderInputProfile::OpenAiResponsesNormalized,
+                &tools,
+                &ToolCallEnvelope::default(),
+                &mut combined_msgs,
+            );
+            let prefix_rendered = result_texts(&prefix_msgs);
+            let combined_rendered = result_texts(&combined_msgs);
+            let prefix_preserved =
+                combined_rendered.get(..prefix_rendered.len()) == Some(prefix_rendered.as_slice());
+            TailDedupOutput {
+                prefix_rendered,
+                combined_rendered,
+                prefix_preserved,
+            }
+        });
     }
 
     #[nuclei::test]
