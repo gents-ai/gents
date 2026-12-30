@@ -332,11 +332,21 @@ pub(crate) async fn apply_one_session(
         desired()
     } else {
         let state = load_active_chunk_state(ctx.access, ctx.node_did, &target_session_id).await?;
-        // An index that reaches past this source was written by a later read
-        // of it, such as another import's.
         let covers =
             state.max_turn_end <= session.turns.last().map(|turn| i64::from(turn.sequence));
-        let plan = if import_owns_index(ownership, covers) {
+        // An index that reaches past this source was written by a longer read
+        // of it: another import's, unless the cursor says the last one failed.
+        let last_import_failed = !covers
+            && ctx
+                .access
+                .transact_readonly("external_import.cursor_status", |txn| {
+                    Box::pin(async move {
+                        load_cursor_in_txn(txn, ctx.agent_doc_id, &session.cursor_key).await
+                    })
+                })
+                .await?
+                .is_some_and(|cursor| cursor.status == CursorStatus::Errored);
+        let plan = if import_owns_index(ownership, covers, last_import_failed) {
             state.plan_import(desired())
         } else {
             state.plan_continued(session, &target_session_id, cut)
@@ -796,7 +806,9 @@ async fn ensure_session_header_in_txn(
                     existing_provenance: existing.provenance,
                 }
             } else {
-                SessionHeaderMode::ExistingHistorical
+                SessionHeaderMode::ExistingHistorical {
+                    retitle: !existing.user_titled,
+                }
             };
             (existing.doc_id, existing.requester_did, false, mode)
         } else {
@@ -839,7 +851,7 @@ async fn ensure_session_header_in_txn(
                     archive_imported: ctx.archive_imported,
                 }
             } else {
-                SessionHeaderMode::ExistingHistorical
+                SessionHeaderMode::ExistingHistorical { retitle: false }
             };
             (doc_id, ctx.requester_did.map(str::to_owned), created, mode)
         };
@@ -962,12 +974,13 @@ struct ExistingSessionRow {
     requester_did: Option<String>,
     agent_did: Option<String>,
     preserve_live_state: bool,
+    user_titled: bool,
     provenance: Option<Value>,
 }
 
 enum SessionHeaderMode {
     Created { archive_imported: bool },
-    ExistingHistorical,
+    ExistingHistorical { retitle: bool },
     ExistingLive { existing_provenance: Option<Value> },
 }
 
@@ -977,7 +990,7 @@ async fn find_session_in_txn(
     session_id: &str,
 ) -> Result<Option<ExistingSessionRow>> {
     let rendered = Query::select(Selection::owned(
-        "_docID requester_did agent_did closed_at observation provenance",
+        "_docID requester_did agent_did closed_at observation provenance title",
     ))
     .filter(
         Filter::eq(agent_session::NODE_DID, node_did)
@@ -1012,11 +1025,14 @@ async fn find_session_in_txn(
         .and_then(Value::as_str)
         .is_some_and(|id| !id.is_empty());
     let provenance = row.get("provenance").filter(|v| v.is_object()).cloned();
+    let user_titled = SessionTitle::deserialize(&row["title"])
+        .is_ok_and(|title| title.source == SessionTitleSource::User);
     Ok(Some(ExistingSessionRow {
         doc_id: doc_id.to_owned(),
         requester_did,
         agent_did,
         preserve_live_state: is_open || has_native_request,
+        user_titled,
         provenance,
     }))
 }
@@ -1106,6 +1122,15 @@ async fn update_session_metadata_in_txn(
         _ => json!(provenance),
     };
     let mut input = json!({ "provenance": merged_provenance });
+    // The source's title follows it, until the session is renamed in Gents.
+    if let (SessionHeaderMode::ExistingHistorical { retitle: true }, Some(text)) =
+        (&mode, &session.title)
+    {
+        input["title"] = json!(SessionTitle {
+            text: text.clone(),
+            source: SessionTitleSource::Generated,
+        });
+    }
     if !matches!(mode, SessionHeaderMode::ExistingLive { .. }) {
         let preview = session
             .turns

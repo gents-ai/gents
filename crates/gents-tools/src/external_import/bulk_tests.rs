@@ -73,6 +73,16 @@ impl Session {
         self.run(home, true).await
     }
 
+    /// Cuts the log back to its first `turns` turns.
+    fn truncate(&self, turns: usize) -> anyhow::Result<()> {
+        let path = self.dir.path().join("projects/-bulk/bulk.jsonl");
+        let kept: String = std::fs::read_to_string(&path)?
+            .split_inclusive('\n')
+            .take(turns)
+            .collect();
+        Ok(std::fs::write(path, kept)?)
+    }
+
     fn roots(&self) -> ImportRoots {
         ImportRoots {
             claude_dir: Some(self.dir.path().to_owned()),
@@ -761,5 +771,69 @@ async fn an_import_planned_before_a_faster_one_leaves_what_that_one_wrote() -> a
     assert_eq!(cursors.len(), 1);
     assert_eq!(cursors[0]["status"], "imported");
     assert_eq!(cursors[0]["last_byte_offset"], source.len());
+    Ok(())
+}
+
+#[nuclei::test]
+async fn a_source_that_shrank_after_a_failed_append_leaves_no_chunk_of_the_longer_read(
+) -> anyhow::Result<()> {
+    let reference = AgentHome::start("bulk-import-shrunk-reference").await;
+    let home = AgentHome::start("bulk-import-shrunk").await;
+    let fresh = AgentHome::start("bulk-import-shrunk-fresh").await;
+    let session = Session::new(6)?;
+    for home in [&reference, &home] {
+        assert!(session.import(home).await?.errors.is_empty());
+    }
+    session.append(6..10, |_| None)?;
+    let (report, mutations) = ConfigApplyTxn::with_successful_mutation_failure_and_trace(
+        None,
+        session.import(&reference),
+    )
+    .await;
+    assert!(report?.errors.is_empty());
+    let cursor_write = 1 + mutations
+        .iter()
+        .position(|operation| *operation == Some("external_import.session_cursor"))
+        .expect("the append records its cursor");
+    let (report, _) = ConfigApplyTxn::with_successful_mutation_failure_at(
+        Some(cursor_write),
+        session.import(&home),
+    )
+    .await;
+    assert_eq!(report?.errors.len(), 1);
+
+    session.truncate(7)?;
+    for home in [&home, &fresh] {
+        assert!(session.import(home).await?.errors.is_empty());
+    }
+    assert_eq!(active_chunks(&home).await?, active_chunks(&fresh).await?);
+    Ok(())
+}
+
+#[nuclei::test]
+async fn an_omp_retitle_reaches_the_session_unless_a_user_named_it() -> anyhow::Result<()> {
+    async fn title(home: &AgentHome) -> anyhow::Result<Value> {
+        Ok(rows(home, "AgentSession", "title").await?[0]["title"]["text"].clone())
+    }
+
+    let home = AgentHome::start("bulk-import-omp-retitle").await;
+    let log = OmpLog::new()?;
+    log.write("", 4)?;
+    log.import(&home, false).await?;
+    log.write("Named since", 6)?;
+    log.import(&home, false).await?;
+    assert_eq!(title(&home).await?, "Named since");
+
+    gents_session::session::rename_session_on(
+        &home.home.user_access,
+        home.home.node_did(),
+        home.home.user.did(),
+        OmpLog::SESSION_ID,
+        "Mine",
+    )
+    .await?;
+    log.write("Named again", 8)?;
+    log.import(&home, false).await?;
+    assert_eq!(title(&home).await?, "Mine");
     Ok(())
 }
