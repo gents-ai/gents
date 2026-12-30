@@ -157,7 +157,9 @@ impl Sent {
             (None, Status::Discarded) => Status::Discarded,
             (None, _) => Status::Confirmed,
             (Some(reason), Status::Pending | Status::Failed) => {
-                self.reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
+                if !reason.trim().is_empty() {
+                    self.reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
+                }
                 Status::Failed
             }
             (Some(_), status) => status,

@@ -555,6 +555,7 @@ impl App {
                 message,
                 request,
             } => {
+                let message = bang::clean(message.as_bytes());
                 if let Some(request) = request {
                     self.replied(&request, Some(&message));
                 }

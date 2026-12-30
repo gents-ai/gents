@@ -444,7 +444,9 @@ fn failure_status(message: &Unsent, width: u16) -> String {
     const LABEL: &str = "not sent  ";
     let room = usize::from(width.saturating_sub(3));
     let shared = room.saturating_sub(LABEL.len());
-    let preview = columns(strip::first_line(&message.text)).min(shared / 2);
+    let preview = Span::raw(strip::first_line(&message.text))
+        .width()
+        .min(shared / 2);
     let status = format!("{LABEL}{}", message.reason);
     clip(status.trim_end(), room - preview)
 }

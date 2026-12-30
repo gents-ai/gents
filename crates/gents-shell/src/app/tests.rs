@@ -3909,6 +3909,12 @@ fn a_send_with_no_reply_by_the_deadline_is_marked_not_sent() {
     assert_unsent(&app, "hi", &request);
     assert!(find(&screen(&app), "not sent  No reply within 30s").is_some());
     assert!(!app.waiting());
+    app.apply(Update::StartFailed {
+        tab: app.tabs[0].id,
+        request: Some(request),
+        message: " \x1b[0m\x07\t".to_string(),
+    });
+    assert!(find(&screen(&app), "not sent  No reply within 30s").is_some());
 }
 
 #[test]

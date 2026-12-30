@@ -128,8 +128,13 @@ fn a_failed_send_waits_in_the_strip() {
     app.apply(Update::StartFailed {
         tab: app.tabs[0].id,
         request: Some(first),
-        message: "Session closed\nOpen another session".to_string(),
+        message: "\x1b[31mSession\x1b[0m closed\x00\n\x1b]0;title\x07Open another session"
+            .to_string(),
     });
+    assert_eq!(
+        app.notice.as_deref(),
+        Some("Session closed\nOpen another session")
+    );
     app.apply(Update::Notice("new notice".to_string()));
     let screen = screen(&app);
     let first = &screen[usize::from(row_of(&app, "✗ and the changelog"))];
@@ -140,6 +145,19 @@ fn a_failed_send_waits_in_the_strip() {
     );
     assert!(second.contains("not sent  refused"), "{second}");
     assert!(!shown_words(&app, "/retry"));
+}
+
+#[test]
+fn a_long_failure_and_message_share_a_narrow_row() {
+    let (mut app, intents) = on_turn((40, 16));
+    let request = send(&mut app, &intents, "and the changelog");
+    app.apply(Update::StartFailed {
+        tab: app.tabs[0].id,
+        request: Some(request),
+        message: "\u{9b}31mSession closed\u{9b}0m".to_string(),
+    });
+    let row = &screen(&app)[usize::from(row_of(&app, "✗ and the …"))];
+    assert!(row.contains("not sent  Session c…"), "{row}");
 }
 
 /// A queue that lists a send whose reply failed shows it queued: the runtime holds it.
