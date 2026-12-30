@@ -136,6 +136,10 @@ fn normalize_write_params(raw: &WriteParams) -> std::result::Result<WriteParams,
     if args.argv.first().is_some_and(|word| word == "mutate") {
         args.argv.remove(0);
     }
+    if matches!(args.argv.as_slice(), [topic, domain, ..] if topic == "help" && domain == "mutate")
+    {
+        args.argv.remove(1);
+    }
     if args.collection.is_none() {
         if let Some(value) = args.options.remove("collection") {
             match value {
