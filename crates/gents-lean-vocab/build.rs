@@ -6,10 +6,23 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 
+#[derive(PartialEq, Eq)]
+struct Field {
+    name: String,
+    rust_type: String,
+    nullable: bool,
+}
+
+#[derive(PartialEq, Eq)]
+struct Shape {
+    name: String,
+    parameters: Vec<String>,
+    fields: Vec<Field>,
+}
+
 #[derive(Default)]
 struct Module {
-    structs: BTreeMap<String, (String, Vec<String>)>,
-    bounds: BTreeMap<String, String>,
+    structs: BTreeMap<String, Shape>,
 }
 
 const KEYWORDS: &[&str] = &[
@@ -43,44 +56,41 @@ impl Module {
             return name.to_owned();
         }
         let name = schema["struct"].as_str().expect("family struct name");
-        let mut used = Vec::new();
-        let mut body = String::new();
-        let mut optional = false;
-        for field in schema["fields"].as_array().expect("family struct fields") {
-            let field_type = self.rust_type(&field[1], &mut used);
-            let field_name = field[0].as_str().expect("family field name");
-            if field[1].get("option").is_some() {
-                optional = true;
-                writeln!(
-                    body,
-                    "        #[serde(deserialize_with = \"crate::required_nullable\")]"
-                )
-                .unwrap();
-            }
-            let raw = if KEYWORDS.contains(&field_name) {
-                "r#"
-            } else {
-                ""
-            };
-            writeln!(body, "        pub {raw}{field_name}: {field_type},").unwrap();
-        }
-        used.sort();
-        if optional && !used.is_empty() {
-            let bounds: Vec<String> = used
-                .iter()
-                .map(|parameter| format!("{parameter}: serde::Deserialize<'de>"))
-                .collect();
-            self.bounds.insert(name.to_owned(), bounds.join(", "));
-        }
-        let rendered = generic(name, &used);
-        for parameter in &used {
+        let mut parameters = Vec::new();
+        let fields = schema["fields"]
+            .as_array()
+            .expect("family struct fields")
+            .iter()
+            .map(|field| match field[1].get("option") {
+                Some(item) => Field {
+                    name: field[0].as_str().expect("family field name").to_owned(),
+                    rust_type: self.rust_type(item, &mut parameters),
+                    nullable: true,
+                },
+                None => Field {
+                    name: field[0].as_str().expect("family field name").to_owned(),
+                    rust_type: self.rust_type(&field[1], &mut parameters),
+                    nullable: false,
+                },
+            })
+            .collect();
+        parameters.sort();
+        for parameter in &parameters {
             if !enums.contains(parameter) {
                 enums.push(parameter.clone());
             }
         }
-        let previous = self.structs.insert(name.to_owned(), (body.clone(), used));
+        let rendered = generic(name, &parameters);
+        let shape = Shape {
+            name: name.to_owned(),
+            parameters,
+            fields,
+        };
+        let previous = self.structs.insert(name.to_owned(), shape);
         assert!(
-            previous.is_none_or(|(known, _)| known == body),
+            previous
+                .as_ref()
+                .is_none_or(|known| known == &self.structs[name]),
             "family struct {name} has two shapes"
         );
         rendered
@@ -93,6 +103,87 @@ fn generic(name: &str, parameters: &[String]) -> String {
     } else {
         format!("{name}<{}>", parameters.join(", "))
     }
+}
+
+fn bounds(parameters: &[String], bound: &str) -> String {
+    parameters
+        .iter()
+        .map(|parameter| format!("        {parameter}: {bound},\n"))
+        .collect()
+}
+
+fn render_shape(out: &mut String, shape: &Shape) {
+    let Shape {
+        name,
+        parameters,
+        fields,
+    } = shape;
+    let rendered = generic(name, parameters);
+    let listed = parameters.join(", ");
+    let ident = |field: &Field| {
+        let raw = if KEYWORDS.contains(&field.name.as_str()) {
+            "r#"
+        } else {
+            ""
+        };
+        format!("{raw}{}", field.name)
+    };
+    writeln!(
+        out,
+        "    #[derive(Debug, Clone)]\n    pub struct {rendered} {{"
+    )
+    .unwrap();
+    for field in fields {
+        let rust_type = if field.nullable {
+            format!("Option<{}>", field.rust_type)
+        } else {
+            field.rust_type.clone()
+        };
+        writeln!(out, "        pub {}: {rust_type},", ident(field)).unwrap();
+    }
+    let encoded: String = fields
+        .iter()
+        .map(|field| {
+            format!(
+                "({:?}, crate::family::encoded(&self.{})), ",
+                field.name,
+                ident(field)
+            )
+        })
+        .collect();
+    let names: String = fields
+        .iter()
+        .map(|field| format!("{:?}, ", field.name))
+        .collect();
+    let slots: String = (0..fields.len()).map(|slot| format!("f{slot}, ")).collect();
+    let decoded: String = fields
+        .iter()
+        .enumerate()
+        .map(|(slot, field)| {
+            let read = if field.nullable {
+                "nullable"
+            } else {
+                "required"
+            };
+            format!("{}: f{slot}.{read}()?, ", ident(field))
+        })
+        .collect();
+    writeln!(
+        out,
+        "    }}\n    \
+         impl<{listed}> serde::Serialize for {rendered}\n    where\n{serialize}    {{\n        \
+         fn serialize<__S>(&self, serializer: __S) -> ::core::result::Result<__S::Ok, __S::Error>\n        where\n            \
+         __S: serde::Serializer,\n        {{\n            \
+         crate::family::encode_struct(serializer, {name:?}, &[{encoded}])\n        }}\n    }}\n    \
+         impl<'de, {listed}> serde::Deserialize<'de> for {rendered}\n    where\n{deserialize}    {{\n        \
+         fn deserialize<__D>(deserializer: __D) -> ::core::result::Result<Self, __D::Error>\n        where\n            \
+         __D: serde::Deserializer<'de>,\n        {{\n            \
+         let [{slots}] = crate::family::decode_struct(deserializer, {name:?}, &[{names}])?;\n            \
+         Ok(Self {{ {decoded}}})\n        }}\n    }}",
+        serialize = bounds(parameters, "serde::Serialize"),
+        deserialize = bounds(parameters, "serde::Deserialize<'de>"),
+    )
+    .unwrap();
 }
 
 fn main() {
@@ -125,20 +216,8 @@ fn main() {
         let output = module.rust_type(&family["output"], &mut enums);
         enums.sort();
         writeln!(out, "pub mod {key} {{").unwrap();
-        for (name, (body, parameters)) in &module.structs {
-            writeln!(
-                out,
-                "    #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]\n    \
-                 #[serde(deny_unknown_fields{})]\n    pub struct {} {{\n{body}    }}",
-                module
-                    .bounds
-                    .get(name)
-                    .map_or(String::new(), |bounds| format!(
-                        ", bound(deserialize = \"{bounds}\")"
-                    )),
-                generic(name, parameters)
-            )
-            .unwrap();
+        for shape in module.structs.values() {
+            render_shape(&mut out, shape);
         }
         writeln!(
             out,

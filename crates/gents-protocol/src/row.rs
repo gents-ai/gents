@@ -153,6 +153,8 @@ pub struct AgentRequestRow {
     pub input: Option<crate::request_input::RequestInput>,
     #[serde(default)]
     pub lifecycle_state: Option<RequestLifecycleState>,
+    #[serde(default, skip_serializing)]
+    pub relationships_pending: Option<bool>,
     #[serde(default)]
     pub backend_id: Option<String>,
     #[serde(default)]

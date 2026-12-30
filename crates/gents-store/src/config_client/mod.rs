@@ -146,7 +146,9 @@ pub use txn::configuration_rows::ConfigurationRows;
 #[cfg(feature = "embedded-node")]
 pub use txn::reconcile_tool_permissions_as_node;
 pub use txn::TRACING_TARGET as TXN_TRACING_TARGET;
-pub use txn::{ResourceRelationship, VerifiedPackTransactionError, VerifiedPackTxn};
+pub use txn::{
+    ActorRelationship, ResourceRelationship, VerifiedPackTransactionError, VerifiedPackTxn,
+};
 pub mod write_telemetry;
 
 pub fn is_transaction_step_unavailable<E>(error: &E) -> bool

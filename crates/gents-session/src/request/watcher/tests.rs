@@ -1377,3 +1377,75 @@ async fn a_parked_and_a_cooling_agent_do_not_block_the_other_agents_rows() {
     assert_eq!(parked_row["lifecycle_state"], "waitingForBackend");
     assert!(parked_row["claimed_at"].is_null());
 }
+
+#[nuclei::test]
+async fn a_request_awaiting_publication_takes_no_mark_and_is_delivered_once_published() {
+    use crate::request::watcher::Watcher as _;
+
+    let fixture = ScopedWatcherFixture::new().await;
+    let mut awaited = fixture.request_input("req-awaited", "sess-awaited");
+    awaited["relationships_pending"] = true.into();
+    awaited["created_at"] = "2026-03-12T00:00:00Z".into();
+    let doc = fixture.create_request(awaited).await;
+    fixture
+        .insert_request(
+            "req-behind",
+            "sess-awaited",
+            "pending",
+            "2026-03-12T00:00:01Z",
+        )
+        .await;
+    let mut watcher = fixture
+        .watcher()
+        .with_fallback(gents_store::test_support::UNREACHED_DEADLINE);
+    let mut scans = watcher.scans();
+    let mut next = std::pin::pin!(watcher.next_request());
+    nuclei::select! {
+        biased;
+        request = next.as_mut() => panic!("delivered while publication is awaited: {request:?}"),
+        scanned = scans.changed() => scanned.unwrap(),
+    }
+
+    let doc = gents_store::graphql::escape_graphql_string(&doc);
+    fixture
+        .client_access
+        .transact_write("test.watcher.publish", |txn| {
+            let doc = &doc;
+            Box::pin(async move {
+                txn.execute_client_signed_update(
+                    &format!(
+                        r#"mutation($input: AgentRequestMutationInputArg!) {{ update_AgentRequest(docID: "{doc}", input: $input) {{ _docID }} }}"#
+                    ),
+                    &serde_json::json!({"input": {"relationships_pending": false}}),
+                    gents_protocol::schemas::AGENT_REQUEST,
+                )
+                .await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await
+        .unwrap();
+
+    let delivered = nuclei::time::timeout(gents_store::test_support::STALL_CEILING, next)
+        .await
+        .expect("the publication wakes the parked watcher")
+        .unwrap()
+        .unwrap();
+    assert_eq!(delivered.request_id, "req-awaited");
+    assert_eq!(*scans.borrow(), 2);
+}
+
+#[nuclei::test]
+async fn an_expired_request_awaiting_publication_is_offered() {
+    let fixture = ScopedWatcherFixture::new().await;
+    let mut expired = fixture.request_input("req-expired", "sess-expired");
+    expired["relationships_pending"] = true.into();
+    expired["valid_until"] = "2000-01-01T00:00:00Z".into();
+    fixture.create_request(expired).await;
+    let scan = fixture.watcher().scan_pending_requests().await.unwrap();
+    assert!(scan.failures.is_empty(), "{:?}", scan.failures);
+    let [offered] = scan.requests.as_slice() else {
+        panic!("expected one offer: {:?}", scan.requests)
+    };
+    assert_eq!(offered.request_id, "req-expired");
+}

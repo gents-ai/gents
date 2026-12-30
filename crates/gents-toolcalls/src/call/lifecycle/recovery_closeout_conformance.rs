@@ -229,6 +229,7 @@ async fn generated_orphan_background_recovery_cases_use_accepted_native_call() {
                 false,
                 false,
                 false,
+                false,
             );
         let expected_status = match expected_disposition {
             gents_session::request::lifecycle::wake_eligibility::CompletionWakeDisposition::Wake => {

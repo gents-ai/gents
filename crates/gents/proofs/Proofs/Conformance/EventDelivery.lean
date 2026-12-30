@@ -13,6 +13,9 @@ namespace Conformance.EventDelivery
 open _root_.EventDelivery
 open Conformance.Contracts
 
+attribute [conformance_function] _root_.EventDelivery.Watcher.offersPending
+  _root_.EventDelivery.Watcher.deliveredClaim
+
 @[conformance_family] def sourceContracts : Conformance.Family SourceKind SourceContract :=
   ⟨[.watcher, .eventSource], sourceContract⟩
 

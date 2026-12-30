@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use syn::visit::{self, Visit};
 
-use super::support::{all_rust_sources, repo_root, toml_file};
+use super::support::{repo_root, toml_file, with_inventory};
 
 const BANNED_TOKIO_CRATES: [&str; 4] = ["tokio", "tokio-util", "tokio-rustls", "tokio-tungstenite"];
 
@@ -252,30 +252,24 @@ fn tokio_manifests_stay_confined_to_desktop_leaves_and_vera() {
 /// `tokio_rustls::`, `tokio_tungstenite::`, `#[tokio::test]`, or `#[tokio::main]`.
 #[test]
 fn tokio_sources_stay_confined_to_desktop_leaves_and_vera() {
-    let root = repo_root();
-    let mut sources = Vec::new();
-    for directory in ["crates", "apps"] {
-        all_rust_sources(&root.join(directory), &mut sources);
-    }
-    assert!(sources.len() > 1000, "the scan reached the workspace");
-    let violations: Vec<String> = sources
-        .iter()
-        .filter_map(|path| {
-            let rel = relative(&root, path);
-            if ALLOWED_TOKIO_SOURCE_PREFIXES
-                .iter()
-                .any(|prefix| rel.starts_with(prefix))
-            {
-                return None;
-            }
-            let text = std::fs::read_to_string(path)
-                .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
-            let syntax = syn::parse_file(&text)
-                .unwrap_or_else(|error| panic!("parse {}: {error}", path.display()));
-            let sites = tokio_path_sites(&syntax);
-            (sites > 0).then(|| format!("{rel}: {sites} tokio reference(s)"))
-        })
-        .collect();
+    let violations: Vec<String> = with_inventory(|inventory| {
+        let sources = inventory.workspace();
+        assert!(sources.len() > 1000, "the scan reached the workspace");
+        sources
+            .iter()
+            .filter_map(|file| {
+                let rel = relative(inventory.root(), &file.path);
+                if ALLOWED_TOKIO_SOURCE_PREFIXES
+                    .iter()
+                    .any(|prefix| rel.starts_with(prefix))
+                {
+                    return None;
+                }
+                let sites = tokio_path_sites(file.syntax());
+                (sites > 0).then(|| format!("{rel}: {sites} tokio reference(s)"))
+            })
+            .collect()
+    });
     assert!(
         violations.is_empty(),
         "tokio sources must stay confined to desktop leaves:\n{}",
@@ -402,26 +396,20 @@ fn nuclei_block_on_sites(syntax: &syn::File) -> usize {
 /// allowed without tripping Clippy's `disallowed-methods`.
 #[test]
 fn nuclei_block_on_stays_banned_in_sources() {
-    let root = repo_root();
-    let mut sources = Vec::new();
-    for directory in ["crates", "apps"] {
-        all_rust_sources(&root.join(directory), &mut sources);
-    }
-    let violations: Vec<String> = sources
-        .iter()
-        .filter_map(|path| {
-            let rel = relative(&root, path);
-            if rel == "crates/gents-lean-vocab/tests/write_owner_structure/tokio.rs" {
-                return None;
-            }
-            let text = std::fs::read_to_string(path)
-                .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
-            let syntax = syn::parse_file(&text)
-                .unwrap_or_else(|error| panic!("parse {}: {error}", path.display()));
-            let sites = nuclei_block_on_sites(&syntax);
-            (sites > 0).then(|| format!("{rel}: {sites} explicit nuclei::block_on site(s)"))
-        })
-        .collect();
+    let violations: Vec<String> = with_inventory(|inventory| {
+        inventory
+            .workspace()
+            .iter()
+            .filter_map(|file| {
+                let rel = relative(inventory.root(), &file.path);
+                if rel == "crates/gents-lean-vocab/tests/write_owner_structure/tokio.rs" {
+                    return None;
+                }
+                let sites = nuclei_block_on_sites(file.syntax());
+                (sites > 0).then(|| format!("{rel}: {sites} explicit nuclei::block_on site(s)"))
+            })
+            .collect()
+    });
     assert!(
         violations.is_empty(),
         "explicit nuclei::block_on calls are banned:\n{}",
@@ -485,45 +473,37 @@ impl<'ast> Visit<'ast> for NucleiBuilderVisitor {
 
 #[test]
 fn nuclei_runtime_builder_stays_confined_to_entry_points() {
-    let root = repo_root();
-    let mut sources = Vec::new();
-    for directory in ["crates", "apps"] {
-        all_rust_sources(&root.join(directory), &mut sources);
-    }
-    let violations: Vec<String> = sources
-        .iter()
-        .filter_map(|path| {
-            let rel = relative(&root, path);
-            if NUCLEI_RUNTIME_BUILDER_OWNERS.contains(&rel.as_str())
-                || is_test_source(&rel)
-                || rel.contains("/test_support")
-            {
-                return None;
-            }
-            let text = std::fs::read_to_string(path)
-                .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
-            let syntax = syn::parse_file(&text)
-                .unwrap_or_else(|error| panic!("parse {}: {error}", path.display()));
-            // Strip `#[cfg(test)]` items from production files.
-            let non_test = syn::File {
-                shebang: syntax.shebang,
-                attrs: syntax.attrs,
-                items: syntax
-                    .items
-                    .into_iter()
-                    .filter(|item| !item_is_cfg_test(item))
-                    .collect(),
-            };
-            let mut visitor = NucleiBuilderVisitor::default();
-            visitor.visit_file(&non_test);
-            (visitor.sites > 0).then(|| {
-                format!(
-                    "{rel}: {} nuclei::runtime::Builder/Runtime site(s)",
-                    visitor.sites
-                )
+    let violations: Vec<String> = with_inventory(|inventory| {
+        inventory
+            .workspace()
+            .iter()
+            .filter_map(|file| {
+                let rel = relative(inventory.root(), &file.path);
+                if NUCLEI_RUNTIME_BUILDER_OWNERS.contains(&rel.as_str())
+                    || is_test_source(&rel)
+                    || rel.contains("/test_support")
+                {
+                    return None;
+                }
+                let syntax = file.syntax();
+                let mut visitor = NucleiBuilderVisitor::default();
+                for attribute in &syntax.attrs {
+                    visitor.visit_attribute(attribute);
+                }
+                for item in &syntax.items {
+                    if !item_is_cfg_test(item) {
+                        visitor.visit_item(item);
+                    }
+                }
+                (visitor.sites > 0).then(|| {
+                    format!(
+                        "{rel}: {} nuclei::runtime::Builder/Runtime site(s)",
+                        visitor.sites
+                    )
+                })
             })
-        })
-        .collect();
+            .collect()
+    });
     assert!(
         violations.is_empty(),
         "production code must use EdgeRuntime, not nuclei::runtime::Builder/Runtime:\n{}",

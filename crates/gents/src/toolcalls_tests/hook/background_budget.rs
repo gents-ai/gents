@@ -25,13 +25,18 @@ type AdmissionCase = gents_lean_vocab::family::Case<
     gents_lean_vocab::families::contracts_background_admission_bound::AdmissionObservation,
 >;
 
-#[nuclei::test]
+const CASES_AT_ONCE: usize = 4;
+
+#[nuclei::test(threads = 4)]
 async fn generated_background_budget_uses_accepted_dispatch() {
+    use futures::StreamExt as _;
     let cases = gents_lean_vocab::families::contracts_background_admission_bound::cases();
     assert!(cases.iter().any(|case| case.input.configured.is_none()));
-    for (index, case) in cases.iter().enumerate() {
-        admit_until_refused(index, case).await;
-    }
+    futures::stream::iter(cases.iter().enumerate())
+        .map(|(index, case)| admit_until_refused(index, case))
+        .buffer_unordered(CASES_AT_ONCE)
+        .for_each(|()| async {})
+        .await;
 }
 
 /// Fills one request with sequential background admissions under the Agent's
@@ -168,24 +173,23 @@ async fn admit_until_refused(index: usize, case: &AdmissionCase) {
     // not a read footprint, so it is dispatched alone, and even a read batch
     // (`run_batch`) awaits each admission. Concurrent sibling admissions are
     // outside the attempt bound (tla/BackgroundAdmissionContention).
-    let results = nuclei::time::timeout(std::time::Duration::from_secs(60), async {
-        let mut results = Vec::with_capacity(ids.len());
-        for (id, case) in ids.iter().zip(&batch) {
-            results.push(
+    let mut results = Vec::with_capacity(ids.len());
+    for (id, case) in ids.iter().zip(&batch) {
+        results.push(
+            nuclei::time::timeout(
+                gents_store::test_support::STALL_CEILING,
                 hook.on_tool_call(
                     tool_name_for(&case.input.action),
                     None,
                     id,
                     args,
                     &gents_loop::tool::ToolCallEnvelope::default(),
-                )
-                .await,
-            );
-        }
-        results
-    })
-    .await
-    .expect("ordered admissions must settle while their children remain running");
+                ),
+            )
+            .await
+            .expect("each ordered admission must settle while earlier children remain running"),
+        );
+    }
     let mut admitted = Vec::new();
     let mut attempts = Vec::new();
     for result in results {

@@ -10,6 +10,8 @@ use serde_json::Value;
 
 use gents_protocol::tool_call::ToolCallState;
 
+use crate::session::plugin_effect_rows::PluginCompositionAncestry;
+
 #[derive(Clone, Copy)]
 pub enum ReadSource<'a, 'txn> {
     Access(&'a ConfigAccess),
@@ -376,7 +378,7 @@ pub(crate) async fn load_accepted_call(
 
 impl AcceptedToolCall {
     pub(crate) fn plugin_effect_request(&self) -> Option<&str> {
-        let call = &self.0 .0;
+        let call = &self.parts.0;
         call.plugin_parent_tool_call_doc_id
             .as_ref()
             .and(call.request_doc_id.as_deref())
@@ -391,7 +393,7 @@ pub(crate) async fn read_accepted_call(
 ) -> std::result::Result<CanonicalToolCallRead, ReadFailure> {
     finish_tool_call_read(
         ReadSource::Access(access),
-        accepted.0,
+        accepted.parts,
         tool_call_doc_id,
         scope.node_did,
         scope.session_id,
@@ -958,7 +960,10 @@ type AcceptedParts = (
     gents_protocol::output::rows::TranscriptMessageRow,
 );
 
-pub(crate) struct AcceptedToolCall(AcceptedParts);
+pub(crate) struct AcceptedToolCall {
+    parts: AcceptedParts,
+    composition: PluginCompositionAncestry,
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct ToolCallScope<'a> {
@@ -1039,7 +1044,7 @@ async fn load_accepted_tool_call(
         &mut ToolCallAncestry::default(),
     )
     .await
-    .map(|accepted| accepted.0)
+    .map(|accepted| accepted.parts)
 }
 
 async fn load_accepted_tool_call_walk(
@@ -1078,9 +1083,12 @@ async fn load_accepted_tool_call_walk(
         .map(|effect| effect.parent_tool_call_doc_id.clone())
         .or_else(|| call.spawned_by_tool_call_doc_id.clone());
     if let Some(parent_doc) = parent_doc {
-        let AcceptedToolCall((parent, headers, _, parent_args, accepted)) = Box::pin(
-            load_accepted_tool_call_walk(source, &parent_doc, scope, ancestry),
-        )
+        let parent = Box::pin(load_accepted_tool_call_walk(
+            source,
+            &parent_doc,
+            scope,
+            ancestry,
+        ))
         .await
         .map_err(|error| {
             ToolCallLoadError::Parent(Box::new(ParentLoadError {
@@ -1088,22 +1096,21 @@ async fn load_accepted_tool_call_walk(
                 error,
             }))
         })?;
-        let args = accept_derived(
-            source,
-            &call,
-            effect.is_some(),
-            &parent,
-            &parent_args,
-            &accepted,
-            scope,
-        )
-        .await
-        .map_err(ToolCallLoadError::of_step)?;
-        return Ok(AcceptedToolCall((call, headers, None, args, accepted)));
+        let (args, composition) = accept_derived(source, &call, effect.is_some(), &parent, scope)
+            .await
+            .map_err(ToolCallLoadError::of_step)?;
+        let (_, headers, _, _, accepted) = parent.parts;
+        return Ok(AcceptedToolCall {
+            parts: (call, headers, None, args, accepted),
+            composition,
+        });
     }
     accept_root(source, call, tool_call_doc_id, scope)
         .await
-        .map(AcceptedToolCall)
+        .map(|parts| AcceptedToolCall {
+            parts,
+            composition: PluginCompositionAncestry::root(),
+        })
         .map_err(ToolCallLoadError::of_step)
 }
 
@@ -1113,29 +1120,32 @@ async fn accept_derived(
     source: ReadSource<'_, '_>,
     call: &ToolCallIdentityRow,
     is_effect: bool,
-    parent: &ToolCallIdentityRow,
-    parent_args: &str,
-    accepted: &gents_protocol::output::rows::TranscriptMessageRow,
+    parent: &AcceptedToolCall,
     scope: ToolCallScope<'_>,
-) -> Result<String> {
+) -> Result<(String, PluginCompositionAncestry)> {
     let ToolCallScope {
         node_did,
         session_id,
         requester_did,
     } = scope;
+    let (parent_call, _, _, parent_args, accepted) = &parent.parts;
     anyhow::ensure!(
-        call.request_doc_id == parent.request_doc_id
-            && call.message_sequence == parent.message_sequence,
+        call.request_doc_id == parent_call.request_doc_id
+            && call.message_sequence == parent_call.message_sequence,
         "derived tool changed its parent request or sequence"
     );
-    let args = if is_effect {
-        anyhow::ensure!(
-            parent.plugin_parent_tool_call_doc_id.is_none()
-                && parent.plugin_effect_ordinal.is_none()
-                && call.tool_call_key.as_deref() == Some(call.tool_call_id.as_str())
-                && accepted.message.outcome == OutputOutcome::Complete,
-            "plugin effect lacks exact accepted provenance"
-        );
+    if is_effect {
+        let composition = if call.tool_call_key.as_deref() == Some(call.tool_call_id.as_str())
+            && accepted.message.outcome == OutputOutcome::Complete
+        {
+            parent.composition.into_read_plugin_effect(
+                &parent_call.lifecycle_state,
+                parent_call.started_at.as_deref(),
+            )
+        } else {
+            None
+        }
+        .ok_or_else(|| anyhow!("plugin effect lacks exact accepted provenance"))?;
         let MessagePublication::RequestExecution {
             execution_generation,
         } = &accepted.message.publication
@@ -1161,7 +1171,7 @@ async fn accept_derived(
         let rows = response["data"]["AgentOutputSegment"]
             .as_array()
             .context("plugin arguments omitted segments")?;
-        crate::session::plugin_effect_rows::arguments_from_rows(
+        let args = crate::session::plugin_effect_rows::arguments_from_rows(
             rows,
             node_did,
             session_id,
@@ -1174,13 +1184,16 @@ async fn accept_derived(
                 execution_generation,
             },
         )?
-        .1
+        .1;
+        Ok((args, composition))
     } else {
-        let expected_id = crate::session::tool_output_rows::spawned_tool_call_id(&parent.doc_id);
-        let expected_key = crate::session::tool_output_rows::spawned_tool_call_key(&parent.doc_id);
+        let expected_id =
+            crate::session::tool_output_rows::spawned_tool_call_id(&parent_call.doc_id);
+        let expected_key =
+            crate::session::tool_output_rows::spawned_tool_call_key(&parent_call.doc_id);
         anyhow::ensure!(
-            parent.tool_name == gents_protocol::tool_names::PROCESS_TOOL_NAME
-                && parent.spawned_by_tool_call_doc_id.is_none()
+            parent_call.tool_name == gents_protocol::tool_names::PROCESS_TOOL_NAME
+                && parent_call.spawned_by_tool_call_doc_id.is_none()
                 && call.await_mode.as_deref() == Some("background")
                 && call.tool_call_id == expected_id
                 && call.tool_call_key.as_deref() == Some(expected_key.as_str())
@@ -1192,9 +1205,11 @@ async fn accept_derived(
             input.tool_name == call.tool_name,
             "spawned tool differs from admitted target"
         );
-        serde_json::to_string(&input.args)?
-    };
-    Ok(args)
+        Ok((
+            serde_json::to_string(&input.args)?,
+            parent.composition.into_spawned_background(),
+        ))
+    }
 }
 
 /// A coordinator-admitted call's admission: the unique assistant header of its

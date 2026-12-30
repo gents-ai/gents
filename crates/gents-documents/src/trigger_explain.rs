@@ -593,7 +593,7 @@ pub async fn explain_trigger_in_txn(
         Some(identity) => {
             let key = identity.fire_key();
             let receipts = txn.execute(&format!(
-                    "{{ TriggerFire(filter: {{fire_key: {{_eq: \"{}\"}}}}) {{ request_id created_at owner_did session_id filed_under {{ node_did session_id }} }} }}",
+                    "{{ TriggerFire(filter: {{fire_key: {{_eq: \"{}\"}}}}) {{ request_id created_at owner_did session_id filed_under_ref: _filed_underID }} }}",
                     escape_graphql_string(&key),
                 ))
                 .await?;

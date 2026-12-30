@@ -1,4 +1,4 @@
-use super::support::{cfg_test, macro_strings, parse_production, production_sources, repo_root};
+use super::support::{cfg_test, macro_strings, production_sources, repo_root, with_inventory};
 use syn::visit::{self, Visit};
 use syn::{ExprMethodCall, ItemFn, ItemImpl, ItemMod};
 
@@ -116,22 +116,24 @@ impl<'ast> Visit<'ast> for RuntimeRequestWriteSites {
 
 #[test]
 fn runtime_requests_have_one_publication_owner() {
-    let root = repo_root();
-    let mut violations = Vec::new();
-    for (path, syntax) in parse_production(&root, production_sources(&root)) {
-        if path == "crates/gents-session/src/request/lifecycle/client.rs" {
-            continue;
+    let violations = with_inventory(|inventory| {
+        let mut violations = Vec::new();
+        for (path, syntax) in inventory.production() {
+            if path == "crates/gents-session/src/request/lifecycle/client.rs" {
+                continue;
+            }
+            if !path.starts_with("crates/gents-session/src/request/lifecycle/")
+                && !path.starts_with("crates/gents-automation/src/")
+                && !path.starts_with("crates/gents/src/runtime/")
+            {
+                continue;
+            }
+            let mut sites = RuntimeRequestWriteSites::default();
+            sites.visit_file(syntax);
+            violations.extend(sites.0.into_iter().map(|site| format!("{path}: {site}")));
         }
-        if !path.starts_with("crates/gents-session/src/request/lifecycle/")
-            && !path.starts_with("crates/gents-automation/src/")
-            && !path.starts_with("crates/gents/src/runtime/")
-        {
-            continue;
-        }
-        let mut sites = RuntimeRequestWriteSites::default();
-        sites.visit_file(&syntax);
-        violations.extend(sites.0.into_iter().map(|site| format!("{path}: {site}")));
-    }
+        violations
+    });
     assert!(
         violations.is_empty(),
         "runtime requests bypass their publication owner: {violations:?}"
@@ -172,17 +174,19 @@ impl<'ast> Visit<'ast> for ChangeSubscriptionSites {
 
 #[test]
 fn change_subscriptions_have_one_owner() {
-    let root = repo_root();
-    let violations = parse_production(&root, production_sources(&root))
-        .into_iter()
-        .filter(|(relative, _)| relative != CHANGE_SUBSCRIPTION_OWNER)
-        .filter(|(_, syntax)| {
-            let mut sites = ChangeSubscriptionSites::default();
-            sites.visit_file(syntax);
-            sites.0 > 0
-        })
-        .map(|(relative, _)| relative)
-        .collect::<Vec<_>>();
+    let violations = with_inventory(|inventory| {
+        inventory
+            .production()
+            .into_iter()
+            .filter(|(relative, _)| *relative != CHANGE_SUBSCRIPTION_OWNER)
+            .filter(|(_, syntax)| {
+                let mut sites = ChangeSubscriptionSites::default();
+                sites.visit_file(syntax);
+                sites.0 > 0
+            })
+            .map(|(relative, _)| relative.to_owned())
+            .collect::<Vec<_>>()
+    });
     assert!(
         violations.is_empty(),
         "subscribe through `gents_store::subscription_source` instead of the node's \

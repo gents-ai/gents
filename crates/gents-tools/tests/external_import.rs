@@ -959,9 +959,29 @@ async fn external_import_preview_apply_hybrid_search_and_incremental_sync() {
     let imported = recalled(false, true)
         .await
         .expect("an imported session is recalled when its switch is on");
-    assert!(
-        imported.contains("codex-thread-001") && imported.contains("lBuild=100"),
-        "{imported}"
+    // The excerpt is whichever chunk ranks first, the overview or the turns'.
+    assert!(imported.contains("codex-thread-001"), "{imported}");
+    let chunks = user_access
+        .execute(
+            "query { SessionSearchChunk(filter: { superseded_at: { _eq: null }, \
+             session_id: { _eq: \"ext:codex:codex-thread-001\" } }) { text } }",
+        )
+        .await
+        .expect("the recalled session's chunks");
+    let holding = chunks["data"]["SessionSearchChunk"]
+        .as_array()
+        .expect("chunk rows")
+        .iter()
+        .filter(|row| {
+            row["text"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("lBuild=100")
+        })
+        .count();
+    assert_eq!(
+        holding, 1,
+        "the appended session still holds its turns once"
     );
     assert_eq!(
         recalled(true, false).await,

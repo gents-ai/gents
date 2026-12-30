@@ -3311,5 +3311,86 @@ class LatencyArtifactName(unittest.TestCase):
         self.assertIn("name: ${{ steps.latency.outputs.name }}", action)
 
 
+class PortableFeatureParity(unittest.TestCase):
+    """Non-vera portable partitions keep workspace, core, and gents-pack features aligned for kache reuse."""
+
+    TARGET = "x86_64-unknown-linux-gnu"
+    CORE_THIRD_PARTY = ("defra-node", "tokio", "edge", "aws-lc-rs", "axum", "tower", "tracing-subscriber")
+
+    def resolved_features(self, packages):
+        selection = gate.build_arguments(packages)
+        arguments = [
+            arg for index, arg in enumerate(selection)
+            if arg != "--cargo-profile" and (index == 0 or selection[index - 1] != "--cargo-profile")
+        ]
+        result = subprocess.run(
+            ["cargo", "tree", "--locked", "--offline", "--target", self.TARGET,
+             "-e", "normal,dev", "--prefix", "none", "-f", "{p}\t{f}", *arguments],
+            cwd=gate.ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        if result.returncode != 0:
+            if "--offline" in result.stderr or "offline mode" in result.stderr:
+                self.skipTest("cargo offline cache unavailable on this runner")
+            self.fail(f"cargo tree failed for {packages}: {result.stderr}")
+        resolved = {}
+        for raw_line in result.stdout.splitlines():
+            line = raw_line.rstrip("\r\n")
+            if not line or line.lstrip().startswith("[") or "\t" not in line:
+                continue
+            package, features = line.split("\t", 1)
+            package = package.replace(" (*)", "").strip()
+            features = features.replace(" (*)", "").strip()
+            resolved.setdefault(package, set()).add(features)
+        return {package: " | ".join(sorted(feats)) for package, feats in resolved.items()}
+
+    def test_full_portable_partitions_share_unified_features(self):
+        with mock.patch.dict(os.environ, {
+            "GATE_FALLBACK": "",
+            "GATE_FORK": "",
+            "GATE_RUNNER_OVERRIDES": "",
+            "GATE_EVENT": "",
+            "GATE_TIER": "",
+        }):
+            selection = sharded(1, everything=True)
+        partitions = [entry for entry in selection["archives"] if entry.get("packages")]
+        self.assertGreaterEqual(len(partitions), 2)
+        by_partition = {f"P{entry['partition']}": self.resolved_features(entry["packages"].split())
+                        for entry in partitions}
+        vera_leaks = [
+            f"{part}: {pkg}"
+            for part, resolved in sorted(by_partition.items())
+            for pkg in resolved
+            if pkg.split(" ", 1)[0] == "vera"
+        ]
+        self.assertEqual(vera_leaks, [], f"non-vera portable partition pulls vera: {vera_leaks}")
+        all_packages = sorted({pkg for resolved in by_partition.values() for pkg in resolved})
+        core_divergences = []
+        for pkg in all_packages:
+            name = pkg.split(" ", 1)[0]
+            if name not in MEMBERS and name not in self.CORE_THIRD_PARTY:
+                continue
+            variants = {}
+            for part, resolved in by_partition.items():
+                if pkg in resolved:
+                    variants.setdefault(resolved[pkg], []).append(part)
+            if len(variants) > 1:
+                core_divergences.append(f"{pkg.split(' (', 1)[0]}: {variants}")
+        self.assertEqual(core_divergences, [],
+                         "workspace/core feature divergence across portable partitions:\n" + "\n".join(core_divergences))
+        pack_partitions = [part for part, resolved in sorted(by_partition.items())
+                           if any(pkg.startswith("gents-pack ") for pkg in resolved)]
+        self.assertGreaterEqual(len(pack_partitions), 2)
+        pack_divergences = []
+        for pkg in sorted({pkg for part in pack_partitions for pkg in by_partition[part]}):
+            variants = {}
+            for part in pack_partitions:
+                if pkg in by_partition[part]:
+                    variants.setdefault(by_partition[part][pkg], []).append(part)
+            if len(variants) > 1:
+                pack_divergences.append(f"{pkg.split(' (', 1)[0]}: {variants}")
+        self.assertEqual(pack_divergences, [],
+                         "feature divergence across gents-pack portable partitions:\n" + "\n".join(pack_divergences))
+
+
 if __name__ == "__main__":
     unittest.main()

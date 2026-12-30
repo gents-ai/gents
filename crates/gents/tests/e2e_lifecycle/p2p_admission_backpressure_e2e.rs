@@ -307,13 +307,10 @@ async fn replay_missing_pushes(
     backed
 }
 
-#[nuclei::test(threads = 2)]
+#[nuclei::test(threads = 4)]
 async fn stalled_push_yields_the_only_worker_to_healthy_peers() {
     use gents_lean_vocab::tla::replay::Trace;
-    for json in [
-        include_str!("../../proofs/tla/generated/traces/MCP2PBackpressureTimeoutStall.json"),
-        include_str!("../../proofs/tla/generated/traces/MCP2PBackpressureGreen.sample-1.json"),
-    ] {
+    let replay = async |json| {
         let admission = TestP2pAdmission::single_push_worker();
         let trace = Trace::load(
             json,
@@ -324,7 +321,14 @@ async fn stalled_push_yields_the_only_worker_to_healthy_peers() {
             )],
         );
         replay_pushes(&trace, admission).await;
-    }
+    };
+    let stall = replay(include_str!(
+        "../../proofs/tla/generated/traces/MCP2PBackpressureTimeoutStall.json"
+    ));
+    let green = replay(include_str!(
+        "../../proofs/tla/generated/traces/MCP2PBackpressureGreen.sample-1.json"
+    ));
+    nuclei::join!(stall, green);
 }
 
 async fn replay_pushes(trace: &gents_lean_vocab::tla::replay::Trace, admission: TestP2pAdmission) {

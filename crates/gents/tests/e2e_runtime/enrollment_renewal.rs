@@ -24,6 +24,19 @@ use gents_store::test_support::snapshot_reader::SnapshotReader;
 use gents_store::test_support::TestStore;
 use gents_store::test_support::STALL_CEILING;
 
+/// The member renews at half of it, so the route exchange has the other half
+/// and the restarted member's refusal the whole renewed lease.
+const INITIAL_LEASE: Duration = Duration::from_secs(30);
+
+fn fast_sweeps() -> gents_p2p::p2p_reconcile::intervals::P2pIntervals {
+    gents_p2p::p2p_reconcile::intervals::P2pIntervals::with_overrides(
+        None,
+        Some(Duration::from_millis(200)),
+        None,
+        None,
+    )
+}
+
 struct Stop(CancellationToken);
 impl Drop for Stop {
     fn drop(&mut self) {
@@ -125,7 +138,7 @@ async fn opted_in_members_renew_over_authenticated_routes() {
         .decide_request_with_lease(
             &first.request_id,
             EnrollmentDecisionKind::Approved,
-            Duration::from_secs(120),
+            INITIAL_LEASE,
         )
         .await
         .unwrap();
@@ -193,14 +206,14 @@ async fn opted_in_members_renew_over_authenticated_routes() {
         server.node.clone(),
         server.node_identity.clone(),
         server_owner,
-        gents_p2p::p2p_reconcile::intervals::P2pIntervals::default(),
+        fast_sweeps(),
         cancel.clone(),
     ));
     let pairing_task = nuclei::spawn(run_pairing_reconciler(
         server.node.clone(),
         server.node_identity.clone(),
         server_authority,
-        gents_p2p::p2p_reconcile::intervals::P2pIntervals::default(),
+        fast_sweeps(),
         cancel.clone(),
     ));
     let mut changes = gents_store::subscription_source::subscribe_collections(
@@ -284,7 +297,7 @@ async fn opted_in_members_renew_over_authenticated_routes() {
         member.node.clone(),
         member.node_identity.clone(),
         member_owner,
-        gents_p2p::p2p_reconcile::intervals::P2pIntervals::default(),
+        fast_sweeps(),
         cancel.clone(),
     ));
     let deadline = Instant::now() + Duration::from_secs(110);
@@ -310,7 +323,10 @@ async fn opted_in_members_renew_over_authenticated_routes() {
                 chrono::DateTime::parse_from_rfc3339(&active.revision.authorization_expires_at)
                     .unwrap()
                     - chrono::DateTime::parse_from_rfc3339(&active.decision.decided_at).unwrap();
-            assert_eq!(lease.num_seconds(), 120);
+            assert_eq!(
+                lease.num_seconds(),
+                i64::try_from(INITIAL_LEASE.as_secs()).unwrap()
+            );
             break;
         }
         assert!(

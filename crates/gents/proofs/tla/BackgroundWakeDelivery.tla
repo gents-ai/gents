@@ -16,21 +16,25 @@ EXTENDS Naturals, Sequences, FiniteSets, LeanDecision_BackgroundCompletion
 (* and proved in Lean (`selectRedriveBatch` /                              *)
 (* `ineligible_prefix_never_starves_due_wake`), not restated here.         *)
 (*                                                                         *)
-(* Four safeguards, each removed by one constant in its red config:        *)
+(* Five safeguards, each removed by one constant in its red config:        *)
 (*   IgnoreFailedParent     wakes even when the parent failed/stopped;     *)
 (*   AllowWakeCreateSession wake recreates a missing session;              *)
 (*   IgnoreConsumedCheck    re-wakes already-consumed completions;         *)
-(*   IgnoreUsageLimit       redrives failed wakes while usage-limited.     *)
+(*   IgnoreUsageLimit       redrives failed wakes while usage-limited;     *)
+(*   IgnoreEndsWithAnswer   wakes after a request that ends with its       *)
+(*                          answer has completed.                          *)
 (***************************************************************************)
 
 CONSTANTS
   IgnoreFailedParent,
   AllowWakeCreateSession,
   IgnoreConsumedCheck,
-  IgnoreUsageLimit
+  IgnoreUsageLimit,
+  IgnoreEndsWithAnswer
 
 VARIABLES
   parentState,             \* "processing" | "completed" | "failed" | "interrupted"
+  endsWithAnswer,          \* the parent's signed option; never changes
   sessionState,            \* "open" | "missing" | "closed"
   resumed,                 \* TRUE after explicit interactive --continue
   childDone,               \* TRUE once background tool terminalizes
@@ -43,7 +47,7 @@ VARIABLES
   duplicateWakeForConsumed,\* violation witness for NoDuplicateWakeForConsumed
   redroveWhileUsageLimited \* violation witness for NoRedriveWhileUsageLimited
 
-vars == <<parentState, sessionState, resumed, childDone, notified, consumed,
+vars == <<parentState, endsWithAnswer, sessionState, resumed, childDone, notified, consumed,
           wakeState, usageLimited, wakeForFailedParent, wakeCreatedSession,
           duplicateWakeForConsumed, redroveWhileUsageLimited>>
 
@@ -67,8 +71,12 @@ EffectiveConsumed ==
 EffectiveUsageLimited ==
   IF IgnoreUsageLimit THEN FALSE ELSE usageLimited
 
+EffectiveEndsWithAnswer ==
+  IF IgnoreEndsWithAnswer THEN FALSE ELSE endsWithAnswer
+
 Init ==
   /\ parentState = "processing"
+  /\ endsWithAnswer \in BOOLEAN
   /\ sessionState = "open"
   /\ resumed = FALSE
   /\ childDone = FALSE
@@ -160,6 +168,7 @@ NotifierDeliver ==
                     EffectiveSessionOpen,
                     resumed,
                     FALSE,
+                    EffectiveEndsWithAnswer,
                     EffectiveConsumed)
      IN
      /\ notified' = TRUE
@@ -184,6 +193,7 @@ ClaimWake ==
                     EffectiveSessionOpen,
                     resumed,
                     FALSE,
+                    EffectiveEndsWithAnswer,
                     ~EffectiveConsumed)
      IN
      IF skip = "none"
@@ -245,11 +255,12 @@ RedrivePrimary ==
                  usageLimited, wakeForFailedParent>>
 
 Next ==
-  \/ ParentComplete \/ ParentFail \/ ParentInterrupt
-  \/ SessionDelete \/ SessionClose
-  \/ ChildComplete \/ UsageLimitHit \/ UsageLimitClear \/ InteractiveContinue
-  \/ NotifierDeliver \/ ClaimWake \/ WakeComplete \/ WakeFail
-  \/ RedrivePrimary
+  /\ \/ ParentComplete \/ ParentFail \/ ParentInterrupt
+     \/ SessionDelete \/ SessionClose
+     \/ ChildComplete \/ UsageLimitHit \/ UsageLimitClear \/ InteractiveContinue
+     \/ NotifierDeliver \/ ClaimWake \/ WakeComplete \/ WakeFail
+     \/ RedrivePrimary
+  /\ UNCHANGED endsWithAnswer
 
 Spec == Init /\ [][Next]_vars
 
@@ -257,5 +268,9 @@ NoWakeForFailedParent == ~wakeForFailedParent
 NoWakeCreatesSession == ~wakeCreatedSession
 NoDuplicateWakeForConsumed == ~duplicateWakeForConsumed
 NoRedriveWhileUsageLimited == ~redroveWhileUsageLimited
+NoWakeAfterAnswer ==
+  ~(/\ endsWithAnswer
+    /\ parentState = "completed"
+    /\ wakeState \in {"running", "completed", "failed"})
 
 ====

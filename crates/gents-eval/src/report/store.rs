@@ -1,7 +1,5 @@
 //! Gathering a run's documents for a report: the module's one I/O boundary,
-//! alongside `evidence::load_run_rows`. `eval::documents` has no list read, so
-//! listing asks `EvalRun` for the owner's run ids and reads each through
-//! `load_run`, keeping row decoding in one place.
+//! alongside `evidence::load_run_rows`.
 
 use std::path::Path;
 
@@ -12,36 +10,12 @@ use crate::report::refused;
 use crate::runner::freeze::documents::{definition_ref, load_definition};
 use crate::runner::freeze::snapshot::read_frozen_definition;
 use crate::runner::{freeze_refused, run_dir};
-use crate::{load_run, load_trials, load_verdicts, RunHeader, RunRecord};
+use crate::{list_runs, load_run, load_trials, load_verdicts, RunHeader, RunRecord};
 use gents_store::config_client::ConfigAccess;
-use gents_store::graphql::escape_graphql_string;
 
 /// Every run `owner` has, oldest first (`created_at`, then `run_id`).
 pub async fn load_runs(access: &ConfigAccess, owner: &str) -> Result<Vec<RunRecord>> {
-    let query = format!(
-        r#"{{ EvalRun(filter: {{ owner_node_did: {{ _eq: "{owner}" }} }}) {{ run_id }} }}"#,
-        owner = escape_graphql_string(owner),
-    );
-    let response = access
-        .transact_readonly("eval.report.load_runs", |txn| {
-            let query = &query;
-            Box::pin(async move { txn.execute(query).await })
-        })
-        .await?;
-    let mut run_ids: Vec<String> = response["data"]["EvalRun"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|row| row["run_id"].as_str().map(str::to_owned))
-        .collect();
-    run_ids.sort();
-    run_ids.dedup();
-    let mut runs = Vec::with_capacity(run_ids.len());
-    for run_id in run_ids {
-        if let Some(record) = load_run(access, owner, &run_id).await? {
-            runs.push(record);
-        }
-    }
+    let mut runs = list_runs(access, owner).await?;
     runs.sort_by(|left, right| {
         (&left.created_at, &left.run_id).cmp(&(&right.created_at, &right.run_id))
     });
@@ -110,22 +84,35 @@ fn unresolvable(error: &anyhow::Error) -> bool {
     freeze_refused(error).is_some() || error.chain().any(|cause| cause.is::<serde_json::Error>())
 }
 
-/// `run_id`'s report, read fresh from the documents.
+/// `run_id`'s report, read fresh from the documents: the owner's listing
+/// holds both the run and the peers its exposure is counted over. A run the
+/// owner does not have is refused before any other run's unreadable row is
+/// reported.
 pub async fn load_report(
     access: &ConfigAccess,
     owner: &str,
     runs_dir: &Path,
     run_id: &str,
 ) -> Result<EvalReport> {
-    let record = load_run(access, owner, run_id)
-        .await?
-        .ok_or_else(|| refused(format!("no eval run {run_id:?} for {owner}")))?;
-    let peers: Vec<RunHeader> = load_runs(access, owner)
-        .await?
+    let runs = match load_runs(access, owner).await {
+        Ok(runs) => runs,
+        Err(error) => {
+            if load_run(access, owner, run_id).await?.is_none() {
+                return Err(missing_run(owner, run_id));
+            }
+            return Err(error);
+        }
+    };
+    let record = runs
         .iter()
-        .map(run_header)
-        .collect();
-    load_report_among(access, owner, runs_dir, &record, &peers).await
+        .find(|run| run.run_id == run_id)
+        .ok_or_else(|| missing_run(owner, run_id))?;
+    let peers: Vec<RunHeader> = runs.iter().map(run_header).collect();
+    load_report_among(access, owner, runs_dir, record, &peers).await
+}
+
+fn missing_run(owner: &str, run_id: &str) -> anyhow::Error {
+    refused(format!("no eval run {run_id:?} for {owner}"))
 }
 
 #[cfg(test)]
@@ -464,6 +451,69 @@ mod tests {
         assert_eq!(
             reason,
             &format!("no eval run \"absent\" for {}", launching.owner())
+        );
+    }
+
+    #[nuclei::test]
+    async fn an_unknown_run_is_refused_before_an_unreadable_sibling_is_reported() {
+        let launching = Launching::new().await;
+        let pack = launching.pack("pack", "Off");
+        scripted(&launching, &request(&launching, &pack, "run-1")).await;
+        let variables = json!({ "input": {
+            "run_id": "unreadable",
+            "owner_node_did": launching.owner(),
+            "evaluator_did": launching.evaluator_did(),
+            "origin": { "split": "nowhere" },
+            "created_at": "2026-09-21T00:00:00Z",
+        } });
+        launching
+            .access
+            .transact_write("eval.test.unreadable_run", |txn| {
+                let (variables, owner) = (&variables, launching.owner());
+                Box::pin(async move {
+                    let response = txn
+                        .execute_client_signed_create(
+                            "mutation($input: EvalRunMutationInputArg!) { create_EvalRun(input: $input) { _docID } }",
+                            variables,
+                            gents_protocol::schemas::EVAL_RUN,
+                        )
+                        .await?;
+                    let doc_id =
+                        gents_protocol::graphql::extract_mutation_doc_id(&response, "EvalRun")?;
+                    gents_documents::publish_node_child_in_txn(txn, "EvalRun", &doc_id, owner)
+                        .await?;
+                    Ok::<(), anyhow::Error>(())
+                })
+            })
+            .await
+            .unwrap();
+
+        let error = load_report(
+            &launching.access,
+            launching.owner(),
+            &launching.runs_dir(),
+            "absent",
+        )
+        .await
+        .unwrap_err();
+        let reason = &report_refused(&error).expect("a ReportRefused").0;
+        assert_eq!(
+            reason,
+            &format!("no eval run \"absent\" for {}", launching.owner())
+        );
+
+        let error = load_report(
+            &launching.access,
+            launching.owner(),
+            &launching.runs_dir(),
+            "run-1",
+        )
+        .await
+        .unwrap_err();
+        assert!(report_refused(&error).is_none(), "{error:#}");
+        assert!(
+            format!("{error:#}").contains("decoding run origin"),
+            "{error:#}"
         );
     }
 }

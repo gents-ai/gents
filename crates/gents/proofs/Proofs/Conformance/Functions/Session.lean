@@ -126,7 +126,7 @@ deriving instance Lean.ToJson for Backlog, RequestActivity, TriggerKind, TailOwn
   IndexDecision, WatermarkCheck, CommitDecision, CutCheck, SessionContents, RebuildDecision,
   SweepCause, SweepOwed, SweepAge, SweepDecision
 
-attribute [conformance_function] decideIndex decideCommit decideRebuild recutImport decideSweep
+attribute [conformance_function] decideIndex decideCommit decideRebuild importOwnsIndex decideSweep
 
 end SessionSearchIndex
 

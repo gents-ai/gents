@@ -3061,3 +3061,158 @@ async fn deferred_write_doc_id_constraints_surface_tool_failure_without_terminat
         node.shutdown().await.expect("shut down test node");
     }
 }
+
+#[nuclei::test]
+async fn nested_plugin_effect_completes_and_finishes_through_session_hook() {
+    use gents_loop::SessionHook;
+
+    let node_db = gents_store::test_support::TestStore::start(
+        "nested-plugin-effect-session-hook",
+        gents_session::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let node = node_db.node.clone();
+    let hook = signed_hook(&node, FailurePolicy::FailClosed).await;
+    hook.on_completion_call(&user_text_message("nested plugin composition"), &[])
+        .await;
+    let session_id = hook.session_id().await.unwrap();
+    bind_interruptible_request(&hook, "nested-plugin-effect-request", &session_id).await;
+
+    accept_hook_tool_call(&hook, "script-root", "script", "{}", None).await;
+    assert!(matches!(
+        hook.on_tool_call(
+            "script",
+            None,
+            "script-root",
+            "{}",
+            &gents_loop::tool::ToolCallEnvelope::default()
+        )
+        .await,
+        ToolCallHookAction::Continue
+    ));
+
+    let depth1_args = r#"{"action":"plan"}"#;
+    let depth1 = hook
+        .admit_tool_effect(
+            "script-root",
+            1,
+            "pack_plugin",
+            depth1_args,
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        hook.on_tool_call(
+            "pack_plugin",
+            None,
+            &depth1,
+            depth1_args,
+            &gents_loop::tool::ToolCallEnvelope::default()
+        )
+        .await,
+        ToolCallHookAction::Continue
+    ));
+
+    let depth2_args = r#"{"op":"list"}"#;
+    let depth2 = hook
+        .admit_tool_effect(
+            &depth1,
+            1,
+            "decision",
+            depth2_args,
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        hook.on_tool_call(
+            "decision",
+            None,
+            &depth2,
+            depth2_args,
+            &gents_loop::tool::ToolCallEnvelope::default()
+        )
+        .await,
+        ToolCallHookAction::Continue
+    ));
+    assert!(matches!(
+        hook.on_tool_result(
+            "decision",
+            None,
+            &depth2,
+            depth2_args,
+            &gents_loop::tool_call_lifecycle::ToolOutcome::Completed("depth-2-result".into())
+        )
+        .await,
+        ToolResultHookAction::Continue
+    ));
+    hook.finish_tool_effect(&depth2, None).await.unwrap();
+
+    assert!(matches!(
+        hook.on_tool_result(
+            "pack_plugin",
+            None,
+            &depth1,
+            depth1_args,
+            &gents_loop::tool_call_lifecycle::ToolOutcome::Completed("depth-1-result".into())
+        )
+        .await,
+        ToolResultHookAction::Continue
+    ));
+    hook.finish_tool_effect(&depth1, None).await.unwrap();
+
+    assert!(matches!(
+        hook.on_tool_result(
+            "script",
+            None,
+            "script-root",
+            "{}",
+            &gents_loop::tool_call_lifecycle::ToolOutcome::Completed("root-result".into())
+        )
+        .await,
+        ToolResultHookAction::Continue
+    ));
+
+    let rows = hook_query(
+        &hook,
+        "query { AgentToolCall { _docID tool_call_id tool_name lifecycle_state } }",
+    )
+    .await["AgentToolCall"]
+        .clone();
+    let depth2_doc = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["tool_call_id"] == depth2)
+        .and_then(|row| row["_docID"].as_str())
+        .expect("depth-2 plugin effect row must exist")
+        .to_owned();
+    let access = hook.actor_access().unwrap();
+    let requester = hook.active_requester_did().await;
+    let loaded_args = gents_session::tool_call::query::result::load_tool_call_arguments(
+        &access,
+        &depth2_doc,
+        &hook.node_did,
+        &session_id,
+        requester.as_deref(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(loaded_args, depth2_args);
+    let loaded_result = gents_session::tool_call::query::result::load_tool_call_result(
+        &access,
+        &depth2_doc,
+        &hook.node_did,
+        &session_id,
+        requester.as_deref(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        gents_session::tool_call::query::result::render_tool_result(&loaded_result).unwrap(),
+        "depth-2-result"
+    );
+    assert_eq!(hook.stats().persistence_failures, 0);
+    node.shutdown().await.expect("shut down test node");
+}

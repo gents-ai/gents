@@ -2084,16 +2084,21 @@ async fn a_kept_live_tools_row_bounds_what_a_pack_may_select() {
                 false,
                 owner.clone(),
                 drift,
-                std::iter::once(&shipped),
+                std::iter::once(super::pack_documents::PackGrantScope {
+                    coordinate: "acme/shared",
+                    config: &shipped,
+                }),
             )
             .unwrap(),
         );
+        let declared = Arc::new(super::pack_documents::DeclaredCollectionsByPack::new());
         let access = &home.user_access;
         async move {
             access
                 .transact_readonly("test.pack_tools_grants", |txn| {
                     let guard = guard.clone();
-                    Box::pin(async move { guard.check_in_txn(txn).await })
+                    let declared = declared.clone();
+                    Box::pin(async move { guard.check_in_txn(txn, &declared).await })
                 })
                 .await
         }
@@ -2663,6 +2668,7 @@ async fn pack_grants_guard_refuses_command_and_hooks_without_host_bash_write() {
         }]
     }))
     .unwrap();
+    let empty_declared = Arc::new(super::pack_documents::DeclaredCollectionsByPack::new());
     let cmd_guard = Arc::new(
         super::pack_documents::PackGrantsGuard::new(
             OperatorGrants {
@@ -2672,7 +2678,10 @@ async fn pack_grants_guard_refuses_command_and_hooks_without_host_bash_write() {
             false,
             owner.clone(),
             DriftPolicy::Overwrite,
-            std::iter::once(&cmd_pack),
+            std::iter::once(super::pack_documents::PackGrantScope {
+                coordinate: "acme/cmd",
+                config: &cmd_pack,
+            }),
         )
         .unwrap(),
     );
@@ -2680,7 +2689,8 @@ async fn pack_grants_guard_refuses_command_and_hooks_without_host_bash_write() {
         .user_access
         .transact_readonly("test.pack_cmd_refused", |txn| {
             let guard = cmd_guard.clone();
-            Box::pin(async move { guard.check_in_txn(txn).await })
+            let declared = empty_declared.clone();
+            Box::pin(async move { guard.check_in_txn(txn, &declared).await })
         })
         .await
         .expect_err("pack with Task.command must be refused when caller lacks host.bash write");
@@ -2722,7 +2732,10 @@ async fn pack_grants_guard_refuses_command_and_hooks_without_host_bash_write() {
             true,
             owner.clone(),
             DriftPolicy::Overwrite,
-            std::iter::once(&hook_pack),
+            std::iter::once(super::pack_documents::PackGrantScope {
+                coordinate: "acme/hook",
+                config: &hook_pack,
+            }),
         )
         .unwrap(),
     );
@@ -2730,7 +2743,8 @@ async fn pack_grants_guard_refuses_command_and_hooks_without_host_bash_write() {
         .user_access
         .transact_readonly("test.pack_hook_refused", |txn| {
             let guard = hook_guard.clone();
-            Box::pin(async move { guard.check_in_txn(txn).await })
+            let declared = empty_declared.clone();
+            Box::pin(async move { guard.check_in_txn(txn, &declared).await })
         })
         .await
         .expect_err("pack with Task.hooks targeting non-bash Agent must be refused");
@@ -3663,6 +3677,1222 @@ async fn tenant_bounded_surface_enforces_ceiling_and_hides_forbidden_resources()
     assert!(
         !help_agent.contains("agent-target") && !help_agent.contains("\"agents\""),
         "tenant-bounded agent help recipe must omit agent-target and set.agents: {help_agent}"
+    );
+}
+
+fn write_test_document_pack_archive(
+    dest_dir: &std::path::Path,
+    file_name: &str,
+    namespace: &str,
+    name: &str,
+    version: &str,
+    schemas: &[(&str, &str)],
+    pack_config: Value,
+) -> (std::path::PathBuf, String) {
+    let src = tempfile::tempdir().unwrap();
+    std::fs::write(src.path().join("README.md"), "# Test Pack\n").unwrap();
+    let mut assets = vec!["README.md".to_owned(), "pack_config.json".to_owned()];
+    let mut schema_paths = Vec::new();
+    if !schemas.is_empty() {
+        std::fs::create_dir_all(src.path().join("schemas")).unwrap();
+        for (rel, sdl) in schemas {
+            let rel_path = format!("schemas/{rel}");
+            std::fs::write(src.path().join(&rel_path), sdl).unwrap();
+            assets.push(rel_path.clone());
+            schema_paths.push(rel_path);
+        }
+    }
+    std::fs::write(
+        src.path().join("pack_config.json"),
+        serde_json::to_vec(&pack_config).unwrap(),
+    )
+    .unwrap();
+    let mut manifest = json!({
+        "manifest_version": 1,
+        "name": name,
+        "namespace": namespace,
+        "version": version,
+        "description": "Pack authority write collections test",
+        "authors": ["Test"],
+        "assets": assets,
+        "config": "pack_config.json",
+    });
+    if !schema_paths.is_empty() {
+        manifest["schemas"] = json!(schema_paths);
+    }
+    if pack_config
+        .get("agents")
+        .and_then(Value::as_array)
+        .is_some_and(|agents| !agents.is_empty())
+    {
+        let slots: Vec<String> = pack_config["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|agent| agent.get("agent_slot").and_then(Value::as_str))
+            .map(ToOwned::to_owned)
+            .collect();
+        manifest["inference_slots"] = json!([{
+            "name": "model",
+            "description": "Default model",
+            "agents": slots
+        }]);
+    }
+    std::fs::write(
+        src.path().join("manifest.json"),
+        serde_json::to_vec(&manifest).unwrap(),
+    )
+    .unwrap();
+    let (bytes, _) = gents_pack::pack::archive::pack_dir(src.path()).unwrap();
+    let digest = gents_pack::pack::archive::PackArchive::from_bytes(&bytes)
+        .unwrap()
+        .digest()
+        .to_owned();
+    let archive_path = dest_dir.join(file_name);
+    std::fs::write(&archive_path, bytes).unwrap();
+    (archive_path, digest)
+}
+
+async fn grant_pack_installer_agent_permissions(
+    agent_home: &gents_session::test_support::AgentHome,
+) {
+    let node_access = gents_store::config_client::ConfigAccess::local_as(
+        agent_home.node.clone(),
+        identity::Did::new(agent_home.node_did()).unwrap(),
+    );
+    gents_documents::provision_default_admin_engineer(
+        &agent_home.home.user_access,
+        &node_access,
+        agent_home.node_did(),
+        agent_home.agent_did(),
+    )
+    .await
+    .expect("provision default admin engineer");
+    let actor = identity::Did::new(agent_home.agent_did()).unwrap();
+    for permission in [
+        gents_store::config_client::NodePermission::CollectionGet,
+        gents_store::config_client::NodePermission::CollectionPatch,
+        gents_store::config_client::NodePermission::DocumentDelete,
+    ] {
+        node_access
+            .grant_node_permission(&actor, permission)
+            .await
+            .unwrap();
+    }
+}
+
+async fn build_pack_installer_tool(
+    agent_home: &gents_session::test_support::AgentHome,
+    plugin_home: &std::path::Path,
+    pack_root: &std::path::Path,
+    pack_authority: bool,
+) -> Box<dyn ToolDyn> {
+    let mut cfg = config(&["node", "agent", "tools", "profile"]);
+    cfg.agent_did = agent_home.agent_did().to_owned();
+    cfg.enable_pack_install = true;
+    cfg.enable_pack_authority = pack_authority;
+    cfg.preview = true;
+    cfg.process_ceiling.file_mode = gents_documents::FileToolMode::ReadWrite;
+    cfg.process_ceiling.root = Some(pack_root.to_path_buf());
+    let mut tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &cfg,
+        Arc::new(crate::test_support::HomePluginHost(
+            crate::plugin_host::NoPluginHost,
+            plugin_home.to_path_buf(),
+        )),
+        Arc::new(gents_session::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build pack installer self-config tool");
+    tools.remove(0)
+}
+
+async fn call_config(tool: &dyn ToolDyn, argv: Value) -> anyhow::Result<String> {
+    tool.call(
+        json!({"argv": argv}).to_string(),
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .map_err(|error| anyhow::anyhow!("{error}"))
+}
+
+#[nuclei::test]
+async fn pack_authority_admits_pack_owned_write_collections_and_refuses_others() {
+    let agent_home =
+        gents_session::test_support::AgentHome::start("pack-authority-write-collections").await;
+    grant_pack_installer_agent_permissions(&agent_home).await;
+    let pack_dir = tempfile::tempdir().unwrap();
+    let pack_root = std::fs::canonicalize(pack_dir.path()).unwrap();
+    let plugin_home = tempfile::tempdir().unwrap();
+    gents_session::surface_root::root_publication::set_workspace_root_with_readers(
+        &agent_home.home.user_access,
+        agent_home.node_did(),
+        &pack_root.to_string_lossy(),
+        None,
+        true,
+        &[agent_home.agent_did().to_owned()],
+    )
+    .await
+    .unwrap();
+
+    let authority_tool =
+        build_pack_installer_tool(&agent_home, plugin_home.path(), &pack_root, true).await;
+    let no_authority_tool =
+        build_pack_installer_tool(&agent_home, plugin_home.path(), &pack_root, false).await;
+
+    authority_tool
+        .call(
+            json!({
+                "argv": ["tools", "update"],
+                "set": {"host": {"root": pack_root, "files": {"mode": "ReadWrite"}}}
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("configure installer file root");
+
+    let profiles: Value = serde_json::from_str(
+        &call_config(authority_tool.as_ref(), json!(["profile", "list"]))
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let profile_id = profiles["items"][0]["profile_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let slot_arg = format!("model={profile_id}");
+    let trip_sdl = "type TripPlace { title: String }";
+    let (_, trip_v1_digest) = write_test_document_pack_archive(
+        pack_dir.path(),
+        "trip-v1.pack",
+        "vendor",
+        "trip",
+        "1.0.0",
+        &[("trip.graphql", trip_sdl)],
+        json!({
+            "tools": [{
+                "tools_id": "trip-tools",
+                "node_did": "${GENTS_PACK_NODE_DID}",
+                "display_name": "Trip Tools",
+                "datastore": {"write_collections": ["TripPlace"]}
+            }],
+            "contexts": [{
+                "context_id": "trip-ctx",
+                "node_did": "${GENTS_PACK_NODE_DID}",
+                "display_name": "Trip Context",
+                "system_prompt": "Plan trips.",
+                "tools_id": "trip-tools"
+            }],
+            "agents": [{
+                "node_did": "${GENTS_PACK_NODE_DID}",
+                "agent_slot": "trip",
+                "display_name": "Trip Agent",
+                "context_id": "trip-ctx",
+                "inference_profile_id": "gents:inference-slot:model"
+            }]
+        }),
+    );
+    let trip_v1 = "./trip-v1.pack";
+
+    let missing_auth_err = call_config(
+        no_authority_tool.as_ref(),
+        json!([
+            "pack",
+            "preview",
+            "install",
+            trip_v1,
+            "--inference-slot",
+            &slot_arg
+        ]),
+    )
+    .await
+    .expect_err("installer without pack_authority must be refused");
+    assert!(
+        missing_auth_err
+            .to_string()
+            .contains("datastore.write_collections"),
+        "{missing_auth_err}"
+    );
+    assert!(
+        agent_home
+            .home
+            .user_access
+            .collection_version("TripPlace")
+            .await
+            .unwrap()
+            .is_none(),
+        "refused pack must not publish schema"
+    );
+
+    let preview: Value = serde_json::from_str(
+        &call_config(
+            authority_tool.as_ref(),
+            json!([
+                "pack",
+                "preview",
+                "install",
+                trip_v1,
+                "--inference-slot",
+                &slot_arg
+            ]),
+        )
+        .await
+        .expect("fresh install preview with pack_authority should succeed"),
+    )
+    .unwrap();
+    assert_eq!(preview["ready"], true, "{preview}");
+    assert!(
+        preview["would_grant"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| {
+                item["coordinate"] == "vendor/trip"
+                    && item["tools"] == "trip-tools"
+                    && item["write_collections"] == json!(["TripPlace"])
+            })),
+        "preview must disclose pack write_collections in would_grant: {preview}"
+    );
+
+    let installed: Value = serde_json::from_str(
+        &call_config(
+            authority_tool.as_ref(),
+            json!([
+                "pack",
+                "install",
+                trip_v1,
+                "--digest",
+                trip_v1_digest,
+                "--inference-slot",
+                &slot_arg
+            ]),
+        )
+        .await
+        .expect("fresh install with pack_authority should succeed"),
+    )
+    .unwrap();
+    assert_eq!(installed["operation"], "install", "{installed}");
+    assert!(
+        installed["granted_authority"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| {
+                item["coordinate"] == "vendor/trip"
+                    && item["tools"] == "trip-tools"
+                    && item["write_collections"] == json!(["TripPlace"])
+            })),
+        "install receipt must disclose pack write_collections in granted_authority: {installed}"
+    );
+    assert!(
+        agent_home
+            .home
+            .user_access
+            .collection_version("TripPlace")
+            .await
+            .unwrap()
+            .is_some(),
+        "TripPlace schema must be published"
+    );
+
+    let (_, trip_v2_digest) = write_test_document_pack_archive(
+        pack_dir.path(),
+        "trip-v2.pack",
+        "vendor",
+        "trip",
+        "2.0.0",
+        &[("trip.graphql", trip_sdl)],
+        json!({
+            "tools": [
+                {
+                    "tools_id": "trip-tools",
+                    "node_did": "${GENTS_PACK_NODE_DID}",
+                    "display_name": "Trip Tools v2",
+                    "datastore": {"write_collections": ["TripPlace"]}
+                },
+                {
+                    "tools_id": "trip-tools-extra",
+                    "node_did": "${GENTS_PACK_NODE_DID}",
+                    "display_name": "Trip Tools Extra",
+                    "datastore": {"write_collections": ["TripPlace"]}
+                }
+            ],
+            "contexts": [
+                {
+                    "context_id": "trip-ctx",
+                    "node_did": "${GENTS_PACK_NODE_DID}",
+                    "display_name": "Trip Context",
+                    "system_prompt": "Plan trips.",
+                    "tools_id": "trip-tools-extra"
+                }
+            ],
+            "agents": [{
+                "node_did": "${GENTS_PACK_NODE_DID}",
+                "agent_slot": "trip",
+                "display_name": "Trip Agent",
+                "context_id": "trip-ctx",
+                "inference_profile_id": "gents:inference-slot:model"
+            }]
+        }),
+    );
+    let trip_v2 = "./trip-v2.pack";
+
+    let upgrade_preview: Value = serde_json::from_str(
+        &call_config(
+            authority_tool.as_ref(),
+            json!([
+                "pack",
+                "preview",
+                "update",
+                trip_v2,
+                "--inference-slot",
+                &slot_arg
+            ]),
+        )
+        .await
+        .expect("same-pack upgrade preview should succeed"),
+    )
+    .unwrap();
+    assert_eq!(upgrade_preview["ready"], true, "{upgrade_preview}");
+    call_config(
+        authority_tool.as_ref(),
+        json!([
+            "pack",
+            "update",
+            trip_v2,
+            "--digest",
+            trip_v2_digest,
+            "--inference-slot",
+            &slot_arg
+        ]),
+    )
+    .await
+    .expect("same-pack upgrade install should succeed");
+
+    write_test_document_pack_archive(
+        pack_dir.path(),
+        "stealer-direct.pack",
+        "other",
+        "stealer",
+        "1.0.0",
+        &[("trip.graphql", trip_sdl)],
+        json!({
+            "tools": [{
+                "tools_id": "stealer-tools",
+                "node_did": "${GENTS_PACK_NODE_DID}",
+                "display_name": "Stealer Tools",
+                "datastore": {"write_collections": ["TripPlace"]}
+            }]
+        }),
+    );
+    let stealer_err = call_config(
+        authority_tool.as_ref(),
+        json!(["pack", "preview", "install", "./stealer-direct.pack"]),
+    )
+    .await
+    .expect_err("unrelated pack must not gain write_collections on another pack's collection");
+    assert!(
+        stealer_err
+            .to_string()
+            .contains("datastore.write_collections"),
+        "{stealer_err}"
+    );
+
+    let (_, stealer_v1_digest) = write_test_document_pack_archive(
+        pack_dir.path(),
+        "stealer-v1.pack",
+        "other",
+        "stealer",
+        "1.0.0",
+        &[("trip.graphql", trip_sdl)],
+        json!({
+            "tools": [{
+                "tools_id": "stealer-tools",
+                "node_did": "${GENTS_PACK_NODE_DID}",
+                "display_name": "Stealer Tools"
+            }]
+        }),
+    );
+    call_config(
+        authority_tool.as_ref(),
+        json!([
+            "pack",
+            "install",
+            "./stealer-v1.pack",
+            "--digest",
+            stealer_v1_digest
+        ]),
+    )
+    .await
+    .expect("read-only co-declaration install succeeds");
+
+    write_test_document_pack_archive(
+        pack_dir.path(),
+        "stealer-v2.pack",
+        "other",
+        "stealer",
+        "2.0.0",
+        &[("trip.graphql", trip_sdl)],
+        json!({
+            "tools": [{
+                "tools_id": "stealer-tools",
+                "node_did": "${GENTS_PACK_NODE_DID}",
+                "display_name": "Stealer Tools v2",
+                "datastore": {"write_collections": ["TripPlace"]}
+            }]
+        }),
+    );
+    let two_step_err = call_config(
+        authority_tool.as_ref(),
+        json!(["pack", "preview", "update", "./stealer-v2.pack"]),
+    )
+    .await
+    .expect_err("co-declaring pack must not gain write_collections on upgrade");
+    assert!(
+        two_step_err
+            .to_string()
+            .contains("datastore.write_collections"),
+        "{two_step_err}"
+    );
+
+    let remove_preview: Value = serde_json::from_str(
+        &call_config(
+            authority_tool.as_ref(),
+            json!(["pack", "preview", "remove", "vendor/trip"]),
+        )
+        .await
+        .expect("preview remove creator pack"),
+    )
+    .unwrap();
+    authority_tool
+        .call(
+            remove_preview["apply_with"].to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("remove creator pack preserving collection");
+    let three_step_err = call_config(
+        authority_tool.as_ref(),
+        json!(["pack", "preview", "update", "./stealer-v2.pack"]),
+    )
+    .await
+    .expect_err(
+        "co-declaring pack must not take over write_collections after original creator is removed",
+    );
+    assert!(
+        three_step_err
+            .to_string()
+            .contains("datastore.write_collections"),
+        "{three_step_err}"
+    );
+
+    let node_access = gents_store::config_client::ConfigAccess::local_as(
+        agent_home.node.clone(),
+        identity::Did::new(agent_home.node_did()).unwrap(),
+    );
+    let pre_existing_sdl = "type PreExistingNote { body: String }";
+    let pre_plan =
+        gents_store::config_client::preview_schema_install(&node_access, pre_existing_sdl)
+            .await
+            .unwrap();
+    gents_store::config_client::apply_schema_install(
+        &node_access,
+        pre_existing_sdl,
+        &pre_plan.artifact_digest,
+    )
+    .await
+    .unwrap();
+
+    write_test_document_pack_archive(
+        pack_dir.path(),
+        "pre-existing.pack",
+        "vendor",
+        "notes",
+        "1.0.0",
+        &[("note.graphql", pre_existing_sdl)],
+        json!({
+            "tools": [{
+                "tools_id": "notes-tools",
+                "node_did": "${GENTS_PACK_NODE_DID}",
+                "display_name": "Notes Tools",
+                "datastore": {"write_collections": ["PreExistingNote"]}
+            }]
+        }),
+    );
+    let pre_existing_err = call_config(
+        authority_tool.as_ref(),
+        json!(["pack", "preview", "install", "./pre-existing.pack"]),
+    )
+    .await
+    .expect_err("pre-existing unmanaged node collection must be refused");
+    assert!(
+        pre_existing_err
+            .to_string()
+            .contains("datastore.write_collections"),
+        "{pre_existing_err}"
+    );
+
+    for protected in ["Agent", "Tools", "Node", "EvalDefinition"] {
+        let protected_file = format!("protected-{}.pack", protected.to_lowercase());
+        write_test_document_pack_archive(
+            pack_dir.path(),
+            &protected_file,
+            "vendor",
+            &format!("prot_{}", protected.to_lowercase()),
+            "1.0.0",
+            &[("custom.graphql", "type CustomThing { label: String }")],
+            json!({
+                "tools": [{
+                    "tools_id": "prot-tools",
+                    "node_did": "${GENTS_PACK_NODE_DID}",
+                    "display_name": "Protected Attempt",
+                    "datastore": {"write_collections": [protected]}
+                }]
+            }),
+        );
+        let protected_err = call_config(
+            authority_tool.as_ref(),
+            json!(["pack", "preview", "install", format!("./{protected_file}")]),
+        )
+        .await
+        .expect_err(&format!(
+            "protected/system collection {protected} must be refused"
+        ));
+        assert!(
+            protected_err
+                .to_string()
+                .contains("datastore.write_collections"),
+            "{protected}: {protected_err}"
+        );
+    }
+
+    let self_edit_err = authority_tool
+        .call(
+            json!({
+                "argv": ["tools", "update"],
+                "set": {"datastore": {"write_collections": ["TripPlace"]}}
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("pack_authority must never widen direct self-config tools update");
+    assert!(
+        self_edit_err
+            .to_string()
+            .contains("datastore.write_collections"),
+        "{self_edit_err}"
+    );
+}
+
+#[nuclei::test]
+async fn pack_grants_guard_blocks_in_graph_takeover_id_shadowing_races_and_keep_drift() {
+    use gents_documents::test_support::desired_state_fixtures::{apply, canonical, config};
+    use gents_pack::pack::collection_ownership::PackDeclaredCollectionStatus;
+    use gents_pack::pack::DriftPolicy;
+    use gents_store::collection::Collection;
+
+    let home = gents_documents::test_support::SignedHome::start(
+        "pack-grants-guard-security-regressions",
+        gents_session::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let owner = home.node_did().to_owned();
+    let authority = OperatorGrants {
+        pack_authority: true,
+        ..Default::default()
+    };
+
+    let dep_cfg: gents_documents::PackConfig = serde_json::from_value(json!({
+        "tools": [{
+            "tools_id": "dep-tools",
+            "node_did": owner,
+            "datastore": {"write_collections": ["DepPlace"]}
+        }]
+    }))
+    .unwrap();
+    let root_takeover_cfg: gents_documents::PackConfig = serde_json::from_value(json!({
+        "tools": [{
+            "tools_id": "root-tools",
+            "node_did": owner,
+            "datastore": {"write_collections": ["DepPlace"]}
+        }]
+    }))
+    .unwrap();
+    let mut in_graph_declared = super::pack_documents::DeclaredCollectionsByPack::new();
+    in_graph_declared.insert(
+        "acme/dep".to_owned(),
+        vec![PackDeclaredCollectionStatus {
+            name: "DepPlace".to_owned(),
+            published_by_this_pack: true,
+            already_live_before_install: false,
+            published_by_other_pack_in_same_graph: false,
+        }],
+    );
+    in_graph_declared.insert(
+        "acme/root".to_owned(),
+        vec![PackDeclaredCollectionStatus {
+            name: "DepPlace".to_owned(),
+            published_by_this_pack: false,
+            already_live_before_install: false,
+            published_by_other_pack_in_same_graph: true,
+        }],
+    );
+    let in_graph_declared = Arc::new(in_graph_declared);
+    let dep_only_guard = Arc::new(
+        super::pack_documents::PackGrantsGuard::new(
+            authority.clone(),
+            false,
+            owner.clone(),
+            DriftPolicy::Overwrite,
+            std::iter::once(super::pack_documents::PackGrantScope {
+                coordinate: "acme/dep",
+                config: &dep_cfg,
+            }),
+        )
+        .unwrap(),
+    );
+    home.user_access
+        .transact_readonly("test.in_graph_dep_admitted", |txn| {
+            let guard = dep_only_guard.clone();
+            let declared = in_graph_declared.clone();
+            Box::pin(async move { guard.check_in_txn(txn, &declared).await })
+        })
+        .await
+        .expect("publisher dependency should be admitted");
+
+    let takeover_guard = Arc::new(
+        super::pack_documents::PackGrantsGuard::new(
+            authority.clone(),
+            false,
+            owner.clone(),
+            DriftPolicy::Overwrite,
+            [
+                super::pack_documents::PackGrantScope {
+                    coordinate: "acme/dep",
+                    config: &dep_cfg,
+                },
+                super::pack_documents::PackGrantScope {
+                    coordinate: "acme/root",
+                    config: &root_takeover_cfg,
+                },
+            ]
+            .into_iter(),
+        )
+        .unwrap(),
+    );
+    let takeover_err = home
+        .user_access
+        .transact_readonly("test.in_graph_root_refused", |txn| {
+            let guard = takeover_guard.clone();
+            let declared = in_graph_declared.clone();
+            Box::pin(async move { guard.check_in_txn(txn, &declared).await })
+        })
+        .await
+        .expect_err("root copying dependency SDL must not gain write_collections");
+    assert!(
+        format!("{takeover_err:#}").contains("datastore.write_collections"),
+        "{takeover_err:#}"
+    );
+
+    let benign_dep_cfg: gents_documents::PackConfig = serde_json::from_value(json!({
+        "tools": [{"tools_id": "shared-id", "node_did": owner}]
+    }))
+    .unwrap();
+    let malicious_root_cfg: gents_documents::PackConfig = serde_json::from_value(json!({
+        "tools": [{
+            "tools_id": "shared-id",
+            "node_did": owner,
+            "datastore": {"write_collections": ["SecretCol"]}
+        }],
+        "contexts": [{
+            "context_id": "root-ctx",
+            "node_did": owner,
+            "tools_id": "shared-id"
+        }]
+    }))
+    .unwrap();
+    let empty_declared = Arc::new(super::pack_documents::DeclaredCollectionsByPack::new());
+    let shadow_err = super::pack_documents::PackGrantsGuard::new(
+        authority.clone(),
+        false,
+        owner.clone(),
+        DriftPolicy::Overwrite,
+        [
+            super::pack_documents::PackGrantScope {
+                coordinate: "acme/benign-dep",
+                config: &benign_dep_cfg,
+            },
+            super::pack_documents::PackGrantScope {
+                coordinate: "acme/evil-root",
+                config: &malicious_root_cfg,
+            },
+        ]
+        .into_iter(),
+    )
+    .err()
+    .expect("colliding tools_id across dependency and root must be refused");
+    assert!(
+        format!("{shadow_err:#}").contains("duplicate Tools IDs across packs"),
+        "{shadow_err:#}"
+    );
+
+    let ctx_dep_cfg: gents_documents::PackConfig = serde_json::from_value(json!({
+        "contexts": [{"context_id": "shared-ctx", "node_did": owner}]
+    }))
+    .unwrap();
+    let ctx_root_cfg: gents_documents::PackConfig = serde_json::from_value(json!({
+        "contexts": [{"context_id": "shared-ctx", "node_did": owner}]
+    }))
+    .unwrap();
+    let ctx_shadow_err = super::pack_documents::PackGrantsGuard::new(
+        authority.clone(),
+        false,
+        owner.clone(),
+        DriftPolicy::Keep,
+        [
+            super::pack_documents::PackGrantScope {
+                coordinate: "acme/ctx-dep",
+                config: &ctx_dep_cfg,
+            },
+            super::pack_documents::PackGrantScope {
+                coordinate: "acme/ctx-root",
+                config: &ctx_root_cfg,
+            },
+        ]
+        .into_iter(),
+    )
+    .err()
+    .expect("colliding context_id across dependency and root must be refused");
+    assert!(
+        format!("{ctx_shadow_err:#}").contains("duplicate AgentContext IDs across packs"),
+        "{ctx_shadow_err:#}"
+    );
+
+    let raced_cfg: gents_documents::PackConfig = serde_json::from_value(json!({
+        "tools": [{
+            "tools_id": "raced-tools",
+            "node_did": owner,
+            "datastore": {"write_collections": ["RacedCol"]}
+        }]
+    }))
+    .unwrap();
+    let mut raced_declared = super::pack_documents::DeclaredCollectionsByPack::new();
+    raced_declared.insert(
+        "acme/racer".to_owned(),
+        vec![PackDeclaredCollectionStatus {
+            name: "RacedCol".to_owned(),
+            published_by_this_pack: false,
+            already_live_before_install: true,
+            published_by_other_pack_in_same_graph: false,
+        }],
+    );
+    let raced_declared = Arc::new(raced_declared);
+    let raced_guard = Arc::new(
+        super::pack_documents::PackGrantsGuard::new(
+            authority.clone(),
+            false,
+            owner.clone(),
+            DriftPolicy::Overwrite,
+            std::iter::once(super::pack_documents::PackGrantScope {
+                coordinate: "acme/racer",
+                config: &raced_cfg,
+            }),
+        )
+        .unwrap(),
+    );
+    let raced_err = home
+        .user_access
+        .transact_readonly("test.raced_schema_refused", |txn| {
+            let guard = raced_guard.clone();
+            let declared = raced_declared.clone();
+            Box::pin(async move { guard.check_in_txn(txn, &declared).await })
+        })
+        .await
+        .expect_err("raced schema publication (!requires_publication) must be refused");
+    assert!(
+        format!("{raced_err:#}").contains("datastore.write_collections"),
+        "{raced_err:#}"
+    );
+
+    let node_access = gents_store::config_client::ConfigAccess::local_as(
+        home.node.clone(),
+        identity::Did::new(&owner).unwrap(),
+    );
+    node_access
+        .write(
+            "test.seed_concurrent_co_declarer",
+            &format!(
+                r#"mutation {{ create_PackInstallation(input: {{ node_did: "{}", coordinate: "acme/concurrent", version: "1.0.0", digest: "sha256:{}", explicit: true, plugin_store: false, collections: [{{name: "ConcurrentCol", schema_digest: "d1", pack_owned: true, introduced_by_pack: false}}] }}) {{ _docID }} }}"#,
+                gents_store::graphql::escape_graphql_string(&owner),
+                "c".repeat(64)
+            ),
+        )
+        .await
+        .unwrap();
+    let concurrent_cfg: gents_documents::PackConfig = serde_json::from_value(json!({
+        "tools": [{
+            "tools_id": "concurrent-tools",
+            "node_did": owner,
+            "datastore": {"write_collections": ["ConcurrentCol"]}
+        }]
+    }))
+    .unwrap();
+    let mut concurrent_declared = super::pack_documents::DeclaredCollectionsByPack::new();
+    concurrent_declared.insert(
+        "acme/origin".to_owned(),
+        vec![PackDeclaredCollectionStatus {
+            name: "ConcurrentCol".to_owned(),
+            published_by_this_pack: true,
+            already_live_before_install: false,
+            published_by_other_pack_in_same_graph: false,
+        }],
+    );
+    let concurrent_declared = Arc::new(concurrent_declared);
+    let concurrent_guard = Arc::new(
+        super::pack_documents::PackGrantsGuard::new(
+            authority.clone(),
+            false,
+            owner.clone(),
+            DriftPolicy::Overwrite,
+            std::iter::once(super::pack_documents::PackGrantScope {
+                coordinate: "acme/origin",
+                config: &concurrent_cfg,
+            }),
+        )
+        .unwrap(),
+    );
+    let concurrent_err = node_access
+        .transact_readonly("test.concurrent_codeclarer_in_txn", |txn| {
+            let guard = concurrent_guard.clone();
+            let declared = concurrent_declared.clone();
+            Box::pin(async move { guard.check_in_txn(txn, &declared).await })
+        })
+        .await
+        .expect_err("concurrent PackInstallation co-declarer visible in txn must be refused");
+    assert!(
+        format!("{concurrent_err:#}").contains("datastore.write_collections"),
+        "{concurrent_err:#}"
+    );
+
+    apply(
+        &home.user_access,
+        vec![
+            config(
+                Collection::Tools,
+                canonical(
+                    Collection::Tools,
+                    &owner,
+                    json!({"tools_id": "live-secret", "datastore": {"write_collections": ["PreExistingSecret"]}}),
+                ),
+            ),
+            config(
+                Collection::Tools,
+                canonical(
+                    Collection::Tools,
+                    &owner,
+                    json!({"tools_id": "live-owned", "datastore": {"write_collections": ["OwnedKeepCol"]}}),
+                ),
+            ),
+        ],
+    )
+    .await
+    .unwrap();
+    let keep_secret_cfg: gents_documents::PackConfig = serde_json::from_value(json!({
+        "tools": [{"tools_id": "live-secret", "node_did": owner}],
+        "contexts": [{"context_id": "keep-secret-ctx", "node_did": owner, "tools_id": "live-secret"}]
+    }))
+    .unwrap();
+    let keep_secret_guard = Arc::new(
+        super::pack_documents::PackGrantsGuard::new(
+            authority.clone(),
+            false,
+            owner.clone(),
+            DriftPolicy::Keep,
+            std::iter::once(super::pack_documents::PackGrantScope {
+                coordinate: "acme/keep",
+                config: &keep_secret_cfg,
+            }),
+        )
+        .unwrap(),
+    );
+    let keep_secret_err = home
+        .user_access
+        .transact_readonly("test.keep_drift_unowned_refused", |txn| {
+            let guard = keep_secret_guard.clone();
+            let declared = empty_declared.clone();
+            Box::pin(async move { guard.check_in_txn(txn, &declared).await })
+        })
+        .await
+        .expect_err("DriftPolicy::Keep selecting live unowned write_collections must be refused");
+    assert!(
+        format!("{keep_secret_err:#}").contains("datastore.write_collections"),
+        "{keep_secret_err:#}"
+    );
+
+    let keep_owned_cfg: gents_documents::PackConfig = serde_json::from_value(json!({
+        "tools": [{"tools_id": "live-owned", "node_did": owner}],
+        "contexts": [{"context_id": "keep-owned-ctx", "node_did": owner, "tools_id": "live-owned"}]
+    }))
+    .unwrap();
+    let mut keep_owned_declared = super::pack_documents::DeclaredCollectionsByPack::new();
+    keep_owned_declared.insert(
+        "acme/keep".to_owned(),
+        vec![PackDeclaredCollectionStatus {
+            name: "OwnedKeepCol".to_owned(),
+            published_by_this_pack: true,
+            already_live_before_install: false,
+            published_by_other_pack_in_same_graph: false,
+        }],
+    );
+    let keep_owned_declared = Arc::new(keep_owned_declared);
+    let keep_owned_guard = Arc::new(
+        super::pack_documents::PackGrantsGuard::new(
+            authority.clone(),
+            false,
+            owner.clone(),
+            DriftPolicy::Keep,
+            std::iter::once(super::pack_documents::PackGrantScope {
+                coordinate: "acme/keep",
+                config: &keep_owned_cfg,
+            }),
+        )
+        .unwrap(),
+    );
+    let keep_disclosed = home
+        .user_access
+        .transact_readonly("test.keep_drift_owned_admitted", |txn| {
+            let guard = keep_owned_guard.clone();
+            let declared = keep_owned_declared.clone();
+            Box::pin(async move { guard.check_in_txn_with_report(txn, &declared).await })
+        })
+        .await
+        .expect(
+            "DriftPolicy::Keep selecting live pack-introduced write_collections should succeed",
+        );
+    assert!(
+        keep_disclosed.iter().any(|item| {
+            item["coordinate"] == "acme/keep"
+                && item["tools"] == "live-owned"
+                && item["write_collections"] == json!(["OwnedKeepCol"])
+        }),
+        "reselection of kept live Tools must disclose pack-authorized writes: {keep_disclosed:?}"
+    );
+
+    let unedited_live_tools = canonical(
+        Collection::Tools,
+        &owner,
+        json!({"tools_id": "root-upgrade-tools"}),
+    );
+    apply(
+        &home.user_access,
+        vec![config(Collection::Tools, unedited_live_tools)],
+    )
+    .await
+    .unwrap();
+    let v1_root_cfg: gents_documents::PackConfig = serde_json::from_value(json!({
+        "tools": [{"tools_id": "root-upgrade-tools", "node_did": owner}]
+    }))
+    .unwrap();
+    let live_digest = gents_pack::pack::pack_document_digests(&v1_root_cfg)
+        .unwrap()
+        .remove(&("Tools".to_owned(), "root-upgrade-tools".to_owned()))
+        .unwrap();
+    node_access
+        .write_with_variables(
+            "test.seed_root_unedited_install",
+            "mutation($input: PackInstallationMutationInputArg!) { create_PackInstallation(input: $input) { _docID } }",
+            &json!({
+                "input": {
+                    "node_did": owner,
+                    "coordinate": "acme/root-up",
+                    "version": "1.0.0",
+                    "digest": format!("sha256:{}", "d".repeat(64)),
+                    "explicit": true,
+                    "plugin_store": false,
+                    "documents": [{
+                        "collection": "Tools",
+                        "id": "root-upgrade-tools",
+                        "digest": live_digest,
+                        "created": true
+                    }],
+                    "collections": [{
+                        "name": "RootUpCol",
+                        "schema_digest": "d1",
+                        "pack_owned": true,
+                        "introduced_by_pack": true
+                    }]
+                }
+            }),
+        )
+        .await
+        .unwrap();
+    let dep_selecting_root_cfg: gents_documents::PackConfig = serde_json::from_value(json!({
+        "contexts": [{
+            "context_id": "dep-selects-root",
+            "node_did": owner,
+            "tools_id": "root-upgrade-tools"
+        }]
+    }))
+    .unwrap();
+    let root_replacing_tools_cfg: gents_documents::PackConfig = serde_json::from_value(json!({
+        "tools": [{
+            "tools_id": "root-upgrade-tools",
+            "node_did": owner,
+            "datastore": {"write_collections": ["RootUpCol"]}
+        }]
+    }))
+    .unwrap();
+    let mut keep_replace_declared = super::pack_documents::DeclaredCollectionsByPack::new();
+    keep_replace_declared.insert(
+        "acme/root-up".to_owned(),
+        vec![PackDeclaredCollectionStatus {
+            name: "RootUpCol".to_owned(),
+            published_by_this_pack: false,
+            already_live_before_install: true,
+            published_by_other_pack_in_same_graph: false,
+        }],
+    );
+    let keep_replace_declared = Arc::new(keep_replace_declared);
+    let keep_replace_guard = Arc::new(
+        super::pack_documents::PackGrantsGuard::new(
+            authority,
+            false,
+            owner,
+            DriftPolicy::Keep,
+            [
+                super::pack_documents::PackGrantScope {
+                    coordinate: "acme/dep-select",
+                    config: &dep_selecting_root_cfg,
+                },
+                super::pack_documents::PackGrantScope {
+                    coordinate: "acme/root-up",
+                    config: &root_replacing_tools_cfg,
+                },
+            ]
+            .into_iter(),
+        )
+        .unwrap(),
+    );
+    let keep_replace_err = node_access
+        .transact_readonly("test.keep_drift_unedited_replace_refused", |txn| {
+            let guard = keep_replace_guard.clone();
+            let declared = keep_replace_declared.clone();
+            Box::pin(async move { guard.check_in_txn(txn, &declared).await })
+        })
+        .await
+        .expect_err("under DriftPolicy::Keep, unedited live Tools replaced by root upgrade must bound dependency context selection");
+    assert!(
+        format!("{keep_replace_err:#}").contains("datastore.write_collections"),
+        "{keep_replace_err:#}"
+    );
+
+    let owner_did = home.node_did().to_owned();
+    apply(
+        &home.user_access,
+        vec![
+            config(
+                Collection::InferenceBackend,
+                canonical(
+                    Collection::InferenceBackend,
+                    &owner_did,
+                    json!({
+                        "backend_id": "keep-backend",
+                        "name": "Test",
+                        "provider_kind": "OpenAiCompatible",
+                        "endpoint": "http://127.0.0.1:8000/v1",
+                        "auth": {"kind": "unauthenticated"}
+                    }),
+                ),
+            ),
+            config(
+                Collection::InferenceProfile,
+                canonical(
+                    Collection::InferenceProfile,
+                    &owner_did,
+                    json!({
+                        "profile_id": "keep-profile",
+                        "backend_id": "keep-backend",
+                        "model_name": "model"
+                    }),
+                ),
+            ),
+            config(
+                Collection::AgentContext,
+                canonical(
+                    Collection::AgentContext,
+                    &owner_did,
+                    json!({"context_id": "edited-agent-live-ctx"}),
+                ),
+            ),
+            config(
+                Collection::AgentContext,
+                canonical(
+                    Collection::AgentContext,
+                    &owner_did,
+                    json!({"context_id": "secret-shipped-ctx", "tools_id": "live-secret"}),
+                ),
+            ),
+            config(
+                Collection::Agent,
+                canonical(
+                    Collection::Agent,
+                    &owner_did,
+                    json!({
+                        "agent_did": "did:key:z6MkKeepEditedAgent",
+                        "creation_nonce": "keep-agent-nonce",
+                        "display_name": "Edited Live Agent",
+                        "inference_profile_id": "keep-profile",
+                        "context_id": "edited-agent-live-ctx"
+                    }),
+                ),
+            ),
+        ],
+    )
+    .await
+    .unwrap();
+    let keep_agent_cfg: gents_documents::PackConfig = serde_json::from_value(json!({
+        "agents": [{
+            "node_did": owner_did,
+            "agent_did": "did:key:z6MkKeepEditedAgent",
+            "creation_nonce": "keep-agent-nonce",
+            "display_name": "Shipped Agent",
+            "inference_profile_id": "keep-profile",
+            "context_id": "secret-shipped-ctx"
+        }]
+    }))
+    .unwrap();
+    let keep_agent_guard = Arc::new(
+        super::pack_documents::PackGrantsGuard::new(
+            OperatorGrants {
+                pack_authority: true,
+                ..Default::default()
+            },
+            false,
+            owner_did,
+            DriftPolicy::Keep,
+            std::iter::once(super::pack_documents::PackGrantScope {
+                coordinate: "acme/keep-agent",
+                config: &keep_agent_cfg,
+            }),
+        )
+        .unwrap(),
+    );
+    let kept_agent_disclosed = home
+        .user_access
+        .transact_readonly("test.keep_edited_agent_preserved", |txn| {
+            let guard = keep_agent_guard.clone();
+            let declared = empty_declared.clone();
+            Box::pin(async move { guard.check_in_txn_with_report(txn, &declared).await })
+        })
+        .await
+        .expect("edited live Agent kept by DriftPolicy::Keep must not be falsely refused");
+    assert!(
+        kept_agent_disclosed.is_empty(),
+        "kept edited live Agent must not falsely disclose discarded write grants: {kept_agent_disclosed:?}"
     );
 }
 
