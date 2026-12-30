@@ -19,18 +19,35 @@ struct Session {
 impl Session {
     fn new(turns: usize) -> anyhow::Result<Self> {
         let dir = tempfile::tempdir()?;
-        let project = dir.path().join("projects/-bulk");
-        std::fs::create_dir_all(&project)?;
-        let mut file = std::io::BufWriter::new(std::fs::File::create(project.join("bulk.jsonl"))?);
-        for turn in 0..turns {
+        std::fs::create_dir_all(dir.path().join("projects/-bulk"))?;
+        let session = Self { dir };
+        session.append(0..turns, |_| None)?;
+        Ok(session)
+    }
+
+    fn append(
+        &self,
+        turns: std::ops::Range<usize>,
+        text: impl Fn(usize) -> Option<String>,
+    ) -> anyhow::Result<()> {
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.dir.path().join("projects/-bulk/bulk.jsonl"))?;
+        let mut file = std::io::BufWriter::new(file);
+        for turn in turns {
             let message = if turn % 2 == 0 {
-                json!({"role": "user", "content": format!("Question {turn} about the import.")})
+                let content =
+                    text(turn).unwrap_or_else(|| format!("Question {turn} about the import."));
+                json!({"role": "user", "content": content})
             } else {
+                let content =
+                    text(turn).unwrap_or_else(|| format!("Answer {turn} about the import."));
                 json!({
                     "role": "assistant",
                     "id": format!("msg-{turn}"),
                     "model": "fixture",
-                    "content": format!("Answer {turn} about the import."),
+                    "content": content,
                     "usage": {"input_tokens": 120, "output_tokens": 30}
                 })
             };
@@ -39,13 +56,13 @@ impl Session {
                 "message": message,
                 "sessionId": "bulk-session",
                 "uuid": format!("bulk-{turn}"),
-                "cwd": dir.path(),
+                "cwd": self.dir.path(),
                 "timestamp": format!("2026-12-01T12:{:02}:{:02}Z", turn / 60, turn % 60)
             });
             writeln!(file, "{line}")?;
         }
         file.flush()?;
-        Ok(Self { dir })
+        Ok(())
     }
 
     async fn import(&self, home: &AgentHome) -> anyhow::Result<ImportApplyReport> {
@@ -317,5 +334,52 @@ async fn a_loss_that_repeats_ends_the_session_in_an_error_and_a_later_import_com
     assert!(report.errors.is_empty(), "{:?}", report.errors);
     assert_eq!(report.messages_written, TURNS);
     assert_complete(&stored(&home).await?);
+    Ok(())
+}
+
+#[nuclei::test]
+async fn a_loss_between_two_chunk_units_of_an_appended_turn_keeps_every_piece() -> anyhow::Result<()>
+{
+    const BASE: usize = 10;
+    const OVERSIZED: usize = BASE + 2;
+    let oversized = |turn| {
+        (turn == OVERSIZED).then(|| {
+            (0..60_000)
+                .map(|word| format!("w{word}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+    };
+    let reference = AgentHome::start("bulk-import-append-reference").await;
+    let interrupted = AgentHome::start("bulk-import-append-interrupted").await;
+    let session = Session::new(BASE)?;
+    for home in [&reference, &interrupted] {
+        assert!(session.import(home).await?.errors.is_empty());
+    }
+    session.append(BASE..OVERSIZED + 3, oversized)?;
+
+    let (report, mutations) = ConfigApplyTxn::with_successful_mutation_failure_and_trace(
+        None,
+        session.import(&reference),
+    )
+    .await;
+    assert!(report?.errors.is_empty());
+    let last_unit_write = 1 + mutations
+        .iter()
+        .rposition(|operation| *operation == Some("external_import.session_unit"))
+        .expect("the append writes units");
+    let expected = stored(&reference).await?.chunk_hashes;
+    assert!(expected.len() > 64, "the append crosses a chunk unit");
+
+    let (report, reached) = ConfigApplyTxn::with_signing_connection_reset_after(
+        last_unit_write,
+        session.import(&interrupted),
+    )
+    .await;
+    let report = report?;
+    assert!(reached);
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    assert_eq!(report.sessions_appended, 1);
+    assert_eq!(stored(&interrupted).await?.chunk_hashes, expected);
     Ok(())
 }

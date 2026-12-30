@@ -338,7 +338,7 @@ pub(crate) async fn apply_one_session(
                     !chunk_state.has_overview,
                     cut,
                 );
-                chunk_state.chunks_to_write(built, false, cut, &mut next_chunk_index)
+                chunk_state.without_stored_pieces(built, next_chunk_index)
             }
             _ => {
                 let expected =

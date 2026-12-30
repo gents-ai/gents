@@ -75,6 +75,23 @@ impl ActiveChunkState {
             .collect()
     }
 
+    /// The chunks of an append still to write: all of `built` but the pieces
+    /// of the highest indexed turn that an earlier attempt stored.
+    pub(crate) fn without_stored_pieces(
+        &self,
+        mut built: Vec<PreparedChunk>,
+        next_chunk_index: i64,
+    ) -> Vec<PreparedChunk> {
+        built.retain(|chunk| {
+            Some(chunk.turn_end) != self.max_turn_end
+                || !self.existing_hashes.contains(&chunk.content_hash)
+        });
+        for (index, chunk) in (next_chunk_index..).zip(&mut built) {
+            chunk.chunk_index = index;
+        }
+        built
+    }
+
     /// The chunks of `expected` still to write, numbered from
     /// `next_chunk_index`. A chunk whose content is stored is skipped; on a
     /// recut a stored chunk of another cut is written again at `cut`, unless
