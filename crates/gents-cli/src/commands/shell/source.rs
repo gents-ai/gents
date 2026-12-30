@@ -25,6 +25,7 @@ use gents_protocol::operations::question::{QuestionListInput, QuestionListScope,
 use gents_protocol::operations::request::{
     DeliveryChoice, MessageSendInput, RequestInterruptInput, RequestReceipt,
 };
+use gents_protocol::operations::session::{SessionArchiveInput, SessionRef};
 use gents_protocol::request_input::{RequestAttachment, RequestInput};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
@@ -132,6 +133,7 @@ pub(super) async fn run(
     source.readiness_watched(changes);
     // `Begin` or `Continue` must reach the shell before a send the user makes once the agents
     // are known. Both go through one queue, so it is told before the sweep awaits anything.
+    source.continued.clone_from(&session);
     source.begin = match session {
         Some(session) => Some(Update::Continue { session, agent }),
         None if agent.is_some() || prompt.is_some() => Some(Update::Begin { agent, prompt }),
@@ -992,6 +994,8 @@ struct Source {
     unready: Option<String>,
     /// What `gents` was opened with, told once after the first agents.
     begin: Option<Update>,
+    /// `gents --continue`'s session until it first opens, which unarchives it.
+    continued: Option<String>,
     /// Whether the readiness subscription is open.
     readiness_live: bool,
     /// A read of the agents is out, and `agents_again` asks for one more when it lands.
@@ -1104,6 +1108,7 @@ impl Source {
             told_agents: Vec::new(),
             unready: None,
             begin: None,
+            continued: None,
             readiness_live: false,
             reading_agents: false,
             agents_again: false,
@@ -2933,6 +2938,30 @@ impl Source {
         }
     }
 
+    /// A continued session is in use again, so it rejoins the sessions list, which the change
+    /// this writes rereads. Refused, it opens all the same.
+    async fn unarchive(&mut self, access: &ConfigAccess, session: &str) {
+        let restore = SessionArchiveInput {
+            session: SessionRef {
+                node_did: self.principal.clone(),
+                session_id: session.to_string(),
+                requester_did: None,
+            },
+            expected_revision: None,
+            archived: false,
+        };
+        let restored = async {
+            let signer = access.client_signer()?;
+            anyhow::Ok(
+                gents_session::operations::session::set_archived(access, &signer, &restore).await?,
+            )
+        };
+        if let Err(error) = restored.await {
+            let why = format!("Could not unarchive this session: {error:#}");
+            self.tell(Update::Notice(why));
+        }
+    }
+
     /// Reads the session afresh: its running turn, which is told first so the shell never
     /// draws its card, then its transcript, the turn's text so far and its subagents.
     async fn open(&mut self, session: String) {
@@ -2961,6 +2990,14 @@ impl Source {
         let listed = fresh.sessions.iter();
         let mut listed = listed.filter(|row| row.node_did == self.principal);
         let found = listed.find(|row| row.session_id == session);
+        if let Some(name) = found.and_then(items::session_name) {
+            let session = session.clone();
+            self.tell(Update::Named { session, name });
+        }
+        let archived = found.is_some_and(|row| row.archived_at.is_some());
+        if self.continued.take_if(|id| *id == session).is_some() && archived {
+            self.unarchive(&access, &session).await;
+        }
         let kept = self
             .chats
             .get(&session)

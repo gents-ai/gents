@@ -249,6 +249,8 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: ImportCommand,
     },
+    #[command(about = "Inspect or run a staged store migration for an offline home")]
+    Migrate(MigrateArgs),
     #[command(about = "Goals, tasks and plugin jobs")]
     Automation {
         #[command(subcommand)]
@@ -420,6 +422,16 @@ pub(crate) enum UtilsCommand {
 }
 
 pub(crate) use gents_client_ops::args::ScopeArgs;
+
+#[derive(Args)]
+pub(crate) struct MigrateArgs {
+    /// Node home whose store to inspect or migrate. Defaults to the configured home, then ~/.gents.
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
+    /// Inspect the home and print the migration plan without acquiring the store lock or changing files.
+    #[arg(long)]
+    pub(crate) dry_run: bool,
+}
 
 #[derive(Subcommand)]
 pub(crate) enum DesktopCommand {

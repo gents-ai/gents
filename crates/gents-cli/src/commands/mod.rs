@@ -30,6 +30,7 @@ pub(crate) mod job;
 pub(crate) mod login_wait;
 pub(crate) mod mcp;
 pub(crate) mod mcp_adapter;
+pub(crate) mod migrate;
 pub(crate) mod native_fs_runner;
 pub(crate) mod optimization;
 pub(crate) mod p2p;
