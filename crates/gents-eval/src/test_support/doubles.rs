@@ -1412,7 +1412,6 @@ impl DelayedWaveStarvationExecutor {
     }
 }
 
-#[async_trait::async_trait]
 impl TrialExecutor for DelayedWaveStarvationExecutor {
     fn isolation(&self) -> Isolation {
         Isolation::Process
@@ -1422,49 +1421,66 @@ impl TrialExecutor for DelayedWaveStarvationExecutor {
         true
     }
 
-    async fn begin_pooled_wave(&self, spec: &crate::runner::PooledWaveSpec) -> Result<String> {
-        let gate = self.boot_gate.lock().await.take();
-        if let Some(gate) = gate {
-            let _ = gate.await;
-        }
-        {
-            let mut pooled = self.wave_trials.lock().unwrap();
-            for trial_id in &spec.co_tenants {
-                pooled.insert(trial_id.clone());
+    fn begin_pooled_wave<'a>(
+        &'a self,
+        spec: &'a crate::runner::PooledWaveSpec,
+    ) -> BoxFuture<'a, Result<String>> {
+        Box::pin(async move {
+            let gate = self.boot_gate.lock().await.take();
+            if let Some(gate) = gate {
+                let _ = gate.await;
             }
-        }
-        if let Some(tx) = self.wave_booted.lock().unwrap().take() {
-            let _ = tx.send(());
-        }
-        Ok(format!("srv-{}", spec.wave_id))
-    }
-
-    async fn finish_pooled_wave(
-        &self,
-        wave_id: &str,
-        _run_oracle: bool,
-    ) -> Result<crate::runner::WaveOracleReport> {
-        Ok(crate::runner::WaveOracleReport {
-            server_id: format!("srv-{wave_id}"),
-            wave_id: wave_id.to_owned(),
-            probes_run: 0,
-            leaks: Vec::new(),
+            {
+                let mut pooled = self.wave_trials.lock().unwrap();
+                for trial_id in &spec.co_tenants {
+                    pooled.insert(trial_id.clone());
+                }
+            }
+            if let Some(tx) = self.wave_booted.lock().unwrap().take() {
+                let _ = tx.send(());
+            }
+            Ok(format!("srv-{}", spec.wave_id))
         })
     }
 
-    async fn provision(&self, _spec: &TrialSpec) -> TrialLocator {
-        default_trial_locator()
+    fn finish_pooled_wave<'a>(
+        &'a self,
+        wave_id: &'a str,
+        _run_oracle: bool,
+    ) -> BoxFuture<'a, Result<crate::runner::WaveOracleReport>> {
+        Box::pin(async move {
+            Ok(crate::runner::WaveOracleReport {
+                server_id: format!("srv-{wave_id}"),
+                wave_id: wave_id.to_owned(),
+                probes_run: 0,
+                leaks: Vec::new(),
+            })
+        })
     }
 
-    async fn execute(&self, spec: &TrialSpec, _cancel: CancellationToken) -> TrialEvidence {
-        let is_pooled = self.wave_trials.lock().unwrap().contains(&spec.trial_id);
-        let (tx, rx) = nuclei::sync::oneshot::channel();
-        let _ = self.started.send((spec.trial_id.clone(), is_pooled, tx));
-        let _ = rx.await;
-        passed_evidence()
+    fn provision<'a>(&'a self, _spec: &'a TrialSpec) -> BoxFuture<'a, TrialLocator> {
+        Box::pin(async move { default_trial_locator() })
     }
 
-    async fn recollect(&self, _at: &TrialLocator, _captures: &[Capture]) -> Option<TrialEvidence> {
-        None
+    fn execute<'a>(
+        &'a self,
+        spec: &'a TrialSpec,
+        _cancel: CancellationToken,
+    ) -> BoxFuture<'a, TrialEvidence> {
+        Box::pin(async move {
+            let is_pooled = self.wave_trials.lock().unwrap().contains(&spec.trial_id);
+            let (tx, rx) = nuclei::sync::oneshot::channel();
+            let _ = self.started.send((spec.trial_id.clone(), is_pooled, tx));
+            let _ = rx.await;
+            passed_evidence()
+        })
+    }
+
+    fn recollect<'a>(
+        &'a self,
+        _at: &'a TrialLocator,
+        _captures: &'a [Capture],
+    ) -> BoxFuture<'a, Option<TrialEvidence>> {
+        Box::pin(async move { None })
     }
 }
