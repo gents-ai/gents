@@ -11,6 +11,7 @@ pub enum ParentField {
     RequestId,
     ControlId,
     WorkspaceId,
+    QuestionId,
 }
 
 impl ParentField {
@@ -23,6 +24,7 @@ impl ParentField {
             Self::RequestId => "_requestID",
             Self::ControlId => "_controlID",
             Self::WorkspaceId => "_workspaceID",
+            Self::QuestionId => "_questionID",
         }
     }
 
@@ -35,6 +37,7 @@ impl ParentField {
             Self::RequestId => "delivered_requests",
             Self::ControlId => "goal_controls",
             Self::WorkspaceId => "source_workspaces",
+            Self::QuestionId => "questions",
         }
     }
 
@@ -47,13 +50,14 @@ impl ParentField {
             "delivered_requests" => Some(Self::RequestId),
             "goal_controls" => Some(Self::ControlId),
             "source_workspaces" => Some(Self::WorkspaceId),
+            "questions" => Some(Self::QuestionId),
             _ => None,
         }
     }
 
     pub fn parent_stage(self) -> MigrationStage {
         match self {
-            Self::NodeId => MigrationStage::Stage0Roots,
+            Self::NodeId | Self::QuestionId => MigrationStage::Stage0Roots,
             Self::OwningTenantId | Self::AgentId | Self::WorkspaceId => {
                 MigrationStage::Stage1NodeChildren
             }
@@ -145,7 +149,7 @@ pub fn resource_stage(resource: &str) -> Option<MigrationStage> {
         return Some(spec.stage);
     }
     match resource {
-        "nodes" | "device_groups" => Some(MigrationStage::Stage0Roots),
+        "nodes" | "device_groups" | "questions" => Some(MigrationStage::Stage0Roots),
         "agents"
         | "source_workspaces"
         | "configuration"

@@ -36,6 +36,7 @@ inductive Collection where
   | providerContextReduction | pruneEntry | renderedRequest | sourceReceipt | toolFileChange
   | toolFileContent | triggerFire | workspaceBinding | workspaceReceipt
   | agentToolControlClaim | goalStopPolicy | owedDelivery | toolFileInventory
+  | question | questionAnswer
   | mailboxItem
   deriving DecidableEq, Lean.ToJson
 
@@ -167,6 +168,8 @@ def binding : Collection → CollectionBinding
   | .goalStopPolicy => ⟨.durable, 6, some "goal_policies"⟩
   | .owedDelivery => ⟨.durable, 6, some "owed_deliveries"⟩
   | .toolFileInventory => ⟨.reindexableDrop, 6, some "file_images"⟩
+  | .question => ⟨.durable, 0, some "questions"⟩
+  | .questionAnswer => ⟨.durable, 5, some "question_answers"⟩
   | .mailboxItem => ⟨.retiredDrop, 0, none⟩
 
 def disposition (c : Collection) := (binding c).disposition
@@ -307,7 +310,11 @@ def fkEdges : List FkEdge := [
   ⟨.toolFileChange, "file_changes.tool_call_doc_id", .agentToolCall, .phase1Immutable, false⟩,
   ⟨.agentMessage, "blocks.tool_call_doc_id", .agentToolCall, .phase1Immutable, false⟩,
   ⟨.agentOutputSegment, "source.tool_call_doc_id", .agentToolCall, .phase1Immutable, false⟩,
-  ⟨.agentOutputSegment, "writer.tool_call_doc_id", .agentToolCall, .phase1Immutable, false⟩]
+  ⟨.agentOutputSegment, "writer.tool_call_doc_id", .agentToolCall, .phase1Immutable, false⟩,
+  ⟨.agentRequest, "input.question_reply.source_doc_id", .question, .phase1Immutable, false⟩,
+  ⟨.questionAnswer, "question", .question, .phase1Immutable, true⟩,
+  ⟨.questionAnswer, "question_doc_id", .question, .phase1Immutable, false⟩,
+  ⟨.questionAnswer, "reply_request_doc_id", .agentRequest, .phase1Immutable, false⟩]
 
 /-- Trigger sources are selected by the event subscription. Plugin identities
 outside this catalog remain provenance. In-catalog watermarks are patched. -/

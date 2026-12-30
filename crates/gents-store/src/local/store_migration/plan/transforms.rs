@@ -123,7 +123,14 @@ pub fn normalize_in_flight_request(state: RequestLifecycle) -> NormalizedRequest
 
 pub fn normalize_request_row(fields: &mut Map<String, Value>) -> Result<bool> {
     if let Some(obj) = fields.get_mut("input").and_then(Value::as_object_mut) {
-        obj.remove("question_reply");
+        let strip_legacy_reply = obj.get("question_reply").is_some_and(|val| {
+            !val.is_null()
+                && serde_json::from_value::<gents_protocol::question::QuestionReply>(val.clone())
+                    .is_err()
+        });
+        if strip_legacy_reply {
+            obj.remove("question_reply");
+        }
     }
     let Some(raw) = fields.get("lifecycle_state").and_then(Value::as_str) else {
         return Ok(false);

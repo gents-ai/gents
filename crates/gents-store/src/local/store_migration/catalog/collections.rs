@@ -174,6 +174,8 @@ define_collections! {
     GoalStopPolicy => "GoalStopPolicy", Durable, 6, Some("goal_policies");
     OwedDelivery => "OwedDelivery", Durable, 6, Some("owed_deliveries");
     ToolFileInventory => "ToolFileInventory", ReindexableDrop, 6, Some("file_images");
+    Question => "Question", Durable, 0, Some("questions");
+    QuestionAnswer => "QuestionAnswer", Durable, 5, Some("question_answers");
     MailboxItem => "MailboxItem", RetiredDrop, 0, None;
 }
 

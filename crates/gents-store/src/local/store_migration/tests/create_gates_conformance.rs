@@ -99,7 +99,12 @@ async fn build_rc9_zanzibar_stage(
     let es = Subject::entity_set;
     let ent = |d: &identity::Did| Subject::Entity(d.clone());
 
-    seed_docs(&acp, &policy_id, &[(u, "nodes", "new-node")]).await?;
+    seed_docs(
+        &acp,
+        &policy_id,
+        &[(u, "nodes", "new-node"), (ag, "questions", "new-question")],
+    )
+    .await?;
     seed_rels(
         &acp,
         &policy_id,
@@ -108,6 +113,7 @@ async fn build_rc9_zanzibar_stage(
             (u, "nodes", "new-node", "runtime_reader", ent(rt)),
             (u, "nodes", "new-node", "attestor", ent(rt)),
             (u, "nodes", "new-node", "tenant_creator", ent(rt)),
+            (ag, "questions", "new-question", "recipient", ent(u)),
         ],
     )
     .await?;
@@ -126,6 +132,7 @@ async fn build_rc9_zanzibar_stage(
             (u, "command_task_runs", "new-cmd-run"),
             (rt, "owed_deliveries", "new-owed"),
             (rt, "source_receipts", "new-receipt"),
+            (ag, "question_answers", "new-answer"),
             (u, "source_workspaces", "new-ws"),
             (u, "agents", "new-agent"),
         ],
@@ -149,6 +156,14 @@ async fn build_rc9_zanzibar_stage(
                 "tenant_owner",
                 ent(&actors.tenant_owner),
             ),
+            (
+                ag,
+                "question_answers",
+                "new-answer",
+                "parent",
+                es("questions", "new-question", ""),
+            ),
+            (ag, "question_answers", "new-answer", "recipient", ent(u)),
             (
                 u,
                 "source_workspaces",
@@ -332,6 +347,7 @@ async fn store_migration_rc9_create_gates_match_lean_model_against_real_zanzibar
     let mut doc_map: RapidHashMap<(String, String), String> = RapidHashMap::new();
     for (res, old_id, new_id) in [
         ("nodes", "old-node", "new-node"),
+        ("questions", "old-question", "new-question"),
         ("tenants", "old-tenant", "new-tenant"),
         ("agents", "old-agent", "new-agent"),
         ("source_workspaces", "old-ws", "new-ws"),

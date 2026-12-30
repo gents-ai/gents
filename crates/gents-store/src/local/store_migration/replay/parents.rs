@@ -257,6 +257,9 @@ fn resolve_parent_field(
             .or_else(|| m.get("request_doc_id").map(str::to_owned)),
         "_controlID" => acp_parent_of(rels, "goal_controls")
             .or_else(|| m.get("command_doc_id").map(str::to_owned)),
+        "_questionID" => {
+            acp_parent_of(rels, "questions").or_else(|| m.get("question_doc_id").map(str::to_owned))
+        }
         _ => None,
     };
     Ok(resolved)

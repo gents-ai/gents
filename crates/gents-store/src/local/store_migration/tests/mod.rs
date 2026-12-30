@@ -27,6 +27,7 @@ mod legacy_fixtures;
 mod lineage3_e2e;
 mod lineage4_e2e;
 mod lineage4_seed;
+mod question_e2e;
 mod refusals;
 mod remediation_regressions;
 mod spill_e2e;

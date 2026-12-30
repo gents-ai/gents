@@ -23,6 +23,8 @@ pub(super) const CONTROL_JSON_DOC_ID_KEYS: &[&str] = &[
     "request_doc_id",
     "tool_call_doc_id",
     "command_doc_id",
+    "question_doc_id",
+    "reply_request_doc_id",
     "goal_doc_id",
     "target_request_doc_id",
     "slot_request_doc_id",
@@ -181,6 +183,15 @@ fn rewrite_phase1_field(
                 col_name,
                 name,
             )?;
+            if let Some(reply) = val.get_mut("question_reply") {
+                remap_json_typed_keys(
+                    reply,
+                    &[("source_doc_id", Collection::Question)],
+                    remap,
+                    col_name,
+                    "input.question_reply",
+                )?;
+            }
         }
         (Collection::AgentRequest, "caused_by_source_doc_id") => {
             if let Some(old_id) = val.as_str() {

@@ -43,6 +43,7 @@ inductive ParentField where
   | requestId
   | controlId
   | workspaceId
+  | questionId
   deriving BEq, DecidableEq, Repr, Lean.ToJson
 
 def ParentField.wireName : ParentField → String
@@ -53,6 +54,7 @@ def ParentField.wireName : ParentField → String
   | .requestId => "_requestID"
   | .controlId => "_controlID"
   | .workspaceId => "_workspaceID"
+  | .questionId => "_questionID"
 
 /-- The exact Household parent resource each parent-ID field must reference. -/
 def ParentField.expectedParentResource : ParentField → String
@@ -63,6 +65,7 @@ def ParentField.expectedParentResource : ParentField → String
   | .requestId => "delivered_requests"
   | .controlId => "goal_controls"
   | .workspaceId => "source_workspaces"
+  | .questionId => "questions"
 
 /-- Topological strata of a staged migration: every parent resource occupies a
 strictly lower stratum than every child resource gated on it. -/
@@ -84,6 +87,7 @@ def MigrationStage.rank : MigrationStage → Nat
 /-- The stratum of the parent resource referenced by each `ParentField`. -/
 def ParentField.parentStage : ParentField → MigrationStage
   | .nodeId => .stage0Roots
+  | .questionId => .stage0Roots
   | .owningTenantId => .stage1NodeChildren
   | .agentId => .stage1NodeChildren
   | .workspaceId => .stage1NodeChildren
@@ -132,6 +136,9 @@ def rc9GatedResources : List GatedResourceSpec :=
       stage := .stage1NodeChildren }
   , { resource := "source_receipts", parentField := .nodeId, policyRelation := "parent",
       parentResource := "nodes", requiredPermission := "attest",
+      stage := .stage1NodeChildren }
+  , { resource := "question_answers", parentField := .questionId, policyRelation := "parent",
+      parentResource := "questions", requiredPermission := "update",
       stage := .stage1NodeChildren }
     -- Stage 2: Tenant-, Workspace-, and Agent-parented (`_owning_tenantID`, `_workspaceID`, `_agentID`)
   , { resource := "tenant_secret_configuration", parentField := .owningTenantId,
@@ -183,7 +190,7 @@ def resourceStage (resource : String) : Option MigrationStage :=
   | some spec => some spec.stage
   | none =>
     match resource with
-    | "nodes" | "device_groups" => some .stage0Roots
+    | "nodes" | "device_groups" | "questions" => some .stage0Roots
     | "agents" | "source_workspaces" | "configuration" | "default_agent_selections"
       | "workspace_roots" | "operations" | "application_pairings" | "pairing_observations"
       | "discovery" | "scoped_discovery" | "enrollment_records" => some .stage1NodeChildren
@@ -526,6 +533,7 @@ ownership, pre-child ACP relationship registration, and post-migration access
 control. -/
 def rc9MigratedDocMap : DocIdMap :=
   [ ⟨"nodes", "old-node", "new-node"⟩
+  , ⟨"questions", "old-question", "new-question"⟩
   , ⟨"tenants", "old-tenant", "new-tenant"⟩
   , ⟨"agents", "old-agent", "new-agent"⟩
   , ⟨"source_workspaces", "old-ws", "new-ws"⟩
@@ -535,12 +543,15 @@ def rc9MigratedDocMap : DocIdMap :=
   , ⟨"goal_controls", "old-ctrl", "new-ctrl"⟩ ]
 
 def rc9Stage0State : State :=
-  let s0 : State := { objects := [⟨"nodes", "new-node", "user"⟩], relations := [], enrolled := [] }
+  let s0 : State :=
+    { objects := [⟨"nodes", "new-node", "user"⟩, ⟨"questions", "new-question", "agent"⟩],
+      relations := [], enrolled := [] }
   reRegisterRelations s0
     [ ⟨"nodes", "new-node", "administrator", .actor "admin"⟩
     , ⟨"nodes", "new-node", "runtime_reader", .actor "runtime"⟩
     , ⟨"nodes", "new-node", "attestor", .actor "runtime"⟩
-    , ⟨"nodes", "new-node", "tenant_creator", .actor "runtime"⟩ ]
+    , ⟨"nodes", "new-node", "tenant_creator", .actor "runtime"⟩
+    , ⟨"questions", "new-question", "recipient", .actor "user"⟩ ]
 
 def rc9Stage1State : State :=
   let s1 : State :=
@@ -553,12 +564,15 @@ def rc9Stage1State : State :=
         ⟨"command_task_runs", "new-cmd-run", "user"⟩ ::
         ⟨"owed_deliveries", "new-owed", "runtime"⟩ ::
         ⟨"source_receipts", "new-receipt", "runtime"⟩ ::
+        ⟨"question_answers", "new-answer", "agent"⟩ ::
         ⟨"source_workspaces", "new-ws", "user"⟩ ::
         ⟨"agents", "new-agent", "user"⟩ ::
         rc9Stage0State.objects }
   reRegisterRelations s1
     [ ⟨"tenants", "new-tenant", "parent", .object "nodes" "new-node"⟩
     , ⟨"tenants", "new-tenant", "tenant_owner", .actor "tenant-owner"⟩
+    , ⟨"question_answers", "new-answer", "parent", .object "questions" "new-question"⟩
+    , ⟨"question_answers", "new-answer", "recipient", .actor "user"⟩
     , ⟨"source_workspaces", "new-ws", "parent", .object "nodes" "new-node"⟩
     , ⟨"agents", "new-agent", "parent", .object "nodes" "new-node"⟩
     , ⟨"agents", "new-agent", "executor", .actor "agent"⟩
@@ -643,6 +657,7 @@ def rc9AuthorizedMigrationCases : List Rc9CreateGateCase :=
   , ⟨.stage1NodeChildren, "user", "command_task_runs", "new-cmd-run", some .nodeId, some "old-node"⟩
   , ⟨.stage1NodeChildren, "runtime", "owed_deliveries", "new-owed", some .nodeId, some "old-node"⟩
   , ⟨.stage1NodeChildren, "runtime", "source_receipts", "new-receipt", some .nodeId, some "old-node"⟩
+  , ⟨.stage1NodeChildren, "agent", "question_answers", "new-answer", some .questionId, some "old-question"⟩
     -- Stage 2 (`_owning_tenantID`, `_workspaceID`, `_agentID`)
   , ⟨.stage2ScopedChildren, "tenant-owner", "tenant_secret_configuration", "new-pack-secret", some .owningTenantId, some "old-tenant"⟩
   , ⟨.stage2ScopedChildren, "user", "source_files", "new-src-file", some .workspaceId, some "old-ws"⟩
@@ -666,6 +681,8 @@ def rc9RefusedMigrationCases : List Rc9CreateGateCase :=
   [ -- Forged creates (unauthorized actor for RC9 create gates)
     ⟨.stage1NodeChildren, "agent", "command_task_runs", "bad-cmd", some .nodeId, some "old-node"⟩
   , ⟨.stage1NodeChildren, "outsider", "secret_configuration", "bad-sec", some .nodeId, some "old-node"⟩
+  , ⟨.stage1NodeChildren, "user", "question_answers", "bad-recipient-answer", some .questionId, some "old-question"⟩
+  , ⟨.stage1NodeChildren, "outsider", "question_answers", "bad-outsider-answer", some .questionId, some "old-question"⟩
   , ⟨.stage2ScopedChildren, "outsider", "agent_memory", "bad-mem", some .agentId, some "old-agent"⟩
   , ⟨.stage3SessionChildren, "agent", "session_access_grants", "bad-grant", some .filedUnderId, some "old-user-sess"⟩
   , ⟨.stage3SessionChildren, "outsider", "delivered_requests", "bad-req", some .filedUnderId, some "old-user-sess"⟩
@@ -705,7 +722,11 @@ theorem rc9_migrated_state_preserves_acl_without_escalation :
     allowedIn policy 8 rc9Stage3State "outsider" "agents" "new-agent" "read" = false ∧
     allowedIn policy 8 rc9Stage3State "outsider" "sessions" "new-user-sess" "read" = false ∧
     allowedIn policy 8 rc9Stage3State "outsider" "children" "new-msg" "read" = false ∧
-    allowedIn policy 8 rc9Stage3State "agent" "sessions" "new-user-sess" "manage_access" = false := by
+    allowedIn policy 8 rc9Stage3State "agent" "sessions" "new-user-sess" "manage_access" = false ∧
+    allowedIn policy 8 rc9Stage3State "user" "questions" "new-question" "answer" = true ∧
+    allowedIn policy 8 rc9Stage3State "user" "question_answers" "new-answer" "read" = true ∧
+    allowedIn policy 8 rc9Stage3State "outsider" "questions" "new-question" "read" = false ∧
+    allowedIn policy 8 rc9Stage3State "outsider" "question_answers" "new-answer" "read" = false := by
   native_decide
 
 end StoreMigration.CreateGates

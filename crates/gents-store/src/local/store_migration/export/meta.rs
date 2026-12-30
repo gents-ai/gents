@@ -10,6 +10,7 @@ const INDEX_STRING_KEYS: &[&str] = &[
     "_filed_underID",
     "_requestID",
     "_controlID",
+    "_questionID",
     "node_did",
     "owner_did",
     "owner_node_did",
@@ -22,6 +23,8 @@ const INDEX_STRING_KEYS: &[&str] = &[
     "session_doc_id",
     "request_doc_id",
     "command_doc_id",
+    "question_doc_id",
+    "reply_request_doc_id",
     "trigger_id",
     "callback_id",
 ];
@@ -163,6 +166,9 @@ fn collect_embedded_phase1_refs(
                     ],
                     refs,
                 );
+                if let Some(reply) = input.get("question_reply") {
+                    collect_json_str_keys(reply, &["source_doc_id"], refs);
+                }
             }
         }
         Collection::TriggerFire | Collection::FireOutcome => {

@@ -221,6 +221,9 @@ pub const FK_EDGES: &[FkEdge] = &[
     acp(C::GoalStopPolicy, "_agentID", C::Agent),
     p1(C::GoalStopPolicy, "session_doc_id", C::AgentSession),
     acp(C::OwedDelivery, "_nodeID", C::Node),
+    acp(C::QuestionAnswer, "_questionID", C::Question),
+    p1(C::QuestionAnswer, "question_doc_id", C::Question),
+    p1(C::QuestionAnswer, "reply_request_doc_id", C::AgentRequest),
 ];
 
 pub fn edges_for_collection(collection: Collection) -> impl Iterator<Item = &'static FkEdge> {

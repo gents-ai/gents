@@ -24,6 +24,10 @@ const IDENTITY_DID_FIELDS: &[&str] = &[
     "admission_signer_did",
     "enrollment_admin_did",
     "creator_did",
+    "asker_did",
+    "addressee_did",
+    "reply_agent_did",
+    "answerer_did",
     "writer_principal",
     "integrator_principal",
 ];
