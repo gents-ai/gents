@@ -865,6 +865,7 @@ impl App {
         if first.session.is_some() || first.starting || first.agent_picked {
             return;
         }
+        let explicit = agent.is_some();
         let agent = agent.unwrap_or_else(|| first.agent_id.clone());
         let name = self.agent_name(&agent);
         let first = &mut self.tabs[0];
@@ -872,7 +873,7 @@ impl App {
         first.welcome = false;
         first.agent = name;
         first.agent_id = agent.clone();
-        first.agent_known = true;
+        first.agent_known |= explicit;
         first.opening = Some(Instant::now());
         self.emit(Intent::Open { session, agent });
     }

@@ -21,13 +21,10 @@ pub(crate) struct Shown<'a> {
 }
 
 #[derive(Debug, Clone)]
-struct Record {
-    pid: u32,
-    home: String,
+struct Published {
     graphql: String,
     agent_did: String,
     session_id: Option<String>,
-    updated_at: String,
 }
 
 /// The shell's session file, replaced whole only when a published field changes.
@@ -35,7 +32,7 @@ pub(crate) struct SessionFile {
     pid: u32,
     home: PathBuf,
     path: PathBuf,
-    last: Option<Record>,
+    last: Option<Published>,
 }
 
 impl SessionFile {
@@ -68,25 +65,22 @@ impl SessionFile {
         if !self.home.is_dir() {
             return Ok(false);
         }
-        let record = Record {
-            pid: self.pid,
-            home: self.home.to_string_lossy().into_owned(),
+        let current = Published {
             graphql: shown.graphql.to_owned(),
             agent_did: shown.agent_did.to_owned(),
             session_id: shown.session_id.map(str::to_owned),
-            updated_at: updated_at(),
         };
         let bytes = serde_json::to_vec(&serde_json::json!({
-            "pid": record.pid,
-            "home": record.home,
-            "graphql": record.graphql,
-            "agent_did": record.agent_did,
-            "session_id": record.session_id,
-            "updated_at": record.updated_at,
+            "pid": self.pid,
+            "home": self.home.to_string_lossy(),
+            "graphql": current.graphql,
+            "agent_did": current.agent_did,
+            "session_id": current.session_id,
+            "updated_at": updated_at(),
         }))
         .map_err(io::Error::other)?;
         write_atomically(&self.home, &self.path, &bytes)?;
-        self.last = Some(record);
+        self.last = Some(current);
         Ok(true)
     }
 
@@ -154,7 +148,9 @@ fn private_dir(path: &Path) -> io::Result<()> {
     }
     match builder.create(path) {
         Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists && path.is_dir() => {}
+        Err(error)
+            if error.kind() == io::ErrorKind::AlreadyExists
+                && fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_dir()) => {}
         Err(error) => return Err(error),
     }
     #[cfg(unix)]
@@ -359,15 +355,19 @@ mod tests {
             super::shown(&app).graphql,
             "http://127.0.0.1:9191/api/v0/graphql"
         );
+        app.tabs[0].session = Some("s1".to_owned());
+        app.tabs[0].agent_id = "did:key:a".to_owned();
+        app.tabs[0].agent_known = true;
+        app.initial_agent_did = Some("did:key:initial".to_owned());
         app.switch_source(
             node("rack"),
             "http://127.0.0.1:9292/api/v0/graphql".to_owned(),
             intents,
         );
-        assert_eq!(
-            super::shown(&app).graphql,
-            "http://127.0.0.1:9292/api/v0/graphql"
-        );
+        let shown = super::shown(&app);
+        assert_eq!(shown.graphql, "http://127.0.0.1:9292/api/v0/graphql");
+        assert_eq!(shown.agent_did, "");
+        assert_eq!(shown.session_id, None);
     }
 
     #[test]
@@ -377,6 +377,51 @@ mod tests {
         app.tabs[0].agent_id = "did:key:reviewer".to_owned();
         app.tabs[0].agent_known = true;
         assert_eq!(super::shown(&app).agent_did, "did:key:reviewer");
+    }
+
+    #[test]
+    fn pre_existing_run_directories_are_tightened() {
+        let home = tempfile::tempdir().unwrap();
+        let run = home.path().join("run");
+        fs::create_dir(&run).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            fs::set_permissions(&run, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let mut file = SessionFile::new(home.path(), 4242);
+        file.sync(
+            shown("http://127.0.0.1:9191/api/v0/graphql", "did:key:a", None),
+            || "2026-12-29T12:00:00Z".to_owned(),
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&run), 0o700);
+            assert_eq!(mode(&run.join("shells")), 0o700);
+            assert_eq!(mode(file.path()), 0o600);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_run_directory_is_refused_and_left_alone() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let home = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        fs::set_permissions(elsewhere.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink(elsewhere.path(), home.path().join("run")).unwrap();
+        let mut file = SessionFile::new(home.path(), 4242);
+        file.sync(
+            shown("http://127.0.0.1:9191/api/v0/graphql", "did:key:a", None),
+            || "2026-12-29T12:00:00Z".to_owned(),
+        )
+        .unwrap_err();
+        let mode = fs::metadata(elsewhere.path()).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o755);
+        assert_eq!(fs::read_dir(elsewhere.path()).unwrap().count(), 0);
     }
 
     #[test]
