@@ -41,7 +41,7 @@ use crate::truncation::{tool_result_truncation_mode, truncate_text, TruncationLi
 mod aggregate_budget;
 mod contract;
 mod invalid_tool_progress;
-mod json_syntax_heal;
+pub(crate) mod json_syntax_heal;
 mod one_shot;
 mod parallel;
 mod provider_idle;
@@ -1246,14 +1246,17 @@ fn owned_loop_stream(
                             let (kind, healed) = json_syntax_heal::heal_json_object(raw);
                             if let Some(object) = healed {
                                 tool_call.function.arguments = object;
-                                tracing::info!(
-                                    tool = %tool_call.function.name,
-                                    tool_call_id = %internal_call_id,
-                                    turn = turn_index,
-                                    attempt,
-                                    heal_kind = kind.as_str(),
-                                    "healed malformed top-level JSON tool-call arguments"
-                                );
+                                if kind != json_syntax_heal::HealKind::Exact {
+                                    tool_call.raw_arguments = None;
+                                    tracing::info!(
+                                        tool = %tool_call.function.name,
+                                        tool_call_id = %internal_call_id,
+                                        turn = turn_index,
+                                        attempt,
+                                        heal_kind = kind.as_str(),
+                                        "healed malformed top-level JSON tool-call arguments"
+                                    );
+                                }
                             }
                         }
                         if let Some(definition) = advertised_tools.iter().find(|tool| tool.name == tool_call.function.name) {

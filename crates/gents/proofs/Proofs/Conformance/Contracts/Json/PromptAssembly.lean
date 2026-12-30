@@ -762,9 +762,16 @@ def promptAssemblyCodexRequest : Family CodexRequestInput CodexRequestOutput whe
         PromptAssembly.ResponsesStorage.encryptedReasoningInclude
       strictTools := request.strictTools }
 
+structure JsonSyntaxParseWire where
+  raw : String
+  accepted : Bool
+  parsed : Lean.Json
+  deriving Lean.ToJson
+
 structure JsonSyntaxHealInput where
   name : String
   raw : String
+  parses : List JsonSyntaxParseWire
   deriving Lean.ToJson
 
 structure JsonSyntaxHealOutput where
@@ -777,9 +784,17 @@ structure JsonSyntaxHealOutput where
 @[conformance_family]
 def promptAssemblyJsonSyntaxHeal : Family JsonSyntaxHealInput JsonSyntaxHealOutput where
   inputs := PromptAssembly.JsonSyntaxHeal.cases.map fun c =>
-    { name := c.name, raw := c.raw }
+    { name := c.name
+      raw := c.raw
+      parses := c.parses.map fun p =>
+        { raw := p.raw
+          accepted := p.parsed.isSome
+          parsed := p.parsed.getD .null } }
   model := fun i =>
-    let (kind, healed) := PromptAssembly.JsonSyntaxHeal.healObject i.raw
+    let observations := i.parses.map fun p =>
+      { raw := p.raw, parsed := if p.accepted then some p.parsed else none
+        : PromptAssembly.JsonSyntaxHeal.ParseObservation }
+    let (kind, healed) := PromptAssembly.JsonSyntaxHeal.healObject observations i.raw
     { kind := PromptAssembly.JsonSyntaxHeal.healKindName kind, healed }
 
 structure ResponsesEffortInput where
