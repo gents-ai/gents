@@ -187,7 +187,7 @@ pub fn original_task_text(task: &str) -> String {
 
 /// Lean `Compaction.Checkpoint.originalTaskSection`.
 pub fn original_task_section(task: &str, task_tokens: usize, budget: usize) -> Option<String> {
-    if task.trim().is_empty() || budget < task_tokens.saturating_mul(4) {
+    if task.trim().is_empty() || budget / 4 < task_tokens {
         return None;
     }
     Some(original_task_text(task))

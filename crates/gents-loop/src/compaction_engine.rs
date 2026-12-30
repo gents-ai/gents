@@ -130,6 +130,7 @@ impl ProviderReductionEngine {
         options: &ReductionOptions,
         admission: ReductionAdmission,
         counter: &crate::provider_input::ProviderInputCounter,
+        summary_context_window: usize,
     ) -> Result<Option<(String, usize)>> {
         let Some(task) = options.original_task.as_deref() else {
             return Ok(None);
@@ -137,10 +138,11 @@ impl ProviderReductionEngine {
         let tokens = counter
             .estimate_message_request(&[Message::user(original_task_text(task))])
             .map_err(CompactionError::ProjectCompactable)?;
-        Ok(
-            original_task_section(task, tokens, admission.effective_input_budget())
-                .map(|section| (section, tokens)),
-        )
+        // The next reduction sends this checkpoint to the summary model.
+        let budget = admission
+            .effective_input_budget()
+            .min(summary_context_window);
+        Ok(original_task_section(task, tokens, budget).map(|section| (section, tokens)))
     }
 
     /// The checkpoint's reserve is the summary call's output cap, in output
@@ -163,18 +165,16 @@ impl ProviderReductionEngine {
             .estimate_message_request(compactable_messages)
             .map_err(CompactionError::ProjectCompactable)?;
         let fixed_input = fixed_input_tokens(admission.input_tokens(), compactable_input_tokens);
+        let summary_context_window = self.summary_context_window(context_window);
         let task_reserve = self
-            .checkpoint_original_task(options, admission, counter)?
+            .checkpoint_original_task(options, admission, counter, summary_context_window)?
             .map_or(0, |(_, tokens)| tokens);
         Ok(compaction_retention_target(
             configured_keep_recent,
             admission.effective_input_budget(),
             fixed_input,
             checkpoint_reserve(
-                self.summary_max_output_tokens(
-                    options,
-                    self.summary_context_window(context_window),
-                ),
+                self.summary_max_output_tokens(options, summary_context_window),
                 task_reserve,
             ),
         ))
@@ -223,7 +223,7 @@ impl ReductionEngine for ProviderReductionEngine {
                 .unwrap_or(self.config.provider_input_counter.as_ref());
             let context_window = self.summary_context_window(source_context_window);
             let original_task = self
-                .checkpoint_original_task(options, admission, counter)?
+                .checkpoint_original_task(options, admission, counter, context_window)?
                 .map(|(section, _)| section);
             let original_token_estimate = counter
                 .estimate_message_request(&messages)
@@ -493,11 +493,16 @@ impl ReductionEngine for ProviderReductionEngine {
                     context_window,
                     configured_output,
                 ));
-                let (step_files_read, step_files_modified, step_commands_run) =
+                let (step_files_read, step_files_modified, step_commands_run, step_task) =
                     if consumed == old_messages.len() {
-                        (&files_read[..], &files_modified[..], &commands_run[..])
+                        (
+                            &files_read[..],
+                            &files_modified[..],
+                            &commands_run[..],
+                            original_task.as_deref(),
+                        )
                     } else {
-                        (&[][..], &[][..], &[][..])
+                        (&[][..], &[][..], &[][..], None)
                     };
                 rolling_summary = Some(checkpoint_text(
                     format_summary(
@@ -508,16 +513,15 @@ impl ReductionEngine for ProviderReductionEngine {
                         options
                             .summary_file_list_max
                             .clamp(1, MAX_COMPACTION_SUMMARY_FILE_LIST_MAX),
-                    ),
-                    original_task.as_deref(),
+                    )
+                    .trim()
+                    .to_string(),
+                    step_task,
                 ));
             }
 
-            let summary = rolling_summary
-                .expect("non-empty old prefix produces a checkpoint")
-                .trim()
-                .to_string();
-            if summary.is_empty() {
+            let summary = rolling_summary.expect("non-empty old prefix produces a checkpoint");
+            if summary.trim().is_empty() {
                 return Err(CompactionError::Reduction(
                     ReductionError::InvalidRollingPlan,
                 ));

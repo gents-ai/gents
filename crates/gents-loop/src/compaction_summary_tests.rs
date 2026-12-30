@@ -22,6 +22,14 @@ fn a_long_summary_never_cuts_the_original_task() {
 }
 
 #[test]
+fn a_task_estimate_near_the_integer_limit_does_not_fit() {
+    assert_eq!(
+        original_task_section("task", usize::MAX / 2, usize::MAX),
+        None
+    );
+}
+
+#[test]
 fn active_summary_ranges_match_executed_model() {
     gents_lean_vocab::families::compaction_checkpoint_active_summaries::replay(|entries| {
         active_summaries(entries).to_vec()
