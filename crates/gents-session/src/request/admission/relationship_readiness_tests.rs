@@ -318,6 +318,30 @@ async fn exercise_readiness(same_agent: bool, cases: Vec<ReadinessCase>) {
         case.check(observed.clone());
     }
     if same_agent {
+        for case in gents_lean_vocab::families::event_delivery_watcher_delivered_claim::cases() {
+            set_pending(
+                &author_access,
+                "test.readiness.delivered_claim",
+                session_doc,
+                Some(false),
+                &request_doc,
+                Some(case.input.awaited),
+            )
+            .await;
+            case.check(
+                decision(&agent_access, &admission, &request).await
+                    == ClientClaimAuthorization::Allowed,
+            );
+        }
+        set_pending(
+            &author_access,
+            "test.readiness.delivered_claim_published",
+            session_doc,
+            Some(false),
+            &request_doc,
+            Some(false),
+        )
+        .await;
         let cases =
             gents_lean_vocab::families::delegated_publication_same_agent_claim_race::cases();
         let [case] = cases.as_slice() else {
