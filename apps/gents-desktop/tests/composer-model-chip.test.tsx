@@ -105,6 +105,38 @@ describe("the composer's model chip", () => {
     expect(popover.querySelector("img")).toHaveAttribute("src", "/logos/claude.svg");
   });
 
+  it.each([
+    ["AnthropicApiKey", "Sonnet 5.6"],
+    /* another provider's logo doesn't say whose model it is */
+    ["OpenRouter", "Claude Sonnet 5.6"],
+  ])("leaves out a name the logo of %s says already", async (providerKind, name) => {
+    show({
+      agentEnvironments: environments({ reasoningEffort: "high" }),
+      inferenceBackends: [
+        {
+          ...deployment.inferenceBackends[0]!,
+          providerKind,
+          advertisedModels: [
+            {
+              model_name: "model-a",
+              display_name: "Claude Sonnet 5.6",
+              context_window: null,
+              max_context_window: null,
+              max_output_tokens: null,
+              reasoning_efforts: null,
+            },
+          ],
+        },
+        deployment.inferenceBackends[1]!,
+      ],
+    });
+    expect(chip()).toHaveTextContent(new RegExp(`^${name}High$`));
+    expect(chip()).toHaveAccessibleName(/^Model Claude Sonnet 5\.6, /);
+    fireEvent.click(chip());
+    const popover = await screen.findByRole("dialog", { name: "Model and effort" });
+    expect(popover).toHaveTextContent(/^Claude Sonnet 5\.6Configure/);
+  });
+
   it("shows the model alone when the effort is the provider's default", () => {
     show({ agentEnvironments: environments({ reasoningEffort: null }) });
     expect(chip()).toHaveTextContent(/^model-a$/);
