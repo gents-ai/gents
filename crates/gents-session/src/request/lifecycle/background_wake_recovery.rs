@@ -286,7 +286,7 @@ fn failed_candidates_query(node_did: &str, agent_did: &str) -> String {
                 execution_origin: {{ _eq: "scheduled" }}
             }}, order: [{{ terminalized_at: ASC }}, {{ request_id: ASC }}]) {{
                 _docID request_id node_did requester_did agent_did session_id
-                filed_under {{ node_did session_id }}
+                filed_under_ref: _filed_underID
                 retry_root_request input
                 request_hop retry_count
                 created_at terminalized_at
@@ -320,13 +320,13 @@ fn actor_wake_context_query(
                 node_did: {{ _eq: "{node_did}" }},
                 agent_did: {{ _eq: "{agent_did}" }},
                 retry_parent_request_doc_id: {{ _in: [{doc_ids}] }}
-            }}) {{ _docID request_id node_did session_id filed_under {{ node_did session_id }} retry_parent_request_doc_id }}
+            }}) {{ _docID request_id node_did session_id filed_under_ref: _filed_underID retry_parent_request_doc_id }}
             pending: AgentRequest(filter: {{
                 node_did: {{ _eq: "{node_did}" }},
                 agent_did: {{ _eq: "{agent_did}" }},
                 lifecycle_state: {{ _eq: "{pending}" }},
                 session_id: {{ _in: [{sessions}] }}
-            }}) {{ _docID request_id node_did session_id filed_under {{ node_did session_id }} requester_did input }}
+            }}) {{ _docID request_id node_did session_id filed_under_ref: _filed_underID requester_did input }}
         }}"#,
         pending = RequestLifecycleState::Pending.as_str(),
     )

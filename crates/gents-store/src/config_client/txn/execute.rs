@@ -1752,14 +1752,11 @@ impl ConfigApplyTxn<'_> {
                 }
                 #[cfg(feature = "embedded-node")]
                 TxnBackend::Embedded {
-                    node,
-                    handle,
                     identity,
-                    native_operations,
                     agent_signer,
+                    ..
                 } => {
                     let started = Instant::now();
-                    let node = Arc::clone(node);
                     let context = self.request_context(identity.clone());
                     let context = if is_mutation(document, Some(variables))? {
                         context.with_dac_bypass_denied()
@@ -1768,26 +1765,15 @@ impl ConfigApplyTxn<'_> {
                     } else {
                         context
                     };
-                    let request = QueryRequest::new(document)
-                        .with_variables(variables.clone())
-                        .with_identity(identity.clone())
-                        .with_context(context);
-                    let handle = handle.clone();
-                    let agent_signer = agent_signer.as_deref().cloned();
-                    let result = execute_owned_native(
-                        async move {
-                            match agent_signer {
-                                Some(signer) => {
-                                    node.execute_request_in_txn(signer.attach(request), &handle)
-                                        .await
-                                }
-                                None => node.execute_request_in_txn(request, &handle).await,
-                            }
-                        },
-                        Arc::clone(native_operations),
-                        self.operation,
-                    )
-                    .await;
+                    let result = self
+                        .request_in_txn(
+                            document,
+                            Some(variables.clone()),
+                            identity.clone(),
+                            context,
+                            agent_signer.as_deref().cloned(),
+                        )
+                        .await;
                     record_slow_native_statement(
                         self.operation,
                         "execute",
@@ -1838,6 +1824,72 @@ impl ConfigApplyTxn<'_> {
         node.list_dac_relationships_as(&self.request_context(Some(actor)), collection, doc_id)
             .await
             .map_err(|error| ConfigClientError::Node(Box::new(error)))
+    }
+
+    /// Runs one document in this embedded transaction, reading the sessions its
+    /// rows are filed under in the same transaction.
+    #[cfg(feature = "embedded-node")]
+    async fn request_in_txn(
+        &self,
+        document: &str,
+        variables: Option<Value>,
+        identity: Option<identity::Did>,
+        context: defra_core::RequestContext,
+        agent_signer: Option<crate::identity::ManagedAgentSigner>,
+    ) -> Result<defra_node::QueryResponse> {
+        let TxnBackend::Embedded {
+            node,
+            handle,
+            native_operations,
+            ..
+        } = &self.backend
+        else {
+            return Err(ConfigClientError::EmbeddedAccessRequired);
+        };
+        let send = |document: &str, variables: Option<Value>| {
+            let mut request = QueryRequest::new(document)
+                .with_identity(identity.clone())
+                .with_context(context.clone());
+            if let Some(variables) = variables {
+                request = request.with_variables(variables);
+            }
+            let node = Arc::clone(node);
+            let handle = handle.clone();
+            let agent_signer = agent_signer.clone();
+            execute_owned_native(
+                async move {
+                    match agent_signer {
+                        Some(signer) => {
+                            node.execute_request_in_txn(signer.attach(request), &handle)
+                                .await
+                        }
+                        None => node.execute_request_in_txn(request, &handle).await,
+                    }
+                },
+                Arc::clone(native_operations),
+                self.operation,
+            )
+        };
+        let mut response = send(document, variables).await?;
+        if let Some(data) = response.data.as_mut() {
+            let sessions = |variables| {
+                let read = send(crate::filed_session::SESSIONS, Some(variables));
+                async move {
+                    let answer = read.await.map_err(Err)?;
+                    if answer.has_errors() {
+                        Err(Ok(answer.errors))
+                    } else {
+                        Ok(answer.data)
+                    }
+                }
+            };
+            match crate::filed_session::attach(document, data, sessions).await {
+                Ok(()) => {}
+                Err(Ok(errors)) => response.errors = errors,
+                Err(Err(error)) => return Err(error),
+            }
+        }
+        Ok(response)
     }
 
     /// Observes authenticated owners for known live documents in this exact
@@ -2230,42 +2282,14 @@ impl ConfigApplyTxn<'_> {
         identity: Option<identity::Did>,
         agent_signer: Option<crate::identity::ManagedAgentSigner>,
     ) -> Result<defra_node::QueryResponse> {
-        let TxnBackend::Embedded {
-            node,
-            handle,
-            native_operations,
-            ..
-        } = &self.backend
-        else {
-            return Err(ConfigClientError::EmbeddedAccessRequired);
-        };
         let started = Instant::now();
-        let node = Arc::clone(node);
         let mut context = self.request_context(identity.clone());
         if is_mutation(document, variables.as_ref())? {
             context = context.with_dac_bypass_denied();
         }
-        let mut request = QueryRequest::new(document)
-            .with_identity(identity)
-            .with_context(context);
-        if let Some(variables) = variables {
-            request = request.with_variables(variables);
-        }
-        let handle = handle.clone();
-        let result = execute_owned_native(
-            async move {
-                match agent_signer {
-                    Some(signer) => {
-                        node.execute_request_in_txn(signer.attach(request), &handle)
-                            .await
-                    }
-                    None => node.execute_request_in_txn(request, &handle).await,
-                }
-            },
-            Arc::clone(native_operations),
-            self.operation,
-        )
-        .await;
+        let result = self
+            .request_in_txn(document, variables, identity, context, agent_signer)
+            .await;
         record_slow_native_statement(self.operation, "execute", document, started.elapsed());
         let response = result?;
         if response.is_transaction_conflict() {

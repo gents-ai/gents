@@ -176,7 +176,7 @@ fn request_fact_query(filter: &str) -> String {
     format!(
         r#"{{
             AgentRequest({filter}) {{
-                _docID request_id node_did session_id filed_under {{ node_did session_id }} requester_did agent_did created_at lifecycle_state
+                _docID request_id node_did session_id filed_under_ref: _filed_underID requester_did agent_did created_at lifecycle_state
                 terminalized_at request_hop
             }}
         }}"#

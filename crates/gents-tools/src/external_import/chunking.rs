@@ -14,7 +14,7 @@ use super::types::{DiscoveredSession, DiscoveredTurn};
 use crate::session_index::CutCheck;
 
 const CHUNK_SELECT: &str =
-    "_docID chunk_key node_did session_id filed_under { node_did session_id } chunk_index turn_start turn_end text created_at";
+    "_docID chunk_key node_did session_id filed_under_ref: _filed_underID chunk_index turn_start turn_end text created_at";
 
 #[derive(Debug, Clone)]
 pub(crate) struct PreparedChunk {

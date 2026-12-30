@@ -302,8 +302,8 @@ impl ConfigAccess {
                 .transpose()
                 .map_err(ConfigClientError::RelationshipTargetIdentity)?;
             let mut request = query::QueryRequest::new(document)
-                .with_identity(actor)
-                .with_context(context);
+                .with_identity(actor.clone())
+                .with_context(context.clone());
             if let Some(variables) = variables {
                 request = request.with_variables(variables);
             }
@@ -313,7 +313,27 @@ impl ConfigAccess {
             let (acp_timer, acp_collection) =
                 crate::acp_telemetry::AcpOpTimer::start_graphql(&request.query);
             let acp_collection = acp_collection.to_owned();
-            let response = node.execute_request(request).await;
+            let mut response = node.execute_request(request).await;
+            if let Some(data) = response.data.as_mut() {
+                let sessions = |variables| async move {
+                    let mut request = query::QueryRequest::new(crate::filed_session::SESSIONS)
+                        .with_identity(actor)
+                        .with_context(context)
+                        .with_variables(variables);
+                    if managed_agent {
+                        request = crate::identity::ManagedAgentSigner::deny_dac_bypass(request);
+                    }
+                    let answer = node.execute_request(request).await;
+                    if answer.has_errors() {
+                        Err(answer.errors)
+                    } else {
+                        Ok(answer.data)
+                    }
+                };
+                if let Err(errors) = crate::filed_session::attach(document, data, sessions).await {
+                    response.errors = errors;
+                }
+            }
             acp_timer.finish_for_node(node, &acp_collection, "", !response.has_errors());
             let elapsed = started.elapsed();
             crate::database_timing::DatabaseTiming::record_for_node(node, elapsed);
