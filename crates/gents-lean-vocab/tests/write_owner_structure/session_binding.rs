@@ -1,4 +1,4 @@
-use super::support::{cfg_test, named_exceptions, parse_production, production_sources, repo_root};
+use super::support::{cfg_test, named_exceptions, repo_root, with_inventory};
 use regex::Regex;
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
@@ -113,14 +113,17 @@ fn a_session_binding_is_never_rewritten() {
             "{RULE}: AgentSession.{field} must stay @immutable: {line}"
         );
     }
-    let mut sites = BTreeMap::new();
-    for (relative, syntax) in parse_production(&root, production_sources(&root)) {
-        let mut scan = Scan::default();
-        scan.visit_file(&syntax);
-        if scan.sites > 0 {
-            sites.insert(relative, scan.sites);
+    let sites = with_inventory(|inventory| {
+        let mut sites = BTreeMap::new();
+        for (relative, syntax) in inventory.production() {
+            let mut scan = Scan::default();
+            scan.visit_file(syntax);
+            if scan.sites > 0 {
+                sites.insert(relative.to_owned(), scan.sites);
+            }
         }
-    }
+        sites
+    });
     named_exceptions(
         RULE,
         PENDING_WRITES,

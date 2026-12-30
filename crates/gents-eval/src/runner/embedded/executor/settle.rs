@@ -17,6 +17,12 @@ pub(crate) const SETTLE_QUIET: Duration = Duration::from_secs(60);
 
 const SETTLE_POLL: Duration = Duration::from_secs(2);
 
+const SETTLE_POLL_FLOOR: Duration = Duration::from_millis(50);
+
+fn settle_poll(quiet_for: Duration) -> Duration {
+    SETTLE_POLL.min(quiet_for / 2).max(SETTLE_POLL_FLOOR)
+}
+
 /// Lean `Eval.TargetAgentAvailability`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -107,20 +113,16 @@ pub(super) fn remaining_of(deadline: Option<Duration>, started: Instant) -> Opti
     deadline.map(|deadline| deadline.saturating_sub(started.elapsed()))
 }
 
-/// Whether the trial has been quiet for [`SETTLE_QUIET`]: every claimable or
-/// in-flight trial request is terminal, and no trial request was added, across
-/// consecutive observations.
+/// Whether the trial has been quiet for the window it is observed with: every
+/// claimable or in-flight trial request is terminal, and no trial request was
+/// added, across consecutive observations.
 #[derive(Debug, Default)]
 pub(super) struct Quiet {
     since: Option<(Instant, usize)>,
 }
 
 impl Quiet {
-    pub(super) fn observe(&mut self, counts: (usize, usize), now: Instant) -> bool {
-        self.observe_for(counts, now, SETTLE_QUIET)
-    }
-
-    pub(super) fn observe_for(
+    pub(super) fn observe(
         &mut self,
         (total, running): (usize, usize),
         now: Instant,
@@ -140,22 +142,15 @@ impl Quiet {
 pub(super) async fn settle_trial(
     access: &ConfigAccess,
     scope: &TrialScopeHandle,
-    budget: Option<Duration>,
-) -> Result<bool> {
-    settle_trial_with_quiet(access, scope, SETTLE_QUIET, budget).await
-}
-
-pub(super) async fn settle_trial_with_quiet(
-    access: &ConfigAccess,
-    scope: &TrialScopeHandle,
     quiet_for: Duration,
     budget: Option<Duration>,
 ) -> Result<bool> {
     let started = Instant::now();
+    let poll = settle_poll(quiet_for);
     let mut quiet = Quiet::default();
     loop {
         let current = scope.snapshot();
-        if quiet.observe_for(
+        if quiet.observe(
             request_counts(access, &current).await?,
             Instant::now(),
             quiet_for,
@@ -166,7 +161,7 @@ pub(super) async fn settle_trial_with_quiet(
         if left.is_some_and(|left| left.is_zero()) {
             return Ok(false);
         }
-        nuclei::time::sleep(left.map_or(SETTLE_POLL, |left| SETTLE_POLL.min(left))).await;
+        nuclei::time::sleep(left.map_or(poll, |left| poll.min(left))).await;
     }
 }
 

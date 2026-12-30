@@ -76,6 +76,7 @@ pub struct EmbeddedExecutor {
     )>,
     core_pack_archives: gents::core_packs::Archives<'static>,
     isolation: Isolation,
+    settle_quiet: Duration,
 }
 
 struct Provisioned {
@@ -101,7 +102,22 @@ impl EmbeddedExecutor {
             evaluator: None,
             core_pack_archives: gents_core_packs::archives(),
             isolation: Isolation::Embedded,
+            settle_quiet: SETTLE_QUIET,
         }
+    }
+
+    /// Counts a trial quiet once every request has stayed terminal for
+    /// `quiet`, in place of the default window. `quiet` is non-zero and at
+    /// most [`SETTLE_QUIET`], the window the harness validates stage deadlines
+    /// against; a window below the event-source rescan interval does not
+    /// observe a deferred fire.
+    pub fn with_settle_quiet(mut self, quiet: Duration) -> Self {
+        assert!(
+            !quiet.is_zero() && quiet <= SETTLE_QUIET,
+            "settle_quiet must be in (0, SETTLE_QUIET]"
+        );
+        self.settle_quiet = quiet;
+        self
     }
 
     /// Installs a definition's core packs from `archives` instead of the ones
@@ -323,6 +339,7 @@ impl EmbeddedExecutor {
             scope: &scope,
             fixture: fixture.as_ref(),
             bindings: Some(&bindings),
+            settle_quiet: self.settle_quiet,
         };
         let stages = observed_live(
             spec,

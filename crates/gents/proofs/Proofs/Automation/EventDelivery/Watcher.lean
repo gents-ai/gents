@@ -1,5 +1,6 @@
 import Proofs.Automation.EventDelivery.Contract
 import Proofs.Automation.EventDelivery.Properties
+import Proofs.Session.Identity.DelegatedPublicationCases
 
 open EventDelivery
 
@@ -102,6 +103,114 @@ theorem watcher_release_keeps_unrelated_marks
   cases h
   show x ∈ w.processedSet.filter (fun y => y ≠ d)
   simp [h_marked, h_other]
+
+/-- The `relationships_pending` marker of a pending request row: `absent` on a
+request no publication follows, `awaited` between a client-signed request's
+commit and the detached publication of its native relationships, and
+`published` once that publication has cleared it
+(`Identity.DelegatedPublication.publish`). -/
+inductive PublicationMarker where
+  | absent
+  | published
+  | awaited
+  deriving DecidableEq, Repr, Lean.ToJson
+
+/-- Decision: a live pending request whose publication is awaited is not
+offered, so it takes no cooldown mark. Its claim would read the marker and
+leave it pending (`withheld_request_has_no_claim`), and the mark taken by that
+delivery would hide the publication for the mark's lifetime. The request keeps
+its place at the head of its session's queue. An expired request is offered
+whatever its marker, because the claim owner settles expiry before it reads
+the marker. External premise: clearing the marker updates the `AgentRequest`
+document, which wakes the watcher's collection subscription
+(`tla/PublicationWake.tla`). -/
+def offersPending (expired : Bool) (marker : PublicationMarker) : Bool :=
+  expired || marker != .awaited
+
+theorem only_a_live_awaited_request_is_withheld (expired : Bool) (marker : PublicationMarker) :
+    offersPending expired marker = false ↔ expired = false ∧ marker = .awaited := by
+  cases expired <;> cases marker <;> decide
+
+def markerOf (s : Identity.DelegatedPublication.Publication) : PublicationMarker :=
+  if s.requestPending then .awaited else .published
+
+/-- Withholding loses no claim: the claim owner refuses the same request as
+unavailable for as long as the watcher withholds it. -/
+theorem withheld_request_has_no_claim
+    (s : Identity.DelegatedPublication.Publication) (committed : Bool)
+    (h : offersPending false (markerOf s) = false) :
+    Identity.DelegatedPublication.claim s committed = .unavailable := by
+  have h_pending : s.requestPending = true := by
+    cases h_marker : s.requestPending
+    · simp [offersPending, markerOf, h_marker] at h
+    · rfl
+  simp [Identity.DelegatedPublication.claim, h_pending]
+
+theorem published_request_is_offered
+    (s : Identity.DelegatedPublication.Publication) (expired : Bool)
+    (h : s.requestPending = false) :
+    offersPending expired (markerOf s) = true := by
+  cases expired <;> simp [offersPending, markerOf, h]
+
+/-- Decision: the claim of a delivered request that an Agent delegated to
+itself and whose session is published, by whether the request's own
+publication is still awaited. The claim owner reads the marker in its own
+transaction (`Identity.DelegatedPublication.claim`), so a delivery the watcher
+should have withheld leaves the request pending. -/
+def deliveredClaim (awaited : Bool) : Bool :=
+  let published := Identity.DelegatedPublication.Cases.sameAgentBinding
+    |> Identity.DelegatedPublication.Cases.initial false
+    |> ([Identity.DelegatedPublication.Cases.good, Identity.DelegatedPublication.Cases.observed,
+        Identity.DelegatedPublication.Cases.grant].foldl Identity.DelegatedPublication.Cases.step)
+  Identity.DelegatedPublication.claim { published with requestPending := awaited } true == .claimed
+
+theorem delivered_claim_follows_the_offer (awaited : Bool) :
+    deliveredClaim awaited = offersPending false (if awaited then .awaited else .published) := by
+  cases awaited <;> native_decide
+
+theorem mark_is_taken_only_by_handle
+    (w : World) (d : DocId) (a : Action) (w' : World)
+    (h : Transition w a w')
+    (h_unmarked : d ∉ w.processedSet)
+    (h_marked : d ∈ w'.processedSet) :
+    a = .handle d := by
+  cases h with
+  | handle x _ _ =>
+      rcases List.mem_cons.mp h_marked with h_same | h_prior
+      · rw [h_same]
+      · exact absurd h_prior h_unmarked
+  | release x _ => exact absurd (List.mem_filter.mp h_marked).1 h_unmarked
+  | _ => exact absurd h_marked h_unmarked
+
+/-- A withheld request is outside the offered set and unmarked
+(`mark_is_taken_only_by_handle`). Its publication adds it, and the scan that
+follows delivers it with no release and no mark expiry. -/
+theorem watcher_published_request_delivered_without_release
+    (w₀ : World) (d : DocId)
+    (h_withheld : d ∉ w₀.persistentSet)
+    (h_unmarked : d ∉ w₀.processedSet) :
+    ∃ (w' : World),
+      TraceOf w₀ [.persist d, .rescanTick, .handle d] w' ∧
+      d ∈ w'.handled := by
+  let w₁ : World := { w₀ with persistentSet := d :: w₀.persistentSet }
+  let w₂ : World :=
+    { w₁ with subscriptionQueue :=
+        (w₁.persistentSet.filter (fun x => x ∉ w₁.processedSet)) ++ w₁.subscriptionQueue }
+  let w₃ : World :=
+    { w₂ with handled := d :: w₂.handled
+            , processedSet := d :: w₂.processedSet
+            , subscriptionQueue := w₂.subscriptionQueue.erase d }
+  have h_queued : d ∈ w₂.subscriptionQueue := by
+    show d ∈ (w₁.persistentSet.filter (fun x => x ∉ w₁.processedSet)) ++ w₁.subscriptionQueue
+    apply List.mem_append.mpr
+    left
+    apply List.mem_filter.mpr
+    refine ⟨List.mem_cons_self _ _, ?_⟩
+    simpa using h_unmarked
+  refine ⟨w₃, ?_, List.mem_cons_self _ _⟩
+  exact TraceOf.cons (Transition.persist w₀ d h_withheld)
+    (TraceOf.cons (Transition.rescanTick w₁)
+      (TraceOf.cons (Transition.handle w₂ d h_queued h_unmarked) TraceOf.nil))
 
 /-- Availability governs dispatch, while configured enabled agents with
 verified local signing identities remain scan actors so their requests can be

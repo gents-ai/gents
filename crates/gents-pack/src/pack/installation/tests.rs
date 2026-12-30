@@ -4393,7 +4393,7 @@ async fn installed_plugin_pin_stays_locked_through_document_commit() {
     let notify_access = access.clone();
     let notify_home = home.path().to_owned();
     let notify_owner = owner.clone();
-    let update = crate::pack::plugin_lifecycle::install(
+    let update = crate::pack::plugin_lifecycle::install_with_lease_wait(
         home.path(),
         &updated,
         false,
@@ -4401,8 +4401,12 @@ async fn installed_plugin_pin_stays_locked_through_document_commit() {
             owner: None,
             bindings: &BTreeMap::new(),
         },
-        crate::pack::InstalledVia::Operator,
-        crate::pack::PackSource::Local { file_name: None },
+        crate::pack::plugin_lifecycle::PluginInstallOrigin {
+            installed_via: crate::pack::InstalledVia::Operator,
+            source: crate::pack::PackSource::Local { file_name: None },
+            lease_wait: std::time::Duration::from_millis(200),
+            held: None,
+        },
         move |identity, _| async move {
             super::record_plugin_store_change(
                 &notify_access,
@@ -4416,9 +4420,10 @@ async fn installed_plugin_pin_stays_locked_through_document_commit() {
         },
     )
     .await;
+    let refused = update.expect_err("concurrent update must not change the locked store");
     assert!(
-        update.is_err(),
-        "concurrent update must not change the locked store"
+        crate::plugin::store::PublishedPluginReadError::error_chain_is_busy(&refused),
+        "{refused:?}"
     );
     assert_eq!(
         crate::plugin::store::read_record(home.path(), "fixture", "native_echo").unwrap(),

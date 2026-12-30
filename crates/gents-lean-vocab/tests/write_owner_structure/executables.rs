@@ -1,4 +1,4 @@
-use super::support::{all_rust_sources, repo_root};
+use super::support::with_inventory;
 use std::collections::BTreeSet;
 use syn::visit::{self, Visit};
 use syn::{Expr, ExprCall, ExprMethodCall, ItemFn};
@@ -148,31 +148,26 @@ fn executable_write_sites(syntax: &syn::File) -> usize {
 
 #[test]
 fn executables_are_never_written_in_process() {
-    let root = repo_root();
-    let mut sources = Vec::new();
-    for directory in ["crates", "apps"] {
-        all_rust_sources(&root.join(directory), &mut sources);
-    }
-    let violations = sources
-        .into_iter()
-        .filter_map(|path| {
-            let source = std::fs::read_to_string(&path)
-                .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
-            let syntax = syn::parse_file(&source)
-                .unwrap_or_else(|error| panic!("parse {}: {error}", path.display()));
-            let sites = executable_write_sites(&syntax);
-            (sites > 0).then(|| {
-                let relative = path
-                    .strip_prefix(&root)
-                    .expect("source under repo root")
-                    .to_string_lossy()
-                    .into_owned();
-                format!(
-                    "{relative}: {sites} function(s) write a file and then make it executable; check in a static script or use gents_store::test_support::write_executable_script"
-                )
+    let violations = with_inventory(|inventory| {
+        inventory
+            .workspace()
+            .iter()
+            .filter_map(|file| {
+                let sites = executable_write_sites(file.syntax());
+                (sites > 0).then(|| {
+                    let relative = file
+                        .path
+                        .strip_prefix(inventory.root())
+                        .expect("source under repo root")
+                        .to_string_lossy()
+                        .into_owned();
+                    format!(
+                        "{relative}: {sites} function(s) write a file and then make it executable; check in a static script or use gents_store::test_support::write_executable_script"
+                    )
+                })
             })
-        })
-        .collect::<Vec<_>>();
+            .collect::<Vec<_>>()
+    });
     assert!(
         violations.is_empty(),
         "executable write rule failed:\n{}",

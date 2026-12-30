@@ -7,6 +7,7 @@ use crate::runner::embedded::executor::install::{install, install_schema};
 use crate::runner::embedded::executor::tests::{
     assert_failure_class, configured_trial, seed_request_with_state, write_slot_pack, EmbeddedTrial,
 };
+use crate::runner::embedded::executor::SETTLE_QUIET;
 use crate::runner::embedded::home::{boot_runtime, EmbeddedHome, RunningRuntime};
 use crate::runner::embedded::observe::classify_request_outcome;
 use crate::runner::executor::Isolation;
@@ -127,6 +128,7 @@ async fn a_cancelled_seed_stage_is_runtime_before_any_request_exists() {
         scope: &scope,
         fixture: None,
         bindings: None,
+        settle_quiet: SETTLE_QUIET,
     };
     let observed = {
         let mut stage_run = std::pin::pin!(submit_and_observe(
@@ -136,10 +138,7 @@ async fn a_cancelled_seed_stage_is_runtime_before_any_request_exists() {
             0,
             cluster.primary(),
             tenant.primary_access(),
-            StageRunOptions {
-                quiet_for: SETTLE_QUIET,
-                seen_prompt_stage: false,
-            },
+            false,
         ));
         nuclei::time::timeout(Duration::from_secs(5), async {
             nuclei::select! {
@@ -408,6 +407,7 @@ async fn a_stage_that_could_not_be_submitted_still_runs_its_captures() {
             scope: &scope,
             fixture: None,
             bindings: None,
+            settle_quiet: SETTLE_QUIET,
         },
         &stage,
         false,
@@ -483,6 +483,7 @@ async fn a_runtime_that_exits_mid_stage_fails_the_stage_as_runtime_at_once() {
                 scope: &scope,
                 fixture: None,
                 bindings: None,
+                settle_quiet: SETTLE_QUIET,
             },
             &stage,
             false,
@@ -624,6 +625,7 @@ async fn a_seed_template_failure_ends_the_stage_before_its_deadline() {
                 scope: &scope,
                 fixture: None,
                 bindings: None,
+                settle_quiet: SETTLE_QUIET,
             },
             &stage,
             false,
@@ -818,7 +820,7 @@ async fn a_continuation_capture_error_populates_failure_detail() {
         &dir.path().join("workspace"),
     );
 
-    let evidence = run_stage_with_quiet(
+    let evidence = run_stage(
         &spec,
         &StageEnv {
             agent_did: &agent_did,
@@ -831,9 +833,10 @@ async fn a_continuation_capture_error_populates_failure_detail() {
             scope: &scope,
             fixture: None,
             bindings: None,
+            settle_quiet: Duration::ZERO,
         },
         &stage,
-        Duration::ZERO,
+        false,
     )
     .await;
     cluster.shutdown().await;
@@ -938,6 +941,7 @@ async fn breaking_fixture_schema_seed_stage_surfaces_model_acceptance_not_not_ev
         scope: &scope,
         fixture: None,
         bindings: None,
+        settle_quiet: SETTLE_QUIET,
     };
     let post_prompt = run_stage(&spec, &stage_env, &stage, true).await;
     assert_failure_class(

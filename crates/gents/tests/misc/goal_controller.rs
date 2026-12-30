@@ -23,6 +23,10 @@ use gents_store::test_support::{read_when_changed, rows_when, TestStore, STALL_C
 
 const SESSION: &str = "goal-session";
 const RESCAN: Duration = Duration::from_millis(20);
+/// A failed or dead parent's owner sees the loss at its next renewal, half
+/// this lease away; a live turn must still commit one renewal inside it on a
+/// saturated host.
+const HANDOFF_LEASE_SECS: i64 = 8;
 
 fn managed_agent_access(db: &TestStore, agent: &Arc<dyn NodeIdentity>) -> ConfigAccess {
     ConfigAccess::local_managed_agent(
@@ -266,6 +270,16 @@ async fn boot_goal_background_handoff_with_plans(
     )
     .await;
     prepared.backend.enable_dynamic_followups(prompt);
+    crate::support::fixtures::bind_managed_agent_execution(
+        db,
+        fixture,
+        behavior,
+        gents_documents::InferenceExecution {
+            stream_liveness_timeout_secs: Some(HANDOFF_LEASE_SECS),
+            ..Default::default()
+        },
+    )
+    .await;
     crate::support::fixtures::configure_agent_tools_as(
         &fixture.access,
         did,

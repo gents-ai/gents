@@ -16,7 +16,7 @@ use super::stage::{run_stages, StageEnv};
 use super::usage::{subject_usage, trial_charge, trial_rows};
 use super::{
     close, harnessed, infrastructure, observed_live, opened, recollect_retained,
-    trial_denied_read_paths, trial_tool_ceiling, unprovisioned,
+    trial_denied_read_paths, trial_tool_ceiling, unprovisioned, SETTLE_QUIET,
 };
 use crate::runner::cluster::in_process::EventSourcesReadyObserver;
 use crate::runner::cluster::{
@@ -494,6 +494,7 @@ impl HostDrivenExecutor {
             scope: &scope,
             fixture: None,
             bindings: Some(&bindings),
+            settle_quiet: SETTLE_QUIET,
         };
         let provenance = wave.provenance_for(&spec.trial_id);
         let mut initial_snapshot = TrialEvidence::infrastructure(locator.clone());
@@ -1074,6 +1075,7 @@ impl HostDrivenExecutor {
             scope: &scope,
             fixture: fixture.as_ref(),
             bindings: Some(&bindings),
+            settle_quiet: SETTLE_QUIET,
         };
         let mut initial_snapshot = TrialEvidence::infrastructure(locator.clone());
         initial_snapshot.trial_scope = Some(scope.snapshot().to_record());

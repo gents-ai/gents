@@ -1,4 +1,4 @@
-use super::support::{all_rust_sources, repo_root};
+use super::support::with_inventory;
 use std::collections::BTreeSet;
 use syn::visit::{self, Visit};
 
@@ -31,29 +31,26 @@ fn inline_bound_sites(syntax: &syn::File) -> usize {
 /// parameter list, matching DefraDB; this covers tests too.
 #[test]
 fn trait_bounds_live_in_where_clauses() {
-    let root = repo_root();
-    let mut sources = Vec::new();
-    for directory in ["crates", "apps"] {
-        all_rust_sources(&root.join(directory), &mut sources);
-    }
-    let violations = sources
-        .into_iter()
-        .filter_map(|path| {
-            let source = std::fs::read_to_string(&path)
-                .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
-            let syntax = syn::parse_file(&source)
-                .unwrap_or_else(|error| panic!("parse {}: {error}", path.display()));
-            let sites = inline_bound_sites(&syntax);
-            (sites > 0).then(|| {
-                let relative = path
-                    .strip_prefix(&root)
-                    .expect("source under repo root")
-                    .to_string_lossy()
-                    .into_owned();
-                format!("{relative}: {sites} inline generic bounds; move them to a where clause")
+    let violations = with_inventory(|inventory| {
+        inventory
+            .workspace()
+            .iter()
+            .filter_map(|file| {
+                let sites = inline_bound_sites(file.syntax());
+                (sites > 0).then(|| {
+                    let relative = file
+                        .path
+                        .strip_prefix(inventory.root())
+                        .expect("source under repo root")
+                        .to_string_lossy()
+                        .into_owned();
+                    format!(
+                        "{relative}: {sites} inline generic bounds; move them to a where clause"
+                    )
+                })
             })
-        })
-        .collect::<BTreeSet<_>>();
+            .collect::<BTreeSet<_>>()
+    });
     assert!(
         violations.is_empty(),
         "where-clause rule failed:\n{}",

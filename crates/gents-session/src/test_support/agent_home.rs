@@ -4,6 +4,10 @@ use gents_documents::test_support::SignedHome;
 use gents_protocol::agent_identity::AgentIdentityBinding;
 use gents_store::config_client::ConfigAccess;
 use gents_store::identity::NodeIdentity;
+use gents_store::test_support::template_pool::TemplateHomePool;
+
+static AGENT_HOME_TEMPLATES: TemplateHomePool<AgentIdentityBinding> =
+    TemplateHomePool::new("agent-home");
 
 /// A [`SignedHome`] with its default Agent: the Agent's identity and the
 /// managed access that owns its request, queue and output rows.
@@ -33,8 +37,13 @@ impl AgentHome {
         name: &str,
         composition: gents_store::node_extension::Extensions,
     ) -> Self {
-        let home = SignedHome::start(name, composition).await;
-        let binding = gents_inference::test_support::default_agent(&home).await;
+        let (home, binding) = SignedHome::start_seeded(
+            &AGENT_HOME_TEMPLATES,
+            name,
+            composition,
+            gents_inference::test_support::default_agent,
+        )
+        .await;
         let agent_identity =
             gents_store::identity::resolve_agent_identity(home.node_identity.as_ref(), &binding)
                 .expect("derived test agent identity");
