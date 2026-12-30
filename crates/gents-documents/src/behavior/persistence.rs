@@ -12,6 +12,7 @@ pub async fn write_agent_document(
     behavior: &Agent,
     policy: &dyn crate::inference_backend::AdvertisedProfilePolicy,
 ) -> Result<String> {
+    let _enrollment_gate = gents_store::identity::lock_client_access_gate_for_access(access).await;
     access
         .transact_write("config.agent.write", |txn| {
             Box::pin(async move {

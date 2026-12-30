@@ -1585,7 +1585,8 @@ impl App {
         self.slash_matches().into_iter().nth(self.slash?)
     }
 
-    /// A command ignores the text after its name.
+    /// A command ignores the text after its name, except the argument `/goal`, `/steer`
+    /// and `/voice` take.
     fn run_slash(&mut self) {
         let text = self.tabs[self.active].input.text();
         let Some(row) = self.selected_slash() else {
@@ -1601,6 +1602,19 @@ impl App {
             }
             SlashRun::Effect(Effect::Steer) if !argument.is_empty() => {
                 self.send_as(Sending::Steer, argument)
+            }
+            SlashRun::Effect(Effect::Voice) if !argument.is_empty() => {
+                let on = if argument.eq_ignore_ascii_case("on") {
+                    true
+                } else if argument.eq_ignore_ascii_case("off") {
+                    false
+                } else {
+                    self.notice = Some("/voice takes on or off".to_owned());
+                    return;
+                };
+                self.tabs[self.active].input.clear();
+                self.slash = None;
+                self.voice(on);
             }
             SlashRun::Effect(effect) => {
                 self.tabs[self.active].input.clear();
@@ -1706,17 +1720,21 @@ impl App {
             }
             Effect::RetrySend => self.retry_send(),
             Effect::DiscardSend => self.discard_send(),
-            Effect::Voice => {
-                let tab = &self.tabs[self.active];
-                let intent = Intent::Voice {
-                    tab: tab.id,
-                    session: tab.session.clone(),
-                    agent: tab.agent_id.clone(),
-                };
-                self.emit(intent);
-            }
+            Effect::Voice => self.voice(true),
             Effect::Quit => self.quit = true,
         }
+    }
+
+    /// Turns voice on with this tab's agent, or off.
+    fn voice(&mut self, on: bool) {
+        let tab = &self.tabs[self.active];
+        let intent = Intent::Voice {
+            tab: tab.id,
+            session: tab.session.clone(),
+            agent: tab.agent_id.clone(),
+            on,
+        };
+        self.emit(intent);
     }
 
     fn use_keys(&mut self, set: KeySet) {

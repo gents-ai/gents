@@ -16,20 +16,49 @@ owner's client then issues (`settle`, `ClientAccessOwner::settle_withdrawals`).
 namespace Identity.EnrollmentGrant
 open Identity.GrantSets
 
-/-- One native authority tuple the grant derives for its member: the Node
-document's `administrator` relation, or one `operatorUser` node permission. -/
+/-- One native authority tuple a grant derives for its member: the Node
+document's `administrator` relation, `session_writer` on one Agent document,
+or one node permission. -/
 inductive Tuple where
   | nodeAdministrator
+  | agentInvoker (agent : String)
   | permission (name : String)
   deriving DecidableEq, Repr
 
 def Tuple.name : Tuple → String
   | .nodeAdministrator => "node-administrator"
+  | .agentInvoker agent => "agent-invoker:" ++ agent
   | .permission p => p
 
-/-- Exactly the authority one enrollment grant derives. -/
-def derived : List Tuple :=
-  .nodeAdministrator :: GrantSet.operatorUser.permissions.map Tuple.permission
+/-- A document relation, which only a manager of the User-owned document may
+change, as opposed to a node permission, which the runtime changes as the NAC
+owner. -/
+def Tuple.relation : Tuple → Bool
+  | .permission _ => false
+  | _ => true
+
+/-- What an approval admits its member as.
+
+Decision (gents#3628): the approver names the level; no surface assumes one.
+`operator` is Node administration with the `operatorUser` permissions.
+`participant` may start and use its own sessions with the Agents the approval
+names, through `session_writer` on each and the `participantUser` permissions,
+and holds no relation on the Node document. The Agents are those that existed
+at the approval: one created later is not shared by it. -/
+inductive Level where
+  | participant (agents : List String)
+  | operator
+  deriving DecidableEq, Repr
+
+/-- Exactly the authority an approval at one level derives. -/
+def Level.tuples : Level → List Tuple
+  | .participant agents => agents.map Tuple.agentInvoker ++
+      (receives .participantUser).flatMap (·.permissions.map Tuple.permission)
+  | .operator => .nodeAdministrator ::
+      (receives .enrolledUser).flatMap (·.permissions.map Tuple.permission)
+
+/-- The operator level's authority. -/
+def derived : List Tuple := Level.operator.tuples
 
 /-- A native tuple held by a subject. -/
 structure Held where
@@ -49,9 +78,9 @@ the receipt collection, whose resource has no create rule; the receipts this
 model reads are exactly the rows whose native owner is the runtime principal,
 and no other row is ever read (`keep_runtime_owned`).
 
-`owed` marks a withdrawn receipt whose member's Node `administrator` relation
+`owed` marks a withdrawn receipt whose member's document relation
 was due to be withdrawn by an actor that may not remove it (`oweRevoke`): the
-withdrawal waits for the Node owner or an administrator (`settle`). -/
+withdrawal waits for a manager of that relation (`settle`). -/
 structure Receipt where
   request : String
   member : String
@@ -59,6 +88,8 @@ structure Receipt where
   withdrawn : Bool := false
   owed : Bool := false
   restore : Bool := false
+  /-- The approval's full level, including independently held tuples. -/
+  requested : List Tuple
   deriving DecidableEq, Repr
 
 structure State where
@@ -76,40 +107,88 @@ def accounts (r : Receipt) (member : String) (t : Tuple) : Bool :=
 def accounted (s : State) (member : String) (t : Tuple) : Bool :=
   s.receipts.any (accounts · member t)
 
-/-- Some retired receipt still owes the withdrawal of `member`'s Node
-`administrator` relation. Only that relation is ever owed: node permissions
+/-- Some retired receipt still owes the withdrawal of document relations of
+`member`: the Node `administrator` relation, or a participant's
+`session_writer` relations. Only relations are ever owed: node permissions
 are withdrawn by the runtime as the NAC owner (`NodeProvisioning.nacOwner`). -/
 def owedFor (s : State) (member : String) : Bool :=
   s.receipts.any (fun r => r.owed && r.member == member)
+
+/-- `t` is a relation whose withdrawal from `member` is owed. -/
+def owes (s : State) (member : String) (t : Tuple) : Bool :=
+  t.relation && s.receipts.any (fun r => r.owed && r.member == member && r.tuples.contains t)
 
 /-- Held by another, independent grant: present natively, accounted for by
 no live enrollment receipt and not an owed withdrawal. The owner's own
 authority (Node ownership and the native `admin` relation) is never a derived
 tuple and is independent. -/
 def independent (s : State) (member : String) (t : Tuple) : Bool :=
-  holds s member t && !accounted s member t && !(t == .nodeAdministrator && owedFor s member)
+  holds s member t && !accounted s member t && !owes s member t
 
-/-- A grant records every derived tuple except those held independently. A
+/-- A grant records every tuple of its level except those held independently. A
 tuple another live enrollment already accounts for is recorded again, so it
 stays held until the last enrollment accounting for it is revoked. -/
-def record (s : State) (member : String) : List Tuple :=
-  derived.filter (fun t => !independent s member t)
+def record (s : State) (member : String) (want : List Tuple := derived) : List Tuple :=
+  want.filter (fun t => !independent s member t)
 
 def liveReceipt (s : State) (request : String) : Option Receipt :=
   s.receipts.find? (fun r => r.request == request && !r.withdrawn)
 
+/-- A tuple some level derives. The participant's permissions are operator
+permissions (`participant_permissions_are_operator_permissions`). -/
+def derivable : Tuple → Bool
+  | .agentInvoker _ => true
+  | t => derived.contains t
+
 /-- A tuple a receipt may name that this build's grant no longer derives:
 one a receipt recorded before the enrolled-User set was narrowed. -/
-def retired (t : Tuple) : Bool := !derived.contains t
+def retired (t : Tuple) : Bool := !derivable t
+
+/-- What an approval at the tuples `want` does with the member's earlier
+receipts.
+
+Decision (gents#3628): an approval never leaves its member holding, by any
+enrollment, more than the level it names. The earlier authority is ended
+explicitly rather than narrowed under the member, and an approval whose issuing
+failed is retried at the level it recorded. -/
+inductive LevelStep where
+  | admit
+  /-- The request already has a receipt for other authority. -/
+  | differs
+  /-- A withdrawal, or a restoration, of a relation outside `want` is owed:
+  taking it over would keep that relation. The approver, who manages it,
+  settles it and decides again. -/
+  | settleFirst
+  /-- A live enrollment of the member accounts for more than `want`. -/
+  | revokeFirst
+  deriving DecidableEq, Repr
+
+/-- `want` includes `t`, or Node administration, which includes using every
+Agent. -/
+def covers (want : List Tuple) : Tuple → Bool
+  | .agentInvoker a => want.contains (.agentInvoker a) || want.contains .nodeAdministrator
+  | t => want.contains t
+
+def Receipt.exceeds (r : Receipt) (within : Tuple → Bool) : Bool :=
+  !r.withdrawn && r.tuples.any (fun t => derivable t && !within t)
+
+def levelStep (s : State) (request member : String) (want : List Tuple) : LevelStep :=
+  if s.receipts.any (fun r => r.request == request && !r.withdrawn &&
+      (r.requested.any (fun t => !want.contains t) || want.any (fun t => !r.requested.contains t))) then .differs
+  else if s.receipts.any (fun r => r.member == member && (r.owed || r.restore) &&
+      r.tuples.any (fun t => t.relation && !want.contains t)) then .settleFirst
+  else if s.receipts.any (fun r => r.member == member && r.exceeds (covers want)) then .revokeFirst
+  else .admit
 
 /-- The tuples of a live receipt a repeated grant for `member` issues again:
-the derived ones it recorded that `member` does not hold. Withdrawal follows
-the receipt, not the derived set: a receipt may name a tuple the enrolled-User
-set no longer contains, and revocation still withdraws it, or authority a
-grant issued could not be revoked once the set narrows. A repeated grant never
-issues a retired tuple again (`EnrollmentGrantTuple::parse`, `plan_reissue`). -/
+the derived ones it recorded and requested that `member` does not hold.
+Withdrawal follows the receipt, not the derived set: a receipt may name a tuple
+the enrolled-User set no longer contains, and revocation still withdraws it, or
+authority a grant issued could not be revoked once the set narrows. A repeated
+grant never issues a retired tuple again (`EnrollmentGrantTuple::parse`,
+`plan_reissue`). -/
 def reissued (s : State) (r : Receipt) (member : String) : List Tuple :=
-  r.tuples.filter (fun t => derived.contains t && !holds s member t)
+  r.tuples.filter (fun t => derivable t && r.requested.contains t && !holds s member t)
 
 /-- Issue again every derived tuple a live receipt recorded that `member` does
 not hold. -/
@@ -121,41 +200,63 @@ def clearOwed (rs : List Receipt) (member : String) : List Receipt :=
   rs.map (fun r => if r.member == member then { r with owed := false } else r)
 
 /-- `member`'s owed withdrawal is taken over by a new enrollment, whose receipt
-accounts for the relation: the owed receipts stop owing the removal and owe the relation's restoration
-instead, in the same write. A settlement pass whose removal was already in
-flight can still remove the relation after the takeover; the restoration
-owed keeps that from being silent (`restoreBy`, `tla/SettlementApproval.tla`).
+accounts for every relation the owed receipt names: those owed receipts stop
+owing the removal and owe the relation's restoration instead, in the same
+write. An owed receipt naming a relation outside `recorded` (such as an owed
+`nodeAdministrator` during a participant grant) is never taken over. A
+settlement pass whose removal was already in flight can still remove the
+relation after the takeover; the restoration owed keeps that from being silent
+(`restoreBy`, `tla/SettlementApproval.tla`).
 
 Decision (owner, gents#3979 review): the repair of a removal that overtook an
 approval stays pending durably until a manager's client confirms the relation
 is held or a revocation withdraws it (`clearRestoreWhen`). -/
-def takeOver (rs : List Receipt) (member : String) : List Receipt :=
-  rs.map (fun r => if r.member == member && r.owed then { r with owed := false, restore := true }
+def takeOver (rs : List Receipt) (member : String) (recorded : List Tuple) : List Receipt :=
+  rs.map (fun r =>
+    if r.member == member && r.owed &&
+        r.tuples.all (fun t => !t.relation || recorded.contains t) then
+      { r with owed := false, restore := true }
     else r)
 
 def clearRestore (rs : List Receipt) (member : String) : List Receipt :=
   rs.map (fun r => if r.member == member then { r with restore := false } else r)
 
-/-- A withdrawal that removes the Node `administrator` relation (`removes`)
-closes the member's owed restoration in the write that retires its receipts:
-nothing accounts for the relation any longer, so nothing may restore it. -/
-def clearRestoreWhen (removes : Bool) (rs : List Receipt) (member : String) : List Receipt :=
-  if removes then clearRestore rs member else rs
+/-- A withdrawal closes a receipt's restoration once it removes every relation
+that receipt could restore. A surviving relation keeps its repair pending. -/
+def clearRestoreWhen (removes : Tuple → Bool) (rs : List Receipt) (member : String) : List Receipt :=
+  rs.map fun r => if r.member == member && r.tuples.any Tuple.relation && r.tuples.all (fun t => !t.relation || removes t)
+    then { r with restore := false } else r
 
-/-- One receipt per request: a repeated grant of a request with a live receipt
-reissues the still-derived tuples that receipt recorded, and a withdrawn request grants
-nothing. A fresh grant to a member whose administration withdrawal is owed
-records that relation (it is not independent) and takes the owed withdrawal
-over in the same receipt write: the member is administrator again by this
-enrollment, and revoking it withdraws the relation. -/
-def grant (s : State) (request member : String) : State :=
-  if s.receipts.any (·.request == request) then
+/-- A retry can rely on the tuples the receipt recorded and on those still
+held independently. If independent access has since disappeared, a retry must
+refuse before issuing any tuple. A new enrollment can record that authority. -/
+def retryAdmitted (requested recorded held : List Tuple) : Bool :=
+  requested.all (fun t => recorded.contains t || held.contains t)
+
+theorem retry_covers_every_requested_tuple (requested recorded held : List Tuple)
+    (admitted : retryAdmitted requested recorded held = true) (t : Tuple)
+    (named : t ∈ requested) : t ∈ recorded ∨ t ∈ held := by
+  simpa using List.all_eq_true.mp admitted t named
+
+/-- One receipt per request, gated on `levelStep = .admit`: an approval that
+differs from an existing receipt, narrows a live enrollment, or meets an
+unsettled relation outside `want` changes nothing. A repeated grant of a
+request with a live receipt for `member` reissues the still-derived tuples that
+receipt recorded, and a withdrawn request grants nothing. A fresh grant to a
+member whose relation withdrawal is owed records that relation (it is not
+independent) and takes over only the owed receipts whose relations it records,
+in the same receipt write. -/
+def grant (s : State) (request member : String) (want : List Tuple := derived) : State :=
+  if levelStep s request member want != .admit then s
+  else if s.receipts.any (·.request == request) then
     match liveReceipt s request with
-    | some r => reissue s r member
+    | some r => if r.member == member then reissue s r member else s
     | none => s
   else
-    { held := s.held ++ ((record s member).filter (fun t => !holds s member t)).map (⟨member, ·⟩)
-      receipts := ⟨request, member, record s member, false, false, false⟩ :: takeOver s.receipts member }
+    let recorded := record s member want
+    { held := s.held ++ (recorded.filter (fun t => !holds s member t)).map (⟨member, ·⟩)
+      receipts := ⟨request, member, recorded, false, false, false, want⟩ ::
+        takeOver s.receipts member recorded }
 
 /-- A grant from any other source. Native tuples are a set: granting a held
 tuple changes nothing and leaves no provenance. External premise: the pinned
@@ -172,43 +273,49 @@ def removedBy (s : State) (r : Receipt) (a : Held) : Bool :=
   a.subject == r.member && r.tuples.contains a.tuple &&
     !(withdraw s.receipts r.request).any (accounts · r.member a.tuple)
 
-/-- A due withdrawal of the member's Node `administrator` relation: revoking
+/-- A due withdrawal of a member's document relation: revoking
 would remove it if held. The runtime cannot observe the relation (only a
 manager of it can, `observeAdministrator`), so it owes the withdrawal whether
 or not the member still holds it; issuing the withdrawal of an absent relation
 changes nothing. -/
-def administrationDue (s : State) (r : Receipt) : Bool :=
-  removedBy s r ⟨r.member, .nodeAdministrator⟩
+def relationDue (s : State) (r : Receipt) : Bool :=
+  r.tuples.any (fun t => t.relation && removedBy s r ⟨r.member, t⟩)
 
 /-- Revocation withdraws the request's live receipt and exactly the tuples it
-alone accounted for, and closes the owed restoration of the Node
-`administrator` relation it withdraws. Without a live receipt it changes
+alone accounted for, and closes owed restorations of withdrawn relations. Without a live receipt it changes
 nothing. -/
 def revoke (s : State) (request : String) : State :=
   match liveReceipt s request with
   | none => s
   | some r =>
       { held := s.held.filter (fun a => !removedBy s r a)
-        receipts := clearRestoreWhen (administrationDue s r) (withdraw s.receipts request) r.member }
+        receipts := clearRestoreWhen (fun t => removedBy s r ⟨r.member, t⟩) (withdraw s.receipts request) r.member }
 
 /-- The tuples a grant of `request` issues, in order: those its receipt
 records that the member does not hold yet. A fresh request records them
 first. -/
-def toIssue (s : State) (request member : String) : List Tuple :=
+def toIssue (s : State) (request member : String) (want : List Tuple := derived) : List Tuple :=
   match liveReceipt s request with
   | some r => reissued s r member
-  | none => (record s member).filter (fun t => !holds s member t)
+  | none => (record s member want).filter (fun t => !holds s member t)
 
 /-- A grant whose issuing failed after its first `issued` tuples. The receipt
 is written before any tuple, and tuples are issued one at a time. -/
-def grantInterrupted (s : State) (request member : String) (issued : Nat) : State :=
-  match liveReceipt s request with
-  | some _ => { s with held := s.held ++ ((toIssue s request member).take issued).map (⟨member, ·⟩) }
+def grantInterrupted (s : State) (request member : String) (issued : Nat)
+    (want : List Tuple := derived) : State :=
+  if levelStep s request member want != .admit then s
+  else match liveReceipt s request with
+  | some r =>
+      if r.member == member then
+        { s with held := s.held ++ ((toIssue s request member want).take issued).map (⟨member, ·⟩) }
+      else s
   | none =>
       if s.receipts.any (·.request == request) then s
       else
-        { held := s.held ++ ((toIssue s request member).take issued).map (⟨member, ·⟩)
-          receipts := ⟨request, member, record s member, false, false, false⟩ :: takeOver s.receipts member }
+        let recorded := record s member want
+        { held := s.held ++ ((toIssue s request member want).take issued).map (⟨member, ·⟩)
+          receipts := ⟨request, member, recorded, false, false, false, want⟩ ::
+            takeOver s.receipts member recorded }
 
 /-- Decision (gents#3930 review): an approval whose tuples could not all be
 issued removes every tuple its receipt alone accounts for, as revoking would,
@@ -220,15 +327,14 @@ def abandon (s : State) (request : String) : State :=
   | none => s
   | some r => { s with held := s.held.filter (fun a => !removedBy s r a) }
 
-theorem any_accounts_clearRestoreWhen (removes : Bool) (rs : List Receipt) (m member : String)
+theorem any_accounts_clearRestoreWhen (removes : Tuple → Bool) (rs : List Receipt) (m member : String)
     (t : Tuple) : (clearRestoreWhen removes rs m).any (accounts · member t) =
       rs.any (accounts · member t) := by
-  cases removes
-  · rfl
-  · simp only [clearRestoreWhen, clearRestore, if_true, List.any_map]
-    congr 1
-    funext r
-    by_cases h : r.member == m <;> simp [Function.comp, accounts, h]
+  simp only [clearRestoreWhen, List.any_map]
+  congr 1
+  funext r
+  simp only [Function.comp_apply]
+  split <;> rfl
 
 theorem liveReceipt_spec {s : State} {request : String} {r : Receipt}
     (h : liveReceipt s request = some r) :
@@ -311,19 +417,17 @@ theorem withdraw_has_no_live (rs : List Receipt) (request : String) :
   obtain ⟨y, _, rfl⟩ := hx
   by_cases h : y.request == request <;> simp [h]
 
-theorem no_live_after_clearRestoreWhen (removes : Bool) (rs : List Receipt)
+theorem no_live_after_clearRestoreWhen (removes : Tuple → Bool) (rs : List Receipt)
     (request member : String)
     (retired : rs.find? (fun r => r.request == request && !r.withdrawn) = none) :
     (clearRestoreWhen removes rs member).find? (fun r => r.request == request && !r.withdrawn) =
       none := by
-  cases removes
-  · exact retired
-  · rw [List.find?_eq_none] at retired ⊢
-    intro x hx
-    simp only [clearRestoreWhen, clearRestore, if_true, List.mem_map] at hx
-    obtain ⟨y, hy, rfl⟩ := hx
-    have h := retired y hy
-    by_cases hm : y.member == member <;> simpa [hm] using h
+  rw [List.find?_eq_none] at retired ⊢
+  intro x hx
+  simp only [clearRestoreWhen, List.mem_map] at hx
+  obtain ⟨y, hy, rfl⟩ := hx
+  have h := retired y hy
+  split <;> exact h
 
 theorem revoke_of_no_live (s : State) (request : String) (h : liveReceipt s request = none) :
     revoke s request = s := by
@@ -418,15 +522,36 @@ theorem abandon_preserves_other_approvals (s : State) (request : String) (a : He
 
 /-- A grant never records a tuple the member held independently, so revoking
 it can never withdraw that tuple. -/
-theorem grant_records_no_independent (s : State) (member : String) (t : Tuple)
-    (indep : independent s member t = true) : (record s member).contains t = false := by
+theorem grant_records_no_independent (s : State) (member : String) (want : List Tuple)
+    (t : Tuple) (indep : independent s member t = true) :
+    (record s member want).contains t = false := by
   simp [record, indep]
 
+/-- The participant's permissions are among the operator's. -/
+theorem participant_permissions_are_operator_permissions :
+    ((receives .participantUser).flatMap GrantSet.permissions).all
+      (fun p => derived.contains (.permission p)) = true := by decide
+
+/-- Every tuple a level derives is one this build derives. -/
+theorem every_level_is_derivable (level : Level) (t : Tuple) (h : t ∈ level.tuples) :
+    derivable t = true := by
+  cases level with
+  | operator =>
+      cases t with
+      | agentInvoker _ => rfl
+      | _ => exact List.contains_iff_mem.mpr h
+  | participant agents =>
+      simp only [Level.tuples, List.mem_append, List.mem_map, List.mem_flatMap] at h
+      rcases h with ⟨_, _, rfl⟩ | ⟨g, hg, p, hp, rfl⟩
+      · rfl
+      · exact List.all_eq_true.mp participant_permissions_are_operator_permissions p
+          (List.mem_flatMap.mpr ⟨g, hg, hp⟩)
+
 /-- A new receipt never names a retired tuple. -/
-theorem record_names_no_retired_tuple (s : State) (member : String) (t : Tuple)
-    (h : t ∈ record s member) : retired t = false := by
+theorem record_names_no_retired_tuple (s : State) (member : String) (level : Level) (t : Tuple)
+    (h : t ∈ record s member level.tuples) : retired t = false := by
   simp only [record, List.mem_filter] at h
-  simp [retired, List.contains_iff_mem, h.1]
+  simp [retired, every_level_is_derivable level t h.1]
 
 /-- A repeated grant never issues a retired tuple the member does not hold. -/
 theorem reissue_never_issues_a_retired_tuple (s : State) (r : Receipt) (member : String)
@@ -443,15 +568,13 @@ theorem reissue_never_issues_a_retired_tuple (s : State) (r : Receipt) (member :
     simp only [Held.mk.injEq, true_and] at eq
     subst eq
     simp [ret] at hu
-    have d : derived.contains u = true := List.contains_iff_mem.mpr hu.2.1
-    rw [ret] at d
-    exact absurd d (by decide)
 
-/-- After a fresh grant the member holds every derived tuple. -/
-theorem grant_derives_all (s : State) (request member : String)
-    (fresh : s.receipts.any (·.request == request) = false) (t : Tuple) (d : t ∈ derived) :
-    holds (grant s request member) member t = true := by
-  rw [grant, if_neg (by simp [fresh])]
+/-- After an admitted fresh grant the member holds every tuple of its level. -/
+theorem grant_derives_all (s : State) (request member : String) (want : List Tuple)
+    (admitted : levelStep s request member want = .admit)
+    (fresh : s.receipts.any (·.request == request) = false) (t : Tuple) (d : t ∈ want) :
+    holds (grant s request member want) member t = true := by
+  rw [grant, if_neg (by simp [admitted]), if_neg (by simp [fresh])]
   unfold holds
   rw [List.contains_iff_mem, List.mem_append]
   by_cases h : holds s member t = true
@@ -463,14 +586,14 @@ theorem grant_derives_all (s : State) (request member : String)
 whichever request issued it, and every tuple only those receipts accounted
 for. A renewal is a new request with its own receipt, so withdrawing by
 request alone would leave the earlier generation's receipt accounting for
-the member's Node administration after revocation. Decision (maintainer,
+the member's authority after revocation. Decision (maintainer,
 2026-11-11, #3681): a revoked member keeps no authority any enrollment of
 its membership derived, and no restoration of a relation it withdraws stays
 owed. -/
 def revokeMember (s : State) (member : String) : State :=
   { held := s.held.filter (fun a =>
       !(a.subject == member && s.receipts.any (accounts · member a.tuple)))
-    receipts := clearRestoreWhen (s.receipts.any (accounts · member .nodeAdministrator))
+    receipts := clearRestoreWhen (fun t => accounted s member t)
       (s.receipts.map (fun r =>
         if r.member == member then { r with withdrawn := true } else r)) member }
 
@@ -513,9 +636,7 @@ theorem revokeMember_preserves_independent (s : State) (member subject : String)
 enrollment derives authority; approving another profile admits its route
 alone.
 
-Decision: approving is admission. Decision (maintainer, 2026-11-11, #3681):
-approving a client enrollment grants Node administration on every surface, to
-be narrowed later. `gents p2p enrollment approve`, desktop pairing, the
+Decision: approving is admission, at the `Level` the approver names. `gents p2p enrollment approve`, desktop pairing, the
 desktop's Approve and the Agent `p2p` tool's `enrollment_approve` all run one
 handler, `approve_enrollment`, which runs `grant` (receipt first, then the
 derived tuples) before the approval commits, so an approval never stands
@@ -537,21 +658,310 @@ inductive Decision where
 /-- Denying withdraws only the denied request's grant: the member's current
 membership, if any, stands. Revoking ends the membership and withdraws every
 generation's grant (`revokeMember`). -/
-def applyDecision (s : State) (request member : String) : Decision → State
-  | .approve => grant s request member
+def applyDecision (s : State) (request member : String) (decision : Decision)
+    (level : Level := .operator) : State :=
+  match decision with
+  | .approve => grant s request member level.tuples
   | .deny => revoke s request
   | .revoke => revokeMember s member
 
-/-- An approval leaves its member holding every derived tuple. -/
-theorem approve_derives_all (s : State) (request member : String)
-    (fresh : s.receipts.any (·.request == request) = false) (t : Tuple) (d : t ∈ derived) :
-    holds (applyDecision s request member .approve) member t = true :=
-  grant_derives_all s request member fresh t d
+/-- An admitted approval leaves its member holding every tuple of its level. -/
+theorem approve_derives_all (s : State) (request member : String) (level : Level)
+    (admitted : levelStep s request member level.tuples = .admit)
+    (fresh : s.receipts.any (·.request == request) = false) (t : Tuple) (d : t ∈ level.tuples) :
+    holds (applyDecision s request member .approve level) member t = true :=
+  grant_derives_all s request member level.tuples admitted fresh t d
 
 /-- Denying a request no grant recorded changes nothing. -/
 theorem deny_without_grant_changes_nothing (s : State) (request member : String)
     (h : liveReceipt s request = none) : applyDecision s request member .deny = s :=
   revoke_of_no_live s request h
+
+/-! ### One level at a time -/
+
+/-- An admitted approval leaves no live enrollment accounting for a derivable
+tuple beyond its level: a participant is never also administrator by an
+earlier approval. -/
+theorem admitted_approval_never_exceeds_its_level (s : State) (request member : String)
+    (want : List Tuple) (admitted : levelStep s request member want = .admit) (t : Tuple)
+    (known : derivable t = true) (acc : accounted (grant s request member want) member t = true) :
+    covers want t = true := by
+  have old : ∀ r ∈ s.receipts, accounts r member t = true → covers want t = true := by
+    intro r mem h
+    simp only [accounts, Bool.and_eq_true, Bool.not_eq_true'] at h
+    unfold levelStep at admitted
+    split at admitted
+    · cases admitted
+    · split at admitted
+      · cases admitted
+      · split at admitted
+        · cases admitted
+        · rename_i _ _ none
+          rw [← Bool.not_eq_false]
+          intro beyond
+          apply none
+          refine List.any_eq_true.mpr ⟨r, mem, ?_⟩
+          simp only [Receipt.exceeds, Bool.and_eq_true, Bool.not_eq_true']
+          refine ⟨h.1.2, h.1.1, List.any_eq_true.mpr ⟨t, List.contains_iff_mem.mp h.2, ?_⟩⟩
+          simp [known, beyond]
+  obtain ⟨r, mem, h⟩ := List.any_eq_true.mp acc
+  rw [grant, if_neg (by simp [admitted])] at mem
+  split at mem
+  · split at mem
+    · split at mem
+      · exact old r mem h
+      · exact old r mem h
+    · exact old r mem h
+  · rcases List.mem_cons.mp mem with rfl | mem
+    · simp only [accounts, Bool.and_eq_true] at h
+      have w := (List.mem_filter.mp (List.contains_iff_mem.mp h.2)).1
+      cases t <;> simp [covers, List.contains_iff_mem, w]
+    · simp only [takeOver, List.mem_map] at mem
+      obtain ⟨x, hx, rfl⟩ := mem
+      refine old x hx ?_
+      split at h <;> simpa [accounts] using h
+
+theorem participant_contains_no_node_admin (agents : List String) :
+    (Level.participant agents).tuples.contains .nodeAdministrator = false := by
+  rw [Bool.eq_false_iff]
+  intro h
+  simp only [Level.tuples, List.contains_iff_mem, List.mem_append, List.mem_map, List.mem_flatMap] at h
+  rcases h with ⟨_, _, h⟩ | ⟨_, _, _, _, h⟩ <;> cases h
+
+/-- An admitted participant grant never gives `nodeAdministrator` to a member
+that did not already hold it, nor leaves it accounted for or owed. -/
+theorem admitted_participant_never_grants_node_administrator
+    (s : State) (request member : String) (agents : List String)
+    (notHeld : holds s member .nodeAdministrator = false)
+    (admitted : levelStep s request member (Level.participant agents).tuples = .admit) :
+    holds (grant s request member (Level.participant agents).tuples) member .nodeAdministrator = false ∧
+      accounted (grant s request member (Level.participant agents).tuples) member .nodeAdministrator = false := by
+  set want := (Level.participant agents).tuples
+  have noAdmin : want.contains .nodeAdministrator = false := participant_contains_no_node_admin agents
+  have noCover : covers want .nodeAdministrator = false := noAdmin
+  have notAcc : accounted (grant s request member want) member .nodeAdministrator = false := by
+    rw [Bool.eq_false_iff]
+    intro acc
+    have cov := admitted_approval_never_exceeds_its_level s request member want admitted
+      .nodeAdministrator (by decide) acc
+    exact absurd cov (by simp [noCover])
+  refine ⟨?_, notAcc⟩
+  rw [grant, if_neg (by simp [admitted])]
+  split
+  · cases live : liveReceipt s request with
+    | none => exact notHeld
+    | some r =>
+        by_cases hm : r.member == member
+        · simp only [hm, if_true, holds, reissue, reissued]
+          rw [Bool.eq_false_iff]
+          intro h
+          simp only [List.contains_iff_mem, List.mem_append, List.mem_map] at h
+          rcases h with old | ⟨t, ht, eq⟩
+          · have hhold : holds s member .nodeAdministrator = true := List.contains_iff_mem.mpr old
+            exact absurd hhold (by simp [notHeld])
+          · simp only [Held.mk.injEq, true_and] at eq
+            subst eq
+            have ⟨_, _, notW⟩ := liveReceipt_spec live
+            have hreq : r.requested.contains .nodeAdministrator = true := by
+              simp only [List.mem_filter, Bool.and_eq_true] at ht
+              exact ht.2.1.2
+            unfold levelStep at admitted
+            split at admitted
+            · cases admitted
+            · rename_i noDiff
+              apply noDiff
+              refine List.any_eq_true.mpr ⟨r, (liveReceipt_spec live).1, ?_⟩
+              simp [(liveReceipt_spec live).2.1, notW]
+              exact Or.inl ⟨.nodeAdministrator, List.contains_iff_mem.mp hreq,
+                fun h => Bool.false_ne_true (noAdmin ▸ List.contains_iff_mem.mpr h)⟩
+        · simp [hm, notHeld]
+  · simp only [holds]
+    rw [Bool.eq_false_iff]
+    intro h
+    simp only [List.contains_iff_mem, List.mem_append, List.mem_map] at h
+    rcases h with old | ⟨t, ht, eq⟩
+    · have hhold : holds s member .nodeAdministrator = true := List.contains_iff_mem.mpr old
+      exact absurd hhold (by simp [notHeld])
+    · simp only [Held.mk.injEq, true_and] at eq
+      subst eq
+      have memWant : Tuple.nodeAdministrator ∈ want :=
+        (List.mem_filter.mp (List.mem_filter.mp ht).1).1
+      have hc : want.contains .nodeAdministrator = true := List.contains_iff_mem.mpr memWant
+      rw [noAdmin] at hc
+      exact Bool.false_ne_true hc
+
+/-! ### What a participant may use
+
+Granting `session_writer` makes an Agent's configured authority reachable to
+its invokers (`Household.configuredAuthorityPremise`). An Agent that
+administers the Node, as the Engineer does, or that may invoke or configure one
+that does, would hand a participant Node administration by asking for it.
+
+Decision (gents#3628): no approval shares such an Agent, whether the approver
+named it or took every Agent of the Node. What a shared Agent's other tools
+reach, such as a shell on the host, stays the configuring person's decision. -/
+
+/-- One Agent as the approver observes it: whether it holds the Node's
+`administrator` relation, and the Agents it may invoke, configure or
+administer. -/
+structure AgentReach where
+  agent : String
+  administers : Bool
+  controls : List String
+  deriving DecidableEq, Repr
+
+def reachesAdministration : Nat → List AgentReach → String → Bool
+  | 0, _, _ => false
+  | fuel + 1, agents, a =>
+      agents.any (fun x => x.agent == a &&
+        (x.administers || x.controls.any (reachesAdministration fuel agents)))
+
+/-- The Agents a participant approval may share. Every simple path is at most
+as long as the list. -/
+def shareable (agents : List AgentReach) : List String :=
+  (agents.filter (fun x => !reachesAdministration agents.length agents x.agent)).map (·.agent)
+
+theorem no_administrator_is_shared (agents : List AgentReach) (x : AgentReach)
+    (mem : x ∈ agents) (administers : x.administers = true) : x.agent ∉ shareable agents := by
+  intro h
+  simp only [shareable, List.mem_map, List.mem_filter, Bool.not_eq_true'] at h
+  obtain ⟨y, ⟨_, safe⟩, same⟩ := h
+  rw [same] at safe
+  have some : agents.length ≠ 0 := by
+    cases agents <;> simp_all
+  obtain ⟨n, hn⟩ := Nat.exists_eq_succ_of_ne_zero some
+  rw [hn, reachesAdministration] at safe
+  have : agents.any (fun z => z.agent == x.agent &&
+      (z.administers || z.controls.any (reachesAdministration n agents))) = true :=
+    List.any_eq_true.mpr ⟨x, mem, by simp [administers]⟩
+  rw [this] at safe
+  cases safe
+
+theorem an_agent_that_reaches_an_administrator_is_not_shared :
+    shareable [⟨"engineer", true, []⟩, ⟨"lead", false, ["worker"]⟩, ⟨"worker", false, ["engineer"]⟩,
+      ⟨"writer", false, ["writer", "reviewer"]⟩, ⟨"reviewer", false, []⟩] =
+        ["writer", "reviewer"] := by decide
+
+/-- No live participant receipt names an Agent that reaches Node administration. -/
+def participantAgentsShareable (s : State) (agents : List AgentReach) : Bool :=
+  s.receipts.all fun r =>
+    r.withdrawn || r.tuples.all fun t =>
+      match t with
+      | .agentInvoker a => !reachesAdministration agents.length agents a
+      | _ => true
+
+/-- A reach-changing write (elevating an Agent to Node administration or adding
+a controlling edge toward an Agent) is admitted only when every live participant
+receipt's Agents remain unable to reach Node administration under the resulting
+graph. -/
+def reachChangeAdmitted (s : State) (after : List AgentReach) : Bool :=
+  participantAgentsShareable s after
+
+theorem admitted_reach_change_preserves_shareability (s : State) (after : List AgentReach)
+    (ok : reachChangeAdmitted s after = true) (r : Receipt) (mem : r ∈ s.receipts)
+    (live : r.withdrawn = false) (a : String) (shared : Tuple.agentInvoker a ∈ r.tuples) :
+    reachesAdministration after.length after a = false := by
+  simp only [reachChangeAdmitted, participantAgentsShareable, List.all_eq_true,
+    Bool.or_eq_true] at ok
+  have hr := (ok r mem).resolve_left (by simp [live])
+  simpa using hr (.agentInvoker a) shared
+
+/-! ### What each level reaches
+
+The two native gates a member passes, over the relations and permissions its
+level derives: its node permissions (NAC) and the Household policy (DAC). -/
+
+inductive Admission where
+  | participant
+  | operator
+  /-- A participant whose enrollment was revoked or expired, as the runtime
+  leaves it before a manager settles the owed relations. -/
+  | endedParticipant
+  deriving DecidableEq, Repr
+
+inductive Probe where
+  | readNode
+  | updateNode
+  | administerNode
+  | readConfiguration
+  | updateConfiguration
+  | readSharedAgent
+  | updateSharedAgent
+  | invokeSharedAgent
+  | invokeOtherAgent
+  | shareSharedAgent
+  | readOwnersSession
+  | readOwnSession
+  | updateOwnSession
+  deriving DecidableEq, Repr
+
+def Admission.held : Admission → List Tuple
+  | .participant => (Level.participant ["shared"]).tuples
+  | .operator => Level.operator.tuples
+  | .endedParticipant => (Level.participant ["shared"]).tuples.filter Tuple.relation
+
+def Tuple.household (member : String) : Tuple → Option Household.Relation
+  | .nodeAdministrator => some ⟨"nodes", "node", "administrator", .actor member⟩
+  | .agentInvoker agent => some ⟨"agents", agent, "session_writer", .actor member⟩
+  | .permission _ => none
+
+/-- The owner's Node with two Agents, a configuration document and the owner's
+session, and the session the member started with the shared Agent. -/
+def admittedState (a : Admission) : Household.State :=
+  { objects := [⟨"nodes", "node", "owner"⟩, ⟨"agents", "shared", "owner"⟩,
+      ⟨"agents", "other", "owner"⟩, ⟨"configuration", "tools", "owner"⟩,
+      ⟨"sessions", "owners", "owner"⟩, ⟨"sessions", "own", "member"⟩]
+    relations := ["shared", "other"].flatMap (fun agent =>
+        [⟨"agents", agent, "parent", .object "nodes" "node"⟩,
+         ⟨"agents", agent, "administrator", .entitySet "nodes" "node" "owner"⟩,
+         ⟨"agents", agent, "administrator", .entitySet "nodes" "node" "administrator"⟩]) ++
+      [⟨"configuration", "tools", "parent", .object "nodes" "node"⟩,
+       ⟨"sessions", "owners", "parent", .object "agents" "shared"⟩,
+       ⟨"sessions", "own", "parent", .object "agents" "shared"⟩] ++
+      a.held.filterMap (Tuple.household "member")
+    enrolled := ["member"] }
+
+def reaches (admission : Admission) (probe : Probe) : Bool :=
+  let nac (name : String) := admission.held.contains (.permission name)
+  let dac := Household.allowed 8 (admittedState admission) "member"
+  let read (resource id : String) := nac "read-document" && dac resource id "read"
+  let update (resource id : String) := nac "update-document" && dac resource id "update"
+  let manage (relation : Household.Relation) :=
+    nac "add-dac-relation" && Household.mayManage (admittedState admission) "member" relation
+  match probe with
+  | .readNode => read "nodes" "node"
+  | .updateNode => update "nodes" "node"
+  | .administerNode => manage ⟨"nodes", "node", "administrator", .actor "another"⟩
+  | .readConfiguration => read "configuration" "tools"
+  | .updateConfiguration => update "configuration" "tools"
+  | .readSharedAgent => read "agents" "shared"
+  | .updateSharedAgent => update "agents" "shared"
+  | .invokeSharedAgent => nac "read-document" && dac "agents" "shared" "invoke"
+  | .invokeOtherAgent => nac "read-document" && dac "agents" "other" "invoke"
+  | .shareSharedAgent => manage ⟨"agents", "shared", "session_writer", .actor "another"⟩
+  | .readOwnersSession => read "sessions" "owners"
+  | .readOwnSession => read "sessions" "own"
+  | .updateOwnSession => update "sessions" "own"
+
+def probes : List Probe :=
+  [.readNode, .updateNode, .administerNode, .readConfiguration, .updateConfiguration,
+   .readSharedAgent, .updateSharedAgent, .invokeSharedAgent, .invokeOtherAgent, .shareSharedAgent,
+   .readOwnersSession, .readOwnSession, .updateOwnSession]
+
+/-- A participant reads and invokes the Agents shared with it and uses its own
+sessions, and nothing else. -/
+theorem a_participant_uses_shared_agents_and_its_own_sessions_only :
+    probes.filter (reaches .participant) =
+      [.readSharedAgent, .invokeSharedAgent, .readOwnSession, .updateOwnSession] := by
+  native_decide
+
+theorem an_operator_reaches_everything :
+    probes.all (reaches .operator) = true := by native_decide
+
+/-- Access ends when the enrollment does: the runtime withdraws the node
+permissions at once, before a manager removes the owed relations. -/
+theorem an_ended_participant_reaches_nothing :
+    probes.all (fun p => !reaches .endedParticipant p) = true := by native_decide
 
 /-! ### Executable fixtures -/
 
@@ -586,6 +996,14 @@ theorem shared_tuple_waits_for_last_enrollment :
 theorem approve_grants_node_administrator_and_operator_user :
     heldOf (applyDecision fresh "request" "member" .approve) "member" =
       "node-administrator" :: GrantSet.operatorUser.permissions := by decide
+
+/-- A participant's approval grants its Agents and permissions and no Node
+relation; revoking the membership withdraws all of it. -/
+theorem participant_approval_grants_no_node_relation :
+    let s := applyDecision fresh "request" "member" .approve (.participant ["a", "b"])
+    (s.held.filter (·.subject == "member")).map (·.tuple.name) =
+      ["agent-invoker:a", "agent-invoker:b"] ++ GrantSet.participantUser.permissions ∧
+      (applyDecision s "request" "member" .revoke).held = fresh.held := by native_decide
 
 /-- Denying after a grant whose approval did not commit withdraws it. -/
 theorem deny_withdraws_an_unapproved_grant :
@@ -637,10 +1055,10 @@ the live receipt issues only what is still derived. -/
 def withRetired : State :=
   let recorded := derived ++ [.permission "get-nac-status"]
   { held := recorded.map (⟨"member", ·⟩)
-    receipts := [⟨"request", "member", recorded, false, false, false⟩] }
+    receipts := [⟨"request", "member", recorded, false, false, false, derived⟩] }
 
 theorem a_retired_permission_is_withdrawn_and_never_reissued :
-    let r : Receipt := ⟨"request", "member", derived ++ [.permission "get-nac-status"], false, false, false⟩
+    let r : Receipt := ⟨"request", "member", derived ++ [.permission "get-nac-status"], false, false, false, derived⟩
     heldOf (revokeMember withRetired "member") "member" = [] ∧
       holds (revokeMember withRetired "member") "member" (.permission "get-nac-status") = false ∧
       reissued { withRetired with held := [] } r "member" = derived := by decide
@@ -874,44 +1292,61 @@ theorem node_alone_neither_grants_nor_withdraws_administration :
     grantAdmitted nodeStanding = false ∧ withdrawAdmitted nodeStanding = false ∧
     approval nodeStanding = .refuse := by native_decide
 
-/-- `revoke` run by an actor that may not remove the Node `administrator`
-relation: every other tuple the receipt alone accounted for is removed, the
-receipt is retired, and when the relation was due it is kept and the retired
-receipt owes its withdrawal, in the same step. -/
-def oweRevoke (s : State) (request : String) : State :=
-  match liveReceipt s request with
-  | none => s
-  | some r =>
-      { held := s.held.filter (fun a => !(removedBy s r a && a.tuple != .nodeAdministrator))
-        receipts := clearRestoreWhen (administrationDue s r)
-          ((withdraw s.receipts request).map (fun x =>
-            if x.request == request && administrationDue s r then { x with owed := true } else x))
-          r.member }
-
 /-- The tuples revoking `member`'s membership removes (`revokeMember`). -/
 def removedByMembership (s : State) (member : String) (a : Held) : Bool :=
   a.subject == member && s.receipts.any (accounts · member a.tuple)
 
-/-- `revokeMember` run by an actor that may not remove the Node
-`administrator` relation: the receipts of every generation are retired, and
+/-- `revoke` run by an actor that may not remove document relations: every other
+tuple the receipt alone accounted for is removed, the receipt is retired, and
+when a document relation is due it is kept and the retired receipt owes its
+withdrawal, in the same step. While any document relation removal is owed,
+every node permission any enrollment of `r.member` accounted for is suspended
+(revoked immediately) so a surviving narrower receipt's permissions cannot
+activate the withdrawn excess relation before settlement removes it
+(`no_effective_excess_authority_while_owed`). Settlement re-issues the
+surviving live receipts' permissions once the owed relation is removed
+(`settle_restores_surviving_permissions`). -/
+def oweRevoke (s : State) (request : String) : State :=
+  match liveReceipt s request with
+  | none => s
+  | some r =>
+      let due := relationDue s r
+      { held := s.held.filter (fun a =>
+          !(!a.tuple.relation && (removedBy s r a || (due && removedByMembership s r.member a))))
+        receipts := clearRestoreWhen (fun t => removedBy s r ⟨r.member, t⟩)
+          ((withdraw s.receipts request).map (fun x =>
+            if x.request == request && due then { x with owed := true } else x))
+          r.member }
+
+/-- `revokeMember` run by an actor that may not remove document relations: the receipts of every generation are retired, and
 those that accounted for the due relation owe its withdrawal. -/
 def oweRevokeMember (s : State) (member : String) : State :=
-  let due := removedByMembership s member ⟨member, .nodeAdministrator⟩
   { held := s.held.filter (fun a =>
-      !(removedByMembership s member a && a.tuple != .nodeAdministrator))
-    receipts := clearRestoreWhen due
+      !(removedByMembership s member a && !a.tuple.relation))
+    receipts := clearRestoreWhen (fun t => accounted s member t)
       (s.receipts.map (fun r =>
         if r.member == member then
           { r with withdrawn := true
-                   owed := r.owed || (due && accounts r member .nodeAdministrator) }
+                   owed := r.owed || (!r.withdrawn && r.tuples.any Tuple.relation) }
         else r)) member }
+
+/-- The still-derived node permissions accounted for by `member`'s surviving
+live receipts, restored when settlement clears `member`'s owed removals. -/
+def survivingPermissions (s : State) (member : String) : List Tuple :=
+  ((s.receipts.filter (fun r => !r.withdrawn && r.member == member)).flatMap
+    (·.tuples.filter (fun t => !t.relation && derivable t))).dedup
 
 /-- An owed withdrawal issued by `issuer`. Native refuses it from an actor that
 may not manage the relation, which leaves everything as it was; otherwise
-the relation is removed and the owed receipts are closed. -/
+every owed unaccounted relation is removed, the owed receipts are closed, and
+any surviving live receipt's suspended node permissions are re-issued. -/
 def settle (issuer : Standing) (s : State) (member : String) : State :=
   if withdrawAdmitted issuer && owedFor s member then
-    { held := s.held.filter (· != ⟨member, .nodeAdministrator⟩)
+    let remaining := s.held.filter (fun a =>
+        !(a.subject == member && owes s member a.tuple && !accounted s member a.tuple))
+    let restored := (survivingPermissions s member).filter
+        (fun t => !remaining.contains ⟨member, t⟩)
+    { held := remaining ++ restored.map (⟨member, ·⟩)
       receipts := clearOwed s.receipts member }
   else s
 
@@ -995,6 +1430,12 @@ the runtime's node permission changes, `ConfigAccess::change_node_relation`,
 which refuses with `ConfigClientError::AdministrationRemovalPending`. -/
 def permissionGrantAdmitted (owed : Bool) : Bool := !owed
 
+/-- A deliberate grant closes only the owed removals of its own relation. -/
+def clearOwedRelation (rs : List Receipt) (member : String) (t : Tuple) : List Receipt :=
+  rs.map (fun r => if r.member == member && r.owed && r.tuples.contains t then
+      { r with owed := false }
+    else r)
+
 /-- A grant from outside any enrollment, checked by the runtime: a node
 permission is refused to a member whose administration removal is owed
 (`permissionGrantAdmitted`); the Node `administrator` relation, which only a
@@ -1014,7 +1455,9 @@ def grantOther (s : State) (a : Held) : State :=
   match a.tuple with
   | .permission _ =>
       if permissionGrantAdmitted (owedFor s a.subject) then grantIndependent s a else s
-  | .nodeAdministrator => { grantIndependent s a with receipts := clearOwed s.receipts a.subject }
+  | .nodeAdministrator =>
+      { grantIndependent s a with receipts := clearOwedRelation s.receipts a.subject .nodeAdministrator }
+  | .agentInvoker _ => grantIndependent s a
 
 /-! ### Expiry -/
 
@@ -1066,8 +1509,8 @@ theorem a_fresh_renewal_keeps_the_membership (provider : Option Nat) (wall renew
 
 /-! ### Restoration -/
 
-/-- Some receipt owes the restoration of `member`'s Node `administrator`
-relation (`takeOver`). -/
+/-- Some receipt owes restoration of a recorded relation for `member` after
+`takeOver`: Node `administrator` or Agent `session_writer`. -/
 def restorationOwed (s : State) (member : String) : Bool :=
   s.receipts.any (fun r => r.restore && r.member == member)
 
@@ -1088,7 +1531,7 @@ held, its removal is owed again or no live receipt accounts for it
 restoration, so a failed restore leaves it owed for the next pass. The receipts
 are the only evidence that the member should hold the relation: a restoration
 that outlived the enrollment it repairs would give a revoked member its
-administration back. Rust owner: `settle_owed_withdrawals`. -/
+access back. Rust owner: `settle_owed_withdrawals`. -/
 def restorationStep (owed held accountedFor : Bool) : RestorationStep :=
   if owed || held || !accountedFor then .close else .restore
 
@@ -1101,59 +1544,89 @@ theorem restoration_needs_a_live_receipt (owed held accountedFor : Bool)
     (h : restorationStep owed held accountedFor = .restore) : accountedFor = true := by
   cases owed <;> cases held <;> cases accountedFor <;> simp_all [restorationStep]
 
+/-- The relations whose restoration `member` is owed. -/
+def restoring (s : State) (member : String) : List Tuple :=
+  ((s.receipts.filter (fun r => r.restore && r.member == member)).flatMap
+    (·.tuples.filter Tuple.relation)).dedup
+
 /-- A pass by `issuer` over `member`'s owed restoration. -/
 def restoreBy (issuer : Standing) (s : State) (member : String) : State :=
   if withdrawAdmitted issuer && restorationOwed s member then
-    { held := match restorationStep (owedFor s member) (holds s member .nodeAdministrator)
-          (accounted s member .nodeAdministrator) with
-        | .restore => s.held ++ [⟨member, .nodeAdministrator⟩]
-        | .close => s.held
+    { held := s.held ++ ((restoring s member).filter (fun t =>
+        restorationStep (owes s member t) (holds s member t) (accounted s member t) == .restore)).map (⟨member, ·⟩)
       receipts := clearRestore s.receipts member }
   else s
 
 /-- The removal of a settlement pass that was already in flight when an
 approval took the owed removal over: it lands after the takeover and removes
-the relation the approval accounts for. Only the
+the relation named by the in-flight pass. Only the
 interleaving produces it (`tla/SettlementApproval.tla`); the traces replay it
 to show the restoration repairs it. -/
-def overtakingRemoval (s : State) (member : String) : State :=
-  { s with held := s.held.filter (· != ⟨member, .nodeAdministrator⟩) }
+def overtakingRemoval (s : State) (member : String) (t : Tuple) : State :=
+  { s with held := s.held.filter (· != ⟨member, t⟩) }
 
-/-- An approval that takes an owed removal over owes the
+/-- An admitted approval that takes an owed removal over owes the
 relation's restoration in the same step. -/
 theorem a_takeover_owes_restoration (s : State) (request member : String)
+    (admitted : levelStep s request member derived = .admit)
     (fresh : s.receipts.any (·.request == request) = false) (owed : owedFor s member = true) :
     restorationOwed (grant s request member) member = true := by
-  rw [grant, if_neg (by simp [fresh])]
+  rw [grant, if_neg (by simp [admitted]), if_neg (by simp [fresh])]
   obtain ⟨r, mem, hr⟩ := List.any_eq_true.mp owed
   simp only [Bool.and_eq_true, beq_iff_eq] at hr
+  have rels : r.tuples.all (fun t => !t.relation || (record s member derived).contains t) = true := by
+    rw [List.all_eq_true]
+    intro t ht
+    by_cases hrel : t.relation = true
+    · simp only [hrel, Bool.not_true, Bool.false_or]
+      have inWant : derived.contains t = true := by
+        unfold levelStep at admitted
+        split at admitted
+        · cases admitted
+        · split at admitted
+          · cases admitted
+          · rename_i noSettle
+            rw [← Bool.not_eq_false]
+            intro absent
+            apply noSettle
+            refine List.any_eq_true.mpr ⟨r, mem, ?_⟩
+            simp only [hr.1, hr.2, beq_self_eq_true, Bool.true_and, Bool.true_or, Bool.and_true]
+            exact List.any_eq_true.mpr ⟨t, ht, by simp only [hrel, absent, Bool.not_false, Bool.and_self]⟩
+      have isOwed : owes s member t = true := by
+        simp only [owes, hrel, Bool.true_and]
+        exact List.any_eq_true.mpr ⟨r, mem, by simp [hr.1, hr.2, ht]⟩
+      simp [record, independent, isOwed, List.contains_iff_mem.mp inWant]
+    · simp [Bool.eq_false_iff.mpr hrel]
   simp only [restorationOwed, List.any_cons, takeOver, List.any_map]
   refine Bool.or_eq_true_iff.mpr (Or.inr (List.any_eq_true.mpr ⟨r, mem, ?_⟩))
-  simp [hr.1, hr.2]
+  simp only [Function.comp_apply, hr.1, hr.2, rels, beq_self_eq_true, Bool.and_self, if_true]
 
-/-- A manager's pass leaves a member whose restoration is owed, for whose
-relation a live receipt accounts and whose removal is not owed again, holding
-the relation. -/
-theorem a_managers_pass_restores (s : State) (issuer : Standing) (member : String)
+/-- A manager's pass leaves the member holding every relation a restoration
+names that a live receipt accounts for and whose removal is not owed again. -/
+theorem a_managers_pass_restores (s : State) (issuer : Standing) (member : String) (t : Tuple)
     (admitted : withdrawAdmitted issuer = true) (owing : restorationOwed s member = true)
-    (notOwed : owedFor s member = false)
-    (live : accounted s member .nodeAdministrator = true) :
-    holds (restoreBy issuer s member) member .nodeAdministrator = true := by
+    (named : t ∈ restoring s member) (notOwed : owes s member t = false)
+    (live : accounted s member t = true) :
+    holds (restoreBy issuer s member) member t = true := by
   unfold restoreBy
   rw [if_pos (by simp [admitted, owing])]
-  simp only [holds, restorationStep, notOwed, live, Bool.not_true, Bool.or_false,
-    Bool.false_or, List.contains_iff_mem]
-  by_cases h : (⟨member, .nodeAdministrator⟩ : Held) ∈ s.held <;> simp [h]
+  simp only [holds, List.contains_iff_mem]
+  by_cases h : (⟨member, t⟩ : Held) ∈ s.held
+  · exact List.mem_append_left _ h
+  · refine List.mem_append_right _ (List.mem_map.mpr ⟨t, List.mem_filter.mpr ⟨named, ?_⟩, rfl⟩)
+    simp [h, restorationStep, notOwed, live]
 
-theorem restore_of_map {rs : List Receipt} {f : Receipt → Receipt} {member : String}
-    (keeps : ∀ r ∈ rs, (f r).member = r.member ∧ (r.restore = true → (f r).restore = true))
-    (owing : rs.any (fun r => r.restore && r.member == member) = true) :
-    (rs.map f).any (fun r => r.restore && r.member == member) = true := by
-  obtain ⟨r, mem, hr⟩ := List.any_eq_true.mp owing
-  simp only [Bool.and_eq_true, beq_iff_eq] at hr
-  have ⟨m, o⟩ := keeps r mem
-  refine List.any_eq_true.mpr ⟨f r, List.mem_map_of_mem _ mem, ?_⟩
-  simp [o hr.1, m, hr.2]
+/-- A receipt still names this particular relation for restoration. -/
+def repairs (rs : List Receipt) (member : String) (t : Tuple) : Prop :=
+  ∃ r ∈ rs, r.member = member ∧ r.restore = true ∧ t ∈ r.tuples
+
+theorem restore_of_map {rs : List Receipt} {f : Receipt → Receipt} {member : String} {t : Tuple}
+    (keeps : ∀ r ∈ rs, (f r).member = r.member ∧ (f r).tuples = r.tuples ∧
+      (r.restore = true → (f r).restore = true))
+    (owing : repairs rs member t) : repairs (rs.map f) member t := by
+  obtain ⟨r, mem, hm, hr, ht⟩ := owing
+  have ⟨m, ts, o⟩ := keeps r mem
+  exact ⟨f r, List.mem_map_of_mem _ mem, m.trans hm, o hr, ts.symm ▸ ht⟩
 
 /-- Every step that changes enrollment authority, with its actor where the
 actor decides what it may change. An approval's grant and an abandoned
@@ -1161,7 +1634,7 @@ approval run as the approver, which ACP admits only when it manages the
 relation (`approval`). An expiry runs as the Node, like the enrollment
 reconciliation's revocation. -/
 inductive Step where
-  | grant (request member : String)
+  | grant (request member : String) (want : List Tuple := derived)
   | independent (a : Held)
   | revoke (issuer : Standing) (request : String)
   | revokeMember (issuer : Standing) (member : String)
@@ -1172,7 +1645,7 @@ inductive Step where
   deriving DecidableEq, Repr
 
 def Step.apply (s : State) : Step → State
-  | .grant request member => Identity.EnrollmentGrant.grant s request member
+  | .grant request member want => Identity.EnrollmentGrant.grant s request member want
   | .independent a => grantOther s a
   | .revoke issuer request => revokeBy issuer s request
   | .revokeMember issuer member => revokeMemberBy issuer s member
@@ -1191,12 +1664,10 @@ theorem owed_of_map {rs : List Receipt} {f : Receipt → Receipt} {member : Stri
   refine List.any_eq_true.mpr ⟨f r, List.mem_map_of_mem _ mem, ?_⟩
   simp [o hr.1, m, hr.2]
 
-theorem owed_after_clearRestoreWhen {rs : List Receipt} {m member : String} (removes : Bool)
+theorem owed_after_clearRestoreWhen {rs : List Receipt} {m member : String} (removes : Tuple → Bool)
     (owed : rs.any (fun r => r.owed && r.member == member) = true) :
     (clearRestoreWhen removes rs m).any (fun r => r.owed && r.member == member) = true := by
-  cases removes
-  · exact owed
-  · exact owed_of_map (fun r _ => by by_cases h : r.member == m <;> simp [h]) owed
+  exact owed_of_map (fun r _ => by split <;> exact ⟨rfl, id⟩) owed
 
 theorem owed_after_withdraw {rs : List Receipt} {request member : String}
     (owed : rs.any (fun r => r.owed && r.member == member) = true) :
@@ -1214,25 +1685,40 @@ theorem owed_after_clear_of_other {rs : List Receipt} {other member : String}
   simp [hr.1, hr.2, ne]
 
 theorem owed_after_takeOver_of_other {rs : List Receipt} {other member : String}
+    {recorded : List Tuple}
     (differs : other ≠ member) (owed : rs.any (fun r => r.owed && r.member == member) = true) :
-    (takeOver rs other).any (fun r => r.owed && r.member == member) = true := by
+    (takeOver rs other recorded).any (fun r => r.owed && r.member == member) = true := by
   obtain ⟨r, mem, hr⟩ := List.any_eq_true.mp owed
   simp only [Bool.and_eq_true, beq_iff_eq] at hr
-  refine List.any_eq_true.mpr ⟨if r.member == other && r.owed then
-      { r with owed := false, restore := true } else r, List.mem_map_of_mem _ mem, ?_⟩
+  refine List.any_eq_true.mpr ⟨_, List.mem_map_of_mem _ mem, ?_⟩
   have ne : ¬ member = other := fun h => differs h.symm
   simp [hr.1, hr.2, ne]
 
-theorem owed_after_grant_of_other (s : State) (request other member : String)
+theorem owed_after_clearOwedRelation_of_other {rs : List Receipt} {other member : String}
+    {t : Tuple} (differs : other ≠ member)
+    (owed : rs.any (fun r => r.owed && r.member == member) = true) :
+    (clearOwedRelation rs other t).any (fun r => r.owed && r.member == member) = true := by
+  obtain ⟨r, mem, hr⟩ := List.any_eq_true.mp owed
+  simp only [Bool.and_eq_true, beq_iff_eq] at hr
+  refine List.any_eq_true.mpr ⟨if r.member == other && r.owed && r.tuples.contains t then
+      { r with owed := false } else r, List.mem_map_of_mem _ mem, ?_⟩
+  have ne : ¬ member = other := fun h => differs h.symm
+  simp [hr.1, hr.2, ne]
+
+theorem owed_after_grant_of_other (s : State) (request other member : String) (want : List Tuple)
     (differs : other ≠ member) (owed : owedFor s member = true) :
-    owedFor (grant s request other) member = true := by
+    owedFor (grant s request other want) member = true := by
   unfold grant
   split
+  · exact owed
   · split
-    · exact owed
-    · exact owed
-  · simp only [owedFor, List.any_cons]
-    rw [owed_after_takeOver_of_other differs owed, Bool.or_true]
+    · split
+      · split
+        · exact owed
+        · exact owed
+      · exact owed
+    · simp only [owedFor, List.any_cons]
+      rw [owed_after_takeOver_of_other differs owed, Bool.or_true]
 
 theorem owed_after_independent (s : State) (a : Held) (member : String)
     (owed : owedFor s member = true) : owedFor (grantIndependent s a) member = true := by
@@ -1252,8 +1738,9 @@ theorem owed_after_other_grant (s : State) (a : Held) (member : String)
     · exact owed
   · rename_i h
     rcases notAdministration with other | notAdmin
-    · exact owed_after_clear_of_other other owed
+    · exact owed_after_clearOwedRelation_of_other other owed
     · exact absurd h notAdmin
+  · exact owed_after_independent s a member owed
 
 theorem owed_after_revoke (s : State) (request member : String)
     (owed : owedFor s member = true) : owedFor (revoke s request) member = true := by
@@ -1269,7 +1756,7 @@ theorem owed_after_oweRevoke (s : State) (request member : String)
   · exact owed
   · rename_i r _
     exact owed_after_clearRestoreWhen _ (owed_of_map (fun x _ => by
-      by_cases h : x.request == request && administrationDue s r <;> simp [h])
+      by_cases h : x.request == request && relationDue s r <;> simp [h])
       (owed_after_withdraw owed))
 
 theorem owed_after_revokeMember (s : State) (issuer : Standing) (m member : String)
@@ -1288,13 +1775,13 @@ relation issues it or a new enrollment of the member takes it over. -/
 theorem owed_withdrawal_is_never_dropped (s : State) (member : String) (step : Step)
     (owed : owedFor s member = true) (gone : owedFor (step.apply s) member = false) :
     (∃ issuer, step = .settle issuer member ∧ withdrawAdmitted issuer = true) ∨
-      (∃ request, step = .grant request member) ∨
+      (∃ request want, step = .grant request member want) ∨
       step = .independent ⟨member, .nodeAdministrator⟩ := by
   cases step with
-  | grant request m =>
+  | grant request m want =>
       by_cases hm : m = member
-      · exact Or.inr (Or.inl ⟨request, by rw [hm]⟩)
-      · rw [Step.apply, owed_after_grant_of_other s request m member hm owed] at gone
+      · exact Or.inr (Or.inl ⟨request, want, by rw [hm]⟩)
+      · rw [Step.apply, owed_after_grant_of_other s request m member want hm owed] at gone
         exact absurd gone (by decide)
   | independent a =>
       by_cases deliberate : a.subject = member ∧ a.tuple = .nodeAdministrator
@@ -1367,11 +1854,11 @@ theorem node_withdrawal_keeps_administration (s : State) (member : String) (step
     unfold oweRevoke
     split
     · exact holding
-    · exact List.mem_filter.mpr ⟨holding, by simp⟩
+    · exact List.mem_filter.mpr ⟨holding, by simp [Tuple.relation]⟩
   · simp only [Step.apply, revokeMemberBy, refused, Bool.false_eq_true, if_false]
-    exact List.mem_filter.mpr ⟨holding, by simp [oweRevokeMember]⟩
+    exact List.mem_filter.mpr ⟨holding, by simp [Tuple.relation]⟩
   · simp only [Step.apply, revokeMemberBy, refused, Bool.false_eq_true, if_false]
-    exact List.mem_filter.mpr ⟨holding, by simp [oweRevokeMember]⟩
+    exact List.mem_filter.mpr ⟨holding, by simp [Tuple.relation]⟩
   · simp only [Step.apply, settle, refused, Bool.false_and, Bool.false_eq_true, if_false]
     exact holding
 
@@ -1379,16 +1866,17 @@ theorem node_withdrawal_keeps_administration (s : State) (member : String) (step
 step retires the receipt and owes the withdrawal: no state has one without
 the other. -/
 theorem owing_retires_and_owes_together (s : State) (request : String) (r : Receipt)
-    (live : liveReceipt s request = some r) (due : administrationDue s r = true)
+    (live : liveReceipt s request = some r) (due : relationDue s r = true)
     (holding : holds s r.member .nodeAdministrator = true) :
     liveReceipt (oweRevoke s request) request = none ∧ owedFor (oweRevoke s request) r.member = true ∧
       holds (oweRevoke s request) r.member .nodeAdministrator = true := by
   have ⟨mem, req, _⟩ := liveReceipt_spec live
   have unfolded : oweRevoke s request =
-      { held := s.held.filter (fun a => !(removedBy s r a && a.tuple != .nodeAdministrator))
-        receipts := clearRestoreWhen (administrationDue s r)
+      { held := s.held.filter (fun a =>
+          !(!a.tuple.relation && (removedBy s r a || (relationDue s r && removedByMembership s r.member a))))
+        receipts := clearRestoreWhen (fun t => removedBy s r ⟨r.member, t⟩)
           ((withdraw s.receipts request).map (fun x =>
-            if x.request == request && administrationDue s r then { x with owed := true } else x))
+            if x.request == request && relationDue s r then { x with owed := true } else x))
           r.member } := by
     unfold oweRevoke; rw [live]
   rw [unfolded]
@@ -1401,14 +1889,50 @@ theorem owing_retires_and_owes_together (s : State) (request : String) (r : Rece
     simp only [withdraw, List.mem_map] at hy
     obtain ⟨z, _, rfl⟩ := hy
     by_cases hz : z.request == request
-    · by_cases hd : administrationDue s r <;> simp [hz, hd]
+    · by_cases hd : relationDue s r <;> simp [hz, hd]
     · simp [hz]
   · refine owed_after_clearRestoreWhen _ ?_
     refine List.any_eq_true.mpr ⟨{ r with withdrawn := true, owed := true }, ?_, by simp⟩
     simp only [List.mem_map, withdraw]
     refine ⟨{ r with withdrawn := true }, ⟨r, mem, by simp [req]⟩, by simp [req, due]⟩
   · simp only [holds, List.contains_iff_mem] at holding ⊢
-    exact List.mem_filter.mpr ⟨holding, by simp⟩
+    exact List.mem_filter.mpr ⟨holding, by simp [Tuple.relation]⟩
+
+/-- While a member owes removal of a withdrawn document relation, `oweRevoke`
+leaves it holding no node permission any enrollment accounted for, preventing a
+surviving narrower receipt's permissions from activating the excess relation
+before settlement removes it. -/
+theorem no_effective_excess_authority_while_owed (s : State) (request p : String)
+    (r : Receipt) (live : liveReceipt s request = some r) (due : relationDue s r = true)
+    (acc : accounted s r.member (.permission p) = true) :
+    holds (oweRevoke s request) r.member (.permission p) = false := by
+  simp only [oweRevoke, live, holds, due, removedByMembership, Tuple.relation, Bool.not_false,
+    Bool.true_and, Bool.eq_false_iff, List.contains_iff_mem, List.mem_filter]
+  intro hc
+  simp only [accounted] at acc
+  simp [acc] at hc
+
+/-- Once settlement removes `member`'s owed relations and closes the owed
+receipts, every still-derived node permission accounted for by a surviving live
+receipt is held again. -/
+theorem settle_restores_surviving_permissions (s : State) (issuer : Standing) (member p : String)
+    (admitted : withdrawAdmitted issuer = true) (owed : owedFor s member = true)
+    (deriv : derivable (.permission p) = true)
+    (acc : accounted s member (.permission p) = true) :
+    holds (settle issuer s member) member (.permission p) = true := by
+  unfold settle
+  rw [if_pos (by simp [admitted, owed])]
+  set remaining := s.held.filter (fun a =>
+      !(a.subject == member && owes s member a.tuple && !accounted s member a.tuple))
+  simp only [holds, List.contains_iff_mem, List.mem_append, List.mem_map]
+  by_cases h : (⟨member, .permission p⟩ : Held) ∈ remaining
+  · exact Or.inl h
+  · refine Or.inr ⟨.permission p, List.mem_filter.mpr ⟨?_, by simp [h]⟩, rfl⟩
+    obtain ⟨r, mem, hr⟩ := List.any_eq_true.mp acc
+    simp only [accounts, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hr
+    rw [survivingPermissions, List.mem_dedup, List.mem_flatMap]
+    refine ⟨r, List.mem_filter.mpr ⟨mem, by simp [hr.1.1, hr.1.2]⟩, ?_⟩
+    exact List.mem_filter.mpr ⟨List.contains_iff_mem.mp hr.2, by simp [Tuple.relation, deriv]⟩
 
 /-- Owing the withdrawal still withdraws, at once, every node permission the
 receipt alone accounted for: what native node ACP gates the member on. -/
@@ -1422,7 +1946,7 @@ theorem owing_withdraws_every_permission (s : State) (request : String) (r : Rec
   intro hc
   simp only [List.contains_iff_mem, List.mem_filter] at hc recorded
   have hr := hc.2
-  simp [recorded, alone] at hr
+  simp [recorded, alone, Tuple.relation] at hr
 
 /-- A membership revocation the Node finds due owes the withdrawal of the
 member's administration on its retired receipts and withdraws every node
@@ -1450,30 +1974,74 @@ theorem an_owed_member_gains_no_node_permission (s : State) (member p : String)
     grantOther s ⟨member, .permission p⟩ = s := by
   simp [grantOther, permissionGrantAdmitted, owed]
 
-/-- A fresh enrollment grant of the member writes its receipt and closes the
-owed removal in one step, before it issues any tuple, so the permission rule
-admits its tuples. -/
+/-- An admitted fresh enrollment grant of the member writes its receipt and
+closes the owed removal in one step, before it issues any tuple, so the
+permission rule admits its tuples. -/
 theorem a_reapproval_closes_the_owed_removal_first (s : State) (request member : String)
+    (admitted : levelStep s request member derived = .admit)
     (fresh : s.receipts.any (·.request == request) = false) :
     owedFor (grant s request member) member = false := by
-  rw [grant, if_neg (by simp [fresh])]
+  rw [grant, if_neg (by simp [admitted]), if_neg (by simp [fresh])]
   simp only [owedFor, List.any_cons, takeOver, List.any_map, Bool.false_and, Bool.false_or]
   rw [List.any_eq_false]
-  intro r _
-  by_cases h : r.member == member <;> by_cases o : r.owed <;> simp_all
+  intro r mem
+  by_cases hm : (r.member == member) = true
+  · by_cases ho : r.owed = true
+    · have rels : r.tuples.all (fun t => !t.relation || (record s member derived).contains t) = true := by
+        rw [List.all_eq_true]
+        intro t ht
+        by_cases hrel : t.relation = true
+        · simp only [hrel, Bool.not_true, Bool.false_or]
+          have inWant : derived.contains t = true := by
+            unfold levelStep at admitted
+            split at admitted
+            · cases admitted
+            · split at admitted
+              · cases admitted
+              · rename_i noSettle
+                rw [← Bool.not_eq_false]
+                intro absent
+                apply noSettle
+                refine List.any_eq_true.mpr ⟨r, mem, ?_⟩
+                simp only [hm, ho, Bool.true_and, Bool.true_or, Bool.and_true]
+                exact List.any_eq_true.mpr ⟨t, ht, by simp only [hrel, absent, Bool.not_false, Bool.and_self]⟩
+          have isOwed : owes s member t = true := by
+            simp only [owes, hrel, Bool.true_and]
+            exact List.any_eq_true.mpr ⟨r, mem, by simp [hm, ho, ht]⟩
+          simp [record, independent, isOwed, List.contains_iff_mem.mp inWant]
+        · simp [Bool.eq_false_iff.mpr hrel]
+      simp only [Function.comp_apply, hm, ho, rels, Bool.and_self, if_true, Bool.false_and]
+      exact Bool.false_ne_true
+    · have hof : r.owed = false := Bool.eq_false_iff.mpr ho
+      simp [hm, hof]
+  · have hne : r.member ≠ member := fun h => hm (beq_iff_eq.mpr h)
+    simp [hne]
 
 /-- A deliberate grant of the relation by a manager closes the owed removal,
 so a later settlement keeps the relation. -/
 theorem a_deliberate_grant_closes_the_owed_removal (s : State) (member : String) :
-    owedFor (grantOther s ⟨member, .nodeAdministrator⟩) member = false ∧
-      settle .owner (grantOther s ⟨member, .nodeAdministrator⟩) member =
-        grantOther s ⟨member, .nodeAdministrator⟩ := by
-  have closed : owedFor (grantOther s ⟨member, .nodeAdministrator⟩) member = false := by
-    simp only [grantOther, owedFor, clearOwed, List.any_map]
+    owes (grantOther s ⟨member, .nodeAdministrator⟩) member .nodeAdministrator = false ∧
+      holds (settle .owner (grantOther s ⟨member, .nodeAdministrator⟩) member) member
+        .nodeAdministrator = true := by
+  have closed : owes (grantOther s ⟨member, .nodeAdministrator⟩) member .nodeAdministrator =
+      false := by
+    simp only [grantOther, owes, clearOwedRelation, List.any_map, Tuple.relation, Bool.true_and]
     rw [List.any_eq_false]
     intro r _
-    by_cases h : r.member == member <;> simp_all
-  exact ⟨closed, by simp [settle, closed]⟩
+    by_cases h : r.member == member <;> by_cases o : r.owed <;>
+      by_cases c : r.tuples.contains .nodeAdministrator <;> simp_all
+  have held : holds (grantOther s ⟨member, .nodeAdministrator⟩) member .nodeAdministrator =
+      true := by
+    simp only [holds, grantOther, grantIndependent]
+    split
+    · assumption
+    · simp
+  refine ⟨closed, ?_⟩
+  unfold settle
+  split
+  · simp only [holds, List.contains_iff_mem] at held ⊢
+    exact List.mem_append_left _ (List.mem_filter.mpr ⟨held, by simp [closed]⟩)
+  · exact held
 
 /-- An expired member holds no node permission its grants alone accounted
 for, from the moment of the expiry. -/
@@ -1486,7 +2054,7 @@ theorem expiry_withdraws_every_permission (s : State) (member p : String)
   rw [Bool.eq_false_iff]
   intro h
   simp only [accounted] at accountedFor
-  simp [List.contains_iff_mem, List.mem_filter, accountedFor] at h
+  simp [List.contains_iff_mem, List.mem_filter, accountedFor, Tuple.relation] at h
 
 /-- An expiry owes the administration removal like a revocation; a renewal
 approved after it is a fresh enrollment and takes the removal over. -/
@@ -1498,30 +2066,18 @@ theorem expiry_owes_administration_and_a_later_renewal_takes_it_over :
   native_decide
 
 
-theorem restore_after_takeOver {rs : List Receipt} {m member : String}
-    (owing : rs.any (fun r => r.restore && r.member == member) = true) :
-    (takeOver rs m).any (fun r => r.restore && r.member == member) = true := by
-  unfold takeOver
-  exact restore_of_map (fun r _ => by by_cases h : (r.member == m && r.owed) = true <;> simp [h])
-    owing
-
-theorem restore_after_clear_of_other {rs : List Receipt} {m member : String}
-    (other : m ≠ member) (owing : rs.any (fun r => r.restore && r.member == member) = true) :
-    (clearRestore rs m).any (fun r => r.restore && r.member == member) = true := by
-  obtain ⟨r, mem, hr⟩ := List.any_eq_true.mp owing
-  simp only [Bool.and_eq_true, beq_iff_eq] at hr
-  refine List.any_eq_true.mpr ⟨if r.member == m then { r with restore := false } else r,
-    List.mem_map_of_mem _ mem, ?_⟩
-  have ne : ¬ member = m := fun h => other h.symm
-  simp [hr.1, hr.2, ne]
-
-theorem restore_after_clearRestoreWhen {rs : List Receipt} {m member : String} {removes : Bool}
-    (kept : m ≠ member ∨ removes = false)
-    (owing : rs.any (fun r => r.restore && r.member == member) = true) :
-    (clearRestoreWhen removes rs m).any (fun r => r.restore && r.member == member) = true := by
-  cases removes
-  · exact owing
-  · exact restore_after_clear_of_other (kept.resolve_right (by decide)) owing
+theorem restore_after_clearRestoreWhen {rs : List Receipt} {m member : String}
+    {t : Tuple} {removes : Tuple → Bool} (rel : t.relation = true)
+    (survives : m = member → removes t = false) (owing : repairs rs member t) :
+    repairs (clearRestoreWhen removes rs m) member t := by
+  obtain ⟨r, mem, hm, hr, ht⟩ := owing
+  refine ⟨_, List.mem_map_of_mem _ mem, ?_⟩
+  split
+  · rename_i hc
+    simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true',
+      beq_iff_eq] at hc
+    exact absurd ((hc.2 t ht).resolve_left (by simp [rel])) (by simp [survives (hc.1.1.symm.trans hm)])
+  · exact ⟨hm, hr, ht⟩
 
 /-- A withdrawn receipt never accounts again, whatever else a write changes. -/
 theorem unaccounted_of_map {rs : List Receipt} {f : Receipt → Receipt} {member : String}
@@ -1540,24 +2096,6 @@ theorem unaccounted_of_map {rs : List Receipt} {f : Receipt → Receipt} {member
     exact fun c => h ⟨c.1.2, c.2⟩
   · simp [accounts, w hw]
 
-/-- Once the administration withdrawal of a request is due, no live receipt
-accounts for the relation after it. -/
-theorem due_leaves_the_relation_unaccounted (s : State) (issuer : Standing) (request : String)
-    (r : Receipt) (live : liveReceipt s request = some r) (due : administrationDue s r = true) :
-    accounted (revokeBy issuer s request) r.member .nodeAdministrator = false := by
-  have ⟨_, req, _⟩ := liveReceipt_spec live
-  have alone : (withdraw s.receipts request).any (accounts · r.member .nodeAdministrator) =
-      false := by
-    simp only [administrationDue, removedBy, req, Bool.and_eq_true, Bool.not_eq_true'] at due
-    exact due.2
-  unfold revokeBy
-  split
-  · simp only [revoke, live, accounted, any_accounts_clearRestoreWhen]
-    exact alone
-  · simp only [oweRevoke, live, accounted, any_accounts_clearRestoreWhen]
-    exact unaccounted_of_map (fun x => by
-      by_cases h : x.request == request && administrationDue s r <;> simp [h]) alone
-
 theorem membership_revocation_leaves_the_relation_unaccounted (s : State) (issuer : Standing)
     (member : String) (t : Tuple) :
     accounted (revokeMemberBy issuer s member) member t = false := by
@@ -1570,119 +2108,141 @@ theorem membership_revocation_leaves_the_relation_unaccounted (s : State) (issue
     by_cases h : r.member = member <;> simp [Function.comp, accounts, h]
 
 theorem restoration_after_membership_revocation (s : State) (issuer : Standing)
-    (m member : String) (owing : restorationOwed s member = true) :
-    restorationOwed (revokeMemberBy issuer s m) member = true ∨
-      accounted (revokeMemberBy issuer s m) member .nodeAdministrator = false := by
-  by_cases hm : m = member
-  · subst hm
-    exact Or.inr (membership_revocation_leaves_the_relation_unaccounted s issuer m _)
-  · left
-    unfold revokeMemberBy
-    split
-    · exact restore_after_clearRestoreWhen (Or.inl hm)
-        (restore_of_map (fun r _ => by by_cases h : r.member == m <;> simp [h]) owing)
-    · exact restore_after_clearRestoreWhen (Or.inl hm)
-        (restore_of_map (fun r _ => by by_cases h : r.member == m <;> simp [h]) owing)
+    (m member : String) (t : Tuple) (rel : t.relation = true) (owing : repairs s.receipts member t)
+    (still : accounted (revokeMemberBy issuer s m) member t = true) :
+    repairs (revokeMemberBy issuer s m).receipts member t := by
+  have other : m ≠ member := by
+    intro hm
+    subst hm
+    rw [membership_revocation_leaves_the_relation_unaccounted] at still
+    cases still
+  unfold revokeMemberBy
+  split
+  · exact restore_after_clearRestoreWhen rel (fun h => absurd h other)
+      (restore_of_map (fun r _ => by by_cases h : r.member == m <;> simp [h]) owing)
+  · exact restore_after_clearRestoreWhen rel (fun h => absurd h other)
+      (restore_of_map (fun r _ => by by_cases h : r.member == m <;> simp [h]) owing)
 
 theorem restoration_after_revocation (s : State) (issuer : Standing) (request member : String)
-    (owing : restorationOwed s member = true) :
-    restorationOwed (revokeBy issuer s request) member = true ∨
-      accounted (revokeBy issuer s request) member .nodeAdministrator = false := by
+    (t : Tuple) (rel : t.relation = true) (owing : repairs s.receipts member t)
+    (still : accounted (revokeBy issuer s request) member t = true) :
+    repairs (revokeBy issuer s request).receipts member t := by
   cases live : liveReceipt s request with
   | none =>
-      left
       unfold revokeBy
       split
       · simpa [revoke, live] using owing
       · simpa [oweRevoke, live] using owing
   | some r =>
-      by_cases cleared : r.member = member ∧ administrationDue s r = true
-      · right
-        rw [← cleared.1]
-        exact due_leaves_the_relation_unaccounted s issuer request r live cleared.2
-      · have kept : r.member ≠ member ∨ administrationDue s r = false := by
-          by_cases h : r.member = member
-          · exact Or.inr (Bool.eq_false_iff.mpr fun d => cleared ⟨h, d⟩)
-          · exact Or.inl h
-        have retired : (withdraw s.receipts request).any
-            (fun r => r.restore && r.member == member) = true :=
-          restore_of_map (fun r _ => by by_cases h : r.request == request <;> simp [h]) owing
-        left
-        unfold revokeBy
-        split
-        · simp only [revoke, live]
-          exact restore_after_clearRestoreWhen kept retired
-        · simp only [oweRevoke, live]
-          exact restore_after_clearRestoreWhen kept (restore_of_map (fun x _ => by
-            by_cases h : x.request == request && administrationDue s r <;> simp [h]) retired)
+      have retired : repairs (withdraw s.receipts request) member t :=
+        restore_of_map (fun x _ => by by_cases h : x.request == request <;> simp [h]) owing
+      have survives : r.member = member → removedBy s r ⟨r.member, t⟩ = false := by
+        intro hm
+        have req := (liveReceipt_spec live).2.1
+        have kept : (withdraw s.receipts request).any (accounts · member t) = true := by
+          by_contra gone
+          have no := Bool.eq_false_iff.mpr (fun h => gone h)
+          unfold revokeBy at still
+          split at still
+          · simp only [revoke, live, accounted, any_accounts_clearRestoreWhen, no] at still
+            cases still
+          · simp only [oweRevoke, live, accounted, any_accounts_clearRestoreWhen] at still
+            rw [unaccounted_of_map (fun x => by
+              by_cases h : x.request == request && relationDue s r <;> simp [h]) no] at still
+            cases still
+        simp [removedBy, req, hm, kept]
+      unfold revokeBy
+      split
+      · simp only [revoke, live]
+        exact restore_after_clearRestoreWhen rel survives retired
+      · simp only [oweRevoke, live]
+        exact restore_after_clearRestoreWhen rel survives (restore_of_map (fun x _ => by
+          by_cases h : x.request == request && relationDue s r <;> simp [h]) retired)
 
-/-- An owed restoration is never dropped while a live receipt accounts for the
-relation: it stays owed until a pass of a manager of the relation closes it
-(`restorationStep`) or a withdrawal leaves the relation unaccounted for,
-whatever else happens meanwhile. So an approved member whose relation a
-settlement removed is restored or still owed its restoration, never silently
-left without it. -/
-theorem restoration_is_never_dropped (s : State) (member : String) (step : Step)
-    (owing : restorationOwed s member = true)
-    (gone : restorationOwed (step.apply s) member = false) :
-    (∃ issuer, step = .restore issuer member ∧ withdrawAdmitted issuer = true) ∨
-      accounted (step.apply s) member .nodeAdministrator = false := by
+/-- A repair for a specific relation stays owed while that same relation is
+accounted for, unless an admitted manager runs the restoration pass. -/
+theorem restoration_is_never_dropped (s : State) (member : String) (t : Tuple) (step : Step)
+    (rel : t.relation = true) (owing : repairs s.receipts member t)
+    (still : accounted (step.apply s) member t = true) :
+    repairs (step.apply s).receipts member t ∨
+      ∃ issuer, step = .restore issuer member ∧ withdrawAdmitted issuer = true := by
   by_cases exception : ∃ issuer, step = .restore issuer member ∧ withdrawAdmitted issuer = true
-  · exact Or.inl exception
-  right
-  by_contra still
-  have kept : restorationOwed (step.apply s) member = true := by
-    cases step with
-    | grant request m =>
-        simp only [Step.apply, grant]
-        split
+  · exact Or.inr exception
+  left
+  cases step with
+  | grant request m want =>
+      simp only [Step.apply, grant]
+      split
+      · exact owing
+      · split
         · split
+          · split
+            · exact owing
+            · exact owing
           · exact owing
-          · exact owing
-        · simp only [restorationOwed, List.any_cons]
-          rw [restore_after_takeOver owing, Bool.or_true]
-    | independent a =>
-        simp only [Step.apply, grantOther]
-        split
-        · split
-          · simp only [grantIndependent]; split <;> exact owing
-          · exact owing
-        · exact restore_of_map
-            (fun r _ => by by_cases h : r.member == a.subject <;> simp [h]) owing
-    | revoke issuer request =>
-        exact (restoration_after_revocation s issuer request member owing).resolve_right still
-    | revokeMember issuer m =>
-        exact (restoration_after_membership_revocation s issuer m member owing).resolve_right still
-    | expire m =>
-        exact (restoration_after_membership_revocation s nodeStanding m member owing).resolve_right
-          still
-    | abandon request =>
-        simp only [Step.apply, restorationOwed, abandon_keeps_receipts]; exact owing
-    | settle issuer m =>
-        simp only [Step.apply, settle]
-        split
-        · exact restore_of_map (fun r _ => by by_cases h : r.member == m <;> simp [h]) owing
+        · obtain ⟨r, mem, hr⟩ := restore_of_map
+            (f := fun x => if x.member == m && x.owed &&
+                x.tuples.all (fun u => !u.relation || (record s m want).contains u)
+              then { x with owed := false, restore := true } else x)
+            (fun x _ => by dsimp only; split <;> simp_all) owing
+          exact ⟨r, List.mem_cons_of_mem _ mem, hr⟩
+  | independent a =>
+      simp only [Step.apply, grantOther]
+      split
+      · split
+        · simp only [grantIndependent]; split <;> exact owing
         · exact owing
-    | restore issuer m =>
-        have closing : ¬ (m = member ∧ withdrawAdmitted issuer = true) :=
-          fun ⟨h, admitted⟩ => exception ⟨issuer, by rw [h], admitted⟩
-        simp only [Step.apply, restoreBy]
-        split
-        · rename_i hif
-          have admitted : withdrawAdmitted issuer = true := by
-            simp only [Bool.and_eq_true] at hif; exact hif.1
-          exact restore_after_clear_of_other (fun h => closing ⟨h, admitted⟩) owing
-        · exact owing
-  rw [kept] at gone
-  exact absurd gone (by decide)
+      · exact restore_of_map (fun r _ => by split <;> simp) owing
+      · simp only [grantIndependent]; split <;> exact owing
+  | revoke issuer request =>
+      exact restoration_after_revocation s issuer request member t rel owing still
+  | revokeMember issuer m =>
+      exact restoration_after_membership_revocation s issuer m member t rel owing still
+  | expire m =>
+      exact restoration_after_membership_revocation s nodeStanding m member t rel owing still
+  | abandon request =>
+      simp only [Step.apply, abandon_keeps_receipts]; exact owing
+  | settle issuer m =>
+      simp only [Step.apply, settle]
+      split
+      · exact restore_of_map (fun r _ => by by_cases h : r.member == m <;> simp [h]) owing
+      · exact owing
+  | restore issuer m =>
+      simp only [Step.apply, restoreBy]
+      split
+      · rename_i hif
+        have admitted : withdrawAdmitted issuer = true := by
+          simp only [Bool.and_eq_true] at hif; exact hif.1
+        have other : m ≠ member := fun h => exception ⟨issuer, by rw [h], admitted⟩
+        obtain ⟨r, mem, hm, hr, ht⟩ := owing
+        refine ⟨_, List.mem_map_of_mem _ mem, ?_⟩
+        simp [hm, hr, ht, Ne.symm other]
+      · exact owing
 
+/-- A member ends one level before another level narrows it, and an operator
+approval may widen a participant. -/
+theorem levels_change_only_by_widening_or_ending :
+    let participant := (Level.participant ["a"]).tuples
+    let wider := (Level.participant ["a", "b"]).tuples
+    let independent := grantIndependent fresh ⟨"member", .agentInvoker "a"⟩
+    levelStep (grant fresh "1" "member") "2" "member" participant = .revokeFirst ∧
+    levelStep (grant fresh "1" "member" participant) "2" "member" derived = .admit ∧
+    levelStep (grant fresh "1" "member" participant) "1" "member" derived = .differs ∧
+    levelStep (grant fresh "1" "member" participant) "1" "member" wider = .differs ∧
+    levelStep (grant independent "1" "member" participant) "1" "member" participant = .admit ∧
+    levelStep (grant fresh "1" "member" participant) "2" "member" wider = .admit ∧
+    levelStep (grant fresh "1" "member" wider) "2" "member" participant = .revokeFirst ∧
+    levelStep (oweRevokeMember (grant fresh "1" "member") "member") "2" "member" participant =
+      .settleFirst ∧
+    levelStep (revokeMember (grant fresh "1" "member") "member") "2" "member" participant =
+      .admit := by native_decide
 /-! ### A withdrawn relation stays withdrawn -/
 
 /-- `member` has no claim on `t`: no live receipt accounts for it, and the
-member holds it only as a Node administration whose removal is owed. -/
+member holds it only as a relation whose removal is owed. -/
 def Withdrawn (s : State) (member : String) (t : Tuple) : Prop :=
   accounted s member t = false ∧
-    (holds s member t = true → t = .nodeAdministrator ∧ owedFor s member = true)
+    (holds s member t = true → owes s member t = true)
 
 /-- A step that gives a member authority it is not accounted for: an approval,
 or a grant from outside any enrollment. -/
@@ -1695,6 +2255,28 @@ theorem holds_of_filter {s : State} {p : Held → Bool} {rs : List Receipt} {mem
     holds s member t = true := by
   simp only [holds, List.contains_iff_mem, List.mem_filter] at h ⊢
   exact h.1
+
+theorem owes_after_map {s : State} {member : String} {t : Tuple}
+    {rs : List Receipt} {held : List Held}
+    (keeps : ∀ r ∈ s.receipts, r.owed = true → r.member = member → ∃ x ∈ rs,
+      x.owed = true ∧ x.member = r.member ∧ x.tuples = r.tuples)
+    (owing : owes s member t = true) : owes ⟨held, rs⟩ member t = true := by
+  obtain ⟨rel, h⟩ := Bool.and_eq_true_iff.mp owing
+  obtain ⟨r, mem, hr⟩ := List.any_eq_true.mp h
+  simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at hr
+  obtain ⟨x, hx, ox, mx, tx⟩ := keeps r mem hr.1.1 hr.1.2
+  exact Bool.and_eq_true_iff.mpr ⟨rel, List.any_eq_true.mpr ⟨x, hx, by simp [ox, mx, tx, hr.1.2, hr.2]⟩⟩
+
+theorem owes_after_clearRestoreWhen {s : State} {member : String} {t : Tuple}
+    {rs : List Receipt} {held : List Held} {removes : Tuple → Bool} {m : String}
+    (keeps : ∀ r ∈ s.receipts, r.owed = true → r.member = member → ∃ x ∈ rs,
+      x.owed = true ∧ x.member = r.member ∧ x.tuples = r.tuples)
+    (owing : owes s member t = true) : owes ⟨held, clearRestoreWhen removes rs m⟩ member t = true := by
+  apply owes_after_map _ owing
+  intro r mem o hm
+  obtain ⟨x, hx, ox, mx, tx⟩ := keeps r mem o hm
+  refine ⟨_, List.mem_map_of_mem _ hx, ?_⟩
+  split <;> exact ⟨ox, mx, tx⟩
 
 theorem withdrawn_after_revocation (s : State) (issuer : Standing) (request member : String)
     (t : Tuple) (h : Withdrawn s member t) : Withdrawn (revokeBy issuer s request) member t := by
@@ -1713,7 +2295,13 @@ theorem withdrawn_after_revocation (s : State) (issuer : Standing) (request memb
         split
         · exact id
         · exact holds_of_filter
-      exact ⟨(h.2 before).1, owed_after_revoke s request member (h.2 before).2⟩
+      unfold revoke
+      split
+      · exact h.2 before
+      · apply owes_after_clearRestoreWhen _ (h.2 before)
+        intro r mem o _
+        refine ⟨_, List.mem_map_of_mem _ mem, ?_⟩
+        split <;> exact ⟨o, rfl, rfl⟩
   · refine ⟨?_, fun holding => ?_⟩
     · unfold oweRevoke
       split
@@ -1721,14 +2309,20 @@ theorem withdrawn_after_revocation (s : State) (issuer : Standing) (request memb
       · rename_i r _
         simp only [accounted, any_accounts_clearRestoreWhen]
         exact unaccounted_of_map (fun x => by
-          by_cases h : x.request == request && administrationDue s r <;> simp [h]) retired
+          by_cases h : x.request == request && relationDue s r <;> simp [h]) retired
     · have before : holds s member t = true := by
         revert holding
         unfold oweRevoke
         split
         · exact id
         · exact holds_of_filter
-      exact ⟨(h.2 before).1, owed_after_oweRevoke s request member (h.2 before).2⟩
+      unfold oweRevoke
+      split
+      · exact h.2 before
+      · apply owes_after_clearRestoreWhen _ (h.2 before)
+        intro r mem o _
+        refine ⟨_, List.mem_map_of_mem _ (List.mem_map_of_mem _ mem), ?_⟩
+        split <;> split <;> simp [o]
 
 theorem withdrawn_after_membership_revocation (s : State) (issuer : Standing)
     (m member : String) (t : Tuple) (h : Withdrawn s member t) :
@@ -1746,7 +2340,16 @@ theorem withdrawn_after_membership_revocation (s : State) (issuer : Standing)
       split
       · exact holds_of_filter
       · exact holds_of_filter
-    exact ⟨(h.2 before).1, owed_after_revokeMember s issuer m member (h.2 before).2⟩
+    unfold revokeMemberBy
+    split
+    · apply owes_after_clearRestoreWhen _ (h.2 before)
+      intro r mem o _
+      refine ⟨_, List.mem_map_of_mem _ mem, ?_⟩
+      split <;> exact ⟨o, rfl, rfl⟩
+    · apply owes_after_clearRestoreWhen _ (h.2 before)
+      intro r mem o _
+      refine ⟨_, List.mem_map_of_mem _ mem, ?_⟩
+      split <;> simp [o]
 
 theorem withdrawn_after_settlement (s : State) (issuer : Standing) (m member : String)
     (t : Tuple) (h : Withdrawn s member t) : Withdrawn (settle issuer s m) member t := by
@@ -1754,13 +2357,27 @@ theorem withdrawn_after_settlement (s : State) (issuer : Standing) (m member : S
   split
   · refine ⟨?_, fun holding => ?_⟩
     · exact unaccounted_of_map (fun r => by by_cases h : r.member == m <;> simp [h]) h.1
-    · have before := h.2 (holds_of_filter holding)
-      refine ⟨before.1, ?_⟩
+    · have inRem : (⟨member, t⟩ : Held) ∈ s.held.filter (fun a =>
+          !(a.subject == m && owes s m a.tuple && !accounted s m a.tuple)) := by
+        simp only [holds, List.contains_iff_mem, List.mem_append, List.mem_map] at holding
+        refine holding.resolve_right fun ⟨u, hu, he⟩ => ?_
+        simp only [Held.mk.injEq] at he
+        rcases he with ⟨rfl, rfl⟩
+        have hsurv := (List.mem_filter.mp hu).1
+        rw [survivingPermissions, List.mem_dedup, List.mem_flatMap] at hsurv
+        obtain ⟨r, hr, ht⟩ := hsurv
+        simp only [List.mem_filter, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hr ht
+        have acc : accounted s r.member u = true :=
+          List.any_eq_true.mpr ⟨r, hr.1, by simp [accounts, hr.2.1, ht.1]⟩
+        rw [hr.2.2, h.1] at acc
+        cases acc
+      have before := h.2 (List.contains_iff_mem.mpr (List.mem_filter.mp inRem).1)
       by_cases hm : m = member
       · subst hm
-        rw [before.1] at holding
-        simp [holds, List.contains_iff_mem, List.mem_filter] at holding
-      · exact owed_after_clear_of_other hm before.2
+        simp [List.mem_filter, before, h.1] at inRem
+      · apply owes_after_map _ before
+        intro r mem o rm
+        exact ⟨_, List.mem_map_of_mem _ mem, by simp [o, rm, Ne.symm hm]⟩
   · exact h
 
 theorem withdrawn_after_restoration (s : State) (issuer : Standing) (m member : String)
@@ -1770,19 +2387,16 @@ theorem withdrawn_after_restoration (s : State) (issuer : Standing) (m member : 
   · refine ⟨?_, fun holding => ?_⟩
     · exact unaccounted_of_map (fun r => by by_cases h : r.member == m <;> simp [h]) h.1
     · have before : holds s member t = true := by
-        revert holding
-        split
-        · rename_i step
-          have live := restoration_needs_a_live_receipt _ _ _ step
-          intro holding
-          simp only [holds, List.contains_iff_mem, List.mem_append, List.mem_singleton,
-            Held.mk.injEq] at holding ⊢
-          refine holding.resolve_right fun ⟨hm, ht⟩ => ?_
-          rw [← hm, ← ht, h.1] at live
-          exact absurd live (by decide)
-        · exact id
-      exact ⟨(h.2 before).1, owed_of_map
-        (fun r _ => by by_cases h : r.member == m <;> simp [h]) (h.2 before).2⟩
+        simp only [holds, List.contains_iff_mem, List.mem_append, List.mem_map] at holding ⊢
+        refine holding.resolve_right fun ⟨u, hu, he⟩ => ?_
+        have live := restoration_needs_a_live_receipt _ _ _ (beq_iff_eq.mp (List.mem_filter.mp hu).2)
+        cases he
+        rw [h.1] at live
+        exact absurd live (by decide)
+      apply owes_after_map _ (h.2 before)
+      intro r mem o _
+      refine ⟨_, List.mem_map_of_mem _ mem, ?_⟩
+      split <;> exact ⟨o, rfl, rfl⟩
   · exact h
 
 /-- Without a step that gives authority, a withdrawn tuple stays withdrawn:
@@ -1814,8 +2428,8 @@ theorem withdrawn_stays_withdrawn (s : State) (member : String) (t : Tuple) (ste
             split
             · exact id
             · exact holds_of_filter
-          exact ⟨(h.2 before).1, by
-            simp only [Step.apply, owedFor, abandon_keeps_receipts]; exact (h.2 before).2⟩
+          simp only [Step.apply, owes, abandon_keeps_receipts]
+          exact h.2 before
       | settle issuer m => exact withdrawn_after_settlement s issuer m member t h
       | restore issuer m => exact withdrawn_after_restoration s issuer m member t h
 
@@ -1838,17 +2452,18 @@ theorem revocation_withdraws (s : State) (issuer : Standing) (request : String) 
   · refine ⟨?_, fun holding => ?_⟩
     · simp only [oweRevoke, live, accounted, any_accounts_clearRestoreWhen]
       exact unaccounted_of_map (fun x => by
-        by_cases h : x.request == request && administrationDue s r <;> simp [h]) alone
-    · have administration : t = .nodeAdministrator := by
+        by_cases h : x.request == request && relationDue s r <;> simp [h]) alone
+    · have relation : t.relation = true := by
         simp only [oweRevoke, live, holds, List.contains_iff_mem, List.mem_filter, removed,
           Bool.true_and] at holding
         simpa using holding.2
-      subst administration
-      refine ⟨rfl, ?_⟩
-      have held : holds s r.member .nodeAdministrator = true := by
-        simp only [oweRevoke, live] at holding
-        exact holds_of_filter holding
-      exact (owing_retires_and_owes_together s request r live removed held).2.1
+      have due : relationDue s r = true :=
+        List.any_eq_true.mpr ⟨t, List.contains_iff_mem.mp recorded, by simp [relation, removed]⟩
+      simp only [oweRevoke, live, owes, relation, Bool.true_and, clearRestoreWhen, List.any_map]
+      simp only [withdraw, List.any_map]
+      refine List.any_eq_true.mpr ⟨r, (liveReceipt_spec live).1, ?_⟩
+      simp [Function.comp, req, due, recorded]
+      split <;> simp [List.contains_iff_mem.mp recorded]
 
 /-- Revoking a membership withdraws every tuple a live receipt of the member
 accounted for, whoever revokes it. -/
@@ -1864,39 +2479,41 @@ theorem membership_revocation_withdraws (s : State) (issuer : Standing) (member 
     exact fun h => absurd h (by decide)
   · intro holding
     simp only [accounted] at acc
-    have administration : t = .nodeAdministrator := by
+    have relation : t.relation = true := by
       simp only [oweRevokeMember, holds, removedByMembership, List.contains_iff_mem,
         List.mem_filter, acc, beq_self_eq_true, Bool.true_and] at holding
       simpa using holding.2
-    subst administration
-    refine ⟨rfl, ?_⟩
     obtain ⟨r, mem, hr⟩ := List.any_eq_true.mp acc
     have hm : r.member = member := by
       simp only [accounts, Bool.and_eq_true, beq_iff_eq] at hr; exact hr.1.2
-    refine owed_after_clearRestoreWhen _ (List.any_eq_true.mpr ⟨_, List.mem_map_of_mem _ mem, ?_⟩)
-    simp [hm, removedByMembership, acc, hr]
+    simp only [oweRevokeMember, owes, relation, Bool.true_and, clearRestoreWhen, List.any_map]
+    refine List.any_eq_true.mpr ⟨r, mem, ?_⟩
+    have recorded := hr
+    simp only [accounts, Bool.and_eq_true, Bool.not_eq_true'] at recorded
+    simp [Function.comp, hm, recorded.1.1, List.any_eq_true.mpr ⟨t, List.contains_iff_mem.mp recorded.2, relation⟩]
+    split <;> simp [List.contains_iff_mem.mp recorded.2]
 
 /-- No sequence of steps after a revocation restores a revoked member's Node
 administration, whoever revoked it and whatever restoration was owed: until a
 new grant, the member holds the relation only while its removal is owed. -/
 theorem no_restoration_after_revocation (s : State) (issuer : Standing) (request : String)
     (r : Receipt) (live : liveReceipt s request = some r)
-    (due : administrationDue s r = true) (steps : List Step)
+    (due : removedBy s r ⟨r.member, .nodeAdministrator⟩ = true) (steps : List Step)
     (quiet : ∀ step ∈ steps, step.givesAuthority = false) :
     let after := steps.foldl Step.apply (revokeBy issuer s request)
-    holds after r.member .nodeAdministrator = true → owedFor after r.member = true := by
+    holds after r.member .nodeAdministrator = true → owes after r.member .nodeAdministrator = true := by
   have ⟨_, req, _⟩ := liveReceipt_spec live
-  simp only [administrationDue, removedBy, req, beq_self_eq_true, Bool.true_and,
+  simp only [removedBy, req, beq_self_eq_true, Bool.true_and,
     Bool.and_eq_true, Bool.not_eq_true'] at due
   exact fun holding => ((withdrawn_stays_withdrawn _ r.member .nodeAdministrator steps quiet
-    (revocation_withdraws s issuer request r live _ due.1 due.2)).2 holding).2
+    (revocation_withdraws s issuer request r live _ due.1 due.2)).2 holding)
 
 theorem no_restoration_after_membership_revocation (s : State) (issuer : Standing)
     (member : String) (acc : accounted s member .nodeAdministrator = true) (steps : List Step)
     (quiet : ∀ step ∈ steps, step.givesAuthority = false) :
     let after := steps.foldl Step.apply (revokeMemberBy issuer s member)
-    holds after member .nodeAdministrator = true → owedFor after member = true :=
+    holds after member .nodeAdministrator = true → owes after member .nodeAdministrator = true :=
   fun holding => ((withdrawn_stays_withdrawn _ member .nodeAdministrator steps quiet
-    (membership_revocation_withdraws s issuer member _ acc)).2 holding).2
+    (membership_revocation_withdraws s issuer member _ acc)).2 holding)
 
 end Identity.EnrollmentGrant

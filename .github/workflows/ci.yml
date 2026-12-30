@@ -1053,7 +1053,7 @@ jobs:
     runs-on: ${{ fromJSON(needs.plan.outputs.plan).runs_on.browser }}
     # The unit suite, the mobile interaction budgets and the browser shards
     # (gate.py BROWSER_SHARDS) the plan did not reuse. The job allows a cold
-    # browser install (30) plus the suite (25).
+    # browser install (35) plus the suite (25).
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -1075,99 +1075,16 @@ jobs:
       - name: Install workspace frontend dependencies
         run: npm ci
 
-      # A hosted runner is a fresh machine: install the browsers' system
-      # libraries as root. A self-hosted browser runner has them installed
-      # once by its operator (`npx playwright install-deps chromium webkit`)
-      # and keeps the browsers in its account's cache. On a hosted runner the
-      # apt download alone took 27 minutes from a slow Ubuntu mirror (run
-      # 44319819879), so the packages and the browsers are cached, keyed by
-      # the runner image, the Playwright version and the browsers a lane needs.
-      # The unit lane runs Vitest/jsdom only and needs no browser binaries.
-      - name: Select the browsers and their cache key
-        id: browsers
-        if: matrix.suite != 'unit'
-        env:
-          SUITE: ${{ matrix.suite }}
-        run: |
-          set -euo pipefail
-          if [[ "${SUITE}" == browser ]]; then browsers="chromium webkit"; else browsers="chromium"; fi
-          version="$(jq -r '.packages["node_modules/playwright"].version' package-lock.json)"
-          echo "list=${browsers}" >> "${GITHUB_OUTPUT}"
-          echo "key=${ImageOS:-self}-${ImageVersion:-self}-playwright-${version}-${browsers// /-}" >> "${GITHUB_OUTPUT}"
-
-      - name: Restore the browser packages and browsers
-        id: browser-cache
-        if: matrix.suite != 'unit' && runner.environment == 'github-hosted'
-        uses: actions/cache/restore@v5.0.5
-        with:
-          path: |
-            ~/.cache/ms-playwright
-            ~/.cache/apt-browser-archives
-          key: browsers-${{ steps.browsers.outputs.key }}
-
-      - name: Use the Ubuntu archive for browser system dependencies
-        if: matrix.suite != 'unit' && runner.environment == 'github-hosted'
-        run: |
-          sudo python3 - <<'PYTHON'
-          from pathlib import Path
-
-          for path in Path('/etc/apt').rglob('*'):
-              if not path.is_file():
-                  continue
-              if path.suffix not in {'.sources', '.list'} and path.name != 'apt-mirrors.txt':
-                  continue
-              original = path.read_text(encoding='utf-8')
-              updated = original
-              for scheme in ('http', 'https'):
-                  updated = updated.replace(
-                      f'{scheme}://azure.archive.ubuntu.com/ubuntu',
-                      'https://archive.ubuntu.com/ubuntu',
-                  )
-              if updated != original:
-                  path.write_text(updated, encoding='utf-8')
-                  print(f'Using the Ubuntu archive in {path}')
-          PYTHON
-          # Downloaded packages go to the cached directory, and a stalled
-          # mirror fails a request instead of holding the step.
-          mkdir -p "${HOME}/.cache/apt-browser-archives/partial"
-          printf '%s\n' \
-            "Dir::Cache::Archives \"${HOME}/.cache/apt-browser-archives\";" \
-            'APT::Keep-Downloaded-Packages "true";' \
-            'Acquire::http::Timeout "30";' 'Acquire::https::Timeout "30";' 'Acquire::Retries "3";' \
-            | sudo tee /etc/apt/apt.conf.d/90browser-dependencies >/dev/null
-
       # The mobile-perf lane drives Chromium; the journeys also need WebKit.
-      # Its own timeout keeps a slow install from spending the suite's time;
-      # the system packages download in parallel (install-browser-deps.sh),
-      # and a warm cache takes about a minute.
-      - name: Install Playwright browsers
+      # The unit lane runs Vitest/jsdom only and needs no browser binaries.
+      - name: Install the browsers
         if: matrix.suite != 'unit'
-        working-directory: apps/gents-desktop
-        timeout-minutes: 30
-        env:
-          HOSTED: ${{ runner.environment == 'github-hosted' }}
-          BROWSERS: ${{ steps.browsers.outputs.list }}
-        run: |
-          read -ra browsers <<< "${BROWSERS}"
-          if [[ "${HOSTED}" == true ]]; then
-            ../../.github/scripts/install-browser-deps.sh "${HOME}/.cache/apt-browser-archives" "${browsers[@]}"
-            # The cache saves as this user; apt may have written as root.
-            sudo chown -R "$(id -u):$(id -g)" "${HOME}/.cache/apt-browser-archives"
-          fi
-          npx playwright install "${browsers[@]}"
-
-      # Saved as soon as the install ends, even when it or a later step fails,
-      # so one runner's cold download warms the next run's.
-      - name: Save the browser packages and browsers
-        if: >-
-          always() && matrix.suite != 'unit' && runner.environment == 'github-hosted' &&
-          steps.browser-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5.0.5
+        timeout-minutes: 35
+        uses: ./.github/actions/test-browsers
         with:
-          path: |
-            ~/.cache/ms-playwright
-            ~/.cache/apt-browser-archives
-          key: browsers-${{ steps.browsers.outputs.key }}
+          browsers: ${{ matrix.suite == 'browser' && 'chromium webkit' || 'chromium' }}
+          # No later run can read what a merge queue entry saves.
+          save: ${{ github.event_name != 'merge_group' }}
 
       - name: Run the desktop ${{ matrix.suite }} suite
         timeout-minutes: 25
