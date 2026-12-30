@@ -408,6 +408,45 @@ async fn explain_surfaces_last_error_and_notes_no_rewind_without_contradiction()
         json!("2")
     );
 
+    set_observation("fired", "", Some(&doc2_id), 2).await?;
+    let lagging_cursor_fired = home
+        .user_access
+        .transact_readonly("test.trigger_explain.lagging_cursor_recorded_fire", |txn| {
+            let owner = node_did.as_str();
+            let doc2_id = doc2_id.as_str();
+            Box::pin(
+                async move { explain_trigger_in_txn(txn, owner, "work-trig", Some(doc2_id)).await },
+            )
+        })
+        .await?;
+    assert_eq!(
+        step(&lagging_cursor_fired, "cursor")["status"],
+        json!("not_checked"),
+        "{}",
+        lagging_cursor_fired.metadata
+    );
+    assert!(
+        step(&lagging_cursor_fired, "cursor")["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("checkpoint advancement is pending"),
+        "{}",
+        lagging_cursor_fired.metadata
+    );
+    assert!(
+        lagging_cursor_fired.answer.contains("recorded a fire")
+            && !lagging_cursor_fired.answer.starts_with("cursor:"),
+        "recorded fire must not be masked by lagging checkpoint: {}",
+        lagging_cursor_fired.answer
+    );
+    set_observation(
+        "fired",
+        "stale error from earlier",
+        Some("bae-other-doc"),
+        1,
+    )
+    .await?;
+
     agent_access
         .transact_write("test.trigger_explain.advance_cursor_2", |txn| {
             let owner = node_did.as_str();
@@ -843,7 +882,8 @@ async fn explain_reports_command_task_fire_without_blaming_acp() -> Result<()> {
         sched_explanation.answer
     );
     assert!(
-        sched_explanation.how_to_proceed.contains("CommandTaskRun")
+        sched_explanation.how_to_proceed.contains("last_run")
+            && !sched_explanation.how_to_proceed.contains("CommandTaskRun")
             && !sched_explanation
                 .how_to_proceed
                 .contains("request and session IDs")
@@ -852,6 +892,46 @@ async fn explain_reports_command_task_fire_without_blaming_acp() -> Result<()> {
                 .contains("AgentSession#reader"),
         "{}",
         sched_explanation.how_to_proceed
+    );
+
+    home.node_access()
+        .write(
+            "test.trigger_explain.cmd_sched_error",
+            &format!(
+                "mutation {{ update_Trigger(docID: \"{}\", input: {{ last_status: \"error\", last_error: \"host bash write access required\", fire_count: 1 }}) {{ _docID }} }}",
+                escape_graphql_string(sched_trigger_doc),
+            ),
+        )
+        .await?;
+    let sched_error_explanation = home
+        .user_access
+        .transact_readonly("test.trigger_explain.cmd_sched_error_explain", |txn| {
+            let owner = node_did.as_str();
+            Box::pin(
+                async move { explain_trigger_in_txn(txn, owner, "cmd-sched-trig", None).await },
+            )
+        })
+        .await?;
+    assert_eq!(
+        step(&sched_error_explanation, "materialization")["status"],
+        json!("failed"),
+        "{}",
+        sched_error_explanation.metadata
+    );
+    assert!(
+        sched_error_explanation
+            .answer
+            .contains("host bash write access required")
+            && !sched_error_explanation.answer.contains("is healthy"),
+        "rejected scheduled command trigger must report error, got: {}",
+        sched_error_explanation.answer
+    );
+    assert!(
+        sched_error_explanation
+            .how_to_proceed
+            .contains("Resolve the reported error"),
+        "{}",
+        sched_error_explanation.how_to_proceed
     );
 
     let event_task_rows = home
@@ -934,7 +1014,8 @@ async fn explain_reports_command_task_fire_without_blaming_acp() -> Result<()> {
             )
         })
         .await?;
-    assert_eq!(step(&explanation, "fire")["status"], json!("passed"));
+    assert_eq!(step(&explanation, "task")["status"], json!("failed"));
+    assert_eq!(step(&explanation, "fire")["status"], json!("failed"));
     assert_eq!(
         step(&explanation, "materialization")["status"],
         json!("not_checked")
@@ -944,16 +1025,12 @@ async fn explain_reports_command_task_fire_without_blaming_acp() -> Result<()> {
         json!("not_checked")
     );
     assert!(
-        explanation.answer.contains("command-task fire")
+        explanation.answer.starts_with("task:")
+            && explanation.answer.contains("not an event Trigger")
             && !explanation.answer.contains("ACP")
             && !explanation.how_to_proceed.contains("AgentSession#reader"),
-        "command task explanation must not blame ACP: {} | {}",
+        "event-triggered command task must be rejected, got: {} | {}",
         explanation.answer,
-        explanation.how_to_proceed
-    );
-    assert!(
-        explanation.how_to_proceed.contains("CommandTaskRun"),
-        "expected command-run log guidance, got: {}",
         explanation.how_to_proceed
     );
 
