@@ -441,3 +441,170 @@ async fn send_chat_message_answers_an_open_question_with_signed_evidence() {
     assert_eq!(view.answer, Some(answer));
     served.shutdown().await;
 }
+
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
+async fn a_refused_question_reply_does_not_block_subsequent_chat_messages_on_the_node() {
+    let served = served_desktop().await;
+    let node = served.node_did().to_owned();
+    let question_id = ask(
+        &served.core,
+        &served.runtime,
+        &served.agent,
+        "stale-question-session",
+    )
+    .await;
+    gents_session::session::question::withdraw(
+        &served.runtime.agent_access(&served.agent).await,
+        &question_id,
+    )
+    .await
+    .unwrap();
+
+    let refused = send_chat_message(
+        &served.core,
+        ChatSendRequest {
+            request_id: Some("stale-answer-req".into()),
+            client_did: Some(served.core.node_identity().did().to_owned()),
+            node_did: node.clone(),
+            agent_did: Some(served.agent.agent_did.clone()),
+            session_id: Some("stale-question-session".into()),
+            content: String::new(),
+            captured_context: None,
+            attachments: None,
+            delivery: None,
+            question_id: Some(question_id.clone()),
+            answer: Some(gents_protocol::question::QuestionResponse {
+                option_ids: vec!["blue".into()],
+                free_text: None,
+                skip: false,
+            }),
+            cwd: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    let bridge = gents_store::client_error::BridgeError::classify_transport_error(refused);
+    assert_eq!(
+        bridge.code,
+        gents_store::client_error::BridgeErrorCode::InvalidArgument,
+        "refused question reply should return a typed error: {bridge:?}"
+    );
+
+    let pending = gents_store::client_journal::outbox::pending(
+        served.core.journal_store(),
+        served.core.node_identity().did(),
+        &node,
+    )
+    .await
+    .unwrap();
+    assert!(
+        pending.is_empty(),
+        "refused question reply must not remain pending in outbox: {pending:?}"
+    );
+
+    let followup = send_chat_message(
+        &served.core,
+        ChatSendRequest {
+            request_id: Some("after-refused-question".into()),
+            client_did: Some(served.core.node_identity().did().to_owned()),
+            node_did: node.clone(),
+            agent_did: Some(served.agent.agent_did.clone()),
+            session_id: Some("stale-question-session".into()),
+            content: "Proceeding with a regular message".into(),
+            captured_context: None,
+            attachments: None,
+            delivery: None,
+            question_id: None,
+            answer: None,
+            cwd: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(followup.request_id, "after-refused-question");
+    assert!(matches!(
+        followup.publication,
+        crate::types::ChatPublication::Delivered
+    ));
+    served.shutdown().await;
+}
+
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
+async fn whitespace_question_id_keeps_ordinary_replay_binding_and_answer_requires_session_id() {
+    let served = served_desktop().await;
+    let node = served.node_did().to_owned();
+    let missing_session = send_chat_message(
+        &served.core,
+        ChatSendRequest {
+            request_id: Some("missing-session-answer".into()),
+            client_did: Some(served.core.node_identity().did().to_owned()),
+            node_did: node.clone(),
+            agent_did: Some(served.agent.agent_did.clone()),
+            session_id: None,
+            content: String::new(),
+            captured_context: None,
+            attachments: None,
+            delivery: None,
+            question_id: Some("q-1".into()),
+            answer: Some(gents_protocol::question::QuestionResponse {
+                option_ids: vec!["blue".into()],
+                free_text: None,
+                skip: false,
+            }),
+            cwd: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        missing_session
+            .to_string()
+            .contains("a session id is required to send an answer"),
+        "{missing_session:#}"
+    );
+
+    let first = send_chat_message(
+        &served.core,
+        ChatSendRequest {
+            request_id: Some("whitespace-qid".into()),
+            client_did: Some(served.core.node_identity().did().to_owned()),
+            node_did: node.clone(),
+            agent_did: Some(served.agent.agent_did.clone()),
+            session_id: Some("whitespace-session".into()),
+            content: "Original".into(),
+            captured_context: None,
+            attachments: None,
+            delivery: None,
+            question_id: None,
+            answer: None,
+            cwd: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(first.request_id, "whitespace-qid");
+
+    let spoofed = send_chat_message(
+        &served.core,
+        ChatSendRequest {
+            request_id: Some("whitespace-qid".into()),
+            client_did: Some(served.core.node_identity().did().to_owned()),
+            node_did: node.clone(),
+            agent_did: Some(served.agent.agent_did.clone()),
+            session_id: Some("whitespace-session".into()),
+            content: "Mutated content".into(),
+            captured_context: None,
+            attachments: None,
+            delivery: None,
+            question_id: Some("   ".into()),
+            answer: None,
+            cwd: None,
+        },
+    )
+    .await;
+    assert!(
+        spoofed.is_err(),
+        "whitespace-only question_id must not bypass ordinary_replay binding: {spoofed:?}"
+    );
+    served.shutdown().await;
+}

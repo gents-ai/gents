@@ -6,6 +6,17 @@ use gents_protocol::row::QuestionRow;
 
 use super::super::types::{QuestionObservation, QuestionObservationRequest, QuestionView};
 
+fn question_read_access(
+    core: &ClientRuntime,
+    node_did: &str,
+) -> Result<gents_store::config_client::ConfigAccess> {
+    core.operator_graphql(node_did)
+        .map(gents_store::config_client::ConfigAccess::Graphql)
+        .ok_or_else(|| {
+            anyhow::anyhow!("Connect this runtime before reading or answering questions.")
+        })
+}
+
 /// The question `question_id` read at its node, and whether it is settled
 /// there (Lean `ClientOptimisticSend.questionSettled`). A question the node
 /// no longer holds or lets this client read is `None`, never settled.
@@ -22,7 +33,7 @@ pub async fn observe_question(
         "a question is required"
     );
     let question = match gents_session::operations::question::get(
-        &core.operator_access(&request.node_did)?,
+        &question_read_access(core, &request.node_did)?,
         &request.question_id,
     )
     .await
@@ -52,17 +63,19 @@ pub(super) async fn prepare_question_reply(
         .map(str::trim)
         .filter(|id| !id.is_empty())
         .ok_or_else(|| anyhow::anyhow!("a question id is required to send an answer"))?;
+    let session_id = session_id
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| anyhow::anyhow!("a session id is required to send an answer"))?;
     let question = load_question_for_reply(core, node_did, question_id).await?;
     anyhow::ensure!(
         question.node_did == node_did,
         "question belongs to another runtime"
     );
-    if let Some(session_id) = session_id.map(str::trim).filter(|id| !id.is_empty()) {
-        anyhow::ensure!(
-            question.session_id.as_deref() == Some(session_id),
-            "question belongs to another session"
-        );
-    }
+    anyhow::ensure!(
+        question.session_id.as_deref() == Some(session_id),
+        "question belongs to another session"
+    );
     if let Some(agent_did) = agent_did.map(str::trim).filter(|id| !id.is_empty()) {
         anyhow::ensure!(
             question.reply_agent_did.as_deref() == Some(agent_did),
@@ -86,7 +99,7 @@ async fn load_question_for_reply(
     {
         return protocol_view_from_row(row);
     }
-    gents_session::operations::question::get(&core.operator_access(node_did)?, question_id)
+    gents_session::operations::question::get(&question_read_access(core, node_did)?, question_id)
         .await
         .map_err(gents_store::client_error::question_operation_failure)
 }

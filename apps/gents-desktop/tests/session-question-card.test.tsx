@@ -1,9 +1,11 @@
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   ChatSendRequest,
   ChatSendResult,
+  QuestionObservation,
+  QuestionObservationRequest,
   QuestionView,
 } from "@source-inc/gents-desktop-client";
 
@@ -46,10 +48,15 @@ function makeQuestion(overrides: Partial<QuestionView> = {}): QuestionView {
 
 function setupQuestionTest(
   questions: QuestionView[],
-  sendChatMessageImpl?: (request: ChatSendRequest) => Promise<ChatSendResult>,
+  options: {
+    sendChatMessage?: (request: ChatSendRequest) => Promise<ChatSendResult>;
+    observeQuestion?: (
+      request: QuestionObservationRequest,
+    ) => Promise<QuestionObservation | null>;
+  } = {},
 ) {
   const sendChatMessage = vi.fn(
-    sendChatMessageImpl ??
+    options.sendChatMessage ??
       (async (request: ChatSendRequest): Promise<ChatSendResult> => ({
         publication: "delivered",
         nodeDid: request.nodeDid,
@@ -58,16 +65,28 @@ function setupQuestionTest(
         agentDid: request.agentDid ?? "default",
       })),
   );
+  const observeQuestion = vi.fn(
+    options.observeQuestion ??
+      (async (
+        request: QuestionObservationRequest,
+      ): Promise<QuestionObservation | null> => {
+        const match = questions.find((q) => q.questionId === request.questionId);
+        return match ? { question: match, terminal: false } : null;
+      }),
+  );
   const fetchDesktopSnapshot = vi.fn(
     async () => app.stores.client.getState().snapshot!,
   );
   const fetchSessionSnapshot = vi.fn(async () => null);
+  const reportFailure = vi.fn();
   const app = testApp({
     api: {
       sendChatMessage,
+      observeQuestion,
       fetchDesktopSnapshot,
       fetchSessionSnapshot,
     },
+    reportFailure,
     deployments: [node({ questions })],
     selection: { nodeDid: deployment.nodeDid, sessionId: SESSION_ID },
   });
@@ -75,7 +94,7 @@ function setupQuestionTest(
     app,
     <SessionQuestionCard nodeDid={deployment.nodeDid} sessionId={SESSION_ID} />,
   );
-  return { app, sendChatMessage, view };
+  return { app, sendChatMessage, observeQuestion, reportFailure, view };
 }
 
 afterEach(() => {
@@ -84,9 +103,9 @@ afterEach(() => {
 });
 
 describe("SessionQuestionCard", () => {
-  it("renders an open question and submits a single-select answer payload", async () => {
+  it("renders an open question, submits a single-select answer without an empty chat draft, and locks in sent state", async () => {
     const user = userEvent.setup();
-    const { sendChatMessage } = setupQuestionTest([makeQuestion()]);
+    const { app, sendChatMessage } = setupQuestionTest([makeQuestion()]);
 
     expect(screen.getByTestId("session-question-card")).toBeTruthy();
     expect(screen.getByText("Deployment strategy")).toBeTruthy();
@@ -115,6 +134,36 @@ describe("SessionQuestionCard", () => {
       },
     });
     expect(sent?.requestId).toBeTruthy();
+    expect(app.stores.chat.getState().chatDrafts).toHaveLength(0);
+    expect(app.stores.chat.getState().optimisticPendingTurn).toBeNull();
+
+    const status = await screen.findByTestId("session-question-sent-status");
+    expect(status.textContent).toBe("Answer sent — waiting for agent…");
+    expect(
+      (screen.getByRole("button", { name: "Sent" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it("shows retained confirmation status when the bridge saves the answer offline", async () => {
+    const user = userEvent.setup();
+    setupQuestionTest([makeQuestion()], {
+      sendChatMessage: async (request) => ({
+        publication: "retained",
+        nodeDid: request.nodeDid,
+        sessionId: request.sessionId ?? SESSION_ID,
+        requestId: request.requestId ?? "req-retained",
+        agentDid: request.agentDid ?? "default",
+      }),
+    });
+
+    await user.click(screen.getByRole("radio", { name: /Canary/ }));
+    await user.click(screen.getByRole("button", { name: "Send answer" }));
+
+    const status = await screen.findByTestId("session-question-sent-status");
+    expect(status.textContent).toBe("Answer saved — will send when connected");
+    expect(
+      (screen.getByRole("button", { name: "Saved" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
   });
 
   it("supports multi-select options with a free-text note", async () => {
@@ -221,6 +270,58 @@ describe("SessionQuestionCard", () => {
     });
   });
 
+  it("keeps showing the engaged question when a newer question prepends at index 0", async () => {
+    const user = userEvent.setup();
+    const older = makeQuestion({
+      questionId: "q-older",
+      title: "Older question",
+      question: {
+        prompt: "Answer the older one first?",
+        options: [
+          { id: "yes", label: "Yes" },
+          { id: "no", label: "No" },
+        ],
+        multi_select: false,
+        allow_free_text: false,
+        optional: false,
+        recommended_order: null,
+      },
+    });
+    const newer = makeQuestion({
+      questionId: "q-newer",
+      title: "Newer question",
+      question: {
+        prompt: "Brand new question?",
+        options: [
+          { id: "a", label: "A" },
+          { id: "b", label: "B" },
+        ],
+        multi_select: false,
+        allow_free_text: false,
+        optional: false,
+        recommended_order: null,
+      },
+    });
+    const { app } = setupQuestionTest([older]);
+
+    await user.click(screen.getByRole("radio", { name: "Yes" }));
+    expect(
+      screen.getByTestId("session-question-card").getAttribute("data-question-id"),
+    ).toBe("q-older");
+
+    act(() => {
+      publish(app, [node({ questions: [newer, older] })]);
+    });
+
+    expect(
+      screen.getByTestId("session-question-card").getAttribute("data-question-id"),
+    ).toBe("q-older");
+    expect(screen.getByTestId("session-question-position").textContent).toBe("2 / 2");
+    expect(
+      screen.getByRole("radio", { name: "Yes" }).getAttribute("aria-checked"),
+    ).toBe("true");
+  });
+
   it("does not render answered, withdrawn, or other-session questions and clears when answered", () => {
     const { app } = setupQuestionTest([
       makeQuestion({ questionId: "q-answered", answered: true }),
@@ -237,7 +338,9 @@ describe("SessionQuestionCard", () => {
       ),
     ).toHaveLength(0);
 
-    publish(app, [node({ questions: [makeQuestion({ questionId: "q-live" })] })]);
+    act(() => {
+      publish(app, [node({ questions: [makeQuestion({ questionId: "q-live" })] })]);
+    });
     expect(
       openQuestionsForSession(
         app.stores.fleet.getState(),
@@ -247,17 +350,39 @@ describe("SessionQuestionCard", () => {
     ).toHaveLength(1);
   });
 
-  it("keeps the question visible and shows an alert when sending fails", async () => {
+  it("shows errors strictly in the card alert, leaves no chat draft, and reuses requestId on retry", async () => {
     const user = userEvent.setup();
-    setupQuestionTest([makeQuestion()], async () => {
-      throw new Error("runtime unreachable");
-    });
+    let attempt = 0;
+    const { app, sendChatMessage, reportFailure } = setupQuestionTest(
+      [makeQuestion()],
+      {
+        sendChatMessage: async (request) => {
+          attempt += 1;
+          if (attempt === 1) throw new Error("runtime unreachable");
+          return {
+            publication: "delivered",
+            nodeDid: request.nodeDid,
+            sessionId: request.sessionId ?? SESSION_ID,
+            requestId: request.requestId ?? "req-retry",
+            agentDid: request.agentDid ?? "default",
+          };
+        },
+      },
+    );
 
     await user.click(screen.getByRole("radio", { name: /Canary/ }));
     await user.click(screen.getByRole("button", { name: "Send answer" }));
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("runtime unreachable");
-    expect(screen.getByTestId("session-question-card")).toBeTruthy();
+    expect(reportFailure).not.toHaveBeenCalled();
+    expect(app.stores.chat.getState().chatDrafts).toHaveLength(0);
+
+    await user.click(screen.getByRole("button", { name: "Send answer" }));
+    await waitFor(() => expect(sendChatMessage).toHaveBeenCalledTimes(2));
+    expect(sendChatMessage.mock.calls[1]?.[0]?.requestId).toBe(
+      sendChatMessage.mock.calls[0]?.[0]?.requestId,
+    );
+    expect(await screen.findByTestId("session-question-sent-status")).toBeTruthy();
   });
 });

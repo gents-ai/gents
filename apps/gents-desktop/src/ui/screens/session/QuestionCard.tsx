@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useStore } from "zustand";
 import { Check, ChevronLeft, ChevronRight, HelpCircle } from "lucide-react";
 import type {
   QuestionOption,
@@ -8,6 +9,7 @@ import type {
 import { Button } from "@gents/ui/components/button";
 import { cn } from "@gents/ui/lib/utils";
 import { openQuestionsForSession } from "@/hooks/fleetStore";
+import { questionReplyKey } from "@/hooks/questionActions";
 import { useApp } from "@/ui/app/AppContext";
 import { useFleet } from "@/ui/hooks/useFleet";
 
@@ -37,24 +39,35 @@ export function SessionQuestionCard({
   const questions = useFleet((fleet) =>
     openQuestionsForSession(fleet, nodeDid, sessionId),
   );
-  const [index, setIndex] = useState(0);
+  const [selectedQuestionId, setSelectedQuestionId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedQuestionId(null);
+  }, [nodeDid, sessionId]);
 
   if (questions.length === 0) return null;
 
-  const clamped = Math.min(index, questions.length - 1);
-  const current = questions[clamped];
+  const matchedIndex = selectedQuestionId
+    ? questions.findIndex((item) => item.questionId === selectedQuestionId)
+    : -1;
+  const currentIndex = matchedIndex >= 0 ? matchedIndex : 0;
+  const current = questions[currentIndex];
   if (!current) return null;
 
-  const step = (delta: number) =>
-    setIndex((questions.length + clamped + delta) % questions.length);
+  const step = (delta: number) => {
+    const next =
+      questions[(questions.length + currentIndex + delta) % questions.length];
+    if (next) setSelectedQuestionId(next.questionId);
+  };
 
   return (
     <QuestionCardForm
       key={current.questionId}
       item={current}
+      onEngage={() => setSelectedQuestionId(current.questionId)}
       position={
         questions.length > 1
-          ? { current: clamped + 1, total: questions.length, step }
+          ? { current: currentIndex + 1, total: questions.length, step }
           : null
       }
     />
@@ -63,24 +76,31 @@ export function SessionQuestionCard({
 
 function QuestionCardForm({
   item,
+  onEngage,
   position,
 }: {
   item: QuestionView;
+  onEngage: () => void;
   position: { current: number; total: number; step: (delta: number) => void } | null;
 }) {
-  const { actions } = useApp();
+  const { actions, stores } = useApp();
+  const clientDid = stores.client.use.snapshot()?.client?.clientDid ?? null;
+  const replyStatus = useStore(actions.questionReplies, (state) =>
+    clientDid
+      ? (state.entries[questionReplyKey(clientDid, item.nodeDid, item.questionId)] ??
+        null)
+      : null,
+  );
   const options = useMemo(() => orderedOptions(item.question), [item.question]);
   const [selected, setSelected] = useState<string[]>([]);
   const [freeText, setFreeText] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [localError, setLocalError] = useState<string | null>(null);
 
-  useEffect(() => {
-    setSelected([]);
-    setFreeText("");
-    setError(null);
-    setSubmitting(false);
-  }, [item.questionId]);
+  const sending = replyStatus?.phase === "sending";
+  const sent = replyStatus?.phase === "sent";
+  const locked = sending || sent;
+  const error =
+    localError ?? (replyStatus?.phase === "failed" ? replyStatus.message : null);
 
   const showFreeText = item.question.allow_free_text || options.length === 0;
   const trimmedNote = showFreeText ? freeText.trim() || null : null;
@@ -91,8 +111,9 @@ function QuestionCardForm({
       : null;
 
   const toggleOption = (id: string) => {
-    if (submitting) return;
-    setError(null);
+    if (locked) return;
+    onEngage();
+    setLocalError(null);
     if (item.question.multi_select) {
       setSelected((prev) =>
         prev.includes(id) ? prev.filter((value) => value !== id) : [...prev, id],
@@ -103,23 +124,21 @@ function QuestionCardForm({
   };
 
   const submitAnswer = async (answer: QuestionResponse) => {
-    if (submitting) return;
-    setSubmitting(true);
-    setError(null);
+    if (locked) return;
+    onEngage();
+    setLocalError(null);
     try {
       await actions.answerQuestion(item, answer);
     } catch (failure) {
-      setError(
+      setLocalError(
         failure instanceof Error ? failure.message : "Could not send the answer.",
       );
-    } finally {
-      setSubmitting(false);
     }
   };
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (!canSubmit || submitting) return;
+    if (!canSubmit || locked) return;
     void submitAnswer({
       option_ids: selected,
       free_text: trimmedNote,
@@ -127,13 +146,21 @@ function QuestionCardForm({
   };
 
   const handleSkip = () => {
-    if (!item.question.optional || submitting) return;
+    if (!item.question.optional || locked) return;
     void submitAnswer({
       option_ids: [],
       free_text: null,
       skip: true,
     });
   };
+
+  const submitLabel = sending
+    ? "Sending…"
+    : sent
+      ? replyStatus.publication === "retained"
+        ? "Saved"
+        : "Sent"
+      : "Send answer";
 
   return (
     <section
@@ -163,7 +190,7 @@ function QuestionCardForm({
                 variant="ghost"
                 size="icon-sm"
                 aria-label="Previous question"
-                disabled={submitting}
+                disabled={sending}
                 onClick={() => position.step(-1)}
               >
                 <ChevronLeft className="size-3.5" />
@@ -176,7 +203,7 @@ function QuestionCardForm({
                 variant="ghost"
                 size="icon-sm"
                 aria-label="Next question"
-                disabled={submitting}
+                disabled={sending}
                 onClick={() => position.step(1)}
               >
                 <ChevronRight className="size-3.5" />
@@ -203,7 +230,7 @@ function QuestionCardForm({
                   type="button"
                   role={item.question.multi_select ? "checkbox" : "radio"}
                   aria-checked={checked}
-                  disabled={submitting}
+                  disabled={locked}
                   onClick={() => toggleOption(option.id)}
                   className={cn(
                     "flex w-full cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2 text-left text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-60",
@@ -244,9 +271,10 @@ function QuestionCardForm({
           <input
             type="text"
             value={freeText}
-            disabled={submitting}
+            disabled={locked}
             onChange={(event) => {
-              setError(null);
+              onEngage();
+              setLocalError(null);
               setFreeText(event.target.value);
             }}
             placeholder={
@@ -258,6 +286,18 @@ function QuestionCardForm({
             }
             className="h-9 w-full rounded-xl border border-input bg-background px-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-60"
           />
+        )}
+
+        {sent && (
+          <p
+            role="status"
+            data-testid="session-question-sent-status"
+            className="text-xs text-muted-foreground"
+          >
+            {replyStatus.publication === "retained"
+              ? "Answer saved — will send when connected"
+              : "Answer sent — waiting for agent…"}
+          </p>
         )}
 
         {error && (
@@ -272,14 +312,14 @@ function QuestionCardForm({
               type="button"
               variant="ghost"
               size="sm"
-              disabled={submitting}
+              disabled={locked}
               onClick={handleSkip}
             >
               Skip
             </Button>
           )}
-          <Button type="submit" size="sm" disabled={!canSubmit || submitting}>
-            {submitting ? "Sending…" : "Send answer"}
+          <Button type="submit" size="sm" disabled={!canSubmit || locked}>
+            {submitLabel}
           </Button>
         </div>
       </form>

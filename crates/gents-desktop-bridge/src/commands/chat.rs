@@ -90,15 +90,29 @@ pub async fn send_chat_message(
             "this message was written under another client identity"
         );
     }
+    let question_id = request
+        .question_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty());
+    let session_id = request
+        .session_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned);
+    if request.answer.is_some() && session_id.is_none() {
+        bail!("a session id is required to send an answer");
+    }
     let route = MessageSendRoute {
         node_did: node_did.clone(),
-        session_id: request.session_id.clone(),
+        session_id: session_id.clone(),
         request_id: request.request_id.clone(),
     };
     let ordinary_replay =
-        (request.answer.is_none() && request.question_id.is_none()).then(|| MessageSendInput {
+        (request.answer.is_none() && question_id.is_none()).then(|| MessageSendInput {
             node_did: node_did.clone(),
-            session_id: request.session_id.clone(),
+            session_id: session_id.clone(),
             request_id: request.request_id.clone(),
             agent_did: request.agent_did.clone(),
             content: request.content.trim().to_string(),
@@ -120,7 +134,13 @@ pub async fn send_chat_message(
         .send_message_with_replay_binding(
             route,
             ordinary_replay,
-            chat_body(core, &request, &node_did),
+            chat_body(
+                core,
+                &request,
+                &node_did,
+                question_id,
+                session_id.as_deref(),
+            ),
         )
         .await;
     match checked {
@@ -145,6 +165,8 @@ async fn chat_body(
     core: &ClientRuntime,
     request: &ChatSendRequest,
     node_did: &str,
+    question_id: Option<&str>,
+    session_id: Option<&str>,
 ) -> Result<MessageSendBody> {
     let captured_context = request.captured_context.clone().unwrap_or_default();
     let attachments = request.attachments.clone().unwrap_or_default();
@@ -159,8 +181,8 @@ async fn chat_body(
             let prepared = super::question::prepare_question_reply(
                 core,
                 node_did,
-                request.question_id.as_deref(),
-                request.session_id.as_deref(),
+                question_id,
+                session_id,
                 request.agent_did.as_deref(),
                 answer,
             )
@@ -172,11 +194,7 @@ async fn chat_body(
             )
         }
         None => {
-            if request
-                .question_id
-                .as_deref()
-                .is_some_and(|id| !id.trim().is_empty())
-            {
+            if question_id.is_some() {
                 bail!("answering a question requires an answer");
             }
             (request.content.trim().to_string(), None, None)

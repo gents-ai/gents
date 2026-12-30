@@ -91,8 +91,6 @@ export function createShellActions({
       stores,
       refreshSession: reads.refreshSession,
       refreshSnapshot,
-      reportFailure,
-      sendAttachments,
     }),
     captureComposeIntent: () => selection.captureIntent(stores.selection),
     acceptsComposeIntent: (captured: number) =>
