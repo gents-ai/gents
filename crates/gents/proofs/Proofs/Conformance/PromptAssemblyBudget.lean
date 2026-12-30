@@ -58,4 +58,45 @@ def retention : Family RetentionInput RetentionOutput where
       rollingSummaryInputBudget :=
         PromptAssembly.Budget.rollingSummaryInputBudget i.effectiveInputBudget summaryOutput }
 
+structure ReserveInput where
+  name : String
+  summaryReserve : Nat
+  keptReserve : Nat
+  deriving ToJson
+
+/-- The checkpoint's reserve covers both the summary call's output cap and the
+kept user messages it carries over. -/
+@[conformance_family]
+def checkpointReserve : Family ReserveInput Nat where
+  inputs :=
+    [ { name := "no-reserve", summaryReserve := 0, keptReserve := 0 }
+    , { name := "summary-only", summaryReserve := 512, keptReserve := 0 }
+    , { name := "kept-only", summaryReserve := 0, keptReserve := 512 }
+    , { name := "equal-halves", summaryReserve := 512, keptReserve := 512 }
+    , { name := "summary-dominates", summaryReserve := 32768, keptReserve := 4096 }
+    , { name := "kept-dominates", summaryReserve := 4096, keptReserve := 32768 }
+    ]
+  model := fun i =>
+    PromptAssembly.Budget.checkpointReserve i.summaryReserve i.keptReserve
+
+structure KeptCapInput where
+  name : String
+  effectiveInputBudget : Nat
+  deriving ToJson
+
+/-- A small context keeps its kept messages at a quarter of its input budget. -/
+@[conformance_family]
+def keptMessagesCap : Family KeptCapInput Nat where
+  inputs :=
+    [ { name := "zero-budget", effectiveInputBudget := 0 }
+    , { name := "quarter-boundary-minus-one", effectiveInputBudget := 3 }
+    , { name := "quarter-boundary-exact", effectiveInputBudget := 4 }
+    , { name := "ceiling-boundary-minus-one", effectiveInputBudget := 79999 }
+    , { name := "ceiling-boundary-exact", effectiveInputBudget := 80000 }
+    , { name := "ceiling-boundary-one-over", effectiveInputBudget := 80001 }
+    , { name := "uncapped-budget", effectiveInputBudget := 1000000 }
+    ]
+  model := fun i =>
+    PromptAssembly.Budget.keptMessagesCap i.effectiveInputBudget
+
 end Conformance.PromptAssemblyBudget
