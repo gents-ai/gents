@@ -14,6 +14,7 @@ use gents_protocol::output::{
     SourceClose, TranscriptMessage,
 };
 use gents_protocol::session::SessionScope;
+use gents_protocol::views::View as _;
 use gents_session::views::reductions::ReductionRows;
 use gents_session::views::transcript::{
     CompactionRows, MessageRows, Scope, SegmentRows, SequenceRange, ToolCallRows,
@@ -328,6 +329,59 @@ async fn transcript_views_match_model_on_served_node() -> anyhow::Result<()> {
         assert_eq!(&rows[0].doc_id, id);
         assert!(denied.read_view(&view).await?.is_empty());
     }
+    db.node.shutdown().await?;
+    Ok(())
+}
+
+/// The documents the joined side of an `@explain(type: execute)` plan fetched.
+fn joined_fetches(plan: &serde_json::Value, joined: bool) -> u64 {
+    match plan {
+        serde_json::Value::Object(node) => node
+            .iter()
+            .map(|(key, value)| match value.as_u64() {
+                Some(fetched) if joined && key == "docFetches" => fetched,
+                _ => joined_fetches(value, joined || key == "subType"),
+            })
+            .sum(),
+        serde_json::Value::Array(nodes) => {
+            nodes.iter().map(|node| joined_fetches(node, joined)).sum()
+        }
+        _ => 0,
+    }
+}
+
+/// DefraDB takes a condition on a JSON value inside `_and` for one on a related
+/// document, and then joins the filed session without its filter.
+#[nuclei::test]
+async fn a_source_read_loads_only_the_session_it_names() -> anyhow::Result<()> {
+    let db = gents_store::test_support::TestStore::start(
+        "transcript-source-read",
+        gents_session::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let node_did = db.node_identity.did();
+    for session in 0..8 {
+        gents_store::test_support::bare_session(&db.node, node_did, &format!("other-{session}"))
+            .await;
+    }
+    gents_store::test_support::bare_session(&db.node, node_did, "read-session").await;
+    let mut view = SegmentRows::new(Scope::Session(SessionScope {
+        node_did: node_did.into(),
+        session_id: "read-session".into(),
+        requester_did: None,
+    }));
+    view.request_doc_ids = Some(vec!["read-request".into()]);
+    view.sources = vec![source(Source::Authored, true)];
+    let read = view.query(node_did).render();
+    let plan = ConfigAccess::local_as(db.node.clone(), node_did.parse()?)
+        .execute_with_variables(
+            &read
+                .document
+                .replacen(") {", ") @explain(type: execute) {", 1),
+            &read.variables,
+        )
+        .await?;
+    assert_eq!(joined_fetches(&plan, false), 1, "{plan}");
     db.node.shutdown().await?;
     Ok(())
 }

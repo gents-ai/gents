@@ -262,6 +262,17 @@ impl Expr {
         Self::Not(Box::new(self))
     }
 
+    /// The field this one condition is on; a group or a negation is on none.
+    fn field(&self) -> Option<&'static str> {
+        match self {
+            Self::Compare { field, .. }
+            | Self::Null { field, .. }
+            | Self::Contains { field, .. }
+            | Self::Nested { field, .. } => Some(field),
+            Self::Group { .. } | Self::Not(_) => None,
+        }
+    }
+
     /// The related document or JSON value this one condition is on.
     fn nested(&self) -> Option<&'static str> {
         match self {
@@ -743,6 +754,8 @@ fn render_expr(expr: &Expr, variables: &mut Variables, out: &mut String) {
         } => {
             let mut required = Vec::with_capacity(members.len());
             conjuncts(members, &mut required);
+            let merged = merge_nested(&required);
+            let required: Vec<&Expr> = merged.iter().map(Cow::as_ref).collect();
             let (siblings, grouped) = if distinct_leaves(&required) {
                 (required, Vec::new())
             } else {
@@ -808,6 +821,65 @@ fn conjuncts<'a>(members: &'a [Expr], required: &mut Vec<&'a Expr>) {
     }
 }
 
+/// The conditions, with those on one related document or JSON value under
+/// different keys made one. DefraDB takes a condition on a JSON value inside
+/// `_and` for one on a related document, and then joins the filed session
+/// without its filter, reading every `AgentSession`.
+fn merge_nested<'a>(required: &[&'a Expr]) -> Vec<Cow<'a, Expr>> {
+    let mut merged: Vec<Cow<'a, Expr>> = Vec::with_capacity(required.len());
+    'required: for &expr in required {
+        if let Expr::Nested { field, inner } = expr {
+            for held in &mut merged {
+                let Expr::Nested {
+                    field: held_field,
+                    inner: held_inner,
+                } = held.as_ref()
+                else {
+                    continue;
+                };
+                if held_field != field {
+                    continue;
+                }
+                if let Some(inner) = union(held_inner, inner) {
+                    *held = Cow::Owned(Expr::Nested {
+                        field,
+                        inner: Box::new(inner),
+                    });
+                    continue 'required;
+                }
+            }
+        }
+        merged.push(Cow::Borrowed(expr));
+    }
+    merged
+}
+
+/// Both conditions on one value as sibling keys, or `None` when they name the
+/// same key or cannot be written that way: one object cannot hold a key twice.
+fn union(first: &Expr, second: &Expr) -> Option<Expr> {
+    let mut required = Vec::new();
+    conjuncts(std::slice::from_ref(first), &mut required);
+    conjuncts(std::slice::from_ref(second), &mut required);
+    let mut members: Vec<Expr> = Vec::with_capacity(required.len());
+    for expr in required {
+        let field = expr.field()?;
+        match members.iter_mut().find(|held| held.field() == Some(field)) {
+            None => members.push(expr.clone()),
+            Some(Expr::Nested { inner: held, .. }) => {
+                let Expr::Nested { inner, .. } = expr else {
+                    return None;
+                };
+                **held = union(held, inner)?;
+            }
+            Some(_) => return None,
+        }
+    }
+    Some(Expr::Group {
+        operator: "_and",
+        members,
+    })
+}
+
 /// A conjunction of comparisons on distinct fields renders as sibling keys,
 /// the form DefraDB plans against a composite index; `_and` is kept for a
 /// field that appears twice and for nested groups. A condition on a related
@@ -816,12 +888,8 @@ fn conjuncts<'a>(members: &'a [Expr], required: &mut Vec<&'a Expr>) {
 fn distinct_leaves(members: &[&Expr]) -> bool {
     let mut fields = Vec::with_capacity(members.len());
     for member in members {
-        let field = match member {
-            Expr::Compare { field, .. }
-            | Expr::Null { field, .. }
-            | Expr::Contains { field, .. }
-            | Expr::Nested { field, .. } => *field,
-            Expr::Group { .. } | Expr::Not(_) => return false,
+        let Some(field) = member.field() else {
+            return false;
         };
         if fields.contains(&field) {
             return false;
@@ -2032,6 +2100,29 @@ mod tests {
         assert_eq!(
             rendered.document,
             "query($v0: String, $v1: String) { AgentRequest(filter: {_and: [{created_at: {_ge: $v0}}, {created_at: {_lt: $v1}}]}) { _docID } }"
+        );
+    }
+
+    #[test]
+    fn conditions_on_one_json_value_under_different_keys_render_as_one_object() {
+        use gents_schemas::fields::agent_output_segment as segment;
+        const KEY: JsonPath<segment::Doc, kind::Str> = JsonPath::new(segment::SOURCE, &["key"]);
+        const KIND: JsonPath<segment::Doc, kind::Str> = JsonPath::new(segment::SOURCE, &["kind"]);
+        let rendered = Query::select(Selection::doc_id())
+            .filter(Filter::json_eq(KEY, "context").and(Filter::json_eq(KIND, "authored")))
+            .filter(filed_under_session("did:node", "s1"))
+            .render();
+        assert_eq!(
+            rendered.document,
+            "query($v0: String, $v1: String, $v2: String, $v3: String) { AgentOutputSegment(filter: {source: {key: {_eq: $v0}, kind: {_eq: $v1}}, filed_under: {node_did: {_eq: $v2}, session_id: {_eq: $v3}}}) { _docID } }"
+        );
+
+        let conflicting = Query::select(Selection::doc_id())
+            .filter(Filter::json_eq(KIND, "tool_call").and(Filter::json_eq(KIND, "authored")))
+            .render();
+        assert_eq!(
+            conflicting.document,
+            "query($v0: String, $v1: String) { AgentOutputSegment(filter: {_and: [{source: {kind: {_eq: $v0}}}, {source: {kind: {_eq: $v1}}}]}) { _docID } }"
         );
     }
 
