@@ -1,7 +1,4 @@
-use super::support::{
-    cfg_test, macro_expressions, named_exceptions, no_sites, parse_production, production_sources,
-    repo_root,
-};
+use super::support::{cfg_test, macro_expressions, named_exceptions, no_sites, with_inventory};
 use std::collections::{BTreeMap, BTreeSet};
 use syn::visit::{self, Visit};
 use syn::{Expr, ExprMethodCall, ImplItemFn, ItemConst, ItemFn, ItemImpl, ItemMod};
@@ -213,30 +210,32 @@ impl<'ast> Visit<'ast> for Constants {
 /// `TransactionFence.DeclaredFence.immutableBinding`.
 #[test]
 fn agent_reachable_surfaces_never_detach_or_delete_a_session() {
-    let root = repo_root();
-    let parsed = parse_production(&root, production_sources(&root));
-    let mut constants = Constants::default();
-    for (_, syntax) in &parsed {
-        constants.visit_file(syntax);
-    }
-    let mut session = BTreeMap::new();
-    let mut computed = BTreeMap::new();
-    for (relative, syntax) in &parsed {
-        if PRIMITIVES.contains(&relative.as_str()) {
-            continue;
+    let (session, computed) = with_inventory(|inventory| {
+        let parsed = inventory.production();
+        let mut constants = Constants::default();
+        for (_, syntax) in &parsed {
+            constants.visit_file(syntax);
         }
-        let mut scan = Scan {
-            constants: &constants.0,
-            sites: Sites::default(),
-        };
-        scan.visit_file(syntax);
-        if scan.sites.session > 0 {
-            session.insert(relative.clone(), scan.sites.session);
+        let mut session = BTreeMap::new();
+        let mut computed = BTreeMap::new();
+        for (relative, syntax) in &parsed {
+            if PRIMITIVES.contains(relative) {
+                continue;
+            }
+            let mut scan = Scan {
+                constants: &constants.0,
+                sites: Sites::default(),
+            };
+            scan.visit_file(syntax);
+            if scan.sites.session > 0 {
+                session.insert((*relative).to_owned(), scan.sites.session);
+            }
+            if scan.sites.computed > 0 {
+                computed.insert((*relative).to_owned(), scan.sites.computed);
+            }
         }
-        if scan.sites.computed > 0 {
-            computed.insert(relative.clone(), scan.sites.computed);
-        }
-    }
+        (session, computed)
+    });
     no_sites(
         RULE,
         &session,

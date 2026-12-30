@@ -1,7 +1,7 @@
 use super::owner_errors::OWNER_MODULES;
 use super::support::{
-    cfg_test, derives_error, item_cfg_test, macro_expressions, owned_by, parse_production,
-    path_name, production_sources, repo_root, toml_file,
+    cfg_test, derives_error, item_cfg_test, macro_expressions, owned_by, path_name, repo_root,
+    toml_file, with_inventory,
 };
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -549,7 +549,7 @@ fn in_owner_module(path: &str) -> bool {
 }
 
 impl DeclaredErrors {
-    fn of(sources: &[(String, syn::File)], external: &BTreeSet<String>) -> Self {
+    fn of(sources: &[(&str, &syn::File)], external: &BTreeSet<String>) -> Self {
         let mut declared = Self {
             external: external.clone(),
             ..Self::default()
@@ -568,7 +568,7 @@ impl DeclaredErrors {
                 if exported {
                     declared
                         .exported
-                        .entry(path.clone())
+                        .entry((*path).to_owned())
                         .or_default()
                         .insert(name);
                 }
@@ -1052,7 +1052,7 @@ impl ClassifierFindings {
 }
 
 fn classifier_findings(
-    sources: &[(String, syn::File)],
+    sources: &[(&str, &syn::File)],
     external: &BTreeSet<String>,
 ) -> (ClassifierFindings, ClassifierFindings) {
     let declared = DeclaredErrors::of(sources, external);
@@ -1067,11 +1067,8 @@ fn classifier_findings(
 }
 
 fn production_classifier_findings() -> (ClassifierFindings, ClassifierFindings) {
-    let root = repo_root();
-    classifier_findings(
-        &parse_production(&root, production_sources(&root)),
-        &external_crates(&root),
-    )
+    let external = external_crates(&repo_root());
+    with_inventory(move |inventory| classifier_findings(&inventory.production(), &external))
 }
 
 /// A production site that classifies an error by its concrete type (a
@@ -1125,8 +1122,12 @@ fn snippet_findings(files: &[(&str, &str)]) -> (ClassifierFindings, ClassifierFi
         .map(|(path, source)| {
             let syntax = syn::parse_file(source)
                 .unwrap_or_else(|error| panic!("parse snippet {source}: {error}"));
-            (path.to_string(), syntax)
+            (*path, syntax)
         })
+        .collect::<Vec<_>>();
+    let sources = sources
+        .iter()
+        .map(|(path, syntax)| (*path, syntax))
         .collect::<Vec<_>>();
     let external: BTreeSet<String> = ["std", "serde_json"].map(str::to_string).into();
     classifier_findings(&sources, &external)
