@@ -335,7 +335,7 @@ async fn fetch_shareable_address_or_disabled(
     let response = graphql
         .send_resolving(|graphql| graphql.authorize(client.get(url)))
         .await?
-        .with_context(|| format!("sending a request to {graphql}"))?;
+        .with_context(|| format!("sending a request to {url}"))?;
     let status = response.status();
     let body = response
         .bytes()
@@ -520,14 +520,6 @@ pub fn persisted_p2p_status(runtime_state: Option<&StoredRuntimeState>) -> Value
     }
 }
 
-fn peer_id_from_public_addr(value: &str) -> Option<String> {
-    use defra_node::defra_pinc::parse_public_peer_addr;
-    let value = normalize_optional_string(Some(value))?;
-    parse_public_peer_addr(&value)
-        .ok()
-        .map(|(peer_id, _)| peer_id.to_string())
-}
-
 pub fn resolve_p2p_peer_id(
     live_peer_id: Option<&str>,
     shareable_address: Option<&str>,
@@ -535,14 +527,16 @@ pub fn resolve_p2p_peer_id(
     stored_peer_id: Option<&str>,
 ) -> Option<String> {
     normalize_optional_string(live_peer_id)
-        .or_else(|| shareable_address.and_then(peer_id_from_public_addr))
+        .or_else(|| shareable_address.and_then(gents_p2p::p2p::peer_id_from_addr))
         .or_else(|| {
             listen_addresses
                 .iter()
-                .find_map(|addr| peer_id_from_public_addr(addr))
+                .find_map(|addr| gents_p2p::p2p::peer_id_from_addr(addr))
         })
         .or_else(|| normalize_optional_string(stored_peer_id))
 }
+
+pub use gents_p2p::p2p::P2P_CONNECT_HTTP_TIMEOUT;
 
 /// P2P administration and probes must eventually report an unavailable runtime
 /// endpoint instead of leaving an interactive command waiting indefinitely.

@@ -969,10 +969,9 @@ async fn serve_foreground(
     let fence_route = owner_staged.clone();
     let router_transform: Arc<dyn Fn(axum::Router) -> axum::Router + Send + Sync> =
         Arc::new(move |router| {
-            crate::http::gzip_requests::wrap(
-                authority
-                    .wrap(streams.wrap(edge.wrap(fence_route.wrap_relationship_fence(router)))),
-            )
+            crate::http::gzip_requests::wrap(authority.wrap(streams.wrap(edge.wrap(
+                fence_route.wrap_relationship_fence(crate::http::p2p_connect::wrap(router)),
+            ))))
         });
     let make_http_config: gents::runtime::node_start::HttpConfigFactory = Box::new(move || {
         defra_node::HttpConfig::with_addr(http_addr)
