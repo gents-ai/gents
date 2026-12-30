@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ManagedServerStatus } from "@source-inc/gents-desktop-client";
 import { describe, expect, it, vi } from "vitest";
 
 const toast = vi.hoisted(() => vi.fn());
@@ -67,43 +68,105 @@ describe("the chat folder picker", () => {
     expect(onChange).toHaveBeenLastCalledWith(null);
   });
 
-  it("says when the node can't work in the folder, and leads to its access", async () => {
-    const pick = (root: string | null, ceiling = "readwrite") => {
-      const app = testApp({
-        snapshot: {
-          bootstrap: { initToolRoot: root, initToolCeiling: ceiling },
-          client: { deployments: [node()] },
+  /** New session with `folder` picked, on a node set up to work in `root`. */
+  const pick = (
+    root: string | null,
+    {
+      ceiling = "readwrite",
+      folder = "/Users/main/site",
+      links = {},
+      running,
+    }: {
+      ceiling?: string;
+      folder?: string;
+      /** where a path really leads */
+      links?: Record<string, string>;
+      /** the folder the running node says it works in */
+      running?: string;
+    } = {},
+  ) => {
+    const app = testApp({
+      api: {
+        validateManagedServerRoot: async (path: string) => {
+          if (path.includes("gone")) throw new Error("Cannot access it");
+          return links[path] ?? path;
         },
+      },
+      snapshot: {
+        bootstrap: { initToolRoot: root, initToolCeiling: ceiling },
+        client: { deployments: [node()] },
+      },
+    });
+    if (running)
+      app.stores.localServer.setState({
+        status: {
+          state: "running",
+          effectiveToolCeiling: "readwrite",
+          effectiveToolRoot: running,
+        } as ManagedServerStatus,
       });
-      app.actions.setChatFolder("/Users/main/site");
-      return renderRouted(app, { name: "session", sessionId: null }, (route) => (
-        <>
-          <output>{route.name}</output>
-          <SelectedChatFolder />
-        </>
-      ));
-    };
+    app.actions.setChatFolder(folder);
+    return renderRouted(app, { name: "session", sessionId: null }, (route) => (
+      <>
+        <output>{JSON.stringify(route)}</output>
+        <SelectedChatFolder />
+      </>
+    ));
+  };
+  const refused = async () => {
+    await act(async () => {});
+    return screen.queryByRole("button", { name: /the node won't start here/ }) !== null;
+  };
+
+  it("says when the node won't start in the folder, and leads to its access", async () => {
     /* a folder within, by whole names, and a node with no limit */
     for (const root of ["/Users/main", "/Users/main/site/", null]) {
       const { unmount } = pick(root);
-      await open(/site/);
-      expect(screen.queryByText("The node can't work here.")).toBeNull();
+      expect(await refused()).toBe(false);
       unmount();
     }
     /* a node without file access holds agents to no folder */
-    const { unmount } = pick("/Users/main/sit", "meta_only");
-    await open(/site/);
-    expect(screen.queryByText("The node can't work here.")).toBeNull();
+    const { unmount } = pick("/Users/main/sit", { ceiling: "meta_only" });
+    expect(await refused()).toBe(false);
     unmount();
     pick("/Users/main/sit");
-    await open(/site ?, the node can't work here/);
-    expect(screen.getByText("The node can't work here.")).toBeVisible();
-    const change = screen.getByRole("menuitem", { name: "Change access…" });
+    expect(await refused()).toBe(true);
+    await open(/site/);
+    const change = screen.getByRole("menuitem", { name: "Change host access…" });
     expect(change).toHaveAccessibleDescription(
-      /^The node can't work here\. Its agents/,
+      "The node won't start here. It starts only inside /Users/main/sit",
     );
     fireEvent.click(change);
-    expect(screen.getByRole("status")).toHaveTextContent("localNodeSettings");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      JSON.stringify({ name: "localNodeSettings", item: "host-access" }),
+    );
+  });
+
+  it("goes by where folders really are, as the node does", async () => {
+    /* a link outside that leads inside, and a node folder that is a link */
+    const inside = pick("/work", {
+      folder: "/shortcut",
+      links: { "/shortcut": "/work/site" },
+    });
+    expect(await refused()).toBe(false);
+    inside.unmount();
+    const linked = pick("/home/me", {
+      folder: "/data/me/site",
+      links: { "/home/me": "/data/me" },
+    });
+    expect(await refused()).toBe(false);
+    linked.unmount();
+    /* a folder that can't be followed goes by its name */
+    pick("/work", { folder: "/gone/site" });
+    expect(await refused()).toBe(true);
+  });
+
+  it("asks the running node before what it was set up with", async () => {
+    const wider = pick("/work", { running: "/Users/main" });
+    expect(await refused()).toBe(false);
+    wider.unmount();
+    pick("/Users/main", { running: "/work" });
+    expect(await refused()).toBe(true);
   });
 
   it("is offered for this computer's node only", () => {
@@ -141,5 +204,5 @@ it("says a turn failed for its folder, whatever the folder is called", () => {
     failureText(
       "workspace placement /work/401 network escapes operator tool root /home",
     ),
-  ).toMatch(/^Its folder is outside the one this node's agents may use\./);
+  ).toMatch(/^Its folder is outside the one this node works in\./);
 });

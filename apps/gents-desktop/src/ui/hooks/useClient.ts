@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 
@@ -189,13 +189,43 @@ export function useFolderOffered() {
   return taken && canPickDirectory();
 }
 
-/** The folder this computer's node keeps its agents in, when `folder` is
-    outside it: the node refuses to work there. One without file access holds
-    them to none. */
+/** The folder this computer's node works in, when `folder` is outside it: the
+    node turns down a message that names one. Null for a node without file
+    access, which is held to none. */
 export function useFolderLimit(folder: string | null): string | null {
-  const { root, ceiling } = useToolAuthority();
-  if (!folder || !root || ceilingFromInit(ceiling) === "meta-only") return null;
-  return isWithin(folder, root) ? null : root;
+  const { stores, actions } = useApp();
+  const stored = useToolAuthority();
+  /* the running node's own answer, which can differ from what it was set up
+     with: it may have been started elsewhere */
+  const status = stores.localServer.use.status();
+  const { root, ceiling } =
+    status?.effectiveToolCeiling &&
+    (status.state === "running" || status.state === "external")
+      ? { root: status.effectiveToolRoot, ceiling: status.effectiveToolCeiling }
+      : stored;
+  const asked =
+    folder &&
+    root &&
+    ceilingFromInit(ceiling) !== "meta-only" &&
+    !isWithin(folder, root)
+      ? `${folder}\0${root}`
+      : null;
+  /* the names say outside, but the node goes by where the folders really are,
+     and a link can lead inside. One that can't be followed keeps its name. */
+  const [refused, setRefused] = useState<string | null>(null);
+  useEffect(() => {
+    if (!asked || !folder || !root) return;
+    let current = true;
+    const follow = (path: string) =>
+      actions.validateLocalServerRoot(path).catch(() => path);
+    void Promise.all([follow(folder), follow(root)]).then(([to, within]) => {
+      if (current) setRefused(isWithin(to, within) ? null : asked);
+    });
+    return () => {
+      current = false;
+    };
+  }, [actions, asked, folder, root]);
+  return asked && refused === asked ? (root ?? null) : null;
 }
 
 export function useRecentFolders() {
