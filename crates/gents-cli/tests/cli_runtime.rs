@@ -14,6 +14,8 @@ mod cli_print_signal;
 mod cli_question;
 #[path = "suites/cli_reconciliation.rs"]
 mod cli_reconciliation;
+#[path = "suites/cli_recovery.rs"]
+mod cli_recovery;
 #[path = "suites/cli_request.rs"]
 mod cli_request;
 #[path = "suites/cli_response.rs"]
