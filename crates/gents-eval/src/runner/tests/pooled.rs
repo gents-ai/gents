@@ -1083,12 +1083,19 @@ fn reserved_pooled_waves_run_id_is_refused() {
 #[nuclei::test]
 async fn pooled_wave_is_not_starved_behind_full_dedicated_queue() {
     let (launching, pack) = launching_mixed().await;
-    let mut req_dedicated = request(&launching, &pack, "run-starve-ded");
-    req_dedicated.definition_id = "pooled-mix-def".into();
-    req_dedicated.cells.truncate(1);
-    req_dedicated.case_ids = Some(vec!["dedicated-server".into()]);
-    req_dedicated.trials_per_case = 6;
-    req_dedicated.concurrency = 2;
+    let mut req_dedicated_a = request(&launching, &pack, "run-starve-ded-a");
+    req_dedicated_a.definition_id = "pooled-mix-def".into();
+    req_dedicated_a.cells.truncate(1);
+    req_dedicated_a.case_ids = Some(vec!["dedicated-server".into()]);
+    req_dedicated_a.trials_per_case = 3;
+    req_dedicated_a.concurrency = 2;
+
+    let mut req_dedicated_b = request(&launching, &pack, "run-starve-ded-b");
+    req_dedicated_b.definition_id = "pooled-mix-def".into();
+    req_dedicated_b.cells.truncate(1);
+    req_dedicated_b.case_ids = Some(vec!["dedicated-server".into()]);
+    req_dedicated_b.trials_per_case = 3;
+    req_dedicated_b.concurrency = 2;
 
     let mut req_pooled = request(&launching, &pack, "run-starve-pool");
     req_pooled.definition_id = "pooled-mix-def".into();
@@ -1097,14 +1104,16 @@ async fn pooled_wave_is_not_starved_behind_full_dedicated_queue() {
     req_pooled.trials_per_case = 2;
     req_pooled.concurrency = 2;
 
+    let budget = TrialBudget::new(2).unwrap();
     let (boot_tx, boot_rx) = nuclei::sync::oneshot::channel();
     let (booted_tx, booted_rx) = nuclei::sync::oneshot::channel();
     let (started_tx, mut started_rx) = nuclei::sync::mpsc::unbounded_channel();
     let executor = DelayedWaveStarvationExecutor::new(boot_rx, booted_tx, started_tx);
     let mut opts = options();
     opts.scope = ScopeSelection::Auto;
+    opts.trial_budget = Some(budget.clone());
 
-    let requests = [req_dedicated, req_pooled];
+    let requests = [req_dedicated_a, req_dedicated_b, req_pooled];
     let registry = CheckRegistry::builtin();
     let batch_fut = run_batch(
         &launching.access,
@@ -1130,17 +1139,26 @@ async fn pooled_wave_is_not_starved_behind_full_dedicated_queue() {
             );
             active.push(release);
         }
-        for _ in 0..32 {
-            nuclei::task::yield_now().await;
-        }
+        nuclei::time::timeout(
+            gents_store::test_support::STALL_CEILING,
+            budget.wait_until_queued(2, 0),
+        )
+        .await
+        .expect("two dedicated trials must be queued on global trial_budget");
+
         boot_tx.send(()).unwrap();
         nuclei::time::timeout(gents_store::test_support::STALL_CEILING, booted_rx)
             .await
             .expect("pooled wave must finish booting")
             .unwrap();
-        for _ in 0..32 {
-            nuclei::task::yield_now().await;
-        }
+        nuclei::time::timeout(
+            gents_store::test_support::STALL_CEILING,
+            budget.wait_until_queued(2, 2),
+        )
+        .await
+        .expect(
+            "both pooled co-tenants must queue on global trial_budget behind dedicated waiters",
+        );
 
         let mut next_order = Vec::new();
         let mut next_active = Vec::new();
@@ -1157,7 +1175,7 @@ async fn pooled_wave_is_not_starved_behind_full_dedicated_queue() {
         assert_eq!(
             next_order,
             vec![true, true],
-            "booted pooled co-tenants must take the very next freed slots ahead of queued dedicated trials"
+            "booted pooled co-tenants must take the very next freed slots ahead of dedicated trials queued on trial_budget"
         );
         for release in next_active {
             release.send(()).unwrap();
@@ -1175,6 +1193,8 @@ async fn pooled_wave_is_not_starved_behind_full_dedicated_queue() {
 
     let (results, ()) = nuclei::join!(batch_fut, driver);
     let results = results.unwrap();
-    assert_eq!(results[0].outcome.as_ref().unwrap().completed, 6);
-    assert_eq!(results[1].outcome.as_ref().unwrap().completed, 2);
+    assert_eq!(results[0].outcome.as_ref().unwrap().completed, 3);
+    assert_eq!(results[1].outcome.as_ref().unwrap().completed, 3);
+    assert_eq!(results[2].outcome.as_ref().unwrap().completed, 2);
+    assert_eq!(budget.available_permits(), 2);
 }

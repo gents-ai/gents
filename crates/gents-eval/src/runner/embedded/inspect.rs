@@ -551,14 +551,23 @@ mod tests {
         std::fs::write(workspace.join(".gents-tmp/tmp.bin"), b"tmp").unwrap();
         std::fs::write(workspace.join("artifact.txt"), b"keep").unwrap();
 
+        let caller_workspace = runs.path().join("caller-workspace");
+        std::fs::create_dir_all(caller_workspace.join(".gents-tmp")).unwrap();
+        std::fs::write(caller_workspace.join(".gents-tmp/keep.bin"), b"keep").unwrap();
+
         crate::runner::embedded::executor::host_driven::prune_retained_trial_scratch_sync(
             std::slice::from_ref(&home_dir),
-            &workspace,
+            Some(&workspace),
+        );
+        crate::runner::embedded::executor::host_driven::prune_retained_trial_scratch_sync(
+            &[],
+            None,
         );
 
         assert!(!home_dir.join("packs").exists());
-        assert!(!home_dir.join("plugins").exists());
+        assert!(home_dir.join("plugins/installed/p.wasm").is_file());
         assert!(!workspace.join(".gents-tmp").exists());
+        assert!(caller_workspace.join(".gents-tmp/keep.bin").is_file());
         assert!(home_dir.join("data").is_dir());
         assert!(home_dir.join("keys/store.key").is_file());
         assert!(home_dir.join("init.json").is_file());

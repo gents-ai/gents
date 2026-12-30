@@ -69,6 +69,7 @@ struct ProvisionedCluster {
     nodes: ProvisionedNodes,
     locator: TrialLocator,
     workspace: PathBuf,
+    owned_workspace: bool,
 }
 
 /// Bounded I/O budgets used during cancelled/timed-out trial teardown so
@@ -657,7 +658,7 @@ impl HostDrivenExecutor {
         evidence
     }
 
-    fn workspace_dir_for_trial(&self, trial_id: &str, trial_dir: &Path) -> PathBuf {
+    fn workspace_dir_for_trial(&self, trial_id: &str, trial_dir: &Path) -> (PathBuf, bool) {
         if let Some(override_dir) = &self.trial_workspace {
             let mut claimed = self
                 .claimed_workspace_override
@@ -666,9 +667,9 @@ impl HostDrivenExecutor {
             match claimed.as_deref() {
                 None => {
                     *claimed = Some(trial_id.to_owned());
-                    return override_dir.clone();
+                    return (override_dir.clone(), false);
                 }
-                Some(owner) if owner == trial_id => return override_dir.clone(),
+                Some(owner) if owner == trial_id => return (override_dir.clone(), false),
                 Some(owner) => {
                     tracing::warn!(
                         trial_id,
@@ -678,7 +679,7 @@ impl HostDrivenExecutor {
                 }
             }
         }
-        trial_dir.join("workspace")
+        (trial_dir.join("workspace"), true)
     }
 
     fn node_home_dir(trial_dir: &Path, index: usize) -> PathBuf {
@@ -704,7 +705,8 @@ impl HostDrivenExecutor {
             .evaluator
             .as_ref()
             .context("host-driven eval requires a held evaluator signing identity")?;
-        let workspace = self.workspace_dir_for_trial(&spec.trial_id, &spec.trial_dir);
+        let (workspace, owned_workspace) =
+            self.workspace_dir_for_trial(&spec.trial_id, &spec.trial_dir);
         std::fs::create_dir_all(&workspace)
             .with_context(|| format!("creating {}", workspace.display()))?;
         anyhow::ensure!(
@@ -843,6 +845,7 @@ impl HostDrivenExecutor {
                 nodes,
                 locator: locator.clone(),
                 workspace,
+                owned_workspace,
             },
         );
         if let Some(replaced) = replaced {
@@ -873,6 +876,7 @@ impl HostDrivenExecutor {
             nodes,
             locator,
             workspace,
+            owned_workspace,
         } = provisioned;
         let prunable_homes = match &nodes {
             ProvisionedNodes::ChildProcess { home_dirs, .. } => home_dirs.clone(),
@@ -880,7 +884,7 @@ impl HostDrivenExecutor {
                 homes.iter().map(|home| home.path().to_path_buf()).collect()
             }
         };
-        let prunable_workspace = workspace.clone();
+        let prunable_workspace = owned_workspace.then(|| workspace.clone());
         let (bound_spec, fixture, primary_installed, peer_agent_dids, cluster) = match nodes {
             ProvisionedNodes::ChildProcess {
                 home_dirs,
@@ -1164,17 +1168,21 @@ impl HostDrivenExecutor {
     }
 }
 
-pub(crate) fn prune_retained_trial_scratch_sync(home_dirs: &[PathBuf], workspace: &Path) {
+pub(crate) fn prune_retained_trial_scratch_sync(
+    home_dirs: &[PathBuf],
+    owned_workspace: Option<&Path>,
+) {
     for home_dir in home_dirs {
         remove_dir_if_exists(&home_dir.join(gents_store::local::home::PACKS_DIR_NAME));
-        remove_dir_if_exists(&home_dir.join("plugins"));
     }
-    remove_dir_if_exists(&workspace.join(".gents-tmp"));
+    if let Some(workspace) = owned_workspace {
+        remove_dir_if_exists(&workspace.join(".gents-tmp"));
+    }
 }
 
-async fn prune_retained_trial_scratch(home_dirs: Vec<PathBuf>, workspace: PathBuf) {
+async fn prune_retained_trial_scratch(home_dirs: Vec<PathBuf>, owned_workspace: Option<PathBuf>) {
     nuclei::task::spawn_blocking(move || {
-        prune_retained_trial_scratch_sync(&home_dirs, &workspace);
+        prune_retained_trial_scratch_sync(&home_dirs, owned_workspace.as_deref());
     })
     .await;
 }

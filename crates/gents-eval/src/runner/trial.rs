@@ -17,7 +17,7 @@ use crate::runner::spec::trial_spec;
 use crate::runner::{
     attempt_retryable, case_goal, grade, run_view, view, BudgetPriority, EvidenceRecord, FrozenRun,
     InFlight, PlannedTrial, Recorder, StageEvidence, StageProgress, TrialBudget, TrialEvidence,
-    TrialExecutor, TrialLocator, TrialSpec,
+    TrialExecutor, TrialLocator, TrialPermit, TrialSpec,
 };
 use crate::{Anchor, OutcomeKind, TrialIdentity, TrialUsage};
 
@@ -121,16 +121,17 @@ fn has_decided_subject_failure(
         && !attempt_retryable(&completion(case, &completed))
 }
 
+pub(super) struct DecidedOutcome {
+    pub(super) retryable: bool,
+    pub(super) provider_answers: bool,
+    pub(super) timed_out: bool,
+}
+
 pub(super) enum Slot {
     Skipped,
     Abandoned,
     ProviderDown,
-    Completed {
-        attempt: u32,
-        retryable: bool,
-        provider_answers: bool,
-        timed_out: bool,
-    },
+    Completed { attempt: u32, retryable: bool },
 }
 
 #[derive(Clone, Copy)]
@@ -140,7 +141,6 @@ pub(super) struct TrialContext<'a> {
     pub(super) executor: &'a dyn TrialExecutor,
     pub(super) registry: &'a CheckRegistry,
     pub(super) cancel: &'a CancellationToken,
-    pub(super) run_budget: Option<&'a TrialBudget>,
     pub(super) trial_budget: Option<&'a TrialBudget>,
     pub(super) budget_priority: BudgetPriority,
     pub(super) trial_timeout: Option<Duration>,
@@ -195,7 +195,19 @@ pub(super) async fn record_bootstrap_timeout(
     };
     recorder.create_trial(owner, &identity).await?;
     let evidence = host_timeout_evidence(case, locator, None, timeout);
-    finish_trial_evidence(context, planned, case, &spec, goal, evidence, true).await
+    finish_trial_evidence(
+        context,
+        planned,
+        case,
+        &spec,
+        goal,
+        evidence,
+        true,
+        None,
+        None,
+        |_| {},
+    )
+    .await
 }
 
 pub(super) async fn execute_trial(
@@ -203,6 +215,8 @@ pub(super) async fn execute_trial(
     planned: &PlannedTrial,
     stop: &AtomicBool,
     admission_stopped: &CancellationToken,
+    run_permit: Option<TrialPermit>,
+    on_decided: impl FnOnce(DecidedOutcome),
 ) -> Result<Slot> {
     let TrialContext {
         frozen,
@@ -210,7 +224,6 @@ pub(super) async fn execute_trial(
         executor,
         registry,
         cancel,
-        run_budget,
         trial_budget,
         budget_priority,
         trial_timeout,
@@ -235,36 +248,31 @@ pub(super) async fn execute_trial(
         .find(|cell| cell.spec.cell_id == planned.cell_id)
         .with_context(|| format!("run {run_id} froze no cell {:?}", planned.cell_id))?;
     let mut spec = trial_spec(frozen, planned, case, cell, executor.wants_script_key())?;
-    match provider
-        .admit(run_id, executor, &spec, admission_stopped)
-        .await
-    {
-        Admission::Admitted => {}
-        Admission::Stopped => return Ok(Slot::Skipped),
-        Admission::ProviderDown => return Ok(Slot::ProviderDown),
-    }
-    let run_permit = if let Some(budget) = run_budget {
-        let permit = nuclei::select! {
-            biased;
-            _ = cancel.cancelled() => return Ok(Slot::Skipped),
-            _ = admission_stopped.cancelled() => return Ok(Slot::Skipped),
-            permit = budget.acquire_with_priority(1, budget_priority) => permit?,
+    let permit = loop {
+        match provider
+            .admit(run_id, executor, &spec, admission_stopped)
+            .await
+        {
+            Admission::Admitted => {}
+            Admission::Stopped => return Ok(Slot::Skipped),
+            Admission::ProviderDown => return Ok(Slot::ProviderDown),
+        }
+        let permit = if let Some(budget) = trial_budget {
+            let permits_needed = executor.nodes_per_trial();
+            let permit = nuclei::select! {
+                biased;
+                _ = cancel.cancelled() => return Ok(Slot::Skipped),
+                _ = admission_stopped.cancelled() => return Ok(Slot::Skipped),
+                permit = budget.acquire_with_priority(permits_needed, budget_priority) => permit?,
+            };
+            Some(permit)
+        } else {
+            None
         };
-        Some(permit)
-    } else {
-        None
-    };
-    let permit = if let Some(budget) = trial_budget {
-        let permits_needed = executor.nodes_per_trial();
-        let permit = nuclei::select! {
-            biased;
-            _ = cancel.cancelled() => return Ok(Slot::Skipped),
-            _ = admission_stopped.cancelled() => return Ok(Slot::Skipped),
-            permit = budget.acquire_with_priority(permits_needed, budget_priority) => permit?,
-        };
-        Some(permit)
-    } else {
-        None
+        if !provider.is_suspected() {
+            break permit;
+        }
+        drop(permit);
     };
     if stop.load(Ordering::Relaxed) || cancel_requested(&frozen.run_dir, cancel) {
         return Ok(Slot::Skipped);
@@ -280,8 +288,6 @@ pub(super) async fn execute_trial(
         }
         ProvisionOutcome::TimedOut => {
             executor.discard(&spec.trial_id).await;
-            drop(permit);
-            drop(run_permit);
             if cancel_requested(&frozen.run_dir, cancel) {
                 return Ok(Slot::Skipped);
             }
@@ -311,8 +317,10 @@ pub(super) async fn execute_trial(
             };
             recorder.create_trial(owner, &identity).await?;
             let evidence = host_timeout_evidence(case, locator, None, timeout);
-            return finish_trial_evidence(context, planned, case, &spec, goal, evidence, true)
-                .await;
+            return finish_trial_evidence(
+                context, planned, case, &spec, goal, evidence, true, permit, run_permit, on_decided,
+            )
+            .await;
         }
     };
     tracing::info!(
@@ -373,8 +381,6 @@ pub(super) async fn execute_trial(
         TRIAL_TIMEOUT_TEARDOWN_GRACE,
     )
     .await;
-    drop(permit);
-    drop(run_permit);
     let run_cancelled =
         cancel.is_cancelled() || (executed.timed_out && cancel_requested(&frozen.run_dir, cancel));
     let decided_subject_failure = executed
@@ -425,9 +431,13 @@ pub(super) async fn execute_trial(
         }
     };
 
-    finish_trial_evidence(context, planned, case, &spec, goal, evidence, timed_out).await
+    finish_trial_evidence(
+        context, planned, case, &spec, goal, evidence, timed_out, permit, run_permit, on_decided,
+    )
+    .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn finish_trial_evidence(
     context: &TrialContext<'_>,
     planned: &PlannedTrial,
@@ -436,6 +446,9 @@ async fn finish_trial_evidence(
     goal: Vec<crate::runner::goal::GoalEntry>,
     evidence: TrialEvidence,
     timed_out: bool,
+    permit: Option<TrialPermit>,
+    run_permit: Option<TrialPermit>,
+    on_decided: impl FnOnce(DecidedOutcome),
 ) -> Result<Slot> {
     let TrialContext {
         frozen,
@@ -451,16 +464,6 @@ async fn finish_trial_evidence(
     let run_id = frozen.record.run_id.as_str();
     let split = frozen.record.origin.split;
     let rows = grade(case, &evidence, registry);
-    for (index, row) in rows.iter().enumerate() {
-        recorder
-            .append_verdict(
-                owner,
-                split,
-                &verdict_draft(run_id, &planned.trial_id, index, row, split),
-            )
-            .await?;
-    }
-
     let completion = completion(case, &evidence);
     let retryable = attempt_retryable(&completion);
     let provider_answers = !retryable || timed_out || executor.provider_answers(spec).await;
@@ -475,6 +478,23 @@ async fn finish_trial_evidence(
     }
     if !provider_answers {
         provider.suspect();
+    }
+    on_decided(DecidedOutcome {
+        retryable,
+        provider_answers,
+        timed_out,
+    });
+    drop(permit);
+    drop(run_permit);
+
+    for (index, row) in rows.iter().enumerate() {
+        recorder
+            .append_verdict(
+                owner,
+                split,
+                &verdict_draft(run_id, &planned.trial_id, index, row, split),
+            )
+            .await?;
     }
     recorder
         .complete_trial(owner, &planned.trial_id, &completion)
@@ -512,8 +532,6 @@ async fn finish_trial_evidence(
     Ok(Slot::Completed {
         attempt: planned.attempt,
         retryable,
-        provider_answers,
-        timed_out,
     })
 }
 

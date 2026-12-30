@@ -21,7 +21,7 @@ use crate::runner::liveness::{
 use crate::runner::outage::{breaker_step, ProviderGate};
 use crate::runner::progress::{HolderGuard, ProgressWriter};
 use crate::runner::trial::{
-    execute_trial, record_bootstrap_timeout, Slot, TrialContext, ViewWriter,
+    execute_trial, record_bootstrap_timeout, DecidedOutcome, Slot, TrialContext, ViewWriter,
 };
 use crate::runner::{
     backoff_for, plan, pooled_wave_density_budget, settled,
@@ -875,7 +875,6 @@ async fn run_batch_wave(ctx: &RoundContext<'_>, mut wave: BatchWave) {
                             executor: ctx.executor,
                             registry: ctx.registry,
                             cancel: &state.cancel,
-                            run_budget: Some(&state.run_budget),
                             trial_budget: Some(ctx.trial_budget),
                             budget_priority: BudgetPriority::Pooled,
                             trial_timeout: ctx.trial_timeout,
@@ -1113,26 +1112,84 @@ async fn run_batch_slot(
         return;
     }
 
+    let budget_priority = if evidence_in_wave.is_some() {
+        BudgetPriority::Pooled
+    } else {
+        BudgetPriority::Normal
+    };
+    // Acquire per-run cap before entering `execute_trial` (which materializes
+    // fixtures, runs `provider.admit`, and acquires the global `trial_budget`),
+    // keeping semaphore ordering acyclic: pooled wave boot
+    // (`wave_budget -> install_gate`), pooled trials
+    // (`run_budget -> admit -> trial_budget`), dedicated trials
+    // (`run_budget -> admit -> trial_budget -> install_gate`).
+    let run_permit = nuclei::select! {
+        biased;
+        () = state.cancel.cancelled() => return,
+        () = admission_stopped.cancelled() => return,
+        permit = state.run_budget.acquire_with_priority(1, budget_priority) => match permit {
+            Ok(permit) => permit,
+            Err(error) => {
+                state.record_error(error);
+                return;
+            }
+        },
+    };
+    if state.stop.load(Ordering::Relaxed)
+        || cancel_requested(&state.frozen.run_dir, &state.cancel)
+        || admission_stopped.is_cancelled()
+    {
+        return;
+    }
+
     let trial_context = TrialContext {
         frozen: state.frozen,
         recorder: ctx.recorder,
         executor: ctx.executor,
         registry: ctx.registry,
         cancel: &state.cancel,
-        run_budget: Some(&state.run_budget),
         trial_budget: Some(ctx.trial_budget),
-        budget_priority: if evidence_in_wave.is_some() {
-            BudgetPriority::Pooled
-        } else {
-            BudgetPriority::Normal
-        },
+        budget_priority,
         trial_timeout: ctx.trial_timeout,
         provider: &state.provider,
         progress: &state.progress,
         views: &state.views,
     };
 
-    match execute_trial(&trial_context, &slot, &state.stop, &admission_stopped).await {
+    match execute_trial(
+        &trial_context,
+        &slot,
+        &state.stop,
+        &admission_stopped,
+        Some(run_permit),
+        |decided: DecidedOutcome| {
+            if !decided.retryable {
+                if let Some(flag) = evidence_in_wave {
+                    flag.store(true, Ordering::Release);
+                }
+            }
+            let mut guard = state.round_guard();
+            guard.consecutive = breaker_step(
+                guard.consecutive,
+                decided.retryable,
+                decided.provider_answers,
+                decided.timed_out,
+            );
+            if decided.retryable
+                && !decided.timed_out
+                && decided.provider_answers
+                && guard.consecutive >= state.frozen.breaker_threshold
+            {
+                guard.outcome.breaker_tripped = true;
+                let tripped = guard.consecutive;
+                guard.tripped.get_or_insert(tripped);
+                drop(guard);
+                state.halt_admission();
+            }
+        },
+    )
+    .await
+    {
         Ok(Slot::Skipped) => {}
         Ok(Slot::Abandoned) => {
             state.round_guard().outcome.abandoned += 1;
@@ -1141,33 +1198,11 @@ async fn run_batch_slot(
             state.round_guard().unanswered = true;
             state.halt_admission();
         }
-        Ok(Slot::Completed {
-            attempt,
-            retryable,
-            provider_answers,
-            timed_out,
-        }) => {
-            if !retryable {
-                if let Some(flag) = evidence_in_wave {
-                    flag.store(true, Ordering::Release);
-                }
-            }
+        Ok(Slot::Completed { attempt, retryable }) => {
             let mut guard = state.round_guard();
             guard.outcome.completed += 1;
-            guard.consecutive =
-                breaker_step(guard.consecutive, retryable, provider_answers, timed_out);
             if retryable {
                 guard.retried.push(attempt);
-                if !timed_out
-                    && provider_answers
-                    && guard.consecutive >= state.frozen.breaker_threshold
-                {
-                    guard.outcome.breaker_tripped = true;
-                    let tripped = guard.consecutive;
-                    guard.tripped.get_or_insert(tripped);
-                    drop(guard);
-                    state.halt_admission();
-                }
             }
         }
         Err(error) => {
