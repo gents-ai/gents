@@ -757,3 +757,27 @@ resources:
         expr: parent->delete
     collection:
       create: parent->attest
+  - name: questions
+    relations:
+      - name: recipient
+        types: [actor]
+    permissions:
+      - name: read
+        expr: recipient
+      - name: update
+      - name: answer
+        expr: recipient
+      - name: delete
+  - name: question_answers
+    relations:
+      - name: parent
+        types: [questions]
+      - name: recipient
+        types: [actor]
+    permissions:
+      - name: read
+        expr: recipient
+      - name: update
+      - name: delete
+    collection:
+      create: parent->update

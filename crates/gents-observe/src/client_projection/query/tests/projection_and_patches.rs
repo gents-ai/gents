@@ -873,3 +873,239 @@ async fn title_request_patch_preserves_existence_without_public_projection() {
         "the observer's missing-document predicate must distinguish this batch"
     );
 }
+
+#[nuclei::test]
+async fn open_questions_put_to_the_reader_arrive_and_answers_follow_by_patch() {
+    use crate::client_projection::observe::{reread, Reread};
+    use std::collections::BTreeSet;
+
+    let node = Arc::new(
+        gents_store::test_support::node_builder()
+            .build()
+            .await
+            .expect("node"),
+    );
+    ensure_runtime_schemas(node.as_ref())
+        .await
+        .expect("schemas");
+    let reader = node.node_identity_did().expect("fixture reader identity");
+    let question = |alias: &str, node_did: &str, addressee: &str, status: &str, at: &str| {
+        format!(
+            r#"{alias}: create_Question(input: {{
+                question_key: "{alias}",
+                node_did: "{node_did}",
+                asker_did: "did:agent",
+                addressee_did: "{}",
+                status: "{status}",
+                title: "Plan",
+                question: "{{\"prompt\":\"Which plan?\",\"options\":[{{\"id\":\"small\",\"label\":\"Small\"}},{{\"id\":\"large\",\"label\":\"Large\"}}]}}",
+                session_id: "alpha-1",
+                request_id: "asking",
+                reply_agent_did: "did:agent",
+                created_at: "{at}",
+                updated_at: "{at}"
+            }}) {{ _docID }}"#,
+            gents_protocol::graphql::escape_graphql_string(addressee)
+        )
+    };
+    let response = node
+        .execute(&format!(
+            r#"mutation {{
+                root: create_Node(input: {{
+                    node_did: "did:alpha",
+                    display_name: "alpha",
+                    enabled: true,
+                    created_at: "2026-05-07T00:00:00Z",
+                    created_by: "user"
+                }}) {{ _docID }}
+                {}
+                {}
+                {}
+                {}
+            }}"#,
+            question("mine", "did:alpha", reader, "open", "2026-05-07T00:00:00Z"),
+            question(
+                "theirs",
+                "did:alpha",
+                "did:someone-else",
+                "open",
+                "2026-05-07T00:00:00Z"
+            ),
+            question(
+                "other_node",
+                "did:beta",
+                reader,
+                "open",
+                "2026-05-07T00:00:00Z"
+            ),
+            question(
+                "settled",
+                "did:alpha",
+                reader,
+                "answered",
+                "2026-05-08T00:00:00Z"
+            )
+        ))
+        .await;
+    assert!(!response.has_errors(), "{:?}", response.errors);
+    let data = response.data.expect("created questions");
+    let mine = data["mine"][0]["_docID"]
+        .as_str()
+        .expect("doc id")
+        .to_owned();
+    let theirs = data["theirs"][0]["_docID"]
+        .as_str()
+        .expect("doc id")
+        .to_owned();
+    let other_node = data["other_node"][0]["_docID"]
+        .as_str()
+        .expect("doc id")
+        .to_owned();
+
+    let access = gents_store::config_client::ConfigAccess::local_as(
+        node.clone(),
+        identity::Did::new(reader).expect("fixture DID"),
+    );
+    let store = load_node_snapshot_on(&access, "did:alpha")
+        .await
+        .expect("snapshot");
+    assert_eq!(
+        store
+            .questions
+            .iter()
+            .map(|row| row.doc_id.as_str())
+            .collect::<Vec<_>>(),
+        vec![mine.as_str()],
+        "the open questions put to the reader, however many newer ones are settled"
+    );
+    assert_eq!(
+        store
+            .question_answers
+            .iter()
+            .map(|row| row.doc_id.as_str())
+            .collect::<Vec<_>>(),
+        Vec::<&str>::new(),
+        "an open question has no answer yet"
+    );
+
+    let answer = |alias: &str, question: &str| {
+        let escaped = gents_protocol::graphql::escape_graphql_string(question);
+        format!(
+            r#"{alias}: create_QuestionAnswer(input: {{
+                _questionID: "{escaped}",
+                question_doc_id: "{escaped}",
+                answerer_did: "did:person",
+                answer: "{{\"option_ids\":[\"small\"]}}",
+                question_hash: "hash",
+                reply_request_doc_id: "reply",
+                created_at: "2026-05-07T00:01:00Z"
+            }}) {{ _docID }}"#
+        )
+    };
+    let response = node
+        .execute(&format!(
+            "mutation {{ {} {} {} }}",
+            answer("mine", &mine),
+            answer("theirs", &theirs),
+            answer("other_node", &other_node)
+        ))
+        .await;
+    assert!(!response.has_errors(), "{:?}", response.errors);
+    let data = response.data.expect("created answers");
+    let mine_answer = data["mine"][0]["_docID"]
+        .as_str()
+        .expect("doc id")
+        .to_owned();
+    let theirs_answer = data["theirs"][0]["_docID"]
+        .as_str()
+        .expect("doc id")
+        .to_owned();
+    let other_node_answer = data["other_node"][0]["_docID"]
+        .as_str()
+        .expect("doc id")
+        .to_owned();
+
+    let response = node
+        .execute(&format!(
+            r#"mutation {{ update_Question(docID: "{}", input: {{ status: "answered" }}) {{ _docID }} }}"#,
+            gents_protocol::graphql::escape_graphql_string(&mine)
+        ))
+        .await;
+    assert!(!response.has_errors(), "{:?}", response.errors);
+    let patch = fetch_doc_patch(&access, "did:alpha", QUESTION_NAME, &[&mine, &theirs])
+        .await
+        .expect("question patch");
+    assert_eq!(patch.store.questions.len(), 1);
+    assert_eq!(patch.store.questions[0].status, "answered");
+    let patch = fetch_doc_patch(
+        &access,
+        "did:alpha",
+        QUESTION_ANSWER_NAME,
+        &[&mine_answer, &theirs_answer, &other_node_answer],
+    )
+    .await
+    .expect("answer patch");
+    assert_eq!(
+        patch
+            .store
+            .question_answers
+            .iter()
+            .map(|row| row.doc_id.as_str())
+            .collect::<Vec<_>>(),
+        vec![mine_answer.as_str()],
+        "other-reader and other-node answers must not leak in answer patches"
+    );
+
+    let roots = BTreeSet::from([CollectionRoot::Questions, CollectionRoot::QuestionAnswers]);
+    let reloaded = load_collection_roots_on(&access, "did:alpha", &roots)
+        .await
+        .expect("collection root reload");
+    assert!(reloaded.questions.is_empty());
+    assert_eq!(
+        reloaded
+            .question_answers
+            .iter()
+            .map(|row| row.doc_id.as_str())
+            .collect::<Vec<_>>(),
+        vec![mine_answer.as_str()]
+    );
+    let full = load_node_snapshot_on(&access, "did:alpha")
+        .await
+        .expect("full resync");
+    assert!(full.questions.is_empty());
+    assert_eq!(
+        full.question_answers
+            .iter()
+            .map(|row| row.doc_id.as_str())
+            .collect::<Vec<_>>(),
+        vec![mine_answer.as_str()],
+        "full node resync must retain question_answers rather than wiping them"
+    );
+
+    assert_eq!(
+        reread(
+            "did:alpha",
+            QUESTION_NAME,
+            &serde_json::json!({"data": {"Question": [{"_docID": mine, "_deleted": false}]}}),
+        )
+        .expect("question reread"),
+        Reread::Partial(PartialRead {
+            roots: BTreeSet::from([CollectionRoot::Questions]),
+            ..Default::default()
+        })
+    );
+    assert_eq!(
+        reread(
+            "did:alpha",
+            QUESTION_ANSWER_NAME,
+            &serde_json::json!({"data": {"QuestionAnswer": [{"_docID": mine_answer, "_deleted": false}]}}),
+        )
+        .expect("question answer reread"),
+        Reread::Partial(PartialRead {
+            roots: BTreeSet::from([CollectionRoot::QuestionAnswers]),
+            ..Default::default()
+        })
+    );
+    assert!(supports_doc_patch_collection(QUESTION_NAME));
+    assert!(supports_doc_patch_collection(QUESTION_ANSWER_NAME));
+}

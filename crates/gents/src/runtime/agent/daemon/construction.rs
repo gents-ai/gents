@@ -50,7 +50,6 @@ impl AgentDaemon {
             account_hops: 0,
             compaction_provider_family: provider_family,
             model,
-            preamble,
             loop_tools,
             prompt_builder,
             compactor,

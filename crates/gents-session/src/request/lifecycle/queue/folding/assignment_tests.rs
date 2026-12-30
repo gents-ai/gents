@@ -229,3 +229,72 @@ async fn unrestricted_run_mismatch_refuses_folding_and_steering() {
         }
     }
 }
+
+#[nuclei::test]
+async fn withhold_ask_and_question_reply_enforce_folding_and_steering_boundaries() {
+    let temp = tempfile::tempdir().unwrap();
+    let identity = KeyIdentity::load_or_create(temp.path().join("owner.key"), None).unwrap();
+    let now = chrono::Utc::now();
+
+    for (head_withhold, candidate_withhold, expected_match) in [
+        (false, false, true),
+        (true, true, true),
+        (false, true, false),
+        (true, false, false),
+    ] {
+        let mut head_row = row(&identity, "head-physical", &Value::Null, None).await;
+        head_row
+            .input
+            .get_or_insert_with(RequestInput::default)
+            .withhold_ask = head_withhold;
+        let head = AgentRequest::try_from(head_row).unwrap();
+        let mut candidate = row(
+            &identity,
+            "candidate-physical",
+            &Value::Null,
+            Some(QueueDelivery::Steer),
+        )
+        .await;
+        candidate
+            .input
+            .get_or_insert_with(RequestInput::default)
+            .withhold_ask = candidate_withhold;
+        assert_eq!(
+            folds_into(&head, &candidate, now),
+            expected_match,
+            "folds_into withhold_ask head={head_withhold} candidate={candidate_withhold}"
+        );
+        assert_eq!(
+            super::super::intake::steering_compatible(&head, &candidate, now),
+            expected_match,
+            "steering_compatible withhold_ask head={head_withhold} candidate={candidate_withhold}"
+        );
+    }
+
+    let head =
+        AgentRequest::try_from(row(&identity, "head-physical", &Value::Null, None).await).unwrap();
+    let mut reply_candidate = row(
+        &identity,
+        "candidate-reply",
+        &Value::Null,
+        Some(QueueDelivery::Steer),
+    )
+    .await;
+    reply_candidate
+        .input
+        .get_or_insert_with(RequestInput::default)
+        .question_reply = Some(gents_protocol::question::QuestionReply {
+        source_doc_id: "question-1".into(),
+        question_hash: "hash-1".into(),
+        answer: gents_protocol::question::QuestionResponse {
+            option_ids: vec!["small".into()],
+            ..Default::default()
+        },
+    });
+    assert!(!folds_into(&head, &reply_candidate, now));
+    assert!(!super::super::intake::steering_compatible(
+        &head,
+        &reply_candidate,
+        now
+    ));
+}

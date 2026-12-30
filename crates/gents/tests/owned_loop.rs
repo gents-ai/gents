@@ -549,6 +549,123 @@ async fn composed_children_outlast_the_guest_clock_and_fail_without_ending_the_p
 }
 
 #[nuclei::test]
+async fn a_plugin_call_reaches_ask() {
+    let (db, hook, writer, mut lifecycle) = owned_test_hook_with_identity().await;
+    let node = db.node.clone();
+    let owner = db.node_identity.did().to_owned();
+    let binding = gents_inference::test_support::install_test_agent(&node, &owner, "general").await;
+    let runtime = gents_store::test_support::held_runtime_identity(&owner);
+    let agent = gents_store::identity::resolve_agent_identity(&runtime, &binding).unwrap();
+    let access = gents_store::config_client::ConfigAccess::local_managed_agent(
+        node.clone(),
+        identity::Did::new(agent.did()).unwrap(),
+        agent.as_ref(),
+    )
+    .unwrap();
+    let mut tools: Vec<Box<dyn ToolDyn>> = vec![Box::new(
+        gents_session::session::question::AskTool::new(node.clone(), access.clone()),
+    )];
+    let request = serde_json::json!({"tool_calls": {"requests": [
+        {"id": "built_in", "tool_name": "ask", "arguments": {
+            "title": "Probe",
+            "question": {"prompt": "Which?", "options": [
+                {"id": "a", "label": "A"}, {"id": "b", "label": "B"}]}}},
+        {"id": "absent", "tool_name": "absent", "arguments": {}}]}});
+    let (home, record) = gents_pack::plugin::test_fixtures::installed_plugin(
+        &gents_pack::plugin::test_fixtures::asking_plugin_wat(
+            "tool_calls",
+            "tool_results",
+            &request,
+            false,
+        ),
+        None,
+    );
+    let plugin = gents_plugin_exec::tool::PluginTool::resolve(
+        Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
+            home.path().to_owned(),
+        ))),
+        &gents_documents::PluginToolRef {
+            tool_calls: true,
+            plugin: "team/plugin".into(),
+            digest: Some(record.digest.clone()),
+            input_fields: Vec::new(),
+            job: None,
+        },
+        None,
+    )
+    .unwrap();
+    tools.push(Box::new(plugin));
+    let claimed = lifecycle.request().clone();
+    let tools = gents_loop::tool::bind_request_tools(
+        Arc::new(tools),
+        gents_loop::tool::ToolRequestContext {
+            request_id: claimed.request_id.clone(),
+            request_doc_id: claimed.doc_id.clone(),
+            node_did: claimed.node_did.clone(),
+            agent_did: agent.did().to_owned(),
+            session_id: claimed.session_id.clone(),
+            caused_by_source_doc_id: None,
+            admitted_client: Some(gents_loop::tool::AdmittedClientContext {
+                signer_did: owner.clone(),
+                request_doc_id: claimed.doc_id.clone(),
+                session_doc_id: String::new(),
+                agent_doc_id: String::new(),
+            }),
+            withhold_ask: false,
+        },
+    );
+    let collected = Box::pin(collect_owned_scripted_stream(
+        run_loop_stream(
+            scripted(plugin_call_then_text_turns()),
+            Some(hook.clone()),
+            TaggedMessage::unassociated(Message::user("compose")),
+            Vec::new(),
+            tools,
+            owned_config_for(4, &lifecycle),
+        ),
+        &hook,
+        &writer,
+        &mut lifecycle,
+        gents_loop::provider_input::ProviderInputProfile::OpenAiChatCompletions,
+    ))
+    .await;
+    assert!(collected.error.is_none(), "{:?}", collected.error);
+    let output: serde_json::Value = serde_json::from_str(&collected.tool_results[0]).unwrap();
+    let refusal = gents_loop::tool_policy::presentation::AdmissionRefusal::Unavailable {
+        name: "absent".into(),
+    }
+    .to_string();
+    let asked = &output["tool_results"]["built_in"]["result"];
+    assert_eq!(asked["outcome"], "asked", "{output}");
+    let filed = access
+        .read(
+            &gents_protocol::document_query::Query::select(
+                gents_protocol::document_query::Selection::all()
+                    .field(gents_protocol::document_query::fields::question::DOC_ID),
+            )
+            .render(),
+        )
+        .await
+        .unwrap();
+    let filed: Vec<gents_protocol::row::QuestionRow> =
+        serde_json::from_value(filed["data"]["Question"].clone()).unwrap();
+    let [question] = filed.as_slice() else {
+        panic!("one question filed: {filed:?}")
+    };
+    assert_eq!(question.addressee_did, owner);
+    assert_eq!(asked["question"]["doc_id"], question.doc_id);
+    assert!(
+        output["tool_results"]["absent"]["error"]
+            .as_str()
+            .is_some_and(|error| error.contains(&refusal)),
+        "{output}"
+    );
+    let rows = tool_call_rows_named(&lifecycle.access().unwrap(), "ask").await;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    node.shutdown().await.expect("node shutdown");
+}
+
+#[nuclei::test]
 async fn a_script_that_stops_mid_child_settles_the_child_and_the_request_finishes() {
     let (db, hook, writer, mut lifecycle) = owned_test_hook().await;
     let node = db.node.clone();

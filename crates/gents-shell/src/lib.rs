@@ -18,6 +18,7 @@ pub mod layout;
 pub mod picker;
 pub mod resume;
 pub mod sample;
+pub mod session_file;
 pub mod source;
 pub mod terminal;
 #[cfg(test)]

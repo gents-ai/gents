@@ -74,6 +74,27 @@ pub(crate) async fn open(
         }
     }
     let unrestricted_agent = yolo.then(|| agent.clone()).flatten();
+    let default_agent = if agent.is_none() {
+        let default_home = home.clone();
+        nuclei::task::spawn_blocking(move || {
+            gents_service::home_state::read_runtime_state(&default_home)
+                .ok()
+                .flatten()
+                .map(|state| state.default_agent_did)
+                .filter(|did| !did.trim().is_empty())
+        })
+        .await
+    } else {
+        None
+    };
+    let session_file = gents_shell::session_file::SessionFileInfo {
+        home: home.clone(),
+        graphql: work
+            .as_ref()
+            .map(|work| work.endpoint.url().to_string())
+            .unwrap_or_default(),
+        agent_did: agent.clone().or(default_agent),
+    };
     let local = gents_shell::source::NodeRef {
         did: config.node_did,
         name: config.node_name,
@@ -99,7 +120,14 @@ pub(crate) async fn open(
         runtime.clone(),
     ));
     let ui = nuclei::task::spawn_blocking(move || {
-        gents_shell::terminal::run_connected(prefs, intents, updates, inputs, resume)
+        gents_shell::terminal::run_connected(
+            prefs,
+            intents,
+            updates,
+            inputs,
+            resume,
+            Some(session_file),
+        )
     })
     .await;
     // The runtime would wait for a `!` command still running, and its children outlive it.

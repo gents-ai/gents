@@ -1,0 +1,206 @@
+use std::collections::BTreeMap;
+
+use defra_core::RequestContext;
+use gents_protocol::schemas::BuiltInPolicy;
+use rapidhash::{HashMapExt, RapidHashMap};
+use serde_json::Map;
+
+use super::acp_replay::re_register_relationships_phase1;
+use super::mutate::create_document_as;
+use super::phase1::Phase1Context;
+use super::remap::RemapTable;
+use super::{PendingAcpRelationship, ResolvedCustomCollection};
+use crate::local::store_migration::export::{
+    collection_version_to_sdl, find_matching_policy_yaml_and_counter, policies_structurally_equal,
+    policy_to_yaml, verify_custom_schema_parity,
+};
+use crate::local::store_migration::{Result, StoreMigrationError};
+use crate::node_scope::ContextCalls as _;
+
+pub(super) async fn replay_custom_collections(
+    ctx: &mut Phase1Context<'_>,
+    custom_collections: &[ResolvedCustomCollection],
+    remap: &mut RemapTable,
+    pending_acp: &mut Vec<PendingAcpRelationship>,
+) -> Result<RapidHashMap<String, String>> {
+    let owner_ctx = RequestContext::default().with_identity(Some(ctx.nac_owner.to_string()));
+    let custom_policy_map = register_custom_policies(ctx, &owner_ctx).await?;
+    let mut policy_id_remap = build_migration_policy_remap(ctx, &custom_policy_map);
+
+    for col in custom_collections {
+        let sdl = collection_version_to_sdl(
+            &col.schema,
+            ctx.source_policy_ids,
+            ctx.target_ids,
+            &custom_policy_map,
+        )?;
+        let created = ctx
+            .staged
+            .add_collection_as(&owner_ctx, &sdl)
+            .await
+            .map_err(|error| StoreMigrationError::CustomCollection {
+                collection: col.schema.name.clone(),
+                reason: error.to_string(),
+            })?;
+        let cv = created
+            .into_iter()
+            .find(|c| c.name == col.schema.name)
+            .ok_or_else(|| StoreMigrationError::CustomCollection {
+                collection: col.schema.name.clone(),
+                reason: "staged node did not register custom collection".to_owned(),
+            })?;
+        let readback = ctx
+            .staged
+            .get_collections_as(&owner_ctx, &schema::CollectionSelector::all())
+            .await
+            .map_err(|error| StoreMigrationError::CustomCollection {
+                collection: col.schema.name.clone(),
+                reason: format!("reading back registered custom schema: {error}"),
+            })?
+            .into_iter()
+            .find(|c| c.is_active && c.name == col.schema.name)
+            .unwrap_or_else(|| cv.clone());
+        verify_custom_schema_parity(&col.schema, &readback)?;
+        ctx.target_schemas
+            .insert(readback.name.clone(), readback.clone());
+
+        for doc in &col.docs {
+            let fields = ctx.spill.read_fields(doc.doc.fields_spill)?;
+            let mut input = Map::new();
+            for (k, v) in fields {
+                if !v.is_null() {
+                    input.insert(k, v);
+                }
+            }
+            let (new_id, _, _) = create_document_as(
+                ctx.staged,
+                ctx.provider,
+                ctx.write_cap,
+                ctx.nac_owner,
+                &doc.owner_did,
+                doc.actor_class,
+                ctx.derived_agents,
+                &readback.name,
+                input,
+                false,
+            )
+            .await?;
+            remap.custom_docs.insert(
+                doc.doc.old_doc_id.clone(),
+                (readback.name.clone(), new_id.clone()),
+            );
+            re_register_relationships_phase1(
+                ctx.staged,
+                &doc.owner_did,
+                &readback,
+                &new_id,
+                &doc.doc.relationships,
+                remap,
+                pending_acp,
+            )
+            .await?;
+        }
+    }
+    policy_id_remap.shrink_to_fit();
+    Ok(policy_id_remap)
+}
+
+fn build_migration_policy_remap(
+    ctx: &Phase1Context<'_>,
+    custom_policy_map: &BTreeMap<String, String>,
+) -> RapidHashMap<String, String> {
+    let mut map = RapidHashMap::new();
+    for (key, builtin) in [
+        ("household", BuiltInPolicy::Household),
+        ("client_journal", BuiltInPolicy::ClientJournal),
+        ("tool_file_change", BuiltInPolicy::ToolFileChange),
+    ] {
+        let target_id = ctx.target_ids.id(builtin);
+        if let Some(old_id) = ctx.source_policy_ids.get(key) {
+            map.insert(old_id.clone(), target_id.to_owned());
+        }
+    }
+    for (old_id, new_id) in custom_policy_map {
+        map.insert(old_id.clone(), new_id.clone());
+    }
+    map
+}
+
+async fn register_custom_policies(
+    ctx: &Phase1Context<'_>,
+    owner_ctx: &RequestContext,
+) -> Result<BTreeMap<String, String>> {
+    let mut mapped = BTreeMap::new();
+    for (old_id, policy) in ctx.custom_policies {
+        let is_builtin = [
+            ("household", BuiltInPolicy::Household),
+            ("client_journal", BuiltInPolicy::ClientJournal),
+            ("tool_file_change", BuiltInPolicy::ToolFileChange),
+        ]
+        .iter()
+        .any(|(key, builtin)| {
+            old_id == ctx.target_ids.id(*builtin)
+                || ctx
+                    .source_policy_ids
+                    .get(*key)
+                    .is_some_and(|known| known == old_id)
+        });
+        if is_builtin {
+            continue;
+        }
+        let canonical_yaml = policy_to_yaml(policy)?;
+        let new_id =
+            if let Some((yaml, counter)) = find_matching_policy_yaml_and_counter(policy, old_id)? {
+                match ctx
+                    .staged
+                    .add_dac_policy_with_counter_as(owner_ctx, &yaml, counter)
+                    .await
+                {
+                    Ok(id) => Ok(id),
+                    Err(_) if yaml != canonical_yaml => {
+                        ctx.staged
+                            .add_dac_policy_as(owner_ctx, &canonical_yaml)
+                            .await
+                    }
+                    Err(error) => Err(error),
+                }
+            } else {
+                ctx.staged
+                    .add_dac_policy_as(owner_ctx, &canonical_yaml)
+                    .await
+            }
+            .map_err(|error| StoreMigrationError::CustomCollection {
+                collection: policy.name.clone(),
+                reason: format!("registering custom policy {old_id}: {error}"),
+            })?;
+
+        let readback = ctx
+            .staged
+            .get_dac_policy_as(owner_ctx, &new_id)
+            .await
+            .map_err(|error| StoreMigrationError::CustomCollection {
+                collection: policy.name.clone(),
+                reason: format!("reading back custom policy {new_id}: {error}"),
+            })?
+            .ok_or_else(|| StoreMigrationError::CustomCollection {
+                collection: policy.name.clone(),
+                reason: format!("registered custom policy {new_id} not found on readback"),
+            })?;
+        if !policies_structurally_equal(policy, &readback) {
+            return Err(StoreMigrationError::CustomCollection {
+                collection: policy.name.clone(),
+                reason: format!(
+                    "registered custom policy {new_id} diverged structurally from source policy {old_id}"
+                ),
+            });
+        }
+        tracing::info!(
+            policy_name = %policy.name,
+            old_id,
+            new_id = %new_id,
+            "registered and verified custom pack DAC policy on staged store"
+        );
+        mapped.insert(old_id.clone(), new_id);
+    }
+    Ok(mapped)
+}

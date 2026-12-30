@@ -777,6 +777,7 @@ inductive PassthroughWrapper where
   | applicationPairingErrorPassthrough
   | packOperationErrorPassthrough
   | agentPermissionErrorPassthrough
+  | questionOperationErrorPassthrough
   | requestOperationErrorPassthrough
   | sessionOperationErrorPassthrough
   | taskOperationErrorPassthrough

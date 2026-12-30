@@ -726,6 +726,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
         | Intent::Watch { .. }
         | Intent::Interrupt { .. }
         | Intent::Refresh
+        | Intent::Reply { .. }
         | Intent::CancelSignIn
         | Intent::SavePrefs(_)
         | Intent::StopShell { .. }

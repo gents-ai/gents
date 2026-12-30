@@ -2185,3 +2185,106 @@ async fn bounded_write_recreating_deleted_document_returns_actionable_tombstone_
 
     store.node.shutdown().await.expect("shutdown test node");
 }
+
+/// The asking Agent owns its questions, so it may write their status; only core code running as
+/// that Agent does. No datastore tool the Agent calls reaches a question or an answer.
+#[nuclei::test]
+async fn the_asking_agent_has_no_datastore_tool_onto_its_questions() {
+    use gents_protocol::document_query::{fields::question as fields, Create, Input, Selection};
+    use gents_protocol::schemas::{QUESTION_ANSWER_NAME, QUESTION_NAME};
+    let home = crate::test_support::AgentHome::start("question-tool-refused").await;
+    let now = "2026-12-16T00:00:00Z";
+    let filed = Create::new(
+        Input::new()
+            .set(fields::QUESTION_KEY, "asked")
+            .set(fields::NODE_DID, home.node_did())
+            .set(fields::ASKER_DID, home.agent_did())
+            .set(fields::ADDRESSEE_DID, home.user_access.actor_did().unwrap())
+            .set(fields::STATUS, "open")
+            .set(fields::TITLE, "Plan")
+            .set(
+                fields::QUESTION,
+                json!({"prompt": "Which plan?", "options": [
+                    {"id": "small", "label": "Small"},
+                    {"id": "large", "label": "Large"}
+                ]})
+                .to_string(),
+            )
+            .set(fields::CREATED_AT, now)
+            .set(fields::UPDATED_AT, now),
+    )
+    .returning(Selection::doc_id())
+    .render();
+    let question = home
+        .agent_access
+        .transact_write("test.question.filed", |txn| {
+            let filed = &filed;
+            Box::pin(async move {
+                let value = txn.run(filed).await?;
+                gents_store::graphql::created_doc_id(&value, QUESTION_NAME)
+            })
+        })
+        .await
+        .unwrap();
+    let field = |name: &str| WriteToolField {
+        name: name.into(),
+        required: true,
+        fill: None,
+    };
+    let writes = [
+        (
+            QUESTION_NAME,
+            vec![field("question_key"), field("status")],
+            json!({"question_key": "asked", "status": "withdrawn"}),
+        ),
+        (
+            QUESTION_ANSWER_NAME,
+            vec![field("question_doc_id"), field("answer")],
+            json!({"question_doc_id": question, "answer": "{\"option_ids\":[\"small\"]}"}),
+        ),
+    ];
+    for (collection, fields, input) in writes {
+        let tool = BoundedWriteTool::new(
+            home.agent_access.clone(),
+            WriteToolDecl {
+                tool_name: format!("write_{collection}"),
+                collection: collection.into(),
+                description: String::new(),
+                key_fields: Some(vec![fields[0].name.clone()]),
+                fields,
+                output_obligation: None,
+            },
+        );
+        let written = Tool::call(
+            &tool,
+            serde_json::from_value(input).unwrap(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await;
+        assert!(
+            written
+                .as_ref()
+                .is_err_and(|error| error.to_string().contains("managed by Gents")),
+            "{collection}: {written:?}"
+        );
+    }
+    let stored = home
+        .agent_access
+        .read(
+            &gents_protocol::document_query::Query::select(
+                Selection::doc_id().field(fields::STATUS),
+            )
+            .render(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        stored["data"][QUESTION_NAME][0]["status"], "open",
+        "{stored}"
+    );
+    assert_eq!(
+        stored["data"][QUESTION_NAME].as_array().map(Vec::len),
+        Some(1),
+        "{stored}"
+    );
+}

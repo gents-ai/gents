@@ -652,6 +652,40 @@ where
     })
 }
 
+/// Answers whose parent `Question` belongs to `node_did`, narrowed to
+/// `addressee_did` when given.
+pub fn answer_for_question(
+    node_did: &str,
+    addressee_did: Option<&str>,
+) -> Filter<gents_schemas::fields::question_answer::Doc> {
+    use gents_schemas::fields::question as q;
+    let mut members = vec![Expr::compare(
+        q::NODE_DID.name(),
+        "_eq",
+        kind::Str::GRAPHQL,
+        Value::String(node_did.to_owned()),
+    )];
+    if let Some(did) = addressee_did {
+        members.push(Expr::compare(
+            q::ADDRESSEE_DID.name(),
+            "_eq",
+            kind::Str::GRAPHQL,
+            Value::String(did.to_owned()),
+        ));
+    }
+    Filter::wrap(Expr::Nested {
+        field: "question",
+        inner: Box::new(if members.len() == 1 {
+            members.remove(0)
+        } else {
+            Expr::Group {
+                operator: "_and",
+                members,
+            }
+        }),
+    })
+}
+
 /// Variables accumulated while rendering one document.
 #[derive(Debug, Default)]
 struct Variables {

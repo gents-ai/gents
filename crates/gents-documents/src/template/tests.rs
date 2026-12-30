@@ -61,6 +61,40 @@ fn task_template_renders_per_invocation() {
 }
 
 #[test]
+fn a_literal_template_is_exactly_the_text_every_fire_renders() {
+    let scope = fire_scope(
+        "did:key:agent",
+        "2030-01-01T09:00:00Z",
+        serde_json::json!({}),
+    );
+    for literal in [
+        "chat-42",
+        "a{b}c",
+        "trigger-session:3:a{b",
+        "  padded  ",
+        "two\nlines",
+    ] {
+        assert!(is_literal_template(literal), "{literal:?}");
+        assert_eq!(render_template(literal, &scope).unwrap(), literal);
+    }
+    for other in [
+        "chat-{{ now }}",
+        "chat-{{ \"42\" }}",
+        "{% raw %}chat{% endraw %}",
+        "chat{# note #}",
+        "chat-{{",
+        "{% if",
+        "chat\n",
+    ] {
+        assert!(!is_literal_template(other), "{other:?}");
+        assert!(
+            render_template(other, &scope).map_or(true, |rendered| rendered != other),
+            "{other:?}"
+        );
+    }
+}
+
+#[test]
 fn authoring_rejects_invalid_rendering_syntax_without_invocation_values() {
     for source in ["{{.message}}", "{{ doc.message", "{% if doc.message %}"] {
         let error = parse_template_for_validation(source).unwrap_err();

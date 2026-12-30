@@ -5,7 +5,7 @@ use ratatui::text::Span;
 
 use super::theme;
 use crate::app::layers::LayerKind;
-use crate::app::prompt::choices;
+use crate::app::prompt::{choices, several};
 use crate::app::{App, Mode, Pane};
 use crate::jump::Group;
 use crate::keys::{in_key_set, KeyCtx, KeySet};
@@ -86,6 +86,7 @@ fn panel_hints(app: &App) -> Vec<Hint> {
     let mut hints = match shown.as_slice() {
         _ if !letters => vec![("", "type your answer")],
         [(_, word)] => vec![(keys, *word)],
+        _ if several(prompt) => vec![(keys, "pick"), ("enter", "send")],
         _ => vec![(keys, "choose")],
     };
     if app.d_reads_diff() && letters {

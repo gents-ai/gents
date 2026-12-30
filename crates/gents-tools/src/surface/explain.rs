@@ -1,6 +1,6 @@
 use gents_protocol::tool_names::{
-    CONTEXT_BUDGET_TOOL_NAME, DB_TOOL_NAME, EXTERNAL_IMPORT_TOOL_NAME, MEMORY_TOOL_NAME,
-    META_TOOL_NAMES, SESSION_HISTORY_TOOL_NAME,
+    ASK_TOOL_NAME, CONTEXT_BUDGET_TOOL_NAME, DB_TOOL_NAME, EXTERNAL_IMPORT_TOOL_NAME,
+    MEMORY_TOOL_NAME, META_TOOL_NAMES, SESSION_HISTORY_TOOL_NAME,
 };
 use rapidhash::RapidHashSet;
 use std::collections::{BTreeMap, BTreeSet};
@@ -410,6 +410,7 @@ fn explain_builtin_reads(
     } else {
         builder.exclude("built_in_read", SESSION_HISTORY_TOOL_NAME);
     }
+    builder.include_many("question", [ASK_TOOL_NAME.to_string()]);
     if surface.enable_memory_tool {
         builder.include_many("built_in_read", [MEMORY_TOOL_NAME.to_string()]);
     } else {

@@ -33,14 +33,15 @@ mod policy_names;
 mod reads;
 mod skill;
 mod source;
+mod trigger_destination;
 mod trigger_explain;
 mod ux;
 mod ux_preview;
 mod validate;
 
 use args::{
-    extract_agent_target, extract_allow_drop, extract_shared, parse_limit, parse_patch,
-    parse_patch_args, parse_patch_entries, ParsedArgs,
+    extract_agent_target, extract_allow_drop, extract_current_session, extract_shared, parse_limit,
+    parse_patch, parse_patch_args, parse_patch_entries, ParsedArgs,
 };
 use cleanup::cleanup_target;
 use contracts::help_patch_contracts;

@@ -338,6 +338,9 @@ pub async fn stage_claimed_continuation(
     {
         return Ok(ClaimedPublication::Illegal);
     }
+    if gents_session::session::question::required_question_in_txn(txn, parent_row).await? {
+        return Ok(ClaimedPublication::Deferred);
+    }
     match wait_observation::observe_intentional_wait(
         txn,
         parent_row

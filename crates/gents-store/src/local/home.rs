@@ -412,6 +412,9 @@ pub const UX_PREVIEW_DIR_NAME: &str = "ux-preview";
 /// directory, by class and key.
 pub const SCRATCH_DIR_NAME: &str = "scratch";
 pub const SCRATCH_LOCK_FILE_NAME: &str = "scratch.lock";
+/// Per-process runtime state a running shell publishes for its terminal; removed with the
+/// home and never part of a backup.
+pub const RUN_DIR_NAME: &str = "run";
 /// Present from when `init` records key custody until it publishes configuration. A home in
 /// that window has `init.json` but no default agent, and a service started on it exits at once
 /// and is restarted forever.
@@ -468,6 +471,7 @@ pub const RUNTIME_HOME_ENTRIES: &[&str] = &[
     PACK_INSTALLS_DIR_NAME,
     UX_PREVIEW_DIR_NAME,
     SCRATCH_DIR_NAME,
+    RUN_DIR_NAME,
 ];
 
 /// Ephemeral or regenerable runtime directories that belong to home retirement
@@ -478,6 +482,7 @@ pub const COLD_BACKUP_EXCLUDED_ENTRIES: &[&str] = &[
     SCRATCH_DIR_NAME,
     UX_PREVIEW_DIR_NAME,
     PLUGIN_BUILDS_DIR_NAME,
+    RUN_DIR_NAME,
 ];
 
 /// Lock files stay in place when state is retired: replacing a held lock file
