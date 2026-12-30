@@ -3,16 +3,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{clamp_limit, guided, SessionHistoryTool, SessionOptions};
+use gents_protocol::operations::session::{SessionHistoryInput, SessionRef};
 use gents_protocol::session::filed_session_scope_filter;
-use gents_session::session::tool_presentation::{
-    cached_failed_tool_output_in_txn, format_transcript_tool_result, harvest_page_tool_outputs,
-    insert_failed_tool_fields, load_tool_call_outcomes_in_txn, ToolCallOutcomeRow,
-};
-use gents_session::session::TxnCanonicalReader;
+use gents_session::session::{HistorySelection, TxnCanonicalReader};
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 #[cfg(any(test, feature = "test-fixtures"))]
 use gents_store::graphql::escape_graphql_string;
-use rapidhash::RapidHashMap;
 
 const HELP: &str = r#"Read canonical sessions visible to your authenticated DID through DefraDB ACP. Commands: ["list"], ["count"], ["search"], ["get",SESSION_ID], ["transcript",SESSION_ID], ["sketch",SESSION_ID], ["scan",NEEDLE,SESSION_ID], ["output"], ["help",VERB]. Use {"argv":["help","search"]} for a command's options and syntax. Copied IDs grant no access; ACP determines visibility within the selected node."#;
 
@@ -32,7 +28,7 @@ fn action_help(topic: Option<&str>) -> Result<&'static str> {
             r#"{"argv":["get","<ID>"],"options":{"details":false}} (or options.session_id). Session ID is required; discover it with list or search. Returns the session's identity, state and latest request. options.details=true adds the whole session document with its signed creation receipt, plus timeline, tool/token/context accounting and compaction observations."#
         }
         Some("transcript") => {
-            r#"{"argv":["transcript","<ID>"],"options":{"limit":6,"tail":false,"from_sequence":0,"to_sequence":20}} (or options.session_id). Session ID is required; discover it with list or search. Optional from_sequence / to_sequence slice to an inclusive sequence range. Pass options.tail=true (or a positive integer N, treated as tail:true with limit:N when limit is unset) without cursor to return the latest messages (up to limit) in chronological order in one call; when earlier messages exist, has_older=true and older_to_sequence are returned so you can page backwards with to_sequence. If the final message in a tail response is split (text_complete=false), pass the returned next_cursor as options.cursor without tail=true to continue reading it; for an earlier split message in a tail window, read it with from_sequence/to_sequence. Returns canonical text by sequence and role, up to six messages and 8000 characters per chunk; text_offset and text_complete appear only on a split message. A message that called tools lists them in tool_calls, each with the call_id that output reads; failed tool calls include their failure class, denial reason and a concise inline error preview alongside the full_output call, while large successful tool outputs are compactly stubbed. options.details=true adds physical message IDs and payload references. Pass next_cursor as options.cursor with the same session_id and range to continue."#
+            r#"{"argv":["transcript","<ID>"],"options":{"limit":6,"tail":false,"from_sequence":0,"to_sequence":20}} (or options.session_id). Session ID is required; discover it with list or search. Optional from_sequence / to_sequence slice to an inclusive sequence range; since (inclusive) / until (exclusive) take RFC 3339 times. Pass options.tail=true (or a positive integer N, treated as tail:true with limit:N when limit is unset) without cursor to return the latest messages (up to limit) in chronological order in one call; when earlier messages exist, has_older=true and older_to_sequence are returned so you can page backwards with to_sequence. If the final message in a tail response is split (text_complete=false), pass the returned next_cursor as options.cursor without tail=true to continue reading it; for an earlier split message in a tail window, read it with from_sequence/to_sequence. Returns canonical text by sequence and role, up to six messages and 8000 characters per chunk; text_offset and text_complete appear only on a split message. A message that called tools lists them in tool_calls, each with the call_id that output reads; failed tool calls include their failure class, denial reason and a concise inline error preview alongside the full_output call, while large successful tool outputs are compactly stubbed. options.details=true adds physical message IDs and payload references. Pass next_cursor as options.cursor with the same session_id and range to continue."#
         }
         Some("sketch") => {
             r#"{"argv":["sketch","<ID>"],"options":{"units":6,"max_chars":4000,"from_sequence":0,"to_sequence":100}} (or options.session_id). Zero-LLM vector-diversity digest over a session's stored embeddings (or live-embedded turns when unindexed). Always anchors the opening user ask and closing reply in chronological order and fills remaining slots via deterministic MMR diversity under options.units (1–24, default 6) and options.max_chars (400–24000, default 4000), optionally scoped to from_sequence..=to_sequence."#
@@ -992,14 +988,6 @@ async fn tool_output(
     }))
 }
 
-#[derive(Default, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct TranscriptCursor {
-    sequence: u32,
-    #[serde(default)]
-    offset: usize,
-}
-
 async fn transcript(
     txn: &ConfigApplyTxn<'_>,
     agent: &str,
@@ -1008,366 +996,32 @@ async fn transcript(
     args: &SessionOptions,
     limit: usize,
 ) -> Result<Value> {
-    super::retrieval::validate_sequence_range("transcript", args.from_sequence, args.to_sequence)?;
-    if args.tail && args.cursor.is_some() {
-        bail!(guided(
-            "tail cannot be combined with cursor; omit cursor to read the latest messages, or pass to_sequence to page earlier",
-            json!({"argv":["transcript", id],"options":{"tail":true}})
-        ));
-    }
-    let cursor = args
-        .cursor
-        .as_deref()
-        .map(serde_json::from_str::<TranscriptCursor>)
-        .transpose()
-        .with_context(|| {
-            guided(
-                "invalid transcript cursor",
-                json!({"argv":["transcript","<ID>"]}),
-            )
-        })?;
-    let lower_clause = match (&cursor, args.from_sequence) {
-        (Some(cursor), from) => {
-            if cursor.offset == 0 {
-                let effective = from.map_or(cursor.sequence, |f| {
-                    f.saturating_sub(1).max(cursor.sequence)
-                });
-                if from.is_some_and(|f| f > cursor.sequence) {
-                    format!("_ge: {}", from.unwrap())
-                } else {
-                    format!("_gt: {effective}")
-                }
-            } else {
-                let effective = from.map_or(cursor.sequence, |f| f.max(cursor.sequence));
-                format!("_ge: {effective}")
-            }
-        }
-        (None, Some(from)) => format!("_ge: {from}"),
-        (None, None) => String::new(),
+    let input = SessionHistoryInput {
+        session: SessionRef {
+            node_did: agent.to_owned(),
+            session_id: id.to_owned(),
+            requester_did: requester.map(str::to_owned),
+        },
+        limit: Some(u32::try_from(limit.min(6))?),
+        tail: args.tail,
+        from_sequence: args.from_sequence,
+        to_sequence: args.to_sequence,
+        since: args.since.clone(),
+        until: args.until.clone(),
+        cursor: args.cursor.clone(),
+        details: args.details,
     };
-    let upper_clause = args
-        .to_sequence
-        .map(|to| format!("_le: {to}"))
-        .unwrap_or_default();
-    let bounds = match (lower_clause.is_empty(), upper_clause.is_empty()) {
-        (true, true) => String::new(),
-        (false, true) => format!(",sequence: {{{lower_clause}}}"),
-        (true, false) => format!(",sequence: {{{upper_clause}}}"),
-        (false, false) => format!(",sequence: {{{lower_clause}, {upper_clause}}}"),
-    };
-    let page_limit = limit.min(6);
-    let order = if args.tail { "DESC" } else { "ASC" };
-    let mut headers = rows(
-        txn.execute(&format!(
-            "{{AgentMessage(filter: {{{}{bounds}}},order: {{sequence: {order}}},limit: {}) {{{}}}}}",
-            filed_session_scope_filter(agent, id, requester),
-            page_limit + 1,
-            gents_protocol::output::rows::AGENT_MESSAGE_FIELDS
-        ))
-        .await?,
-        "AgentMessage",
-    )?;
-    let has_older = args.tail && headers.len() > page_limit;
-    if args.tail {
-        headers.truncate(page_limit);
-        headers.reverse();
-    }
-    let mut reader = TxnCanonicalReader::new(txn, agent, requester);
-    let observed = headers
-        .iter()
-        .map(gents_protocol::output::rows::decode_transcript_message_row)
-        .collect::<Result<Vec<_>, _>>()?;
-    reader.observe_headers(&observed);
-    let doc_ids: Vec<String> = observed
-        .iter()
-        .take(page_limit)
-        .flat_map(|row| row.message.blocks.iter())
-        .filter_map(|block| match block {
-            gents_protocol::output::MessageBlock::ToolCall {
-                tool_call_doc_id, ..
-            }
-            | gents_protocol::output::MessageBlock::ToolResult {
-                tool_call_doc_id, ..
-            } => Some(tool_call_doc_id.clone()),
-            _ => None,
-        })
-        .collect();
-    let outcomes = load_tool_call_outcomes_in_txn(txn, agent, id, requester, &doc_ids).await?;
-    let mut loaded_ids = Vec::new();
-    let mut loaded_messages = Vec::new();
-    for row in headers.iter().take(page_limit) {
-        let header_id = row["_docID"]
-            .as_str()
-            .context("header has no physical ID")?;
-        let (header, message) = reader.load_message(header_id).await?;
-        loaded_ids.push(header_id);
-        loaded_messages.push((header, message));
-    }
-    let mut failed_outputs = harvest_page_tool_outputs(&loaded_messages);
-    let tool_ctx = TranscriptToolContext {
-        txn,
-        agent,
-        requester,
-        session_id: id,
-        outcomes: &outcomes,
-    };
-    let mut messages = Vec::new();
-    let mut next = None;
-    let last_index = loaded_ids.len().saturating_sub(1);
-    for (index, (header_id, (header, message))) in
-        loaded_ids.iter().zip(loaded_messages.iter()).enumerate()
-    {
-        let presentation = gents_protocol::transcript::present_message(message);
-        let body_markdown = if presentation.has_tool_results {
-            render_transcript_message_body(header, message, id, &outcomes)
-        } else {
-            presentation.body_markdown
-        };
-        let offset = cursor
-            .as_ref()
-            .filter(|cursor| cursor.sequence == header.sequence)
-            .map_or(0, |cursor| cursor.offset);
-        let text: String = body_markdown.chars().skip(offset).take(8000).collect();
-        let consumed = offset.saturating_add(text.chars().count());
-        let complete = body_markdown.chars().count() <= consumed;
-        let mut entry =
-            json!({"sequence":header.sequence,"role":presentation.role.label(),"text":text});
-        let calls = transcript_tool_calls(&tool_ctx, &mut failed_outputs, &header.blocks).await?;
-        if !calls.is_empty() {
-            entry["tool_calls"] = json!(calls);
-        }
-        let results =
-            transcript_tool_results(&tool_ctx, &mut failed_outputs, &header.blocks, message)
-                .await?;
-        if !results.is_empty() {
-            entry["tool_results"] = json!(results);
-        }
-        if offset != 0 || !complete {
-            entry["text_offset"] = json!(offset);
-            entry["text_complete"] = json!(complete);
-        }
-        if args.details {
-            entry["message_doc_id"] = json!(header_id);
-            entry["payload_references"] = json!(header.payload_references());
-        }
-        messages.push(entry);
-        if !complete {
-            if args.tail {
-                if index == last_index {
-                    next = Some(serde_json::to_string(&TranscriptCursor {
-                        sequence: header.sequence,
-                        offset: consumed,
-                    })?);
-                }
-                continue;
-            }
-            next = Some(serde_json::to_string(&TranscriptCursor {
-                sequence: header.sequence,
-                offset: consumed,
-            })?);
-            break;
-        }
-        if !args.tail && headers.len() > messages.len() {
-            next = Some(serde_json::to_string(&TranscriptCursor {
-                sequence: header.sequence,
-                offset: 0,
-            })?);
-        } else {
-            next = None;
-        }
-    }
-    let mut response = json!({"messages":messages,"session_id":id,"next_cursor":next});
-    if has_older {
-        response["has_older"] = json!(true);
-        if let Some(first_seq) = loaded_messages.first().map(|(header, _)| header.sequence) {
-            if first_seq > 0 {
-                response["older_to_sequence"] = json!(first_seq - 1);
+    let selection = HistorySelection::of(&input)
+        .map_err(|error| guided(error.to_string(), json!({"argv":["help", "transcript"]})))?;
+    let mut page = serde_json::to_value(selection.read_in_txn(txn, agent, requester, id).await?)?;
+    if !args.details {
+        for message in page["messages"].as_array_mut().into_iter().flatten() {
+            if let Some(message) = message.as_object_mut() {
+                message.remove("created_at");
             }
         }
     }
-    Ok(response)
-}
-
-struct TranscriptToolContext<'a, 'txn> {
-    txn: &'a ConfigApplyTxn<'txn>,
-    agent: &'a str,
-    requester: Option<&'a str>,
-    session_id: &'a str,
-    outcomes: &'a RapidHashMap<String, ToolCallOutcomeRow>,
-}
-
-fn render_transcript_message_body(
-    header: &gents_protocol::output::TranscriptMessage,
-    message: &gents_protocol::message::Message,
-    session_id: &str,
-    outcomes: &RapidHashMap<String, ToolCallOutcomeRow>,
-) -> String {
-    use gents_protocol::message::{Message, UserContent};
-    let Message::User { content } = message else {
-        return gents_protocol::transcript::render_message_body_markdown(message);
-    };
-    content
-        .iter()
-        .enumerate()
-        .filter_map(|(index, item)| match item {
-            UserContent::Text(text) if !text.text.trim().is_empty() => Some(
-                gents_protocol::transcript::normalize_markdown_text(&text.text),
-            ),
-            UserContent::ToolResult(tool_result) => {
-                let raw =
-                    gents_protocol::transcript::render_message_body_markdown(&Message::User {
-                        content: vec![UserContent::ToolResult(tool_result.clone())],
-                    });
-                let (doc_id, call_id) = match header.blocks.get(index) {
-                    Some(gents_protocol::output::MessageBlock::ToolResult {
-                        tool_call_doc_id,
-                        id,
-                        call_id,
-                        ..
-                    }) => (
-                        Some(tool_call_doc_id.as_str()),
-                        call_id.as_deref().unwrap_or(id.as_str()),
-                    ),
-                    _ => (
-                        None,
-                        tool_result
-                            .call_id
-                            .as_deref()
-                            .unwrap_or(tool_result.id.as_str()),
-                    ),
-                };
-                let outcome = doc_id.and_then(|doc_id| outcomes.get(doc_id));
-                let tool_name = outcome
-                    .and_then(|row| row.tool_name.as_deref())
-                    .unwrap_or("unknown");
-                let formatted =
-                    format_transcript_tool_result(tool_name, call_id, session_id, &raw, outcome);
-                (!formatted.trim().is_empty()).then_some(formatted)
-            }
-            _ => None,
-        })
-        .collect::<Vec<_>>()
-        .join("\n\n")
-}
-
-async fn transcript_tool_calls(
-    ctx: &TranscriptToolContext<'_, '_>,
-    failed_outputs: &mut RapidHashMap<String, Option<String>>,
-    blocks: &[gents_protocol::output::MessageBlock],
-) -> Result<Vec<Value>> {
-    let mut calls = Vec::new();
-    for block in blocks {
-        let gents_protocol::output::MessageBlock::ToolCall {
-            tool_call_doc_id,
-            id,
-            call_id,
-            name,
-            ..
-        } = block
-        else {
-            continue;
-        };
-        let call_id = call_id.as_deref().unwrap_or(id.as_str());
-        let outcome = ctx.outcomes.get(tool_call_doc_id);
-        if let Some(outcome) = outcome.filter(|row| row.is_failed()) {
-            let raw_output = cached_failed_tool_output_in_txn(
-                ctx.txn,
-                failed_outputs,
-                tool_call_doc_id,
-                ctx.agent,
-                ctx.session_id,
-                ctx.requester,
-            )
-            .await?;
-            let mut entry = serde_json::Map::new();
-            entry.insert("call_id".into(), json!(call_id));
-            entry.insert("tool".into(), json!(name));
-            insert_failed_tool_fields(
-                &mut entry,
-                outcome,
-                ctx.session_id,
-                call_id,
-                raw_output.as_deref(),
-            );
-            calls.push(Value::Object(entry));
-        } else {
-            calls.push(json!({"call_id": call_id, "tool": name}));
-        }
-    }
-    Ok(calls)
-}
-
-async fn transcript_tool_results(
-    ctx: &TranscriptToolContext<'_, '_>,
-    failed_outputs: &mut RapidHashMap<String, Option<String>>,
-    blocks: &[gents_protocol::output::MessageBlock],
-    message: &gents_protocol::message::Message,
-) -> Result<Vec<Value>> {
-    use gents_protocol::message::{Message, UserContent};
-    let mut results = Vec::new();
-    for (index, block) in blocks.iter().enumerate() {
-        let gents_protocol::output::MessageBlock::ToolResult {
-            tool_call_doc_id,
-            id,
-            call_id,
-            ..
-        } = block
-        else {
-            continue;
-        };
-        let call_id = call_id.as_deref().unwrap_or(id.as_str());
-        let outcome = ctx.outcomes.get(tool_call_doc_id);
-        let tool_name = outcome
-            .and_then(|row| row.tool_name.as_deref())
-            .unwrap_or("unknown");
-        let inline_output = match message {
-            Message::User { content } => content
-                .get(index)
-                .filter(|part| matches!(part, UserContent::ToolResult(_)))
-                .map(|part| {
-                    gents_protocol::transcript::render_message_body_markdown(&Message::User {
-                        content: vec![part.clone()],
-                    })
-                }),
-            _ => None,
-        };
-        let mut entry = serde_json::Map::new();
-        entry.insert("call_id".into(), json!(call_id));
-        entry.insert("tool".into(), json!(tool_name));
-        if let Some(outcome) = outcome.filter(|row| row.is_failed()) {
-            let loaded_output = if inline_output
-                .as_deref()
-                .is_none_or(|text| text.trim().is_empty())
-            {
-                cached_failed_tool_output_in_txn(
-                    ctx.txn,
-                    failed_outputs,
-                    tool_call_doc_id,
-                    ctx.agent,
-                    ctx.session_id,
-                    ctx.requester,
-                )
-                .await?
-            } else {
-                None
-            };
-            let effective_output = inline_output
-                .as_deref()
-                .filter(|text| !text.trim().is_empty())
-                .or(loaded_output.as_deref());
-            insert_failed_tool_fields(
-                &mut entry,
-                outcome,
-                ctx.session_id,
-                call_id,
-                effective_output,
-            );
-        } else if let Some(status) = outcome.and_then(ToolCallOutcomeRow::effective_status) {
-            entry.insert("status".into(), json!(status));
-        }
-        results.push(Value::Object(entry));
-    }
-    Ok(results)
+    Ok(page)
 }
 
 async fn search_session(

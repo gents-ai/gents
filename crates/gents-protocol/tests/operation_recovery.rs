@@ -732,6 +732,9 @@ lean_map!(LeanSessionError => SessionOperationError {
         session_id: "s-1".into(),
     },
     RevisionOutOfRange => SessionOperationError::RevisionOutOfRange { revision: 9 },
+    HistorySelection => SessionOperationError::HistorySelection(
+        gents_protocol::operations::session::HistorySelectionError::Cursor,
+    ),
     RequesterMismatch => SessionOperationError::RequesterMismatch {
         session_id: "s-1".into(),
     },

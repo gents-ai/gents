@@ -14,6 +14,7 @@ pub mod origin;
 pub mod plugin_effect_rows;
 pub mod tool_output_rows;
 pub mod tool_presentation;
+mod transcript_page;
 pub use archive::set_session_archived_on;
 mod compaction_entries;
 #[cfg(feature = "embedded-node")]
@@ -174,6 +175,7 @@ pub use sessions::{
     ensure_session_in_txn, grant_created_session_relationships,
     stage_created_session_relationships_in_txn, NewAgentSession,
 };
+pub use transcript_page::HistorySelection;
 
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use sessions::max_sequence;

@@ -95,6 +95,10 @@ pub(super) struct SessionOptions {
     #[serde(default)]
     pub to_sequence: Option<u32>,
     #[serde(default)]
+    pub since: Option<String>,
+    #[serde(default)]
+    pub until: Option<String>,
+    #[serde(default)]
     pub tail: bool,
     #[serde(default)]
     pub units: Option<usize>,
@@ -218,6 +222,8 @@ impl SessionHistoryParams {
                 "details",
                 "from_sequence",
                 "to_sequence",
+                "since",
+                "until",
                 "tail",
             ],
             "sketch" => &[
