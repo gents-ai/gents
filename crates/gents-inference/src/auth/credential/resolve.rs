@@ -169,12 +169,12 @@ pub async fn resolve_oauth_credential(
     provider: &str,
     pick: AccountPick<'_>,
 ) -> Result<Option<OAuthCredential>> {
-    let response = access
-        .execute_for_use(
-            &enabled_oauth_credentials_query(node_did, provider, OAUTH_CREDENTIAL_FIELDS),
-            "OAuthCredential",
-        )
-        .await?;
+    let response = super::rows::usable_rows(
+        access,
+        node_did,
+        &enabled_oauth_credentials_query(node_did, provider, OAUTH_CREDENTIAL_FIELDS),
+    )
+    .await?;
     pick_from_response(&response, node_did, provider, pick)
 }
 
@@ -183,12 +183,12 @@ pub async fn resolve_oauth_pool(
     node_did: &str,
     provider: &str,
 ) -> Result<Vec<OAuthCredential>> {
-    let response = access
-        .execute_for_use(
-            &enabled_oauth_credentials_query(node_did, provider, OAUTH_CREDENTIAL_FIELDS),
-            "OAuthCredential",
-        )
-        .await?;
+    let response = super::rows::usable_rows(
+        access,
+        node_did,
+        &enabled_oauth_credentials_query(node_did, provider, OAUTH_CREDENTIAL_FIELDS),
+    )
+    .await?;
     let rows = oauth_credentials_from_response(&response)
         .into_iter()
         .collect::<Result<Vec<_>>>()?;
@@ -254,12 +254,12 @@ pub async fn resolve_oauth_credential_in_txn(
     provider: &str,
     pick: AccountPick<'_>,
 ) -> Result<Option<OAuthCredential>> {
-    let response = txn
-        .execute_for_use(
-            &enabled_oauth_credentials_query(node_did, provider, OAUTH_PICK_FIELDS),
-            "OAuthCredential",
-        )
-        .await?;
+    let response = super::rows::usable_rows_in_txn(
+        txn,
+        node_did,
+        &enabled_oauth_credentials_query(node_did, provider, OAUTH_PICK_FIELDS),
+    )
+    .await?;
     let rows = gents_protocol::graphql::graphql_rows_from_response(&response, "OAuthCredential")
         .into_iter()
         .map(pick_row_from_value)

@@ -267,9 +267,23 @@ impl ClientRuntime {
             else {
                 return Ok((None, unread));
             };
-            let receipt = self.deliver_authored_record(record).await?;
-            if until == Some(record.submission_id.as_str()) {
-                return Ok((Some(receipt), None));
+            match self.deliver_authored_record_step(record).await? {
+                DeliveryStep::Delivered(receipt) => {
+                    if until == Some(record.submission_id.as_str()) {
+                        return Ok((Some(receipt), None));
+                    }
+                }
+                DeliveryStep::RefusedQuestionReply(error) => {
+                    if until == Some(record.submission_id.as_str()) {
+                        return Err(error);
+                    }
+                    tracing::warn!(
+                        node_did,
+                        submission_id = %record.submission_id,
+                        error = %format!("{error:#}"),
+                        "discarded refused retained question reply so subsequent sends proceed"
+                    );
+                }
             }
         }
     }
@@ -390,18 +404,31 @@ impl ClientRuntime {
             gents_session::operations::request::recover_send(&access, &self.node_identity, &route)
                 .await?;
         Ok(message.is_some()
-            || gents_observe::goal::holds_session_goal_control(&access, submission_id).await?)
+            || gents_observe::goal::holds_session_goal_control(
+                &access,
+                node_did,
+                session_id,
+                submission_id,
+            )
+            .await?)
     }
 
     pub(super) async fn deliver_authored_record(
         &self,
         record: &outbox::Record,
     ) -> Result<gents_observe::client_operations::SubmittedRequest> {
+        match self.deliver_authored_record_step(record).await? {
+            DeliveryStep::Delivered(receipt) => Ok(receipt),
+            DeliveryStep::RefusedQuestionReply(error) => Err(error),
+        }
+    }
+
+    async fn deliver_authored_record_step(&self, record: &outbox::Record) -> Result<DeliveryStep> {
         let authored = record.authored()?;
         match authored {
             AuthoredSubmission::Chat(input) => {
                 let access = self.session_queue_access(&record.node_did)?;
-                let receipt = if let Some(prepared) = &record.prepared {
+                let send_result = if let Some(prepared) = &record.prepared {
                     let create: AgentRequestCreate = serde_json::from_str(prepared)?;
                     let files = signed_files(input.input, &create.input)?;
                     gents_session::operations::request::send_prepared(
@@ -410,7 +437,7 @@ impl ClientRuntime {
                         &create,
                         &files,
                     )
-                    .await?
+                    .await
                 } else {
                     let (route, body) = input.into_parts();
                     let prepared_access = access.clone();
@@ -442,7 +469,24 @@ impl ClientRuntime {
                             Ok(())
                         },
                     )
-                    .await?
+                    .await
+                };
+                let receipt = match send_result {
+                    Ok(receipt) => receipt,
+                    Err(error @ RequestOperationError::QuestionCause { .. }) => {
+                        outbox::withdraw(
+                            self.journal_store(),
+                            &record.client_did,
+                            &record.node_did,
+                            &record.submission_id,
+                        )
+                        .await?;
+                        self.stores.ensure(&record.node_did).request_resync();
+                        return Ok(DeliveryStep::RefusedQuestionReply(
+                            gents_store::client_error::request_operation_failure(error),
+                        ));
+                    }
+                    Err(error) => return Err(error.into()),
                 };
                 anyhow::ensure!(
                     receipt.node_did == record.node_did
@@ -461,7 +505,7 @@ impl ClientRuntime {
                     .ensure(&record.node_did)
                     .set_focused_request_id(Some(receipt.request_id.clone()));
                 self.stores.ensure(&record.node_did).request_resync();
-                Ok(receipt)
+                Ok(DeliveryStep::Delivered(receipt))
             }
             AuthoredSubmission::Goal(input) => {
                 let receipt = self.publish_authored_goal(record).await?;
@@ -471,13 +515,15 @@ impl ClientRuntime {
                 );
                 outbox::acknowledge(self.journal_store(), record, true).await?;
                 self.stores.ensure(&record.node_did).request_resync();
-                Ok(gents_observe::client_operations::SubmittedRequest {
-                    request_id: record.submission_id.clone(),
-                    session_id: input.session_id,
-                    node_did: input.node_did,
-                    agent_did: Some(receipt.agent_did),
-                    command_run: false,
-                })
+                Ok(DeliveryStep::Delivered(
+                    gents_observe::client_operations::SubmittedRequest {
+                        request_id: record.submission_id.clone(),
+                        session_id: input.session_id,
+                        node_did: input.node_did,
+                        agent_did: Some(receipt.agent_did),
+                        command_run: false,
+                    },
+                ))
             }
         }
     }
@@ -531,6 +577,11 @@ impl ClientRuntime {
         }
         Ok(())
     }
+}
+
+enum DeliveryStep {
+    Delivered(gents_observe::client_operations::SubmittedRequest),
+    RefusedQuestionReply(anyhow::Error),
 }
 
 #[cfg(test)]

@@ -76,6 +76,7 @@ async fn signed_pack_tool_with_registry(
     let fixture = SelfConfigFixture::new(label).await;
     fixture.grant_selected_configuration().await;
     fixture.grant_pack_install().await;
+    fixture.grant_node_administration().await;
     fixture.grant_agent_schema().await;
     let mut tool_config = config(&[]);
     tool_config.agent_did = fixture.agent_did().to_owned();
@@ -1026,34 +1027,6 @@ async fn datastore_preview_create_and_sparse_edit_use_owned_patch_path() {
     )
     .await
     .unwrap();
-    let mut mailbox_args = json!({
-        "argv":["datastore","preview","create"],
-        "target_id":"host-attention",
-        "options":{"mailbox":{"identity":{"mode":"condition","key":"host-health"},"kind":"flag","action":"ack"}},
-        "set":{"enabled":true}
-    });
-    let mailbox_preview: Value =
-        serde_json::from_str(&config_request(&tools, mailbox_args.clone()).await.unwrap()).unwrap();
-    assert_eq!(mailbox_preview["committed"], false);
-    assert!(config_call(&tools, &["datastore", "get", "host-attention"])
-        .await
-        .is_err());
-    mailbox_args["argv"] = json!(["datastore", "create"]);
-    config_request(&tools, mailbox_args).await.unwrap();
-    let mailbox_created: Value = serde_json::from_str(
-        &config_call(&tools, &["datastore", "get", "host-attention"])
-            .await
-            .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(
-        mailbox_created["document"]["entries"]["entries"][0]["tool_name"],
-        "mailbox"
-    );
-    assert_eq!(
-        mailbox_created["document"]["entries"]["entries"][0]["notification"]["identity"]["key"],
-        "host-health"
-    );
     assert_eq!(
         serde_json::from_str::<Value>(&named_preview).unwrap(),
         serde_json::from_str::<Value>(&preview).unwrap()
@@ -1698,7 +1671,7 @@ async fn config_creates_and_discovers_an_unauthenticated_local_backend() {
 
     let fixture = SelfConfigFixture::new("local-backend-create").await;
     fixture.grant_selected_configuration().await;
-    fixture.grant_node_reader().await;
+    fixture.grant_node_administration().await;
     let tools = fixture.tools(&["backend", "profile"]);
     let endpoint = format!("http://{address}/v1");
     let profiles_before: Value = serde_json::from_str(
@@ -1947,14 +1920,6 @@ async fn config_targets_owned_working_agent_for_all_bound_documents() {
         .unwrap();
     assert!(shapes.contains("Tools.agents: {\"enabled\""), "{shapes}");
     assert!(shapes.contains("target_ids"), "{shapes}");
-
-    let mailbox_help = config_call(&tools, &["datastore", "create", "--help"])
-        .await
-        .unwrap();
-    assert!(
-        mailbox_help.contains("{\"key\":\"monitor-summary\",\"mode\":\"condition\"}"),
-        "{mailbox_help}"
-    );
 
     let backend_patch = format!("backend_id=\"{working_did}:backend\"");
     let mut create_profile_args = vec![
@@ -3084,7 +3049,7 @@ async fn engineer_configures_targets_executions_and_itself_but_cannot_lock_out()
     .unwrap_err();
     assert!(
         refused.contains("drop existing settings from these Tools: agents.target_ids")
-            && refused.contains("allow-drop"),
+            && refused.contains("allow_drop"),
         "{refused}"
     );
     ok(config_call(
@@ -3849,7 +3814,7 @@ async fn seed_account_view(
     fixture: &SelfConfigFixture,
 ) {
     use gents_inference::auth::credential::{
-        oauth_credential_id, upsert_oauth_credential, OAuthCredential,
+        oauth_credential_id, upsert_oauth_credential_on, OAuthCredential,
     };
     let node = &fixture.db.node;
     let owner = fixture.node_did();
@@ -3876,12 +3841,15 @@ async fn seed_account_view(
         provider_account_key: None,
         label: Some(label.to_string()),
     };
-    upsert_oauth_credential(node, &account(None, "Agentl", true))
+    upsert_oauth_credential_on(fixture.user_access(), &account(None, "Agentl", true))
         .await
         .unwrap();
-    upsert_oauth_credential(node, &account(Some("acct-l2"), "Work", false))
-        .await
-        .unwrap();
+    upsert_oauth_credential_on(
+        fixture.user_access(),
+        &account(Some("acct-l2"), "Work", false),
+    )
+    .await
+    .unwrap();
     let access = fixture.user_access();
     for (backend_id, kind, auth, endpoint) in [
         (
@@ -5160,6 +5128,7 @@ async fn pack_tool_with_local_read(
     let fixture = SelfConfigFixture::new(label).await;
     fixture.grant_selected_configuration().await;
     fixture.grant_pack_install().await;
+    fixture.grant_node_administration().await;
     fixture.grant_engineer_tool_sources().await;
     fixture.grant_agent_schema().await;
     fixture.publish_workspace_root(root).await;
@@ -5182,7 +5151,6 @@ async fn pack_tool_with_local_read(
 async fn install_chat_account_fences(fixture: &SelfConfigFixture) {
     let owner = fixture.db.node_identity.did();
     let access = &fixture.user_access;
-    let node = &fixture.db.node;
     for (id, auth) in [
         ("chat-original", json!({"kind":"node_oauth"})),
         (
@@ -5243,7 +5211,7 @@ async fn install_chat_account_fences(fixture: &SelfConfigFixture) {
             provider_account_key: None,
             label: None,
         };
-        gents_inference::auth::credential::upsert_oauth_credential(node, &credential)
+        gents_inference::auth::credential::upsert_oauth_credential_on(access, &credential)
             .await
             .unwrap();
     }

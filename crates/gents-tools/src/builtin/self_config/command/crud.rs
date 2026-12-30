@@ -166,7 +166,7 @@ impl ConfigCommandTool {
         let (allow_drop, rest) = extract_allow_drop(&rest)?;
         anyhow::ensure!(
             allow_drop.is_empty() || target == SelfConfigTarget::Tools,
-            "allow-drop applies only to tools"
+            "allow_drop applies only to tools"
         );
         let (shared_ack, rest) = extract_shared(&rest)?;
         anyhow::ensure!(
@@ -177,7 +177,12 @@ impl ConfigCommandTool {
                 ),
             "shared applies only to a Context or Tools"
         );
-        let mut patch = if create && rest.is_empty() {
+        let (current_session, rest) = extract_current_session(&rest)?;
+        anyhow::ensure!(
+            !current_session || target == SelfConfigTarget::Trigger,
+            "session applies only to a trigger"
+        );
+        let mut patch = if (create || current_session) && rest.is_empty() {
             Vec::new()
         } else if target == SelfConfigTarget::DatastoreToolSurface {
             datastore::surface_patch(&rest)?
@@ -219,6 +224,7 @@ impl ConfigCommandTool {
             anyhow::ensure!(agent.is_none(), "{resource} with an exact ID does not accept options.agent; the ID identifies the document");
             self.core.clone()
         };
+        self.write_trigger_destination(current_session, &core, &mut patch)?;
         let contextual = matches!(
             target,
             SelfConfigTarget::AgentContext | SelfConfigTarget::Tools
@@ -382,7 +388,7 @@ impl ConfigCommandTool {
                             let mut options = serde_json::Map::new();
                             if !allow_drop_for_guidance.is_empty() {
                                 options.insert(
-                                    "allow-drop".into(),
+                                    "allow_drop".into(),
                                     json!(allow_drop_for_guidance.into_iter().collect::<Vec<_>>()),
                                 );
                             }
@@ -551,17 +557,29 @@ impl ConfigCommandTool {
                 let argv = call
                     .into_argv()
                     .with_context(|| format!("batch item {index}; no operations ran"))?;
-                anyhow::ensure!(
-                    argv.first().is_none_or(|word| word != "batch"),
-                    "batch item {index}: nested batches are not supported; no operations ran"
-                );
-                anyhow::ensure!(
-                    experience.is_none() || accepts_experience(&argv),
-                    "batch item {index}: experience is recorded only by an edit, create, clone, disable, default or update write; remove it from this operation; no operations ran"
-                );
                 Ok((argv, experience))
             })
             .collect::<Result<Vec<_>>>()?;
+        match admit_batch_commands(commands.iter().map(|(argv, _)| argv.as_slice())) {
+            (BatchAdmissionDecision::Admitted, None) => {}
+            (BatchAdmissionDecision::RejectedNestedBatch, Some(index)) => {
+                anyhow::bail!(
+                    "batch item {index}: nested batches are not supported; no operations ran"
+                );
+            }
+            (BatchAdmissionDecision::RejectedPluginRun, Some(index)) => {
+                anyhow::bail!(
+                    "batch item {index}: plugin run cannot be batched because each plugin execution owns its own tool-call receipt; invoke config plugin run directly (or via script); no operations ran"
+                );
+            }
+            _ => unreachable!("rejected batch admission carries its failing index"),
+        }
+        for (index, (argv, experience)) in commands.iter().enumerate() {
+            anyhow::ensure!(
+                experience.is_none() || accepts_experience(argv),
+                "batch item {index}: experience is recorded only by an edit, create, clone, disable, default or update write; remove it from this operation; no operations ran"
+            );
+        }
         let mut results = Vec::new();
         for (index, (argv, experience)) in commands.iter().enumerate() {
             let child = Self {
@@ -594,6 +612,32 @@ impl ConfigCommandTool {
         }
         ordered! {"completed":true,"atomic":false,"results":results}.pretty()
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum BatchAdmissionDecision {
+    Admitted,
+    RejectedNestedBatch,
+    RejectedPluginRun,
+}
+
+pub(super) fn admit_batch_commands<'a, I>(commands: I) -> (BatchAdmissionDecision, Option<usize>)
+where
+    I: IntoIterator<Item = &'a [String]>,
+{
+    for (index, argv) in commands.into_iter().enumerate() {
+        match classify_command(argv) {
+            Some(CommandRoute::Batch) => {
+                return (BatchAdmissionDecision::RejectedNestedBatch, Some(index));
+            }
+            Some(CommandRoute::PluginRun) => {
+                return (BatchAdmissionDecision::RejectedPluginRun, Some(index));
+            }
+            Some(CommandRoute::Help(_) | CommandRoute::Command(_)) | None => {}
+        }
+    }
+    (BatchAdmissionDecision::Admitted, None)
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -636,4 +680,55 @@ async fn document_agent_in_txn(
         return Ok(Some(invoking_agent.to_owned()));
     }
     Ok(agents.into_iter().next())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn argv(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| (*word).to_owned()).collect()
+    }
+
+    #[test]
+    fn batch_admission_conforms_to_lean() {
+        for help_variant in [
+            argv(&["plugin", "run", "--help"]),
+            argv(&["plugin", "run", "-h"]),
+            argv(&["batch", "--help"]),
+        ] {
+            assert!(matches!(
+                classify_command(&help_variant),
+                Some(CommandRoute::Help(_))
+            ));
+        }
+        gents_lean_vocab::families::plugin_receipt_batch_admission::replay::<
+            BatchAdmissionDecision,
+            String,
+        >(|input| {
+            let commands: Vec<Vec<String>> = input
+                .items
+                .iter()
+                .enumerate()
+                .map(|(index, item)| match item.as_str() {
+                    "ordinary" => argv(&["plugin", "list"]),
+                    "help" => {
+                        if index.is_multiple_of(2) {
+                            argv(&["plugin", "run", "--help"])
+                        } else {
+                            argv(&["batch", "--help"])
+                        }
+                    }
+                    "nested_batch" => argv(&["batch"]),
+                    "plugin_run" => argv(&["plugin", "run", "team/demo"]),
+                    other => panic!("unknown modeled batch item {other:?}"),
+                })
+                .collect();
+            let (decision, failed_index) = admit_batch_commands(commands.iter().map(Vec::as_slice));
+            gents_lean_vocab::families::plugin_receipt_batch_admission::BatchAdmissionOutput {
+                decision,
+                failed_index: failed_index.map(|idx| idx as u64),
+            }
+        });
+    }
 }

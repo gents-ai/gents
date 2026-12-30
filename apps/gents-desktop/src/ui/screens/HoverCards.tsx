@@ -1,3 +1,4 @@
+import { dateAndTime, useTimeFormat } from "@/ui/lib/times";
 import {
   createContext,
   useCallback,
@@ -46,7 +47,6 @@ import {
   useSelectedNodeDid,
 } from "@/ui/hooks/useClient";
 import { useFleet } from "@/ui/hooks/useFleet";
-import { useUnansweredQuestions } from "@/ui/hooks/useSessionQuestions";
 import { stateOf, turnLabel } from "@/ui/lib/live";
 import { useMediaQuery } from "@/ui/lib/media";
 import { useIsNew } from "@/ui/lib/seen";
@@ -765,7 +765,7 @@ export function SessionHoverCard({
 
 const fullDate = (iso: string | null) =>
   iso
-    ? new Date(iso).toLocaleString(undefined, {
+    ? dateAndTime(iso, {
         dateStyle: "medium",
         timeStyle: "short",
       })
@@ -773,17 +773,16 @@ const fullDate = (iso: string | null) =>
 
 /* in the card's content, so it reads the app only once the card is open */
 export function SessionFacts({ session: c }: { session: SessionSummary }) {
+  useTimeFormat();
   const node = useFleet((s) => nodeOf(s, c.nodeDid));
   const nodes = useNodeCount();
   const selected = useSelectedNodeDid();
   const fresh = useIsNew(c);
-  const asked = useUnansweredQuestions(c).length > 0;
   const now = useMinute();
   const title = c.title ?? "Untitled session";
   const agent = agentOf(node, c.agentDid);
-  const state = asked
-    ? "Waiting on your answer"
-    : (turnLabel(c.turnState) ?? "Finished") + (fresh ? " · new since you looked" : "");
+  const state =
+    (turnLabel(c.turnState) ?? "Finished") + (fresh ? " · new since you looked" : "");
   const started = fullDate(c.createdAt);
   const active = fullDate(c.updatedAt);
   return (

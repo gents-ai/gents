@@ -50,8 +50,13 @@ pub enum Intent {
         session: String,
         agent: String,
     },
-    /// Read the end of these requests the shell sent, which this source did not send.
+    /// The shell no longer displays `session` in any tab or subagent view.
+    Close {
+        session: String,
+    },
+    /// Read the end of these requests the shell sent in `session`, which this source did not send.
     Watch {
+        session: String,
         requests: Vec<String>,
     },
     /// With no session, the source starts one and answers `Started` for `tab`.
@@ -107,19 +112,16 @@ pub enum Intent {
         tab: u64,
         path: Option<String>,
     },
-    /// Reads the images of the message sent as `request`, for `tab`'s recall of it. Answered with
-    /// `Update::SentImages`.
+    /// Reads the images of the message sent as `request` in `session`, for `tab`'s recall of it.
+    /// Answered with `Update::SentImages`.
     ReadSentImages {
         tab: u64,
+        session: String,
         request: String,
     },
     /// The Workflows or Background view is shown.
     Refresh,
-    /// Closes the mailbox item a prompt shows.
-    Dismiss {
-        item: String,
-    },
-    /// Answers the mailbox item a prompt shows with what the user typed.
+    /// Answers the core question a prompt shows with what the user typed or ticked.
     Reply {
         item: String,
         text: String,
@@ -148,12 +150,14 @@ pub enum Intent {
     },
     /// The choices the user changed, for the next start.
     SavePrefs(Prefs),
-    /// Starts a hands-free conversation with `agent` in the tab's session, or stops the one
-    /// running. A tab with no session gets one with its first spoken turn, as `Send`.
+    /// With `on`, starts a hands-free conversation with `agent` in the tab's session, and
+    /// leaves one already running as it is; without, stops the one running. A tab with no
+    /// session gets one with its first spoken turn, as `Send`.
     Voice {
         tab: u64,
         session: Option<String>,
         agent: String,
+        on: bool,
     },
     Act {
         menu: MenuId,
@@ -383,6 +387,12 @@ pub enum Update {
         session: String,
         state: SessionState,
     },
+    /// The session's title or preview, which names its tab, listed or not. Told ahead of
+    /// `Opened`, whose transcript can take long to read.
+    Named {
+        session: String,
+        name: String,
+    },
     Opened {
         session: String,
         lines: Vec<ChatLine>,
@@ -470,18 +480,18 @@ pub enum Update {
         request: String,
         images: Result<Vec<Image>, String>,
     },
-    /// The session's open questions and approvals, oldest first, replaced whole.
+    /// The session's open approvals and questions, oldest first, replaced whole.
     Prompts {
         session: String,
         prompts: Vec<Prompt>,
     },
+    /// Open approvals and questions not claimed by any open session or its tracked subagents, oldest first.
+    GlobalPrompts(Vec<Prompt>),
     /// The unified diff the approval `item` would make, or why it could not be read.
     ApprovalDiff {
         item: String,
         diff: Result<String, String>,
     },
-    /// The open mailbox items asked of this node, oldest first, replaced whole.
-    Mailbox(Vec<MailboxEntry>),
     /// The Workflows view's jobs, replaced whole. `as_of` says how current they are, in the
     /// view's header: `live`, `as of 14:05`, or nothing.
     Jobs {
@@ -909,7 +919,7 @@ pub enum Input {
     /// Reading the terminal failed: the shell ends with this error.
     TerminalError(io::Error),
     Runtime(Update),
-    SwitchNode(NodeRef, std::sync::mpsc::Sender<Intent>),
+    SwitchNode(NodeRef, String, std::sync::mpsc::Sender<Intent>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -974,67 +984,27 @@ pub struct BackgroundCall {
     pub done: bool,
 }
 
-/// A mailbox item as it is answered: on the panel of the conversation that asked it, or of the
-/// Mailbox list's opened item.
+/// A waiting tool approval or core question as it is answered on the panel of the conversation
+/// that asked it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prompt {
     pub item: String,
-    /// The item's kind as the mailbox names it: `ask`, `gate`, `finished`, …
     pub kind: String,
     pub title: String,
     pub summary: Option<String>,
     pub answer: Answer,
-    pub dismissable: bool,
 }
 
-/// A mailbox item as the list shows it. `prompt.item` is its doc id and `agent` the id of the
-/// agent it was asked for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MailboxEntry {
-    pub prompt: Prompt,
-    pub agent: String,
-    pub day: Day,
-    /// When it was asked, local time: `10:42` today, `yest` yesterday, else `Dec 3`.
-    pub when: String,
-    pub opens: Option<ItemSession>,
-}
-
-impl MailboxEntry {
-    /// A gate, a tool approval, or an item answered by choosing or typing.
-    pub fn needs_you(&self) -> bool {
-        let asks = matches!(
-            self.prompt.answer,
-            Answer::Reply | Answer::Choose { .. } | Answer::Approve { .. }
-        );
-        self.prompt.kind == "gate" || asks
-    }
-}
-
-/// Where an item's session opens: the root session's tab, on that session's agent, and for a
-/// subagent's item its own session shown beside it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ItemSession {
-    pub root: String,
-    pub agent: String,
-    pub child: Option<String>,
-}
-
-/// How the item is answered.
+/// How the prompt is answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
-    Ack,
-    Reply,
+    /// By choosing from a question's options, typing an answer, or skipping an optional question.
     Choose {
         options: Vec<String>,
         /// Several options may be ticked.
         multi_select: bool,
         free_text: bool,
         skip: bool,
-    },
-    /// By writing a document of `collection`, which names the item by `key`.
-    Document {
-        collection: String,
-        key: String,
     },
     /// By allowing or denying a tool call that waits for it.
     Approve {

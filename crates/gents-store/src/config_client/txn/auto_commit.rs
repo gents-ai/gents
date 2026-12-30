@@ -97,6 +97,86 @@ impl ConfigAccess {
         })))
     }
 
+    /// Restricted to isolated offline migration nodes (unclaimed by any live runtime gate).
+    #[cfg(feature = "embedded-node")]
+    pub(crate) async fn read_local_as_nac_owner(
+        node: &EmbeddedNode,
+        nac_owner: &identity::Did,
+        document: &str,
+        operation: &str,
+    ) -> Result<Value> {
+        Self::read_local_as_nac_owner_with_variables(node, nac_owner, document, None, operation)
+            .await
+    }
+
+    /// Restricted to isolated offline migration nodes (unclaimed by any live runtime gate).
+    #[cfg(feature = "embedded-node")]
+    pub(crate) async fn read_local_as_nac_owner_with_variables(
+        node: &EmbeddedNode,
+        nac_owner: &identity::Did,
+        document: &str,
+        variables: Option<&Value>,
+        operation: &str,
+    ) -> Result<Value> {
+        if Self::claimed_for_node(node).is_some() {
+            return Err(ConfigClientError::TransactionActorMismatch);
+        }
+        graphql::ensure_query_document(document)?;
+        let actual_owner = node.nac_manager().owner().await;
+        if actual_owner.as_ref() != Some(nac_owner) {
+            return Err(ConfigClientError::TransactionActorMismatch);
+        }
+        let context = defra_core::RequestContext::default()
+            .with_identity(Some(nac_owner.to_string()))
+            .with_dac_bypass(true);
+        let mut request = query::QueryRequest::new(document)
+            .with_identity(Some(nac_owner.clone()))
+            .with_context(context);
+        if let Some(vars) = variables {
+            request = request.with_variables(vars.clone());
+        }
+        let response = node.execute_request(request).await;
+        crate::graphql::ensure_no_errors(&response, operation)?;
+        Ok(serde_json::json!({ "data": response.data }))
+    }
+
+    /// Restricted to isolated offline Local-ACP staged migration nodes via capability token.
+    #[cfg(feature = "http-server")]
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn execute_staged_migration_write_as_actor(
+        _cap: crate::local::store_migration::replay::StagedMigrationWriteCap,
+        node: &EmbeddedNode,
+        nac_owner: &identity::Did,
+        actor: &identity::Did,
+        document: &str,
+        variables: &Value,
+        operation: &str,
+    ) -> Result<Value> {
+        if Self::claimed_for_node(node).is_some() {
+            return Err(ConfigClientError::TransactionActorMismatch);
+        }
+        if crate::local::document_acp::provider_of(node)
+            != crate::local::document_acp::DocumentAcp::Local
+        {
+            return Err(ConfigClientError::TransactionActorMismatch);
+        }
+        graphql::ensure_mutation_document(document)?;
+        let actual_owner = node.nac_manager().owner().await;
+        if actual_owner.as_ref() != Some(nac_owner) {
+            return Err(ConfigClientError::TransactionActorMismatch);
+        }
+        let context = defra_core::RequestContext::default()
+            .with_identity(Some(actor.to_string()))
+            .with_dac_bypass_denied();
+        let request = query::QueryRequest::new(document)
+            .with_identity(Some(actor.clone()))
+            .with_context(context)
+            .with_variables(variables.clone());
+        let response = node.execute_request(request).await;
+        crate::graphql::ensure_no_errors(&response, operation)?;
+        Ok(serde_json::json!({ "data": response.data }))
+    }
+
     #[cfg(feature = "embedded-node")]
     pub(crate) async fn read_local_response_owned(
         local: &LocalConfigAccess,
@@ -206,7 +286,7 @@ impl ConfigAccess {
 
     #[cfg(feature = "embedded-node")]
     #[inline(never)]
-    fn execute_local_read<'a>(
+    pub(super) fn execute_local_read<'a>(
         node: &'a EmbeddedNode,
         document: &'a str,
         variables: Option<Value>,
@@ -222,8 +302,8 @@ impl ConfigAccess {
                 .transpose()
                 .map_err(ConfigClientError::RelationshipTargetIdentity)?;
             let mut request = query::QueryRequest::new(document)
-                .with_identity(actor)
-                .with_context(context);
+                .with_identity(actor.clone())
+                .with_context(context.clone());
             if let Some(variables) = variables {
                 request = request.with_variables(variables);
             }
@@ -233,7 +313,27 @@ impl ConfigAccess {
             let (acp_timer, acp_collection) =
                 crate::acp_telemetry::AcpOpTimer::start_graphql(&request.query);
             let acp_collection = acp_collection.to_owned();
-            let response = node.execute_request(request).await;
+            let mut response = node.execute_request(request).await;
+            if let (false, Some(data)) = (response.has_errors(), response.data.as_mut()) {
+                let sessions = |variables| async move {
+                    let mut request = query::QueryRequest::new(crate::filed_session::SESSIONS)
+                        .with_identity(actor)
+                        .with_context(context)
+                        .with_variables(variables);
+                    if managed_agent {
+                        request = crate::identity::ManagedAgentSigner::deny_dac_bypass(request);
+                    }
+                    let answer = node.execute_request(request).await;
+                    if answer.has_errors() {
+                        Err(answer.errors)
+                    } else {
+                        Ok(answer.data)
+                    }
+                };
+                if let Err(errors) = crate::filed_session::attach(document, data, sessions).await {
+                    response.errors = errors;
+                }
+            }
             acp_timer.finish_for_node(node, &acp_collection, "", !response.has_errors());
             let elapsed = started.elapsed();
             crate::database_timing::DatabaseTiming::record_for_node(node, elapsed);

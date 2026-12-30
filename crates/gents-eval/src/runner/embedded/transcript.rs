@@ -59,7 +59,7 @@ pub struct TranscriptOptions {
     pub redaction: ProjectionRedactionMode,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct TrialTranscript {
     /// Every inference call the trial home recorded, title and compaction
     /// calls included, summed as the run report sums them.
@@ -77,7 +77,7 @@ pub struct TokenUsage {
     pub cache_creation_input_tokens: Option<u64>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct StageTranscript {
     pub request_id: String,
     pub session_id: Option<String>,
@@ -106,14 +106,14 @@ pub struct StageTranscript {
     pub tool_call_provider_ids: BTreeMap<String, String>,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ToolCallCounts {
     pub total: usize,
     pub by_tool: BTreeMap<String, usize>,
     pub by_state: BTreeMap<String, usize>,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ContextReductions {
     /// Whether the last inference body was assembled over a compaction or a
     /// provider-context reduction instead of the verbatim session history.
@@ -126,7 +126,7 @@ pub struct ContextReductions {
     pub provider_context_reductions: Vec<Reduction>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Reduction {
     pub key: String,
     pub messages_compacted: i64,
@@ -135,7 +135,7 @@ pub struct Reduction {
     pub created_at: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ChildRequest {
     pub request_id: String,
     pub session_id: Option<String>,
@@ -148,7 +148,7 @@ pub struct ChildRequest {
     pub transcript_error: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ProviderCall {
     pub capture_scope: Option<String>,
     pub turn_index: Option<i64>,
@@ -186,6 +186,13 @@ pub struct AssistantOutput {
     pub reasoning: Option<String>,
 }
 
+/// One reading of a retained trial: the stage requests it exports and how.
+#[derive(Clone, Debug)]
+pub struct TranscriptExport {
+    pub stage_request_ids: Vec<String>,
+    pub options: TranscriptOptions,
+}
+
 /// Reads each stage request's transcript from a finished trial's retained
 /// home, as the held evaluator who created the trial.
 pub async fn export_retained_transcript(
@@ -196,24 +203,46 @@ pub async fn export_retained_transcript(
     stage_request_ids: Vec<String>,
     options: TranscriptOptions,
 ) -> Result<TrialTranscript> {
+    export_retained_transcripts(
+        edge,
+        runs_dir,
+        locator,
+        evaluator,
+        vec![TranscriptExport {
+            stage_request_ids,
+            options,
+        }],
+    )
+    .await?
+    .pop()
+    .context("the retained trial exported no transcript")
+}
+
+/// Reads every export of `exports`, in order, from one opening of a finished
+/// trial's retained home.
+pub async fn export_retained_transcripts(
+    edge: &edge::Edge,
+    runs_dir: &Path,
+    locator: &TrialLocator,
+    evaluator: &dyn gents_store::identity::NodeIdentity,
+    exports: Vec<TranscriptExport>,
+) -> Result<Vec<TrialTranscript>> {
     if let Some(hint) = locator.home_hint.as_deref() {
         let trial_dir = super::inspect::retained_trial_dir(runs_dir, hint)?;
         let pooled_path = trial_dir.join(super::inspect::POOLED_TRANSCRIPT_FILE);
         if pooled_path.exists() {
-            return nuclei::task::spawn_blocking(move || -> Result<TrialTranscript> {
+            return nuclei::task::spawn_blocking(move || -> Result<Vec<TrialTranscript>> {
                 let bytes = std::fs::read(&pooled_path)
                     .context("reading persisted pooled trial transcript")?;
-                let mut transcript: TrialTranscript = serde_json::from_slice(&bytes)
+                if exports.is_empty() {
+                    return Ok(Vec::new());
+                }
+                let transcript: TrialTranscript = serde_json::from_slice(&bytes)
                     .context("decoding persisted pooled trial transcript")?;
-                if !stage_request_ids.is_empty() {
-                    transcript
-                        .stages
-                        .retain(|stage| stage_request_ids.contains(&stage.request_id));
-                }
-                for stage in &mut transcript.stages {
-                    apply_transcript_options(stage, options);
-                }
-                Ok(transcript)
+                Ok(exports
+                    .iter()
+                    .map(|export| pooled_transcript(&transcript, export))
+                    .collect())
             })
             .await;
         }
@@ -231,20 +260,45 @@ pub async fn export_retained_transcript(
         locator,
         evaluator,
         move |access, node_did| async move {
-            export_trial_transcript_with_access(
-                &access,
-                &node_did,
-                &session_id,
-                &stage_request_ids,
-                persisted_scope.as_ref(),
-                None,
-                options,
-            )
-            .await
+            let mut transcripts = Vec::with_capacity(exports.len());
+            for export in exports {
+                transcripts.push(
+                    export_trial_transcript_with_access(
+                        &access,
+                        &node_did,
+                        &session_id,
+                        &export.stage_request_ids,
+                        persisted_scope.as_ref(),
+                        None,
+                        export.options,
+                    )
+                    .await?,
+                );
+            }
+            Ok(transcripts)
         },
     )
     .await
     .context("exporting retained trial transcripts")
+}
+
+fn pooled_transcript(transcript: &TrialTranscript, export: &TranscriptExport) -> TrialTranscript {
+    let mut stages = transcript
+        .stages
+        .iter()
+        .filter(|stage| {
+            export.stage_request_ids.is_empty()
+                || export.stage_request_ids.contains(&stage.request_id)
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    for stage in &mut stages {
+        apply_transcript_options(stage, export.options);
+    }
+    TrialTranscript {
+        usage: transcript.usage.clone(),
+        stages,
+    }
 }
 
 pub(super) async fn export_trial_transcript_with_access(

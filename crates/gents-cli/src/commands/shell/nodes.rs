@@ -46,7 +46,7 @@ pub(super) async fn drive(
     runtime: Handle,
 ) {
     let (home, local) = (first.home.clone(), first.local.clone());
-    let tree = first.tree.clone();
+    let (tree, launch) = (first.tree.clone(), first.launch.clone());
     let groups = first.groups.clone();
     let mut opening = first;
     let _ = updates.send(Input::Runtime(Update::Node(opening.node.clone())));
@@ -57,19 +57,24 @@ pub(super) async fn drive(
         };
         opening = if node.did == local.did {
             let work = work::work_for(&home).await;
-            opening_on(node, &local, work, &home, tree.clone())
+            opening_on(node, &local, work, &home, (tree.clone(), launch.clone()))
         } else {
             let work = match find(&home, &node.did).await {
                 Ok(record) => work::work_for_remote(&home, &record).await,
                 Err(why) => Err(why),
             };
-            opening_on(node, &local, work, &home, None)
+            opening_on(node, &local, work, &home, (None, None))
         };
         opening.groups = groups.clone();
         let (sender, receiver) = intent_channel(&runtime);
         intents = receiver;
+        let graphql = opening
+            .work
+            .as_ref()
+            .map(|work| work.endpoint.url().to_string())
+            .unwrap_or_default();
         if updates
-            .send(Input::SwitchNode(opening.node.clone(), sender))
+            .send(Input::SwitchNode(opening.node.clone(), graphql, sender))
             .is_err()
         {
             return;
@@ -128,7 +133,7 @@ fn opening_on(
     local: &NodeRef,
     work: Result<work::Work, String>,
     home: &Path,
-    tree: Option<PathBuf>,
+    (tree, launch): (Option<PathBuf>, Option<String>),
 ) -> Opening {
     Opening {
         node,
@@ -140,6 +145,7 @@ fn opening_on(
         work,
         home: home.to_path_buf(),
         tree,
+        launch,
         groups: bang::Groups::default(),
     }
 }
@@ -609,11 +615,12 @@ pub(super) mod tests {
         .expect("the source should have told something by now")
     }
 
-    async fn switched(told: &Told, expected: &NodeRef) -> Sender<Intent> {
+    async fn switched(told: &Told, expected: &NodeRef, graphql: &str) -> Sender<Intent> {
         loop {
             match next_input(told).await {
-                Input::SwitchNode(node, sender) => {
+                Input::SwitchNode(node, sent, sender) => {
                     assert_eq!(&node, expected);
+                    assert_eq!(sent, graphql);
                     return sender;
                 }
                 Input::Runtime(_) => {}
@@ -797,12 +804,13 @@ pub(super) mod tests {
             name: "rack-7".to_string(),
             local: false,
         };
-        let first = opening_on(rack.clone(), &studio, Ok(node.work()), home.path(), None);
+        let folders = (None, None);
+        let first = opening_on(rack.clone(), &studio, Ok(node.work()), home.path(), folders);
         let (intents, updates) = driven(first);
         assert_eq!(told(&updates).await, Update::Node(rack));
 
         intents.send(switch(&studio)).unwrap();
-        let _next = switched(&updates, &studio).await;
+        let _next = switched(&updates, &studio, "").await;
         let update = told(&updates).await;
         let Update::Connection(Connection::Lost(why)) = &update else {
             panic!("{update:?}");
@@ -823,7 +831,7 @@ pub(super) mod tests {
         Told,
         nuclei::Task<Option<NodeRef>>,
     ) {
-        let first = opening_on(on.clone(), studio, Err("off".into()), home, None);
+        let first = opening_on(on.clone(), studio, Err("off".into()), home, (None, None));
         let (intents, mut intended) = mpsc::unbounded_channel();
         let (updates, told) = std::sync::mpsc::channel();
         let told = std::sync::Arc::new(std::sync::Mutex::new(told));
@@ -905,7 +913,7 @@ pub(super) mod tests {
             &studio,
             Err("off".into()),
             home.path(),
-            None,
+            (None, None),
         );
         let (intents, updates) = driven(first);
         assert_eq!(told(&updates).await, Update::Node(studio.clone()));
@@ -918,12 +926,12 @@ pub(super) mod tests {
         let rack = node("did:key:rack", "rack-7", false);
         intents.send(switch(&rack)).unwrap();
         let _ = intents.send(switch(&studio));
-        let intents = switched(&updates, &rack).await;
+        let intents = switched(&updates, &rack, closed).await;
         lost(told(&updates).await);
 
         let gone = node("did:key:gone", "gone", false);
         intents.send(switch(&gone)).unwrap();
-        let intents = switched(&updates, &gone).await;
+        let intents = switched(&updates, &gone, "").await;
         let why = lost(told(&updates).await);
         assert!(
             why.contains("runtime connection is not configured"),
@@ -931,7 +939,7 @@ pub(super) mod tests {
         );
 
         intents.send(switch(&studio)).unwrap();
-        let _next = switched(&updates, &studio).await;
+        let _next = switched(&updates, &studio, "").await;
     }
 
     /// `runtime` at an address of its own, whose plain `/status` also names it `name`, as a
@@ -1479,7 +1487,7 @@ pub(super) mod tests {
             &studio,
             Err("off".into()),
             home.path(),
-            None,
+            (None, None),
         );
         let (intents, updates) = driven(first);
         assert_eq!(told(&updates).await, Update::Node(studio.clone()));
@@ -1494,7 +1502,7 @@ pub(super) mod tests {
 
         let rack = node("did:key:rack", "rack-7", false);
         intents.send(switch(&rack)).unwrap();
-        let _next = switched(&updates, &rack).await;
+        let _next = switched(&updates, &rack, &graphql).await;
         assert_eq!(
             told(&updates).await,
             Update::Connection(Connection::Lost("rack-7 is offline".to_string()))

@@ -8,6 +8,15 @@ use crate::enrollment::AuthorizationLeaseState;
 /// the account-signed certificate).
 pub const ACCOUNT_RECOVERY_PATH: &str = "/devices/recovery";
 
+/// HTTP path on a serving runtime for operator-authorized P2P registry
+/// self-registration (`PeerRegistry` is `@branchable`, so the runtime commits
+/// collection-level history on its own embedded node).
+pub const PEER_REGISTRY_REGISTER_PATH: &str = "/p2p/network/register";
+
+/// HTTP path on a serving runtime for operator-authorized P2P registry
+/// self-deregistration.
+pub const PEER_REGISTRY_DEREGISTER_PATH: &str = "/p2p/network/deregister";
+
 /// Structured receipt returned after a surviving backup is recovered with the
 /// account key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,6 +27,51 @@ pub struct AccountRecoveryReceipt {
     pub term: u64,
     pub cut_height: u64,
     pub cut_block: String,
+}
+
+/// What an enrollment approval admits its member as (Lean
+/// `Identity.EnrollmentGrant.Level`). The approver always names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "level", rename_all = "snake_case", deny_unknown_fields)]
+pub enum EnrollmentLevel {
+    /// Use the named Agents in sessions of the member's own, and nothing else
+    /// on the Node. Naming none means every enabled Agent the Node may share.
+    Participant { agents: Vec<String> },
+    /// Administer the Node.
+    Operator,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum EnrollmentLevelRefusal {
+    #[error(
+        "approval needs a level: `participant` lets the member use this Node's Agents in its own \
+         sessions and nothing else; `operator` lets it administer the Node"
+    )]
+    Missing,
+    #[error("{0:?} is no enrollment level; use `participant` or `operator`")]
+    Unknown(String),
+    #[error("an operator may use every Agent, so naming Agents needs the `participant` level")]
+    OperatorNamesAgents,
+}
+
+impl EnrollmentLevel {
+    /// The level a surface names, with the Agents it shares.
+    pub fn named(level: Option<&str>, agents: Vec<String>) -> Result<Self, EnrollmentLevelRefusal> {
+        match level {
+            None => Err(EnrollmentLevelRefusal::Missing),
+            Some("participant") => Ok(Self::Participant { agents }),
+            Some("operator") if agents.is_empty() => Ok(Self::Operator),
+            Some("operator") => Err(EnrollmentLevelRefusal::OperatorNamesAgents),
+            Some(other) => Err(EnrollmentLevelRefusal::Unknown(other.to_owned())),
+        }
+    }
+
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Participant { .. } => "participant",
+            Self::Operator => "operator",
+        }
+    }
 }
 
 /// Lean `PeerOperations.peerOnline`.
@@ -83,18 +137,34 @@ pub struct RegisteredPeer {
 }
 
 /// This node's own registry row, as the runtime reports the node.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RegistryRegistration {
     /// `None` when the runtime reported no P2P peer ID.
+    #[serde(default)]
     pub peer_id: Option<String>,
     pub node_did: String,
+    #[serde(default)]
     pub listen_addresses: Vec<String>,
+    #[serde(default)]
     pub display_name: Option<String>,
+    #[serde(default)]
     pub templates: Vec<String>,
+    #[serde(default)]
     pub network_id: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// Request payload for deregistering this node's own registry row over the
+/// runtime HTTP endpoint.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegistryDeregistration {
+    pub peer_id: String,
+    #[serde(default)]
+    pub node_did: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegistryRegistered {
     pub peer_id: String,
     pub node_did: String,
@@ -104,7 +174,7 @@ pub struct RegistryRegistered {
     pub addresses: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegistryDeregistered {
     pub peer_id: String,
     pub removed_count: usize,

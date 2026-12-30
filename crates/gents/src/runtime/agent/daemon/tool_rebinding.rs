@@ -96,7 +96,12 @@ impl RequestToolRebinding {
         in_flight_selection: Arc<super::in_flight_selection::InFlightSelection>,
     ) -> Self {
         let held = receipt::Held {
-            tools: advertised(tools),
+            tools: advertised(tools)
+                .into_iter()
+                .filter(|name| {
+                    !request.withhold_ask || name != gents_protocol::tool_names::ASK_TOOL_NAME
+                })
+                .collect(),
             targets: source.agent_targets.clone(),
         };
         Self {
@@ -201,7 +206,9 @@ impl RequestToolRebinding {
                 };
             }
         };
-        let adopted = receipt::Held::offered_by(advertised(&tools.loop_tools), surface);
+        let bound_tools =
+            gents_loop::tool::bind_request_tools(tools.loop_tools, self.request.clone());
+        let adopted = receipt::Held::offered_by(advertised(&bound_tools), surface);
         let rebound = receipt::rebound(&bound.held, &adopted, surface, snapshot);
         self.in_flight_selection
             .sync_rebound_tools(snapshot.generation, agent)
@@ -211,8 +218,13 @@ impl RequestToolRebinding {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Staged {
             rebound: ReboundTools {
-                tools: gents_loop::tool::bind_request_tools(tools.loop_tools, self.request.clone()),
-                preamble: Some(tools.preamble),
+                tools: bound_tools,
+                preamble: Some(
+                    tools
+                        .prompt_builder
+                        .preamble_for_request(self.request.withhold_ask)
+                        .to_owned(),
+                ),
                 configuration_guard: None,
             },
             bindings: HookToolBindings {

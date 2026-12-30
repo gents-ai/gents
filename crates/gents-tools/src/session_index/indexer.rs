@@ -8,7 +8,7 @@ use gents_protocol::output::MessagePublication;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_session::session::output::{
     access::ReadAccess,
-    sequenced::{load_sequenced_messages_using, SequencedMessageFilter},
+    sequenced::{load_sequenced_messages_using, OutputReads, SequencedMessageFilter},
 };
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 use rapidhash::RapidHashSet;
@@ -94,6 +94,7 @@ pub struct SessionIndexSummary {
     pub sessions_skipped: usize,
     pub chunks_written: usize,
     pub messages_indexed: usize,
+    pub failed_sessions: Vec<String>,
     pub errors: Vec<String>,
 }
 
@@ -213,6 +214,7 @@ async fn run_targets(
                 summary.sessions_skipped += 1;
             }
             Err(error) => {
+                summary.failed_sessions.push(target.session_id.clone());
                 summary
                     .errors
                     .push(format!("{}: {error}", target.session_id));
@@ -304,6 +306,11 @@ async fn prepare_session_batch(
                         through_sequence: u32::try_from(target_end_seq).ok(),
                         exclude_request_doc_id: None,
                         replay_profile: None,
+                        output_reads: if after_sequence.is_some() {
+                            OutputReads::ReferencedSources
+                        } else {
+                            OutputReads::WholeRequests
+                        },
                     },
                 )
                 .await?;
@@ -356,7 +363,7 @@ async fn prepare_session_batch(
                     messages_count: sequenced.len(),
                     chunks,
                     superseded: if rebuild {
-                        chunk_state.cut_doc_ids
+                        chunk_state.cut_doc_ids()
                     } else {
                         Vec::new()
                     },
@@ -414,6 +421,10 @@ async fn commit_session_batch(
                             .and(Filter::eq(
                                 session_search_chunk::CHUNK_INDEX,
                                 starting_chunk_index,
+                            ))
+                            .and(gents_protocol::document_query::filed_under_session(
+                                node_did.as_str(),
+                                target.session_id.as_str(),
                             )),
                     )
                     .limit(1)
@@ -491,12 +502,14 @@ async fn load_tail_message_headers_in_txn(
         Filter::all([
             Filter::eq(agent_message::NODE_DID, node_did),
             Filter::eq(agent_message::SESSION_ID, session_id),
+            gents_protocol::document_query::filed_under_session(node_did, session_id),
             Filter::gt(agent_message::SEQUENCE, after_seq),
         ])
     } else {
         Filter::all([
             Filter::eq(agent_message::NODE_DID, node_did),
             Filter::eq(agent_message::SESSION_ID, session_id),
+            gents_protocol::document_query::filed_under_session(node_did, session_id),
         ])
     };
     let rendered = Query::select(Selection::owned("sequence publication"))
@@ -543,6 +556,7 @@ async fn load_request_activity_in_txn(
         .filter(Filter::all([
             Filter::eq(agent_request::NODE_DID, node_did),
             Filter::eq(agent_request::SESSION_ID, session_id),
+            gents_protocol::document_query::filed_under_session(node_did, session_id),
             Filter::any_of(agent_request::LIFECYCLE_STATE, active_states),
         ]))
         .limit(1)

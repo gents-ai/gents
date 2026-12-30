@@ -57,6 +57,7 @@ import { StateDot, statusTone } from "./NodeFacts";
 import { isWorkingNode } from "@/ui/lib/nodes";
 import { toastFailure } from "@/ui/lib/failure";
 import { useApp } from "@/ui/app/AppContext";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
 import {
   useBootstrap,
   useAccessRequests,
@@ -416,7 +417,13 @@ export function AgentsScreen({
   );
 }
 
-function AddAgentDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+function AddAgentDialog({
+  open: wanted,
+  onClose,
+}: {
+  open: boolean;
+  onClose: () => void;
+}) {
   const {
     actions: { requestRuntimeAccess },
   } = useApp();
@@ -424,11 +431,16 @@ function AddAgentDialog({ open, onClose }: { open: boolean; onClose: () => void 
   const [inviteReview, setInviteReview] = useState<RuntimeInvitePreview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const close = () => {
+  const close = useCallback(() => {
     setError(null);
     setInviteReview(null);
     onClose();
-  };
+  }, [onClose]);
+  const dialog = useExclusivePopover(close);
+  const { open, onOpenChange } = dialog;
+  useEffect(() => {
+    if (wanted !== open) onOpenChange(wanted);
+  }, [wanted, open, onOpenChange]);
   const ready = /\S/.test(address);
   const submit = async () => {
     const target = address.trim();
@@ -457,8 +469,12 @@ function AddAgentDialog({ open, onClose }: { open: boolean; onClose: () => void 
     }
   };
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && close()}>
-      <DialogContent>
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={dialog.onOpenChangeComplete}
+    >
+      <DialogContent ref={dialog.popupRef}>
         <DialogHeader>
           <DialogTitle>Add node</DialogTitle>
           <DialogDescription>
@@ -542,6 +558,12 @@ export function RenameDialog({
 }) {
   const [label, setLabel] = useState(value ?? "");
   const [error, setError] = useState<string | null>(null);
+  const dialog = useExclusivePopover(onClose);
+  const { open, onOpenChange } = dialog;
+  const wanted = value !== null;
+  useEffect(() => {
+    if (wanted !== open) onOpenChange(wanted);
+  }, [wanted, open, onOpenChange]);
   const save = async () => {
     if (value === null) return;
     const next = label.trim();
@@ -553,8 +575,12 @@ export function RenameDialog({
     }
   };
   return (
-    <Dialog open={value !== null} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={dialog.onOpenChangeComplete}
+    >
+      <DialogContent ref={dialog.popupRef}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
@@ -608,9 +634,7 @@ const AgentRow = memo(function AgentRow({
   const configRead = useStore(stores.client, (state) =>
     state.snapshot ? configIsRead(state.snapshot, d.nodeDid) : false,
   );
-  const { running: live, waiting } = useFleet(
-    useShallow((s) => activityOf(s, d.nodeDid)),
-  );
+  const { running: live } = useFleet(useShallow((s) => activityOf(s, d.nodeDid)));
   const name = d.node.displayName ?? d.label;
   const connection = projectRuntimeConnectionStatus(d.runtimeConnection);
   const requesting = useStore(stores.client, (state) => {
@@ -704,16 +728,6 @@ const AgentRow = memo(function AgentRow({
         >
           Setup needed
         </Button>
-      )}
-      {waiting > 0 && (
-        <a
-          href={href({ name: "mailbox", nodeDid: d.nodeDid })}
-
-          className="flex items-center gap-1.5 rounded-full px-2 py-1 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          title={`${waiting} item${waiting === 1 ? "" : "s"} need${waiting === 1 ? "s" : ""} your attention`}
-        >
-          <Inbox className="size-4" /> {waiting}
-        </a>
       )}
       {live > 0 && (
         <span

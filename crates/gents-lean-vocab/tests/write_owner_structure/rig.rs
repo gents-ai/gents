@@ -1,4 +1,4 @@
-use super::support::{all_rust_sources, repo_root};
+use super::support::{repo_root, with_inventory};
 use std::path::{Path, PathBuf};
 use syn::visit::{self, Visit};
 
@@ -145,23 +145,15 @@ fn no_crate_depends_on_rig() {
 /// path.
 #[test]
 fn no_source_names_rig() {
-    let root = repo_root();
-    let mut sources = Vec::new();
-    for directory in ["crates", "apps"] {
-        all_rust_sources(&root.join(directory), &mut sources);
-    }
-    assert!(sources.len() > 1000, "the scan reached the workspace");
-    let naming: Vec<String> = sources
-        .iter()
-        .filter(|path| {
-            let text = std::fs::read_to_string(path)
-                .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
-            let syntax = syn::parse_file(&text)
-                .unwrap_or_else(|error| panic!("parse {}: {error}", path.display()));
-            rig_path_sites(&syntax) > 0
-        })
-        .map(|path| relative(&root, path))
-        .collect();
+    let naming: Vec<String> = with_inventory(|inventory| {
+        let sources = inventory.workspace();
+        assert!(sources.len() > 1000, "the scan reached the workspace");
+        sources
+            .iter()
+            .filter(|file| rig_path_sites(file.syntax()) > 0)
+            .map(|file| relative(inventory.root(), &file.path))
+            .collect()
+    });
     assert!(naming.is_empty(), "`rig::` is named by {naming:?}");
 }
 

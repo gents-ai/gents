@@ -404,4 +404,102 @@ def receipts : Family ReceiptInput Bool where
     fun (replay, changed, terminal) => { replay, changed, terminal }
   model := fun i => receiptAccepted i.replay i.changed i.terminal
 
+private def effectWakeNotification (id sequence : Nat) (key : String) : MessageEnvelope :=
+  { header :=
+      { id, session := 1, request := some 800, origin := none
+        refs := [⟨603, 0⟩], outcome := .complete, role := .user
+        publication := .toolDelivery 601 }
+    key, sequence, nativeId := none
+    blocks := [.text ⟨⟨603, 0⟩, .composed [.literal [91], .range 0 1, .literal [93]]⟩]
+    createdAt := 5 }
+
+private def effectForegroundReply : MessageEnvelope :=
+  { header :=
+      { id := 720, session := 1, request := some 10, origin := none
+        refs := [⟨603, 0⟩], outcome := .complete, role := .user
+        publication := .toolDelivery 601 }
+    key := "tool-result-601", sequence := 1, nativeId := none
+    blocks := [.toolResult 601 "plugin-effect:600:1" none
+      [.text ⟨⟨603, 0⟩, .composed [.literal [91], .range 0 1, .literal [93]]⟩]]
+    createdAt := 5 }
+
+private def effectWakeTrace : Option Bool := do
+  let receipted ← (ToolDelivery.publishPluginReceipt backgroundRunning 601 receipt).toOption
+  let closed := closeChild receipted .complete
+  let notice := effectWakeNotification 710 1 "tool-notification-601"
+  let binding := ToolDelivery.Cases.wakeBinding notice
+  let delivered ← (ToolDelivery.publishWakeNotification closed 601 binding notice).toOption
+  let replayed ← (ToolDelivery.publishWakeNotification delivered 601 binding notice).toOption
+  let duplicate := effectWakeNotification 711 2 "tool-notification-601-dup"
+  let duplicateBlocked :=
+    !succeeds (ToolDelivery.publishWakeNotification delivered 601
+      (ToolDelivery.Cases.wakeBinding duplicate) duplicate)
+  let foregroundBlocked :=
+    !succeeds (ToolDelivery.publishWakeNotification completedChild 601 binding notice)
+  let replyBlocked :=
+    !succeeds (ToolDelivery.publishToolDelivery closed 601 effectForegroundReply)
+  pure (replayed == delivered && duplicateBlocked && foregroundBlocked && replyBlocked)
+
+theorem background_plugin_effect_wake_notification_regressions :
+    effectWakeTrace = some true := by native_decide
+
+structure WakeNotificationInput where
+  background : Bool
+  terminal : Bool
+  replay : Bool
+  changed : Bool
+  deriving ToJson
+
+private def wakeNotificationAccepted (background terminal replay changed : Bool) : Bool := Id.run do
+  let base := if background then
+      let receipted := (ToolDelivery.publishPluginReceipt backgroundRunning 601 receipt).toOption.getD backgroundRunning
+      if terminal then closeChild receipted .complete else receipted
+    else if terminal then completedChild else running
+  let notice := effectWakeNotification 710 1 "tool-notification-601"
+  let binding := ToolDelivery.Cases.wakeBinding notice
+  let before := if replay then
+      (ToolDelivery.publishWakeNotification base 601 binding notice).toOption.getD base
+    else base
+  let candidate := if changed then
+      { notice with blocks := [.text ⟨⟨603, 0⟩, .composed [.literal [91], .range 0 2, .literal [93]]⟩] }
+    else notice
+  return succeeds (ToolDelivery.publishWakeNotification before 601
+    (ToolDelivery.Cases.wakeBinding candidate) candidate)
+
+@[conformance_family]
+def wakeNotifications : Family WakeNotificationInput Bool where
+  inputs :=
+    [ { background := true, terminal := true, replay := false, changed := false }
+    , { background := true, terminal := true, replay := true, changed := false }
+    , { background := true, terminal := true, replay := true, changed := true }
+    , { background := false, terminal := true, replay := false, changed := false }
+    , { background := true, terminal := false, replay := false, changed := false } ]
+  model := fun i => wakeNotificationAccepted i.background i.terminal i.replay i.changed
+
+structure ReadParentInput where
+  parentDepth : Nat
+  spawnedByPluginChild : Bool
+  parentState : String
+  hasStartedAt : Bool
+  deriving ToJson
+
+private def readParentAncestries : List (Nat × Bool) :=
+  [ (0, false), (1, false), (ToolPolicy.PluginCalls.maxCompositionDepth - 1, false)
+  , (ToolPolicy.PluginCalls.maxCompositionDepth, false), (0, true) ]
+
+private def readParentStates : List String :=
+  ToolExecution.ToolCallState.all.map (·.toDefraDB) ++ ["unknown"]
+
+@[conformance_family]
+def readParentEligibility : Family ReadParentInput Bool where
+  inputs :=
+    readParentAncestries.flatMap fun (parentDepth, spawnedByPluginChild) =>
+      readParentStates.flatMap fun parentState =>
+        [false, true].map fun hasStartedAt =>
+          { parentDepth, spawnedByPluginChild, parentState, hasStartedAt }
+  model := fun i =>
+    let depth := if i.spawnedByPluginChild then none else some i.parentDepth
+    pluginEffectReadParentEligible depth (ToolExecution.ToolCallState.fromDefraDB? i.parentState)
+      i.hasStartedAt
+
 end Conformance.PluginEffects

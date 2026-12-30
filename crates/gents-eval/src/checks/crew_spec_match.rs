@@ -58,7 +58,7 @@ impl Check for CrewSpecMatch {
     }
 
     fn version(&self) -> &'static str {
-        "10"
+        "11"
     }
 
     fn describe(&self) -> CheckDescription {

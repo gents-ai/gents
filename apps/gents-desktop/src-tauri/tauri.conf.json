@@ -30,6 +30,7 @@
         "default",
         "app-in-front",
         "desktop-runtime-admin",
+        "keep-awake",
         "main-window",
         "menu-bar-setting",
         "native-windows",
@@ -40,6 +41,7 @@
         "product-telemetry",
         "run-on-startup",
         "scan-qr",
+        "system-clock",
         "terminal"
       ]
     }

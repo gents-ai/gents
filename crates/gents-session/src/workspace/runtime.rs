@@ -504,24 +504,52 @@ pub const fn request_bindable(state: RequestLifecycleState) -> bool {
     !state.is_terminal()
 }
 
+/// The answer to a request that asks for the workspace it names (Lean
+/// `WorkspaceFire.Admission`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceAdmission {
+    /// It holds the workspace.
+    Admitted,
+    /// It ended, and holds nothing.
+    Ended,
+    /// It gave the workspace up, and holds nothing.
+    Released,
+}
+
+/// Lean `WorkspaceFire.admission`, for a request whose own binding was
+/// `released`.
+pub const fn workspace_admission(
+    state: RequestLifecycleState,
+    released: bool,
+) -> WorkspaceAdmission {
+    if !request_bindable(state) {
+        WorkspaceAdmission::Ended
+    } else if released {
+        WorkspaceAdmission::Released
+    } else {
+        WorkspaceAdmission::Admitted
+    }
+}
+
 /// Admits the request's workspace binding and writes the request in one
 /// transaction (`WorkspaceStaging.tla`), which activates a staged request. A
-/// request that ended gets no binding and stays ended: the answer is whether the
-/// request holds the workspace it names.
+/// request that ended, or released the workspace before
+/// (`WorkspaceRebinding.tla`), gets no binding and is left as it is.
 pub async fn materialize_workspace_binding(
     node: &std::sync::Arc<EmbeddedNode>,
     request_id: &str,
     request_doc_id: &str,
     agent_identity: &dyn gents_store::identity::NodeIdentity,
     lineage: &WorkspaceLineage,
-) -> Result<bool> {
+) -> Result<WorkspaceAdmission> {
     let Some(workspace_id) = lineage
         .workspace_id
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
     else {
-        return Ok(true);
+        return Ok(WorkspaceAdmission::Admitted);
     };
     let principal_did = agent_identity.did();
     let access = completion_access(node, agent_identity, principal_did)?;
@@ -583,7 +611,7 @@ pub async fn materialize_workspace_binding(
                     .lifecycle_state
                     .context("workspace binding request is missing its lifecycle state")?;
                 if !request_bindable(state) {
-                    return Ok(false);
+                    return Ok(WorkspaceAdmission::Ended);
                 }
                 let response = txn
                     .execute(&super::overlay::isolated_workspace_record_query(
@@ -637,6 +665,14 @@ pub async fn materialize_workspace_binding(
                         .or(optional_id(workspace.seal_hash.as_deref())),
                 );
                 candidate.workspace_doc_id = Some(workspace_doc.to_owned());
+                let released = existing.iter().any(|binding| {
+                    binding.binding_id == candidate.binding_id
+                        && binding.lifecycle_state == super::documents::BINDING_RELEASED
+                });
+                match workspace_admission(state, released) {
+                    WorkspaceAdmission::Admitted => {}
+                    refused => return Ok(refused),
+                }
                 let release_previous = if matches!(
                     authority,
                     WorkspaceAuthority::ReadWrite | WorkspaceAuthority::Integrate
@@ -761,7 +797,7 @@ pub async fn materialize_workspace_binding(
                     )
                     .await?;
                 }
-                Ok(true)
+                Ok(WorkspaceAdmission::Admitted)
             })
         })
         .await
@@ -866,15 +902,27 @@ pub(super) async fn load_repository_with_access(
     repository_id: &str,
     node_did: &str,
 ) -> Result<RepositoryPlacementRef> {
-    let response = access
-        .execute(&repository_query(repository_id, node_did))
+    let mut response = access
+        .execute_configuration(
+            node_did,
+            &repository_query(repository_id, node_did),
+            &["RepositoryPlacement"],
+        )
         .await?;
+    for row in response["data"]["RepositoryPlacement"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_object_mut)
+    {
+        row.remove("_docID");
+    }
     selected_repository(decode_access_rows(&response, "RepositoryPlacement")?)
 }
 
 fn repository_query(repository_id: &str, node_did: &str) -> String {
     format!(
-        r#"{{ RepositoryPlacement(filter: {{repository_id: {{_eq:"{}"}},node_did: {{_eq:"{}"}}}},limit:2) {{repository_id node_did host_path enabled}} }}"#,
+        r#"{{ RepositoryPlacement(filter: {{repository_id: {{_eq:"{}"}},node_did: {{_eq:"{}"}}}},limit:2) {{_docID repository_id node_did host_path enabled}} }}"#,
         escape_graphql_string(repository_id),
         escape_graphql_string(node_did)
     )

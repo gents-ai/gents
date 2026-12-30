@@ -131,6 +131,7 @@ async fn reject_pending_admission_in_txn(
         crate::request::hooks::points::request_terminal(
             txn,
             &request.node_did,
+            &request.doc_id,
             &request.request_id,
             transition.to(),
             reason,
@@ -240,6 +241,7 @@ pub(crate) async fn supersede_pending_in_txn(
         crate::request::hooks::points::request_terminal(
             txn,
             node_did,
+            doc_id,
             request_id,
             RequestLifecycleState::Superseded,
             reason,
@@ -286,7 +288,7 @@ where
     F: Fn(&str) -> String + Sync,
 {
     let session_id = request.session_id.as_str();
-    let scope = gents_protocol::session::session_scope_filter(
+    let scope = gents_protocol::session::filed_session_scope_filter(
         &request.node_did,
         session_id,
         request.requester_did.as_deref(),
@@ -382,6 +384,7 @@ where
                         parent_ctx.session_open,
                         parent_ctx.parent_has_later_active_or_completed_turn,
                         parent_ctx.parent_redrivable,
+                        parent_ctx.parent_ends_with_answer,
                         true,
                     ) {
                         supersede_pending_in_txn(
@@ -588,6 +591,7 @@ where
                         parent_ctx.session_open,
                         parent_ctx.parent_has_later_active_or_completed_turn,
                         parent_ctx.parent_redrivable,
+                        parent_ctx.parent_ends_with_answer,
                         has_unacknowledged,
                     ) {
                         supersede_pending_in_txn(
@@ -623,7 +627,8 @@ where
                 {
                     crate::request::hooks::points::claim_applied(txn, request, claimed_at, client)
                         .await?;
-                    crate::session::mailbox::claim_reply_in_txn(txn, request, claimed_at).await?;
+                    crate::session::question::reply::claim_reply_in_txn(txn, request, claimed_at)
+                        .await?;
                     super::materialize::apply_request_session_projection(txn, request, claimed_at)
                         .await?;
                     if marker == crate::session::interrupt_marker::SessionMarker::NoSession {
@@ -968,6 +973,7 @@ impl RequestLifecycle {
                             crate::request::hooks::points::request_terminal(
                                 txn,
                                 &request.node_did,
+                                &request.doc_id,
                                 &request.request_id,
                                 transition.to(),
                                 "interrupted before claim",

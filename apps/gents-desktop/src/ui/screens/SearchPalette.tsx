@@ -12,7 +12,6 @@ import { createStore } from "zustand/vanilla";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import {
-  Bell,
   Command as CommandIcon,
   Play,
   Package,
@@ -67,8 +66,6 @@ import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
 import { useFleet } from "@/ui/hooks/useFleet";
 import { isListed, useAgentSections } from "./agent/sections";
 import { shownSettingsSections } from "./settings/sections";
-import { KIND, openItem } from "./MailboxItem";
-import { openInStack } from "./MailboxStack";
 import { NodeAgentStack } from "./NodeBehaviorStack";
 import { SessionStatus } from "./SessionStatus";
 import { agentName } from "./behavior";
@@ -76,7 +73,8 @@ import { Hint } from "./Hint";
 import { SearchPreview } from "./SearchPreview";
 import { IS_MAC, isEnter } from "./shortcutKeys";
 import { SEARCH_FIELD } from "@/ui/lib/textAssist";
-import { readInstalledPacks, shortName, useInstalledPacks } from "./packs/model";
+import { shortName } from "./packs/model";
+import { usePackInventory } from "./packs/usePackInventory";
 
 /** The part of the sessions a page asks search to keep to, until the person
     takes it off. */
@@ -207,22 +205,17 @@ function useEntries(): SearchEntry[] {
   const commands = useCommands();
   const automationsOn = useFlag("automations");
   const hidden = useHidden();
-  const { actions } = useApp();
-  const installed = useInstalledPacks().packs;
   const fleet = useFleet(
     useShallow((s) => ({
       nodes: s.nodes,
       sessions: s.sessions,
       sessionsOf: s.sessionsOf,
-      mailboxOf: s.mailboxOf,
       nodeKeys: s.nodeKeys,
     })),
   );
   const selectedNode = fleet.nodes[selected ?? fleet.nodeKeys[0] ?? ""];
-  const packsHere = selectedNode !== undefined && isLocalNode(selectedNode, homeDid);
-  useEffect(() => {
-    if (packsHere && installed === null) void readInstalledPacks(actions);
-  }, [packsHere, installed, actions]);
+  const { listing } = usePackInventory(selectedNode ?? null, "cached");
+  const installed = selectedNode ? listing.packs : null;
   return useMemo(() => {
     const nodes = fleet.nodeKeys.flatMap((key) => fleet.nodes[key] ?? []);
     const nodeName = (nodeDid: string) => {
@@ -234,11 +227,6 @@ function useEntries(): SearchEntry[] {
     const rank = (did: string) => (did === selected ? 0 : did === last ? 1 : 2);
     return searchEntries({
       sessions: Object.values(fleet.sessions),
-      attention: nodes.flatMap((n) =>
-        (fleet.mailboxOf[n.nodeDid] ?? []).filter(
-          (m) => m.status === "open" && m.kind !== "finished",
-        ),
-      ),
       /* the hidden ones are left out, and so is a hidden node's agents */
       agents: nodes
         .filter((n) => !hidden.node(n.nodeDid))
@@ -301,7 +289,7 @@ function useEntries(): SearchEntry[] {
           route: { name: "settings", section: s.id } as Route,
           icon: s.icon,
         })),
-        ...(packsHere && nodeDid
+        ...(nodeDid
           ? (installed ?? []).map((p) => ({
               key: `setting:pack:${p.pack}`,
               title: shortName(p.pack),
@@ -322,17 +310,7 @@ function useEntries(): SearchEntry[] {
           run: () => void c.run(0),
         })),
     });
-  }, [
-    fleet,
-    selected,
-    sections,
-    homeDid,
-    commands,
-    automationsOn,
-    hidden,
-    packsHere,
-    installed,
-  ]);
+  }, [fleet, selected, sections, homeDid, commands, automationsOn, hidden, installed]);
 }
 
 function PaletteBody({
@@ -407,6 +385,9 @@ function PaletteBody({
   };
   const scopeOff = useRef<HTMLButtonElement>(null);
   const listId = useId();
+  /* a name in a key can hold spaces and quotes, which an id can't */
+  const idOf = (key: string) =>
+    `${listId}-${key.replace(/[\s"%]/g, (c) => `%${c.charCodeAt(0)}`)}`;
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     setChoice(null);
@@ -430,14 +411,8 @@ function PaletteBody({
       return;
     }
     closeSearch();
-    /* an item on the active node opens in the mailbox's dialog over this
-       page; one on another node is reached through its session, which
-       carries the switch to that node */
     if (e.kind === "node") {
       if (e.nodeDid !== selected) switchToNode(e.nodeDid, actions.selectNode);
-    } else if (e.kind === "attention") {
-      if (e.item.nodeDid === selected) openInStack(e.item);
-      else void openItem(e.item, actions.openMailboxItem);
     } else if (e.kind === "session")
       navigate({
         name: "session",
@@ -584,7 +559,7 @@ function PaletteBody({
           role="combobox"
           aria-expanded
           aria-controls={listId}
-          aria-activedescendant={current ? `${listId}-${current.key}` : undefined}
+          aria-activedescendant={current ? idOf(current.key) : undefined}
           aria-label="Search"
           aria-describedby={previewed ? `${listId}-to-preview` : undefined}
           className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
@@ -639,7 +614,7 @@ function PaletteBody({
               {offers.map((offer) => (
                 <SmallRow
                   key={offer}
-                  id={`${listId}-filter:${offer}`}
+                  id={idOf(`filter:${offer}`)}
                   itemKey={`filter:${offer}`}
                   active={current?.key === `filter:${offer}`}
                   onHover={() =>
@@ -665,7 +640,7 @@ function PaletteBody({
               {g.entries.map((e) => (
                 <Row
                   key={e.key}
-                  id={`${listId}-${e.key}`}
+                  id={idOf(e.key)}
                   entry={e}
                   active={e === current}
                   onHover={() => setActive(flat.indexOf(e))}
@@ -674,7 +649,7 @@ function PaletteBody({
               ))}
               {g.more > 0 && (
                 <SmallRow
-                  id={`${listId}-more:${g.kind}`}
+                  id={idOf(`more:${g.kind}`)}
                   itemKey={`more:${g.kind}`}
                   active={current?.key === `more:${g.kind}`}
                   onHover={() =>
@@ -850,13 +825,6 @@ function Row({
 function EntryIcon({ entry: e }: { entry: SearchEntry }) {
   const box = "grid size-4 shrink-0 place-items-center text-muted-foreground";
   if (e.kind === "session") return <SessionStatus turnState={e.session.turnState} />;
-  if (e.kind === "attention") {
-    const k = KIND[e.item.kind];
-    const Icon = k?.icon ?? Bell;
-    return (
-      <Icon className={cn("size-4 shrink-0", k?.tone ?? "text-muted-foreground")} />
-    );
-  }
   if (e.kind === "agent") return <Workflow className={box} />;
   if (e.kind === "node")
     return (

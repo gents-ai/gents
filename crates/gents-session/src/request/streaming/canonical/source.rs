@@ -213,7 +213,7 @@ pub(super) async fn load_source_shapes_in_txn(
     let response = txn
         .execute_local_response(
             &gents_protocol::output::rows::source_output_segment_shapes_query(
-                &prepared.request_doc_id,
+                gents_protocol::output::rows::RequestOutputScope::of_segment(prepared),
                 &prepared.source,
             )?,
         )
@@ -249,7 +249,11 @@ pub(super) async fn load_segment_document_in_txn(
 ) -> Result<OutputSegmentRow> {
     let response = txn
         .execute_local_response(
-            &gents_protocol::output::rows::output_segment_document_query(doc_id),
+            &gents_protocol::output::rows::output_segment_document_query(
+                &prepared.node_did,
+                &prepared.session_id,
+                doc_id,
+            ),
         )
         .await?;
     let rows = response
@@ -277,7 +281,7 @@ pub(super) async fn load_source_in_txn(
 ) -> Result<Vec<OutputSegmentRow>> {
     let response = txn
         .execute_local_response(&gents_protocol::output::rows::source_output_segments_query(
-            &prepared.request_doc_id,
+            gents_protocol::output::rows::RequestOutputScope::of_segment(prepared),
             &prepared.source,
         )?)
         .await?;

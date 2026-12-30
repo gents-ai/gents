@@ -128,8 +128,9 @@ pub struct RequestInput<A = AttachmentReference> {
     /// Signed assignment attribution; authorization remains with admission and ACP.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goal_assignment: Option<GoalAssignmentInput>,
+    /// The response this request carries to a question.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub question_reply: Option<crate::mailbox_question::MailboxQuestionReply>,
+    pub question_reply: Option<crate::question::QuestionReply>,
     /// Submitted snapshots, distinct from authored prose and configuration grants.
     #[serde(
         default,
@@ -158,6 +159,15 @@ pub struct RequestInput<A = AttachmentReference> {
     /// `Runtime.TurnProgress.Streak.outOfReads`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub write_within: Option<u32>,
+    /// Withhold the built-in `ask` tool from this request's turn so an
+    /// automated caller (such as an optimization proposer) never stalls
+    /// waiting on a person. Narrows only; never widens configured capabilities.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub withhold_ask: bool,
+    /// Once this request completes, its background results wait for the next
+    /// turn instead of starting one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ends_with_answer: bool,
 }
 
 impl<A> Default for RequestInput<A> {
@@ -177,6 +187,8 @@ impl<A> Default for RequestInput<A> {
             unrestricted_run: false,
             max_turns: None,
             write_within: None,
+            withhold_ask: false,
+            ends_with_answer: false,
         }
     }
 }
@@ -215,26 +227,16 @@ impl RequestInput {
             || runtime_version == Some(u64::from(crate::goal_control::GOAL_STOP_CONTRACT_VERSION))
     }
 
-    pub fn question_reply_compatible(&self, runtime_version: Option<u64>) -> bool {
-        self.question_reply.as_ref().is_none_or(|reply| {
-            let required = u64::from(reply.question_version.unwrap_or(2));
-            runtime_version.is_some_and(|version| {
-                required >= 2
-                    && required <= version
-                    && version <= u64::from(crate::mailbox_question::MAILBOX_QUESTION_VERSION)
-            })
-        })
-    }
-
     /// A retry or queue edit is a new physical request in the same session.
     /// Resolve an opening request's self reference and clear the per-run
-    /// unrestricted flag before signing the successor.
+    /// unrestricted flag and any question reply before signing the successor.
     pub fn reissued(&self, source_doc_id: &str) -> Self {
         Self {
             goal_assignment: self
                 .goal_assignment
                 .as_ref()
                 .map(|reference| reference.continuation(source_doc_id)),
+            question_reply: None,
             unrestricted_run: false,
             ..self.clone()
         }
@@ -298,6 +300,7 @@ impl RequestInput {
                 .goal_assignment
                 .as_ref()
                 .map(|reference| reference.continuation(parent_doc_id)),
+            withhold_ask: self.withhold_ask,
             ..Self::default()
         }
     }

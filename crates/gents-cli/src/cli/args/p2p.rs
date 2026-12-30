@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use clap::{Subcommand, ValueEnum};
 
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::TableJsonOutputFormat;
 
 #[derive(Subcommand)]
 pub(crate) enum P2pCommand {
@@ -111,10 +111,10 @@ pub(crate) enum P2pEnrollmentCommand {
     Request(P2pEnrollmentRequestArgs),
     #[command(about = "List fresh pending authenticated enrollment requests")]
     Pending(P2pAccessArgs),
-    #[command(about = "Grant a pending client Node administration explicitly")]
+    #[command(about = "Grant a pending client its access without approving it")]
     Grant(P2pEnrollmentGrantArgs),
     #[command(about = "Approve a pending request with a bounded lease")]
-    Approve(P2pEnrollmentDecisionArgs),
+    Approve(P2pEnrollmentApproveArgs),
     #[command(about = "Deny a pending request")]
     Deny(P2pEnrollmentDecisionArgs),
     #[command(about = "Revoke the current authorization for a request")]
@@ -201,6 +201,32 @@ pub(crate) struct DeviceGroupMemberArgs {
     pub(crate) home: Option<PathBuf>,
 }
 
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+pub(crate) enum P2pEnrollmentLevelArg {
+    /// Use this Node's Agents in sessions of its own, and nothing else (requires the runtime's embedded `p2p` tool; refused over HTTP CLI).
+    Participant,
+    /// Administer this Node.
+    Operator,
+}
+
+#[derive(Debug, clap::Args)]
+pub(crate) struct P2pEnrollmentLevelArgs {
+    /// What to admit the member as (`operator` over HTTP CLI; use the runtime's embedded `p2p` tool for `participant`).
+    #[arg(long, value_enum)]
+    pub(crate) level: P2pEnrollmentLevelArg,
+    /// Agent a participant may use, by DID or name (repeatable; only valid with `--level participant` via the embedded `p2p` tool).
+    #[arg(long = "agent", value_name = "AGENT")]
+    pub(crate) agents: Vec<String>,
+}
+
+#[derive(Debug, clap::Args)]
+pub(crate) struct P2pEnrollmentApproveArgs {
+    #[command(flatten)]
+    pub(crate) decision: P2pEnrollmentDecisionArgs,
+    #[command(flatten)]
+    pub(crate) level: P2pEnrollmentLevelArgs,
+}
+
 #[derive(Debug, clap::Args)]
 pub(crate) struct P2pEnrollmentRequestArgs {
     /// Signed enrollment offer token minted by the offering node (`p2p enrollment offer`).
@@ -218,6 +244,8 @@ pub(crate) struct P2pEnrollmentRequestArgs {
 pub(crate) struct P2pEnrollmentGrantArgs {
     /// Immutable enrollment request ID shown by the operator pending queue.
     pub(crate) request_id: String,
+    #[command(flatten)]
+    pub(crate) level: P2pEnrollmentLevelArgs,
     #[arg(long)]
     pub(crate) home: Option<PathBuf>,
     #[arg(long)]
@@ -240,7 +268,11 @@ pub(crate) struct P2pNetworkRegisterArgs {
     #[arg(long = "template", value_name = "TEMPLATE")]
     pub(crate) templates: Vec<String>,
     /// Network / fleet id. Defaults to "default".
-    #[arg(long = "network", value_name = "NETWORK_ID")]
+    #[arg(
+        long,
+        value_name = "NETWORK_ID",
+        value_parser = gents_host::args::parse_network_id
+    )]
     pub(crate) network_id: Option<String>,
 }
 
@@ -250,8 +282,8 @@ pub(crate) struct P2pNetworkListArgs {
     pub(crate) home: Option<PathBuf>,
     #[arg(long)]
     pub(crate) graphql: Option<String>,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Table)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = TableJsonOutputFormat::Table)]
+    pub(crate) output: TableJsonOutputFormat,
 }
 
 #[derive(Debug, clap::Args)]
@@ -275,8 +307,8 @@ pub(crate) enum P2pTemplatesCommand {
 
 #[derive(clap::Args)]
 pub(crate) struct P2pTemplatesListArgs {
-    #[arg(long, value_enum, default_value_t = OutputFormat::Table)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = TableJsonOutputFormat::Table)]
+    pub(crate) output: TableJsonOutputFormat,
 }
 
 #[derive(Subcommand)]
@@ -394,8 +426,8 @@ pub(crate) struct P2pPairingsListArgs {
     pub(crate) home: Option<PathBuf>,
     #[arg(long)]
     pub(crate) graphql: Option<String>,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Table)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = TableJsonOutputFormat::Table)]
+    pub(crate) output: TableJsonOutputFormat,
 }
 
 #[derive(clap::Args)]

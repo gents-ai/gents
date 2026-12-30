@@ -24,7 +24,7 @@ import {
   takenOut,
 } from "@/ui/screens/packs/removal";
 import { resetDefaultPacks } from "@/ui/screens/packs/useDefaultPacks";
-import { renderIn, testApp } from "./app-fixture";
+import { answer, renderIn, testApp } from "./app-fixture";
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 
 vi.mock("sonner", () => ({
@@ -42,7 +42,7 @@ const TOOLS = [
   "gents/browser_exec",
 ];
 const QUESTION =
-  "Remove gents/web and everything it installed?\n\nThe Engineer uses 4 tools from web: web_search, web_fetch, web_crawl, browser_exec. Removing web takes them out of its tools first.";
+  "This removes gents/web and everything it installed. The Engineer uses 4 tools from web: web_search, web_fetch, web_crawl, browser_exec. Removing web takes them out of its tools first.";
 
 /* the Engineer's tools select the web pack's plugins beside one of its own */
 const node: DeploymentView = {
@@ -114,7 +114,9 @@ describe("who uses a pack's tools", () => {
       { agentDid: "default", name: "The Engineer", plugins: TOOLS },
     ]);
     expect(packUses(node, sources, "demo/research")).toEqual([]);
-    expect(removalQuestion(WEB, packUses(node, sources, WEB))).toBe(QUESTION);
+    expect(removalQuestion(WEB, packUses(node, sources, WEB)).description).toBe(
+      QUESTION,
+    );
   });
 
   it("leaves out the agents that use the pack's tools through a tool set the pack installed", () => {
@@ -123,9 +125,41 @@ describe("who uses a pack's tools", () => {
     ]);
   });
 
-  it("asks about the pack's edited documents in the runtime's own words", () => {
-    expect(editedQuestion(WEB, EDITED)).toBe(
-      `${EDITED}\n\nOK deletes them with the rest of web, Cancel keeps web installed.`,
+  it("names the documents that were edited, and says what happens to them", () => {
+    const one = {
+      class: "documents_edited" as const,
+      coordinate: WEB,
+      named: ["Tools/web-tools"],
+      unnamed: 0,
+      sentence: EDITED,
+    };
+    expect(editedQuestion(WEB, one, "remove").description).toBe(
+      "You've edited 1 document from web since installing it: Tools/web-tools. Removing web deletes it too.",
+    );
+    const more = {
+      ...one,
+      coordinate: "gents/base",
+      named: ["Tools/a", "Tools/b"],
+      unnamed: 3,
+    };
+    expect(editedQuestion(WEB, more, "update").description).toBe(
+      "You've edited 5 documents from base since installing it: Tools/a, Tools/b and 3 more. Updating web can replace them with the new version, or leave them as you edited them.",
+    );
+  });
+
+  it.each([
+    [3, "You've edited 3 documents from web since installing it."],
+    [0, "You've edited some documents from web since installing it."],
+  ])("asks without a list when no document is named (%i)", (unnamed, edited) => {
+    const refusal = {
+      class: "documents_edited" as const,
+      coordinate: null,
+      named: [],
+      unnamed,
+      sentence: EDITED,
+    };
+    expect(editedQuestion(WEB, refusal, "remove").description).toBe(
+      `${edited} Removing web deletes them too.`,
     );
   });
 
@@ -142,8 +176,8 @@ describe("who uses a pack's tools", () => {
   });
 
   it("asks as it always did when no agent uses them", () => {
-    expect(removalQuestion("demo/research", [])).toBe(
-      "Remove demo/research and everything it installed?",
+    expect(removalQuestion("demo/research", []).description).toBe(
+      "This removes demo/research and everything it installed.",
     );
   });
 
@@ -223,12 +257,11 @@ describe("removing a pack from the Packs page", () => {
   }
 
   it("names who uses its tools, and takes them out only when the runtime refuses for them", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const api = recorder({ removals: [REFUSAL] });
     show(pack(WEB), api);
     await chooseRemove(WEB);
+    expect(await answer("Remove web?", "Remove web")).toBe(QUESTION);
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
-    expect(confirm).toHaveBeenCalledWith(QUESTION);
     expect(api.calls).toEqual([
       `remove ${WEB} (refuse)`,
       ...UNWIRES,
@@ -246,12 +279,13 @@ describe("removing a pack from the Packs page", () => {
   });
 
   it("asks before deleting the pack's edited documents, before any tools come out", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const api = recorder({ removals: [EDITED, REFUSAL] });
     show(pack(WEB), api);
     await chooseRemove(WEB);
+    await answer("Remove web?", "Remove web");
+    expect(api.calls).toEqual([`remove ${WEB} (refuse)`]);
+    await answer("Delete your edits too?", "Delete and remove");
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
-    expect(confirm).toHaveBeenLastCalledWith(editedQuestion(WEB, EDITED));
     expect(api.calls).toEqual([
       `remove ${WEB} (refuse)`,
       `remove ${WEB} (overwrite)`,
@@ -261,20 +295,20 @@ describe("removing a pack from the Packs page", () => {
   });
 
   it("keeps the pack and every agent's tools when deleting its edited documents is declined", async () => {
-    vi.spyOn(window, "confirm").mockReturnValueOnce(true).mockReturnValueOnce(false);
     const api = recorder({ removals: [EDITED] });
     show(pack(WEB), api);
     await chooseRemove(WEB);
-    await waitFor(() => expect(window.confirm).toHaveBeenCalledTimes(2));
+    await answer("Remove web?", "Remove web");
+    await answer("Delete your edits too?", "Keep web");
     expect(api.calls).toEqual([`remove ${WEB} (refuse)`]);
     expect(api.wirePack).not.toHaveBeenCalled();
   });
 
   it("takes no tools out when the runtime refuses for another reason", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     const api = recorder({ removals: [REQUIRED] });
     show(pack(WEB), api);
     await chooseRemove(WEB);
+    await answer("Remove web?", "Remove web");
     await waitFor(() =>
       expect(toast).toHaveBeenCalledWith(
         expect.stringContaining(REQUIRED),
@@ -285,28 +319,23 @@ describe("removing a pack from the Packs page", () => {
   });
 
   it("changes nothing when the question is declined", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(false);
     const api = recorder();
     show(pack(WEB), api);
     await chooseRemove(WEB);
-    await waitFor(() => expect(window.confirm).toHaveBeenCalled());
+    await answer("Remove web?", "Keep web");
     expect(api.calls).toEqual([]);
   });
 
   it("removes a pack no agent uses with no step before it", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const api = recorder();
     show(pack("demo/research"), api);
     await chooseRemove("demo/research");
+    await answer("Remove research?", "Remove research");
     await waitFor(() => expect(api.removePack).toHaveBeenCalled());
-    expect(confirm).toHaveBeenCalledWith(
-      "Remove demo/research and everything it installed?",
-    );
     expect(api.calls).toEqual(["remove demo/research (refuse)"]);
   });
 
   it("stops when a plugin can't be taken out, saying which already were", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     const api = recorder({
       removals: [REFUSAL],
       wire: "the Tools document is locked",
@@ -314,6 +343,7 @@ describe("removing a pack from the Packs page", () => {
     });
     show(pack(WEB), api);
     await chooseRemove(WEB);
+    await answer("Remove web?", "Remove web");
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(api.calls).toEqual([`remove ${WEB} (refuse)`, ...UNWIRES.slice(0, 2)]);
     const [message, options] = vi.mocked(toast.error).mock.calls[0]!;
@@ -324,10 +354,10 @@ describe("removing a pack from the Packs page", () => {
   });
 
   it("says which tools came out when the removal stops after taking them out", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     const api = recorder({ removals: [REFUSAL, "the node is busy"] });
     show(pack(WEB), api);
     await chooseRemove(WEB);
+    await answer("Remove web?", "Remove web");
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(api.calls).toEqual([
       `remove ${WEB} (refuse)`,
@@ -340,7 +370,6 @@ describe("removing a pack from the Packs page", () => {
   });
 
   it("says who still uses its tools when the runtime refuses, its own words under Details", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     const api = recorder({ removals: [REFUSAL] });
     show(pack(WEB), {
       ...api,
@@ -349,6 +378,7 @@ describe("removing a pack from the Packs page", () => {
       },
     });
     await chooseRemove(WEB);
+    await answer("Remove web?", "Remove web");
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
     expect(api.calls).toEqual([`remove ${WEB} (refuse)`]);
     const [message, options] = vi.mocked(toast.error).mock.calls[0]!;
@@ -365,7 +395,6 @@ describe("removing a pack from the Packs page", () => {
 
 describe("removing a local pack while a peer is selected", () => {
   it("asks the desktop's own agents, not the peer's", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const removePack = vi.fn(async (_name: string, _edited?: string) => {
       if (removePack.mock.calls.length === 1) throw new Error(REFUSAL);
     });
@@ -395,8 +424,8 @@ describe("removing a local pack while a peer is selected", () => {
       <PacksPanel deployment={node} />,
     );
     fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
+    expect(await answer("Remove web?", "Remove web")).toBe(QUESTION);
     await waitFor(() => expect(removePack).toHaveBeenCalledTimes(2));
-    expect(confirm).toHaveBeenCalledWith(QUESTION);
     expect(wirePack.mock.calls.map(([request]) => request.agent)).toEqual(
       TOOLS.map(() => "default"),
     );

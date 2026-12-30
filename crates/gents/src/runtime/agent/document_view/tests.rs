@@ -158,7 +158,7 @@ impl DocumentViewEnv {
             provider_account_key: None,
             label: None,
         };
-        gents_inference::auth::credential::upsert_oauth_credential(&self.node, &credential)
+        gents_inference::auth::credential::upsert_oauth_credential_on(&self.access, &credential)
             .await
             .expect("publish OAuthCredential")
     }
@@ -1773,7 +1773,7 @@ async fn claude_subscription_behavior_requires_enabled_credential() {
         },
         chrono::Utc::now(),
     );
-    gents_inference::auth::credential::upsert_oauth_credential(&env.node, &credential)
+    gents_inference::auth::credential::upsert_oauth_credential_on(&env.access, &credential)
         .await
         .expect("upsert credential");
 
@@ -1848,7 +1848,6 @@ async fn apply_control_update_admits_chatgpt_behavior_when_credential_added() {
 
 fn finding_decl() -> gents_documents::WriteToolDecl {
     gents_documents::WriteToolDecl {
-        notification: None,
         tool_name: "write_experiment_finding".to_string(),
         collection: "ExperimentFinding".to_string(),
         description: "Record a finding document for the next pipeline stage.".to_string(),

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
+import hashlib
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -8,6 +10,7 @@ import unittest
 
 SCRIPTS = Path(__file__).resolve().parent
 SCRIPT = SCRIPTS / "setup-macos-rust-toolchain.sh"
+RUSTUP_HOME_SCRIPT = SCRIPTS / "setup-macos-rustup-home.sh"
 
 
 class ToolchainSetupTests(unittest.TestCase):
@@ -269,6 +272,83 @@ class ToolchainSetupTests(unittest.TestCase):
             ["/bin/bash", str(SCRIPT)], env=env, capture_output=True, text=True
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+class RustupHomeTests(unittest.TestCase):
+    """A runner's jobs on a ref that keeps its target tree install the toolchain
+    at one path, so the sysroot Cargo fingerprints does not move between them."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        self.kept = self.root / "kept"
+        self.runner_temp = self.root / "runner-temp"
+        self.runner_temp.mkdir()
+        self.github_env = self.root / "github_env"
+
+    @staticmethod
+    def directory(runner):
+        sanitized = re.sub(rb"[^A-Za-z0-9._-]", b"_", runner.encode()).decode()
+        return f"{sanitized}-{hashlib.sha256(runner.encode()).hexdigest()[:8]}"
+
+    def select(self, runner="studio-1-3", keep="true", **overrides):
+        self.github_env.write_text("")
+        env = {**os.environ, "RUNNER_NAME": runner, "RUNNER_TEMP": str(self.runner_temp),
+               "GENTS_CI_KEEP_TARGET_TREE": keep, "GENTS_CI_RUSTUP_ROOT": str(self.kept),
+               "GITHUB_ENV": str(self.github_env), **overrides}
+        result = subprocess.run(["/bin/bash", str(RUSTUP_HOME_SCRIPT)], env=env, capture_output=True, text=True)
+        exported = dict(line.split("=", 1) for line in self.github_env.read_text().splitlines())
+        return result, exported.get("RUSTUP_HOME")
+
+    def test_a_runner_keeps_one_home_across_jobs(self):
+        result, first = self.select()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(first, str(self.kept / self.directory("studio-1-3")))
+        self.assertTrue(Path(first).is_dir())
+        (Path(first) / "toolchains").mkdir()
+        self.assertEqual(self.select()[1], first)
+        self.assertTrue((Path(first) / "toolchains").is_dir())
+
+    def test_runners_sharing_a_host_account_have_separate_homes(self):
+        runners = ("studio-1", "studio-1-2", "studio-1-3", "studio-1/3", "studio-1 3", "studio-1_3", "studio-1é3",
+                   ".", "..")
+        homes = {runner: self.select(runner)[1] for runner in runners}
+        self.assertEqual(homes, {runner: str(self.kept / self.directory(runner)) for runner in runners})
+        self.assertEqual(len(set(homes.values())), len(runners))
+        for home in homes.values():
+            self.assertRegex(Path(home).name, r"\A[A-Za-z0-9._-]+-[0-9a-f]{8}\Z")
+
+    def test_the_default_home_is_under_the_runner_accounts_cache(self):
+        home = self.root / "home"
+        home.mkdir()
+        _, selected = self.select(HOME=str(home), GENTS_CI_RUSTUP_ROOT="")
+        self.assertEqual(selected, str(home / ".cache/gents-rustup" / self.directory("studio-1-3")))
+
+    def test_a_ref_that_keeps_nothing_installs_into_a_home_removed_with_the_job(self):
+        for keep in ("false", ""):
+            with self.subTest(keep=keep):
+                _, first = self.select(keep=keep)
+                _, second = self.select(keep=keep)
+                self.assertNotEqual(first, second)
+                for home in (first, second):
+                    self.assertEqual(Path(home).parent, self.runner_temp)
+                    self.assertTrue(Path(home).is_dir())
+        self.assertFalse(self.kept.exists())
+
+    def test_a_job_without_a_runner_name_or_temp_is_refused(self):
+        for overrides, message in (({"RUNNER_NAME": ""}, "RUNNER_NAME must be set"),
+                                   ({"RUNNER_TEMP": ""}, "RUNNER_TEMP must be set")):
+            with self.subTest(overrides=overrides):
+                result, selected = self.select(**overrides)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stdout + result.stderr)
+                self.assertIsNone(selected)
+
+    def test_the_runner_action_selects_the_home_before_installing_the_toolchain(self):
+        action = (SCRIPTS.parent / "actions/rust-runner/action.yml").read_text()
+        self.assertNotIn("mktemp", action)
+        self.assertLess(action.index("setup-macos-rustup-home.sh"), action.index("setup-rust.sh wasm32-wasip1"))
 
 
 if __name__ == "__main__":

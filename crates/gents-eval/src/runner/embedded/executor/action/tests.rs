@@ -20,6 +20,7 @@ use crate::runner::embedded::executor::stage::run_stage;
 use crate::runner::embedded::executor::tests::{
     bind_test_evaluator, configured_trial, frozen_binding, materialized_digest, write_slot_pack,
 };
+use crate::runner::embedded::executor::SETTLE_QUIET;
 use crate::runner::embedded::home::{boot_runtime, EmbeddedHome};
 use crate::runner::executor::Isolation;
 use crate::runner::executor::{Capture, CaptureResult, FixtureDocument, TrialLocator};
@@ -182,6 +183,7 @@ async fn a_schedule_fire_stage_fires_its_schedule_once_through_the_runtime_tick(
         scope: &scope,
         fixture: Some(&fixture),
         bindings: None,
+        settle_quiet: SETTLE_QUIET,
     };
 
     let unnamed = run_stage(
@@ -378,6 +380,7 @@ async fn a_failed_or_denied_callback_invocation_fails_delivery_observation() {
         scope: &scope,
         stage: &stage,
         since: "2026-06-01T00:00:00.000000000Z",
+        quiet_for: SETTLE_QUIET,
     };
 
     let node_did = escape_graphql_string(&node_did_str);
@@ -386,8 +389,11 @@ async fn a_failed_or_denied_callback_invocation_fails_delivery_observation() {
     );
     access.write("test.callback", &create_cb).await.unwrap();
 
+    let agent =
+        gents_session::test_support::ensure_fixture_agent(&access, &node_did_str, "did:key:agent")
+            .await;
     let create = format!(
-        r#"mutation {{ create_CallbackInvocation(input: {{ invocation_id: "inv-1", owner_node_did: "{node_did}", agent_did: "did:key:agent", agent_doc_id: "agent-doc", callback_id: "cb-1", configuration_generation: "gen-1", idempotency_key: "idem-key-1", lifecycle_state: "failed", attempts: 1, action_journal: "[]", error: "transient 503", created_at: "2026-06-01T00:00:00Z" }}) {{ _docID }} }}"#
+        r#"mutation {{ create_CallbackInvocation(input: {{ _agentID: "{agent}", invocation_id: "inv-1", owner_node_did: "{node_did}", agent_did: "did:key:agent", callback_id: "cb-1", configuration_generation: "gen-1", idempotency_key: "idem-key-1", lifecycle_state: "failed", attempts: 1, action_journal: "[]", error: "transient 503", created_at: "2026-06-01T00:00:00Z" }}) {{ _docID }} }}"#
     );
     let created = access
         .write("test.callback_invocation", &create)
@@ -580,6 +586,7 @@ async fn callback_delivery_classifies_unauthored_incompatible_constraint_and_ope
         scope: &scope,
         fixture: None,
         bindings: None,
+        settle_quiet: SETTLE_QUIET,
     };
     let node = cluster.primary();
 
@@ -697,4 +704,171 @@ async fn callback_delivery_classifies_unauthored_incompatible_constraint_and_ope
     assert!(operational.is_err());
 
     cluster.shutdown().await;
+}
+
+#[nuclei::test]
+async fn a_schedule_fire_stage_fires_a_future_once_schedule_immediately() {
+    let backend = ScriptedBackend::start_with_plans(
+        "frozen-model",
+        vec![StreamPlan::new(
+            "bay 4",
+            (0..4).map(|_| StreamResponse::text("rechecked")).collect(),
+        )],
+    )
+    .unwrap();
+    let mut inference = frozen_binding(json!("frozen-profile"));
+    inference.backend["endpoint"] = json!(backend.endpoint());
+    let dir = tempfile::tempdir().unwrap();
+    let pack_dir = dir.path().join("pack");
+    write_slot_pack(&pack_dir, "gents:inference-slot:primary");
+    let path = pack_dir.join("pack_config.json");
+    let mut config: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    config["tasks"] = json!([{
+        "task_id": "recheck-task",
+        "agent_did": "gents:agent-slot:subject",
+        "prompt_template": "Recheck loading bay 4."
+    }]);
+    config["schedules"] = json!([{
+        "schedule_id": "bay-once",
+        "cadence": {"kind": "once", "at": "2035-01-01T09:00:00Z"}
+    }]);
+    config["triggers"] = json!([{
+        "trigger_id": "bay-once-trigger",
+        "task_id": "recheck-task",
+        "source": {"kind": "schedule", "schedule_id": "bay-once"}
+    }]);
+    std::fs::write(path, serde_json::to_vec(&config).unwrap()).unwrap();
+    let mut spec = TrialSpec {
+        pack_digest: materialized_digest(&pack_dir),
+        pack_dir,
+        agent_slot: "subject".into(),
+        inference,
+        ..TrialSpec::empty_for_tests("once-schedule-fire")
+    };
+    let mut home = EmbeddedHome::create_temp("once-schedule-fire")
+        .await
+        .unwrap();
+    bind_test_evaluator(&mut spec, &mut home);
+    let workspace = dir.path().join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let installed = install(&spec, &home, &workspace, &[], Isolation::Embedded)
+        .await
+        .unwrap();
+    let agent_did = installed.agent_did.clone();
+    let (event_sources_ready, ready) = watch::channel(None);
+    let options = DocumentRuntimeOptions {
+        runtime_snapshot_observer: Some(Arc::new(EventSourcesReadyObserver(event_sources_ready))),
+        ..Default::default()
+    };
+    let (runtime, _agent) = boot_runtime(&home, home.node_identity.clone(), options)
+        .await
+        .unwrap();
+    let locator = TrialLocator {
+        trial_node_did: home.did().to_owned(),
+        peer_node_dids: Vec::new(),
+        session_id: "once-schedule-session".into(),
+        home_hint: None,
+    };
+    let scope = crate::runner::embedded::executor::scope::TrialScopeHandle::new(
+        TrialScope::from_installed(home.did(), &locator.session_id, &installed),
+    );
+    let evaluator = home.evaluator_identity(&spec.evaluator_did).unwrap();
+    let capability =
+        gents_store::identity::KeyIdentity::load_or_create(home.path().join("evaluator.key"), None)
+            .unwrap()
+            .client_signing_capability()
+            .unwrap();
+    let control = InProcessNodeControl::from_booted(home, runtime, ready, None);
+    let endpoint = GraphqlEndpoint::anonymous(control.graphql_url());
+    let cluster = EvalCluster::new(
+        vec![NodeHandle::new(endpoint, Box::new(control))],
+        Scope::Dedicated,
+    )
+    .unwrap();
+    let tenant =
+        TenantHandle::from_cluster(&cluster, evaluator, capability, workspace.clone()).unwrap();
+    let cancel = CancellationToken::new();
+    let env = StageEnv {
+        agent_did: &agent_did,
+        peer_agent_dids: &[],
+        cancel: &cancel,
+        cluster: &cluster,
+        tenant: &tenant,
+        pooled_wave_concurrency: None,
+        locator: &locator,
+        scope: &scope,
+        fixture: None,
+        bindings: None,
+        settle_quiet: SETTLE_QUIET,
+    };
+
+    let mut stage = harness_stage("due", FIRE_SCHEDULE, json!({}));
+    stage.captures = vec![Capture::Runs {
+        name: "runs".into(),
+        trigger_id: Some("bay-once-trigger".into()),
+        source_collection: None,
+        of_seed: false,
+        node: None,
+    }];
+    let fired = run_stage(&spec, &env, &stage, true).await;
+    let trigger_query = Query::select(
+        Selection::doc_id()
+            .field(fields::trigger::ENABLED)
+            .field(fields::trigger::NEXT_RUN_AT)
+            .field(fields::trigger::LAST_STATUS)
+            .field(fields::trigger::LAST_FIRED_SOURCE_DOC_ID),
+    )
+    .filter(Filter::eq(fields::trigger::TRIGGER_ID, "bay-once-trigger"))
+    .limit(1)
+    .render();
+    let mut trigger_changes = crate::runner::embedded::observe::CollectionChanges::subscribe(
+        tenant.primary_access(),
+        "Trigger",
+    )
+    .await
+    .unwrap();
+    let deadline = nuclei::time::Instant::now() + gents_store::test_support::STALL_CEILING;
+    let mut trigger_state = tenant.primary_access().read(&trigger_query).await.unwrap();
+    loop {
+        let rows = gents_protocol::document_query::rows(&trigger_state, "Trigger");
+        if rows.first().and_then(|row| row.get("enabled")) == Some(&json!(false)) {
+            break;
+        }
+        if nuclei::time::timeout_at(deadline, trigger_changes.recv())
+            .await
+            .is_err()
+        {
+            panic!(
+                "once trigger did not persist self-disarm within {:?}; last state: {trigger_state}",
+                gents_store::test_support::STALL_CEILING
+            );
+        }
+        trigger_state = tenant.primary_access().read(&trigger_query).await.unwrap();
+    }
+    cluster.shutdown().await;
+
+    let fired_request = fired
+        .request_id
+        .as_deref()
+        .unwrap_or_else(|| panic!("once schedule fired no request: {:?}", fired.failure_detail));
+    assert_eq!(fired.failure_kind, None, "{:?}", fired.failure_detail);
+    assert_eq!(
+        fired.terminal_state,
+        Some(gents_protocol::client_protocol::RequestLifecycleState::Completed)
+    );
+    let runs = rows(&fired, "runs");
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    assert_eq!(runs[0]["request_id"], fired_request);
+    assert_eq!(runs[0]["trigger_id"], "bay-once-trigger");
+    assert_eq!(runs[0]["lifecycle_state"], "completed");
+    assert_eq!(runs[0]["final_message"], "rechecked");
+    let trigger_rows = gents_protocol::document_query::rows(&trigger_state, "Trigger");
+    assert_eq!(trigger_rows.len(), 1, "{trigger_rows:?}");
+    assert_eq!(trigger_rows[0]["enabled"], json!(false));
+    assert_eq!(trigger_rows[0]["next_run_at"], Value::Null);
+    assert_eq!(trigger_rows[0]["last_status"], json!("fired"));
+    assert_eq!(
+        trigger_rows[0]["last_fired_source_doc_id"],
+        json!(fired_request)
+    );
 }

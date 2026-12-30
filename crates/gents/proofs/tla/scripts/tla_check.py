@@ -50,6 +50,9 @@ Its outcome is therefore a function of the bytes it reads, and `run` records
 each outcome under a digest of those bytes (see `result_key`) in the user
 cache, shared by every checkout on the host. A later run with the same digest
 reuses the outcome, judged against the header again; `--fresh` runs TLC anyway.
+`traces --check` records the digests of the traces a configuration yields the
+same way (see `trace_key`) and compares the checked-in files with them; a
+record the files do not match is not trusted, and TLC runs again.
 """
 
 import argparse
@@ -786,24 +789,63 @@ def recall(key, directory=None):
         return None
 
 
-def record(key, outcome, directory=None):
-    """Record a TLC verdict under `key`; errors and timeouts are not verdicts.
+def write_record(key, data, directory=None):
+    """Write `data` as the record of `key`.
 
     Concurrent jobs on one host share the directory. A record is written to a
     private file and renamed over its key, so a reader sees a whole record or
-    none, and writers of one key write the same outcome."""
-    if outcome.verdict.startswith(("error:", "timeout")):
-        return
+    none, and writers of one key write the same record."""
     directory = directory or results_dir()
     directory.mkdir(parents=True, exist_ok=True)
     handle, staged = tempfile.mkstemp(dir=directory, prefix=f".{key}.", suffix=".partial")
     try:
         with os.fdopen(handle, "w") as stream:
-            json.dump({"verdict": outcome.verdict, "distinct": outcome.distinct}, stream)
+            json.dump(data, stream)
         os.replace(staged, directory / f"{key}.json")
     except BaseException:
         Path(staged).unlink(missing_ok=True)
         raise
+
+
+def record(key, outcome, directory=None):
+    """Record a TLC verdict under `key`; errors and timeouts are not verdicts."""
+    if outcome.verdict.startswith(("error:", "timeout")):
+        return
+    write_record(key, {"verdict": outcome.verdict, "distinct": outcome.distinct}, directory)
+
+
+TRACE_FORMAT = "1"
+
+
+def trace_key(spec, cfg, sample=None, tla=TLA):
+    """SHA-256 of everything the traces of `cfg` depend on: what TLC's outcome
+    for it does (`result_key`), whether they are its counterexample or the
+    simulation `sample` (seed, depth, count, offset), the spec whose
+    `trace actors` lines name their actors, and the scripts that render them."""
+    digest = hashlib.sha256()
+    scripts = [Path(__file__).with_name(name) for name in ("tlc_trace.py", "tlc_simulation.py")]
+    for part in (TRACE_FORMAT.encode(), result_key(cfg, tla).encode(), repr(sample).encode(),
+                 (tla / f"{spec}.tla").read_bytes(), *(script.read_bytes() for script in scripts)):
+        digest.update(len(part).to_bytes(8, "big"))
+        digest.update(part)
+    return digest.hexdigest()
+
+
+TRACE_DIGEST = re.compile(r"[0-9a-f]{64}")
+
+
+def recall_traces(key, names, directory=None):
+    """File name -> SHA-256 of each trace recorded under `key`, or None unless
+    the record holds one whole digest for each of `names` and nothing else."""
+    path = (directory or results_dir()) / f"{key}.json"
+    try:
+        traces = json.loads(path.read_text())["traces"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if (isinstance(traces, dict) and traces and traces.keys() == set(names)
+            and all(isinstance(digest, str) and TRACE_DIGEST.fullmatch(digest) for digest in traces.values())):
+        return traces
+    return None
 
 
 def report(rows):
@@ -951,19 +993,23 @@ def trace_bytes(tlc, spec, cfg):
     return (json.dumps(trace, indent=2, sort_keys=True) + "\n").encode()
 
 
-def traces(check):
-    """Capture witnesses after exploration, independent of periodic liveness scheduling."""
+def traces(check, fresh=False):
+    """Capture witnesses after exploration, independent of periodic liveness scheduling.
+
+    Regenerating runs TLC twice per configuration and requires the same bytes
+    both times, so a configuration's traces are a function of the bytes
+    `trace_key` digests. `check` therefore compares every checked-in file with
+    the digest recorded for it, and runs TLC only for a configuration with no
+    whole record of exactly its files, with a record its files do not match,
+    or when `fresh`: a record is believed only while it agrees with the files,
+    so a wrong one cannot outlive the run that meets it. An edited, missing or
+    extra file is stale against what TLC yields."""
+    import tlc_simulation
+
     nodes = graph()
     tlc = Tlc(*install(), int(os.getenv("TLA_TIMEOUT", "1800")), os.getenv("TLA_HEAP", "4g"),
               final_liveness=True)
     directory = GENERATED / "traces"
-    def generate(entry):
-        spec, cfg = entry
-        data = trace_bytes(tlc, spec, cfg)
-        if not check and trace_bytes(tlc, spec, cfg) != data:
-            raise ValueError(f"{cfg.name}: two TLC runs produced different traces")
-        return directory / (cfg.stem + ".json"), data
-
     participating = {spec for spec, node in nodes.items() if "violates" in node["traces"]}
     boundaries = {entry["config"] for entry in json.loads((TLA / "trace-coverage.json").read_text())}
     configs = [(spec, cfg) for spec, node in nodes.items() for cfg in node["configs"]
@@ -972,34 +1018,60 @@ def traces(check):
     missing = boundaries - {cfg.stem for _, cfg in configs}
     if missing:
         raise ValueError(f"coverage ledger names missing counterexamples: {sorted(missing)}")
-    with ThreadPoolExecutor(max_workers=int(os.getenv("TLA_JOBS", "4"))) as pool:
-        outputs = dict(pool.map(generate, configs))
-    import tlc_simulation
-    jobs = [(spec, cfg, sample) for spec, node in nodes.items() for cfg in node["configs"]
-            for sample in tlc_simulation.plans(cfg)]
-    def simulate(job):
-        spec, cfg, (seed, depth, count, offset) = job
-        def samples():
-            return tlc_simulation.generate(tlc, spec, cfg, seed, depth, count, offset)
-        data = samples()
-        if not check and samples() != data:
-            raise ValueError(f"{cfg.name}: seeded simulation changed between runs")
+    jobs = [(spec, cfg, None) for spec, cfg in configs]
+    jobs += [(spec, cfg, sample) for spec, node in nodes.items() for cfg in node["configs"]
+             for sample in tlc_simulation.plans(cfg)]
+
+    def names(cfg, sample):
+        return [cfg.stem + ".json"] if sample is None else tlc_simulation.sample_names(cfg, *sample[2:])
+
+    def generate(spec, cfg, sample):
+        if sample is None:
+            generated = {cfg.stem + ".json": trace_bytes(tlc, spec, cfg)}
+        else:
+            generated = tlc_simulation.generate(tlc, spec, cfg, *sample)
+        if generated.keys() != set(names(cfg, sample)):
+            raise ValueError(f"{cfg.name}: TLC produced {sorted(generated)}, not {names(cfg, sample)}")
+        return generated
+
+    def current(recorded):
+        return all((directory / name).is_file() and sha256(directory / name) == digest
+                   for name, digest in recorded.items())
+
+    def digests(job):
+        key = trace_key(*job)
+        recorded = None if fresh else recall_traces(key, names(*job[1:]))
+        if recorded is not None and current(recorded):
+            return recorded, False
+        recorded = {name: hashlib.sha256(data).hexdigest() for name, data in generate(*job).items()}
+        write_record(key, {"traces": recorded})
+        return recorded, True
+
+    def regenerate(job):
+        data = generate(*job)
+        if generate(*job) != data:
+            raise ValueError(f"{job[1].name}: two TLC runs produced different traces")
         return data
+
     with ThreadPoolExecutor(max_workers=int(os.getenv("TLA_JOBS", "4"))) as pool:
-        for generated in pool.map(simulate, jobs):
-            outputs.update((directory / name, data) for name, data in generated.items())
-    obsolete = set(directory.glob("*.json")) - outputs.keys()
+        produced = list(pool.map(digests if check else regenerate, jobs))
     if check:
-        stale = obsolete | {p for p, data in outputs.items() if not p.exists() or p.read_bytes() != data}
+        expected = {directory / name: digest for recorded, _ in produced for name, digest in recorded.items()}
+        stale = (set(directory.glob("*.json")) - expected.keys()) | {
+            path for path, digest in expected.items() if not path.exists() or sha256(path) != digest}
         if stale:
             raise SystemExit(f"stale TLC traces: {sorted(p.name for p in stale)}; run make tla-traces")
-    else:
-        directory.mkdir(exist_ok=True)
-        for path, data in outputs.items():
-            path.write_bytes(data)
-        for path in obsolete:
-            path.unlink()
-    print(f"tla: {len(outputs)} traces {'checked' if check else 'regenerated twice and compared'}")
+        ran = sum(1 for _, by_tlc in produced if by_tlc)
+        print(f"tla: {len(expected)} traces checked ({ran} of {len(jobs)} configurations run by TLC, "
+              f"{len(jobs) - ran} recorded)")
+        return
+    outputs = {directory / name: data for generated in produced for name, data in generated.items()}
+    directory.mkdir(exist_ok=True)
+    for path, data in outputs.items():
+        path.write_bytes(data)
+    for path in set(directory.glob("*.json")) - outputs.keys():
+        path.unlink()
+    print(f"tla: {len(outputs)} traces regenerated twice and compared")
 
 
 def snapshot_functions(schemas=(SCHEMA,)):
@@ -1061,7 +1133,10 @@ def main():
     chooser = commands.add_parser("select", parents=[where])
     chooser.add_argument("--files", required=True)
     commands.add_parser("check-headers", parents=[where])
-    commands.add_parser("traces").add_argument("--check", action="store_true")
+    tracer = commands.add_parser("traces")
+    tracer.add_argument("--check", action="store_true")
+    tracer.add_argument("--fresh", action="store_true",
+                        help="with --check, run TLC for every configuration instead of reusing recorded digests")
     commands.add_parser("install")
     arguments = parser.parse_args()
     if arguments.command == "run":
@@ -1075,7 +1150,9 @@ def main():
                                workspace_members(checked.root) if checked.workspace else set(),
                                lean_sources(checked.proofs), checked.library_dirs, checked.root))
     elif arguments.command == "traces":
-        traces(arguments.check)
+        if arguments.fresh and not arguments.check:
+            parser.error("traces --fresh needs --check; regenerating always runs TLC")
+        traces(arguments.check, arguments.fresh)
     elif arguments.command == "install":
         java, jar = install()
         print(f"java: {java}\ntla2tools: {jar}\njvm: {' '.join(JVM_OPTIONS)}")

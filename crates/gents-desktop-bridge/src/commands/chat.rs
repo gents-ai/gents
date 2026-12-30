@@ -90,38 +90,57 @@ pub async fn send_chat_message(
             "this message was written under another client identity"
         );
     }
+    let question_id = request
+        .question_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty());
+    let session_id = request
+        .session_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned);
+    if request.answer.is_some() && session_id.is_none() {
+        bail!("a session id is required to send an answer");
+    }
     let route = MessageSendRoute {
         node_did: node_did.clone(),
-        session_id: request.session_id.clone(),
+        session_id: session_id.clone(),
         request_id: request.request_id.clone(),
     };
-    let ordinary_replay = request.answer.is_none().then(|| MessageSendInput {
-        node_did: node_did.clone(),
-        session_id: request.session_id.clone(),
-        request_id: request.request_id.clone(),
-        agent_did: request.agent_did.clone(),
-        content: request.content.trim().to_string(),
-        input: gents_protocol::request_input::RequestInput {
-            question_reply: None,
-            cwd: request
-                .cwd
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_owned),
-            captured_context: request.captured_context.clone().unwrap_or_default(),
-            attachments: request.attachments.clone().unwrap_or_default(),
-            ..Default::default()
-        },
-        delivery: request.delivery.into(),
-        valid_until: None,
-        mailbox_item_id: request.caused_by_source_doc_id.clone(),
-    });
+    let ordinary_replay =
+        (request.answer.is_none() && question_id.is_none()).then(|| MessageSendInput {
+            node_did: node_did.clone(),
+            session_id: session_id.clone(),
+            request_id: request.request_id.clone(),
+            agent_did: request.agent_did.clone(),
+            content: request.content.trim().to_string(),
+            input: gents_protocol::request_input::RequestInput {
+                cwd: request
+                    .cwd
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(str::to_owned),
+                captured_context: request.captured_context.clone().unwrap_or_default(),
+                attachments: request.attachments.clone().unwrap_or_default(),
+                ..Default::default()
+            },
+            delivery: request.delivery.into(),
+            valid_until: None,
+        });
     let checked = core
         .send_message_with_replay_binding(
             route,
             ordinary_replay,
-            chat_body(core, &request, &node_did),
+            chat_body(
+                core,
+                &request,
+                &node_did,
+                question_id,
+                session_id.as_deref(),
+            ),
         )
         .await;
     match checked {
@@ -146,6 +165,8 @@ async fn chat_body(
     core: &ClientRuntime,
     request: &ChatSendRequest,
     node_did: &str,
+    question_id: Option<&str>,
+    session_id: Option<&str>,
 ) -> Result<MessageSendBody> {
     let captured_context = request.captured_context.clone().unwrap_or_default();
     let attachments = request.attachments.clone().unwrap_or_default();
@@ -157,21 +178,27 @@ async fn chat_body(
             {
                 bail!("an answer renders its own content; send empty content");
             }
-            let prepared = super::mailbox::question_reply_content(
+            let prepared = super::question::prepare_question_reply(
                 core,
-                request.caused_by_source_doc_id.as_deref(),
-                request.session_id.as_deref(),
                 node_did,
+                question_id,
+                session_id,
                 request.agent_did.as_deref(),
                 answer,
-            )?;
+            )
+            .await?;
             (
                 prepared.content,
-                prepared.question_reply,
+                Some(prepared.question_reply),
                 Some(prepared.agent_did),
             )
         }
-        None => (request.content.trim().to_string(), None, None),
+        None => {
+            if question_id.is_some() {
+                bail!("answering a question requires an answer");
+            }
+            (request.content.trim().to_string(), None, None)
+        }
     };
     Ok(MessageSendBody {
         agent_did: asking_agent.or_else(|| request.agent_did.clone()),
@@ -185,7 +212,6 @@ async fn chat_body(
         },
         delivery: request.delivery.into(),
         valid_until: None,
-        mailbox_item_id: request.caused_by_source_doc_id.clone(),
     })
 }
 

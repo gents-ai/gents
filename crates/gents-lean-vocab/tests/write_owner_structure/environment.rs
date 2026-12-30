@@ -1,6 +1,6 @@
 use super::support::{
     all_rust_sources, cfg_test, item_cfg_test, named_exceptions, production_site_counts, repo_root,
-    Workspace,
+    with_inventory, Workspace,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -185,7 +185,7 @@ fn runtime_environment_reads_are_named_exceptions() {
     named_exceptions(
         "runtime environment read",
         ENVIRONMENT_READ_EXCEPTIONS,
-        &production_site_counts(|relative, syntax| {
+        &production_site_counts(move |relative, syntax| {
             if relative.ends_with("build.rs")
                 || test_only
                     .iter()
@@ -500,39 +500,37 @@ fn test_dirs_site_counts() -> BTreeMap<String, usize> {
     }
     sources.sort();
     sources.dedup();
-    let parsed = sources
-        .into_iter()
-        .map(|path| {
-            let source = std::fs::read_to_string(&path).expect("read Rust source");
-            let syntax = syn::parse_file(&source)
-                .unwrap_or_else(|error| panic!("parse {}: {error}", path.display()));
-            (path, syntax)
-        })
-        .collect::<Vec<_>>();
-    let mut test_modules = Vec::new();
-    for (path, syntax) in &parsed {
-        let parent = path.parent().expect("source has a parent");
-        collect_test_only_modules(parent, &module_dir(path), &syntax.items, &mut test_modules);
-    }
-    parsed
-        .into_iter()
-        .filter_map(|(path, syntax)| {
-            let relative_path = path.strip_prefix(&root).expect("source is in repository");
-            let is_test_file = relative_path
-                .components()
-                .any(|component| component.as_os_str() == "tests")
-                || relative_path
-                    .file_name()
-                    .is_some_and(|name| name.to_string_lossy().ends_with("tests.rs"))
-                || test_modules.iter().any(|module| path.starts_with(module));
-            let sites = test_dirs_sites(&syntax, is_test_file);
-            if sites == 0 {
-                return None;
-            }
-            let relative = relative_path.to_string_lossy().replace('\\', "/");
-            Some((relative, sites))
-        })
-        .collect()
+    with_inventory(move |inventory| {
+        let parsed = inventory
+            .files(sources)
+            .into_iter()
+            .map(|file| (&file.path, file.syntax()))
+            .collect::<Vec<_>>();
+        let mut test_modules = Vec::new();
+        for (path, syntax) in &parsed {
+            let parent = path.parent().expect("source has a parent");
+            collect_test_only_modules(parent, &module_dir(path), &syntax.items, &mut test_modules);
+        }
+        parsed
+            .into_iter()
+            .filter_map(|(path, syntax)| {
+                let relative_path = path.strip_prefix(&root).expect("source is in repository");
+                let is_test_file = relative_path
+                    .components()
+                    .any(|component| component.as_os_str() == "tests")
+                    || relative_path
+                        .file_name()
+                        .is_some_and(|name| name.to_string_lossy().ends_with("tests.rs"))
+                    || test_modules.iter().any(|module| path.starts_with(module));
+                let sites = test_dirs_sites(syntax, is_test_file);
+                if sites == 0 {
+                    return None;
+                }
+                let relative = relative_path.to_string_lossy().replace('\\', "/");
+                Some((relative, sites))
+            })
+            .collect()
+    })
 }
 
 #[test]

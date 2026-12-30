@@ -19,6 +19,8 @@ BUNDLE = "com.example.test"
 class ProfileTests(unittest.TestCase):
     def setUp(self):
         self.profile = {
+            "Platform": ["iOS", "visionOS"],
+            "DeveloperCertificates": [b"distribution certificate"],
             "Entitlements": {
                 "application-identifier": "PREFIX." + BUNDLE,
                 "com.apple.developer.team-identifier": TEAM,
@@ -28,6 +30,14 @@ class ProfileTests(unittest.TestCase):
 
     def test_accepts_explicit_distribution_profile(self):
         validate(self.profile, BUNDLE, TEAM, NOW)
+
+    def test_requires_ios_and_one_distribution_certificate(self):
+        for platforms in (None, ["OSX"], ["tvOS"], "iOS"):
+            with self.subTest(platforms=platforms), self.assertRaisesRegex(ValueError, "platform"):
+                validate({**self.profile, "Platform": platforms}, BUNDLE, TEAM, NOW)
+        for certificates in (None, [], [b""], ["certificate"], [b"first", b"second"]):
+            with self.subTest(certificates=certificates), self.assertRaisesRegex(ValueError, "certificate"):
+                validate({**self.profile, "DeveloperCertificates": certificates}, BUNDLE, TEAM, NOW)
 
     def test_refuses_team_and_identifier_mismatches(self):
         with self.assertRaisesRegex(ValueError, "different Apple Developer team"):
@@ -71,6 +81,8 @@ class ExportTests(unittest.TestCase):
             "com.apple.developer.team-identifier": TEAM,
         }
         self.profile = {
+            "Platform": ["iOS"],
+            "DeveloperCertificates": [b"distribution certificate"],
             "Entitlements": self.entitlements.copy(),
             "ExpirationDate": datetime.datetime(2099, 1, 1),
         }
@@ -102,6 +114,15 @@ class ExportTests(unittest.TestCase):
     def test_rejects_device_profile_in_export(self):
         self.embedded["ProvisionedDevices"] = ["device"]
         with self.assertRaisesRegex(ValueError, "distribution"):
+            self.check()
+
+    def test_rejects_wrong_platform_or_certificate_in_export(self):
+        self.embedded["Platform"] = ["OSX"]
+        with self.assertRaisesRegex(ValueError, "platform"):
+            self.check()
+        self.embedded["Platform"] = ["iOS"]
+        self.embedded["DeveloperCertificates"] = [b"another certificate"]
+        with self.assertRaisesRegex(ValueError, "different distribution certificate"):
             self.check()
 
     def test_rejects_different_prefix_in_embedded_profile(self):

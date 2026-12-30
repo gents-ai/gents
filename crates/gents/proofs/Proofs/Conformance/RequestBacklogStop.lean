@@ -34,7 +34,9 @@ structure Run where
 
 structure Output where
   runs : List Run
-  /-- No run writes a session, so the sessions are the ones already open. -/
+  /-- Every stored request is filed under its session (`create: session->invoke`),
+  and no stop run writes or removes a session, so the sessions after all runs
+  are the distinct filed sessions. -/
   sessions : Nat
   deriving ToJson
 
@@ -86,6 +88,6 @@ def backlogStop : Family Input Output where
         [ fire 1, { fire 2 with refuses := true }, { fire 3 with refuses := true } ]⟩ ]
   model := fun i =>
     { runs := runs ⟨i.trigger, i.agent⟩ i.limits (i.rows.map StoredRow.row)
-      sessions := ((i.rows.filter StoredRow.opened).map StoredRow.session).eraseDups.length }
+      sessions := (i.rows.map StoredRow.session).eraseDups.length }
 
 end Conformance.RequestBacklogStop

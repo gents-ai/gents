@@ -95,10 +95,13 @@ fn scoped_request_fact_query(
     session_id: &str,
     requester_scope: Option<Option<&str>>,
 ) -> gents_protocol::document_query::Rendered {
-    use gents_protocol::document_query::{fields::agent_request as fields, Filter, Query};
+    use gents_protocol::document_query::{
+        fields::agent_request as fields, filed_under_session, Filter, Query,
+    };
     let mut query = Query::select(request_fact_selection())
         .filter(Filter::eq(fields::NODE_DID, node_did))
         .filter(Filter::eq(fields::SESSION_ID, session_id))
+        .filter(filed_under_session(node_did, session_id))
         .filter(Filter::eq(fields::PURPOSE, "normal"));
     match requester_scope {
         None => {}
@@ -122,7 +125,7 @@ fn scoped_request_sessions_filter(
         gents_store::graphql::graphql_string_list_literal(session_ids.iter().map(String::as_str));
     let requester_filter = requester_filter(requester_scope);
     format!(
-        r#"filter: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _in: {session_ids} }}, purpose: {{ _eq: "normal" }}{requester_filter} }}"#
+        r#"filter: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _in: {session_ids} }}, filed_under: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _in: {session_ids} }} }}, purpose: {{ _eq: "normal" }}{requester_filter} }}"#
     )
 }
 
@@ -311,6 +314,20 @@ pub async fn load_latest_request(
     let query = scoped_request_fact_query(node_did, session_id, requester_scope);
     let response = access.read(&query).await?;
     latest_request_fact(decode_request_facts(&response)?)
+}
+
+/// [`load_latest_request`] among the requests whose state `counts` accepts, of any requester.
+pub async fn load_latest_request_in_state(
+    access: &gents_store::config_client::ConfigAccess,
+    node_did: &str,
+    session_id: &str,
+    counts: fn(gents_protocol::request_lifecycle::RequestLifecycleState) -> bool,
+) -> Result<Option<SessionRequestFact>> {
+    let query = scoped_request_fact_query(node_did, session_id, None);
+    let response = access.read(&query).await?;
+    let mut rows = decode_request_facts(&response)?;
+    rows.retain(|row| counts(row.observed.lifecycle_state));
+    latest_request_fact(rows)
 }
 
 pub async fn load_latest_request_in_txn(

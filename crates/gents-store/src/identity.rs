@@ -48,19 +48,42 @@ pub use enrollment_authority::{EnrollmentAuthorityLookupError, EnrollmentAuthori
 #[cfg(feature = "embedded-node")]
 pub(crate) use enrollment_gate::client_access_gate;
 #[cfg(feature = "embedded-node")]
-pub use enrollment_gate::enrollment_decision_gate;
+pub use enrollment_gate::{enrollment_decision_gate, lock_client_access_gate, ClientAccessGuard};
+
+/// Acquire the embedded node's client-access gate when `access` is backed by a
+/// local node, or return `None` for remote HTTP access (or builds without
+/// `embedded-node`).
+#[cfg(feature = "embedded-node")]
+pub async fn lock_client_access_gate_for_access(
+    access: &crate::config_client::ConfigAccess,
+) -> Option<ClientAccessGuard> {
+    match access.local_node() {
+        Some(node) => Some(lock_client_access_gate(node).await),
+        None => None,
+    }
+}
+
+#[cfg(not(feature = "embedded-node"))]
+pub async fn lock_client_access_gate_for_access(
+    _access: &crate::config_client::ConfigAccess,
+) -> Option<()> {
+    None
+}
 #[cfg(all(test, feature = "vera"))]
 pub(crate) use enrollment_grant::NativeTuples;
 #[cfg(test)]
 pub(crate) use enrollment_grant::TupleChanges;
 pub(crate) use enrollment_grant::NODE_ADMINISTRATOR_RELATION;
 pub use enrollment_grant::{
-    administration_owed, after_removal, grant_enrollment_authority, lapse_clock,
-    load_enrollment_grant_receipts, load_enrollment_grant_receipts_owned_by, membership_lapsed,
-    owed_removals, permission_grant_admitted, plan_grant, plan_membership_withdrawal, plan_owing,
-    plan_reissue, plan_withdrawal, restoration_step, settle_owed_withdrawals, settlement_step,
-    AfterRemoval, EnrollmentGrantError, EnrollmentGrantOutcome, EnrollmentGrantReceipt,
-    EnrollmentGrantTuple, EnrollmentGrantWithdrawal, RestorationStep, SettlementStep,
+    after_removal, ensure_participant_agents_stay_unprivileged, grant_enrollment_authority,
+    lapse_clock, level_step, load_enrollment_grant_receipts,
+    load_enrollment_grant_receipts_owned_by, membership_lapsed, owed_removals, owes_tuple,
+    permission_grant_admitted, plan_grant, plan_membership_withdrawal, plan_owing, plan_reissue,
+    plan_withdrawal, reach_change_admitted, resolve_level, restoration_step,
+    settle_owed_withdrawals, settlement_step, shareable_agents, surviving_permissions,
+    withdrawal_owed, AfterRemoval, AgentReach, EnrollmentGrantError, EnrollmentGrantOutcome,
+    EnrollmentGrantReceipt, EnrollmentGrantTuple, EnrollmentGrantWithdrawal, EnrollmentLevelError,
+    LevelStep, RestorationStep, SettlementStep,
 };
 #[cfg(feature = "embedded-node")]
 pub(crate) use enrollment_grant::{close_owed_removal, owed_removal_receipts};
@@ -83,8 +106,10 @@ pub use pack::{
     PACK_IDENTITY_HKDF_SALT,
 };
 pub use provision_client::{
+    deregister_p2p_peer as deregister_p2p_peer_remote,
     observe_admission as observe_agent_admission_remote,
-    provision as provision_agent_identity_remote, RemoteAgentProvisionError,
+    provision as provision_agent_identity_remote, register_p2p_peer as register_p2p_peer_remote,
+    RemoteAgentProvisionError,
 };
 use registered::raw_identity_from_signing_config;
 pub use registered::RegisteredIdentity;
@@ -94,10 +119,9 @@ pub use tenant::{
     agent_dispatch_tenant_active, create_tenant, enroll_managed_tenant_agent_member,
     enroll_tenant_member, enroll_tenant_member_receipt, ensure_default_tenant,
     grant_shared_backend_to_actor, grant_shared_backend_to_tenant, is_node_tier_actor,
-    is_tenant_active, observe_tenant_mailbox_candidates, reactivate_tenant, resolve_actor_tenants,
-    resolve_agent_tenant_binding, resolve_agent_tier, revoke_tenant_member,
-    revoke_tenant_member_receipt, suspend_tenant, AgentTenantTier, ManagedAgentEnrollment,
-    TenantEnrollmentReceipt,
+    is_tenant_active, reactivate_tenant, resolve_actor_tenants, resolve_agent_tenant_binding,
+    resolve_agent_tier, revoke_tenant_member, revoke_tenant_member_receipt, suspend_tenant,
+    AgentTenantTier, ManagedAgentEnrollment, TenantEnrollmentReceipt,
 };
 pub use tenant::{
     decide_nac_suspension, derived_tenant_enrollment_tuples, CreatedTenant, NacSuspensionOutcome,

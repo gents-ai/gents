@@ -143,6 +143,7 @@ impl DefraSessionHook {
                     &self.actor_access()?,
                     &caller.request_id,
                     &caller.node_did,
+                    &caller.session_id,
                     caller.requester_did.as_deref(),
                 )
                 .await?;

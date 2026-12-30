@@ -506,6 +506,7 @@ struct SessionPin {
 /// The handles of the caller session's other job rows of `tool_name`, read through `txn`.
 async fn taken_handles(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    node_did: &str,
     session_id: &str,
     tool_name: &str,
     row_doc_id: &str,
@@ -516,6 +517,9 @@ async fn taken_handles(
         };
         Query::select(Selection::doc_id().field(fields::JOB_PIN))
             .filter(Filter::eq(fields::SESSION_ID, session_id))
+            .filter(gents_protocol::document_query::filed_under_session(
+                node_did, session_id,
+            ))
             .filter(Filter::eq(fields::TOOL_NAME, tool_name))
             .render()
     };

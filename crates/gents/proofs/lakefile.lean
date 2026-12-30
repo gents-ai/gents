@@ -28,7 +28,6 @@ def proofRoots : Array Lean.Name := #[
   `Proofs.Conformance.JobRead,
   `Proofs.Conformance.GoalClientDelivery,
   `Proofs.Conformance.GoalSessionObservationConformance,
-  `Proofs.Conformance.MailboxAnswerCacheConformance,
   `Proofs.Conformance.EditorUndo,
   `Proofs.Conformance.ObserverResync,
   `Proofs.Conformance.ClientWindowScope,
@@ -40,8 +39,6 @@ def proofRoots : Array Lean.Name := #[
   `Proofs.Conformance.ClientAuthorityRestart,
   `Proofs.Conformance.EvalRequestOutcome,
   `Proofs.Conformance.ToolArgumentFailure,
-  `Proofs.Conformance.ParallelToolBatch,
-  `Proofs.Conformance.ConfigurationAffected,
   `Proofs.Conformance.ResponsesTermination,
   `Proofs.Conformance.NativeSpawn]
 

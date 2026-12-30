@@ -8,18 +8,18 @@ open Lean _root_.ScheduleCadence
 inductive CadenceKind where
   | interval
   | everyMinute
+  | once
   deriving ToJson
 
 /-- `everyMinute` is the cron expression `* * * * *` in UTC with the
 latest-only missed-run policy. External premise: its occurrences are the minute
-boundaries, so the first strictly after `t` is `(t / 60 + 1) * 60`. -/
-def CadenceKind.next (period : Nat) : CadenceKind → Nat → Nat
-  | .interval => (· + period)
-  | .everyMinute => fun t => (t / 60 + 1) * 60
-
-def CadenceKind.policy : CadenceKind → MissedRunPolicy
-  | .interval => .catchUp
-  | .everyMinute => .latestOnly
+boundaries, so the first strictly after `t` is `(t / 60 + 1) * 60`.
+`once` fires at its configured `at` timestamp and returns `none` on advance so
+it never re-arms. -/
+def CadenceKind.step (period : Nat) : CadenceKind → CadenceStep
+  | .interval => .recurring (· + period) .catchUp
+  | .everyMinute => .recurring (fun t => (t / 60 + 1) * 60) .latestOnly
+  | .once => .once
 
 structure AdvanceInput where
   cadence : CadenceKind
@@ -29,10 +29,10 @@ structure AdvanceInput where
   deriving ToJson
 
 @[conformance_family]
-def advanceCursor : Family AdvanceInput Nat where
-  inputs := [CadenceKind.interval, .everyMinute].flatMap fun cadence =>
+def advanceCursor : Family AdvanceInput (Option Nat) where
+  inputs := [CadenceKind.interval, .everyMinute, .once].flatMap fun cadence =>
     [(600, 600), (600, 659), (600, 905), (600, 3600)].map fun (due, now) =>
       { cadence, intervalSecs := 60, due, now }
-  model := fun i => advance (i.cadence.next i.intervalSecs) i.cadence.policy i.due i.now
+  model := fun i => advanceOption (i.cadence.step i.intervalSecs) i.due i.now
 
 end Conformance.ScheduleCadence

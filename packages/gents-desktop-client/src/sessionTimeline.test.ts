@@ -204,7 +204,6 @@ it("refreshes captured inputs and attribution even when the message text stays t
         { name: "a.png", mediaType: "image/png", digest: "abc", size: 5 },
       ],
     },
-    { questionReply: { sourceDocId: "question" } },
     { startedGoalId: "goal" },
     { selectedSkillIds: ["review"] },
   ] satisfies Partial<
@@ -217,4 +216,85 @@ it("refreshes captured inputs and attribution even when the message text stays t
     expect(mergeSessionTipSnapshot(current, updated)).toEqual(updated);
     expect(mergeSessionTipSnapshot(updated, current)).toEqual(current);
   }
+});
+
+function page(items: RenderedTimelineItem[]): DesktopSessionSnapshot {
+  return {
+    ...session(),
+    timelineItems: items,
+    timelinePage: {
+      totalItems: -1,
+      pageItems: items.length,
+      hasOlder: true,
+      hasNewer: false,
+      oldestItemKey: items.find((item) => item.kind === "assistantMessage")!
+        .itemKey,
+      newestItemKey: items.at(-1)!.itemKey,
+    },
+  };
+}
+
+function answer(sequence: number): RenderedTimelineItem {
+  return {
+    kind: "assistantMessage",
+    itemKey: "answer-" + sequence,
+    sequence,
+    content: "Answer " + sequence,
+    reasoning: null,
+    timestamp: null,
+    reconstruction: { state: "ready" },
+  };
+}
+
+const pending: RenderedTimelineItem = {
+  kind: "pendingUserTurn",
+  itemKey: "pending-queued",
+  requestId: "queued",
+  content: "Review",
+  lifecycleState: "pending",
+  selectedSkillIds: [],
+  foldedIntoRequestId: null,
+  origin: null,
+  createdAt: null,
+};
+
+it("refreshes a pending input anchored to the first visible message when the tip expands", () => {
+  const current = page([pending, answer(2)]);
+  const updated = { ...pending, lifecycleState: "interrupted" as const };
+  const tip = page([answer(1), updated, answer(2)]);
+  const merged = mergeSessionTipSnapshot(current, tip);
+  expect(merged.timelineItems).toEqual([updated, answer(2)]);
+  expect(merged.timelinePage?.oldestItemKey).toBe("answer-2");
+});
+
+it("keeps older history when a pending input first appears before the overlap", () => {
+  const current = page([answer(1), answer(2)]);
+  const tip = page([pending, answer(2), answer(3)]);
+  const merged = mergeSessionTipSnapshot(current, tip);
+  expect(merged.timelineItems).toEqual([
+    answer(1),
+    pending,
+    answer(2),
+    answer(3),
+  ]);
+  expect(merged.timelinePage?.oldestItemKey).toBe("answer-1");
+});
+
+it("shows a moved pending input and model notice once in their latest positions", () => {
+  const target: RenderedTimelineItem = {
+    kind: "turnTarget",
+    itemKey: "turn-target-request",
+    requestId: "request",
+    sequence: 1,
+    backendId: "backend",
+    modelName: "model",
+    notice: null,
+  };
+  const current = page([pending, answer(1), target, answer(2)]);
+  const moved = { ...pending, lifecycleState: "interrupted" as const };
+  const tip = page([answer(2), moved, answer(3), { ...target, sequence: 3 }]);
+  const merged = mergeSessionTipSnapshot(current, tip);
+  expect(merged.timelineItems).toEqual([answer(1), ...tip.timelineItems]);
+  expect(merged.timelinePage?.pageItems).toBe(5);
+  expect(mergeSessionTipSnapshot(merged, tip)).toEqual(merged);
 });

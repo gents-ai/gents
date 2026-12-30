@@ -200,6 +200,8 @@ pub struct Tab {
     pub name: String,
     pub agent: String,
     pub agent_id: String,
+    /// Whether `agent_id` names a real agent rather than the new-session placeholder.
+    pub agent_known: bool,
     pub lines: Vec<ChatLine>,
     pub scroll: usize,
     pub input: Lines,
@@ -228,7 +230,7 @@ pub struct Tab {
     pub starting: bool,
     /// Whether the right pane is wanted while this tab shows. Not saved across runs.
     pub sidebar: bool,
-    /// The session's open mailbox questions and approvals, oldest first.
+    /// The session's open tool approvals, oldest first.
     pub prompts: Vec<Prompt>,
     /// The tab sent a turn it has not seen end. The endpoint streams that turn here, and no
     /// other client's.
@@ -239,9 +241,6 @@ pub struct Tab {
     pub opening: Option<Instant>,
     /// The items whose lines are open, showing the lines under them. Not saved across runs.
     pub open: RapidHashSet<String>,
-    /// The mailbox item the box's text answers, by doc id and title, from when an answer started
-    /// in its view.
-    pub answering: Option<(String, String)>,
     /// Up on the box's first line walking your sent messages.
     pub(crate) walk: Option<Walk>,
     pub context: Option<Context>,
@@ -312,6 +311,7 @@ impl Tab {
             name: "new session".to_string(),
             agent: "Engineer".to_string(),
             agent_id: "Engineer".to_string(),
+            agent_known: false,
             lines: Vec::new(),
             scroll: 0,
             input: Lines::default(),
@@ -332,7 +332,6 @@ impl Tab {
             since: None,
             opening: None,
             open: RapidHashSet::new(),
-            answering: None,
             walk: None,
             context: None,
             shell: None,
@@ -350,7 +349,7 @@ impl Tab {
             .iter()
             .filter_map(|prompt| match &prompt.answer {
                 Answer::Approve { tool, .. } => tool.as_deref(),
-                _ => None,
+                Answer::Choose { .. } => None,
             });
         let asked: Vec<&str> = asked.collect();
         let waits = |item: &str| {
@@ -727,6 +726,7 @@ impl Tab {
     pub(super) fn set_agent(&mut self, agent: &Agent) {
         self.agent = agent.name.clone();
         self.agent_id = agent.id.clone();
+        self.agent_known = true;
     }
 
     pub(super) fn item_line(&self, item: &str) -> Option<usize> {
@@ -862,9 +862,19 @@ fn trimmed<'a>(text: &'a str, range: &Range<usize>) -> (&'a str, usize) {
     (cell.trim(), start)
 }
 
-/// `line`, at byte `start` of the text `marks` are ranges of, wrapped in `width` columns: each row
-/// with its marks as display columns of the row, and what joins it to the row before in a copy, a
-/// newline for the first, a space where the wrap took spaces out and nothing where it broke a word.
+/// `text` as the buffer draws it. The buffer drops control characters, each its own grapheme, so
+/// `wrap`'s rows are runs of this text and not of `text`.
+pub(crate) fn drawn(text: &str) -> Cow<'_, str> {
+    match text.contains(char::is_control) {
+        true => Cow::Owned(text.chars().filter(|c| !c.is_control()).collect()),
+        false => Cow::Borrowed(text),
+    }
+}
+
+/// `line`, as [`drawn`], at byte `start` of the text `marks` are ranges of, wrapped in `width`
+/// columns: each row with its marks as display columns of the row, and what joins it to the row
+/// before in a copy, a newline for the first, a space where the wrap took spaces out and nothing
+/// where it broke a word.
 pub(super) fn marked_rows(
     line: &str,
     start: usize,
@@ -901,7 +911,7 @@ pub(super) fn marked_rows(
 /// `text`'s lines wrapped in `width` columns, each row with what joins it to the row before.
 pub(super) fn joined_rows(text: &str, width: usize) -> Vec<(String, &'static str)> {
     let lines = text.split('\n');
-    let rows = lines.flat_map(|line| marked_rows(line, 0, &Marks::new(), width));
+    let rows = lines.flat_map(|line| marked_rows(&drawn(line), 0, &Marks::new(), width));
     rows.map(|(row, _, join)| (row, join)).collect()
 }
 
@@ -1038,7 +1048,13 @@ pub fn elapsed(spent: Duration) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{shorten_path, Tool, ToolState};
+    use super::{joined_rows, shorten_path, Tool, ToolState};
+
+    #[test]
+    fn a_line_with_a_tab_wraps_into_the_rows_the_buffer_draws() {
+        let rows = joined_rows("a\tbcé d", 4);
+        assert_eq!(rows, [("abcé".to_string(), "\n"), ("d".to_string(), " ")]);
+    }
 
     #[test]
     fn tool_rows_shorten_paths_in_the_middle_and_clip_commands() {

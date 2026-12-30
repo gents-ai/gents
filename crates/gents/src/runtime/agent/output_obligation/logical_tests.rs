@@ -58,10 +58,10 @@ async fn persist_request(
     )).await.unwrap();
     let rows = existing["data"]["AgentSession"].as_array().unwrap();
     let session_doc = if rows.is_empty() {
-        let created = access.write("test.output_obligation.session", &format!(
+        let created = access.write("test.output_obligation.session", &gents_store::test_support::filed_rows_as(&access, &format!(
             r#"mutation {{ create_AgentSession(input: {{ node_did: "{node_did}", session_id: "{session}", requester_did: "{}", agent_did: "{}", created_at: "2026-09-05T00:00:00Z" }}) {{ _docID }} }}"#,
             escape_graphql_string(&create.requester_did), escape_graphql_string(&create.agent_did),
-        )).await.unwrap();
+        )).await).await.unwrap();
         let doc = gents_store::graphql::created_doc_id(&created, "AgentSession").unwrap();
         gents_store::test_support::relationships::actor_in_txn(
             &access,
@@ -93,7 +93,8 @@ async fn persist_request(
     let created = access
         .write(
             "test.output_obligation.request",
-            &create.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows_as(&access, &create.graphql_mutation().unwrap())
+                .await,
         )
         .await
         .unwrap();
@@ -592,9 +593,14 @@ async fn dynamic_count_failures_are_observed_not_defaulted() {
         let gate = OutputObligationGate::new(
             node.clone(),
             identity::Did::new(identity.did()).unwrap(),
-            row.doc_id
-                .as_deref()
-                .expect("persisted physical request ID"),
+            gents_protocol::output::rows::RequestOutputScope {
+                node_did: row.node_did.as_deref().unwrap(),
+                session_id: row.session_id.as_deref().unwrap(),
+                request_doc_id: row
+                    .doc_id
+                    .as_deref()
+                    .expect("persisted physical request ID"),
+            },
             vec![ActiveOutputObligation {
                 tool_name: "write_result".to_string(),
                 contract: gents_documents::WriteToolOutputObligation {
@@ -721,7 +727,7 @@ async fn same_tool_calls_with_conflicting_declared_counts_reject_the_gate() {
     let gate = OutputObligationGate::new(
         node.clone(),
         identity::Did::new(identity.did()).unwrap(),
-        lifecycle.request().doc_id.clone(),
+        request_scope(lifecycle.request()),
         vec![ActiveOutputObligation {
             tool_name: "write_result".to_string(),
             contract: gents_documents::WriteToolOutputObligation {
@@ -794,16 +800,26 @@ async fn start_running_tool_call(
     (lifecycle, tool)
 }
 
+fn request_scope(
+    request: &gents_protocol::row::AgentRequest,
+) -> gents_protocol::output::rows::RequestOutputScope<'_> {
+    gents_protocol::output::rows::RequestOutputScope {
+        node_did: &request.node_did,
+        session_id: &request.session_id,
+        request_doc_id: &request.doc_id,
+    }
+}
+
 fn digest_gate(
     node: &Arc<EmbeddedNode>,
     identity: &KeyIdentity,
-    request_doc_id: &str,
+    request: gents_protocol::output::rows::RequestOutputScope<'_>,
     expected_count_field: Option<&str>,
 ) -> OutputObligationGate {
     OutputObligationGate::new(
         node.clone(),
         identity::Did::new(identity.did()).unwrap(),
-        request_doc_id.to_owned(),
+        request,
         vec![ActiveOutputObligation {
             tool_name: "file_digest".to_string(),
             contract: gents_documents::WriteToolOutputObligation {
@@ -840,7 +856,7 @@ async fn plugin_child_write_satisfies_output_obligation() {
     let gate = digest_gate(
         &node,
         &identity,
-        &lifecycle.request().doc_id,
+        request_scope(lifecycle.request()),
         Some("expected_total"),
     );
 
@@ -898,8 +914,10 @@ async fn forged_plugin_child_write_fails_output_obligation_gate_closed() {
     access
         .write(
             "test.forged_plugin_child_obligation",
-            &format!(
-                r#"mutation {{ create_AgentToolCall(input: {{
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                &format!(
+                    r#"mutation {{ create_AgentToolCall(input: {{
                     tool_call_key: "forged-effect", tool_call_id: "forged-effect",
                     tool_name: "file_digest", request_id: "{}", request_doc_id: "{}",
                     session_id: "{}", node_did: "{}", requester_did: "{}",
@@ -907,20 +925,22 @@ async fn forged_plugin_child_write_fails_output_obligation_gate_closed() {
                     plugin_parent_tool_call_doc_id: "{}", plugin_effect_ordinal: 1,
                     await_mode: "foreground", deadline_at: "{}"
                 }}) {{ _docID }} }}"#,
-                escape_graphql_string(&lifecycle.request().request_id),
-                escape_graphql_string(&lifecycle.request().doc_id),
-                escape_graphql_string(&lifecycle.request().session_id),
-                escape_graphql_string(&lifecycle.request().node_did),
-                escape_graphql_string(lifecycle.request().requester_did.as_deref().unwrap()),
-                script.message_sequence,
-                escape_graphql_string(script.doc_id().unwrap()),
-                escape_graphql_string(&script.deadline_at.to_rfc3339()),
-            ),
+                    escape_graphql_string(&lifecycle.request().request_id),
+                    escape_graphql_string(&lifecycle.request().doc_id),
+                    escape_graphql_string(&lifecycle.request().session_id),
+                    escape_graphql_string(&lifecycle.request().node_did),
+                    escape_graphql_string(lifecycle.request().requester_did.as_deref().unwrap()),
+                    script.message_sequence,
+                    escape_graphql_string(script.doc_id().unwrap()),
+                    escape_graphql_string(&script.deadline_at.to_rfc3339()),
+                ),
+            )
+            .await,
         )
         .await
         .unwrap();
 
-    let gate = digest_gate(&node, &identity, &lifecycle.request().doc_id, None);
+    let gate = digest_gate(&node, &identity, request_scope(lifecycle.request()), None);
     let error = gate
         .unmet()
         .await
@@ -970,7 +990,7 @@ async fn spawned_write_satisfies_output_obligation_and_rejects_forged_duplicate(
     let gate = digest_gate(
         &node,
         &identity,
-        &lifecycle.request().doc_id,
+        request_scope(lifecycle.request()),
         Some("expected_total"),
     );
     let unmet = gate
@@ -986,8 +1006,10 @@ async fn spawned_write_satisfies_output_obligation_and_rejects_forged_duplicate(
     access
         .write(
             "test.forged_duplicate_spawned_write",
-            &format!(
-                r#"mutation {{ create_AgentToolCall(input: {{
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                &format!(
+                    r#"mutation {{ create_AgentToolCall(input: {{
                     tool_call_key: "forged-spawned-key", tool_call_id: "forged-spawned-id",
                     tool_name: "file_digest", request_id: "{}", request_doc_id: "{}",
                     session_id: "{}", node_did: "{}", requester_did: "{}",
@@ -995,15 +1017,17 @@ async fn spawned_write_satisfies_output_obligation_and_rejects_forged_duplicate(
                     spawned_by_tool_call_doc_id: "{}",
                     await_mode: "background", deadline_at: "{}"
                 }}) {{ _docID }} }}"#,
-                escape_graphql_string(&lifecycle.request().request_id),
-                escape_graphql_string(&lifecycle.request().doc_id),
-                escape_graphql_string(&lifecycle.request().session_id),
-                escape_graphql_string(&lifecycle.request().node_did),
-                escape_graphql_string(lifecycle.request().requester_did.as_deref().unwrap()),
-                parent_sequence,
-                escape_graphql_string(&parent_doc_id),
-                escape_graphql_string(&deadline.to_rfc3339()),
-            ),
+                    escape_graphql_string(&lifecycle.request().request_id),
+                    escape_graphql_string(&lifecycle.request().doc_id),
+                    escape_graphql_string(&lifecycle.request().session_id),
+                    escape_graphql_string(&lifecycle.request().node_did),
+                    escape_graphql_string(lifecycle.request().requester_did.as_deref().unwrap()),
+                    parent_sequence,
+                    escape_graphql_string(&parent_doc_id),
+                    escape_graphql_string(&deadline.to_rfc3339()),
+                ),
+            )
+            .await,
         )
         .await
         .unwrap();
@@ -1020,15 +1044,52 @@ async fn spawned_write_satisfies_output_obligation_and_rejects_forged_duplicate(
 }
 
 #[nuclei::test]
-async fn nested_plugin_effect_and_orphan_ordinal_fail_output_obligation_gate_closed() {
+async fn nested_plugin_effect_bounds_and_orphan_ordinal_enforce_output_obligation_gate() {
+    let (db, identity) = rooted_node().await;
+    let node = db.node.clone();
+    let (lifecycle, mut script) = start_running_tool_call(
+        &node,
+        &identity,
+        "request-nested-plugin-effect-valid",
+        "session-nested-plugin-effect-valid",
+        "native-script-nested-valid",
+        "script",
+        &json!({"script": "nested"}),
+    )
+    .await;
+    let mut pack_plugin = script
+        .admit_plugin_effect(1, "pack_plugin", r#"{"argv":["run"]}"#)
+        .await
+        .unwrap();
+    pack_plugin.start_running().await.unwrap();
+    let mut nested_digest = pack_plugin
+        .admit_plugin_effect(1, "file_digest", r#"{"path":"out.json"}"#)
+        .await
+        .unwrap();
+    nested_digest.start_running().await.unwrap();
+    nested_digest
+        .complete("persisted nested digest")
+        .await
+        .unwrap();
+    pack_plugin.complete("pack ok").await.unwrap();
+    script.complete("script ok").await.unwrap();
+
+    let gate = digest_gate(&node, &identity, request_scope(lifecycle.request()), None);
+    let unmet = gate
+        .unmet()
+        .await
+        .expect("bounded nested plugin effect must satisfy the obligation gate");
+    assert!(unmet.is_empty(), "expected satisfied gate, got {unmet:?}");
+    node.shutdown().await.expect("node shutdown");
+
     let (db, identity) = rooted_node().await;
     let node = db.node.clone();
     let (lifecycle, script) = start_running_tool_call(
         &node,
         &identity,
-        "request-nested-plugin-effect",
-        "session-nested-plugin-effect",
-        "native-script-nested",
+        "request-nested-plugin-effect-missing-args",
+        "session-nested-plugin-effect-missing-args",
+        "native-script-nested-missing-args",
         "script",
         &json!({"script": "nested"}),
     )
@@ -1051,9 +1112,11 @@ async fn nested_plugin_effect_and_orphan_ordinal_fail_output_obligation_gate_clo
     );
     access
         .write(
-            "test.forged_nested_plugin_effect",
-            &format!(
-                r#"mutation {{ create_AgentToolCall(input: {{
+            "test.forged_nested_plugin_effect_missing_args",
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                &format!(
+                    r#"mutation {{ create_AgentToolCall(input: {{
                     tool_call_key: "{}", tool_call_id: "{}",
                     tool_name: "file_digest", request_id: "{}", request_doc_id: "{}",
                     session_id: "{}", node_did: "{}", requester_did: "{}",
@@ -1061,29 +1124,193 @@ async fn nested_plugin_effect_and_orphan_ordinal_fail_output_obligation_gate_clo
                     plugin_parent_tool_call_doc_id: "{}", plugin_effect_ordinal: 1,
                     await_mode: "foreground", deadline_at: "{}"
                 }}) {{ _docID }} }}"#,
-                escape_graphql_string(&nested_id),
-                escape_graphql_string(&nested_id),
-                escape_graphql_string(&lifecycle.request().request_id),
-                escape_graphql_string(&lifecycle.request().doc_id),
-                escape_graphql_string(&lifecycle.request().session_id),
-                escape_graphql_string(&lifecycle.request().node_did),
-                escape_graphql_string(lifecycle.request().requester_did.as_deref().unwrap()),
-                script.message_sequence,
-                escape_graphql_string(&effect_doc),
-                escape_graphql_string(&script.deadline_at.to_rfc3339()),
-            ),
+                    escape_graphql_string(&nested_id),
+                    escape_graphql_string(&nested_id),
+                    escape_graphql_string(&lifecycle.request().request_id),
+                    escape_graphql_string(&lifecycle.request().doc_id),
+                    escape_graphql_string(&lifecycle.request().session_id),
+                    escape_graphql_string(&lifecycle.request().node_did),
+                    escape_graphql_string(lifecycle.request().requester_did.as_deref().unwrap()),
+                    script.message_sequence,
+                    escape_graphql_string(&effect_doc),
+                    escape_graphql_string(&script.deadline_at.to_rfc3339()),
+                ),
+            )
+            .await,
         )
         .await
         .unwrap();
 
-    let gate = digest_gate(&node, &identity, &lifecycle.request().doc_id, None);
+    let gate = digest_gate(&node, &identity, request_scope(lifecycle.request()), None);
     let error = gate
         .unmet()
         .await
-        .expect_err("a nested plugin effect must fail the obligation gate closed");
+        .expect_err("a forged nested plugin effect without arguments must fail the gate closed");
+    assert!(
+        format!("{error:#}").contains("plugin effect requires one immutable arguments source"),
+        "expected missing arguments rejection, got: {error:#}"
+    );
+    node.shutdown().await.expect("node shutdown");
+
+    let (db, identity) = rooted_node().await;
+    let node = db.node.clone();
+    let (lifecycle, script) = start_running_tool_call(
+        &node,
+        &identity,
+        "request-nested-plugin-effect-over-cap",
+        "session-nested-plugin-effect-over-cap",
+        "native-script-nested-over-cap",
+        "script",
+        &json!({"script": "nested"}),
+    )
+    .await;
+    let mut current = script;
+    for depth in 0..gents_protocol::plugin_tool_call_limits::MAX_COMPOSITION_DEPTH {
+        let mut child = current
+            .admit_plugin_effect(1, "pack_plugin", &format!(r#"{{"depth":{depth}}}"#))
+            .await
+            .unwrap();
+        child.start_running().await.unwrap();
+        current = child;
+    }
+    let cap_doc = current.doc_id().unwrap().to_owned();
+    let over_cap_id =
+        gents_session::session::plugin_effect_rows::PluginEffectBinding::internal_id(&cap_doc, 1);
+
+    let access = gents_store::config_client::ConfigAccess::local_as(
+        node.clone(),
+        identity::Did::new(identity.did()).unwrap(),
+    );
+    access
+        .write(
+            "test.forged_over_cap_plugin_effect",
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                &format!(
+                    r#"mutation {{ create_AgentToolCall(input: {{
+                    tool_call_key: "{}", tool_call_id: "{}",
+                    tool_name: "file_digest", request_id: "{}", request_doc_id: "{}",
+                    session_id: "{}", node_did: "{}", requester_did: "{}",
+                    message_sequence: {}, status: "completed", lifecycle_state: "completed",
+                    plugin_parent_tool_call_doc_id: "{}", plugin_effect_ordinal: 1,
+                    await_mode: "foreground", deadline_at: "{}"
+                }}) {{ _docID }} }}"#,
+                    escape_graphql_string(&over_cap_id),
+                    escape_graphql_string(&over_cap_id),
+                    escape_graphql_string(&lifecycle.request().request_id),
+                    escape_graphql_string(&lifecycle.request().doc_id),
+                    escape_graphql_string(&lifecycle.request().session_id),
+                    escape_graphql_string(&lifecycle.request().node_did),
+                    escape_graphql_string(lifecycle.request().requester_did.as_deref().unwrap()),
+                    current.message_sequence,
+                    escape_graphql_string(&cap_doc),
+                    escape_graphql_string(&current.deadline_at.to_rfc3339()),
+                ),
+            )
+            .await,
+        )
+        .await
+        .unwrap();
+
+    let gate = digest_gate(&node, &identity, request_scope(lifecycle.request()), None);
+    let error = gate
+        .unmet()
+        .await
+        .expect_err("a plugin effect beyond MAX_COMPOSITION_DEPTH must fail the gate closed");
     assert!(
         format!("{error:#}").contains("plugin effect lacks exact accepted provenance"),
-        "expected nested plugin effect rejection, got: {error:#}"
+        "expected depth-cap provenance rejection, got: {error:#}"
+    );
+    node.shutdown().await.expect("node shutdown");
+
+    let (db, identity) = rooted_node().await;
+    let node = db.node.clone();
+    let (lifecycle, script) = start_running_tool_call(
+        &node,
+        &identity,
+        "request-plugin-spawned-child-effect",
+        "session-plugin-spawned-child-effect",
+        "native-script-spawned-child-effect",
+        "script",
+        &json!({"script": "spawn"}),
+    )
+    .await;
+    let spawn_args = json!({
+        "argv": ["spawn", "script"],
+        "options": {"arguments": {"script": "child"}}
+    })
+    .to_string();
+    let mut plugin_spawn = script
+        .admit_plugin_effect(
+            1,
+            gents_protocol::tool_names::PROCESS_TOOL_NAME,
+            &spawn_args,
+        )
+        .await
+        .unwrap();
+    plugin_spawn.start_running().await.unwrap();
+    let spawned_deadline = plugin_spawn.deadline_at;
+    let mut spawned = plugin_spawn
+        .admit_spawned_background(
+            gents_toolcalls::call::lifecycle::SpawnedBackgroundToolAdmission {
+                tool_name: "script".to_string(),
+                deadline_at: spawned_deadline,
+                selected_tool_identity: None,
+            },
+            "spawned background receipt",
+        )
+        .await
+        .unwrap();
+    spawned.start_running().await.unwrap();
+    let spawned_doc = spawned.doc_id().unwrap().to_owned();
+    let spawned_effect_id =
+        gents_session::session::plugin_effect_rows::PluginEffectBinding::internal_id(
+            &spawned_doc,
+            1,
+        );
+
+    let access = gents_store::config_client::ConfigAccess::local_as(
+        node.clone(),
+        identity::Did::new(identity.did()).unwrap(),
+    );
+    access
+        .write(
+            "test.forged_effect_under_plugin_spawned_background",
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                &format!(
+                    r#"mutation {{ create_AgentToolCall(input: {{
+                    tool_call_key: "{}", tool_call_id: "{}",
+                    tool_name: "file_digest", request_id: "{}", request_doc_id: "{}",
+                    session_id: "{}", node_did: "{}", requester_did: "{}",
+                    message_sequence: {}, status: "completed", lifecycle_state: "completed",
+                    plugin_parent_tool_call_doc_id: "{}", plugin_effect_ordinal: 1,
+                    await_mode: "foreground", deadline_at: "{}"
+                }}) {{ _docID }} }}"#,
+                    escape_graphql_string(&spawned_effect_id),
+                    escape_graphql_string(&spawned_effect_id),
+                    escape_graphql_string(&lifecycle.request().request_id),
+                    escape_graphql_string(&lifecycle.request().doc_id),
+                    escape_graphql_string(&lifecycle.request().session_id),
+                    escape_graphql_string(&lifecycle.request().node_did),
+                    escape_graphql_string(lifecycle.request().requester_did.as_deref().unwrap()),
+                    script.message_sequence,
+                    escape_graphql_string(&spawned_doc),
+                    escape_graphql_string(&spawned_deadline.to_rfc3339()),
+                ),
+            )
+            .await,
+        )
+        .await
+        .unwrap();
+
+    let gate = digest_gate(&node, &identity, request_scope(lifecycle.request()), None);
+    let error = gate.unmet().await.expect_err(
+        "a plugin effect under a plugin-spawned background call must fail the gate closed",
+    );
+    assert!(
+        format!("{error:#}").contains("plugin effect lacks exact accepted provenance"),
+        "expected plugin-spawned provenance rejection, got: {error:#}"
     );
     node.shutdown().await.expect("node shutdown");
 
@@ -1106,8 +1333,10 @@ async fn nested_plugin_effect_and_orphan_ordinal_fail_output_obligation_gate_clo
     access
         .write(
             "test.forged_orphan_ordinal",
-            &format!(
-                r#"mutation {{ create_AgentToolCall(input: {{
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                &format!(
+                    r#"mutation {{ create_AgentToolCall(input: {{
                     tool_call_key: "orphan-ordinal", tool_call_id: "orphan-ordinal",
                     tool_name: "file_digest", request_id: "{}", request_doc_id: "{}",
                     session_id: "{}", node_did: "{}", requester_did: "{}",
@@ -1115,19 +1344,21 @@ async fn nested_plugin_effect_and_orphan_ordinal_fail_output_obligation_gate_clo
                     plugin_effect_ordinal: 1,
                     await_mode: "foreground", deadline_at: "{}"
                 }}) {{ _docID }} }}"#,
-                escape_graphql_string(&lifecycle.request().request_id),
-                escape_graphql_string(&lifecycle.request().doc_id),
-                escape_graphql_string(&lifecycle.request().session_id),
-                escape_graphql_string(&lifecycle.request().node_did),
-                escape_graphql_string(lifecycle.request().requester_did.as_deref().unwrap()),
-                script.message_sequence,
-                escape_graphql_string(&script.deadline_at.to_rfc3339()),
-            ),
+                    escape_graphql_string(&lifecycle.request().request_id),
+                    escape_graphql_string(&lifecycle.request().doc_id),
+                    escape_graphql_string(&lifecycle.request().session_id),
+                    escape_graphql_string(&lifecycle.request().node_did),
+                    escape_graphql_string(lifecycle.request().requester_did.as_deref().unwrap()),
+                    script.message_sequence,
+                    escape_graphql_string(&script.deadline_at.to_rfc3339()),
+                ),
+            )
+            .await,
         )
         .await
         .unwrap();
 
-    let gate = digest_gate(&node, &identity, &lifecycle.request().doc_id, None);
+    let gate = digest_gate(&node, &identity, request_scope(lifecycle.request()), None);
     let error = gate
         .unmet()
         .await

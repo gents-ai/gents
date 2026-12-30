@@ -452,11 +452,20 @@ async fn seed_admission(
         }),
         created_at: created_at.into(),
     };
-    let variables = output_segment_create_variables(&segment).expect("segment variables");
+    let variables = gents_store::test_support::filed_under(
+        &output_segment_create_variables(&segment).expect("segment variables")["input"],
+        &session_doc,
+    );
     let response = access
         .transact_write("test.fixture.job_admission_segment", |txn| {
             let variables = variables.clone();
             Box::pin(async move {
+                let variables = gents_store::test_support::filed_variables_in_txn(
+                    txn,
+                    "AgentOutputSegment",
+                    variables,
+                )
+                .await;
                 txn.execute_with_variables(CREATE_AGENT_OUTPUT_SEGMENT_MUTATION, &variables)
                     .await
             })
@@ -509,11 +518,20 @@ async fn seed_admission(
         }],
         created_at: created_at.into(),
     };
-    let variables = transcript_message_create_variables(&message).expect("message variables");
+    let variables = gents_store::test_support::filed_under(
+        &transcript_message_create_variables(&message).expect("message variables")["input"],
+        &session_doc,
+    );
     let response = access
         .transact_write("test.fixture.job_admission_header", |txn| {
             let variables = variables.clone();
             Box::pin(async move {
+                let variables = gents_store::test_support::filed_variables_in_txn(
+                    txn,
+                    "AgentMessage",
+                    variables,
+                )
+                .await;
                 txn.execute_with_variables(CREATE_AGENT_MESSAGE_MUTATION, &variables)
                     .await
             })

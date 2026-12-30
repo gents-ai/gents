@@ -256,11 +256,6 @@ impl BoundedWriteTool {
     }
 
     fn ensure_declaration(&self) -> Result<()> {
-        if self.decl.collection == gents_protocol::row::MAILBOX_COLLECTION {
-            bail!(
-                "MailboxItem requires the dedicated stamped mailbox tool and cannot use BoundedWriteTool"
-            );
-        }
         self.decl
             .validate()
             .map_err(|error| anyhow!("invalid bounded write tool declaration: {error}"))
@@ -750,6 +745,7 @@ pub fn write_grant_guidance(
     datastore: Option<&gents_documents::DatastoreTools>,
     collections: &[String],
     effective_writable: bool,
+    holds_tools: bool,
 ) -> Value {
     let names = collections.join(", ");
     let target_desc = if collections.is_empty() {
@@ -774,10 +770,12 @@ pub fn write_grant_guidance(
             "how": format!("Your saved Tools already list {names} in datastore.write_collections, so db mutate was granted earlier in this script or is narrowed by the runtime policy for this request. If you updated Tools earlier in this script, return and call db mutate on your next top-level tool call (or inspect config [\"tools\",\"get\"])."),
         });
     }
+    let surface_route =
+        gents_protocol::operations::tools::datastore_tool_surface_write_hint(holds_tools);
     json!({
         "writable": false,
         "how": format!(
-            "Writes go through db mutate, which takes the exact collection names in your Tools' datastore.write_collections; {target_desc} is not granted there. datastore.write_collections is operator-managed and cannot be self-widened; ask the node's User (or an agent that already holds {target_desc} in datastore.write_collections) to add it to your Tools."
+            "Writes go through db mutate, which takes the exact collection names in your Tools' datastore.write_collections; {target_desc} is not granted there. datastore.write_collections is operator-managed and cannot be self-widened (an agent cannot grant, clone, or select entries it does not already hold); {surface_route}, or ask the node's User (or an agent that already holds {target_desc} in datastore.write_collections) to add it to your Tools."
         ),
     })
 }

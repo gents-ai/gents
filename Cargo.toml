@@ -429,9 +429,13 @@ incremental = false
 
 # Native Windows editor tests and the gate's portable test archive
 # (scripts/ci/gate.py ARCHIVE_PROFILE): workspace code unoptimized.
+# Raising codegen-units from Cargo's non-incremental default of 16 to 64 cuts
+# unoptimized LLVM tail skew with zero runtime cost (gents-lean-vocab --lib
+# under ci-native -j 6: 116.81s at 16 -> 87.45s at 64, 92.60s at 128, 100.25s at 256).
 [profile.ci-native]
 inherits = "test"
 opt-level = 0
+codegen-units = 64
 
 [profile.ci-native.package."*"]
 opt-level = 1

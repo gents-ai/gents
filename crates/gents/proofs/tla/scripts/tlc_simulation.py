@@ -113,6 +113,10 @@ def plans(cfg):
         offset += count
 
 
+def sample_names(cfg, count, offset=0):
+    return [f"{cfg.stem}.sample-{offset + i + 1}.json" for i in range(count)]
+
+
 def generate(tlc, spec, cfg, seed, depth, count, offset=0):
     expected = expectation(cfg).verdict
     if expected != "holds":
@@ -131,11 +135,10 @@ def generate(tlc, spec, cfg, seed, depth, count, offset=0):
                               text=True, timeout=tlc.timeout)
         if done.returncode:
             raise ValueError(f"{cfg.name} simulation failed:\n{done.stdout}")
-        for i in range(count):
+        for i, name in enumerate(sample_names(cfg, count, offset)):
             sampled = sample_states((directory / f"sample_0_{i}").read_text())
             steps = named_steps(tlc, cfg, directory, sampled, bindings, selectors)
             trace = dict(spec=spec, config=cfg.stem, expect=expected, constants=bindings, steps=steps,
                          simulation=dict(seed=seed, depth=depth, sample=i))
-            name = f"{cfg.stem}.sample-{offset + i + 1}.json"
             results[name] = (json.dumps(trace, indent=2, sort_keys=True) + "\n").encode()
     return results

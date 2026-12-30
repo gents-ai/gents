@@ -1,7 +1,6 @@
-use chrono::{DateTime, Utc};
 use gents_protocol::{
     goal_control::SessionGoalObservation,
-    row::{AgentRequestRow, MailboxItemRow},
+    row::{AgentRequestRow, QuestionRow},
     session::SessionRequestObservation,
 };
 
@@ -11,8 +10,7 @@ pub fn awaiting_goal_question_ids(
     observation: &SessionGoalObservation,
     latest: &SessionRequestObservation,
     requests: &[AgentRequestRow],
-    items: &[MailboxItemRow],
-    now: DateTime<Utc>,
+    questions: &[QuestionRow],
 ) -> Vec<String> {
     let Some(goal) = observation
         .goal
@@ -31,7 +29,7 @@ pub fn awaiting_goal_question_ids(
     }) else {
         return Vec::new();
     };
-    let ids = gents_session::session::mailbox::awaiting_question_ids(items, parent, now);
+    let ids = gents_session::session::question::awaiting_question_ids(questions, parent);
     if ids.is_empty() {
         return ids;
     }

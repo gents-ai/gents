@@ -6,11 +6,10 @@ use defra_node::Node as EmbeddedNode;
 use super::{ConfigAccess, ConfigApplyTxn, ConfigClientError};
 use crate::graphql::escape_graphql_string;
 
-const DEFERRED_COLLECTIONS: [&str; 6] = [
+const DEFERRED_COLLECTIONS: [&str; 5] = [
     "EnrollmentOperatorNonce",
     "EnrollmentRenewalPolicy",
     "NetworkAdminPin",
-    "OwedDelivery",
     "PeerPairingApplied",
     "PeerPairingDesired",
 ];
@@ -83,6 +82,41 @@ pub async fn require_node_update_in_txn(
     Ok(())
 }
 
+/// The runtime's published Node document and that document's owner, or `None`
+/// while the runtime sees no Node of its own.
+pub(super) async fn published_node_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    runtime: &identity::Did,
+) -> std::result::Result<Option<(String, identity::Did)>, DeferredOperationError> {
+    let did = escape_graphql_string(runtime.as_str());
+    let response = txn
+        .execute(&format!(
+            r#"{{ Node(filter: {{node_did: {{_eq: "{did}"}}}}, limit: 2) {{_docID}} }}"#
+        ))
+        .await?;
+    let nodes = gents_protocol::graphql::graphql_rows_from_response(&response, "Node");
+    let node = match nodes.as_slice() {
+        [] => return Ok(None),
+        [node] => node,
+        _ => return Err(DeferredOperationError::AmbiguousNode),
+    };
+    let node = node["_docID"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .ok_or(DeferredOperationError::MissingNodeId)?
+        .to_owned();
+    let mut owners = txn
+        .document_owners("Node", std::slice::from_ref(&node))
+        .await?;
+    match owners.pop() {
+        Some(observed) if owners.is_empty() && observed.visible => observed
+            .owner
+            .map(|owner| Some((node, owner)))
+            .ok_or(DeferredOperationError::MissingNodeOwner),
+        _ => Err(DeferredOperationError::MissingNodeOwner),
+    }
+}
+
 /// Publish the Node parent only in the transaction that marks the relationship
 /// complete. A missing visible Node leaves the new runtime-owned document
 /// private and pending; a completed marker is never used to restore a grant.
@@ -116,38 +150,13 @@ pub async fn maybe_link_deferred_operation_in_txn(
     {
         return Ok(false);
     }
-    let did = escape_graphql_string(runtime.as_str());
-    let response = txn
-        .execute(&format!(
-            r#"{{ Node(filter: {{node_did: {{_eq: "{did}"}}}}, limit: 2) {{_docID}} }}"#
-        ))
-        .await?;
-    let nodes = gents_protocol::graphql::graphql_rows_from_response(&response, "Node");
-    if nodes.is_empty() {
+    let Some((parent, node_owner)) = published_node_in_txn(txn, runtime).await? else {
         return Ok(false);
-    }
-    let [node] = nodes.as_slice() else {
-        return Err(DeferredOperationError::AmbiguousNode);
     };
-    let parent = node["_docID"]
-        .as_str()
-        .filter(|id| !id.is_empty())
-        .ok_or(DeferredOperationError::MissingNodeId)?
-        .to_owned();
-    let owners = txn
-        .document_owners("Node", std::slice::from_ref(&parent))
-        .await?;
-    if owners.len() != 1 || !owners[0].visible || owners[0].owner.is_none() {
-        return Err(DeferredOperationError::MissingNodeOwner);
-    }
     txn.add_resource_relationship(collection, doc_id, "parent", "nodes", &parent)
         .await?;
     if matches!(collection, "PeerPairingApplied" | "PeerPairingDesired") {
-        let node_owner = owners[0]
-            .owner
-            .as_ref()
-            .ok_or(DeferredOperationError::MissingNodeOwner)?;
-        txn.add_actor_relationship(collection, doc_id, "reader_manager", node_owner)
+        txn.add_actor_relationship(collection, doc_id, "reader_manager", &node_owner)
             .await?;
     }
     let response = txn.execute(&format!(

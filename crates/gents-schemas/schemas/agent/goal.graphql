@@ -1,4 +1,5 @@
-type Goal @policy(id: "$household", resource: "children") {
+type Goal @governed(root: "gents") @policy(id: "$household", resource: "children") {
+    filed_under: AgentSession @immutable @policy(relation: "parent")
     goal_id: String @index
     session_id: String @index
     session_doc_id: String @index @immutable

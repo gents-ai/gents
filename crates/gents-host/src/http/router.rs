@@ -310,6 +310,14 @@ pub fn runtime_contract_router(
             post(crate::http::goal_control::apply),
         )
         .route(
+            gents_protocol::operations::session::SESSION_ACCESS_GRANT_PATH,
+            post(crate::http::session_access::grant),
+        )
+        .route(
+            gents_protocol::operations::session::SESSION_ACCESS_REVOKE_PATH,
+            post(crate::http::session_access::revoke),
+        )
+        .route(
             gents_protocol::client_access::REQUEST_PATH,
             post(crate::http::client_access::request),
         )
@@ -338,6 +346,16 @@ pub fn runtime_contract_router(
         .route(
             gents_protocol::serve_lifecycle::control::RUNTIME_CONTROL_PATH,
             post(crate::http::runtime_control::runtime_control_handler),
+        )
+        .route(
+            gents_protocol::operations::p2p::PEER_REGISTRY_REGISTER_PATH,
+            post(crate::http::p2p_registry::register)
+                .layer(axum::extract::DefaultBodyLimit::max(64 * 1024)),
+        )
+        .route(
+            gents_protocol::operations::p2p::PEER_REGISTRY_DEREGISTER_PATH,
+            post(crate::http::p2p_registry::deregister)
+                .layer(axum::extract::DefaultBodyLimit::max(64 * 1024)),
         )
         .route(
             gents_inference::inference_observation::INFERENCE_ACTIVITY_PATH,

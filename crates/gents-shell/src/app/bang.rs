@@ -183,7 +183,6 @@ impl App {
             && self.slash.is_none()
             && tab.shell.is_none()
             && only_badges(&tab.input)
-            && tab.answering.is_none()
             && tab.editing.is_none()
             && tab.walk.is_none()
     }

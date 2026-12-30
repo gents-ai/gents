@@ -19,7 +19,7 @@ pub(crate) async fn pending_queue_in_txn(
 ) -> Result<(Vec<AgentRequestRow>, Vec<String>)> {
     let rendered = {
         use gents_protocol::document_query::{
-            fields::agent_request as fields, Filter, Query, Selection,
+            fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
         };
         Query::select(
             Selection::owned(gents_protocol::request_admission::SIGNED_REQUEST_FIELDS)
@@ -27,6 +27,7 @@ pub(crate) async fn pending_queue_in_txn(
         )
         .filter(Filter::eq(fields::NODE_DID, node_did))
         .filter(Filter::eq(fields::SESSION_ID, session_id))
+        .filter(filed_under_session(node_did, session_id))
         .filter(Filter::eq(fields::PURPOSE, "normal"))
         .filter(Filter::eq(
             fields::LIFECYCLE_STATE,
@@ -333,9 +334,11 @@ pub fn steering_compatible(
                 && queue.key.is_none()
                 && queue.interrupted_request_id.is_none()
                 && queue.background_completion_wake_version.is_none()
-        }) && input.cwd == head.input.cwd
+        }) && super::folding::folder_fits(head, input)
             && input.selected_skill_ids == head.input.selected_skill_ids
             && input.unrestricted_run == head.input.unrestricted_run
+            && input.withhold_ask == head.input.withhold_ask
+            && input.question_reply.is_none()
             && input.initial_title.is_none()
             && input.goal_continuation.is_none()
             && super::folding::same_goal_assignment(head, row)

@@ -12,15 +12,18 @@ name = "integration"
 path = "tests/integration.rs"
 
 [dependencies]
+chrono.workspace = true
 ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache", "unstable-rendered-line-info"] }
 rapidhash = { workspace = true }
 pulldown-cmark = { version = "0.13", default-features = false }
+serde_json.workspace = true
 sha2.workspace = true
+tempfile = "3"
 uuid.workspace = true
 
 [dev-dependencies]
 gents-lean-contract.workspace = true
-serde_json.workspace = true
+alacritty_terminal = "0.26"
 tui-test-rs = "0.1.1"
 
 [lints]

@@ -6,8 +6,9 @@ Each refused operation names the concrete next call a caller (CLI, desktop UI,
 or an Agent using self-config tools) should take to correct the failure. Keeping
 all recovery tables in one Lean owner guarantees:
 - every error variant maps to a well-formed `NextCall` (or an explicit `none`
-  only for self-contained install-repair blockers and non-refusal schema
-  decisions);
+  only for self-contained install-repair blockers, non-refusal schema
+  decisions, and session passthrough failures whose wrapped owner carries its
+  own diagnosis);
 - every `verbHelp`, `preview`, and `verb` names a valid `(resource, verb)` pair,
   while `resourceHelp`, `inspect`, and `list` carry no verb;
 - no recovery `verb` loops into a destructive mutation;
@@ -70,13 +71,13 @@ def validResource : String → Bool
   | "collection"
   | "context"
   | "goal"
-  | "mailbox"
   | "mcp-service"
   | "node"
   | "p2p"
   | "p2p-template"
   | "pack"
   | "profile"
+  | "question"
   | "request"
   | "schedule"
   | "server"
@@ -103,7 +104,6 @@ def validVerbHelpPair : String → String → Bool
   | "goal", "set"
   | "goal", "resume-request"
   | "goal", "policy"
-  | "mailbox", "reply"
   | "mcp-service", "register"
   | "mcp-service", "delete"
   | "pack", "install"
@@ -114,6 +114,7 @@ def validVerbHelpPair : String → String → Bool
   | "profile", "update"
   | "profile", "remove"
   | "profile", "rm"
+  | "question", "answer"
   | "request", "submit"
   | "server", "run"
   | "service", "update-status"
@@ -437,35 +438,25 @@ def installRepairBlockerNextCall (blocker : InstallRepairBlocker) : Option NextC
   | .keepsExiting | .noAnswer | .homeUnreadable | .homeBusy | .oldNodeStillRunning =>
       some (NextCall.runVerb "node" "status")
 
-/-! ## Mailbox operations (`operations/mailbox.rs`) -/
+/-! ## Question operations (`operations/question.rs`) -/
 
-inductive MailboxError where
-  | itemMissing
-  | itemAmbiguous
-  | unknownStatus
-  | unknownAction
-  | notOpen
-  | notReplyable
-  | notAQuestion
-  | routeDiffers
-  | questionChanged
-  | needsAnswer
-  | questionPayloadMissing
-  | actorRequired
-  | dismissalLost
-  | question
-  | questionReply
+inductive QuestionError where
+  | missing
+  | ambiguous
+  | unrouted
+  | response
+  /-- The reply was sent and did not answer: the claim refused it, or another
+  reply answered first. Show the question to see where it stands. -/
+  | refused
   | passthrough
   deriving DecidableEq, Repr
 
-def mailboxRecovery (error : MailboxError) : NextCall :=
+def questionRecovery (error : QuestionError) : NextCall :=
   match error with
-  | .itemMissing | .itemAmbiguous | .notOpen | .unknownStatus
-  | .unknownAction | .dismissalLost => NextCall.list "mailbox"
-  | .notReplyable | .routeDiffers | .questionPayloadMissing
-  | .questionChanged | .question | .questionReply => NextCall.inspect "mailbox"
-  | .notAQuestion | .needsAnswer => NextCall.verbHelp "mailbox" "reply"
-  | .actorRequired | .passthrough => NextCall.resourceHelp "mailbox"
+  | .missing | .ambiguous => NextCall.list "question"
+  | .unrouted | .refused => NextCall.inspect "question"
+  | .response => NextCall.verbHelp "question" "answer"
+  | .passthrough => NextCall.resourceHelp "question"
 
 /-! ## MCP service operations (`operations/mcp_service.rs`) -/
 
@@ -572,7 +563,8 @@ inductive RequestError where
   | noDefaultAgent
   | agentUnavailable
   | sessionAgentMismatch
-  | mailboxCause
+  /-- The reply names a question it cannot answer. Show that question to see where it stands. -/
+  | questionCause
   | notFound
   | ambiguous
   | reissueParentState
@@ -604,7 +596,7 @@ def requestErrorCode (error : RequestError) : String :=
   | .noDefaultAgent => "no_default_agent"
   | .agentUnavailable => "agent_unavailable"
   | .sessionAgentMismatch => "session_agent_mismatch"
-  | .mailboxCause => "mailbox_cause"
+  | .questionCause => "question_cause"
   | .notFound => "request_not_found"
   | .ambiguous => "request_ambiguous"
   | .reissueParentState => "reissue_parent_state"
@@ -630,7 +622,7 @@ def requestNextCall (error : RequestError) : NextCall :=
   | .passthrough => NextCall.verbHelp "request" "submit"
   | .identityRequired | .nodeUnavailable => NextCall.inspect "node"
   | .noDefaultAgent | .agentUnavailable | .sessionAgentMismatch => NextCall.list "agent"
-  | .mailboxCause => NextCall.list "mailbox"
+  | .questionCause => NextCall.inspect "question"
   | .conflictingActiveRequests | .reissueNotLatest | .notFound | .ambiguous =>
       NextCall.list "session"
   | .reissueParentState | .reissueNotInteractive | .waitTimedOut
@@ -679,6 +671,7 @@ def sessionStopStatus (interruptedARequest : Bool) : SessionStopStatus :=
 
 inductive SessionError where
   | fieldRequired
+  | invalidDid
   | identityRequired
   | notFound
   | ambiguous
@@ -704,6 +697,7 @@ inductive SessionError where
 def sessionErrorCode (error : SessionError) : String :=
   match error with
   | .fieldRequired => "field_required"
+  | .invalidDid => "invalid_did"
   | .identityRequired => "identity_required"
   | .notFound => "session_not_found"
   | .ambiguous => "session_ambiguous"
@@ -725,19 +719,20 @@ def sessionErrorCode (error : SessionError) : String :=
   | .processOwnershipUnverifiable => "process_ownership_unverifiable"
   | .passthrough => "failed"
 
-def sessionNextCall (error : SessionError) : NextCall :=
+def sessionNextCall (error : SessionError) : Option NextCall :=
   match error with
-  | .fieldRequired | .revisionOutOfRange | .forkTurnOutOfRange
-  | .forkMessageNotEditable | .forkChildNotCanonical | .crossAgentForkUnavailable
-  | .passthrough => NextCall.verbHelp "session" "fork"
+  | .passthrough => none
+  | .forkTurnOutOfRange | .forkMessageNotEditable | .forkChildNotCanonical
+  | .crossAgentForkUnavailable => some (NextCall.verbHelp "session" "fork")
+  | .fieldRequired | .invalidDid | .revisionOutOfRange => some (NextCall.resourceHelp "session")
   | .identityRequired | .forkClientMismatch | .remoteNodeUnsupported =>
-      NextCall.inspect "node"
-  | .notFound | .ambiguous | .requesterMismatch => NextCall.list "session"
+      some (NextCall.inspect "node")
+  | .notFound | .ambiguous | .requesterMismatch => some (NextCall.list "session")
   | .invalidDocument | .requesterMissing | .forkRelationshipsIncomplete
-  | .forkRecoveryIntentRequired => NextCall.inspect "session"
+  | .forkRecoveryIntentRequired => some (NextCall.inspect "session")
   | .forkSourceBusy | .resumeBlocked | .processOwnershipUnverifiable =>
-      NextCall.inspect "request"
-  | .agentUnavailable => NextCall.list "agent"
+      some (NextCall.inspect "request")
+  | .agentUnavailable => some (NextCall.list "agent")
 
 /-! ## Skill operations (`operations/skill.rs`) -/
 
@@ -944,9 +939,9 @@ theorem install_repair_blocker_recovery_contract (b : InstallRepairBlocker) :
   · intro call h
     cases b <;> simp [installRepairBlockerNextCall] at h <;> subst h <;> decide
 
-/-- Every `mailboxRecovery` output is a well-formed `NextCall`. -/
-theorem mailbox_recovery_well_formed (e : MailboxError) :
-    (mailboxRecovery e).wellFormed = true := by
+/-- Every `questionRecovery` output is a well-formed `NextCall`. -/
+theorem question_recovery_well_formed (e : QuestionError) :
+    (questionRecovery e).wellFormed = true := by
   cases e <;> decide
 
 /-- Every `mcpServiceRecovery` output is a well-formed `NextCall`. -/
@@ -994,12 +989,25 @@ theorem schema_install_recovery_contract (d : SchemaInstallDecision) :
   · intro call h
     cases d <;> simp [schemaInstallRecovery] at h <;> subst h <;> decide
 
-/-- Every `sessionNextCall` output is a well-formed `NextCall`. -/
+/-- `sessionNextCall` returns `none` iff the error is `.passthrough`, and a
+well-formed `NextCall` for every other variant. -/
 theorem session_next_call_well_formed (e : SessionError) :
-    (sessionNextCall e).wellFormed = true := by
-  cases e <;> decide
+    (sessionNextCall e = none ↔ e = .passthrough) ∧
+    (∀ call, sessionNextCall e = some call → call.wellFormed = true) := by
+  constructor
+  · cases e <;> decide
+  · intro call h
+    cases e <;> simp [sessionNextCall] at h <;> subst h <;> decide
 
-/-- `sessionErrorCode` is non-empty and injective across all 21 variants. -/
+/-- Only fork-specific session errors direct callers to `sessions fork --help`. -/
+theorem session_fork_help_is_only_for_fork_errors (e : SessionError)
+    (h : sessionNextCall e = some (NextCall.verbHelp "session" "fork")) :
+    e = .forkTurnOutOfRange ∨ e = .forkMessageNotEditable ∨
+    e = .forkChildNotCanonical ∨ e = .crossAgentForkUnavailable := by
+  cases e <;> simp [sessionNextCall, NextCall.verbHelp, NextCall.resourceHelp,
+    NextCall.inspect, NextCall.list] at h ⊢
+
+/-- `sessionErrorCode` is non-empty and injective across all 22 variants. -/
 theorem session_error_codes_nonempty_and_unique (a b : SessionError) :
     (sessionErrorCode a ≠ "") ∧ (sessionErrorCode a = sessionErrorCode b → a = b) := by
   cases a <;> cases b <;> decide
@@ -1064,14 +1072,13 @@ theorem missing_target_errors_discover_instead_of_help
     isDiscovery (goalRecovery .sessionMissing) ∧
     isDiscovery (inferenceRecovery .missingBackend d v) ∧
     isDiscovery (inferenceRecovery .missingProfile d v) ∧
-    isDiscovery (mailboxRecovery .itemMissing) ∧
     isDiscovery (agentPermissionRecovery .agentUnavailable) ∧
     isDiscovery (agentPermissionRecovery .nodeUnavailable) ∧
     isDiscovery (requestNextCall .notFound) ∧
     isDiscovery (requestNextCall .nodeUnavailable) ∧
     isDiscovery (requestNextCall .agentUnavailable) ∧
-    isDiscovery (sessionNextCall .notFound) ∧
-    isDiscovery (sessionNextCall .agentUnavailable) ∧
+    ((sessionNextCall .notFound).map (fun c => c.kind == .list || c.kind == .inspect) = some true) ∧
+    ((sessionNextCall .agentUnavailable).map (fun c => c.kind == .list || c.kind == .inspect) = some true) ∧
     isDiscovery (taskRecovery .taskMissing) ∧
     isDiscovery (taskRecovery .agentMissing) ∧
     isDiscovery (taskRecovery .scheduleMissing) ∧

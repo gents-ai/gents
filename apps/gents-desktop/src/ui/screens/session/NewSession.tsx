@@ -1,5 +1,7 @@
 import { cn } from "@gents/ui/lib/utils";
-import { COMPOSER_FIELD } from "./composerField";
+import { useComposerField } from "./composerField";
+import { startsLine } from "@/ui/lib/sendKey";
+import { useSendKey } from "@/ui/preferences";
 import { AttachmentTray, useAttachmentDraft } from "./attachments";
 import { useMemo, useRef, useState } from "react";
 import { composerActions } from "./composerActions";
@@ -9,7 +11,6 @@ import { ChevronDown } from "lucide-react";
 import { RichComposer } from "@gents/ui/conversation";
 import { useApp, useView } from "@/ui/app/AppContext";
 import {
-  useMailboxCause,
   useSelectedNode,
   useSelectedNodeDid,
   useFolderOffered,
@@ -26,7 +27,6 @@ import { AgentPicker } from "@/ui/screens/BehaviorPicker";
 import { agentName } from "@/ui/screens/behavior";
 import { SelectedChatFolder } from "@/ui/screens/ChatFolderPicker";
 import { AccessSentence } from "@/ui/screens/parts";
-import { ReplyingTo } from "@/ui/screens/ReplyingTo";
 import { useMentionMenu } from "@/ui/screens/useMentionMenu";
 import { useSlashMenu } from "@/ui/screens/useSlashMenu";
 import { GoalChip, goalCommand, useGoalMode } from "./goalMode";
@@ -44,7 +44,6 @@ import { KeyTip } from "./KeyTip";
 import { useDraftField } from "@/hooks/draftStore";
 
 export function NewSession() {
-  const mailboxCause = useMailboxCause();
   const selectedNodeDid = useSelectedNodeDid();
   const nodeCount = useShownNodeCount(selectedNodeDid);
   const deployment = useSelectedNode();
@@ -98,11 +97,9 @@ export function NewSession() {
             )}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {mailboxCause
-              ? "Answering a mailbox item; the first message starts its request"
-              : engineer
-                ? "The Engineer builds what you describe on this node: apps, automations and teams of agents. The first message creates the session."
-                : "The first message creates the session automatically"}
+            {engineer
+              ? "The Engineer builds what you describe on this node: apps, automations and teams of agents. The first message creates the session."
+              : "The first message creates the session automatically"}
           </p>
         </div>
       </div>
@@ -171,6 +168,8 @@ function NewSessionComposer() {
     />
   );
   const goalMode = useGoalMode({ draft, setDraft, onSet: setGoal });
+  const sendKey = useSendKey();
+  const composerField = useComposerField();
   const slash = useSlashMenu(
     deployment?.skills ?? [],
     deployment?.contexts.find((c) => c.context_id === agent?.contextId),
@@ -211,7 +210,7 @@ function NewSessionComposer() {
             onEditorStateChange={setField}
             /* a size container, so a long name can't widen the row past the page */
             className="@container/composer text-foreground"
-            fieldProps={COMPOSER_FIELD}
+            fieldProps={composerField}
             value={draft}
             onChange={setDraft}
             onSend={
@@ -235,7 +234,6 @@ function NewSessionComposer() {
                 <GoalChip editing={false} onCancel={goalMode.leave} />
               ) : (
                 <>
-                  <ReplyingTo />
                   {attachments.over && (
                     <p
                       role="status"
@@ -253,6 +251,7 @@ function NewSessionComposer() {
               )
             }
             onKeyDown={(event) => {
+              if (startsLine(event, sendKey, slash.field)) return;
               goalMode.onKeyDown(event);
             }}
             submitLabel={goalMode.mode ? "Set goal" : "Send"}

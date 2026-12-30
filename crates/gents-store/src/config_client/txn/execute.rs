@@ -30,9 +30,45 @@ pub struct ResourceRelationship<'a> {
     pub target_resource: &'a str,
     pub target_doc_id: &'a str,
 }
+
+#[derive(Debug, Clone, Copy)]
+pub struct ActorRelationship<'a> {
+    pub collection: &'a str,
+    pub doc_id: &'a str,
+    pub relation: &'a str,
+    pub actor: &'a identity::Did,
+}
 use super::{graphql, graphql_api_base, retry, ConfigApplyTxn, ConfigClientError, Result};
 #[cfg(feature = "embedded-node")]
 use crate::config_client::write_telemetry::{record_slow_native_statement, ConflictSource};
+
+type IdentifiedRows<'a> = (&'a mut Vec<Value>, Vec<String>);
+
+/// The `collection` rows of `response` with the document each one is, or
+/// nothing when it has none.
+fn identified_rows<'a>(
+    response: &'a mut Value,
+    collection: &str,
+) -> Result<Option<IdentifiedRows<'a>>> {
+    let Some(rows) = response
+        .get_mut("data")
+        .and_then(|data| data.get_mut(collection))
+        .and_then(Value::as_array_mut)
+        .filter(|rows| !rows.is_empty())
+    else {
+        return Ok(None);
+    };
+    let doc_ids = rows
+        .iter()
+        .map(|row| {
+            row["_docID"]
+                .as_str()
+                .map(str::to_owned)
+                .ok_or(ConfigClientError::InvalidOwnerObservation)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(Some((rows, doc_ids)))
+}
 
 impl ConfigApplyTxn<'_> {
     #[cfg(feature = "embedded-node")]
@@ -276,12 +312,12 @@ impl ConfigApplyTxn<'_> {
 
     /// Create a batch of documents using the authenticated client's key and an
     /// application-owned bundled SDL, returning their created `_docID`s in
-    /// input order. Runs a single GraphQL array mutation when embedded and
-    /// uses one signing connection per batch over HTTP.
+    /// input order. Runs one GraphQL array mutation: directly when embedded,
+    /// as one signed statement on one signing connection over HTTP. The
+    /// caller bounds the batch by records and bytes.
     pub async fn execute_client_signed_create_batch(
         &self,
         batch_mutation: &str,
-        single_mutation: &str,
         inputs: Vec<Value>,
         trusted_schema: &str,
     ) -> Result<Vec<String>> {
@@ -296,6 +332,7 @@ impl ConfigApplyTxn<'_> {
             return Err(ConfigClientError::ClientConfigurationUpdateInvalid);
         }
         let collection = schemas[0].name.clone();
+        let expected = inputs.len();
 
         if self.has_pack_interpreter() {
             let mut ids = Vec::with_capacity(inputs.len());
@@ -317,32 +354,45 @@ impl ConfigApplyTxn<'_> {
             let response = self
                 .execute_with_variables(batch_mutation, &json!({ "input": inputs }))
                 .await?;
-            return Ok(crate::graphql::created_doc_ids(&response, &collection)?);
+            return Self::created_batch_ids(&response, &collection, expected);
         };
         #[cfg(not(feature = "embedded-node"))]
         let TxnBackend::Http { endpoint, id, .. } = &self.backend;
-        #[cfg(not(feature = "embedded-node"))]
-        let _ = batch_mutation;
 
         super::super::client_signed_agent::client_signer(endpoint)?;
+        #[cfg(any(test, feature = "test-fixtures"))]
+        super::fault_injection::record_statement(self.operation, batch_mutation);
         self.client_signed_write_dispatched
             .store(true, Ordering::Release);
-        let responses = super::super::client_signed_agent::execute_batch(
+        let response = super::super::client_signed_agent::execute_batch(
             endpoint,
             id,
-            single_mutation,
+            batch_mutation,
             inputs,
             trusted_schema.to_owned(),
             collection.clone(),
         )
         .await?;
-        let mut ids = Vec::with_capacity(responses.len());
-        for response in responses {
-            self.affected_documents
-                .fetch_add(graphql::affected_documents(&response), Ordering::Relaxed);
-            #[cfg(any(test, feature = "test-fixtures"))]
-            after_successful_mutation_for_test(self.operation).await?;
-            ids.push(crate::graphql::created_doc_id(&response, &collection)?);
+        self.affected_documents
+            .fetch_add(graphql::affected_documents(&response), Ordering::Relaxed);
+        #[cfg(any(test, feature = "test-fixtures"))]
+        after_successful_mutation_for_test(self.operation).await?;
+        Self::created_batch_ids(&response, &collection, expected)
+    }
+
+    fn created_batch_ids(
+        response: &Value,
+        collection: &str,
+        expected: usize,
+    ) -> Result<Vec<String>> {
+        let ids = crate::graphql::created_doc_ids(response, collection)?;
+        if ids.len() != expected {
+            return Err(
+                crate::graphql::GraphqlResponseError::MissingCreatedIdentity {
+                    collection: collection.to_owned(),
+                }
+                .into(),
+            );
         }
         Ok(ids)
     }
@@ -560,9 +610,6 @@ impl ConfigApplyTxn<'_> {
         &self,
         links: &[ResourceRelationship<'_>],
     ) -> Result<()> {
-        if links.is_empty() {
-            return Ok(());
-        }
         let mut encoded = Vec::with_capacity(links.len());
         for link in links {
             crate::graphql::validate_collection_identifier(link.collection)?;
@@ -577,6 +624,39 @@ impl ConfigApplyTxn<'_> {
                 target,
             ));
         }
+        self.stage_relationships(encoded).await
+    }
+
+    /// Stage multiple actor relationships in this transaction in one batch,
+    /// through the same request as [`Self::add_resource_relationships`].
+    pub async fn add_actor_relationships(&self, links: &[ActorRelationship<'_>]) -> Result<()> {
+        let mut encoded = Vec::with_capacity(links.len());
+        for link in links {
+            crate::graphql::validate_collection_identifier(link.collection)?;
+            encoded.push((
+                link.collection.to_owned(),
+                link.doc_id.to_owned(),
+                link.relation.to_owned(),
+                link.actor.as_str().to_owned(),
+            ));
+        }
+        self.stage_relationships(encoded).await
+    }
+
+    async fn stage_relationships(
+        &self,
+        encoded: Vec<(String, String, String, String)>,
+    ) -> Result<()> {
+        if encoded.is_empty() {
+            return Ok(());
+        }
+        #[cfg(any(test, feature = "test-fixtures"))]
+        super::fault_injection::record_statement(self.operation, "acp relationships");
+        #[cfg(feature = "embedded-node")]
+        let collections: Vec<String> = encoded
+            .iter()
+            .map(|(collection, ..)| collection.clone())
+            .collect();
         if self.has_pack_interpreter() {
             for (collection, doc_id, relation, target) in &encoded {
                 let relationship = super::pack_interpreter::relationship(
@@ -651,8 +731,7 @@ impl ConfigApplyTxn<'_> {
                 )
                 .await?
                 .map_err(native_relationship_error)?;
-                self.changed_relationships
-                    .store(true, std::sync::atomic::Ordering::Release);
+                self.record_access_change(collections.iter().map(String::as_str));
                 Ok(())
             }
             TxnBackend::Http {
@@ -687,10 +766,11 @@ impl ConfigApplyTxn<'_> {
                     .await?;
                 let status = response.status();
                 if !status.is_success() {
-                    return Err(ConfigClientError::RelationshipStatus {
+                    return Err(ConfigClientError::refused_relationship(
+                        endpoint,
                         status,
-                        body: response.text().await?,
-                    });
+                        response.text().await?,
+                    ));
                 }
                 Ok(())
             }
@@ -875,10 +955,11 @@ impl ConfigApplyTxn<'_> {
                         .await?;
                     let status = response.status();
                     if !status.is_success() {
-                        return Err(ConfigClientError::RelationshipStatus {
+                        return Err(ConfigClientError::refused_relationship(
+                            endpoint,
                             status,
-                            body: response.text().await?,
-                        });
+                            response.text().await?,
+                        ));
                     }
                 }
                 Ok(())
@@ -895,6 +976,20 @@ impl ConfigApplyTxn<'_> {
         target: &identity::Did,
     ) -> Result<()> {
         self.change_document_relationship(collection, doc_id, relation, target.as_str(), false)
+            .await
+    }
+
+    /// A delegated client can withdraw a session share through native ACP.
+    pub async fn delete_session_grant(
+        &self,
+        doc_id: &str,
+        role: gents_protocol::operations::session::SessionAccessRole,
+        subject: &identity::Did,
+    ) -> Result<()> {
+        if !session_grant_removal(self.client_authorization.is_some(), role.as_str()) {
+            return Err(ConfigClientError::TransactionAuthorizationUnsupported);
+        }
+        self.delete_actor_relationship("AgentSession", doc_id, role.as_str(), subject)
             .await
     }
 
@@ -1027,8 +1122,7 @@ impl ConfigApplyTxn<'_> {
                     )
                     .await?
                     .map_err(native_relationship_error)?;
-                    self.changed_relationships
-                        .store(true, std::sync::atomic::Ordering::Release);
+                    self.record_access_change([collection]);
                     if delete {
                         self.record_staged_revocation(
                             crate::config_client::relationship_fence::StagedRevocation {
@@ -1066,10 +1160,11 @@ impl ConfigApplyTxn<'_> {
                 })), id)?.send().await?;
                     let status = response.status();
                     if !status.is_success() {
-                        return Err(ConfigClientError::RelationshipStatus {
+                        return Err(ConfigClientError::refused_relationship(
+                            endpoint,
                             status,
-                            body: response.text().await?,
-                        });
+                            response.text().await?,
+                        ));
                     }
                 }
             }
@@ -1543,6 +1638,72 @@ impl ConfigApplyTxn<'_> {
             .await
     }
 
+    /// Reads what is committed now, as the transaction's actor but outside its
+    /// snapshot, so nothing the read returned is validated at commit. Only a
+    /// fact no later write changes may be read here, such as the document an
+    /// immutable unique key names; a document this transaction staged is not
+    /// seen.
+    ///
+    /// External premise (the pinned DefraDB): a filtered read inside the
+    /// transaction validates the fields it read, and the first write of a field
+    /// its document did not hold yet counts as a change of them.
+    pub async fn run_committed(
+        &self,
+        rendered: &gents_protocol::document_query::Rendered,
+    ) -> Result<Value> {
+        graphql::ensure_query_document(&rendered.document)?;
+        #[cfg(any(test, feature = "test-fixtures"))]
+        super::fault_injection::record_statement(self.operation, &rendered.document);
+        match &self.backend {
+            TxnBackend::Http { endpoint, .. } => {
+                super::super::post_graphql_with_variables(
+                    endpoint,
+                    &rendered.document,
+                    &rendered.variables,
+                )
+                .await
+            }
+            #[cfg(feature = "embedded-node")]
+            TxnBackend::Embedded {
+                node,
+                identity,
+                agent_signer,
+                native_operations,
+                ..
+            } => {
+                let node = Arc::clone(node);
+                let rendered = rendered.clone();
+                let context = self.request_context(identity.clone());
+                let managed_agent = agent_signer.is_some();
+                let operation = self.operation.unwrap_or_default();
+                let response = execute_owned_native(
+                    async move {
+                        super::super::ConfigAccess::execute_local_read(
+                            &node,
+                            &rendered.document,
+                            Some(rendered.variables),
+                            operation,
+                            context,
+                            managed_agent,
+                        )
+                        .await
+                    },
+                    Arc::clone(native_operations),
+                    self.operation,
+                )
+                .await??;
+                if response.has_errors() {
+                    return Err(retry::transaction_storage_failure(
+                        ConfigClientError::EmbeddedGraphqlErrors {
+                            errors: response.errors,
+                        },
+                    ));
+                }
+                Ok(crate::graphql::into_data_envelope(response.data))
+            }
+        }
+    }
+
     /// Execute with typed GraphQL variables. JSON scalar payloads retain
     /// arbitrary keys and nested empty arrays; ordinary nillable list fields
     /// remain the caller's responsibility.
@@ -1646,14 +1807,11 @@ impl ConfigApplyTxn<'_> {
                 }
                 #[cfg(feature = "embedded-node")]
                 TxnBackend::Embedded {
-                    node,
-                    handle,
                     identity,
-                    native_operations,
                     agent_signer,
+                    ..
                 } => {
                     let started = Instant::now();
-                    let node = Arc::clone(node);
                     let context = self.request_context(identity.clone());
                     let context = if is_mutation(document, Some(variables))? {
                         context.with_dac_bypass_denied()
@@ -1662,26 +1820,15 @@ impl ConfigApplyTxn<'_> {
                     } else {
                         context
                     };
-                    let request = QueryRequest::new(document)
-                        .with_variables(variables.clone())
-                        .with_identity(identity.clone())
-                        .with_context(context);
-                    let handle = handle.clone();
-                    let agent_signer = agent_signer.as_deref().cloned();
-                    let result = execute_owned_native(
-                        async move {
-                            match agent_signer {
-                                Some(signer) => {
-                                    node.execute_request_in_txn(signer.attach(request), &handle)
-                                        .await
-                                }
-                                None => node.execute_request_in_txn(request, &handle).await,
-                            }
-                        },
-                        Arc::clone(native_operations),
-                        self.operation,
-                    )
-                    .await;
+                    let result = self
+                        .request_in_txn(
+                            document,
+                            Some(variables.clone()),
+                            identity.clone(),
+                            context,
+                            agent_signer.as_deref().cloned(),
+                        )
+                        .await;
                     record_slow_native_statement(
                         self.operation,
                         "execute",
@@ -1712,6 +1859,94 @@ impl ConfigApplyTxn<'_> {
         })
     }
 
+    /// The relationships committed on a document, read as this transaction's
+    /// actor, which must own the document or manage its relations. The read
+    /// is outside this transaction's snapshot: relationships it staged are not
+    /// listed. Embedded only.
+    #[cfg(feature = "embedded-node")]
+    pub async fn committed_document_relationships(
+        &self,
+        collection: &str,
+        doc_id: &str,
+    ) -> Result<Vec<acp::DocumentRelationship>> {
+        crate::graphql::validate_collection_identifier(collection)?;
+        let TxnBackend::Embedded { node, identity, .. } = &self.backend else {
+            return Err(ConfigClientError::OwnerObservationRequiresEmbedded);
+        };
+        let actor = identity
+            .clone()
+            .ok_or(ConfigClientError::RelationshipActorRequired)?;
+        node.list_dac_relationships_as(&self.request_context(Some(actor)), collection, doc_id)
+            .await
+            .map_err(|error| ConfigClientError::Node(Box::new(error)))
+    }
+
+    /// Runs one document in this embedded transaction, reading the sessions its
+    /// rows are filed under in the same transaction.
+    #[cfg(feature = "embedded-node")]
+    async fn request_in_txn(
+        &self,
+        document: &str,
+        variables: Option<Value>,
+        identity: Option<identity::Did>,
+        context: defra_core::RequestContext,
+        agent_signer: Option<crate::identity::ManagedAgentSigner>,
+    ) -> Result<defra_node::QueryResponse> {
+        let TxnBackend::Embedded {
+            node,
+            handle,
+            native_operations,
+            ..
+        } = &self.backend
+        else {
+            return Err(ConfigClientError::EmbeddedAccessRequired);
+        };
+        let send = |document: &str, variables: Option<Value>| {
+            let mut request = QueryRequest::new(document)
+                .with_identity(identity.clone())
+                .with_context(context.clone());
+            if let Some(variables) = variables {
+                request = request.with_variables(variables);
+            }
+            let node = Arc::clone(node);
+            let handle = handle.clone();
+            let agent_signer = agent_signer.clone();
+            execute_owned_native(
+                async move {
+                    match agent_signer {
+                        Some(signer) => {
+                            node.execute_request_in_txn(signer.attach(request), &handle)
+                                .await
+                        }
+                        None => node.execute_request_in_txn(request, &handle).await,
+                    }
+                },
+                Arc::clone(native_operations),
+                self.operation,
+            )
+        };
+        let mut response = send(document, variables).await?;
+        if let (false, Some(data)) = (response.has_errors(), response.data.as_mut()) {
+            let sessions = |variables| {
+                let read = send(crate::filed_session::SESSIONS, Some(variables));
+                async move {
+                    let answer = read.await.map_err(Err)?;
+                    if answer.has_errors() {
+                        Err(Ok(answer.errors))
+                    } else {
+                        Ok(answer.data)
+                    }
+                }
+            };
+            match crate::filed_session::attach(document, data, sessions).await {
+                Ok(()) => {}
+                Err(Ok(errors)) => response.errors = errors,
+                Err(Err(error)) => return Err(error),
+            }
+        }
+        Ok(response)
+    }
+
     /// Observes authenticated owners for known live documents in this exact
     /// transaction. Unknown owners cannot certify absence or completeness.
     pub async fn document_owners(
@@ -1734,6 +1969,102 @@ impl ConfigApplyTxn<'_> {
         };
         self.observe_document_owners(collection, doc_ids, Some(actor))
             .await
+    }
+
+    /// The documents among `doc_ids` this transaction's actor created. A
+    /// transaction without an actor reads only documents nobody owns, so all
+    /// of them count as its own.
+    pub async fn documents_owned_by_actor(
+        &self,
+        collection: &str,
+        doc_ids: &[String],
+    ) -> Result<rapidhash::RapidHashSet<String>> {
+        let Some(actor) = self.actor_did() else {
+            return Ok(doc_ids.iter().cloned().collect());
+        };
+        let mut owned = rapidhash::RapidHashSet::default();
+        for batch in doc_ids.chunks(query::owners::MAX_OWNER_OBSERVATIONS) {
+            owned.extend(
+                self.document_owners(collection, batch)
+                    .await?
+                    .into_iter()
+                    .filter(|observed| {
+                        observed.owner.as_ref().map(identity::Did::as_str) == Some(actor)
+                    })
+                    .map(|observed| observed.doc_id),
+            );
+        }
+        Ok(owned)
+    }
+
+    /// Drops from `response`'s `collection` rows, before any of them is
+    /// decoded, those [`Self::documents_owned_by_actor`] does not count as this
+    /// transaction's own: another creator's row only names the identifiers it
+    /// carries. Each row must select `_docID`.
+    pub async fn retain_rows_owned_by_actor(
+        &self,
+        response: &mut Value,
+        collection: &str,
+    ) -> Result<()> {
+        let Some((rows, doc_ids)) = identified_rows(response, collection)? else {
+            return Ok(());
+        };
+        let owned = self.documents_owned_by_actor(collection, &doc_ids).await?;
+        rows.retain(|row| row["_docID"].as_str().is_some_and(|id| owned.contains(id)));
+        Ok(())
+    }
+
+    /// Who created each of `doc_ids` this transaction reads: the owner it
+    /// observes or, where it observes none, the signer of the document's
+    /// creation. DefraDB tells a client only whether it owns a document
+    /// itself, so a client learns another creator from that signature. A
+    /// document whose creator is unknown is absent.
+    pub async fn document_creators(
+        &self,
+        collection: &str,
+        doc_ids: &[String],
+    ) -> Result<rapidhash::RapidHashMap<String, String>> {
+        let mut creators = rapidhash::RapidHashMap::default();
+        let mut unobserved = Vec::new();
+        if self.actor_did().is_some() {
+            for batch in doc_ids.chunks(query::owners::MAX_OWNER_OBSERVATIONS) {
+                for observed in self.document_owners(collection, batch).await? {
+                    match observed.owner {
+                        _ if !observed.visible => {}
+                        Some(owner) => {
+                            creators.insert(observed.doc_id, owner.as_str().to_owned());
+                        }
+                        None => unobserved.push(observed.doc_id),
+                    }
+                }
+            }
+        } else {
+            unobserved.extend_from_slice(doc_ids);
+        }
+        creators.extend(crate::provenance::document_creators(self, &unobserved).await?);
+        Ok(creators)
+    }
+
+    /// Drops from `response`'s `collection` rows, before any of them is
+    /// decoded, those [`Self::document_creators`] does not attribute to one of
+    /// `creators`. Each row must select `_docID`.
+    pub async fn retain_rows_created_by(
+        &self,
+        response: &mut Value,
+        collection: &str,
+        creators: &[&str],
+    ) -> Result<()> {
+        let Some((rows, doc_ids)) = identified_rows(response, collection)? else {
+            return Ok(());
+        };
+        let created = self.document_creators(collection, &doc_ids).await?;
+        rows.retain(|row| {
+            row["_docID"]
+                .as_str()
+                .and_then(|id| created.get(id))
+                .is_some_and(|creator| creators.contains(&creator.as_str()))
+        });
+        Ok(())
     }
 
     /// Checks a separately authenticated reader against known documents in this
@@ -2006,42 +2337,14 @@ impl ConfigApplyTxn<'_> {
         identity: Option<identity::Did>,
         agent_signer: Option<crate::identity::ManagedAgentSigner>,
     ) -> Result<defra_node::QueryResponse> {
-        let TxnBackend::Embedded {
-            node,
-            handle,
-            native_operations,
-            ..
-        } = &self.backend
-        else {
-            return Err(ConfigClientError::EmbeddedAccessRequired);
-        };
         let started = Instant::now();
-        let node = Arc::clone(node);
         let mut context = self.request_context(identity.clone());
         if is_mutation(document, variables.as_ref())? {
             context = context.with_dac_bypass_denied();
         }
-        let mut request = QueryRequest::new(document)
-            .with_identity(identity)
-            .with_context(context);
-        if let Some(variables) = variables {
-            request = request.with_variables(variables);
-        }
-        let handle = handle.clone();
-        let result = execute_owned_native(
-            async move {
-                match agent_signer {
-                    Some(signer) => {
-                        node.execute_request_in_txn(signer.attach(request), &handle)
-                            .await
-                    }
-                    None => node.execute_request_in_txn(request, &handle).await,
-                }
-            },
-            Arc::clone(native_operations),
-            self.operation,
-        )
-        .await;
+        let result = self
+            .request_in_txn(document, variables, identity, context, agent_signer)
+            .await;
         record_slow_native_statement(self.operation, "execute", document, started.elapsed());
         let response = result?;
         if response.is_transaction_conflict() {
@@ -2140,7 +2443,7 @@ fn is_mutation(document: &str, variables: Option<&Value>) -> Result<bool> {
 }
 
 #[cfg(feature = "embedded-node")]
-fn native_observation_error(error: defra_node::Error) -> ConfigClientError {
+pub(super) fn native_observation_error(error: defra_node::Error) -> ConfigClientError {
     if retry::is_native_conflict(&error) {
         return retry::transaction_conflict(ConflictSource::TypedError);
     }
@@ -2153,10 +2456,10 @@ fn native_observation_error(error: defra_node::Error) -> ConfigClientError {
     }
 }
 
-/// External premise: DefraDB refuses a relationship change by an actor that
-/// neither owns the document nor manages the relation with `acp::Error::NotOwner`
-/// or `acp::Error::NotManager`, on the node's own store and when staging for an
-/// external provider alike.
+/// External premise: DefraDB refuses a relationship change or gated link create
+/// by an actor without authority with `acp::Error::NotOwner`,
+/// `acp::Error::NotManager`, or `acp::Error::LinkNotAuthorized`, on the node's
+/// own store and when staging for an external provider alike.
 #[cfg(feature = "embedded-node")]
 pub(super) fn native_relationship_error(error: defra_node::Error) -> ConfigClientError {
     match error {
@@ -2286,4 +2589,16 @@ mod owner_registration_model_tests {
             .ok()
         });
     }
+}
+
+fn session_grant_removal(delegated_user: bool, relation: &str) -> bool {
+    delegated_user
+        && gents_protocol::operations::session::SessionAccessRole::parse(relation).is_some()
+}
+
+#[test]
+fn generated_session_grant_removal_matches_custody_policy() {
+    gents_lean_vocab::families::session_custody_session_grant::replay(|case| {
+        session_grant_removal(case.delegated_user, &case.relation)
+    });
 }

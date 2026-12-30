@@ -18,7 +18,7 @@ import { keysHere, otherWith, useCommands, type Command } from "@/ui/commands/co
 import { chordKeys, chordText, useChosenKeys, type Chord } from "@/ui/commands/keys";
 import { queryWords } from "@/ui/lib/search";
 import { SEARCH_FIELD } from "@/ui/lib/textAssist";
-import { isOn, preferences, usePreferences } from "@/ui/preferences";
+import { isOn, preferences, usePreferences, useSendKey } from "@/ui/preferences";
 import { Group } from "@/ui/screens/agent/rows";
 import { COMMAND_GROUPS, fixedKeys } from "@/ui/screens/fixedKeys";
 import { Hint } from "@/ui/screens/Hint";
@@ -52,6 +52,7 @@ export function ShortcutsPanel() {
   const flags = usePreferences((p) => p.flags);
   const [query, setQuery] = useState("");
   const [changedOnly, setChangedOnly] = useState(false);
+  const sendKey = useSendKey();
   /* finding by pressing a key: waiting for one, then the one pressed */
   const [waiting, setWaiting] = useState(false);
   const [pressed, setPressed] = useState<Chord | null>(null);
@@ -82,7 +83,7 @@ export function ShortcutsPanel() {
     title,
     commands: commands.filter((c) => c.group === title && shows(c)),
   })).filter((group) => group.commands.length > 0);
-  const fixed = fixedKeys()
+  const fixed = fixedKeys(sendKey)
     .map(({ title, rows }) => ({
       title,
       rows: rows.filter(([keys, does]) =>

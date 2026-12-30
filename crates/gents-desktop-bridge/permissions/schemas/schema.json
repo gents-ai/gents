@@ -1075,42 +1075,6 @@
           "markdownDescription": "Denies the desktop_list_mcp_services_with_health command without any pre-configured scope."
         },
         {
-          "description": "Enables the desktop_mailbox_dismiss command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-desktop-mailbox-dismiss",
-          "markdownDescription": "Enables the desktop_mailbox_dismiss command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the desktop_mailbox_dismiss command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-desktop-mailbox-dismiss",
-          "markdownDescription": "Denies the desktop_mailbox_dismiss command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the desktop_mailbox_observe command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-desktop-mailbox-observe",
-          "markdownDescription": "Enables the desktop_mailbox_observe command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the desktop_mailbox_observe command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-desktop-mailbox-observe",
-          "markdownDescription": "Denies the desktop_mailbox_observe command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the desktop_mailbox_start_request command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-desktop-mailbox-start-request",
-          "markdownDescription": "Enables the desktop_mailbox_start_request command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the desktop_mailbox_start_request command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-desktop-mailbox-start-request",
-          "markdownDescription": "Denies the desktop_mailbox_start_request command without any pre-configured scope."
-        },
-        {
           "description": "Enables the desktop_managed_server_enroll command without any pre-configured scope.",
           "type": "string",
           "const": "allow-desktop-managed-server-enroll",
@@ -1711,6 +1675,18 @@
           "markdownDescription": "Denies the desktop_provider_usage_read command without any pre-configured scope."
         },
         {
+          "description": "Enables the desktop_question_observe command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-question-observe",
+          "markdownDescription": "Enables the desktop_question_observe command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_question_observe command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-question-observe",
+          "markdownDescription": "Denies the desktop_question_observe command without any pre-configured scope."
+        },
+        {
           "description": "Enables the desktop_request_attachments command without any pre-configured scope.",
           "type": "string",
           "const": "allow-desktop-request-attachments",
@@ -1925,6 +1901,18 @@
           "type": "string",
           "const": "deny-desktop-session-live-delta",
           "markdownDescription": "Denies the desktop_session_live_delta command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the desktop_session_outline command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-session-outline",
+          "markdownDescription": "Enables the desktop_session_outline command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_session_outline command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-session-outline",
+          "markdownDescription": "Denies the desktop_session_outline command without any pre-configured scope."
         },
         {
           "description": "Enables the desktop_session_provenance command without any pre-configured scope.",
@@ -2365,10 +2353,10 @@
           "markdownDescription": "Client start/shutdown, selected-agent, runtime reconnect, client reset, and application quit\n#### This permission set includes:\n\n- `allow-desktop-client-start`\n- `allow-desktop-client-shutdown`\n- `allow-desktop-set-selected-node`\n- `allow-desktop-node-reconnect`\n- `allow-desktop-app-quit`\n- `allow-desktop-client-reset`"
         },
         {
-          "description": "Session/conversation snapshot, live-delta and selected attachment reads\n#### This permission set includes:\n\n- `allow-desktop-session-snapshot`\n- `allow-desktop-attachment-read`\n- `allow-desktop-request-attachments`\n- `allow-desktop-session-context-details`\n- `allow-desktop-session-live-delta`\n- `allow-desktop-session-rows`\n- `allow-desktop-tool-file-changes`\n- `allow-desktop-session-review`\n- `allow-desktop-session-goal`",
+          "description": "Session/conversation snapshot, live-delta, question and selected attachment reads\n#### This permission set includes:\n\n- `allow-desktop-session-snapshot`\n- `allow-desktop-attachment-read`\n- `allow-desktop-request-attachments`\n- `allow-desktop-session-context-details`\n- `allow-desktop-session-live-delta`\n- `allow-desktop-session-rows`\n- `allow-desktop-session-outline`\n- `allow-desktop-tool-file-changes`\n- `allow-desktop-session-review`\n- `allow-desktop-session-goal`\n- `allow-desktop-question-observe`",
           "type": "string",
           "const": "session-read",
-          "markdownDescription": "Session/conversation snapshot, live-delta and selected attachment reads\n#### This permission set includes:\n\n- `allow-desktop-session-snapshot`\n- `allow-desktop-attachment-read`\n- `allow-desktop-request-attachments`\n- `allow-desktop-session-context-details`\n- `allow-desktop-session-live-delta`\n- `allow-desktop-session-rows`\n- `allow-desktop-tool-file-changes`\n- `allow-desktop-session-review`\n- `allow-desktop-session-goal`"
+          "markdownDescription": "Session/conversation snapshot, live-delta, question and selected attachment reads\n#### This permission set includes:\n\n- `allow-desktop-session-snapshot`\n- `allow-desktop-attachment-read`\n- `allow-desktop-request-attachments`\n- `allow-desktop-session-context-details`\n- `allow-desktop-session-live-delta`\n- `allow-desktop-session-rows`\n- `allow-desktop-session-outline`\n- `allow-desktop-tool-file-changes`\n- `allow-desktop-session-review`\n- `allow-desktop-session-goal`\n- `allow-desktop-question-observe`"
         },
         {
           "description": "Explicit selected-session hydration retry\n#### This permission set includes:\n\n- `allow-desktop-session-reload`",
@@ -2393,18 +2381,6 @@
           "type": "string",
           "const": "chat-write",
           "markdownDescription": "Chat submission, branching, rename and archive\n#### This permission set includes:\n\n- `allow-desktop-chat-send`\n- `allow-desktop-pending-queue-edit`\n- `allow-desktop-pending-message-steer`\n- `allow-desktop-goal-control`\n- `allow-desktop-goal-submission-recover`\n- `allow-desktop-goal-submission-resume`\n- `allow-desktop-goal-submission-acknowledge`\n- `allow-desktop-submission-withdraw`\n- `allow-desktop-session-fork-before-message`\n- `allow-desktop-session-rename`\n- `allow-desktop-session-archive`"
-        },
-        {
-          "description": "Owner-scoped mailbox envelope reads\n#### This permission set includes:\n\n- `allow-desktop-mailbox-observe`",
-          "type": "string",
-          "const": "mailbox-read",
-          "markdownDescription": "Owner-scoped mailbox envelope reads\n#### This permission set includes:\n\n- `allow-desktop-mailbox-observe`"
-        },
-        {
-          "description": "Start or dismiss owner-scoped mailbox actions\n#### This permission set includes:\n\n- `allow-desktop-mailbox-start-request`\n- `allow-desktop-mailbox-dismiss`",
-          "type": "string",
-          "const": "mailbox-control",
-          "markdownDescription": "Start or dismiss owner-scoped mailbox actions\n#### This permission set includes:\n\n- `allow-desktop-mailbox-start-request`\n- `allow-desktop-mailbox-dismiss`"
         },
         {
           "description": "Request retry\n#### This permission set includes:\n\n- `allow-desktop-request-retry`",
@@ -2539,10 +2515,10 @@
           "markdownDescription": "Debug-only native E2E commands\n#### This permission set includes:\n\n- `allow-desktop-native-e2e-config`\n- `allow-desktop-native-e2e-status`"
         },
         {
-          "description": "Full Gents Desktop production surface (excludes native-e2e)\n#### This permission set includes:\n\n- `default`\n- `session-read`\n- `session-control`\n- `review-control`\n- `trace-read`\n- `chat-write`\n- `mailbox-read`\n- `mailbox-control`\n- `resend-control`\n- `fleet-read`\n- `workspace-read`\n- `fleet-admin`\n- `operations-read`\n- `interrupt-control`\n- `config-write`\n- `provider-accounts-read`\n- `tasks`\n- `external-links`\n- `packs-read`\n- `packs-admin`\n- `ux-plugins-read`\n- `ux-plugins-call`\n- `eval-read`\n- `eval-control`\n- `allowed-dirs-read`\n- `allowed-dirs-admin`\n- `workspace-permissions-read`\n- `workspace-permissions-admin`",
+          "description": "Full Gents Desktop production surface (excludes native-e2e)\n#### This permission set includes:\n\n- `default`\n- `session-read`\n- `session-control`\n- `review-control`\n- `trace-read`\n- `chat-write`\n- `resend-control`\n- `fleet-read`\n- `workspace-read`\n- `fleet-admin`\n- `operations-read`\n- `interrupt-control`\n- `config-write`\n- `provider-accounts-read`\n- `tasks`\n- `external-links`\n- `packs-read`\n- `packs-admin`\n- `ux-plugins-read`\n- `ux-plugins-call`\n- `eval-read`\n- `eval-control`\n- `allowed-dirs-read`\n- `allowed-dirs-admin`\n- `workspace-permissions-read`\n- `workspace-permissions-admin`",
           "type": "string",
           "const": "full",
-          "markdownDescription": "Full Gents Desktop production surface (excludes native-e2e)\n#### This permission set includes:\n\n- `default`\n- `session-read`\n- `session-control`\n- `review-control`\n- `trace-read`\n- `chat-write`\n- `mailbox-read`\n- `mailbox-control`\n- `resend-control`\n- `fleet-read`\n- `workspace-read`\n- `fleet-admin`\n- `operations-read`\n- `interrupt-control`\n- `config-write`\n- `provider-accounts-read`\n- `tasks`\n- `external-links`\n- `packs-read`\n- `packs-admin`\n- `ux-plugins-read`\n- `ux-plugins-call`\n- `eval-read`\n- `eval-control`\n- `allowed-dirs-read`\n- `allowed-dirs-admin`\n- `workspace-permissions-read`\n- `workspace-permissions-admin`"
+          "markdownDescription": "Full Gents Desktop production surface (excludes native-e2e)\n#### This permission set includes:\n\n- `default`\n- `session-read`\n- `session-control`\n- `review-control`\n- `trace-read`\n- `chat-write`\n- `resend-control`\n- `fleet-read`\n- `workspace-read`\n- `fleet-admin`\n- `operations-read`\n- `interrupt-control`\n- `config-write`\n- `provider-accounts-read`\n- `tasks`\n- `external-links`\n- `packs-read`\n- `packs-admin`\n- `ux-plugins-read`\n- `ux-plugins-call`\n- `eval-read`\n- `eval-control`\n- `allowed-dirs-read`\n- `allowed-dirs-admin`\n- `workspace-permissions-read`\n- `workspace-permissions-admin`"
         }
       ]
     }

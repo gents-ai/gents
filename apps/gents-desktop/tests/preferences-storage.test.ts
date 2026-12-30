@@ -19,6 +19,9 @@ const defaults: Preferences = {
   reduceMotion: "system",
   codeThemes: { light: "pierre-light", dark: "pierre-dark" },
   codeSize: 12,
+  wrapCode: false,
+  chatWidth: "standard",
+  timeFormat: "system",
   nav: "hover",
   navHidden: false,
   navCollapsed: "hover",
@@ -26,13 +29,16 @@ const defaults: Preferences = {
   zoom: 1,
   sentTurn: "follow",
   followUp: "steer",
+  sendKey: "enter",
+  spelling: true,
+  keepAwake: true,
   pinnedSessions: [],
   flags: {},
   navLayout: { order: [], shown: {} },
   openOn: null,
   hiddenNodes: [],
   hiddenAgents: [],
-  notify: { finished: true, failed: true, question: true, mailbox: true },
+  notify: { finished: true, failed: true },
   notifyMinSeconds: 0,
   notifyOffered: false,
   pluginNotify: [],
@@ -82,6 +88,9 @@ describe("preferences read back from storage", () => {
       reduceMotion: "system",
       codeThemes: { light: "pierre-light", dark: "pierre-dark" },
       codeSize: 12,
+      wrapCode: false,
+      chatWidth: "standard",
+      timeFormat: "system",
       nav: "collapsed",
       navHidden: false,
       navCollapsed: "hover",
@@ -89,13 +98,16 @@ describe("preferences read back from storage", () => {
       zoom: 1,
       sentTurn: "follow",
       followUp: "steer",
+      sendKey: "enter",
+      spelling: true,
+      keepAwake: true,
       pinnedSessions: [],
       flags: {},
       navLayout: { order: [], shown: {} },
       openOn: null,
       hiddenNodes: [],
       hiddenAgents: [],
-      notify: { finished: true, failed: true, question: true, mailbox: true },
+      notify: { finished: true, failed: true },
       notifyMinSeconds: 0,
       notifyOffered: false,
       pluginNotify: [],
@@ -111,6 +123,28 @@ describe("preferences read back from storage", () => {
     expect(restorePreferences({ sentTurn: "top" }, defaults).sentTurn).toBe("follow");
     expect(restorePreferences({ followUp: "queue" }, defaults).followUp).toBe("queue");
     expect(restorePreferences({ followUp: "later" }, defaults).followUp).toBe("steer");
+    const chosen = {
+      sendKey: "mod",
+      spelling: false,
+      keepAwake: false,
+      chatWidth: "wide",
+      timeFormat: "24",
+      wrapCode: true,
+    };
+    expect(restorePreferences(chosen, defaults)).toMatchObject(chosen);
+    expect(
+      restorePreferences(
+        {
+          sendKey: "tab",
+          spelling: 1,
+          keepAwake: "on",
+          chatWidth: 900,
+          timeFormat: 24,
+          wrapCode: null,
+        },
+        defaults,
+      ),
+    ).toEqual(defaults);
     expect(restorePreferences({ notifyOffered: true }, defaults).notifyOffered).toBe(
       true,
     );
@@ -255,26 +289,14 @@ describe("list views read back from storage", () => {
     });
   });
 
-  it("discards obsolete per-list node picks and mailbox kinds, keeping the mailbox tab", () => {
+  it("discards obsolete per-list node picks", () => {
     expect(
       restoreListViews({
         sessionNodes: ["a"],
-        mailboxNodes: ["b"],
-        mailboxKinds: ["failed", 1],
-        mailboxTab: "wrong",
-        mailboxOpen: { nodeDid: null, itemId: "kept", at: 0, where: "/mailbox" },
-        mailboxQuery: "kept",
       }),
     ).toEqual({
       sessionFilter: emptyFilter,
       recentFilter: recentDefault,
-      mailboxTab: "wrong",
-      mailboxOpen: null,
-      mailboxQuery: null,
     });
-  });
-
-  it("restores an unknown mailbox tab as all of it", () => {
-    expect(restoreListViews({ mailboxTab: "someday" }).mailboxTab).toBe("all");
   });
 });

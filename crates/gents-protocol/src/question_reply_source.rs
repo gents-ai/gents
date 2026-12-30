@@ -1,10 +1,10 @@
-/// Identify a question reply from the request's recorded source and evidence.
-/// Legacy requests have no answer evidence and require an observed question.
+/// Identify a question reply from the request's recorded source and its
+/// signed evidence (Lean `ClientShell.QuestionReply.source`): a reply answers
+/// the question both name, and a request without evidence answers nothing.
 pub fn question_reply_source<'a>(
     person: bool,
     request_source: Option<&'a str>,
     evidence_source: Option<&str>,
-    observed_question: bool,
 ) -> Option<&'a str> {
     if !person {
         return None;
@@ -13,7 +13,6 @@ pub fn question_reply_source<'a>(
         (Some(request), Some(evidence)) if !request.is_empty() && request == evidence => {
             Some(request)
         }
-        (Some(request), None) if !request.is_empty() && observed_question => Some(request),
         _ => None,
     }
 }
@@ -28,7 +27,6 @@ mod conformance {
                     i.person,
                     i.request_source.as_deref(),
                     i.evidence_source.as_deref(),
-                    i.observed_question,
                 )
                 .map(str::to_owned),
             }

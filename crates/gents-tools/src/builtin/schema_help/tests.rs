@@ -705,6 +705,39 @@ async fn schema_recovery_help_and_grant_are_independent_of_config() {
             .await
             .is_ok());
     }
+    for missing_intent in [
+        json!({"argv":["collection","get"],"target_id":"Missing"}),
+        json!({"argv":["collection","preview","update"],"target_id":"Missing","options":{"patch":[{"op":"add","path":"/Missing/Fields/-","value":{"Name":"x","Kind":"String"}}]}}),
+        json!({"argv":["collection","preview","empty"],"target_id":"Missing"}),
+        json!({"argv":["collection","preview","remove"],"target_id":"Missing"}),
+    ] {
+        let error = call_raw(&tool, missing_intent.clone()).await.unwrap_err();
+        let body: Value = serde_json::from_str(&error).unwrap();
+        let msg = body["error"].as_str().unwrap();
+        assert!(
+            msg.contains("Missing") && msg.contains("not found"),
+            "{missing_intent}: {body}"
+        );
+        assert_eq!(
+            body["recovery"]["args"],
+            json!({"argv": ["schema", "collection", "list"]}),
+            "{missing_intent}: {body}"
+        );
+        assert!(call_raw(&tool, body["recovery"]["args"].clone())
+            .await
+            .is_ok());
+    }
+    let unknown_inventory_msg = collection_not_found_message("Missing", None);
+    assert!(
+        unknown_inventory_msg.contains("Missing")
+            && !unknown_inventory_msg.contains("no application collections are installed"),
+        "{unknown_inventory_msg}"
+    );
+    let truncated_msg = collection_not_found_message("Missing", Some((&["Alpha".to_owned()], 3)));
+    assert!(
+        truncated_msg.contains("Alpha") && truncated_msg.contains("(and 3 more)"),
+        "{truncated_msg}"
+    );
     let selection = ResolvedToolSelection {
         enable_self_config: true,
         self_config_categories: Some(vec!["automation".into()]),
@@ -2226,5 +2259,79 @@ async fn schema_read_only_aliases_execute_while_mutations_stay_strict() {
         );
     }
 
+    node.shutdown().await.unwrap();
+}
+
+#[nuclei::test]
+async fn collection_preview_remove_detects_soft_deleted_tombstones_and_arrays_help_documents_null_coercion(
+) {
+    let db = node().await;
+    let node = db.node.clone();
+    let tool = SchemaTool::new(node.clone());
+    let arrays_help = call_raw(&tool, json!({"argv": ["help", "fields", "arrays"]}))
+        .await
+        .unwrap();
+    assert!(
+        arrays_help.contains("[]") && arrays_help.contains("null"),
+        "arrays help should document empty array -> null coercion: {arrays_help}"
+    );
+
+    apply(
+        &tool,
+        json!({"argv":["collection","create"],"options":{"sdl":"type TombstoneProbe { title: String }"}}),
+    )
+    .await;
+    let created = ConfigAccess::write_local(
+        &node,
+        "schema_test.tombstone_seed",
+        r#"mutation { create_TombstoneProbe(input: {title: "gone"}) { _docID } }"#,
+    )
+    .await
+    .unwrap();
+    let doc_id = created["data"]["create_TombstoneProbe"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    ConfigAccess::write_local(
+        &node,
+        "schema_test.tombstone_delete",
+        &format!(
+            r#"mutation {{ delete_TombstoneProbe(docID: "{}") {{ _docID }} }}"#,
+            gents_store::graphql::escape_graphql_string(&doc_id)
+        ),
+    )
+    .await
+    .unwrap();
+
+    let refused = refusal(
+        &tool,
+        json!({"argv":["collection","preview","remove","TombstoneProbe"]}),
+    )
+    .await;
+    assert!(
+        refused["error"].as_str().unwrap().contains("tombstone"),
+        "{refused}"
+    );
+    assert_eq!(
+        refused["recovery"]["args"]["argv"],
+        json!(["schema", "collection", "preview", "empty", "TombstoneProbe"]),
+        "{refused}"
+    );
+
+    let empty_preview = call(&tool, refused["recovery"]["args"].clone()).await;
+    assert_eq!(empty_preview["loss"]["documents"], 1, "{empty_preview}");
+    assert_eq!(
+        empty_preview["loss"]["deleted_documents"], 1,
+        "{empty_preview}"
+    );
+    call(&tool, empty_preview["next_call"]["args"].clone()).await;
+
+    let remove_preview = call(
+        &tool,
+        json!({"argv":["collection","preview","remove","TombstoneProbe"]}),
+    )
+    .await;
+    let removed = call(&tool, remove_preview["next_call"]["args"].clone()).await;
+    assert_eq!(removed["result"]["removed"], json!(true), "{removed}");
     node.shutdown().await.unwrap();
 }

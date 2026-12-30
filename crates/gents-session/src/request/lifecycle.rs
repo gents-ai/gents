@@ -393,8 +393,14 @@ pub enum ClaimOutcome {
 pub(crate) enum ClaimAdmissionError {
     #[error("request authorization denied")]
     AuthorizationDenied,
-    #[error("mailbox reply {item_id} rejected: {reason}")]
-    MailboxReplyRejected { item_id: String, reason: String },
+    /// An owner refused the request it is the source of, as data: the owner,
+    /// its document and the reason (Lean `Hooks.Refusal.refused`).
+    #[error("{owner} {subject} refused this request: {reason}")]
+    Refused {
+        owner: &'static str,
+        subject: String,
+        reason: String,
+    },
     #[error("session {session_id} requester scope mismatch: {reason}")]
     SessionScopeMismatch { session_id: String, reason: String },
     #[error(

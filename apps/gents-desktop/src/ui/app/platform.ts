@@ -19,6 +19,7 @@ import {
   followZoom,
   preferences,
 } from "@/ui/preferences";
+import { followScrollbarStyle } from "@/ui/lib/scrollbar";
 import { onZoomKeys, type ZoomAction } from "@/ui/lib/zoom";
 
 export function usePlatformSetup() {
@@ -35,6 +36,7 @@ export function usePlatformSetup() {
     void startNativeSimulatorE2e();
   }, []);
   useEffect(() => followOtherWindows(), []);
+  useEffect(() => followScrollbarStyle(), []);
   useEffect(() => {
     if (!inNativeShell()) return;
     const step = (action: ZoomAction) => preferences.zoom(action);
@@ -52,7 +54,6 @@ export function usePlatformSetup() {
 const TITLES: Partial<Record<Route["name"], string>> = {
   sessions: "Sessions",
   agents: "Nodes",
-  mailbox: "Mailbox",
   automations: "Automations",
   packs: "Packs",
 };

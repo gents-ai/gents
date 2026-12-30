@@ -216,6 +216,18 @@ theorem attachment_singleton_binds_content (a b : AttachmentReference)
 
 theorem empty_attachments_keep_existing_framing : attachmentFields [] = [] := rfl
 
+structure QuestionResponseInput where
+  optionIds : List String := []
+  freeText : Option String := none
+  skip : Bool := false
+  deriving DecidableEq, Repr
+
+structure QuestionReplyInput where
+  sourceDocId : String
+  questionHash : String
+  answer : QuestionResponseInput
+  deriving DecidableEq, Repr
+
 structure RequestInput where
   selectedSkillIds : List String := []
   cwd : Option String := none
@@ -225,6 +237,7 @@ structure RequestInput where
   capturedContext : List CapturedContext := []
   attachments : List AttachmentReference := []
   goalAssignment : Option GoalAssignmentInput := none
+  questionReply : Option QuestionReplyInput := none
   unrestrictedRun : Bool := false
   /-- The caller's turn budget. Absence inherits the agent's ceiling, so this is
   a narrowing hint the executing runtime clamps rather than a grant. -/
@@ -233,6 +246,13 @@ structure RequestInput where
   is reminded, and twice that before it ends. Absence keeps the nudge interval
   and never ends the request. -/
   writeWithin : Option Nat := none
+  /-- Withhold the built-in `ask` tool from this request's turn so an automated
+  caller never stalls waiting on a person. Narrows only; never widens configured
+  capabilities. -/
+  withholdAsk : Bool := false
+  /-- Once this request completes, its background results wait for the next turn
+  instead of starting one: nobody reads on after `gents -p` has printed. -/
+  endsWithAnswer : Bool := false
   deriving DecidableEq, Repr
 
 /-- User submission and queue replacement may contain only selected skills or typed captures.
@@ -265,6 +285,7 @@ def reissuedInput (source : RequestInput) (sourceDocId : String) : RequestInput 
   { source with
     goalAssignment := source.goalAssignment.map fun reference =>
       { reference with rootRequestDocId := some (reference.rootRequestDocId.getD sourceDocId) }
+    questionReply := none
     unrestrictedRun := false }
 
 theorem reissued_input_preserves_attachments (source : RequestInput) (sourceDocId : String) :
@@ -275,6 +296,9 @@ theorem reissued_input_preserves_captures (source : RequestInput) (sourceDocId :
 
 theorem reissued_input_clears_unrestricted_run (source : RequestInput) (sourceDocId : String) :
     (reissuedInput source sourceDocId).unrestrictedRun = false := rfl
+
+theorem reissued_input_clears_question_reply (source : RequestInput) (sourceDocId : String) :
+    (reissuedInput source sourceDocId).questionReply = none := rfl
 
 /-- An edit replaces authored input. The queue owner supplies the replacement
 position and delivery, and the original request retains its execution directory
@@ -336,6 +360,7 @@ def freshSessionInput (source : RequestInput) : RequestInput :=
     queue := none
     goalContinuation := none
     goalAssignment := none
+    questionReply := none
     unrestrictedRun := false }
 
 theorem fresh_session_preserves_attachments (source : RequestInput) :
@@ -343,6 +368,9 @@ theorem fresh_session_preserves_attachments (source : RequestInput) :
 
 theorem fresh_session_clears_unrestricted_run (source : RequestInput) :
     (freshSessionInput source).unrestrictedRun = false := rfl
+
+theorem fresh_session_clears_question_reply (source : RequestInput) :
+    (freshSessionInput source).questionReply = none := rfl
 
 /-- Runtime continuations remain in their parent's invocation directory. They
 do not replay the parent's title intent, queue position, captured context,
@@ -352,7 +380,12 @@ def continuationInput (parent : RequestInput) (queue : RequestQueue)
     (goal : Option GoalContinuationInput) (parentDocId : String) : RequestInput :=
   { cwd := parent.cwd, queue := some queue, goalContinuation := goal
     goalAssignment := parent.goalAssignment.map fun reference =>
-      { reference with rootRequestDocId := some (reference.rootRequestDocId.getD parentDocId) } }
+      { reference with rootRequestDocId := some (reference.rootRequestDocId.getD parentDocId) }
+    withholdAsk := parent.withholdAsk }
+
+theorem continuation_preserves_withhold_ask (parent : RequestInput)
+    (queue : RequestQueue) (goal : Option GoalContinuationInput) (parentDocId : String) :
+    (continuationInput parent queue goal parentDocId).withholdAsk = parent.withholdAsk := rfl
 
 theorem continuation_does_not_inherit_unrestricted_run (parent : RequestInput)
     (queue : RequestQueue) (goal : Option GoalContinuationInput) (parentDocId : String) :
@@ -443,6 +476,25 @@ def writeWithinFields : Option Nat → List String
   | none => []
   | some calls => ["write-within-v1", toString calls]
 
+/-- Absent retains the existing signed request bytes. A present reply signs
+ the target question, its filed hash, and the exact structured response. -/
+def questionReplyFields : Option QuestionReplyInput → List String
+  | none => []
+  | some reply =>
+      ["question-reply-v1", reply.sourceDocId, reply.questionHash,
+        toString reply.answer.optionIds.length] ++
+      reply.answer.optionIds ++
+      optionFields (fun s => [s]) reply.answer.freeText ++
+      [if reply.answer.skip then "true" else "false"]
+
+/-- Absent (`false`) retains the existing signed request bytes. -/
+def withholdAskFields (withholdAsk : Bool) : List String :=
+  if withholdAsk then ["withhold-ask-v1"] else []
+
+/-- Absent (`false`) retains the existing signed request bytes. -/
+def endsWithAnswerFields (endsWithAnswer : Bool) : List String :=
+  if endsWithAnswer then ["ends-with-answer-v1"] else []
+
 def requestInputFields (input : RequestInput) : CanonicalFields :=
   textFieldsToBytes <|
     [toString input.selectedSkillIds.length] ++ input.selectedSkillIds ++
@@ -451,7 +503,9 @@ def requestInputFields (input : RequestInput) : CanonicalFields :=
     optionFields (fun goal => [toString goal.sequence, toString goal.wrapup]) input.goalContinuation ++
     capturedContextExtensionFields input.capturedContext ++ goalAssignmentFields input.goalAssignment ++
     attachmentFields input.attachments ++ unrestrictedRunFields input.unrestrictedRun ++
-    maxTurnsFields input.maxTurns ++ writeWithinFields input.writeWithin
+    maxTurnsFields input.maxTurns ++ writeWithinFields input.writeWithin ++
+    questionReplyFields input.questionReply ++ withholdAskFields input.withholdAsk ++
+    endsWithAnswerFields input.endsWithAnswer
 
 theorem default_unrestricted_run_has_no_encoding_extension :
     unrestrictedRunFields false = [] := rfl
@@ -468,6 +522,27 @@ theorem absent_write_within_keeps_existing_framing : writeWithinFields none = []
 
 theorem write_within_changes_signed_encoding :
     requestInputFields {} ≠ requestInputFields { writeWithin := some 5 } := by decide
+
+theorem absent_question_reply_keeps_existing_framing : questionReplyFields none = [] := rfl
+
+theorem question_reply_changes_signed_encoding :
+    requestInputFields {} ≠
+      requestInputFields { questionReply := some ⟨"question-1", "hash-1", ⟨["small"], none, false⟩⟩ } ∧
+    requestInputFields { questionReply := some ⟨"question-1", "hash-1", ⟨[], some "note", false⟩⟩ } ≠
+      requestInputFields { questionReply := some ⟨"question-1", "hash-1", ⟨[], some " note ", false⟩⟩ } := by
+  decide
+
+theorem default_withhold_ask_has_no_encoding_extension :
+    withholdAskFields false = [] := rfl
+
+theorem withhold_ask_changes_signed_encoding :
+    requestInputFields {} ≠ requestInputFields { withholdAsk := true } := by decide
+
+theorem absent_ends_with_answer_keeps_existing_framing :
+    endsWithAnswerFields false = [] := rfl
+
+theorem ends_with_answer_changes_signed_encoding :
+    requestInputFields {} ≠ requestInputFields { endsWithAnswer := true } := by decide
 
 /-- Whether a request carrying `unrestrictedRun` (run-level approval and
 command-sandbox bypass, `gents --yolo`) is admitted.

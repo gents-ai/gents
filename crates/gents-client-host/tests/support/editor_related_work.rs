@@ -99,19 +99,35 @@ impl Provider {
     }
 }
 
-pub async fn configure(access: &ConfigAccess, node: &str, agent: &str) -> Result<()> {
+pub async fn configure(
+    access: &ConfigAccess,
+    node: &str,
+    agent: &str,
+    identity: &dyn gents_store::identity::NodeIdentity,
+) -> Result<()> {
+    let bindings = WORKERS
+        .iter()
+        .map(|_| gents_store::identity::provision_agent_identity(identity))
+        .collect::<Result<Vec<_>, _>>()?;
+    let bindings = bindings.as_slice();
     access.transact_write("test.editor.related_work.configure", |txn| {
         Box::pin(async move {
-            let (_, tools) = load_agent_context_and_tools_in_txn(txn, node, agent).await?;
+            let (context, tools) = load_agent_context_and_tools_in_txn(txn, node, agent).await?;
             let mut tools = tools.context("fixture agent tools")?;
             let (_, base) = gents_documents::read_desired_state_record_in_txn(txn, Collection::Agent, node, agent).await?.context("fixture agent")?;
-            let mut documents = Vec::new();
-            let targets: Vec<_> = (0..2).map(|index| format!("related-worker-{index}")).collect();
-            for target in &targets {
+            // Text-only workers must not inherit the parent's workspace tools.
+            let mut context = context.context("fixture agent context")?;
+            context.context_id = "related-worker-context".into();
+            context.tools_id = None;
+            let mut documents = vec![(Collection::AgentContext, serde_json::to_value(&context)?)];
+            let targets: Vec<_> = (0..WORKERS.len()).map(|index| format!("related-worker-{index}")).collect();
+            for (target, binding) in targets.iter().zip(bindings) {
                 let mut worker = base.clone();
-                worker["agent_did"] = json!(format!("{agent}-{target}"));
+                worker["context_id"] = json!(context.context_id);
+                worker["agent_did"] = json!(binding.agent_did);
+                worker["creation_nonce"] = json!(binding.creation_nonce);
                 documents.push((Collection::Agent, worker));
-                documents.push((Collection::AgentTarget, json!({"node_did":node,"target_id":target,"name":target,"target_node_did":node,"agent_did":format!("{agent}-{target}")})));
+                documents.push((Collection::AgentTarget, json!({"node_did":node,"target_id":target,"name":target,"target_node_did":node,"agent_did":binding.agent_did})));
             }
             tools.agents = Some(AgentTools { enabled: Some(true), target_ids: targets });
             documents.push((Collection::Tools, serde_json::to_value(tools)?));
@@ -157,6 +173,7 @@ pub async fn verify(
             && parent.requester_did.as_deref() == Some(author),
         "parent input scope changed"
     );
+    let caller = parent.agent_did.as_deref().context("parent agent")?;
     let children: Vec<_> = rows
         .iter()
         .filter(|row| {
@@ -187,9 +204,11 @@ pub async fn verify(
         ensure!(
             child.caused_by_parent_request_doc_id == parent.doc_id
                 && child.caused_by_parent_request_id.as_deref() == Some(parent.request_id.as_str())
-                && child.requester_did.as_deref() == Some(node)
+                && child.requester_did.as_deref() == Some(caller)
+                && child.admission_signer_did.as_deref() == Some(caller)
                 && child.lifecycle_state == Some(expected),
-            "related request lost its signed physical ancestry or completion: {child:?}"
+            "related request lost its signed physical ancestry or completion for {}",
+            child.request_id
         );
         ensure!(
             child.caused_by_parent_tool_call_doc_id.is_some(),

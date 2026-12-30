@@ -440,6 +440,8 @@ impl super::RequestInput<RequestAttachment> {
             unrestricted_run: self.unrestricted_run,
             max_turns: self.max_turns,
             write_within: self.write_within,
+            withhold_ask: self.withhold_ask,
+            ends_with_answer: self.ends_with_answer,
         };
         Ok((input, files))
     }

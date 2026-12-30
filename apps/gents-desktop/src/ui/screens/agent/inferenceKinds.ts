@@ -1,6 +1,7 @@
 import type {
   InferenceAuthMethod,
   InferenceProviderId,
+  InferenceProviderOption,
 } from "@source-inc/gents-desktop-client";
 import { PROVIDER_CREDENTIAL_KIND, type OauthProvider } from "@/ui/lib/providerLogin";
 
@@ -58,3 +59,13 @@ export const SUBSCRIPTION: Record<
     login: "anthropic",
   },
 };
+
+export function offersSignIn(
+  provider: InferenceProviderOption,
+  subscription: (typeof SUBSCRIPTION)[string],
+) {
+  return (
+    provider.id === subscription.providerId &&
+    provider.authMethods.includes(subscription.authMethod)
+  );
+}

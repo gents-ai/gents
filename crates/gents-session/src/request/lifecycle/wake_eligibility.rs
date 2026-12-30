@@ -23,6 +23,7 @@ pub(crate) const ACTIVE_OR_COMPLETED_INTERACTIVE_STATES: &[&str] = &[
 pub enum WakeSkipReason {
     ParentFailed,
     ParentInterrupted,
+    ParentEndedWithAnswer,
     AlreadyConsumed,
     SessionMissing,
     SessionClosedOrArchived,
@@ -33,6 +34,7 @@ impl WakeSkipReason {
         match self {
             Self::ParentFailed => "parent_failed",
             Self::ParentInterrupted => "parent_interrupted",
+            Self::ParentEndedWithAnswer => "parent_ended_with_answer",
             Self::AlreadyConsumed => "already_consumed",
             Self::SessionMissing => "session_missing",
             Self::SessionClosedOrArchived => "session_closed_or_archived",
@@ -43,6 +45,7 @@ impl WakeSkipReason {
         match self {
             Self::ParentFailed => "not resumed: the parent request failed",
             Self::ParentInterrupted => "not resumed: the parent request was interrupted",
+            Self::ParentEndedWithAnswer => "not resumed: the request ended with its answer",
             Self::AlreadyConsumed => "notifications already consumed",
             Self::SessionMissing => "not resumed: session is missing",
             Self::SessionClosedOrArchived => "not resumed: session is closed or archived",
@@ -73,6 +76,7 @@ pub fn completion_wake_disposition(
     session_open: bool,
     parent_has_later_active_or_completed_turn: bool,
     parent_redrivable: bool,
+    parent_ends_with_answer: bool,
     completion_already_consumed: bool,
 ) -> CompletionWakeDisposition {
     if !session_exists {
@@ -92,6 +96,8 @@ pub fn completion_wake_disposition(
         && !parent_redrivable
     {
         CompletionWakeDisposition::SettleWithoutWake(WakeSkipReason::ParentFailed)
+    } else if parent_state == RequestLifecycleState::Completed && parent_ends_with_answer {
+        CompletionWakeDisposition::SettleWithoutWake(WakeSkipReason::ParentEndedWithAnswer)
     } else {
         CompletionWakeDisposition::Wake
     }
@@ -104,6 +110,7 @@ pub fn claim_wake_disposition(
     session_open: bool,
     parent_has_later_active_or_completed_turn: bool,
     parent_redrivable: bool,
+    parent_ends_with_answer: bool,
     has_unacknowledged_notifications: bool,
 ) -> CompletionWakeDisposition {
     completion_wake_disposition(
@@ -112,6 +119,7 @@ pub fn claim_wake_disposition(
         session_open,
         parent_has_later_active_or_completed_turn,
         parent_redrivable,
+        parent_ends_with_answer,
         !has_unacknowledged_notifications,
     )
 }
@@ -148,6 +156,7 @@ pub fn redrive_candidate_decision(
     explicitly_resumed: bool,
     pending_sibling: bool,
     backoff_due: bool,
+    usage_limit_standing: bool,
 ) -> RedriveDecision {
     if !budget_open
         || !session_exists
@@ -159,7 +168,7 @@ pub fn redrive_candidate_decision(
         RedriveDecision::Ineligible
     } else if pending_sibling {
         RedriveDecision::Coalesced
-    } else if !backoff_due {
+    } else if usage_limit_standing || !backoff_due {
         RedriveDecision::Deferred
     } else {
         RedriveDecision::Redriven
@@ -220,6 +229,7 @@ pub struct ParentWakeContext {
     pub session_open: bool,
     pub parent_has_later_active_or_completed_turn: bool,
     pub parent_redrivable: bool,
+    pub parent_ends_with_answer: bool,
 }
 
 #[cfg(feature = "embedded-node")]
@@ -409,6 +419,7 @@ pub async fn load_parent_wake_context_in_txn(
             session_open,
             parent_has_later_active_or_completed_turn: false,
             parent_redrivable: false,
+            parent_ends_with_answer: false,
         });
     };
 
@@ -436,11 +447,16 @@ pub async fn load_parent_wake_context_in_txn(
             session_open,
             parent_has_later_active_or_completed_turn: false,
             parent_redrivable: false,
+            parent_ends_with_answer: false,
         });
     };
     let parent_state = parent_row
         .lifecycle_state
         .unwrap_or(RequestLifecycleState::Completed);
+    let parent_ends_with_answer = parent_row
+        .input
+        .as_ref()
+        .is_some_and(|input| input.ends_with_answer);
 
     if !is_failed_or_interrupted_parent(parent_state) {
         return Ok(ParentWakeContext {
@@ -449,6 +465,7 @@ pub async fn load_parent_wake_context_in_txn(
             session_open,
             parent_has_later_active_or_completed_turn: false,
             parent_redrivable: false,
+            parent_ends_with_answer,
         });
     }
 
@@ -472,6 +489,7 @@ pub async fn load_parent_wake_context_in_txn(
             session_open,
             parent_has_later_active_or_completed_turn: false,
             parent_redrivable: true,
+            parent_ends_with_answer,
         });
     }
 
@@ -498,6 +516,7 @@ pub async fn load_parent_wake_context_in_txn(
         session_open,
         parent_has_later_active_or_completed_turn,
         parent_redrivable: false,
+        parent_ends_with_answer,
     })
 }
 
@@ -802,6 +821,7 @@ mod conformance_tests {
                 input.session_open,
                 input.parent_has_later_active_or_completed_turn,
                 input.parent_redrivable,
+                input.parent_ends_with_answer,
                 input.completion_already_consumed,
             )
             .skip_reason()
@@ -821,6 +841,7 @@ mod conformance_tests {
                 input.session_open,
                 input.parent_has_later_active_or_completed_turn,
                 input.parent_redrivable,
+                input.parent_ends_with_answer,
                 input.has_unacknowledged_notifications,
             )
             .skip_reason()
@@ -842,6 +863,7 @@ mod conformance_tests {
                     input.explicitly_resumed,
                     input.pending_sibling,
                     input.backoff_due,
+                    input.usage_limit_standing,
                 )
                 .as_str()
                 .to_owned()
@@ -878,6 +900,7 @@ mod conformance_tests {
                         row.explicitly_resumed,
                         row.pending_sibling,
                         row.elapsed_seconds >= backoff_secs,
+                        row.usage_limit_standing,
                     )
                 },
             );

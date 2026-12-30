@@ -1,5 +1,5 @@
 /* The side nav's contributed rows: what a UX plugin adds through the `nav`
-   area. The app's own rows (New session, Mailbox, Sessions, Nodes) are
+   area. The app's own rows (New session, Sessions, Nodes) are
    placed by hand in Rail and NavPanel; this list holds everything added
    after them. The rail (icon + tooltip) and the panel (icon + label) both
    read it, so a row is declared once and the two presentations cannot
@@ -16,7 +16,6 @@ import { NAV_AREA, type Contribution } from "@/ui/contrib/types";
     current selection, read at render time, so a plugin's row can point at
     the selected agent without knowing it when it registered */
 export interface NavContext {
-  mailboxCount: number;
   /** the selected node's agent, or the first while nothing is selected;
       null before there is one */
   selectedNodeDid: string | null;
@@ -49,7 +48,6 @@ function isRoute(value: unknown): value is Route {
   const route = value as Partial<Record<string, unknown>>;
   switch (route.name) {
     case "sessions":
-    case "mailbox":
     case "nodes":
     case "agents":
     case "automations":

@@ -343,7 +343,6 @@ export async function expectNoPageHorizontalOverflow(page: Page) {
             '[data-testid="session-screen"]',
             '[data-testid="agents-screen"]',
             '[data-testid="agent-screen"]',
-            '[data-testid="mailbox-screen"]',
             '[data-testid="composer"]',
           ].join(", "),
         ),

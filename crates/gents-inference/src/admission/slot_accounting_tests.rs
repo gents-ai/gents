@@ -101,10 +101,11 @@ async fn insert_inference_call_row(
     let now = chrono::Utc::now().to_rfc3339();
     let mutation = format!(
         r#"mutation {{
-            add_InferenceCall(input: {{
+            create_InferenceCall(input: {{
                 call_id: "{call_id}",
                 runtime_instance_id: "runtime-slot-conformance",
                 request_id: "{request_id}",
+                session_id: "slot-session",
                 call_seq: 1,
                 backend_id: "{backend_id}",
                 agent_did: "{AGENT_NAME}",
@@ -126,7 +127,9 @@ async fn insert_inference_call_row(
         call_state = escape_graphql_string(call_state),
         now = escape_graphql_string(&now),
     );
-    let resp = node.execute(&mutation).await;
+    let resp = node
+        .execute(&gents_store::test_support::filed_rows(node, &mutation).await)
+        .await;
     assert!(
         !resp.has_errors(),
         "insert InferenceCall slot row failed: {:?}",

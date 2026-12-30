@@ -3,7 +3,6 @@ use std::path::PathBuf;
 use gents_lean_vocab::families;
 use gents_protocol::error_chain::PassedThrough;
 use gents_protocol::goal_status::GoalStatus;
-use gents_protocol::mailbox_question::{MailboxQuestionError, MailboxQuestionReplyError};
 use gents_protocol::operations::agent::{AgentCreateOperation, AgentOperationError};
 use gents_protocol::operations::document::{
     DeleteAddress, DocumentDeleteError, DocumentOperationError,
@@ -13,12 +12,12 @@ use gents_protocol::operations::inference::{
     AccountOperation, InferenceDocument, InferenceOperationError,
 };
 use gents_protocol::operations::install_repair::{Blocker, IncompatibleStoreKind};
-use gents_protocol::operations::mailbox::MailboxOperationError;
 use gents_protocol::operations::mcp_service::McpServiceOperationError;
 use gents_protocol::operations::p2p::RegistryError;
 use gents_protocol::operations::pack::{PackOperation, PackOperationError};
 use gents_protocol::operations::permission::AgentPermissionError;
-use gents_protocol::operations::request::{MailboxCauseRefusal, RequestOperationError};
+use gents_protocol::operations::question::QuestionOperationError;
+use gents_protocol::operations::request::RequestOperationError;
 use gents_protocol::operations::schema::SchemaInstallDecision;
 use gents_protocol::operations::session::{
     ResumeBlocker, SessionOperationError, SessionState, SessionStopStatus,
@@ -447,31 +446,21 @@ fn install_repair_blocker_next_call_matches_lean() {
     });
 }
 
-lean_map!(LeanMailboxError => MailboxOperationError {
-    ItemMissing => MailboxOperationError::ItemMissing,
-    ItemAmbiguous => MailboxOperationError::ItemAmbiguous,
-    UnknownStatus => MailboxOperationError::UnknownStatus("bad".into()),
-    UnknownAction => MailboxOperationError::UnknownAction("bad".into()),
-    NotOpen => MailboxOperationError::NotOpen,
-    NotReplyable => MailboxOperationError::NotReplyable,
-    NotAQuestion => MailboxOperationError::NotAQuestion,
-    RouteDiffers => MailboxOperationError::RouteDiffers,
-    QuestionChanged => MailboxOperationError::QuestionChanged,
-    NeedsAnswer => MailboxOperationError::NeedsAnswer,
-    QuestionPayloadMissing => MailboxOperationError::QuestionPayloadMissing,
-    ActorRequired => MailboxOperationError::ActorRequired,
-    DismissalLost => MailboxOperationError::DismissalLost,
-    Question => MailboxOperationError::Question(MailboxQuestionError::Empty),
-    QuestionReply => MailboxOperationError::QuestionReply(MailboxQuestionReplyError::VersionChanged),
-    Passthrough => MailboxOperationError::Passthrough(passthrough()),
+lean_map!(LeanQuestionError => QuestionOperationError {
+    Missing => QuestionOperationError::Missing,
+    Ambiguous => QuestionOperationError::Ambiguous,
+    Unrouted => QuestionOperationError::Unrouted,
+    Response => QuestionOperationError::Response(gents_protocol::question::QuestionError::Empty),
+    Refused => QuestionOperationError::Refused("refused".into()),
+    Passthrough => QuestionOperationError::Passthrough(passthrough()),
 });
 
 #[test]
-fn mailbox_operation_recovery_matches_lean() {
-    families::operation_recovery_mailbox_recovery::replay::<LeanMailboxError, NextCallKind>(
+fn question_operation_recovery_matches_lean() {
+    families::operation_recovery_question_recovery::replay::<NextCallKind, LeanQuestionError>(
         |input| {
             to_family_next_call!(
-                operation_recovery_mailbox_recovery,
+                operation_recovery_question_recovery,
                 input.error.into_prod().recovery()
             )
         },
@@ -618,9 +607,9 @@ lean_map!(LeanRequestError => RequestOperationError {
         session_agent: "did:key:a".into(),
         requested: "did:key:b".into(),
     },
-    MailboxCause => RequestOperationError::MailboxCause {
-        item_id: "m-1".into(),
-        refusal: MailboxCauseRefusal::Closed,
+    QuestionCause => RequestOperationError::QuestionCause {
+        question_id: "q-1".into(),
+        reason: "the question is already answered or withdrawn".into(),
     },
     NotFound => RequestOperationError::NotFound {
         node_did: "did:key:n".into(),
@@ -722,6 +711,10 @@ fn schema_install_recovery_matches_lean() {
 
 lean_map!(LeanSessionError => SessionOperationError {
     FieldRequired => SessionOperationError::FieldRequired("session_id"),
+    InvalidDid => SessionOperationError::InvalidDid {
+        field: "subject_did",
+        value: "not-a-did".into(),
+    },
     IdentityRequired => SessionOperationError::IdentityRequired,
     NotFound => SessionOperationError::NotFound {
         node_did: "did:key:n".into(),
@@ -816,10 +809,11 @@ fn session_operations_match_lean() {
 
     families::operation_recovery_session_next_call::replay::<NextCallKind, LeanSessionError>(
         |input| {
-            to_family_next_call!(
-                operation_recovery_session_next_call,
-                input.error.into_prod().next_call()
-            )
+            input
+                .error
+                .into_prod()
+                .next_call()
+                .map(|call| to_family_next_call!(operation_recovery_session_next_call, call))
         },
     );
 }

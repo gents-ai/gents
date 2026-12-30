@@ -141,7 +141,17 @@ export function PacksScreen({
     <div ref={root} className="relative h-full">
       <ScrollArea ref={scrollRoot} className="h-full" data-testid="packs-screen">
         <div className="mx-auto grid max-w-page gap-8 px-page-gutter py-6">
-          {doc && docOf ? (
+          {doc && docOf && !local ? (
+            <p className="text-sm text-muted-foreground">
+              {elsewhere(local, name)}.{" "}
+              <a
+                href={href(previewPage(docOf))}
+                className="underline-offset-2 hover:underline"
+              >
+                Back to pack
+              </a>
+            </p>
+          ) : doc && docOf ? (
             <PackItemView
               request={docOf}
               doc={doc}
@@ -201,6 +211,7 @@ export function PacksScreen({
           Drop a .pack file to review and install it
         </div>
       )}
+      {packs.question}
       <PackInstallReview
         key={packs.opened}
         request={local ? packs.review : null}

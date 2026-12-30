@@ -31,7 +31,9 @@ async fn pending_edit_request_patch_reads_only_selected_and_replacement_document
     let response = access
         .write(
             "test.pending_edit_request_patch",
-            r#"mutation {
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                r#"mutation {
                 retired: create_AgentRequest(input: {
                     request_id: "edit-retired",
                     purpose: "normal",
@@ -69,6 +71,8 @@ async fn pending_edit_request_patch_reads_only_selected_and_replacement_document
                     created_at: "2026-09-01T00:00:02Z"
                 }) { _docID }
             }"#,
+            )
+            .await,
         )
         .await
         .expect("seed edit and unrelated requests");
@@ -172,7 +176,9 @@ async fn fetch_doc_patch_returns_only_matching_rows() {
             created_at: "2026-05-07T00:00:01Z"
         }) { _docID }
     }"#;
-    let response = node.execute(mutation).await;
+    let response = node
+        .execute(&gents_store::test_support::filed_rows(&node, mutation).await)
+        .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
 
     let doc_ids: Vec<String> = response
@@ -226,7 +232,17 @@ async fn observer_snapshot_excludes_transcript_while_context_read_stays_authorit
         .expect("schemas");
     let response = node
         .execute(
-            r#"mutation {
+            r#"mutation { create_Agent(input: {
+                node_did: "did:test:selected", agent_did: "did:test:selected", creation_nonce: "selected", inference_profile_id: "fixture"
+            }) { _docID } }"#,
+        )
+        .await;
+    assert!(!response.has_errors(), "{:?}", response.errors);
+    let response = node
+        .execute(
+            &gents_store::test_support::filed_rows(
+                &node,
+                r#"mutation {
                 root: create_Node(input: {
                     node_did: "did:test:selected",
                     display_name: "selected",
@@ -250,6 +266,7 @@ async fn observer_snapshot_excludes_transcript_while_context_read_stays_authorit
                 tool: create_AgentToolCall(input: {
                     tool_call_key: "resident:tool:1",
                     session_id: "resident",
+                    node_did: "did:test:selected",
                     message_sequence: 1,
                     tool_name: "read"
                 }) { _docID }
@@ -267,6 +284,8 @@ async fn observer_snapshot_excludes_transcript_while_context_read_stays_authorit
                     created_at: "2026-08-26T00:00:01Z"
                 }) { _docID }
             }"#,
+            )
+            .await,
         )
         .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
@@ -318,80 +337,6 @@ async fn observer_snapshot_excludes_transcript_while_context_read_stays_authorit
         "resident:compaction:1"
     );
     assert_eq!(compaction_metadata[0].compacted_through_sequence, Some(1));
-}
-
-#[nuclei::test]
-async fn fetch_doc_patch_hydrates_mailbox_live_updates() {
-    let node = Arc::new(
-        gents_store::test_support::node_builder()
-            .build()
-            .await
-            .expect("node"),
-    );
-    ensure_runtime_schemas(node.as_ref())
-        .await
-        .expect("schemas");
-
-    // The client lists only items filed for its reader
-    // (`Identity.MailboxAccess.clientItems`).
-    let reader = node.node_identity_did().expect("fixture reader identity");
-    let response = node
-        .execute(&format!(
-            r#"mutation {{
-                create_MailboxItem(input: {{
-                    item_key: "session:wait-live:ask:1",
-                    requester_did: "{}",
-                    node_did: "did:test:agent",
-                    status: "open",
-                    kind: "ask",
-                    action: "start_request",
-                    title: "Live item",
-                    source_kind: "session",
-                    source_id: "wait-live",
-                    target_node_did: "did:test:agent",
-                    target_agent_did: "operator",
-                    created_at: "2026-08-25T00:00:00Z",
-                    updated_at: "2026-08-25T00:00:00Z"
-                }}) {{ _docID }}
-            }}"#,
-            gents_protocol::graphql::escape_graphql_string(reader)
-        ))
-        .await;
-    assert!(!response.has_errors(), "{:?}", response.errors);
-    let lookup = node
-        .execute(
-            r#"query {
-                MailboxItem(filter: { item_key: { _eq: "session:wait-live:ask:1" } }) {
-                    _docID
-                }
-            }"#,
-        )
-        .await;
-    assert!(!lookup.has_errors(), "{:?}", lookup.errors);
-    let doc_id = lookup
-        .data
-        .as_ref()
-        .and_then(|data| data.get("MailboxItem"))
-        .and_then(Value::as_array)
-        .and_then(|rows| rows.first())
-        .and_then(|row| row.get("_docID"))
-        .and_then(Value::as_str)
-        .expect("mailbox doc id");
-
-    let patch = fetch_doc_patch(
-        &gents_store::config_client::ConfigAccess::local_as(
-            node.clone(),
-            identity::Did::new(reader).expect("fixture DID"),
-        ),
-        "did:test:agent",
-        MAILBOX_ITEM_NAME,
-        &[doc_id],
-    )
-    .await
-    .expect("mailbox patch");
-    assert_eq!(patch.store.mailbox_items.len(), 1);
-    assert_eq!(patch.store.mailbox_items[0].title, "Live item");
-    assert!(supports_doc_patch_collection(MAILBOX_ITEM_NAME));
 }
 
 #[nuclei::test]
@@ -457,7 +402,9 @@ async fn load_chat_patch_reads_only_the_selected_local_session() {
             created_at: "2026-07-24T00:00:00Z"
         }) { _docID }
     }"#;
-    let response = node.execute(mutation).await;
+    let response = node
+        .execute(&gents_store::test_support::filed_rows(&node, mutation).await)
+        .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
 
     let selected_doc_id = response.data.as_ref().expect("mutation data")["first_request"][0]
@@ -703,10 +650,20 @@ async fn absent_session_is_empty_even_when_a_request_is_visible() {
     );
     let response = node
         .execute(
-            r#"mutation { create_AgentRequest(input: {
+            &gents_store::test_support::filed_rows(
+                &node,
+                r#"mutation { create_AgentRequest(input: {
         request_id: "request", purpose: "normal", node_did: "node", agent_did: "agent",
         session_id: "missing", content: "hello", lifecycle_state: "pending", created_at: "now"
     }) { _docID } }"#,
+            )
+            .await,
+        )
+        .await;
+    assert!(!response.has_errors(), "{:?}", response.errors);
+    let response = node
+        .execute(
+            r#"mutation { delete_AgentSession(filter: { session_id: { _eq: "missing" } }) { _docID } }"#,
         )
         .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
@@ -739,7 +696,9 @@ async fn load_chat_patch_uses_the_canonical_nullable_session_requester() {
     );
     let response = node
         .execute(
-            r#"mutation {
+            &gents_store::test_support::filed_rows(
+                &node,
+                r#"mutation {
                 session: create_AgentSession(input: {
                     session_id: "sess-public",
                     node_did: "did:test:agent",
@@ -759,6 +718,8 @@ async fn load_chat_patch_uses_the_canonical_nullable_session_requester() {
                     created_at: "2026-07-24T00:00:00Z"
                 }) { _docID }
             }"#,
+            )
+            .await,
         )
         .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
@@ -802,7 +763,9 @@ async fn title_request_patch_preserves_existence_without_public_projection() {
     access
         .write(
             "test.title_request_patch",
-            r#"mutation {
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                r#"mutation {
                 normal: create_AgentRequest(input: {
                     request_id: "patch-normal",
                     caused_by_parent_tool_call_doc_id: "parent-tool-physical",
@@ -827,6 +790,8 @@ async fn title_request_patch_preserves_existence_without_public_projection() {
                     created_at: "2026-07-24T00:00:01Z"
                 }) { _docID }
             }"#,
+            )
+            .await,
         )
         .await
         .expect("seed title and normal request rows");
@@ -907,4 +872,240 @@ async fn title_request_patch_preserves_existence_without_public_projection() {
         missing.observed_documents < 2,
         "the observer's missing-document predicate must distinguish this batch"
     );
+}
+
+#[nuclei::test]
+async fn open_questions_put_to_the_reader_arrive_and_answers_follow_by_patch() {
+    use crate::client_projection::observe::{reread, Reread};
+    use std::collections::BTreeSet;
+
+    let node = Arc::new(
+        gents_store::test_support::node_builder()
+            .build()
+            .await
+            .expect("node"),
+    );
+    ensure_runtime_schemas(node.as_ref())
+        .await
+        .expect("schemas");
+    let reader = node.node_identity_did().expect("fixture reader identity");
+    let question = |alias: &str, node_did: &str, addressee: &str, status: &str, at: &str| {
+        format!(
+            r#"{alias}: create_Question(input: {{
+                question_key: "{alias}",
+                node_did: "{node_did}",
+                asker_did: "did:agent",
+                addressee_did: "{}",
+                status: "{status}",
+                title: "Plan",
+                question: "{{\"prompt\":\"Which plan?\",\"options\":[{{\"id\":\"small\",\"label\":\"Small\"}},{{\"id\":\"large\",\"label\":\"Large\"}}]}}",
+                session_id: "alpha-1",
+                request_id: "asking",
+                reply_agent_did: "did:agent",
+                created_at: "{at}",
+                updated_at: "{at}"
+            }}) {{ _docID }}"#,
+            gents_protocol::graphql::escape_graphql_string(addressee)
+        )
+    };
+    let response = node
+        .execute(&format!(
+            r#"mutation {{
+                root: create_Node(input: {{
+                    node_did: "did:alpha",
+                    display_name: "alpha",
+                    enabled: true,
+                    created_at: "2026-05-07T00:00:00Z",
+                    created_by: "user"
+                }}) {{ _docID }}
+                {}
+                {}
+                {}
+                {}
+            }}"#,
+            question("mine", "did:alpha", reader, "open", "2026-05-07T00:00:00Z"),
+            question(
+                "theirs",
+                "did:alpha",
+                "did:someone-else",
+                "open",
+                "2026-05-07T00:00:00Z"
+            ),
+            question(
+                "other_node",
+                "did:beta",
+                reader,
+                "open",
+                "2026-05-07T00:00:00Z"
+            ),
+            question(
+                "settled",
+                "did:alpha",
+                reader,
+                "answered",
+                "2026-05-08T00:00:00Z"
+            )
+        ))
+        .await;
+    assert!(!response.has_errors(), "{:?}", response.errors);
+    let data = response.data.expect("created questions");
+    let mine = data["mine"][0]["_docID"]
+        .as_str()
+        .expect("doc id")
+        .to_owned();
+    let theirs = data["theirs"][0]["_docID"]
+        .as_str()
+        .expect("doc id")
+        .to_owned();
+    let other_node = data["other_node"][0]["_docID"]
+        .as_str()
+        .expect("doc id")
+        .to_owned();
+
+    let access = gents_store::config_client::ConfigAccess::local_as(
+        node.clone(),
+        identity::Did::new(reader).expect("fixture DID"),
+    );
+    let store = load_node_snapshot_on(&access, "did:alpha")
+        .await
+        .expect("snapshot");
+    assert_eq!(
+        store
+            .questions
+            .iter()
+            .map(|row| row.doc_id.as_str())
+            .collect::<Vec<_>>(),
+        vec![mine.as_str()],
+        "the open questions put to the reader, however many newer ones are settled"
+    );
+    assert_eq!(
+        store
+            .question_answers
+            .iter()
+            .map(|row| row.doc_id.as_str())
+            .collect::<Vec<_>>(),
+        Vec::<&str>::new(),
+        "an open question has no answer yet"
+    );
+
+    let answer = |alias: &str, question: &str| {
+        let escaped = gents_protocol::graphql::escape_graphql_string(question);
+        format!(
+            r#"{alias}: create_QuestionAnswer(input: {{
+                _questionID: "{escaped}",
+                question_doc_id: "{escaped}",
+                answerer_did: "did:person",
+                answer: "{{\"option_ids\":[\"small\"]}}",
+                question_hash: "hash",
+                reply_request_doc_id: "reply",
+                created_at: "2026-05-07T00:01:00Z"
+            }}) {{ _docID }}"#
+        )
+    };
+    let response = node
+        .execute(&format!(
+            "mutation {{ {} {} {} }}",
+            answer("mine", &mine),
+            answer("theirs", &theirs),
+            answer("other_node", &other_node)
+        ))
+        .await;
+    assert!(!response.has_errors(), "{:?}", response.errors);
+    let data = response.data.expect("created answers");
+    let mine_answer = data["mine"][0]["_docID"]
+        .as_str()
+        .expect("doc id")
+        .to_owned();
+    let theirs_answer = data["theirs"][0]["_docID"]
+        .as_str()
+        .expect("doc id")
+        .to_owned();
+    let other_node_answer = data["other_node"][0]["_docID"]
+        .as_str()
+        .expect("doc id")
+        .to_owned();
+
+    let response = node
+        .execute(&format!(
+            r#"mutation {{ update_Question(docID: "{}", input: {{ status: "answered" }}) {{ _docID }} }}"#,
+            gents_protocol::graphql::escape_graphql_string(&mine)
+        ))
+        .await;
+    assert!(!response.has_errors(), "{:?}", response.errors);
+    let patch = fetch_doc_patch(&access, "did:alpha", QUESTION_NAME, &[&mine, &theirs])
+        .await
+        .expect("question patch");
+    assert_eq!(patch.store.questions.len(), 1);
+    assert_eq!(patch.store.questions[0].status, "answered");
+    let patch = fetch_doc_patch(
+        &access,
+        "did:alpha",
+        QUESTION_ANSWER_NAME,
+        &[&mine_answer, &theirs_answer, &other_node_answer],
+    )
+    .await
+    .expect("answer patch");
+    assert_eq!(
+        patch
+            .store
+            .question_answers
+            .iter()
+            .map(|row| row.doc_id.as_str())
+            .collect::<Vec<_>>(),
+        vec![mine_answer.as_str()],
+        "other-reader and other-node answers must not leak in answer patches"
+    );
+
+    let roots = BTreeSet::from([CollectionRoot::Questions, CollectionRoot::QuestionAnswers]);
+    let reloaded = load_collection_roots_on(&access, "did:alpha", &roots)
+        .await
+        .expect("collection root reload");
+    assert!(reloaded.questions.is_empty());
+    assert_eq!(
+        reloaded
+            .question_answers
+            .iter()
+            .map(|row| row.doc_id.as_str())
+            .collect::<Vec<_>>(),
+        vec![mine_answer.as_str()]
+    );
+    let full = load_node_snapshot_on(&access, "did:alpha")
+        .await
+        .expect("full resync");
+    assert!(full.questions.is_empty());
+    assert_eq!(
+        full.question_answers
+            .iter()
+            .map(|row| row.doc_id.as_str())
+            .collect::<Vec<_>>(),
+        vec![mine_answer.as_str()],
+        "full node resync must retain question_answers rather than wiping them"
+    );
+
+    assert_eq!(
+        reread(
+            "did:alpha",
+            QUESTION_NAME,
+            &serde_json::json!({"data": {"Question": [{"_docID": mine, "_deleted": false}]}}),
+        )
+        .expect("question reread"),
+        Reread::Partial(PartialRead {
+            roots: BTreeSet::from([CollectionRoot::Questions]),
+            ..Default::default()
+        })
+    );
+    assert_eq!(
+        reread(
+            "did:alpha",
+            QUESTION_ANSWER_NAME,
+            &serde_json::json!({"data": {"QuestionAnswer": [{"_docID": mine_answer, "_deleted": false}]}}),
+        )
+        .expect("question answer reread"),
+        Reread::Partial(PartialRead {
+            roots: BTreeSet::from([CollectionRoot::QuestionAnswers]),
+            ..Default::default()
+        })
+    );
+    assert!(supports_doc_patch_collection(QUESTION_NAME));
+    assert!(supports_doc_patch_collection(QUESTION_ANSWER_NAME));
 }

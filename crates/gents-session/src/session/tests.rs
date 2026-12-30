@@ -71,6 +71,77 @@ async fn history_reconstruction_batches_distinct_requests() {
     db.node.shutdown().await.expect("shut down test node");
 }
 
+#[nuclei::test]
+async fn tail_history_reads_referenced_sources_without_whole_request_scans() {
+    use super::output::access::ReadAccess;
+    use super::output::sequenced::{
+        load_sequenced_messages_using, OutputReads, SequencedMessageFilter,
+    };
+    use gents_store::identity::NodeIdentity;
+    let signed_home = gents_documents::test_support::SignedHome::start(
+        "history-tail-referenced-sources",
+        crate::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let binding = gents_inference::test_support::default_agent(&signed_home).await;
+    let (db, user, client) = signed_home.into_parts();
+    let node_did = db.node_identity.did();
+    let session_id = "session-tail-referenced-sources";
+    let messages = (1..=6)
+        .map(|sequence| format!("message {sequence}"))
+        .collect::<Vec<_>>();
+    publish_shared_signed_history(&db, &user, &client, &binding, session_id, &messages).await;
+    let sequences = stored_sequences(&client, session_id).await;
+    assert_eq!(sequences.len(), messages.len());
+    let after = sequences[sequences.len() - 3];
+    let requester = user.did();
+    let (whole, whole_scans) = count_request_output_scans(load_sequenced_messages_using(
+        ReadAccess::Config(&client),
+        session_id,
+        node_did,
+        Some(requester),
+        SequencedMessageFilter {
+            after_sequence: Some(after),
+            output_reads: OutputReads::WholeRequests,
+            ..Default::default()
+        },
+    ))
+    .await;
+    let (tail, tail_scans) = count_request_output_scans(load_sequenced_messages_using(
+        ReadAccess::Config(&client),
+        session_id,
+        node_did,
+        Some(requester),
+        SequencedMessageFilter {
+            after_sequence: Some(after),
+            output_reads: OutputReads::ReferencedSources,
+            ..Default::default()
+        },
+    ))
+    .await;
+    let whole = whole.unwrap();
+    let tail = tail.unwrap();
+    assert_eq!(tail, whole);
+    assert_eq!(
+        tail.iter()
+            .map(|message| message.message.clone())
+            .collect::<Vec<_>>(),
+        messages[sequences.len() - 2..]
+            .iter()
+            .map(|text| Message::user(text.as_str()))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        whole_scans, 1,
+        "whole-request reads preload the request once"
+    );
+    assert_eq!(
+        tail_scans, 0,
+        "referenced-source reads scan no whole request"
+    );
+    db.node.shutdown().await.expect("shut down test node");
+}
+
 async fn signed_compaction_fixture(
     name: &str,
     session: &str,
@@ -1191,6 +1262,21 @@ async fn edit_fork_reuses_canonical_request_reads_for_the_retained_prefix() {
             .len(),
         RETAINED
     );
+    crate::test_support::file_row(
+        &client,
+        &node_did,
+        "segment-session",
+        &binding.agent_did,
+        (
+            "AgentOutputSegment",
+            gents_protocol::schemas::AGENT_OUTPUT_SEGMENT,
+        ),
+        serde_json::json!({
+            "node_did": node_did, "session_id": CHILD, "agent_did": binding.agent_did,
+            "parent_linked": false,
+        }),
+    )
+    .await;
     let committed = session_rewrite_rows(&client).await;
     assert_eq!(
         fork_edit_on(&client, params.clone(), CHILD, user.did())
@@ -2194,8 +2280,16 @@ async fn single_header_transaction_matches_bulk_coordinate_validation() {
                         noise["input"]["message_key"] =
                             serde_json::json!(format!("unrelated-{index}"));
                         noise["input"]["sequence"] = serde_json::json!(99 + index);
-                        txn.execute_with_variables(CREATE_AGENT_MESSAGE_MUTATION, &noise)
-                            .await?;
+                        txn.execute_with_variables(
+                            CREATE_AGENT_MESSAGE_MUTATION,
+                            &gents_store::test_support::filed_variables_in_txn(
+                                txn,
+                                "AgentMessage",
+                                noise.clone(),
+                            )
+                            .await,
+                        )
+                        .await?;
                     }
 
                     let mut other = original.message.clone();
@@ -2223,7 +2317,12 @@ async fn single_header_transaction_matches_bulk_coordinate_validation() {
                         let created = txn
                             .execute_with_variables(
                                 CREATE_AGENT_MESSAGE_MUTATION,
-                                &transcript_message_create_variables(&other)?,
+                                &gents_store::test_support::filed_variables_in_txn(
+                                    txn,
+                                    "AgentMessage",
+                                    transcript_message_create_variables(&other)?,
+                                )
+                                .await,
                             )
                             .await?;
                         assert_ne!(
@@ -2979,6 +3078,7 @@ async fn fork_copies_and_validates_pinned_compaction_source_message_versions() {
                 let mutation = Create::new(
                     Input::new()
                         .set(fields::COMPACTION_KEY, tampered_key)
+                        .set(fields::FILED_UNDER_ID, session_doc)
                         .set(fields::SESSION_ID, "fork-src")
                         .set(fields::NODE_DID, node_did)
                         .set(fields::REQUESTER_DID, user_did)

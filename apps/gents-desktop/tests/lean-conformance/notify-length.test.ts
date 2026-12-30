@@ -43,7 +43,7 @@ describe("generated notification minimum", () => {
       input: { kind: NotifyKind; minimum: number; ran: number | null };
       expected: boolean;
     }>("families::client_shell_notify_length_turns::cases()");
-    expect(cases).toHaveLength(176);
+    expect(cases).toHaveLength(88);
     for (const { input, expected } of cases)
       expect(
         heldBack(input.kind, input.minimum, input.ran),

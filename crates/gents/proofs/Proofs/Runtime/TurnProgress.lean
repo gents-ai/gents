@@ -27,6 +27,10 @@ def stopLimit : Nat := 2 * noProgressLimit
 memory of earlier calls must span far more than a few turns. -/
 def seenLimit : Nat := 512
 
+/-- Premise: a request that needs the same unchanged result again after each of
+four context reductions, without writing in between, is cycling. -/
+def rereadLimit : Nat := 4
+
 /-- Premise: a turn whose calls ran this long is waiting on a process, not
 re-reading; a minute is longer than any read. -/
 def waitingMillis : Nat := 60000
@@ -53,11 +57,13 @@ def Print.key (print : Print) : Print :=
   { tool := print.tool, arguments := canonicalText print.arguments, result := canonicalText print.result }
 
 /-- The streak the loop carries across turns: the keys of the calls seen since
-the last progress (a write or a commit), the turns in a row that repeated them,
-the waiting spent, the calls made without a write, and whether the last turn
-reached a reminder or a nudge. -/
+the last progress (a write or a commit) whose results the model still has, those
+whose results a context reduction took from it (once for each reduction), the
+turns in a row that repeated them, the waiting spent, the calls made without a
+write, and whether the last turn reached a reminder or a nudge. -/
 structure Streak where
   seen : List Print := []
+  reduced : List Print := []
   without : Nat := 0
   waited : Nat := 0
   calls : Nat := 0
@@ -71,22 +77,35 @@ def addSeen (seen : List Print) (keys : List Print) : List Print :=
   let all := keys.foldl (fun acc key => if acc.contains key then acc else acc ++ [key]) seen
   all.drop (all.length - seenLimit)
 
-/-- A turn repeats when every call it made is already among the calls seen since
-the last progress. A re-read whose content changed is a new call, so polling a
-job that is advancing is never a repeat. -/
-def repeats (seen : List Print) (calls : List Print) : Bool :=
-  calls.all fun call => seen.contains call.key
+/-- The calls taken by reductions are kept for this many windows of `seen`, one
+for each reduction `rereadLimit` counts. -/
+def reducedLimit : Nat := rereadLimit * seenLimit
+
+/-- A turn repeats when the model still has the result of every call it made, or
+lost it to `rereadLimit` reductions already. A re-read whose content changed is a
+new call, so polling a job that is advancing is never a repeat. -/
+def repeats (seen reduced : List Print) (calls : List Print) : Bool :=
+  calls.all fun call => seen.contains call.key || rereadLimit ≤ reduced.count call.key
+
+/-- A context reduction replaces earlier results with a summary, so the model has
+to make those calls again to work with them: they stop counting as seen. The
+streak itself stays, so reductions between the turns of a cycling request cannot
+hide it, and the calls without a write still count. -/
+def Streak.reduce (s : Streak) : Streak :=
+  let all := s.reduced ++ s.seen
+  { s with seen := [], reduced := all.drop (all.length - reducedLimit) }
 
 /-- `millis` is the wall time the turn's calls ran together. -/
 def Streak.record (s : Streak) (limit : Option Nat) (calls : List Print) (committed : Bool)
     (millis : Nat) : Streak :=
   if committed || calls.any (·.writes) then {}
   else
-    let repeating := repeats s.seen calls
+    let repeating := repeats s.seen s.reduced calls
     let waiting := repeating && waitingMillis ≤ millis && s.waited + millis ≤ waitingCapMillis
     let without := if !repeating then 0 else if waiting then s.without else s.without + 1
     let total := s.calls + calls.length
     { seen := addSeen s.seen (calls.map Print.key)
+      reduced := s.reduced
       without := without
       waited := if waiting then s.waited + millis else s.waited
       calls := total
@@ -124,7 +143,7 @@ exactly one, so no turn can skip a limit. -/
 theorem record_repeat_succ (s : Streak) (limit : Option Nat) (calls : List Print)
     (committed : Bool) (millis : Nat)
     (noWrite : (committed || calls.any (·.writes)) = false)
-    (repeating : repeats s.seen calls = true)
+    (repeating : repeats s.seen s.reduced calls = true)
     (notWaiting : (waitingMillis ≤ millis && s.waited + millis ≤ waitingCapMillis) = false) :
     (s.record limit calls committed millis).without = s.without + 1 := by
   simp [Streak.record, noWrite, repeating] at *
@@ -136,10 +155,17 @@ never bring the stop. -/
 theorem a_waiting_turn_under_the_cap_never_advances (s : Streak) (limit : Option Nat)
     (calls : List Print) (millis : Nat)
     (noWrite : calls.any (·.writes) = false)
-    (repeating : repeats s.seen calls = true)
+    (repeating : repeats s.seen s.reduced calls = true)
     (long : waitingMillis ≤ millis) (cap : s.waited + millis ≤ waitingCapMillis) :
     (s.record limit calls false millis).without = s.without := by
   simp [Streak.record, noWrite, repeating, long, cap]
+
+/-- A reduction never ends the request by itself. -/
+theorem a_reduction_keeps_the_streak (s : Streak) : s.reduce.stopped = s.stopped := rfl
+
+/-- A reduction does not refund the calls a write-within limit counts. -/
+theorem a_reduction_keeps_the_calls_without_a_write (s : Streak) (limit : Option Nat) :
+    s.reduce.outOfReads limit = s.outOfReads limit := rfl
 
 theorem started_is_not_stopped : Streak.start.stopped = false := by decide
 
@@ -153,6 +179,17 @@ theorem an_alternation_without_a_write_is_reminded_then_stopped :
     let after (n : Nat) := (turns.take n).foldl (fun s calls => s.record none calls false 0) Streak.start
     (after 4).reminded = false ∧ (after 5).reminded = true ∧ (after 7).stopped = false ∧
       (after 8).stopped = true := by
+  native_decide
+
+/-- Reading the same two files after each reduction is progress until
+`rereadLimit` reductions have taken them; then every turn repeats and the usual
+limit ends the request, whatever reductions come between. -/
+theorem rereading_after_reductions_is_bounded :
+    let round (s : Streak) := [[pause "a"], [pause "b"]].foldl
+      (fun s calls => s.record none calls false 0) s
+    let rounds (n : Nat) := (List.range n).foldl (fun s _ => (round s).reduce) Streak.start
+    (round (rounds 3)).without = 0 ∧ (round (rounds 4)).without = 2 ∧
+      (round (rounds 6)).stopped = true := by
   native_decide
 
 /-- The nudge fires when the calls without a write reach the interval. It is

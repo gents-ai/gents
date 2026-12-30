@@ -61,11 +61,18 @@ pub async fn fetch_doc_patch(
             |row| row
         ),
         AGENT_REQUEST_NAME => read!(RequestRows::new(scope).doc_ids(ids), requests, |row| row),
-        MAILBOX_ITEM_NAME => read!(
-            gents_documents::views::automation::MailboxRows::new(node_did)
+        QUESTION_NAME => read!(
+            gents_documents::views::automation::QuestionRows::new(node_did)
                 .doc_ids(ids)
                 .for_reader(),
-            mailbox_items,
+            questions,
+            |row| row
+        ),
+        QUESTION_ANSWER_NAME => read!(
+            gents_documents::views::automation::QuestionAnswerRows::for_node(node_did)
+                .for_reader()
+                .doc_ids(ids),
+            question_answers,
             |row| row
         ),
         AGENT_MESSAGE_NAME => {
@@ -229,7 +236,8 @@ pub(crate) const OBSERVED_COLLECTIONS: &[&str] = &[
     NODE_RUNTIME_NAME,
     NODE_READINESS_NAME,
     AGENT_REQUEST_NAME,
-    MAILBOX_ITEM_NAME,
+    QUESTION_NAME,
+    QUESTION_ANSWER_NAME,
     AGENT_MESSAGE_NAME,
     AGENT_OUTPUT_SEGMENT_NAME,
     AGENT_SESSION_NAME,

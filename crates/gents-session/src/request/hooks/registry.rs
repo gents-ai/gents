@@ -16,6 +16,8 @@ use gents_store::identity::NodeIdentity;
 #[derive(Debug, Clone)]
 pub struct RequestTerminal {
     pub node_did: String,
+    /// The AgentSession document the request is filed under, or empty.
+    pub session_doc_id: String,
     pub request_id: String,
     pub state: RequestLifecycleState,
     pub reason: String,

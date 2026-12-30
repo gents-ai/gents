@@ -64,46 +64,24 @@ pub fn decide_task_goal_fire_recovery(
     }
 }
 
-/// Length-prefixing matches `GoalAutomation.taskFireIdentity`.
 #[doc(hidden)]
 pub fn task_goal_fire_identity(
     node_did: &str,
     task_id: &str,
     fire_key: &str,
 ) -> TaskGoalFireIdentity {
-    let scope = format!(
-        "{}:{node_did}:{}:{task_id}:{}:{fire_key}",
-        node_did.chars().count(),
-        task_id.chars().count(),
-        fire_key.chars().count()
-    );
+    let scope = gents_protocol::trigger_delivery::task_goal_fire_scope(node_did, task_id, fire_key);
     TaskGoalFireIdentity {
-        session_id: format!("task-goal-session:{scope}"),
+        session_id: gents_protocol::trigger_delivery::task_goal_session_id(
+            node_did, task_id, fire_key,
+        ),
         request_id: format!("task-goal-request:{scope}"),
         retry_key: format!("task-goal-retry:{scope}"),
     }
 }
 
 pub fn task_goal_fire_key<'a>(request_id: &'a str, expected_owner: &str) -> Option<&'a str> {
-    fn component(input: &str) -> Option<(&str, &str)> {
-        let (length, rest) = input.split_once(':')?;
-        let length = length.parse::<usize>().ok()?;
-        let end = rest
-            .char_indices()
-            .map(|(index, _)| index)
-            .chain(std::iter::once(rest.len()))
-            .nth(length)?;
-        Some((&rest[..end], &rest[end..]))
-    }
     let scope = request_id.strip_prefix("task-goal-request:")?;
-    let (owner, tail) = component(scope)?;
-    let (task, tail) = component(tail.strip_prefix(':')?)?;
-    let (fire, tail) = component(tail.strip_prefix(':')?)?;
-    if owner != expected_owner
-        || !tail.is_empty()
-        || task_goal_fire_identity(owner, task, fire).request_id != request_id
-    {
-        return None;
-    }
-    Some(fire)
+    let (owner, _, fire) = gents_protocol::trigger_delivery::parse_task_goal_fire_scope(scope)?;
+    (owner == expected_owner).then_some(fire)
 }

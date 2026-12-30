@@ -317,3 +317,56 @@ fn attachment_limits_hold_to_the_byte() {
     assert!(accepted(&[1; 4]));
     assert!(!accepted(&[1; 5]));
 }
+
+#[test]
+fn question_reply_and_withhold_ask_follow_derivation_rules() {
+    let reply = crate::question::QuestionReply {
+        source_doc_id: "question-doc-1".into(),
+        question_hash: "hash-1".into(),
+        answer: crate::question::QuestionResponse {
+            option_ids: vec!["small".into()],
+            free_text: Some(" note ".into()),
+            skip: false,
+        },
+    };
+    let input = RequestInput {
+        cwd: Some("/workspace".into()),
+        question_reply: Some(reply),
+        withhold_ask: true,
+        unrestricted_run: true,
+        ..Default::default()
+    };
+    let queue = RequestQueue {
+        source: QueueSource::User,
+        policy: QueuePolicy::Append,
+        delivery: QueueDelivery::Queue,
+        position: None,
+        key: None,
+        queued_after_request_id: None,
+        interrupted_request_id: None,
+        background_completion_wake_version: None,
+    };
+
+    let fresh = input.for_fresh_session();
+    assert_eq!(fresh.question_reply, None);
+    assert!(fresh.withhold_ask);
+
+    let reissued = input.reissued("source-doc");
+    assert_eq!(reissued.question_reply, None);
+    assert!(reissued.withhold_ask);
+    assert!(!reissued.unrestricted_run);
+
+    let edited = input.edited(
+        &AuthoredRequestInput::default(),
+        "source-doc",
+        queue.clone(),
+    );
+    assert_eq!(edited.question_reply, None);
+    assert!(edited.withhold_ask);
+    assert!(!edited.unrestricted_run);
+
+    let continued = input.continuation(queue, None, "parent-doc");
+    assert_eq!(continued.question_reply, None);
+    assert!(continued.withhold_ask);
+    assert!(!continued.unrestricted_run);
+}

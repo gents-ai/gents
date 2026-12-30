@@ -66,10 +66,11 @@ const ROOT_HELP_TEMPLATE: &str = "\
 \x1b[1;4mCommands:\x1b[0m
   accounts    Sign in to providers and gents cloud, and manage accounts
   acp         Run the Agent Client Protocol (ACP) adapter over stdio for IDEs
-  automation  Goals, tasks, plugin jobs and the mailbox
+  automation  Goals, tasks and plugin jobs
   config      Agents, backends, tools, MCP services and packs
   export      Export scrubbed session datasets for SFT and LoRA training
   import      Import local Claude, Codex and Antigravity history and config
+  migrate     Inspect or run a staged store migration for an offline home
   runtime     Run, install, diagnose and reset the local runtime
   sessions    List, show and fork sessions
   status      Show the current local runtime status
@@ -146,7 +147,7 @@ Examples:
   gents runtime p2p diagnose
 
   # Authenticated enrollment operator decisions and observation:
-  gents runtime p2p enrollment approve <request-id>
+  gents runtime p2p enrollment approve <request-id> --level operator
   gents runtime p2p enrollment deny <request-id>
   gents runtime p2p pairings list
 
@@ -397,6 +398,7 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
                     print: cli.print,
                     max_turns: cli.max_turns,
                     write_within: cli.write_within,
+                    cwd: cli.cwd,
                     steer: cli.steer,
                     detach: cli.detach,
                     prompt: cli.prompt,
@@ -504,11 +506,12 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
         Command::Sessions { command } => commands::session::dispatch(command).await,
         Command::Export { command } => commands::dataset_export::dispatch(command).await,
         Command::Import { command } => commands::import::dispatch(command).await,
+        Command::Migrate(args) => commands::migrate::migrate(args).await,
         Command::Automation { command } => match command {
             AutomationCommand::Goal { command } => commands::goal::dispatch(command).await,
             AutomationCommand::Task { command } => commands::task::dispatch(command).await,
             AutomationCommand::Job { command } => commands::job::dispatch(command).await,
-            AutomationCommand::Mailbox { command } => commands::mailbox::dispatch(command).await,
+            AutomationCommand::Question { command } => commands::question::dispatch(command).await,
         },
         Command::Accounts { command } => match command {
             AuthCommand::Login { command } => match command {
@@ -545,6 +548,9 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
             RuntimeCommand::Reset(args) => commands::reset::reset(args).await,
             RuntimeCommand::Diagnose(args) => commands::diagnose::diagnose(args).await,
             RuntimeCommand::P2p { command } => commands::p2p::dispatch(command, &runtime).await,
+            RuntimeCommand::ClientAccess { command } => {
+                commands::client_access::dispatch(command).await
+            }
             RuntimeCommand::Mcp { command } => commands::mcp_adapter::dispatch(command).await,
             RuntimeCommand::Desktop { command } => commands::desktop::run(command).await,
             RuntimeCommand::Version => {

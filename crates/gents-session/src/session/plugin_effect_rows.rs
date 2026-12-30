@@ -5,7 +5,70 @@ use gents_protocol::output::{
     OutputOutcome, OutputSource, OutputWriter, PayloadRef, SourceClose, StreamDeclaration,
     StreamPayload,
 };
-use gents_protocol::plugin_tool_call_limits::{MAX_EFFECTS, MAX_PAYLOAD_BYTES};
+use gents_protocol::plugin_tool_call_limits::{
+    MAX_COMPOSITION_DEPTH, MAX_EFFECTS, MAX_PAYLOAD_BYTES,
+};
+use gents_protocol::tool_call::ToolCallState;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PluginCompositionAncestry {
+    plugin_effect_depth: u32,
+    spawned_by_plugin_child: bool,
+}
+
+impl PluginCompositionAncestry {
+    pub const fn root() -> Self {
+        Self {
+            plugin_effect_depth: 0,
+            spawned_by_plugin_child: false,
+        }
+    }
+
+    pub const fn plugin_effect_depth(self) -> u32 {
+        self.plugin_effect_depth
+    }
+
+    pub const fn spawned_by_plugin_child(self) -> bool {
+        self.spawned_by_plugin_child
+    }
+
+    pub const fn can_admit_plugin_effect(self) -> bool {
+        !self.spawned_by_plugin_child && self.plugin_effect_depth < MAX_COMPOSITION_DEPTH
+    }
+
+    pub const fn into_spawned_background(self) -> Self {
+        Self {
+            plugin_effect_depth: 0,
+            spawned_by_plugin_child: self.spawned_by_plugin_child || self.plugin_effect_depth > 0,
+        }
+    }
+
+    pub const fn into_plugin_effect(self) -> Option<Self> {
+        if self.can_admit_plugin_effect() {
+            Some(Self {
+                plugin_effect_depth: self.plugin_effect_depth + 1,
+                spawned_by_plugin_child: false,
+            })
+        } else {
+            None
+        }
+    }
+
+    pub fn into_read_plugin_effect(
+        self,
+        parent_lifecycle_state: &str,
+        parent_started_at: Option<&str>,
+    ) -> Option<Self> {
+        let state = ToolCallState::from_persisted(parent_lifecycle_state)?;
+        let dispatched = !matches!(state, ToolCallState::Pending)
+            && parent_started_at.is_some_and(|value| !value.trim().is_empty());
+        if dispatched {
+            self.into_plugin_effect()
+        } else {
+            None
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginEffectBinding {
@@ -197,4 +260,34 @@ pub fn receipt_from_decoded_rows(
         "plugin receipt is not tool output"
     );
     Ok(Some(reconstructed.text))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PluginCompositionAncestry;
+
+    #[test]
+    fn read_parent_eligibility_conforms_to_lean() {
+        gents_lean_vocab::families::plugin_effects_read_parent_eligibility::replay(|input| {
+            let parent = if input.spawned_by_plugin_child {
+                assert_eq!(input.parent_depth, 0);
+                PluginCompositionAncestry::root()
+                    .into_plugin_effect()
+                    .expect("depth 1 plugin effect is representable")
+                    .into_spawned_background()
+            } else {
+                let mut current = PluginCompositionAncestry::root();
+                for _ in 0..input.parent_depth {
+                    current = current
+                        .into_plugin_effect()
+                        .expect("emitted parent depth is representable");
+                }
+                current
+            };
+            let started_at = input.has_started_at.then_some("2026-01-01T00:00:00Z");
+            parent
+                .into_read_plugin_effect(&input.parent_state, started_at)
+                .is_some()
+        });
+    }
 }

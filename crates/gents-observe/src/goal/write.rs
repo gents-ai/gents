@@ -110,6 +110,7 @@ async fn set_goal_in_txn(
         crate::triggers::engine::durable::publish_goal_outcomes(
             txn,
             node_did,
+            session_id,
             &updated.goal_id,
             &updated.status,
             &now_string,
@@ -179,13 +180,14 @@ pub async fn delete_goal_from_access(
         .transact_write("goal.delete", |txn| {
             Box::pin(async move {
                 use gents_protocol::document_query::{
-                    fields::goal as fields, Filter, Query, Selection,
+                    fields::goal as fields, filed_under_session, Filter, Query, Selection,
                 };
                 let rendered = Query::select(Selection::doc_id())
                     .filter(
                         Filter::eq(fields::DOC_ID, &goal.doc_id)
                             .and(Filter::eq(fields::NODE_DID, &goal.node_did))
-                            .and(Filter::eq(fields::SESSION_ID, &goal.session_id)),
+                            .and(Filter::eq(fields::SESSION_ID, &goal.session_id))
+                            .and(filed_under_session(&goal.node_did, &goal.session_id)),
                     )
                     .limit(2)
                     .render();
@@ -214,16 +216,21 @@ pub async fn delete_goals_for_session_from_access(
     access
         .transact_signed_conflict_rebuild("goal.delete_for_session", |txn| {
             Box::pin(async move {
-                use gents_protocol::document_query::{fields, Filter, Query, QuerySet, Selection};
+                use gents_protocol::document_query::{
+                    fields, filed_under_session, Filter, Query, QuerySet, Selection,
+                };
                 let goal_query = Query::select(Selection::doc_id()).filter(
                     Filter::eq(fields::goal::NODE_DID, node_did)
-                        .and(Filter::eq(fields::goal::SESSION_ID, session_id)),
+                        .and(Filter::eq(fields::goal::SESSION_ID, session_id))
+                        .and(filed_under_session(node_did, session_id)),
                 );
                 let claim_query = Query::select(Selection::doc_id()).filter(
-                    Filter::eq(fields::goal_creation_claim::NODE_DID, node_did).and(Filter::eq(
-                        fields::goal_creation_claim::SESSION_ID,
-                        session_id,
-                    )),
+                    Filter::eq(fields::goal_creation_claim::NODE_DID, node_did)
+                        .and(Filter::eq(
+                            fields::goal_creation_claim::SESSION_ID,
+                            session_id,
+                        ))
+                        .and(filed_under_session(node_did, session_id)),
                 );
                 let rendered = QuerySet::new()
                     .plain(&goal_query)

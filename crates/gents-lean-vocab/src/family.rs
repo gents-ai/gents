@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, Error as _, Expected, MapAccess, SeqAccess, Visitor};
+use serde::ser::{Error as _, SerializeStruct};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Number, Value};
 
@@ -186,6 +187,167 @@ impl<'de> Deserialize<'de> for Json {
             .map(Json)
             .map_err(serde::de::Error::custom)
     }
+}
+
+pub(crate) type Encoded = Result<Value, serde_json::Error>;
+
+pub(crate) fn encoded<T>(value: &T) -> Encoded
+where
+    T: Serialize,
+{
+    serde_json::to_value(value)
+}
+
+pub(crate) fn encode_struct<S>(
+    serializer: S,
+    name: &'static str,
+    fields: &[(&'static str, Encoded)],
+) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    let mut encoder = serializer.serialize_struct(name, fields.len())?;
+    for (field, value) in fields {
+        encoder.serialize_field(field, value.as_ref().map_err(S::Error::custom)?)?;
+    }
+    encoder.end()
+}
+
+pub(crate) struct Slot<E> {
+    name: &'static str,
+    value: Option<Value>,
+    error: std::marker::PhantomData<fn() -> E>,
+}
+
+impl<E> Slot<E>
+where
+    E: serde::de::Error,
+{
+    pub(crate) fn required<'de, T>(self) -> Result<T, E>
+    where
+        T: Deserialize<'de>,
+    {
+        match self.value {
+            Some(value) => T::deserialize(value).map_err(E::custom),
+            None => T::deserialize(Absent(self.name, self.error)),
+        }
+    }
+
+    pub(crate) fn nullable<'de, T>(self) -> Result<Option<T>, E>
+    where
+        T: Deserialize<'de>,
+    {
+        let value = self.value.ok_or_else(|| E::missing_field(self.name))?;
+        Option::deserialize(value).map_err(E::custom)
+    }
+}
+
+struct Absent<E>(&'static str, std::marker::PhantomData<fn() -> E>);
+
+impl<'de, E> Deserializer<'de> for Absent<E>
+where
+    E: serde::de::Error,
+{
+    type Error = E;
+
+    fn deserialize_any<V>(self, _visitor: V) -> Result<V::Value, E>
+    where
+        V: Visitor<'de>,
+    {
+        Err(E::missing_field(self.0))
+    }
+
+    fn deserialize_option<V>(self, visitor: V) -> Result<V::Value, E>
+    where
+        V: Visitor<'de>,
+    {
+        visitor.visit_none()
+    }
+
+    serde::forward_to_deserialize_any! {
+        bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
+        bytes byte_buf unit unit_struct newtype_struct seq tuple tuple_struct
+        map struct enum identifier ignored_any
+    }
+}
+
+struct StructLength {
+    name: &'static str,
+    len: usize,
+}
+
+impl Expected for StructLength {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(formatter, "struct {} with {} elements", self.name, self.len)
+    }
+}
+
+struct StructReader {
+    name: &'static str,
+    fields: &'static [&'static str],
+}
+
+impl<'de> Visitor<'de> for StructReader {
+    type Value = Vec<Option<Value>>;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(formatter, "struct {}", self.name)
+    }
+
+    fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+    where
+        A: SeqAccess<'de>,
+    {
+        let expected = StructLength {
+            name: self.name,
+            len: self.fields.len(),
+        };
+        let mut values = Vec::with_capacity(self.fields.len());
+        for index in 0..self.fields.len() {
+            let value: Value = seq
+                .next_element()?
+                .ok_or_else(|| A::Error::invalid_length(index, &expected))?;
+            values.push(Some(value));
+        }
+        Ok(values)
+    }
+
+    fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+    where
+        A: MapAccess<'de>,
+    {
+        let mut values = vec![None; self.fields.len()];
+        while let Some(key) = map.next_key::<String>()? {
+            let index = self
+                .fields
+                .iter()
+                .position(|field| *field == key)
+                .ok_or_else(|| A::Error::unknown_field(&key, self.fields))?;
+            if values[index].is_some() {
+                return Err(A::Error::duplicate_field(self.fields[index]));
+            }
+            values[index] = Some(map.next_value()?);
+        }
+        Ok(values)
+    }
+}
+
+pub(crate) fn decode_struct<'de, D, const N: usize>(
+    deserializer: D,
+    name: &'static str,
+    fields: &'static [&'static str; N],
+) -> Result<[Slot<D::Error>; N], D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let mut values = deserializer
+        .deserialize_struct(name, fields, StructReader { name, fields })?
+        .into_iter();
+    Ok(std::array::from_fn(|index| Slot {
+        name: fields[index],
+        value: values.next().flatten(),
+        error: std::marker::PhantomData,
+    }))
 }
 
 pub fn replay_vocabulary<T>(key: &str, all: &[T])
@@ -533,6 +695,85 @@ mod tests {
         }
         assert!(serde_json::from_value::<Json>(serde_json::json!({ "$number": 1 })).is_err());
         assert!(serde_json::to_value(Json(serde_json::json!({ "$number": "1.0" }))).is_err());
+    }
+
+    #[derive(Debug)]
+    struct Sample<Kind> {
+        kind: Kind,
+        note: Option<String>,
+    }
+
+    impl<Kind> Serialize for Sample<Kind>
+    where
+        Kind: Serialize,
+    {
+        fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+        where
+            S: Serializer,
+        {
+            let fields = [("kind", encoded(&self.kind)), ("note", encoded(&self.note))];
+            encode_struct(serializer, "Sample", &fields)
+        }
+    }
+
+    impl<'de, Kind> Deserialize<'de> for Sample<Kind>
+    where
+        Kind: Deserialize<'de>,
+    {
+        fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+        where
+            D: Deserializer<'de>,
+        {
+            let [kind, note] = decode_struct(deserializer, "Sample", &["kind", "note"])?;
+            Ok(Self {
+                kind: kind.required()?,
+                note: note.nullable()?,
+            })
+        }
+    }
+
+    fn sample_error(text: &str) -> String {
+        serde_json::from_str::<Sample<String>>(text)
+            .unwrap_err()
+            .to_string()
+    }
+
+    #[test]
+    fn a_family_struct_reads_exactly_its_declared_fields() {
+        for text in [
+            r#"{"note": null, "kind": "a"}"#,
+            r#"{"kind": "a", "note": "n"}"#,
+            r#"["a", null]"#,
+        ] {
+            let decoded: Sample<String> = serde_json::from_str(text).unwrap();
+            assert_eq!(decoded.kind, "a");
+            let wire = serde_json::to_string(&decoded).unwrap();
+            assert!(wire.starts_with(r#"{"kind":"a","note":"#), "{wire}");
+        }
+        for (text, refusal) in [
+            (r#"{"kind": "a"}"#, "missing field `note`"),
+            (r#"{"note": null}"#, "missing field `kind`"),
+            (
+                r#"{"kind": "a", "note": null, "more": 1}"#,
+                "unknown field `more`, expected `kind` or `note`",
+            ),
+            (
+                r#"{"kind": "a", "kind": "b", "note": null}"#,
+                "duplicate field `kind`",
+            ),
+            (r#"{"kind": 1, "note": null}"#, "expected a string"),
+            (
+                r#"["a"]"#,
+                "invalid length 1, expected struct Sample with 2 elements",
+            ),
+            (r#"["a", null, 1]"#, "trailing characters"),
+            (r#""a""#, "expected struct Sample"),
+        ] {
+            let error = sample_error(text);
+            assert!(error.contains(refusal), "{text}: {error}");
+        }
+        let absent: Sample<Option<String>> = serde_json::from_str(r#"{"note": null}"#).unwrap();
+        assert_eq!(absent.kind, None);
     }
 
     #[test]

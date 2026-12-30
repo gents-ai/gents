@@ -17,9 +17,7 @@ use gents_store::config_client::{ConfigApplyTxn, IdempotentTransactionRetry};
 use gents_store::graphql::{created_doc_id, escape_graphql_string};
 
 use super::ToolCallLifecycle;
-use gents_protocol::plugin_tool_call_limits::{
-    MAX_COMPOSITION_DEPTH, MAX_EFFECTS, MAX_PAYLOAD_BYTES,
-};
+use gents_protocol::plugin_tool_call_limits::{MAX_EFFECTS, MAX_PAYLOAD_BYTES};
 use gents_protocol::tool_call::ToolCallState;
 use gents_session::session::plugin_effect_rows::{
     arguments_from_rows, receipt_from_rows, receipt_source, PluginEffectBinding, PluginEffectCall,
@@ -62,6 +60,23 @@ impl ToolCallLifecycle {
             name,
             arguments,
             gents_protocol::tool_call::AwaitMode::Foreground,
+            None,
+        )
+        .await
+    }
+
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub async fn admit_background_plugin_effect(
+        &self,
+        ordinal: u32,
+        name: &str,
+        arguments: &str,
+    ) -> Result<Self> {
+        self.admit_plugin_effect_with_mode(
+            ordinal,
+            name,
+            arguments,
+            gents_protocol::tool_call::AwaitMode::Background,
             None,
         )
         .await
@@ -168,7 +183,7 @@ impl ToolCallLifecycle {
                     let session_doc_id = escape_graphql_string(&raw_session_doc_id);
                     let selected_agent = escape_graphql_string(&selected_agent);
                     let created = txn.execute(&format!(r#"mutation {{ create_AgentToolCall(input: {{
-                        session_doc_id: "{session_doc_id}", agent_did: "{selected_agent}", creator_did: "{selected_agent}", parent_linked: {inline_linked},
+                        _filed_underID: "{session_doc_id}", session_doc_id: "{session_doc_id}", agent_did: "{selected_agent}", creator_did: "{selected_agent}", parent_linked: {inline_linked},
                         tool_call_key: "{}", tool_call_id: "{}", tool_name: "{}", request_id: "{}",
                         request_doc_id: "{}", session_id: "{}", node_did: "{}", {}
                         message_sequence: {sequence}, deadline_at: "{}", status: "pending", lifecycle_state: "pending",
@@ -319,7 +334,7 @@ impl ToolCallLifecycle {
             .request_doc_id
             .as_deref()
             .context("stopped plugin parent lacks request binding")?;
-        let scope = gents_protocol::session::session_scope_filter(
+        let filed_scope = gents_protocol::session::filed_session_scope_filter(
             &self.node_did,
             &self.session_id,
             self.requester_did.as_deref(),
@@ -328,7 +343,7 @@ impl ToolCallLifecycle {
         let rows = self
             .access()?
             .execute(&format!(
-                r#"{{ AgentToolCall(filter: {{ {scope}, request_doc_id: {{ _eq: "{}" }},
+                r#"{{ AgentToolCall(filter: {{ {filed_scope}, request_doc_id: {{ _eq: "{}" }},
                     plugin_parent_tool_call_doc_id: {{ _eq: "{}" }},
                     lifecycle_state: {{ _in: {nonterminal} }},
                     await_mode: {{ _eq: "foreground" }} }}) {{ _docID }} }}"#,
@@ -439,8 +454,7 @@ pub(super) async fn validate_parent(
         "plugin effect deadline exceeds parent or has expired"
     );
     anyhow::ensure!(
-        !ancestry.spawned_by_plugin_child
-            && ancestry.plugin_effect_depth < MAX_COMPOSITION_DEPTH
+        ancestry.composition.can_admit_plugin_effect()
             && parent["message_sequence"].as_u64() == Some(u64::from(sequence))
             && (!require_live || parent["lifecycle_state"].as_str() == Some("running"))
             && accepted.session_id == binding.session_id
@@ -522,7 +536,11 @@ pub(super) async fn arguments_in_txn(
         tool_call_doc_id: child.to_owned(),
     };
     let query = gents_protocol::output::rows::source_output_segments_query(
-        &binding.request_doc_id,
+        gents_protocol::output::rows::RequestOutputScope {
+            node_did: &binding.node_did,
+            session_id: &binding.session_id,
+            request_doc_id: &binding.request_doc_id,
+        },
         &source,
     )?;
     let response = txn.execute(&query).await?;
@@ -560,13 +578,13 @@ pub(super) async fn publish_receipt_in_txn(
         text.len() <= MAX_PAYLOAD_BYTES,
         "plugin receipt exceeds its payload bound"
     );
-    let scope = gents_protocol::session::session_scope_filter(
+    let filed_scope = gents_protocol::session::filed_session_scope_filter(
         &binding.node_did,
         &binding.session_id,
         binding.requester_did.as_deref(),
     );
     let rows = txn.execute(&format!(r#"{{ AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }},
-        {scope}, request_doc_id: {{ _eq: "{}" }}, plugin_parent_tool_call_doc_id: {{ _eq: "{}" }},
+        {filed_scope}, request_doc_id: {{ _eq: "{}" }}, plugin_parent_tool_call_doc_id: {{ _eq: "{}" }},
         plugin_effect_ordinal: {{ _eq: {} }}, tool_call_id: {{ _eq: "{}" }}, tool_name: {{ _eq: "{}" }},
         lifecycle_state: {{ _eq: "running" }}, await_mode: {{ _eq: "background" }} }}, limit: 2) {{ deadline_at }} }}"#,
         escape_graphql_string(&binding.tool_doc_id), escape_graphql_string(&binding.request_doc_id),
@@ -597,7 +615,11 @@ pub(super) async fn publish_receipt_in_txn(
     .await?;
     let source = receipt_source(&binding.session_id, &binding.tool_doc_id);
     let query = gents_protocol::output::rows::source_output_segments_query(
-        &binding.request_doc_id,
+        gents_protocol::output::rows::RequestOutputScope {
+            node_did: &binding.node_did,
+            session_id: &binding.session_id,
+            request_doc_id: &binding.request_doc_id,
+        },
         &source,
     )?;
     let response = txn.execute(&query).await?;
@@ -865,6 +887,109 @@ mod tests {
                     },
                 )
                 .await;
+            drop(owner);
+            node.shutdown().await.unwrap();
+            let _ = std::fs::remove_dir_all(path);
+            case.check(result.is_ok());
+        }
+    }
+
+    #[nuclei::test]
+    async fn background_wake_notifications_conform_to_the_execution_owner() {
+        for (index, case) in gents_lean_vocab::families::plugin_effects_wake_notifications::cases()
+            .into_iter()
+            .enumerate()
+        {
+            let (fixture, owner) = published_admission_with_owner(PublishedAdmissionOptions {
+                name: format!("effect-wake-{index}"),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+            let PublishedAdmission {
+                node,
+                path,
+                tool: parent,
+                ..
+            } = fixture;
+            let mode = if case.input.background {
+                gents_protocol::tool_call::AwaitMode::Background
+            } else {
+                gents_protocol::tool_call::AwaitMode::Foreground
+            };
+            let mut child = parent
+                .admit_plugin_effect_with_mode(1, "workflow", "{}", mode, None)
+                .await
+                .unwrap();
+            child.start_running().await.unwrap();
+            if case.input.background {
+                child.publish_background_receipt("accepted").await.unwrap();
+            }
+            if case.input.terminal {
+                child.complete("effect output").await.unwrap();
+            }
+            let parent_request_id = child.calling_request_id().await.unwrap();
+            let child_doc = child.doc_id().unwrap().to_owned();
+            let access = child.access().unwrap();
+            let notify = |result_text: &str| {
+                let node = node.clone();
+                let access = access.clone();
+                let session_id = child.session_id.clone();
+                let parent_request_id = parent_request_id.clone();
+                let child_doc = child_doc.clone();
+                let result_text = result_text.to_owned();
+                async move {
+                    crate::background::completion::append_background_tool_completion(
+                        &node,
+                        &access,
+                        &crate::background::completion::BackgroundToolCompletion {
+                            parent_session_id: &session_id,
+                            parent_request_id: &parent_request_id,
+                            tool_call_doc_id: &child_doc,
+                            tool_name: "workflow",
+                            status: "completed",
+                            result: &result_text,
+                            reason: None,
+                            wake: gents_protocol::request_lifecycle::RequestHopCause::Continuation,
+                        },
+                    )
+                    .await
+                }
+            };
+            if case.input.replay {
+                notify("effect output").await.unwrap();
+            }
+            let candidate = if case.input.changed {
+                "changed output"
+            } else {
+                "effect output"
+            };
+            let result = notify(candidate).await;
+            if result.is_ok() {
+                let node_did = child.node_did.clone();
+                let session_id = child.session_id.clone();
+                let requester = child.requester_did.clone();
+                let read = access
+                    .transact_write("test.effect_wake_read", |txn| {
+                        let child_doc = child_doc.clone();
+                        let node_did = node_did.clone();
+                        let session_id = session_id.clone();
+                        let requester = requester.clone();
+                        Box::pin(async move {
+                            gents_session::tool_call::query::result::load_tool_call_read_in_txn(
+                                txn,
+                                &child_doc,
+                                &node_did,
+                                &session_id,
+                                requester.as_deref(),
+                            )
+                            .await
+                        })
+                    })
+                    .await
+                    .unwrap();
+                assert_eq!(read.raw_result.as_deref(), Some("effect output"));
+            }
             drop(owner);
             node.shutdown().await.unwrap();
             let _ = std::fs::remove_dir_all(path);

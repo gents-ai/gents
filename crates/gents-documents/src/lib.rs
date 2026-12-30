@@ -20,7 +20,6 @@ mod installation;
 mod installation_validation;
 mod lsp_catalog;
 mod lsp_config;
-pub mod mailbox_write_decl;
 pub mod memory_chunking;
 pub mod operations;
 mod projection_acp;
@@ -137,6 +136,7 @@ pub use lsp_catalog::{builtin_catalog, CatalogServer};
 pub use lsp_config::{apply_overrides, LspConfigDocument};
 pub use node_document_publication::publish_node_child_in_txn;
 pub use node_document_publication::publish_secret_configuration_in_txn;
+pub use node_document_publication::registered_node_doc_in_txn;
 pub use pack_config::{NodeExportConfig, PackConfig};
 pub use references::references_of;
 pub(crate) use references::RequiredReference;
@@ -201,11 +201,13 @@ pub use tools::{
 };
 pub use update_tool::{UpdateToolDecl, DOC_ID_ARG};
 pub use write_tool::{
+    is_protected_or_managed_collection, reject_protected_collection_name, undeclared_field_refusal,
+};
+pub use write_tool::{
     is_reserved_builtin_tool_name, runtime_filled_refusal, OutputObligationDecision, WriteToolDecl,
     WriteToolField, WriteToolFieldFill, WriteToolOutputObligation, WriteToolOutputObligationScope,
     PROTECTED_DATASTORE_COLLECTIONS,
 };
-pub use write_tool::{reject_protected_collection_name, undeclared_field_refusal};
 
 pub use agent_target::AgentTargetDocument;
 pub use agent_tool_config::AgentToolConfig;
@@ -236,12 +238,13 @@ pub use command_task_run::{fail_manual_command_run, record_manual_command_run};
 pub use event_trigger::count_trigger_cursor_batch_queries;
 #[cfg(feature = "embedded-node")]
 pub use event_trigger::{
+    disarm_one_shot_trigger_runtime_fields, load_trigger_cursors_batch,
     load_trigger_next_run_at_batch, lock_trigger_delivery, record_trigger_command_run,
-    stop_trigger_for_budget, update_trigger_runtime_fields,
+    stop_trigger_for_budget, update_trigger_runtime_fields, TriggerCursor,
 };
 pub use event_trigger::{EventGroup, EventGroupCount, EventSource};
 pub use event_trigger::{TriggerRuntimeUpdate, TRIGGER_CURSOR_BATCH_SIZE};
-pub use schedule::{Schedule, ScheduleCadence, ScheduleObservation};
+pub use schedule::{parse_once_at, Schedule, ScheduleCadence, ScheduleObservation};
 pub use task::{Task, TaskCommand, TaskHook, TaskHookPhase};
 pub use trigger::{
     CommandRun, CommandRunState, ConcurrencyMode, Trigger, TriggerObservation, TriggerSource,
@@ -271,6 +274,8 @@ mod tests;
 mod claude_platform_tests;
 #[cfg(test)]
 mod config_model_tests;
+#[cfg(all(test, feature = "embedded-node"))]
+mod create_gate_tests;
 #[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub mod test_support;
 

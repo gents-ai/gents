@@ -17,9 +17,8 @@ use gents_documents::{
     read_desired_state_record_in_txn, DesiredStateApplyDocument, DesiredStateApplyPlan,
 };
 use gents_documents::{
-    Agent, AgentContext, AgentTargetDocument, BackendAuth, BashTools, BuiltInTools,
-    DatastoreToolSurfaceDocument, DatastoreTools, FileTools, HostTools, InferenceBackend,
-    InferenceExecution, InferenceSampling, Tools,
+    Agent, AgentContext, AgentTargetDocument, BackendAuth, BashTools, BuiltInTools, DatastoreTools,
+    FileTools, HostTools, InferenceBackend, InferenceExecution, InferenceSampling, Tools,
 };
 use gents_pack::pack::core_packs::StarterBundle;
 use gents_session::command_policy::CommandExecutionMode;
@@ -1715,8 +1714,7 @@ async fn initialize_runtime_home(
         replacement(Collection::Agent, &agent)?,
         replacement(Collection::Tools, &wide_open_tools_document(node_did))?,
     ]);
-    if let Some((surface, own_target)) = &engineer_documents {
-        documents.push(replacement(Collection::DatastoreToolSurface, surface)?);
+    if let Some(own_target) = &engineer_documents {
         documents.push(replacement(Collection::AgentTarget, own_target)?);
     }
     publish_home_config(
@@ -1739,6 +1737,8 @@ async fn initialize_runtime_home(
         }
     }
     if existing_default_agent.is_none() {
+        let _enrollment_gate =
+            gents_store::identity::lock_client_access_gate_for_access(access).await;
         access
             .transact_write("init.provision_engineer", |txn| {
                 let default_agent_did = &default_agent_did;
@@ -1785,6 +1785,7 @@ async fn publish_home_config(
     let created_by = access
         .actor_did()
         .context("bootstrap requires the client's identity")?;
+    let _enrollment_gate = gents_store::identity::lock_client_access_gate_for_access(access).await;
     access
         .transact_write("init.initialize_runtime_home", |txn| {
             let mut documents = documents.clone();
@@ -1858,7 +1859,7 @@ pub struct DefaultAgentDocuments {
     pub display_name: String,
     pub description: Option<String>,
     pub tags: Vec<String>,
-    pub engineer: Option<(DatastoreToolSurfaceDocument, AgentTargetDocument)>,
+    pub engineer: Option<AgentTargetDocument>,
 }
 
 pub fn default_agent_documents(
@@ -1884,7 +1885,7 @@ pub fn default_agent_documents(
             display_name: defaults.display_name,
             description: Some(defaults.description),
             tags: defaults.tags,
-            engineer: Some((defaults.surface, defaults.own_target)),
+            engineer: Some(defaults.own_target),
         };
     }
     let mut tools = tools_for_package(
@@ -2372,13 +2373,12 @@ mod tests {
                 selection.enable_memory_tool,
                 "package {package:?} must resolve enable_memory_tool=true"
             );
-            let (mailbox_surface, own_target) =
-                gents_tools::builtin::self_config::engineer_defaults::engineer_tools(
-                    &mut tools,
-                    "did:key:node",
-                    "did:key:agent",
-                    false,
-                );
+            let own_target = gents_tools::builtin::self_config::engineer_defaults::engineer_tools(
+                &mut tools,
+                "did:key:node",
+                "did:key:agent",
+                false,
+            );
             assert_eq!(
                 tools.built_ins.as_ref().and_then(|b| b.enable_memory_tool),
                 None,
@@ -2397,7 +2397,7 @@ mod tests {
                 gents_tools::surface::AgentToolSurfaceConfig::from_tools_documents(
                     "did:key:agent",
                     &tools,
-                    std::slice::from_ref(&mailbox_surface),
+                    &[],
                     std::slice::from_ref(&own_target),
                     &gents_tools::surface::ToolCeiling::readonly(),
                     Vec::new(),
@@ -2437,7 +2437,7 @@ mod tests {
                 gents_tools::surface::AgentToolSurfaceConfig::from_tools_documents(
                     "did:key:agent",
                     &tools,
-                    &[mailbox_surface],
+                    &[],
                     &[own_target],
                     &gents_tools::surface::ToolCeiling::readonly(),
                     Vec::new(),

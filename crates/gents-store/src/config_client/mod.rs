@@ -36,7 +36,7 @@ pub mod client_request_input;
 pub mod client_signed_agent;
 pub mod client_signed_socket;
 mod device_group;
-pub use device_group::AccountSigningError;
+pub use device_group::{AccountSigningError, DEVICE_NODE_RELATIONS};
 #[cfg(feature = "embedded-node")]
 pub mod placement_fence;
 #[cfg(feature = "vera")]
@@ -52,12 +52,14 @@ pub use device_group::DeviceGroupReadError;
 pub mod account_recovery;
 pub mod runtime_access;
 pub mod runtime_endpoints;
+pub mod runtime_route;
 pub use client_pack_evidence::{
     prepare_pack_evidence, prepare_pack_evidence_from_history, prepare_pack_evidence_in_txn,
     prepare_pack_relationship, prepare_pack_schema_approval, verify_pack_schema_approval,
     PackApprovalScope, PackEvidence, PackEvidenceError, PackMutation, PackRelationship,
     PackRelationshipEvidence, PackRelationshipTarget, PackSchemaEvidence,
 };
+pub use runtime_route::{post_runtime_json, RuntimeRouteError};
 mod pack_difference;
 pub use client_request_input::{client_request_input, ClientRequestInputError};
 pub use client_signed_agent::prepare_request_evidence;
@@ -138,10 +140,15 @@ mod user_write_conformance;
 pub use acp::nac::NodePermission;
 pub use pack_effect::{PackApprovalError, PackEffectApprover, PackReplayTransport};
 pub use subscription::{GraphqlSubscription, SubscriptionEnd, SUBSCRIPTION_RENEWAL_PERIOD};
+pub use txn::configuration_admission;
+#[cfg(feature = "embedded-node")]
+pub use txn::configuration_rows::ConfigurationRows;
 #[cfg(feature = "embedded-node")]
 pub use txn::reconcile_tool_permissions_as_node;
 pub use txn::TRACING_TARGET as TXN_TRACING_TARGET;
-pub use txn::{ResourceRelationship, VerifiedPackTransactionError, VerifiedPackTxn};
+pub use txn::{
+    ActorRelationship, ResourceRelationship, VerifiedPackTransactionError, VerifiedPackTxn,
+};
 pub mod write_telemetry;
 
 pub fn is_transaction_step_unavailable<E>(error: &E) -> bool
@@ -254,8 +261,9 @@ pub use txn::{
     actor_admitted, check_runtime_actor_authority, ensure_access_for_runtime_path,
     is_runtime_actor_authority_error, required_authority, ActingPrincipal, CallbackAgentSelection,
     ConfigApplyTxn, ConfigCursor, EventCursorSeedOutcome, IdempotentTransactionRetry,
-    NativeOperationAbandoned, ReceiptWriteError, ReentrantEmbeddedWrite, RequiredAuthority,
-    RuntimeActorAuthorityError, RuntimeHopCapError, RuntimePath, TransactionFinalityError,
+    NativeOperationAbandoned, OwnedRows, OwnedRowsQuery, ReceiptWriteError, ReentrantEmbeddedWrite,
+    RequiredAuthority, RuntimeActorAuthorityError, RuntimeHopCapError, RuntimePath,
+    TransactionFinalityError,
 };
 #[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub use txn::{arm_node_operation_commit_timeout, NodeOperationFaultHandle};
@@ -862,10 +870,31 @@ pub trait ConfigRead: Send + Sync {
     ) -> Result<Value> {
         Err(ConfigClientError::ReadVariablesUnsupported)
     }
+
+    /// Configuration rows of `node_did`, admitted as
+    /// [`ConfigApplyTxn::execute_configuration`] admits them.
+    async fn execute_configuration_read(
+        &self,
+        _node_did: &str,
+        _document: &str,
+        _collections: &[&str],
+    ) -> Result<Value> {
+        Err(ConfigClientError::ConfigurationReadUnsupported)
+    }
 }
 
 #[async_trait::async_trait]
 impl ConfigRead for ConfigAccess {
+    async fn execute_configuration_read(
+        &self,
+        node_did: &str,
+        document: &str,
+        collections: &[&str],
+    ) -> Result<Value> {
+        self.execute_configuration(node_did, document, collections)
+            .await
+    }
+
     async fn execute_read(&self, document: &str) -> Result<Value> {
         self.execute(document).await
     }
@@ -885,6 +914,16 @@ impl ConfigRead for ConfigAccess {
 
 #[async_trait::async_trait]
 impl ConfigRead for ConfigApplyTxn<'_> {
+    async fn execute_configuration_read(
+        &self,
+        node_did: &str,
+        document: &str,
+        collections: &[&str],
+    ) -> Result<Value> {
+        self.execute_configuration(node_did, document, collections)
+            .await
+    }
+
     async fn execute_read(&self, document: &str) -> Result<Value> {
         graphql::ensure_query_document(document)?;
         self.execute(document).await
@@ -925,6 +964,17 @@ impl ConfigAccess {
         Self::Local(Box::new(
             LocalConfigAccess::new(node).with_identity(identity),
         ))
+    }
+
+    /// Reads as the Node `node` serves: what it configures is its own key's to
+    /// read, and an anonymous read finds no document that has an owner.
+    #[cfg(feature = "embedded-node")]
+    pub fn local_as_served_node(node: &Arc<Node>) -> Result<Self> {
+        let Some(did) = node.node_identity_did() else {
+            return Ok(Self::local(Arc::clone(node)));
+        };
+        let did = identity::Did::new(did).map_err(ConfigClientError::RelationshipTargetIdentity)?;
+        Ok(Self::local_as(Arc::clone(node), did))
     }
 
     /// Carry the Vera delegation the direct request this access serves
@@ -1090,6 +1140,16 @@ impl ConfigAccess {
             Self::Local(local) => local
                 .client_endpoint()
                 .map_or(WriteRoute::Local(local), WriteRoute::Http),
+        }
+    }
+
+    /// The endpoint for an operation served by the runtime, including
+    /// client-signed writes from an embedded access with a loopback route.
+    pub fn runtime_write_endpoint(&self) -> Option<&GraphqlEndpoint> {
+        match self.write_route() {
+            WriteRoute::Http(endpoint) => Some(endpoint),
+            #[cfg(feature = "embedded-node")]
+            WriteRoute::Local(_) => None,
         }
     }
 
@@ -1580,18 +1640,20 @@ fn is_probably_local_graphql_endpoint(graphql: &str) -> bool {
     graphql.contains("127.0.0.1") || graphql.contains("localhost")
 }
 
-/// Operator guidance appended to HTTP GraphQL errors; CLI-flavored and stripped by non-CLI consumers.
-/// What a person reads of a failed query: an update of Gents when the edge
-/// of a Vera home asked for a delegation this client cannot present
-/// (`Identity.HeldAudience.told`), otherwise the failure and its next steps.
+/// What a person reads of a failed HTTP GraphQL query: an update of Gents when
+/// the edge of a Vera home asked for a delegation this client cannot present
+/// (`Identity.HeldAudience.told`), the server's GraphQL error alone when a live
+/// runtime answered with execution errors, otherwise the failure and its
+/// operator next steps (identity refusal or unreachable endpoint).
 fn graphql_query_failure(graphql: &str, source: &ConfigClientError) -> String {
     if source.edge_requires_delegation() {
         crate::local::document_acp::DocumentAcpError::DelegationRequired.to_string()
+    } else if source.refused_by_runtime() {
+        format!("{source}\n{}", graphql_diagnostic_hint(graphql, true))
+    } else if source.is_graphql_rejection() {
+        source.to_string()
     } else {
-        format!(
-            "{source}\n{}",
-            graphql_diagnostic_hint(graphql, source.refused_by_runtime())
-        )
+        format!("{source}\n{}", graphql_diagnostic_hint(graphql, false))
     }
 }
 
@@ -1712,5 +1774,58 @@ mod tests {
             .expect("remint after monotonic expiry");
         assert_eq!(reminted_monotonic, "bearer-4");
         assert_eq!(minted_count.get(), 4);
+    }
+
+    #[test]
+    fn graphql_query_failure_omits_init_hint_for_live_graphql_execution_errors() {
+        use super::{graphql_query_failure, ConfigClientError};
+        use gents_protocol::database_error::{GraphqlFailure, PERMISSION_DENIED_CODE};
+        use gents_protocol::graphql::GraphqlError;
+
+        let local = "http://127.0.0.1:9191/api/v0/graphql";
+        let remote = "https://node.example/api/v0/graphql";
+
+        let execution_error =
+            ConfigClientError::Protocol(GraphqlError::Database(GraphqlFailure::new(
+                "query",
+                serde_json::json!([{"message": "plan nesting depth exceeds limit"}]),
+            )));
+        let rendered = graphql_query_failure(local, &execution_error);
+        assert!(
+            rendered.contains("plan nesting depth exceeds limit"),
+            "{rendered}"
+        );
+        assert!(!rendered.contains("gents init"), "{rendered}");
+        assert!(!rendered.contains("Next:"), "{rendered}");
+
+        let refused_error =
+            ConfigClientError::Protocol(GraphqlError::Database(GraphqlFailure::new(
+                "query",
+                serde_json::json!([{
+                    "message": "not authorized to perform operation",
+                    "extensions": {"code": PERMISSION_DENIED_CODE}
+                }]),
+            )));
+        let rendered = graphql_query_failure(local, &refused_error);
+        assert!(
+            rendered.contains("does not admit this identity"),
+            "{rendered}"
+        );
+
+        let unreachable_error = ConfigClientError::Protocol(GraphqlError::RetriesExhausted {
+            graphql: local.to_owned(),
+        });
+        let rendered = graphql_query_failure(local, &unreachable_error);
+        assert!(rendered.contains("gents init"), "{rendered}");
+        assert!(rendered.contains("gents runtime server"), "{rendered}");
+
+        let remote_unreachable = ConfigClientError::Protocol(GraphqlError::RetriesExhausted {
+            graphql: remote.to_owned(),
+        });
+        let rendered = graphql_query_failure(remote, &remote_unreachable);
+        assert!(
+            rendered.contains("Verify the GraphQL endpoint"),
+            "{rendered}"
+        );
     }
 }

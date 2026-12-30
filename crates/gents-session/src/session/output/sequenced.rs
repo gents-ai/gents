@@ -10,7 +10,7 @@ use super::reconstruct::{preload_request_output_segments, reconstruct_scoped_mes
 use super::replay_candidates::{provider_coordinate_for_candidate, recovered_provider_provenance};
 use super::replay_violation;
 use gents_protocol::output::rows::{decode_transcript_message_row, AGENT_MESSAGE_FIELDS};
-use gents_protocol::session::session_scope_filter;
+use gents_protocol::session::filed_session_scope_filter;
 
 /// The owned loop rebuilds context, prompt and folded messages from admission
 /// input. Other publications belonging to that request (notably tool results
@@ -36,6 +36,15 @@ pub(in crate::session) fn is_current_admission_input(
         ))
 }
 
+/// How a history read loads the output its messages point to.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum OutputReads {
+    #[default]
+    WholeRequests,
+    /// For a few new messages of a long request.
+    ReferencedSources,
+}
+
 /// Which of a session's messages a history read returns: the sequence window,
 /// the request whose own admission input is left out, and the provider whose
 /// replay provenance is reattached.
@@ -45,6 +54,7 @@ pub struct SequencedMessageFilter<'a> {
     pub after_sequence: Option<u32>,
     pub exclude_request_doc_id: Option<&'a str>,
     pub replay_profile: Option<gents_loop::provider_input::ProviderInputProfile>,
+    pub output_reads: OutputReads,
 }
 
 #[cfg(feature = "embedded-node")]
@@ -77,8 +87,9 @@ pub async fn load_sequenced_messages_using(
         after_sequence,
         exclude_request_doc_id,
         replay_profile,
+        output_reads,
     } = filter;
-    let session_scope = session_scope_filter(node_did, session_id, requester_did);
+    let session_scope = filed_session_scope_filter(node_did, session_id, requester_did);
     let mut bounds = Vec::new();
     if let Some(sequence) = after_sequence {
         bounds.push(format!("_gt: {sequence}"));
@@ -110,6 +121,7 @@ pub async fn load_sequenced_messages_using(
     drop(response);
     let mut cache = ReadCache {
         reuse_node_scans: true,
+        source_reads: output_reads == OutputReads::ReferencedSources,
         ..ReadCache::default()
     };
     let mut sequences = BTreeSet::new();
@@ -143,14 +155,17 @@ pub async fn load_sequenced_messages_using(
     }
     drop(keys);
     drop(sequences);
-    preload_request_output_segments(
-        access,
-        &output_requests,
-        node_did,
-        requester_did,
-        &mut cache,
-    )
-    .await?;
+    if output_reads == OutputReads::WholeRequests {
+        preload_request_output_segments(
+            access,
+            &output_requests,
+            node_did,
+            session_id,
+            requester_did,
+            &mut cache,
+        )
+        .await?;
+    }
     drop(output_requests);
     let mut messages = Vec::with_capacity(selected.len());
     for (doc_id, sequence) in selected {

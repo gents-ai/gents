@@ -102,7 +102,6 @@ structure ToolsProfile where
   enableGoalCreation : Bool
   enableSessionHistoryTool : Bool
   enableMemoryTool : Bool
-  enableEngineerMailbox : Bool
   enableWorkflowJobs : Bool
   enableMcpServices : Bool
   enableUnrestrictedDatastore : Bool
@@ -135,7 +134,6 @@ structure ToolsPatch where
   enableGoalCreation : Option Bool := none
   enableSessionHistoryTool : Option Bool := none
   enableMemoryTool : Option Bool := none
-  enableEngineerMailbox : Option Bool := none
   enableWorkflowJobs : Option Bool := none
   enableMcpServices : Option Bool := none
   enableUnrestrictedDatastore : Option Bool := none
@@ -168,7 +166,6 @@ def applyPatch (stored : ToolsProfile) (patch : ToolsPatch) : ToolsProfile :=
   , enableGoalCreation := patch.enableGoalCreation.getD stored.enableGoalCreation
   , enableSessionHistoryTool := patch.enableSessionHistoryTool.getD stored.enableSessionHistoryTool
   , enableMemoryTool := patch.enableMemoryTool.getD stored.enableMemoryTool
-  , enableEngineerMailbox := patch.enableEngineerMailbox.getD stored.enableEngineerMailbox
   , enableWorkflowJobs := patch.enableWorkflowJobs.getD stored.enableWorkflowJobs
   , enableMcpServices := patch.enableMcpServices.getD stored.enableMcpServices
   , enableUnrestrictedDatastore := patch.enableUnrestrictedDatastore.getD stored.enableUnrestrictedDatastore
@@ -255,7 +252,6 @@ def adminEngineerTools : ToolsProfile :=
   , enableGoalCreation := true
   , enableSessionHistoryTool := true
   , enableMemoryTool := true
-  , enableEngineerMailbox := true
   , enableWorkflowJobs := true
   , enableMcpServices := true
   , enableUnrestrictedDatastore := true
@@ -287,7 +283,6 @@ def tenantEngineerTools (tenantCatalogEnforced : Bool) : ToolsProfile :=
   , enableGoalCreation := true
   , enableSessionHistoryTool := true
   , enableMemoryTool := true
-  , enableEngineerMailbox := false
   , enableWorkflowJobs := false
   , enableMcpServices := false
   , enableUnrestrictedDatastore := false
@@ -355,7 +350,6 @@ def tenantToolCeiling (s : State) (cat : TrustedCatalog) (t : TenantId)
   !p.enableP2pTool &&
   !p.enableP2pMutations &&
   (if tenantCatalogEnforced then p.schemaScope != .nodeWide else p.schemaScope == .none) &&
-  !p.enableEngineerMailbox &&
   !p.enableWorkflowJobs &&
   !p.enableMcpServices &&
   !p.enableUnrestrictedDatastore &&
@@ -394,7 +388,6 @@ def clampToTenantCeiling (s : State) (cat : TrustedCatalog) (t : TenantId)
   , enableGoalCreation := p.enableGoalTools && p.enableGoalCreation
   , enableSessionHistoryTool := p.enableSessionHistoryTool
   , enableMemoryTool := p.enableMemoryTool
-  , enableEngineerMailbox := false
   , enableWorkflowJobs := false
   , enableMcpServices := false
   , enableUnrestrictedDatastore := false
@@ -920,7 +913,7 @@ theorem non_bash_agent_cannot_author_or_launch_task_command_or_hooks
           ps cat hostingNodeId agentDocId agentDid hTenantBounded tenantCatalogEnforced eff hEff
         have hNoBash : eff.hostBash = false := by
           simp only [tenantToolCeiling, Bool.and_eq_true, Bool.not_eq_true'] at hCeil
-          exact hCeil.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.2
+          exact hCeil.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.2
         simp [taskSpecAllowedForSurface, hOr, hNoBash]
   refine ⟨?_, ?_⟩
   · unfold decideTaskAuthoring

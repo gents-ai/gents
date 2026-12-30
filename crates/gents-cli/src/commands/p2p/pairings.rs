@@ -10,7 +10,7 @@ use crate::cli::args::{
     P2pAccessArgs, P2pPairingsListArgs, P2pPairingsReaderArgs, P2pPairingsRemoveArgs,
     PairingObservationArg, PairingReadReasonArg,
 };
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::TableJsonOutputFormat;
 use crate::{print_json, resolve_config_access};
 
 use gents_host::p2p_status::fetch_connected_peer_ids;
@@ -26,8 +26,8 @@ pub(super) async fn application_pairings(args: P2pPairingsListArgs) -> Result<()
         .await
         .context("loading DataPlanePairingDesired rows")?;
     match args.output {
-        OutputFormat::Json | OutputFormat::Ndjson => print_json(&json!({"pairings": pairings})),
-        OutputFormat::Text | OutputFormat::Table | OutputFormat::Tree => {
+        TableJsonOutputFormat::Json => print_json(&json!({"pairings": pairings})),
+        TableJsonOutputFormat::Table => {
             let mut out = io::stdout().lock();
             if pairings.is_empty() {
                 writeln!(out, "no application pairings")?;
@@ -109,19 +109,15 @@ pub(super) async fn p2p_pairings_list(args: P2pPairingsListArgs) -> Result<()> {
     if let Some(warning) = renewal_warning(&pairings) {
         eprintln!("{warning}");
     }
-    match args.output.ensure_supported(
-        "runtime p2p pairings list",
-        &[OutputFormat::Json, OutputFormat::Table],
-    )? {
-        OutputFormat::Json => print_json(&json!({
+    match args.output {
+        TableJsonOutputFormat::Json => print_json(&json!({
             "status": "ok",
             "home": home_dir,
             "access_mode": access.mode(),
             "pairings": pairings,
             "count": count,
         })),
-        OutputFormat::Table => print_pairings_table(&pairings),
-        _ => unreachable!("ensure_supported restricts p2p pairings list output formats"),
+        TableJsonOutputFormat::Table => print_pairings_table(&pairings),
     }
 }
 
@@ -152,7 +148,7 @@ fn renewal_warning(rows: &[Pairing]) -> Option<String> {
         format!(
             "warning: {} enrollment authorization(s) need renewal: {}. Renew by re-enrolling each peer: \
              this node's p2p enrollment offer, the peer's enrollment request, then \
-             `gents runtime p2p enrollment approve <request-id>` here; the new generation supersedes the old one.",
+             `gents runtime p2p enrollment approve <request-id> --level <level>` here; the new generation supersedes the old one.",
             due.len(),
             due.join("; "),
         )
@@ -336,7 +332,9 @@ mod tests {
         assert!(warning.contains("peer-due (renewal_due, 6d left, expires 2026-11-28T22:19:13Z)"));
         assert!(warning.contains("peer-expired (expired"));
         assert!(!warning.contains("peer-current"));
-        assert!(warning.contains("`gents runtime p2p enrollment approve <request-id>`"));
+        assert!(
+            warning.contains("`gents runtime p2p enrollment approve <request-id> --level <level>`")
+        );
         assert!(renewal_warning(&pairings[..1]).is_none());
     }
 }

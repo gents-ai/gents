@@ -5,6 +5,7 @@ use crate::runner::embedded::executor::close;
 use crate::runner::embedded::executor::install::create_document;
 use crate::runner::embedded::executor::install::install_schema;
 use crate::runner::embedded::executor::tests::seed_trigger;
+use crate::runner::embedded::executor::SETTLE_QUIET;
 use crate::runner::embedded::home::{EmbeddedHome, RunningRuntime};
 use crate::runner::executor::{FixtureDocument, TrialLocator};
 use gents_automation::triggers::snapshot_observer::RuntimeSnapshotObserver;
@@ -86,28 +87,41 @@ async fn a_seed_observation_reads_its_fired_request_beside_a_failed_fire() {
     scope.trigger_ids.insert("seed-trigger".into());
     scope.seed_doc_ids.insert(doc_id.clone());
     let mut quiet = Quiet::default();
-    let unfired = observe_seed(&access, &scope, since, &doc_id, false, &mut quiet)
-        .await
-        .unwrap();
+    let unfired = observe_seed(
+        &access,
+        &scope,
+        since,
+        &doc_id,
+        false,
+        &mut quiet,
+        SETTLE_QUIET,
+    )
+    .await
+    .unwrap();
     assert_eq!((unfired.fired, unfired.fires.failures), (None, vec![]));
 
     create_document(
         &access,
         "eval.test.seed_race_lineage",
         "AgentRequest",
-        &json!({
-            "request_id": "fired",
-            "node_did": home.did(),
-            "requester_did": home.did(),
-            "agent_did": "did:test:new-agent",
-            "session_id": "s-1",
-            "content": "x",
-            "execution_origin": "event",
-            "lifecycle_state": "completed",
-            "created_at": "2026-01-01T00:00:00Z",
-            "caused_by_trigger_id": "seed-trigger",
-            "caused_by_source_doc_id": doc_id,
-        }),
+        &gents_store::test_support::filed_input_as(
+            &access,
+            "AgentRequest",
+            json!({
+                "request_id": "fired",
+                "node_did": home.did(),
+                "requester_did": home.did(),
+                "agent_did": "did:test:new-agent",
+                "session_id": "s-1",
+                "content": "x",
+                "execution_origin": "event",
+                "lifecycle_state": "completed",
+                "created_at": "2026-01-01T00:00:00Z",
+                "caused_by_trigger_id": "seed-trigger",
+                "caused_by_source_doc_id": doc_id,
+            }),
+        )
+        .await,
         None,
     )
     .await
@@ -131,9 +145,17 @@ async fn a_seed_observation_reads_its_fired_request_beside_a_failed_fire() {
     )
     .await
     .unwrap();
-    let seen = observe_seed(&access, &scope, since, &doc_id, true, &mut quiet)
-        .await
-        .unwrap();
+    let seen = observe_seed(
+        &access,
+        &scope,
+        since,
+        &doc_id,
+        true,
+        &mut quiet,
+        SETTLE_QUIET,
+    )
+    .await
+    .unwrap();
     home.node.shutdown().await.expect("shutdown node");
     assert_eq!(
         seen.fired,

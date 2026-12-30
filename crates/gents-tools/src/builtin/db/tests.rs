@@ -92,7 +92,7 @@ async fn db_enforces_fine_grained_subcommand_grants_and_self_corrects() {
     assert_eq!(help["examples"], json!({}));
     assert_eq!(help["topics"], json!([]));
 
-    for topic in ["schema", "query", "p2p"] {
+    for topic in ["schema", "query"] {
         let err = tool
             .call(
                 serde_json::from_value(json!({"argv": ["help", topic]})).unwrap(),
@@ -102,6 +102,31 @@ async fn db_enforces_fine_grained_subcommand_grants_and_self_corrects() {
             .unwrap_err()
             .to_string();
         assert!(err.contains("not granted"), "help {topic}: {err}");
+    }
+    for argv in [
+        json!(["help", "p2p"]),
+        json!(["p2p", "--help"]),
+        json!(["p2p", "help", "enrollment"]),
+    ] {
+        let p2p_help: Value = serde_json::from_str(
+            &tool
+                .call(serde_json::from_value(json!({"argv": argv})).unwrap(), &env)
+                .await
+                .expect("p2p help should work read-only even when ungranted"),
+        )
+        .unwrap();
+        assert_eq!(p2p_help["granted"], json!(false), "{p2p_help}");
+        assert!(
+            p2p_help["outcome"]["help"].is_string(),
+            "expected p2p help text: {p2p_help}"
+        );
+        assert!(
+            p2p_help["grant_guidance"]
+                .as_str()
+                .unwrap()
+                .contains("enable_p2p_tool"),
+            "{p2p_help}"
+        );
     }
     for argv in [json!(["help", "mutate"]), json!(["mutate", "--help"])] {
         let mutate_help: Value = serde_json::from_str(
@@ -124,15 +149,6 @@ async fn db_enforces_fine_grained_subcommand_grants_and_self_corrects() {
             "{mutate_help}"
         );
     }
-    let enrollment_err = tool
-        .call(
-            serde_json::from_value(json!({"argv": ["p2p", "help", "enrollment"]})).unwrap(),
-            &env,
-        )
-        .await
-        .unwrap_err()
-        .to_string();
-    assert!(enrollment_err.contains("not granted"), "{enrollment_err}");
 
     let ungranted_bare_err: Value = serde_json::from_str(
         &tool
@@ -1131,4 +1147,44 @@ async fn bundled_help_strings_db_and_config_help_paths_resolve_cleanly() {
         .shutdown()
         .await
         .expect("shut down agent home node");
+}
+
+#[nuclei::test]
+async fn ungranted_db_mutate_mentions_datastore_tool_surface_route() {
+    let payload = json!({
+        "argv": ["mutate", "create"],
+        "options": {"collection": "Note", "input": {"title": "a"}}
+    });
+
+    let without_tools = DbTool::new()
+        .call(
+            serde_json::from_value(payload.clone()).unwrap(),
+            &ToolCallEnvelope::default(),
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        without_tools.contains("cannot be self-widened")
+            && without_tools
+                .contains("ask an operator or Engineer to configure a DatastoreToolSurface")
+            && !without_tools.contains("create a DatastoreToolSurface"),
+        "{without_tools}"
+    );
+
+    let with_tools = DbTool::new()
+        .with_tools_category(true)
+        .call(
+            serde_json::from_value(payload).unwrap(),
+            &ToolCallEnvelope::default(),
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        with_tools.contains("cannot be self-widened")
+            && with_tools.contains("create a DatastoreToolSurface")
+            && with_tools.contains("datastore_tool_surface_ids"),
+        "{with_tools}"
+    );
 }

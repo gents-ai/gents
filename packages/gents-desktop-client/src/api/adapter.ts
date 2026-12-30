@@ -101,6 +101,11 @@ export function createDesktopApiAdapter(
         window: request.window,
         limit: request.limit ?? null,
       }),
+    fetchSessionOutline: (request) =>
+      invokeDesktop("desktop_session_outline", {
+        sessionId: request.sessionId,
+        nodeDid: request.nodeDid ?? null,
+      }),
     fetchToolFileChanges: (request) =>
       invokeDesktop("desktop_tool_file_changes", {
         nodeDid: request.nodeDid,
@@ -118,21 +123,13 @@ export function createDesktopApiAdapter(
       invokeDesktop("desktop_session_live_delta", { request }),
     sendChatMessage: (request) =>
       invokeDesktop("desktop_chat_send", { request }),
+    observeQuestion: (request) =>
+      invokeDesktop("desktop_question_observe", { request }),
     steerPendingMessage: (request) =>
       invokeDesktop("desktop_pending_message_steer", { request }),
     editPendingQueue: (request) =>
       invokeDesktop("desktop_pending_queue_edit", {
         request,
-      }),
-    observeMailboxItem: (request) =>
-      invokeDesktop("desktop_mailbox_observe", { request }),
-    startMailboxRequest: (itemId, nodeDid) =>
-      invokeDesktop("desktop_mailbox_start_request", {
-        request: { itemId, nodeDid: nodeDid ?? null },
-      }),
-    dismissMailboxItem: (itemId, nodeDid) =>
-      invokeDesktop("desktop_mailbox_dismiss", {
-        request: { itemId, nodeDid: nodeDid ?? null },
       }),
     forkSessionBeforeMessage: (request) =>
       invokeDesktop("desktop_session_fork_before_message", { request }),

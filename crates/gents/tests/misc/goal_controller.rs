@@ -23,6 +23,10 @@ use gents_store::test_support::{read_when_changed, rows_when, TestStore, STALL_C
 
 const SESSION: &str = "goal-session";
 const RESCAN: Duration = Duration::from_millis(20);
+/// A failed or dead parent's owner sees the loss at its next renewal, half
+/// this lease away; a live turn must still commit one renewal inside it on a
+/// saturated host.
+const HANDOFF_LEASE_SECS: i64 = 8;
 
 fn managed_agent_access(db: &TestStore, agent: &Arc<dyn NodeIdentity>) -> ConfigAccess {
     ConfigAccess::local_managed_agent(
@@ -266,6 +270,16 @@ async fn boot_goal_background_handoff_with_plans(
     )
     .await;
     prepared.backend.enable_dynamic_followups(prompt);
+    crate::support::fixtures::bind_managed_agent_execution(
+        db,
+        fixture,
+        behavior,
+        gents_documents::InferenceExecution {
+            stream_liveness_timeout_secs: Some(HANDOFF_LEASE_SECS),
+            ..Default::default()
+        },
+    )
+    .await;
     crate::support::fixtures::configure_agent_tools_as(
         &fixture.access,
         did,
@@ -814,6 +828,7 @@ async fn publish_owned_terminal_activity(
             let (generation, segment, escaped) = (&generation, &segment, &escaped);
             Box::pin(async move {
                 let bind = |mut variables: serde_json::Value| {
+                    variables["input"]["_filed_underID"] = session_doc.into();
                     variables["input"]["session_doc_id"] = session_doc.into();
                     variables["input"]["agent_did"] = agent.did().into();
                     variables["input"]["creator_did"] = agent.did().into();
@@ -1027,7 +1042,7 @@ async fn fail_request_with_usage(
                 let created = txn
                     .execute_with_variables(
                         "mutation($input: InferenceCallMutationInputArg!) {create_InferenceCall(input: $input) {_docID}}",
-                        &serde_json::json!({"input": input}),
+                        &gents_store::test_support::filed_under(&input, session_doc),
                     )
                     .await?;
                 let doc = gents_store::graphql::created_doc_id(&created, "InferenceCall")?;

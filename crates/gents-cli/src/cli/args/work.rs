@@ -3,7 +3,9 @@ use std::path::PathBuf;
 use clap::{Subcommand, ValueEnum};
 
 use super::{ScopeArgs, ACCOUNT_PROVIDERS};
-use crate::cli::output_format::OutputFormat;
+use crate::cli::output_format::{
+    JsonOutputFormat, TableJsonOutputFormat, TextJsonNdjsonOutputFormat, TextJsonOutputFormat,
+};
 
 #[derive(Subcommand)]
 pub(crate) enum JobCommand {
@@ -53,8 +55,8 @@ pub(crate) struct JobListArgs {
     pub(crate) state: Vec<JobStateArg>,
     #[arg(long, value_name = "NS/NAME", help = "Only jobs of this plugin")]
     pub(crate) plugin: Option<String>,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Table)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = TableJsonOutputFormat::Table)]
+    pub(crate) output: TableJsonOutputFormat,
 }
 
 #[derive(clap::Args)]
@@ -69,8 +71,8 @@ pub(crate) struct JobShowArgs {
         help = "Resolve a handle within this session"
     )]
     pub(crate) session: Option<String>,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = TextJsonOutputFormat::Text)]
+    pub(crate) output: TextJsonOutputFormat,
 }
 
 #[derive(clap::Args)]
@@ -108,8 +110,8 @@ pub(crate) struct JobWatchArgs {
     pub(crate) until_terminal: bool,
     #[arg(long, default_value_t = 1_000)]
     pub(crate) interval_ms: u64,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = TextJsonNdjsonOutputFormat::Text)]
+    pub(crate) output: TextJsonNdjsonOutputFormat,
 }
 
 #[derive(Subcommand)]
@@ -153,8 +155,8 @@ pub(crate) struct GoalScopeArgs {
 pub(crate) struct GoalShowArgs {
     #[command(flatten)]
     pub(crate) scope: GoalScopeArgs,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = JsonOutputFormat::Json)]
+    pub(crate) output: JsonOutputFormat,
 }
 
 #[derive(clap::Args)]
@@ -167,8 +169,8 @@ pub(crate) struct GoalResumeArgs {
         help = "Terminal predecessor; reuse this ID when retrying the same resume"
     )]
     pub(crate) from: String,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = JsonOutputFormat::Json)]
+    pub(crate) output: JsonOutputFormat,
 }
 
 #[derive(clap::Args)]
@@ -191,8 +193,8 @@ pub(crate) struct GoalResumeOnArgs {
     /// Also move the other profiles of the profile's agents on the same account.
     #[arg(long)]
     pub(crate) with_compaction: bool,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = JsonOutputFormat::Json)]
+    pub(crate) output: JsonOutputFormat,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -211,8 +213,8 @@ pub(crate) struct GoalStartArgs {
     pub(crate) objective: String,
     #[arg(long, value_name = "TOKENS", help = "Positive charged-token budget")]
     pub(crate) token_budget: Option<i64>,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = JsonOutputFormat::Json)]
+    pub(crate) output: JsonOutputFormat,
 }
 
 #[derive(clap::Args)]
@@ -238,8 +240,8 @@ pub(crate) struct GoalSetArgs {
         help = "Resume a usage-limited goal by itself at the reset the provider reported"
     )]
     pub(crate) auto_resume: Option<bool>,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = JsonOutputFormat::Json)]
+    pub(crate) output: JsonOutputFormat,
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -298,32 +300,22 @@ pub(crate) struct GoalPolicyArgs {
         help = "Lift both ceilings without forgetting them"
     )]
     pub(crate) lifted: Option<bool>,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = JsonOutputFormat::Json)]
+    pub(crate) output: JsonOutputFormat,
 }
 
 #[derive(Subcommand)]
-pub(crate) enum MailboxCommand {
-    #[command(about = "List open mailbox items for the local node")]
-    List(MailboxListArgs),
-    #[command(about = "Show one mailbox item")]
-    Show(MailboxItemArgs),
-    #[command(about = "Dismiss one open mailbox item as its owner")]
-    Dismiss(MailboxItemArgs),
-    #[command(about = "Submit a signed reply using a mailbox item's existing route")]
-    Reply(MailboxReplyArgs),
+pub(crate) enum QuestionCommand {
+    #[command(about = "List the open questions Agents asked you")]
+    List(QuestionListArgs),
+    #[command(about = "Show one question")]
+    Show(QuestionItemArgs),
+    #[command(about = "Answer a question in the session that asked it")]
+    Answer(QuestionAnswerArgs),
 }
 
 #[derive(clap::Args)]
-pub(crate) struct MailboxReplyArgs {
-    #[command(flatten)]
-    pub(crate) item: MailboxItemArgs,
-    #[arg(value_name = "MESSAGE")]
-    pub(crate) message: String,
-}
-
-#[derive(clap::Args)]
-pub(crate) struct MailboxAccessArgs {
+pub(crate) struct QuestionAccessArgs {
     #[arg(long)]
     pub(crate) home: Option<PathBuf>,
     #[arg(long, help = "GraphQL endpoint for a running runtime")]
@@ -331,21 +323,62 @@ pub(crate) struct MailboxAccessArgs {
 }
 
 #[derive(clap::Args)]
-pub(crate) struct MailboxListArgs {
+pub(crate) struct QuestionListArgs {
     #[command(flatten)]
-    pub(crate) access: MailboxAccessArgs,
-    #[arg(long, help = "Include terminal mailbox history")]
+    pub(crate) access: QuestionAccessArgs,
+    #[arg(long, help = "Include answered and withdrawn questions")]
     pub(crate) all: bool,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
-    pub(crate) output: OutputFormat,
+    #[arg(
+        long,
+        help = "Node whose questions to list (default: this home's node)"
+    )]
+    pub(crate) node_did: Option<String>,
+    #[arg(
+        long,
+        default_value_t = 100,
+        help = "Most questions to list, newest first"
+    )]
+    pub(crate) limit: u64,
+    #[arg(long, value_enum, default_value_t = JsonOutputFormat::Json)]
+    pub(crate) output: JsonOutputFormat,
 }
 
 #[derive(clap::Args)]
-pub(crate) struct MailboxItemArgs {
+pub(crate) struct QuestionItemArgs {
     #[command(flatten)]
-    pub(crate) access: MailboxAccessArgs,
+    pub(crate) access: QuestionAccessArgs,
     #[arg(value_name = "DOC_ID")]
     pub(crate) doc_id: String,
-    #[arg(long, value_enum, default_value_t = OutputFormat::Json)]
-    pub(crate) output: OutputFormat,
+    #[arg(long, value_enum, default_value_t = JsonOutputFormat::Json)]
+    pub(crate) output: JsonOutputFormat,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct QuestionAnswerArgs {
+    #[command(flatten)]
+    pub(crate) item: QuestionItemArgs,
+    #[arg(
+        long = "option",
+        value_name = "ID",
+        help = "An option to choose (repeat for a multi-select question)"
+    )]
+    pub(crate) options: Vec<String>,
+    #[arg(
+        long,
+        value_name = "TEXT",
+        help = "Free text, where the question allows it"
+    )]
+    pub(crate) text: Option<String>,
+    #[arg(long, help = "Skip an optional question")]
+    pub(crate) skip: bool,
+    #[arg(long, help = "Print the sent reply without waiting for its outcome")]
+    pub(crate) no_wait: bool,
+    #[arg(
+        long,
+        default_value_t = 120,
+        help = "Seconds without progress before giving up on the outcome"
+    )]
+    pub(crate) timeout_secs: u64,
+    #[arg(long, default_value_t = 1)]
+    pub(crate) poll_secs: u64,
 }

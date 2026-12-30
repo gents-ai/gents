@@ -321,10 +321,22 @@ pub async fn agent_write_value(
     mutation: &'static str,
     variables: serde_json::Value,
 ) -> serde_json::Value {
+    let collection = mutation
+        .split_once("create_")
+        .and_then(|(_, create)| create.split_once('('))
+        .map(|(collection, _)| collection);
     access
         .transact_write(operation, |txn| {
-            let variables = &variables;
-            Box::pin(async move { txn.execute_with_variables(mutation, variables).await })
+            let mut variables = variables.clone();
+            Box::pin(async move {
+                if let Some(collection) = collection {
+                    variables = gents_store::test_support::filed_variables_in_txn(
+                        txn, collection, variables,
+                    )
+                    .await;
+                }
+                txn.execute_with_variables(mutation, &variables).await
+            })
         })
         .await
         .expect("Agent-signed canonical write")

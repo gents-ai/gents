@@ -62,34 +62,11 @@ pub struct GraphqlSessionShape {
     pub tool_calls: Vec<AgentToolCallRow>,
 }
 
-pub fn turn_state_query(request_id: &str) -> String {
-    let escaped_request_id = escape_graphql_string(request_id);
-    format!(
-        r#"{{
-            AgentRequest(filter: {{ request_id: {{ _eq: "{escaped_request_id}" }} }}, limit: 1) {{
-                request_id
-                retry_parent_request
-                superseded_by_request
-                temperature
-                top_p
-                top_k
-                max_tokens
-                max_total_tokens
-                metadata
-                lifecycle_state
-                failure_reason
-                interrupt_generation
-                valid_until
-            }}
-        }}"#
-    )
-}
-
 pub fn session_shape_query(session_id: &str) -> String {
     let escaped_session_id = escape_graphql_string(session_id);
     format!(
         r#"{{
-            AgentMessage(filter: {{ session_id: {{ _eq: "{escaped_session_id}" }} }}, order: {{ sequence: ASC }}) {{
+            AgentMessage(filter: {{ session_id: {{ _eq: "{escaped_session_id}" }}, filed_under: {{ session_id: {{ _eq: "{escaped_session_id}" }} }} }}, order: {{ sequence: ASC }}) {{
                 message_key
                 session_id
                 node_did
@@ -103,7 +80,7 @@ pub fn session_shape_query(session_id: &str) -> String {
                 blocks
                 created_at
             }}
-            AgentToolCall(filter: {{ session_id: {{ _eq: "{escaped_session_id}" }} }}, order: {{ message_sequence: ASC }}) {{
+            AgentToolCall(filter: {{ session_id: {{ _eq: "{escaped_session_id}" }}, filed_under: {{ session_id: {{ _eq: "{escaped_session_id}" }} }} }}, order: {{ message_sequence: ASC }}) {{
                 tool_call_key
                 session_id
                 message_sequence

@@ -104,7 +104,7 @@ async fn authority_rejection(
 ) -> Result<Option<String>> {
     use gents_protocol::document_query::{
         fields::{agent as agent_fields, agent_session as session_fields},
-        Filter, Query, Selection,
+        filed_under_session, Filter, Query, Selection,
     };
     // P2P carries no session edit, so a command naming a requester peer
     // arrived outside the direct client-signed path and fails closed.
@@ -239,6 +239,7 @@ async fn authority_rejection(
         )
         .filter(Filter::eq(request::DOC_ID, owner))
         .filter(Filter::eq(request::NODE_DID, &command.node_did))
+        .filter(filed_under_session(&command.node_did, &command.session_id))
         .filter(Filter::eq(request::SESSION_ID, &command.session_id))
         .filter(Filter::eq(request::AGENT_DID, &command.agent_did))
         .filter(Filter::eq(
@@ -447,7 +448,8 @@ async fn process_command_with_now(
     now_override: Option<DateTime<Utc>>,
 ) -> Result<Option<DateTime<Utc>>> {
     use gents_protocol::document_query::{
-        fields::agent_session_input_edit as edit_fields, Filter, Input, Query, Selection, Update,
+        fields::agent_session_input_edit as edit_fields, filed_under_session, Filter, Input, Query,
+        Selection, Update,
     };
     let actor = ::identity::Did::new(agent_identity.did())?;
     let access = ConfigAccess::local_managed_agent(node.clone(), actor.clone(), agent_identity)?;
@@ -479,7 +481,7 @@ async fn process_command_with_now(
                 && row.session_id == command.session_id, "edit immutable scope disagrees with signed intent");
             if verified_receipt(identity.as_ref(), &command, row.receipt_json.as_deref()).await?.is_some() { return Ok(None); }
             let rendered = Query::select(Selection::doc_id().field(edit_fields::COMMAND_ID))
-                .filter(Filter::eq(edit_fields::NODE_DID, &row.node_did))
+                .filter(filed_under_session(&row.node_did, &row.session_id))
                 .filter(Filter::eq(edit_fields::REQUESTER_DID, &row.requester_did))
                 .render();
             let twins = txn.run(&rendered).await?;

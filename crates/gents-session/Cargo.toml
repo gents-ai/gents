@@ -92,7 +92,7 @@ defra-node = { workspace = true, features = ["http", "p2p"] }
 gents-workspace-hack = { workspace = true }
 gents-session = { path = ".", features = ["test-fixtures", "typescript"] }
 gents-store = { workspace = true, features = ["test-fixtures", "p2p"] }
-gents-documents = { workspace = true, features = ["test-fixtures"] }
+gents-documents = { workspace = true, features = ["test-fixtures", "schema-gen"] }
 gents-inference = { workspace = true, features = ["test-fixtures"] }
 gents-claude.workspace = true
 gents-lean-contract.workspace = true

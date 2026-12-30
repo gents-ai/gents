@@ -3,12 +3,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{clamp_limit, guided, SessionHistoryTool, SessionOptions};
+use gents_protocol::session::filed_session_scope_filter;
 use gents_session::session::tool_presentation::{
     cached_failed_tool_output_in_txn, format_transcript_tool_result, harvest_page_tool_outputs,
     insert_failed_tool_fields, load_tool_call_outcomes_in_txn, ToolCallOutcomeRow,
 };
 use gents_session::session::TxnCanonicalReader;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
+#[cfg(any(test, feature = "test-fixtures"))]
 use gents_store::graphql::escape_graphql_string;
 use rapidhash::RapidHashMap;
 
@@ -30,7 +32,7 @@ fn action_help(topic: Option<&str>) -> Result<&'static str> {
             r#"{"argv":["get","<ID>"],"options":{"details":false}} (or options.session_id). Session ID is required; discover it with list or search. Returns the session's identity, state and latest request. options.details=true adds the whole session document with its signed creation receipt, plus timeline, tool/token/context accounting and compaction observations."#
         }
         Some("transcript") => {
-            r#"{"argv":["transcript","<ID>"],"options":{"limit":6,"from_sequence":0,"to_sequence":20}} (or options.session_id). Session ID is required; discover it with list or search. Optional from_sequence / to_sequence slice to an inclusive sequence range. Returns canonical text by sequence and role, up to six messages and 8000 characters per chunk; text_offset and text_complete appear only on a split message. A message that called tools lists them in tool_calls, each with the call_id that output reads; failed tool calls include their failure class, denial reason and a concise inline error preview alongside the full_output call, while large successful tool outputs are compactly stubbed. options.details=true adds physical message IDs and payload references. Pass next_cursor as options.cursor with the same session_id and range to continue."#
+            r#"{"argv":["transcript","<ID>"],"options":{"limit":6,"tail":false,"from_sequence":0,"to_sequence":20}} (or options.session_id). Session ID is required; discover it with list or search. Optional from_sequence / to_sequence slice to an inclusive sequence range. Pass options.tail=true (or a positive integer N, treated as tail:true with limit:N when limit is unset) without cursor to return the latest messages (up to limit) in chronological order in one call; when earlier messages exist, has_older=true and older_to_sequence are returned so you can page backwards with to_sequence. If the final message in a tail response is split (text_complete=false), pass the returned next_cursor as options.cursor without tail=true to continue reading it; for an earlier split message in a tail window, read it with from_sequence/to_sequence. Returns canonical text by sequence and role, up to six messages and 8000 characters per chunk; text_offset and text_complete appear only on a split message. A message that called tools lists them in tool_calls, each with the call_id that output reads; failed tool calls include their failure class, denial reason and a concise inline error preview alongside the full_output call, while large successful tool outputs are compactly stubbed. options.details=true adds physical message IDs and payload references. Pass next_cursor as options.cursor with the same session_id and range to continue."#
         }
         Some("sketch") => {
             r#"{"argv":["sketch","<ID>"],"options":{"units":6,"max_chars":4000,"from_sequence":0,"to_sequence":100}} (or options.session_id). Zero-LLM vector-diversity digest over a session's stored embeddings (or live-embedded turns when unindexed). Always anchors the opening user ask and closing reply in chronological order and fills remaining slots via deterministic MMR diversity under options.units (1–24, default 6) and options.max_chars (400–24000, default 4000), optionally scoped to from_sequence..=to_sequence."#
@@ -41,7 +43,18 @@ fn action_help(topic: Option<&str>) -> Result<&'static str> {
         Some("output") => {
             r#"{"argv":["output"],"options":{"call_id":"<call_id>"}} (or ["output","<call_id>"]). For a completion notice, use its tool_call_doc_id in options instead of call_id. Returns a tool call's full stored output, including bytes trimmed from the model's view, 16000 bytes per page. call_id comes from a transcript entry's tool_calls, a tool result or a [tool: …] stub; options.session_id defaults to the current session. A stub in your own history shows its call as written: run it here. A stub in another session's transcript shows a call that names the owning session: run that call as shown. For a background agent call the stored output is the child's final reply, not the dispatch receipt. A stub of an agent new or agent message call also shows the child's session_id and request_id (labelled result_session_id and result_request_id in a transcript); these are the real IDs, and the stored output does not repeat them. Continue with the returned next_call: its options.offset_bytes and options.expected_hash keep pages from mixing output versions. If a call_id is ambiguous, pass the options.tool_call_doc_id the error lists."#
         }
-        Some(_) => bail!(guided("unknown help topic", json!({"argv":["help"]}))),
+        Some(other) => {
+            let valid = super::ACTIONS
+                .iter()
+                .copied()
+                .filter(|action| *action != "help")
+                .collect::<Vec<_>>()
+                .join(", ");
+            bail!(guided(
+                format!("unknown help topic {other:?}; valid help topics: {valid}"),
+                json!({"argv": ["help"]}),
+            ))
+        }
     })
 }
 
@@ -106,16 +119,9 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
+#[cfg(any(test, feature = "test-fixtures"))]
 pub fn quoted(value: &str) -> String {
     format!("\"{}\"", escape_graphql_string(value))
-}
-
-pub(super) fn scope(agent: &str, requester: Option<&str>) -> String {
-    format!(
-        "node_did: {{_eq: {}}}, requester_did: {{_eq: {}}}",
-        quoted(agent),
-        requester.map(quoted).unwrap_or_else(|| "null".into())
-    )
 }
 
 fn page_view(
@@ -384,7 +390,8 @@ async fn execute(
                     &docs,
                     Some(requester),
                 );
-                let value = txn.execute(&query).await?;
+                let mut value = txn.execute(&query).await?;
+                retain_children_of(txn, &session, &mut value).await?;
                 let calls: super::InvestigationCallsEnvelope =
                     super::decode(value.get("data"), "session investigation calls")?;
                 Some(super::investigation::build_session_investigation(
@@ -763,6 +770,42 @@ async fn authorized_filtered_session(
     Ok(Some(row))
 }
 
+/// Keeps the child requests the session's own Agent created, whoever reads the
+/// session.
+async fn retain_children_of(
+    txn: &ConfigApplyTxn<'_>,
+    session: &Value,
+    response: &mut Value,
+) -> Result<()> {
+    let agent = session["agent_did"]
+        .as_str()
+        .context("session Agent DID missing")?;
+    let Some(children) = response["data"]
+        .get_mut("AgentRequest")
+        .and_then(Value::as_array_mut)
+    else {
+        return Ok(());
+    };
+    let ids = children
+        .iter()
+        .map(|row| row["_docID"].as_str().map(str::to_owned))
+        .collect::<Option<Vec<_>>>()
+        .context("child request has no physical ID")?;
+    let mut created = std::collections::BTreeSet::new();
+    for batch in ids.chunks(query::owners::MAX_OWNER_OBSERVATIONS) {
+        let owners = txn.document_owners("AgentRequest", batch).await?;
+        created.extend(owners.into_iter().filter_map(|row| {
+            (row.owner.as_ref().map(identity::Did::as_str) == Some(agent)).then_some(row.doc_id)
+        }));
+    }
+    children.retain(|row| {
+        row["_docID"]
+            .as_str()
+            .is_some_and(|id| created.contains(id))
+    });
+    Ok(())
+}
+
 async fn authorized_session(txn: &ConfigApplyTxn<'_>, node_did: &str, id: &str) -> Result<Value> {
     let mut sessions = txn
         .read_view(&gents_session::views::SessionPage {
@@ -823,9 +866,8 @@ async fn tool_output(
         (None, Some(key)) => {
             let headers = rows(
                 txn.execute(&format!(
-                    "{{AgentMessage(filter: {{{},session_id: {{_eq: {}}}}},order: {{sequence: ASC}}) {{{}}}}}",
-                    scope(agent, requester),
-                    quoted(&session_id),
+                    "{{AgentMessage(filter: {{{}}},order: {{sequence: ASC}}) {{{}}}}}",
+                    filed_session_scope_filter(agent, &session_id, requester),
                     gents_protocol::output::rows::AGENT_MESSAGE_FIELDS
                 ))
                 .await?,
@@ -967,6 +1009,12 @@ async fn transcript(
     limit: usize,
 ) -> Result<Value> {
     super::retrieval::validate_sequence_range("transcript", args.from_sequence, args.to_sequence)?;
+    if args.tail && args.cursor.is_some() {
+        bail!(guided(
+            "tail cannot be combined with cursor; omit cursor to read the latest messages, or pass to_sequence to page earlier",
+            json!({"argv":["transcript", id],"options":{"tail":true}})
+        ));
+    }
     let cursor = args
         .cursor
         .as_deref()
@@ -1008,7 +1056,22 @@ async fn transcript(
         (false, false) => format!(",sequence: {{{lower_clause}, {upper_clause}}}"),
     };
     let page_limit = limit.min(6);
-    let headers = rows(txn.execute(&format!("{{AgentMessage(filter: {{{},session_id: {{_eq: {}}}{bounds}}},order: {{sequence: ASC}},limit: {}) {{{}}}}}",scope(agent,requester),quoted(id),page_limit+1,gents_protocol::output::rows::AGENT_MESSAGE_FIELDS)).await?,"AgentMessage")?;
+    let order = if args.tail { "DESC" } else { "ASC" };
+    let mut headers = rows(
+        txn.execute(&format!(
+            "{{AgentMessage(filter: {{{}{bounds}}},order: {{sequence: {order}}},limit: {}) {{{}}}}}",
+            filed_session_scope_filter(agent, id, requester),
+            page_limit + 1,
+            gents_protocol::output::rows::AGENT_MESSAGE_FIELDS
+        ))
+        .await?,
+        "AgentMessage",
+    )?;
+    let has_older = args.tail && headers.len() > page_limit;
+    if args.tail {
+        headers.truncate(page_limit);
+        headers.reverse();
+    }
     let mut reader = TxnCanonicalReader::new(txn, agent, requester);
     let observed = headers
         .iter()
@@ -1050,7 +1113,10 @@ async fn transcript(
     };
     let mut messages = Vec::new();
     let mut next = None;
-    for (header_id, (header, message)) in loaded_ids.iter().zip(loaded_messages.iter()) {
+    let last_index = loaded_ids.len().saturating_sub(1);
+    for (index, (header_id, (header, message))) in
+        loaded_ids.iter().zip(loaded_messages.iter()).enumerate()
+    {
         let presentation = gents_protocol::transcript::present_message(message);
         let body_markdown = if presentation.has_tool_results {
             render_transcript_message_body(header, message, id, &outcomes)
@@ -1086,13 +1152,22 @@ async fn transcript(
         }
         messages.push(entry);
         if !complete {
+            if args.tail {
+                if index == last_index {
+                    next = Some(serde_json::to_string(&TranscriptCursor {
+                        sequence: header.sequence,
+                        offset: consumed,
+                    })?);
+                }
+                continue;
+            }
             next = Some(serde_json::to_string(&TranscriptCursor {
                 sequence: header.sequence,
                 offset: consumed,
             })?);
             break;
         }
-        if headers.len() > messages.len() {
+        if !args.tail && headers.len() > messages.len() {
             next = Some(serde_json::to_string(&TranscriptCursor {
                 sequence: header.sequence,
                 offset: 0,
@@ -1101,7 +1176,16 @@ async fn transcript(
             next = None;
         }
     }
-    Ok(json!({"messages":messages,"session_id":id,"next_cursor":next}))
+    let mut response = json!({"messages":messages,"session_id":id,"next_cursor":next});
+    if has_older {
+        response["has_older"] = json!(true);
+        if let Some(first_seq) = loaded_messages.first().map(|(header, _)| header.sequence) {
+            if first_seq > 0 {
+                response["older_to_sequence"] = json!(first_seq - 1);
+            }
+        }
+    }
+    Ok(response)
 }
 
 struct TranscriptToolContext<'a, 'txn> {
@@ -1312,7 +1396,7 @@ async fn search_session(
         let bound = after
             .map(|sequence| format!(",sequence: {{_gt: {sequence}}}"))
             .unwrap_or_default();
-        let headers = rows(txn.execute(&format!("{{AgentMessage(filter: {{{},session_id: {{_eq: {}}}{bound}}},order: {{sequence: ASC}},limit: {SEARCH_MESSAGE_PAGE}) {{{}}}}}",scope(agent,requester),quoted(id),gents_protocol::output::rows::AGENT_MESSAGE_FIELDS)).await?,"AgentMessage")?;
+        let headers = rows(txn.execute(&format!("{{AgentMessage(filter: {{{}{bound}}},order: {{sequence: ASC}},limit: {SEARCH_MESSAGE_PAGE}) {{{}}}}}",filed_session_scope_filter(agent,id,requester),gents_protocol::output::rows::AGENT_MESSAGE_FIELDS)).await?,"AgentMessage")?;
         let observed = headers
             .iter()
             .map(gents_protocol::output::rows::decode_transcript_message_row)

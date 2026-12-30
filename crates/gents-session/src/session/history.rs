@@ -93,6 +93,7 @@ pub async fn load_sequenced_history_for_request(
             after_sequence,
             exclude_request_doc_id: (!include_request_input).then_some(request.doc_id.as_str()),
             replay_profile: Some(provider_profile),
+            output_reads: super::output::sequenced::OutputReads::default(),
         },
     )
     .await?;
@@ -113,7 +114,7 @@ pub async fn resumed_request_has_published_input(
         node.clone(),
         identity::Did::new(request.agent_did.clone())?,
     );
-    let scope = gents_protocol::session::session_scope_filter(
+    let scope = gents_protocol::session::filed_session_scope_filter(
         &request.node_did,
         &request.session_id,
         request.requester_did.as_deref(),
@@ -172,7 +173,7 @@ pub async fn retry_has_published_input(
                     agent_message as message_fields, agent_request as request_fields,
                     agent_tool_call as tool_call_fields,
                 },
-                session_scope, Filter, Query, QuerySet, Selection,
+                filed_under_session, session_scope, Filter, Query, QuerySet, Selection,
             };
             let key = gents_protocol::output::rows::authored_message_key(&parent_id, "prompt");
             let parent_request = Query::select(
@@ -198,6 +199,7 @@ pub async fn retry_has_published_input(
                     tool_call_fields::REQUEST_DOC_ID,
                     parent_id.as_str(),
                 ))
+                .filter(filed_under_session(&request.node_did, &request.session_id))
                 .filter(Filter::any_of(
                     tool_call_fields::LIFECYCLE_STATE,
                     ToolCallState::nonterminal().map(ToolCallState::as_str),

@@ -65,7 +65,7 @@ const shardIgnore = shardIgnorePatternForEnv(
   process.env.DESKTOP_UI_E2E_SHARD,
 );
 const laptopIgnore =
-  /(?:^|[\\/])(?:desktop-first-run|chat-delivery|goal-delivery|mailbox-delivery|active-node|remote-config-readonly)\.spec\.ts$/;
+  /(?:^|[\\/])(?:desktop-first-run|chat-delivery|goal-delivery|active-node|remote-config-readonly)\.spec\.ts$/;
 const baseURL = process.env.DESKTOP_UI_E2E_BASE_URL ?? `http://127.0.0.1:${port}`;
 const serveCommand = `node ${viteBin} --host 127.0.0.1 --port ${port} --strictPort --clearScreen false --mode browser-test`;
 const webServerCommand = sandboxRuntimeIsCurrent()
@@ -92,8 +92,8 @@ export default defineConfig({
     actionTimeout: 10_000,
     navigationTimeout: 30_000,
     screenshot: "only-on-failure",
-    trace: "retain-on-failure",
-    video: "retain-on-failure",
+    trace: process.env.CI ? "on-first-retry" : "retain-on-failure",
+    video: process.env.CI ? "on-first-retry" : "retain-on-failure",
   },
   webServer: {
     /* the plugin frames inline a prebuilt runtime; reuse a current build when

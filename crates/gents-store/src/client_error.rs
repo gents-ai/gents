@@ -448,7 +448,7 @@ pub fn request_operation_failure(
         | E::ContentRequired
         | E::QueueEntryOwned
         | E::SessionAgentMismatch { .. }
-        | E::MailboxCause { .. }
+        | E::QuestionCause { .. }
         | E::Ambiguous { .. }
         | E::ReissueParentState { .. }
         | E::ReissueNotInteractive { .. }
@@ -491,6 +491,7 @@ pub fn session_operation_failure(
     let code = match &error {
         E::NotFound { .. } => BridgeErrorCode::NotFound,
         E::FieldRequired(_)
+        | E::InvalidDid { .. }
         | E::Ambiguous { .. }
         | E::RequesterMissing { .. }
         | E::RevisionOutOfRange { .. }
@@ -511,12 +512,14 @@ pub fn session_operation_failure(
         | E::ProcessOwnershipUnverifiable { .. }
         | E::Passthrough(_) => BridgeErrorCode::Unknown,
     };
-    let bridge = BridgeError::operation(
-        code,
-        error.code(),
-        gents_protocol::error_chain::ErrorChain(&error).to_string(),
-        error.next_call(),
-    );
+    let bridge = BridgeError {
+        operation_code: Some(error.code().to_owned()),
+        next_call: error.next_call().map(|call| Box::new(call.into())),
+        ..BridgeError::new(
+            code,
+            gents_protocol::error_chain::ErrorChain(&error).to_string(),
+        )
+    };
     match error {
         E::Passthrough(cause) => anyhow::Error::new(OperationCause(Box::new(cause))),
         error => anyhow::Error::new(error).context(bridge),
@@ -540,18 +543,21 @@ impl std::error::Error for OperationCause {
     }
 }
 
-/// A mailbox operation the shared handler refused or failed, as the message
+/// A question operation the shared handler refused or failed, as the message
 /// the UI shows: what happened, then the next step in desktop terms.
-pub fn mailbox_operation_failure(
-    error: gents_protocol::operations::mailbox::MailboxOperationError,
+pub fn question_operation_failure(
+    error: gents_protocol::operations::question::QuestionOperationError,
 ) -> anyhow::Error {
     use gents_protocol::operations::NextCall;
-    if let gents_protocol::operations::mailbox::MailboxOperationError::Passthrough(cause) = error {
+    if let gents_protocol::operations::question::QuestionOperationError::Passthrough(cause) = error
+    {
         return anyhow::Error::new(OperationCause(Box::new(cause)));
     }
     let next = match error.recovery() {
-        NextCall::List { .. } => "Reload the mailbox; this item may already be closed.",
-        NextCall::Inspect { .. } => "Open the item again and reply to what it now shows.",
+        NextCall::List { .. } => {
+            "Open the session again; this question may already be answered or withdrawn."
+        }
+        NextCall::Inspect { .. } => "Open the session again and answer what it now asks.",
         NextCall::VerbHelp { .. } | NextCall::Preview { .. } | NextCall::Verb { .. } => {
             "Answer the question, or skip it when it is optional."
         }
@@ -838,27 +844,20 @@ mod transaction_conflict_tests {
         gents_protocol::error_chain::PassedThrough::new(anyhow::Error::new(conflict))
     }
 
-    /// Mailbox and Agent operations reach the desktop through their own
-    /// failure owners; a conflict they pass through stays typed.
+    /// Agent operations reach the desktop through their own failure owners;
+    /// a conflict they pass through stays typed.
     #[test]
-    fn mailbox_and_agent_passthrough_conflicts_reach_the_desktop_typed() {
+    fn agent_passthrough_conflicts_reach_the_desktop_typed() {
         use gents_protocol::operations::agent::AgentOperationError;
-        use gents_protocol::operations::mailbox::MailboxOperationError;
-        for error in [
-            mailbox_operation_failure(MailboxOperationError::Passthrough(passed(
+        let error = agent_operation_failure(
+            AgentOperationError::Passthrough(passed(
                 crate::config_client::classified_conflict_for_test(),
-            ))),
-            agent_operation_failure(
-                AgentOperationError::Passthrough(passed(
-                    crate::config_client::classified_conflict_for_test(),
-                )),
-                gents_protocol::operations::NextCall::ResourceHelp { resource: "agent" },
-            ),
-        ] {
-            let error = BridgeError::classify_transport_error(error);
-            assert_eq!(error.code, BridgeErrorCode::TransactionConflict);
-            assert!(error.retryable);
-        }
+            )),
+            gents_protocol::operations::NextCall::ResourceHelp { resource: "agent" },
+        );
+        let error = BridgeError::classify_transport_error(error);
+        assert_eq!(error.code, BridgeErrorCode::TransactionConflict);
+        assert!(error.retryable);
     }
 
     /// Every operation error that passes another owner's failure through keeps
@@ -870,22 +869,14 @@ mod transaction_conflict_tests {
             classified_conflict_for_test, classified_conflict_repeatable,
             unconfirmed_commit_conflict_for_test, ConfigClientError,
         };
-        use gents_protocol::operations::{agent, document, mailbox};
-        let mailbox =
-            mailbox::MailboxOperationError::Passthrough(passed(classified_conflict_for_test()));
+        use gents_protocol::operations::{agent, document};
         let agent =
             agent::AgentOperationError::Passthrough(passed(unconfirmed_commit_conflict_for_test()));
         let document =
             document::DocumentOperationError::Passthrough(passed(classified_conflict_for_test()));
-        for accessor in [mailbox.passthrough(), agent.passthrough()] {
-            assert!(
-                accessor.is_some_and(|error| error.downcast_ref::<ConfigClientError>().is_some())
-            );
-        }
-        assert_eq!(
-            classified_conflict_repeatable(&anyhow::Error::new(mailbox)),
-            Some(true)
-        );
+        assert!(agent
+            .passthrough()
+            .is_some_and(|error| error.downcast_ref::<ConfigClientError>().is_some()));
         assert_eq!(
             classified_conflict_repeatable(&anyhow::Error::new(agent)),
             Some(false)

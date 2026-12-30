@@ -3,7 +3,7 @@ use tracing::Instrument;
 
 use super::super::{managed_agent_access, AgentDaemon};
 use crate::runtime::agent::loop_stream::{AggregateTokenBudget, FoldedPrompt};
-use crate::turn::prompt::{BuiltPrompt, PromptBuilder};
+use crate::turn::prompt::BuiltPrompt;
 use crate::turn::provider_input::budget::ContextCalibration;
 use crate::turn::provider_input::ProviderInputProfile;
 use gents_inference::compaction;
@@ -611,7 +611,7 @@ impl AgentDaemon {
 
             let mut built = self
                 .prompt_builder
-                .build(&history, &summaries)
+                .build_for_request(&history, &summaries, request.input.withhold_ask)
                 .instrument(tracing::info_span!(
                     "request.build_prompt",
                     request_id = %request.request_id,
@@ -904,7 +904,7 @@ impl AgentDaemon {
 
         let built = self
             .prompt_builder
-            .build(&history, &summaries)
+            .build_for_request(&history, &summaries, request.input.withhold_ask)
             .instrument(tracing::info_span!(
                 "request.build_prompt",
                 request_id = %request.request_id,

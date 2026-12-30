@@ -164,7 +164,10 @@ impl Paired {
             node_identity(directory.path(), "backup.key").await?,
         )
         .await?;
-        let mut joining = request(backup_home.identity.did(), Some(free_listen()?));
+        let mut joining = request(
+            backup_home.identity.did(),
+            Some(backup_home.reserve_listen()?),
+        );
         let backup_pinc = if completed_over_channel {
             let (config, peer, ticket) = joining_channel(&backup_home).await?;
             let active_ticket =
@@ -542,7 +545,7 @@ async fn a_paired_device_follows_the_active_device_and_verifies_its_writes() -> 
         active.embedded_vera_consensus_addr(),
         "a shared home keeps the address its node bound"
     );
-    let listen = free_listen()?;
+    let listen = joining_home.reserve_listen()?;
     let joining = request(joining_home.identity.did(), Some(listen));
 
     let (stranger, _) = account_key(directory.path(), "stranger.key").await?;

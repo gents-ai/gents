@@ -532,18 +532,11 @@ async fn init_and_enable_leave_the_core_packs_as_the_model_says() {
     assert_eq!(report["not_installed"], json!([]), "{report}");
     let at_init = observed(home.path(), &report["installed"]).await;
     replay_init_wiring(&at_init);
-    let expected_hidden = [
-        "browser_exec",
-        "config",
-        "db",
-        "sessions",
-        "memory",
-        "mailbox",
-    ];
+    let expected_hidden = ["browser_exec", "config", "db", "sessions", "memory"];
     assert_eq!(
         engineer_hidden_tools(home.path()).await,
         expected_hidden,
-        "script wired after web hides browser_exec, mailbox, and default-hidden built-ins"
+        "script wired after web hides browser_exec and default-hidden built-ins"
     );
     let (explained, context, tools) = explained_engineer(home.path()).await;
     assert_eq!(
@@ -605,6 +598,7 @@ async fn init_and_enable_leave_the_core_packs_as_the_model_says() {
         "bash",
         "agent",
         "process",
+        "ask",
         "script",
         "load_skill",
     ];
@@ -612,7 +606,7 @@ async fn init_and_enable_leave_the_core_packs_as_the_model_says() {
         direct_tools
             .iter()
             .all(|name| allowed_turn_zero.contains(name)),
-        "fresh Engineer direct tools must be a subset of the 9 Turn-0 core tools: {direct_tools:?}"
+        "fresh Engineer direct tools must be a subset of the 10 Turn-0 core tools: {direct_tools:?}"
     );
     assert_eq!(
         direct_tools,
@@ -624,6 +618,7 @@ async fn init_and_enable_leave_the_core_packs_as_the_model_says() {
             "bash",
             "agent",
             "process",
+            "ask",
             "script",
         ],
         "fresh Engineer direct Turn-0 surface tools (+ load_skill from skills): {direct_tools:?}"
@@ -686,7 +681,6 @@ async fn init_and_enable_leave_the_core_packs_as_the_model_says() {
         "db",
         "sessions",
         "memory",
-        "mailbox",
         "workflow",
     ];
     assert_eq!(

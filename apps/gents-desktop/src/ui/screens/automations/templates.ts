@@ -5,7 +5,6 @@ import {
   BookOpen,
   CalendarCheck,
   FlaskConical,
-  Inbox,
   Package,
   Sunrise,
 } from "lucide-react";
@@ -33,15 +32,6 @@ export const TEMPLATES: readonly AutomationTemplate[] = [
     preset: "weekdays",
     prompt:
       "Summarize what happened in my sessions since yesterday morning: what finished, what failed or stopped, and what is waiting on me. Keep it short, one line each, and name the session for each.",
-  },
-  {
-    id: "mailbox-triage",
-    name: "Mailbox triage",
-    blurb: "What in the mailbox needs you, most urgent first, each weekday at 9.",
-    icon: Inbox,
-    preset: "weekdays",
-    prompt:
-      "Go through my mailbox and list what needs me, most urgent first, with a one-line suggestion for each. Leave out what I've already answered.",
   },
   {
     id: "running-work",

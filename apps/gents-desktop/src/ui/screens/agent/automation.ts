@@ -1,3 +1,4 @@
+import { dateAndTime } from "@/ui/lib/times";
 import type { NodeView } from "@/hooks/fleetStore";
 import { agentReadiness } from "@/ui/lib/agent-readiness";
 import type {
@@ -28,6 +29,12 @@ export function cadenceInWords(s: Schedule): string {
     if (secs % 60 === 0)
       return `Every ${secs === 60 ? "minute" : plural(secs / 60, "minute")}`;
     return `Every ${plural(secs, "second")}`;
+  }
+  if (s.cadence.kind === "once") {
+    const parsed = Date.parse(s.cadence.at);
+    return Number.isNaN(parsed)
+      ? `Once at ${s.cadence.at}`
+      : `Once at ${new Date(parsed).toLocaleString()}`;
   }
   const parts = s.cadence.expression.trim().split(/\s+/);
   if (parts.length !== 5) return `Cron ${s.cadence.expression}`;
@@ -104,8 +111,7 @@ export function triggerReadiness(deployment: NodeView, t: TriggerView): Readines
       ok: true,
       note: `Last run failed${t.lastError ? `: ${t.lastError}` : ""}`,
     };
-  if (t.nextRunAt)
-    return { ok: true, note: `Next ${new Date(t.nextRunAt).toLocaleString()}` };
+  if (t.nextRunAt) return { ok: true, note: `Next ${dateAndTime(t.nextRunAt)}` };
   return { ok: true, note: null };
 }
 

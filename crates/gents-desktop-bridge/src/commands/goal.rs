@@ -64,8 +64,7 @@ fn waiting_question_ids(
         observation,
         latest,
         &snapshot.requests,
-        &snapshot.mailbox_items,
-        chrono::Utc::now(),
+        &snapshot.questions,
     );
     (!ids.is_empty()).then_some(ids)
 }

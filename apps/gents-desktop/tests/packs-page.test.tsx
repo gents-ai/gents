@@ -818,11 +818,11 @@ describe("the Packs page", () => {
   });
 
   it("lists a pack's versions without Install on a node it can't install on", async () => {
+    const installPack = vi.fn();
     const app = testApp({
       api: {
-        installPack: async () => {
-          throw new Error("not previewed in this test");
-        },
+        installPack,
+        listInstalledPacks: async () => ({ packs: [] }),
         packInfo: async () => ({
           latest: "1.1.0",
           versions: [{ version: "1.0.0" }, { version: "1.1.0" }],
@@ -834,10 +834,49 @@ describe("the Packs page", () => {
     const versions = await screen.findByRole("region", { name: "Versions" });
     expect(within(versions).getByText("1.0.0")).toBeInTheDocument();
     expect(within(versions).queryByRole("button")).toBeNull();
+    expect(await screen.findByText(/Not installed · 1.1.0/)).toBeInTheDocument();
+    expect(installPack).not.toHaveBeenCalled();
   });
 });
 
 describe("where Packs is reached", () => {
+  it("searches only the selected node's packs when switching between nodes", async () => {
+    const remoteDid = "did:key:remote";
+    const listInstalledPacks = vi.fn(async (did?: string) => ({
+      packs: [
+        {
+          ...research,
+          pack: did === remoteDid ? "demo/remote_docs" : "demo/local_docs",
+        },
+      ],
+    }));
+    const app = testApp({
+      api: { listInstalledPacks },
+      selection: { nodeDid: node.nodeDid },
+      snapshot: {
+        bootstrap,
+        client: { deployments: [node, { ...node, nodeDid: remoteDid, local: false }] },
+      },
+    });
+    renderIn(app, <SearchPalette />);
+    act(() => openSearch({ kind: "setting" }));
+    const input = screen.getByRole("combobox", { name: "Search" });
+    fireEvent.change(input, { target: { value: "local_docs" } });
+    expect(
+      await screen.findByRole("option", { name: /local_docs/ }),
+    ).toBeInTheDocument();
+    act(() => app.actions.selectNode(remoteDid));
+    expect(screen.queryByRole("option", { name: /local_docs/ })).toBeNull();
+    fireEvent.change(input, { target: { value: "remote_docs" } });
+    expect(
+      await screen.findByRole("option", { name: /remote_docs/ }),
+    ).toBeInTheDocument();
+    expect(listInstalledPacks).toHaveBeenCalledWith(remoteDid);
+    act(() => app.actions.selectNode(node.nodeDid));
+    expect(screen.queryByRole("option", { name: /remote_docs/ })).toBeNull();
+    expect(listInstalledPacks).toHaveBeenCalledTimes(2);
+  });
+
   it("has a route that reads back what it wrote", () => {
     for (const route of [
       { name: "packs" as const },

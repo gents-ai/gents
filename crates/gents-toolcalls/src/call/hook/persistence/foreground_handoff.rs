@@ -576,7 +576,7 @@ fn spawn_mcp_promotion_worker(hook: DefraSessionHook, work: McpPromotionWork) {
                     request_doc_id,
                     request_id,
                     session_id: lifecycle.session_id().to_owned(),
-                    open_mailbox_doc_id: Arc::new(std::sync::Mutex::new(None)),
+                    open_question_doc_id: Arc::new(std::sync::Mutex::new(None)),
                 })
             }
             _ => None,
@@ -591,10 +591,10 @@ fn spawn_mcp_promotion_worker(hook: DefraSessionHook, work: McpPromotionWork) {
         ))
         .catch_unwind()
         .await;
+        if let Some(ctx) = attention.as_ref() {
+            gents_tools::mcp::meta::withdraw_open_mcp_question(ctx).await;
+        }
         if execution.is_err() {
-            if let Some(ctx) = attention.as_ref() {
-                gents_tools::mcp::meta::dismiss_open_mcp_attention(ctx).await;
-            }
             gents_tools::mcp::meta::cancel_remote_task_best_effort(&promotion).await;
         }
         super::background_tools::finish::finish_background_execution(

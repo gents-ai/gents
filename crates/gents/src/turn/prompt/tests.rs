@@ -399,3 +399,35 @@ fn identity_preamble_matches_lean_model() {
         },
     );
 }
+
+#[test]
+fn preamble_for_request_withholds_ask_from_tool_guidance() {
+    let ask_only = LayeredPromptBuilder::for_agent(
+        "Propose edits.",
+        "Proposer",
+        &[gents_protocol::tool_names::ASK_TOOL_NAME],
+        false,
+        &[],
+    );
+    assert!(ask_only
+        .preamble_for_request(false)
+        .contains("You have access to these tools: ask."));
+    assert!(ask_only
+        .preamble_for_request(true)
+        .contains("You do not have any configured tools."));
+    assert!(!ask_only.preamble_for_request(true).contains("tools: ask"));
+
+    let with_bash = LayeredPromptBuilder::for_agent(
+        "Propose edits.",
+        "Proposer",
+        &["bash", gents_protocol::tool_names::ASK_TOOL_NAME],
+        false,
+        &[],
+    );
+    assert!(with_bash
+        .preamble_for_request(false)
+        .contains("You have access to these tools: bash, ask."));
+    assert!(with_bash
+        .preamble_for_request(true)
+        .contains("You have access to these tools: bash."));
+}

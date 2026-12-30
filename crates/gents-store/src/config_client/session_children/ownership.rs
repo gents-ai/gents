@@ -696,17 +696,11 @@ async fn load_pending(
     session_id: Option<&str>,
     only_child: Option<&Target<'_>>,
 ) -> Result<Vec<PendingChild>> {
-    // Filter on `parent_linked: false` alone (plus optional `session_id`) so
-    // the query planner uses the selective `parent_linked` index instead of
-    // scanning every row on `node_did` or `creator_did`; exact scope and
-    // ownership are verified on every returned row below.
-    let mut filter = String::from("parent_linked: { _eq: false }");
-    if let Some(session_id) = session_id {
-        filter.push_str(&format!(
-            r#", session_id: {{ _eq: "{}" }}"#,
-            escape_graphql_string(session_id)
-        ));
-    }
+    // Filter on `parent_linked: false` alone so the query planner uses the
+    // selective `parent_linked` index instead of scanning every row on
+    // `node_did` or `creator_did`; exact scope and ownership are verified on
+    // every returned row below.
+    let filter = "parent_linked: { _eq: false }";
     let mut pending = Vec::new();
     let mut session_cache: RapidHashMap<String, Option<Session>> = RapidHashMap::default();
     for collection in CHILD_COLLECTIONS {
@@ -732,7 +726,7 @@ async fn load_pending(
                 .cloned()
                 .with_context(|| format!("{collection} targeted recovery omitted its rows"))?
         } else {
-            keyset_rows(txn, collection, fields, &filter).await?
+            keyset_rows(txn, collection, fields, filter).await?
         };
         for chunk in rows.chunks(64) {
             let children = chunk.iter().filter_map(|row| match serde_json::from_value::<Child>(row.clone()) {

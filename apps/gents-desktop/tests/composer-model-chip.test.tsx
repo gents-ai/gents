@@ -19,15 +19,7 @@ import { SessionScreen } from "@/ui/screens/SessionScreen";
 import { node, publishSnapshot, testApp, withApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 
-beforeEach(() => {
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      disconnect() {}
-    },
-  );
-});
+beforeEach(() => {});
 
 afterEach(cleanup);
 

@@ -8,8 +8,18 @@ import suites
 
 
 def registry(fixtures):
+    files = suites.git(fixtures, "ls-tree", "-rz", "HEAD", "--", ".")
+    if not files:
+        raise ValueError("missing committed suites inventory")
+    tracked = {fixtures / entry.split("\t", 1)[1] for entry in files.split("\0")
+               if entry.startswith("100")}
     cases = {}
-    for suite, definition, case, _ in suites.case_entries(fixtures):
+    for suite, definition, case, relative in suites.case_entries(fixtures):
+        directory = pathlib.Path(suite["directory"])
+        for name in ("suite.json", "pack_config.json", relative):
+            path = directory / name
+            if path not in tracked or path.resolve() != path:
+                raise ValueError(f"registry file not committed as a regular file: {path}")
         key = suite["definition_id"], case["case_id"]
         if key in cases:
             raise ValueError(f"ambiguous case in suites registry {key}")

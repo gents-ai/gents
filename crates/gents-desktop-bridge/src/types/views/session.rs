@@ -9,7 +9,7 @@ pub struct QuestionReplyView {
     pub source_doc_id: String,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     #[cfg_attr(feature = "typegen", ts(optional = nullable))]
-    pub answer: Option<gents_protocol::mailbox_question::MailboxQuestionAnswer>,
+    pub answer: Option<gents_protocol::question::QuestionResponse>,
 }
 
 /// Observed physical request ownership; absent lifecycle facts remain unknown.
@@ -20,12 +20,27 @@ pub struct RequestTurnView {
     pub request_doc_id: String,
     pub request_id: String,
     pub settled: Option<bool>,
+    /// Dispatch facts for this physical request. Older rows may have none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
+    pub executed_inference: Option<ExecutedInferenceView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ExecutedInferenceView {
+    pub model_name: String,
+    pub reasoning_effort: Option<String>,
+    pub service_tier: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct MessageView {
+    #[serde(skip)]
+    pub(crate) anchors_turn_target: bool,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub question_reply: Option<QuestionReplyView>,
@@ -782,6 +797,31 @@ pub struct SessionRowsView {
     pub query_count: i64,
 }
 
+/// One message the person sent: its number in the session, its first words
+/// and when it was sent. `text` is empty for one of only attachments.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SessionOutlineMessage {
+    pub sequence: i64,
+    pub text: String,
+    pub selected_skill_ids: Option<Vec<String>>,
+    pub timestamp: Option<String>,
+}
+
+/// The messages the person sent in a session, oldest first, without the
+/// replies or tool calls between them. A very long session gives its newest.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SessionOutlineView {
+    pub session_id: String,
+    pub node_did: String,
+    pub messages: Vec<SessionOutlineMessage>,
+    /// Why this client cannot read the session; no messages come with it.
+    pub unreadable: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -856,6 +896,9 @@ pub struct DesktopSessionSnapshot {
     #[serde(skip_serializing_if = "Option::is_none", default)]
     #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub latest_request_doc_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
+    pub latest_executed_inference: Option<ExecutedInferenceView>,
     pub retry_eligibility: RetryEligibilityView,
     pub latest_request_outcome: Option<RequestOutcomeView>,
     pub pending_turn: Option<PendingTurnView>,

@@ -15,7 +15,9 @@ pub use indexer::{
     SessionIndexOutcome, SessionIndexSummary, SessionIndexTarget,
 };
 pub use policy::{
-    classify_backlog, classify_watermark, decide_commit, decide_index, decide_rebuild, Backlog,
-    CommitDecision, CutCheck, IndexDecision, RebuildDecision, RequestActivity, SessionContents,
-    TailOwnership, TriggerKind, WatermarkCheck, LIVE_BATCH_MIN_MESSAGES,
+    classify_backlog, classify_sweep_age, classify_watermark, decide_commit, decide_index,
+    decide_rebuild, decide_sweep, Backlog, CommitDecision, CutCheck, IndexDecision,
+    RebuildDecision, RequestActivity, SessionContents, SweepAge, SweepCause, SweepDecision,
+    SweepOwed, TailOwnership, TriggerKind, WatermarkCheck, LIVE_BATCH_MIN_MESSAGES,
+    SWEEP_QUIET_WINDOW, SWEEP_SAFETY_WINDOW,
 };

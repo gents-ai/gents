@@ -61,6 +61,7 @@ pub trait PromptBuilder: Send + Sync {
 
 pub struct LayeredPromptBuilder {
     preamble: String,
+    preamble_without_ask: String,
     skills: Vec<gents_documents::skills::Skill>,
     skill_ceiling: gents_documents::skills::SkillToolCeiling,
 }
@@ -83,6 +84,8 @@ impl LayeredPromptBuilder {
         if let Some(catalog) = gents_documents::skills::render_skill_catalog(&agent.skills) {
             builder.preamble.push_str("\n\n");
             builder.preamble.push_str(&catalog);
+            builder.preamble_without_ask.push_str("\n\n");
+            builder.preamble_without_ask.push_str(&catalog);
         }
         builder.skills = agent.skills.clone();
         builder.skill_ceiling = gents_documents::skills::skill_tool_ceiling(
@@ -159,8 +162,21 @@ impl LayeredPromptBuilder {
             include_meta_tool_guidance,
             allowed_targets,
         );
+        let without_ask: Vec<&str> = tool_names
+            .iter()
+            .copied()
+            .filter(|name| *name != gents_protocol::tool_names::ASK_TOOL_NAME)
+            .collect();
+        let preamble_without_ask = build_preamble_with_targets(
+            system_prompt,
+            display_name,
+            &without_ask,
+            include_meta_tool_guidance,
+            allowed_targets,
+        );
         Self {
             preamble,
+            preamble_without_ask,
             skills: Vec::new(),
             skill_ceiling: gents_documents::skills::SkillToolCeiling::default(),
         }
@@ -168,6 +184,27 @@ impl LayeredPromptBuilder {
 
     pub fn preamble(&self) -> &str {
         &self.preamble
+    }
+
+    pub fn preamble_for_request(&self, withhold_ask: bool) -> &str {
+        if withhold_ask {
+            &self.preamble_without_ask
+        } else {
+            &self.preamble
+        }
+    }
+
+    pub async fn build_for_request(
+        &self,
+        messages: &[TaggedMessage],
+        compaction_summaries: &[String],
+        withhold_ask: bool,
+    ) -> Result<BuiltPrompt> {
+        let mut built = self.build(messages, compaction_summaries).await?;
+        if withhold_ask {
+            built.preamble = self.preamble_without_ask.clone();
+        }
+        Ok(built)
     }
 
     pub fn system_reminder(text: &str) -> Message {

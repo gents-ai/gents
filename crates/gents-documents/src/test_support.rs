@@ -396,13 +396,15 @@ pub mod desired_state_fixtures {
                 let mut schema = (*schema).to_owned();
                 for collection in duplicate_collections {
                     if collection.graphql_type() == *name {
-                        schema = schema.replace(
-                            &format!(
-                                "@index(fields: [\"node_did\", \"{}\"], unique: true)",
-                                collection.unique_field()
-                            ),
-                            "",
-                        );
+                        for parent_field in ["node_did", "_nodeID"] {
+                            schema = schema.replace(
+                                &format!(
+                                    "@index(fields: [\"{parent_field}\", \"{}\"], unique: true)",
+                                    collection.unique_field()
+                                ),
+                                "",
+                            );
+                        }
                     }
                 }
                 schemas.push(schema);

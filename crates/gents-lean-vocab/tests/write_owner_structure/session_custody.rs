@@ -1,7 +1,4 @@
-use super::support::{
-    cfg_test, macro_expressions, named_exceptions, no_sites, parse_production, production_sources,
-    repo_root,
-};
+use super::support::{cfg_test, macro_expressions, named_exceptions, no_sites, with_inventory};
 use std::collections::{BTreeMap, BTreeSet};
 use syn::visit::{self, Visit};
 use syn::{Expr, ExprMethodCall, ImplItemFn, ItemConst, ItemFn, ItemImpl, ItemMod};
@@ -39,6 +36,8 @@ const COMPUTED: &[(&str, usize, &str)] = &[
     ("crates/gents-store/src/config_client/client_pack_evidence.rs", 1, "pack evidence deletes only `clientSignedDeleteCollection`, which excludes the session (Lean `client_delete_excludes_session`)"),
     ("crates/gents-store/src/config_client/transport_sentinel.rs", 1, "revocation deletes only fixed `device_groups` and `nodes` transport relationships, never a session"),
     ("crates/gents-store/src/config_client/txn/configuration_reader.rs", 1, "the collection is a configuration document kind, never a session"),
+    ("crates/gents-store/src/identity/enrollment_grant.rs", 1, "an enrollment relation names only a `Node` or an `Agent` document (`EnrollmentGrantTuple::relation`)"),
+    ("crates/gents-store/src/identity/enrollment_grant/settlement.rs", 1, "an enrollment relation names only a `Node` or an `Agent` document (`EnrollmentGrantTuple::relation`)"),
     ("crates/gents-plugin-exec/src/application_write/mod.rs", 1, "the write tool refuses every Gents-managed collection before it builds a mutation"),
     ("crates/gents-plugin-exec/src/application_write/plugin_writes.rs", 2, "plugin data writes refuse every runtime collection (`writable_output_collection`)"),
     ("crates/gents-tools/src/builtin/self_config/command/policy.rs", 1, "the policy tool never removes a relation of a session document (Lean `Tools.SessionCustody.relationChangeOffered`)"),
@@ -211,30 +210,32 @@ impl<'ast> Visit<'ast> for Constants {
 /// `TransactionFence.DeclaredFence.immutableBinding`.
 #[test]
 fn agent_reachable_surfaces_never_detach_or_delete_a_session() {
-    let root = repo_root();
-    let parsed = parse_production(&root, production_sources(&root));
-    let mut constants = Constants::default();
-    for (_, syntax) in &parsed {
-        constants.visit_file(syntax);
-    }
-    let mut session = BTreeMap::new();
-    let mut computed = BTreeMap::new();
-    for (relative, syntax) in &parsed {
-        if PRIMITIVES.contains(&relative.as_str()) {
-            continue;
+    let (session, computed) = with_inventory(|inventory| {
+        let parsed = inventory.production();
+        let mut constants = Constants::default();
+        for (_, syntax) in &parsed {
+            constants.visit_file(syntax);
         }
-        let mut scan = Scan {
-            constants: &constants.0,
-            sites: Sites::default(),
-        };
-        scan.visit_file(syntax);
-        if scan.sites.session > 0 {
-            session.insert(relative.clone(), scan.sites.session);
+        let mut session = BTreeMap::new();
+        let mut computed = BTreeMap::new();
+        for (relative, syntax) in &parsed {
+            if PRIMITIVES.contains(relative) {
+                continue;
+            }
+            let mut scan = Scan {
+                constants: &constants.0,
+                sites: Sites::default(),
+            };
+            scan.visit_file(syntax);
+            if scan.sites.session > 0 {
+                session.insert((*relative).to_owned(), scan.sites.session);
+            }
+            if scan.sites.computed > 0 {
+                computed.insert((*relative).to_owned(), scan.sites.computed);
+            }
         }
-        if scan.sites.computed > 0 {
-            computed.insert(relative.clone(), scan.sites.computed);
-        }
-    }
+        (session, computed)
+    });
     no_sites(
         RULE,
         &session,

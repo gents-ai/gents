@@ -1,9 +1,7 @@
 import { act, fireEvent, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
-import { listViews, useListViews } from "@/ui/app/listViews";
+import type { SessionSummary } from "@source-inc/gents-desktop-client";
 import { isListed, SECTIONS } from "@/ui/screens/agent/sections";
-import { mailboxSeen, resetMailboxSeen } from "@/ui/app/mailboxSeen";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
 import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
 import { afterEach, describe, expect, it } from "vitest";
@@ -56,22 +54,18 @@ describe("arranging the nav", () => {
   });
 
   it("shows the app's own items in their order, and the optional ones only once chosen", () => {
-    expect(ids({ order: [], shown: {} })).toEqual([
+    expect(ids({ order: [], shown: {} })).toEqual(["new-session", "packs", "sessions"]);
+    expect(ids({ order: [], shown: { "config:tasks": true, packs: false } })).toEqual([
       "new-session",
-      "mailbox",
-      "packs",
       "sessions",
+      "config:tasks",
     ]);
-    expect(ids({ order: [], shown: { "config:tasks": true, mailbox: false } })).toEqual(
-      ["new-session", "packs", "sessions", "config:tasks"],
-    );
   });
 
   it("follows the saved order, keeping an item it doesn't name after the named ones", () => {
     expect(ids({ order: ["sessions", "gone", "new-session"], shown: {} })).toEqual([
       "sessions",
       "new-session",
-      "mailbox",
       "packs",
     ]);
   });
@@ -83,16 +77,10 @@ describe("arranging the nav", () => {
     };
     expect(
       restorePreferences(
-        { navLayout: { order: ["mailbox", 3], shown: { tasks: true, mailbox: "no" } } },
+        { navLayout: { order: ["packs", 3], shown: { tasks: true, packs: "no" } } },
         defaults,
       ).navLayout,
-    ).toEqual({ order: ["mailbox"], shown: { tasks: true } });
-    expect(
-      restorePreferences(
-        { navLayout: { listed: { "mailbox-decide": 3, "mailbox-done": 7 } } },
-        defaults,
-      ).navLayout.listed,
-    ).toEqual({ "mailbox-decide": 3 });
+    ).toEqual({ order: ["packs"], shown: { tasks: true } });
     expect(restorePreferences({ navLayout: "x" }, defaults).navLayout).toEqual(
       defaults.navLayout,
     );
@@ -137,7 +125,7 @@ function panel(sessions: SessionSummary[] = []) {
 }
 
 /* the nav's top items, in the order drawn */
-const TOP = ["New session", "Mailbox", "Packs", "Sessions", "Tasks"];
+const TOP = ["New session", "Packs", "Sessions", "Tasks"];
 const labels = () =>
   screen
     .getAllByRole("link", { hidden: true })
@@ -175,7 +163,7 @@ describe("customizing the nav", () => {
 
   it("draws the default items until the person customizes them", () => {
     panel();
-    expect(labels()).toEqual(["New session", "Mailbox", "Packs", "Sessions"]);
+    expect(labels()).toEqual(["New session", "Packs", "Sessions"]);
   });
 
   it("reorders, removes and adds items from the sheet, and restores the defaults", async () => {
@@ -185,23 +173,22 @@ describe("customizing the nav", () => {
     /* the sheet lists what the nav shows; the rest waits under Add */
     expect(sheet.queryByRole("button", { name: "Move Tasks" })).toBeNull();
 
-    fireEvent.click(sheet.getByRole("button", { name: "Remove Mailbox" }));
+    fireEvent.click(sheet.getByRole("button", { name: "Remove Packs" }));
     fireEvent.click(sheet.getByRole("button", { name: "Add to Items" }));
     /* the node's configuration pages are offered together, a level down */
     expect(screen.queryByRole("menuitem", { name: "Tasks" })).toBeNull();
     (await screen.findByRole("menuitem", { name: "Configuration" })).focus();
     await userEvent.setup({ pointerEventsCheck: 0 }).keyboard("{ArrowRight}");
     fireEvent.click(await screen.findByRole("menuitem", { name: "Tasks" }));
-    /* past Packs, then past New session */
-    for (const _ of [1, 2])
-      fireEvent.keyDown(sheet.getByRole("button", { name: "Move Sessions" }), {
-        key: "ArrowUp",
-      });
-    expect(labels()).toEqual(["Sessions", "New session", "Packs", "Tasks"]);
-    expect(sheet.queryByRole("button", { name: "Move Mailbox" })).toBeNull();
+    /* past New session */
+    fireEvent.keyDown(sheet.getByRole("button", { name: "Move Sessions" }), {
+      key: "ArrowUp",
+    });
+    expect(labels()).toEqual(["Sessions", "New session", "Tasks"]);
+    expect(sheet.queryByRole("button", { name: "Move Packs" })).toBeNull();
 
     fireEvent.click(sheet.getByRole("button", { name: "Restore defaults" }));
-    expect(labels()).toEqual(["New session", "Mailbox", "Packs", "Sessions"]);
+    expect(labels()).toEqual(["New session", "Packs", "Sessions"]);
     expect(sheet.getByRole("button", { name: "Restore defaults" })).toBeDisabled();
   });
 
@@ -319,150 +306,6 @@ describe("the sidebar's context menu", () => {
   });
 });
 
-const mailboxItem = (n: number): MailboxItemView => ({
-  itemId: `m${n}`,
-  itemKey: `m${n}`,
-  requesterDid: "did:key:person",
-  nodeDid: deployment.nodeDid,
-  status: "open",
-  kind: "ask",
-  action: "reply",
-  title: `Question ${n}`,
-  summary: null,
-  payload: null,
-  sourceKind: "session",
-  sourceId: `s${n}`,
-  sessionId: null,
-  requestId: null,
-  causeDocId: null,
-  targetNodeDid: deployment.nodeDid,
-  targetAgentDid: "default",
-  expectedCollection: null,
-  parentItemId: null,
-  deadlineAt: null,
-  createdAt: `2026-10-06T0${n}:00:00.000Z`,
-});
-
-describe("the expanded nav's mailbox sections", () => {
-  const show = (mailboxItems: MailboxItemView[]) =>
-    renderIn(
-      testApp({ deployments: [node({ mailboxItems })] }),
-      <TooltipProvider>
-        <NavPanel route={{ name: "sessions" }} settings={null} syncRow={false} />
-        <CustomizeNavDialog />
-      </TooltipProvider>,
-    );
-  const rows = () =>
-    within(screen.getByRole("list", { name: "Needs a decision", hidden: true }))
-      .getAllByRole("button", { hidden: true })
-      .map((b) => b.textContent);
-
-  it("adds a category from the sheet, under its name, listing its first five items and opening one", async () => {
-    show(Array.from({ length: 7 }, (_, i) => mailboxItem(i + 1)));
-    expect(screen.queryByRole("list", { name: "Needs a decision" })).toBeNull();
-
-    act(() => openCustomizeNav());
-    const sheet = within(screen.getByTestId("customize-nav"));
-    fireEvent.click(sheet.getByRole("button", { name: /^Add to Sections/ }));
-    /* the mailbox's categories are offered together, a level down */
-    expect(screen.queryByRole("menuitem", { name: "Needs a decision" })).toBeNull();
-    (await screen.findByRole("menuitem", { name: "Mailbox" })).focus();
-    await userEvent.setup({ pointerEventsCheck: 0 }).keyboard("{ArrowRight}");
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Needs a decision" }));
-    /* listed in the sheet with what it belongs to */
-    expect(sheet.getByText("· Mailbox", { exact: false })).toBeInTheDocument();
-    act(() => listViews.setMailboxOpen(null));
-
-    expect(rows()).toHaveLength(5);
-    expect(screen.getByText("2 more in Mailbox")).toBeInTheDocument();
-    /* the heading says how many wait, of which the first few are listed */
-    expect(screen.getByText(/^Needs a decision/, { selector: "p" })).toHaveTextContent(
-      "Needs a decision · 7",
-    );
-    fireEvent.click(
-      sheet.getByRole("button", { name: "Needs a decision items shown: 5" }),
-    );
-    fireEvent.click(await screen.findByRole("menuitemradio", { name: "3 items" }));
-    expect(rows()).toHaveLength(3);
-    expect(screen.getByText("4 more in Mailbox")).toBeInTheDocument();
-    const open = renderHook(() => useListViews((views) => views.mailboxOpen));
-    const first = within(
-      screen.getByRole("list", { name: "Needs a decision", hidden: true }),
-    ).getAllByRole("button", { hidden: true })[0]!;
-    fireEvent.click(first);
-    expect(open.result.current?.itemId).toBe(
-      `m${first.textContent!.replace("Question ", "")}`,
-    );
-  });
-
-  it("marks an item new since the person looked the way a session is marked", () => {
-    act(() => {
-      resetMailboxSeen();
-      mailboxSeen.start("2026-10-06T02:30:00.000Z");
-      preferences.setNavLayout({ order: [], shown: { "mailbox-decide": true } });
-    });
-    show([mailboxItem(1), mailboxItem(3)]);
-    expect(
-      screen.getAllByRole("img", { name: /new since you looked/, hidden: true }),
-    ).toHaveLength(1);
-    expect(screen.getAllByRole("img", { name: "Question", hidden: true })).toHaveLength(
-      1,
-    );
-    act(() => resetMailboxSeen());
-  });
-
-  it("lists every open item under All, what needs a decision first", () => {
-    act(() => preferences.setNavLayout({ order: [], shown: { "mailbox-all": true } }));
-    show([
-      {
-        ...mailboxItem(1),
-        kind: "finished",
-        title: "Finished 1",
-        createdAt: "2026-10-06T05:00:00.000Z",
-      },
-      {
-        ...mailboxItem(2),
-        kind: "failed",
-        title: "Failed 2",
-        createdAt: "2026-10-06T04:00:00.000Z",
-      },
-      { ...mailboxItem(3), createdAt: "2026-10-06T01:00:00.000Z" },
-    ]);
-    expect(
-      within(screen.getByRole("list", { name: "Mailbox", hidden: true }))
-        .getAllByRole("button", { hidden: true })
-        .map((b) => b.textContent),
-    ).toEqual(["Question 3", "Failed 2", "Finished 1"]);
-  });
-
-  it("offers All above the categories it covers", async () => {
-    show([]);
-    act(() => openCustomizeNav());
-    const sheet = within(screen.getByTestId("customize-nav"));
-    fireEvent.click(
-      sheet.getByRole("button", { name: "Add to Sections · in the expanded sidebar" }),
-    );
-    (await screen.findByRole("menuitem", { name: "Mailbox" })).focus();
-    await userEvent.setup({ pointerEventsCheck: 0 }).keyboard("{ArrowRight}");
-    const all = await screen.findByRole("menuitem", { name: "All" });
-    const menu = all.closest("[role=menu]")!;
-    expect(
-      within(menu as HTMLElement)
-        .getAllByRole("menuitem")
-        .map((i) => i.textContent),
-    ).toEqual(["All", "Needs a decision", "Went wrong", "Worth a look", "Done"]);
-    expect(within(menu as HTMLElement).getAllByRole("separator")).toHaveLength(1);
-  });
-
-  it("isn't drawn while its category is empty", () => {
-    act(() =>
-      preferences.setNavLayout({ order: [], shown: { "mailbox-decide": true } }),
-    );
-    show([]);
-    expect(screen.queryByText("Needs a decision", { selector: "p" })).toBeNull();
-  });
-});
-
 describe("dividers", () => {
   const line = (id: string) => `|${id}`;
   const rowsOf = (ids: string[], drawn: Record<string, boolean> = {}) =>
@@ -484,14 +327,14 @@ describe("dividers", () => {
           "new-session",
           "divider:2",
           "divider:3",
-          "mailbox",
+          "packs",
           "divider:4",
           "config:tasks",
           "divider:5",
         ],
         { "config:tasks": false },
       ),
-    ).toEqual(["new-session", "|divider:2", "mailbox"]);
+    ).toEqual(["new-session", "|divider:2", "packs"]);
   });
 
   it("adds any number from the sheet, and removing one deletes it", async () => {

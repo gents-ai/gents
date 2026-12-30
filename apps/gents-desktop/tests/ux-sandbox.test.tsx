@@ -372,7 +372,6 @@ export default { id: 'board', register(ctx) { ctx.register({ id: 'page', area: P
       row!,
       { name: "plugin", pluginId: "board" },
       {
-        mailboxCount: 0,
         selectedNodeDid: "did:key:a",
       },
     );

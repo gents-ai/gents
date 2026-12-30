@@ -169,12 +169,15 @@ async fn seeded_node() -> Arc<defra_node::Node> {
                     request_id: "{request_id}",
                     purpose: "normal",
                     node_did: "did:key:z-test",
+                    session_id: "session-query",
                     lifecycle_state: "{lifecycle_state}",
                     content: "hello"
                 }}) {{ _docID }}
             }}"#
         );
-        let resp = node.execute(&mutation).await;
+        let resp = node
+            .execute(&gents_store::test_support::filed_rows(&node, &mutation).await)
+            .await;
         assert!(!resp.has_errors(), "seed insert failed: {:?}", resp.errors);
     }
 
@@ -200,12 +203,15 @@ async fn oversized_field_is_truncated_json_stays_valid() {
                 request_id: "req-big-content",
                 purpose: "normal",
                 node_did: "did:key:z-test",
+                session_id: "session-query",
                 lifecycle_state: "pending",
                 content: "{big_content}"
             }}) {{ _docID }}
         }}"#
     );
-    let resp = node.execute(&mutation).await;
+    let resp = node
+        .execute(&gents_store::test_support::filed_rows(&node, &mutation).await)
+        .await;
     assert!(!resp.has_errors(), "seed insert failed: {:?}", resp.errors);
 
     let tool = query_tool(Arc::clone(&node), CollectionScope::all());
@@ -645,6 +651,36 @@ async fn wildcard_mixed_with_fields_is_rejected_with_hint() {
         assert!(discovered["fields"]
             .as_array()
             .is_some_and(|f| !f.is_empty()));
+    }
+
+    for bad_value in [json!(null), json!("*")] {
+        let err = DefraQueryTool::call_query(
+            &tool,
+            QueryParams {
+                argv: vec!["find".to_string()],
+                collection: Some("AgentRequest".to_string()),
+                options: serde_json::from_value(json!({"fields": bad_value})).unwrap(),
+            },
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("null or bare wildcard options.fields must fail with guided recovery");
+        let parsed: serde_json::Value = serde_json::from_str(&err.to_string()).unwrap();
+        assert_eq!(
+            parsed["recovery"],
+            json!({"tool": "db", "args": {"argv": ["query", "fields"], "options": {"collection": "AgentRequest"}}}),
+            "bad_value={bad_value}: {parsed}"
+        );
+        let replayed = Tool::call(
+            &DbTool::for_query(tool.clone()),
+            serde_json::from_value(parsed["recovery"]["args"].clone()).unwrap(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("null/wildcard recovery call must replay cleanly");
+        let discovered: serde_json::Value = serde_json::from_str(&replayed).unwrap();
+        assert_eq!(discovered["collection"], "AgentRequest");
+        assert_eq!(discovered["discovery"], true);
     }
 }
 

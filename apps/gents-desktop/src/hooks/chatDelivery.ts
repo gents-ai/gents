@@ -7,7 +7,6 @@ import {
 import {
   chatDraftHandBack,
   chatDraftPayload,
-  chatDraftsFor,
   forgetChatDraftAttachments,
   loadChatDrafts,
   removeChatDraft,
@@ -17,7 +16,7 @@ import {
   validateChatResult,
   type ChatDraft,
 } from "./chatDrafts";
-import { deliveryAffordances, resendRefused, sendStatus } from "./chatDeliveryView";
+import { sendStatus } from "./chatDeliveryView";
 import type { ChatStore } from "./chatStore";
 import type { SendAttachmentStore } from "./sendAttachments";
 import type { ShellStores } from "./shellProjection";
@@ -65,14 +64,7 @@ function proceed<T, U>(value: T | Promise<T>, next: (value: T) => U) {
 }
 
 function confirm(store: ChatStore, current: ChatDraft) {
-  if (current.mailbox)
-    saveChatDraft(store, {
-      ...current,
-      confirmed: true,
-      pendingUntil: undefined,
-      failure: undefined,
-    });
-  else removeChatDraft(store, current);
+  removeChatDraft(store, current);
 }
 
 /** The optimistic send (Lean `ClientOptimisticSend`): the message gets its
@@ -155,7 +147,7 @@ export function createChatDelivery(
     } catch (error) {
       throw new ChatViewUpdateError(reply.result, error);
     } finally {
-      if (!current.mailbox) await forgetChatDraftAttachments(attachments, current);
+      await forgetChatDraftAttachments(attachments, current);
     }
     return reply.result;
   }
@@ -209,7 +201,6 @@ export function createChatDelivery(
       selectedSessionId: string | null,
       queued: boolean,
       applied: Applied,
-      mailbox?: ChatDraft["mailbox"],
       saved?: Saved,
     ) {
       const actor = clientDid();
@@ -222,25 +213,7 @@ export function createChatDelivery(
         sessionId: request.sessionId ?? crypto.randomUUID(),
       };
       const admitted = (draft: ChatDraft) => {
-        if (
-          chatDraftsFor(
-            load(),
-            actor,
-            request.nodeDid,
-            selectedSessionId,
-            mailbox?.itemId,
-          ).some(
-            (row) =>
-              deliveryAffordances(
-                sendStatus(row, now()),
-                mailbox !== undefined,
-                resendRefused(row),
-              ).blocksComposer,
-          )
-        )
-          throw new Error(
-            "Retry or discard the saved answer before answering this question again.",
-          );
+        load();
         const pending = attempt({ ...draft, composedAt: now() });
         if (input.attachments?.length)
           stores.chat.setState({ storingSend: pending.requestId });
@@ -256,7 +229,6 @@ export function createChatDelivery(
         input,
         selectedSessionId,
         queued,
-        mailbox,
         admitted,
       );
       if (!(saving instanceof Promise)) return send(saving, applied, saved);

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { Button } from "@gents/ui/components/button";
 import {
   Dialog,
@@ -7,9 +7,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@gents/ui/components/dialog";
+import { useExclusivePopover } from "@/ui/hooks/useExclusivePopover";
 import { useChosenKeys } from "@/ui/commands/keys";
 import { currentRoute, navigate } from "@/ui/lib/router";
 import { COMMAND_GROUPS, fixedKeys } from "./fixedKeys";
+import { useSendKey } from "@/ui/preferences";
 import { useHomeDid, useSelectedNodeDid } from "@/ui/hooks/useClient";
 import { ArrowLeft, ArrowRight, BellDot, History, PanelLeft } from "lucide-react";
 import { sidebar } from "@/ui/app/sidebarChange";
@@ -97,7 +99,7 @@ export function Shortcuts() {
     );
   };
   const listed = (did: string) => nodeOf(stores.fleet.getState(), did) !== null;
-  const [open, setOpen] = useState(false);
+  const dialog = useExclusivePopover();
   useCommandKeys();
   useCommand({
     id: "page.configuration",
@@ -222,13 +224,22 @@ export function Shortcuts() {
     title: "Show keyboard shortcuts",
     group: "Help",
     keys: { key: "/", mod: true },
-    run: () => setOpen((o) => !o),
+    run: () => dialog.onOpenChange(!dialog.open),
   });
   const commands = useCommands();
+  const sendKey = useSendKey();
   useChosenKeys();
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="sm:max-w-md" data-testid="shortcuts-help">
+    <Dialog
+      open={dialog.open}
+      onOpenChange={dialog.onOpenChange}
+      onOpenChangeComplete={dialog.onOpenChangeComplete}
+    >
+      <DialogContent
+        ref={dialog.popupRef}
+        className="sm:max-w-md"
+        data-testid="shortcuts-help"
+      >
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
           <DialogDescription>
@@ -246,7 +257,7 @@ export function Shortcuts() {
               rows={rowsOf(commands.filter((c) => c.group === group))}
             />
           ))}
-          {fixedKeys().map(({ title, rows }) => (
+          {fixedKeys(sendKey).map(({ title, rows }) => (
             <KeyRows
               key={title}
               title={title}
@@ -262,7 +273,7 @@ export function Shortcuts() {
           size="sm"
           className="justify-self-end"
           onClick={() => {
-            setOpen(false);
+            dialog.onOpenChange(false);
             navigate({ name: "settings", section: "shortcuts" });
           }}
         >

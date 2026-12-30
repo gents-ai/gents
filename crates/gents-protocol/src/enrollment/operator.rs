@@ -64,6 +64,15 @@ pub struct EnrollmentOperatorDecisionCommand {
     pub admin_sig: Vec<u8>,
 }
 
+/// Validates an approval authorization lease against the protocol bounds
+/// (`1..=MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS`).
+pub fn validate_approval_lease_seconds(lease_seconds: u64) -> Result<()> {
+    if !(1..=MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS).contains(&lease_seconds) {
+        return Err(EnrollmentError::ApprovalLeaseOutOfRange);
+    }
+    Ok(())
+}
+
 impl EnrollmentOperatorDecisionCommand {
     pub fn signing_payload(&self) -> Vec<u8> {
         let version = self.protocol_version.to_string();
@@ -103,9 +112,7 @@ impl EnrollmentOperatorDecisionCommand {
         }
         match self.action {
             EnrollmentOperatorAction::Approve => {
-                if !(1..=MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS).contains(&self.lease_seconds) {
-                    return Err(EnrollmentError::ApprovalLeaseOutOfRange);
-                }
+                validate_approval_lease_seconds(self.lease_seconds)?;
             }
             EnrollmentOperatorAction::Deny | EnrollmentOperatorAction::Revoke => {
                 if self.lease_seconds != 0 {

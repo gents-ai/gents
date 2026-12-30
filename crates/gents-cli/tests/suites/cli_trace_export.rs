@@ -297,6 +297,32 @@ async fn trace_export_refuses_run_id_and_filters_by_request_id_with_stamp_run_id
         node.shutdown().await?;
     }
 
+    for scope in [
+        &["--session-id", "session-1"][..],
+        &["--request-id", "req-1"][..],
+        &[][..],
+    ] {
+        let mut arguments = vec![
+            "utils",
+            "debug",
+            "trace",
+            "export",
+            "--home",
+            agent_home.to_str().context("agent home utf8")?,
+            "--limit",
+            "1",
+        ];
+        arguments.extend_from_slice(scope);
+        let output = run_cli_text(tempdir.path(), &arguments)?;
+        let row: Value = serde_json::from_str(&output)
+            .with_context(|| format!("expected one in-scope trace for {scope:?}: {output}"))?;
+        assert_ne!(row["tool_call_id"], "call-elsewhere");
+        if !scope.is_empty() {
+            assert_eq!(row["session_id"], "session-1");
+            assert_eq!(row["request_id"], "req-1");
+        }
+    }
+
     let refused = run_cli_text(
         tempdir.path(),
         &[
@@ -581,6 +607,28 @@ async fn seed_rendered_request_rows(node: &UserSeededHome) -> Result<()> {
             }) { _docID }
         }"#,
         "AgentRequest",
+    )
+    .await?;
+    let other = other_session(node, "did:test:amy", "amy").await?;
+    exec(
+        node,
+        &format!(
+            r#"mutation {{
+            create_RenderedRequest(input: {{_filed_underID: "{other}",
+                capture_key: "other-session:capture",
+                request_json: "{{}}",
+                request_id: "req-cap",
+                request_doc_id: "{request_doc_id}",
+                node_did: "did:test:amy",
+                agent_did: "amy",
+                session_id: "session-cap",
+                capture_scope: "inference.0",
+                turn_index: 0,
+                attempt: 0,
+                created_at: "2026-08-07T12:00:09Z"
+            }}) {{ _docID }}
+        }}"#
+        ),
     )
     .await?;
     let response = node
@@ -1742,6 +1790,36 @@ async fn seed_trace_export_rows(node: &UserSeededHome) -> Result<()> {
             }) { _docID }
         }"#,
         "AgentRequest",
+    )
+    .await?;
+    let other = other_session(node, "did:test:amy", "amy").await?;
+    exec(
+        node,
+        &format!(
+            r#"mutation {{
+            create_AgentRequest(input: {{_filed_underID: "{other}", purpose: "normal",
+                request_id: "req-1",
+                node_did: "did:test:amy",
+                agent_did: "amy",
+                session_id: "session-1",
+                content: "Another request",
+                lifecycle_state: "completed",
+                created_at: "2026-05-04T12:00:09Z"
+            }}) {{ _docID }}
+            create_AgentToolCall(input: {{_filed_underID: "{other}",
+                tool_call_key: "other-session:call-elsewhere",
+                tool_call_id: "call-elsewhere",
+                tool_name: "bash",
+                request_id: "req-1",
+                request_doc_id: "{root_request_doc_id}",
+                node_did: "did:test:amy",
+                session_id: "session-1",
+                message_sequence: 9,
+                lifecycle_state: "completed",
+                started_at: "2026-05-04T12:00:09Z"
+            }}) {{ _docID }}
+        }}"#
+        ),
     )
     .await?;
     let observed = gents_store::graphql::escape_graphql_string(&root_request_doc_id);

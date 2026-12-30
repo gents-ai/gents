@@ -1,18 +1,11 @@
-import { QuestionPanel } from "./QuestionPanel";
-import { MorphProvider, useMorphCard } from "@/ui/lib/morph";
-import { COMPOSER_FIELD } from "./composerField";
+import { useComposerField } from "./composerField";
+import { enterAsks, startsLine } from "@/ui/lib/sendKey";
 import { acceptsEscape } from "@/ui/screens/activity-status";
-import { AskedChip } from "./AskedChip";
-import { useUnansweredQuestions } from "@/ui/hooks/useSessionQuestions";
-import {
-  useSelectedSessionFields,
-  useSelectedSessionGoal,
-} from "@/ui/hooks/useSelectedSession";
+import { useSelectedSessionGoal } from "@/ui/hooks/useSelectedSession";
 import { AttachmentTray, SentAttachments, useAttachmentDraft } from "./attachments";
 import { composerActions } from "./composerActions";
 import { ComposerActionsMenu } from "./ComposerActionsMenu";
 import {
-  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -47,7 +40,6 @@ import { placeholderFor } from "@/ui/lib/send-status";
 import { SelectedChatFolder } from "@/ui/screens/ChatFolderPicker";
 import { LoadingStatus } from "@/ui/screens/LoadingStatus";
 import { SelectedPendingTray, useSessionQueue } from "@/ui/screens/PendingTray";
-import { ReplyingTo } from "@/ui/screens/ReplyingTo";
 import { Goal, GoalUnavailable } from "@/ui/screens/SessionHeader";
 import { goalShown } from "@/hooks/goalState";
 import { useMentionMenu } from "@/ui/screens/useMentionMenu";
@@ -68,17 +60,15 @@ import {
   type interruptControl,
   type TurnIdentity,
 } from "@/hooks/turnControl";
-import { useFollowUp } from "@/ui/preferences";
+import { useFollowUp, useSendKey } from "@/ui/preferences";
 import { GoalDeliveryFeedback } from "./GoalDeliveryFeedback";
 import { WorkflowStrip } from "@/ui/screens/WorkflowsSurface";
 import { ChatDeliveryFeedback } from "./ChatDeliveryFeedback";
+import { SessionQuestionCard } from "./QuestionCard";
 import { SelectedAccessMode } from "./AccessModeChip";
 import { ModelChip } from "./ModelChip";
 import { ActiveNodeLabel } from "@/ui/app/ActiveNodeLabel";
 import { chipSkills, withSkillLines } from "@/ui/lib/skillLines";
-
-/* the one card the composer box and the question panel share (morph.css) */
-const CARD = "[view-transition-class:morph-card]";
 
 const actionLabels = {
   send: "Send",
@@ -200,6 +190,8 @@ export function OpenSessionComposer({
   /* a message behind a running turn goes the way the setting says, and the
      modified Enter sends that one message the other way */
   const followUp = useFollowUp();
+  const sendKey = useSendKey();
+  const composerField = useComposerField();
   const turnRunning = sendStatus.kind === "queue";
   const stopping = control === "stopping";
   const blocked = sendStatus.kind === "disabled" && !inFlight;
@@ -208,45 +200,8 @@ export function OpenSessionComposer({
   const reason =
     blocked && !covered ? composerReason(deployment, agentDid, sendStatus) : null;
   const inputHidden = covered || (!!reason && !editing);
-  /* an open question takes the composer's place until it is answered, or
-     until the person chooses to write instead; a new question asks again */
-  const questionScope = useSelectedSessionFields((session) =>
-    session?.nodeDid
-      ? { nodeDid: session.nodeDid, sessionId: session.sessionId }
-      : null,
-  );
-  const questions = useUnansweredQuestions(questionScope);
-  const questionsKey = questions.map((q) => q.itemId).join(" ");
-  const [typingFor, setTypingFor] = useState<string | null>(null);
   const [folderOpen, setFolderOpen] = useState(false);
   const folderOffered = useFolderOffered();
-  /* a question that arrives while the person writes waits beside the
-     composer, so it neither hides their draft nor reads their next key as a
-     pick; the composer still holds the focus while this renders */
-  const [askedKey, setAskedKey] = useState(questionsKey);
-  if (askedKey !== questionsKey) {
-    setAskedKey(questionsKey);
-    const shown = askedKey !== "" && typingFor !== askedKey && !editing;
-    const writing =
-      draft.trim() !== "" || !!attachmentRoot.current?.contains(document.activeElement);
-    if (questionsKey && !shown && writing) setTypingFor(questionsKey);
-  }
-  const asking = questions.length > 0 && typingFor !== questionsKey && !editing;
-  /* the composer box and the question panel are one card, so a question
-     arriving or leaving morphs one into the other */
-  const card = useMorphCard();
-  const [shownAsking, setShownAsking] = useState(asking);
-  useEffect(() => {
-    if (shownAsking !== asking) card.morph(() => setShownAsking(asking));
-  }, [asking, shownAsking, card]);
-  const cardPart = card.part("card");
-  const composerRef = useCallback(
-    (element: HTMLDivElement | null) => {
-      attachmentRoot.current = element;
-      return cardPart(element);
-    },
-    [cardPart],
-  );
   const draftKey = useView((view) => view.draftKey);
   const [field, setField] = useDraftField(drafts, draftKey);
   const leaveHistory = history.leave;
@@ -318,7 +273,7 @@ export function OpenSessionComposer({
 
   const rawGoal = !editing && !goalMode.mode && GOAL_COMMAND.test(draft);
   const settingGoal = !!goalMode.mode || rawGoal;
-  const ordinary = !editing && !settingGoal && !shownAsking;
+  const ordinary = !editing && !settingGoal;
   const actionFor = (preferSteer: boolean) =>
     composerAction(
       ordinary ? control : "hidden",
@@ -362,6 +317,7 @@ export function OpenSessionComposer({
     });
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (startsLine(event, sendKey, commands.field)) return;
     if (editing) {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -403,14 +359,7 @@ export function OpenSessionComposer({
       if (!stopping) stop();
       return;
     }
-    if (
-      !event.defaultPrevented &&
-      alternate &&
-      event.key === "Enter" &&
-      (event.metaKey || event.ctrlKey) &&
-      !event.shiftKey &&
-      !event.nativeEvent.isComposing
-    ) {
+    if (!event.defaultPrevented && alternate && enterAsks(event, sendKey) === "other") {
       event.preventDefault();
       sendAlternate();
     }
@@ -495,27 +444,13 @@ export function OpenSessionComposer({
       </ComposerEditContext.Provider>
       <GoalDeliveryFeedback />
       <ChatDeliveryFeedback />
-      {shownAsking && (
-        <div ref={cardPart} className={CARD}>
-          <MorphProvider value={card}>
-            <QuestionPanel
-              items={questions}
-              onTypeInstead={() => setTypingFor(questionsKey)}
-            />
-          </MorphProvider>
-        </div>
-      )}
-      {!shownAsking && questions.length > 0 && (
-        <AskedChip item={questions[0]!} onAnswer={() => setTypingFor(null)} />
-      )}
+      <SessionQuestionCard nodeDid={nodeDid} sessionId={sessionId} />
       <div
         data-testid="composer"
-        hidden={shownAsking || undefined}
-        ref={composerRef}
+        ref={attachmentRoot}
         {...activeAttachments.dropProps}
         className={cn(
           "relative grid rounded-2xl",
-          CARD,
           activeAttachments.over && "ring-2 ring-ring",
         )}
       >
@@ -536,7 +471,7 @@ export function OpenSessionComposer({
             /* a size container, so a long name can't widen the row past the page */
             className="@container/composer text-foreground"
             fieldProps={{
-              ...COMPOSER_FIELD,
+              ...composerField,
               onPointerDownCapture: keepFocus,
               onInputCapture: keepFocus,
               onCompositionStartCapture: keepFocus,
@@ -656,7 +591,6 @@ export function OpenSessionComposer({
                       History {history.position.index}/{history.position.total}
                     </p>
                   )}
-                  <ReplyingTo />
                   {attachments.over && (
                     <p
                       role="status"
@@ -748,7 +682,7 @@ export function OpenSessionComposer({
           </>
         }
         status={
-          (shownAsking || settingGoal) && stopButton ? (
+          settingGoal && stopButton ? (
             stopButton
           ) : reason ? null : (
             <>

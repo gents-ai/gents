@@ -6,15 +6,15 @@ use gents_protocol::client_protocol::SessionRowObservation;
 #[cfg(test)]
 use gents_protocol::graphql::escape_graphql_string;
 use gents_protocol::output::reconstruction::DependencyDenial;
-use gents_protocol::row::{AgentRequestRow, AgentToolCallRow, MailboxItemRow};
+use gents_protocol::row::{AgentRequestRow, AgentToolCallRow};
 use gents_protocol::schemas::{
     AGENT_MESSAGE_NAME, AGENT_NAME, AGENT_OUTPUT_SEGMENT_NAME, AGENT_REQUEST_NAME,
     AGENT_SESSION_NAME, AGENT_TARGET_NAME, AGENT_TOOL_CALL_NAME, COMPACTION_ENTRY_NAME,
     DEFAULT_AGENT_SELECTION_NAME, GOAL_NAME,
     INFERENCE_BACKEND_METADATA_NAME as INFERENCE_BACKEND_NAME, INFERENCE_BACKEND_OBSERVATION_NAME,
-    INFERENCE_PROFILE_NAME, MAILBOX_ITEM_NAME, NODE_NAME, NODE_READINESS_NAME, NODE_RUNTIME_NAME,
-    PROVIDER_CONTEXT_REDUCTION_NAME, SCHEDULE_NAME, SKILL_NAME, TASK_NAME, TOOLS_NAME,
-    TOOL_SERVICE_REGISTRY_NAME, TRIGGER_NAME,
+    INFERENCE_PROFILE_NAME, NODE_NAME, NODE_READINESS_NAME, NODE_RUNTIME_NAME,
+    PROVIDER_CONTEXT_REDUCTION_NAME, QUESTION_ANSWER_NAME, QUESTION_NAME, SCHEDULE_NAME,
+    SKILL_NAME, TASK_NAME, TOOLS_NAME, TOOL_SERVICE_REGISTRY_NAME, TRIGGER_NAME,
 };
 use gents_protocol::served_target::ServedTurn;
 use gents_protocol::session::AgentSession;
@@ -49,8 +49,8 @@ pub(crate) use document_patches::supports_doc_patch_collection;
 pub(crate) use document_patches::{is_transcript_content_collection, OBSERVED_COLLECTIONS};
 pub use session_transcript::{
     load_session_compaction_entries_on, load_session_context_store_on,
-    load_session_diagnostics_store_on, load_session_transcript_page_on,
-    load_session_transcript_window_on, TranscriptWindow,
+    load_session_diagnostics_store_on, load_session_sent_messages_on,
+    load_session_transcript_page_on, load_session_transcript_window_on, TranscriptWindow,
 };
 #[cfg(test)]
 use snapshot_loaders::{complete_access_snapshot_requests, scoped_session_heads};

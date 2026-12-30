@@ -10,7 +10,6 @@ use crate::cli::args::{
     GoalCommand, GoalPolicyArgs, GoalResumeArgs, GoalResumeOnArgs, GoalScopeArgs, GoalSetArgs,
     GoalShowArgs, GoalStartArgs, GoalStatusArg,
 };
-use crate::cli::output_format::OutputFormat;
 use crate::{print_json, resolve_config_access};
 use gents_service::home_state::resolve_node_did;
 
@@ -27,8 +26,6 @@ pub(crate) async fn dispatch(command: GoalCommand) -> Result<()> {
 }
 
 async fn goal_show(args: GoalShowArgs) -> Result<()> {
-    args.output
-        .ensure_supported("automation goal show", &[OutputFormat::Json])?;
     let (access, node_did) = access_and_did(&args.scope).await?;
     print_json(&goal_show_value(&access, &node_did, &args.scope.session, Utc::now()).await?)
 }
@@ -63,8 +60,6 @@ async fn goal_show_value(
 }
 
 async fn goal_set(args: GoalSetArgs) -> Result<()> {
-    args.output
-        .ensure_supported("automation goal set", &[OutputFormat::Json])?;
     let (access, node_did) = access_and_did(&args.scope).await?;
     print_json(&goal_set_value(&access, &node_did, &args).await?)
 }
@@ -105,8 +100,6 @@ async fn goal_set_value(
 }
 
 async fn goal_policy(args: GoalPolicyArgs) -> Result<()> {
-    args.output
-        .ensure_supported("automation goal policy", &[OutputFormat::Json])?;
     let (access, node_did) = access_and_did(&args.scope).await?;
     let ceiling =
         |value: Option<i64>, clear: bool| if clear { Some(None) } else { value.map(Some) };
@@ -128,8 +121,6 @@ async fn goal_policy(args: GoalPolicyArgs) -> Result<()> {
 }
 
 async fn goal_start(args: GoalStartArgs) -> Result<()> {
-    args.output
-        .ensure_supported("automation goal start", &[OutputFormat::Json])?;
     let (access, node_did) = access_and_did(&args.scope).await?;
     let session_id = args.scope.session.as_str();
     let agent = access
@@ -156,6 +147,7 @@ async fn goal_start(args: GoalStartArgs) -> Result<()> {
         session_id,
         &agent,
         &args.objective,
+        None,
     )
     .await?;
     let input = GoalStartInput {
@@ -187,8 +179,6 @@ fn failure(error: GoalOperationError, session_id: &str) -> anyhow::Error {
 }
 
 async fn goal_resume(args: GoalResumeArgs) -> Result<()> {
-    args.output
-        .ensure_supported("automation goal resume-request", &[OutputFormat::Json])?;
     let (access, node_did) = access_and_did(&args.scope).await?;
     let identity = access.client_signer()?;
     let receipt = gents_observe::goal::resume_goal_request(
@@ -203,8 +193,6 @@ async fn goal_resume(args: GoalResumeArgs) -> Result<()> {
 }
 
 async fn goal_resume_on(args: GoalResumeOnArgs) -> Result<()> {
-    args.output
-        .ensure_supported("automation goal resume-on", &[OutputFormat::Json])?;
     let (access, node_did) = access_and_did(&args.scope).await?;
     let identity = access.client_signer()?;
     let backend_id = crate::commands::config::profile::backend_for_account(
@@ -232,8 +220,6 @@ async fn goal_resume_on(args: GoalResumeOnArgs) -> Result<()> {
 }
 
 async fn goal_clear(args: GoalShowArgs) -> Result<()> {
-    args.output
-        .ensure_supported("automation goal clear", &[OutputFormat::Json])?;
     let (access, node_did) = access_and_did(&args.scope).await?;
     let goal = gents_observe::views::canonical_goal(&access, &node_did, &args.scope.session)
         .await?

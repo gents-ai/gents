@@ -26,7 +26,7 @@ permissions = [
 
 [[set]]
 identifier = "session-read"
-description = "Session/conversation snapshot, live-delta and selected attachment reads"
+description = "Session/conversation snapshot, live-delta, question and selected attachment reads"
 permissions = [
   "allow-desktop-session-snapshot",
   "allow-desktop-attachment-read",
@@ -34,9 +34,11 @@ permissions = [
   "allow-desktop-session-context-details",
   "allow-desktop-session-live-delta",
   "allow-desktop-session-rows",
+  "allow-desktop-session-outline",
   "allow-desktop-tool-file-changes",
   "allow-desktop-session-review",
   "allow-desktop-session-goal",
+  "allow-desktop-question-observe",
 ]
 
 [[set]]
@@ -69,19 +71,6 @@ permissions = [
   "allow-desktop-session-fork-before-message",
   "allow-desktop-session-rename",
   "allow-desktop-session-archive",
-]
-
-[[set]]
-identifier = "mailbox-read"
-description = "Owner-scoped mailbox envelope reads"
-permissions = ["allow-desktop-mailbox-observe"]
-
-[[set]]
-identifier = "mailbox-control"
-description = "Start or dismiss owner-scoped mailbox actions"
-permissions = [
-  "allow-desktop-mailbox-start-request",
-  "allow-desktop-mailbox-dismiss",
 ]
 
 [[set]]
@@ -318,8 +307,6 @@ permissions = [
   "review-control",
   "trace-read",
   "chat-write",
-  "mailbox-read",
-  "mailbox-control",
   "resend-control",
   "fleet-read",
   "workspace-read",

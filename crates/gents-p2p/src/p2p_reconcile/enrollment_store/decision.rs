@@ -94,6 +94,12 @@ impl GraphqlEnrollmentStore {
         operator_lease: Option<Duration>,
         sealed_answer: Option<String>,
     ) -> Result<EnrollmentDecisionOutcome> {
+        let _access_gate = match kind {
+            WireDecisionKind::Denied => {
+                Some(gents_store::identity::lock_client_access_gate(&self.node).await)
+            }
+            WireDecisionKind::Approved => None,
+        };
         let _guard = self.decision_lock.lock().await;
         let projection = self.load_projection().await?;
         anyhow::ensure!(
@@ -156,7 +162,6 @@ impl GraphqlEnrollmentStore {
             );
             let request = denied.request.clone();
             let decision_doc_id = denied.decision_doc_id.clone();
-            drop(_guard);
             let administration_removal_pending = self
                 .finish_grant_withdrawal(
                     request_id,
@@ -164,6 +169,8 @@ impl GraphqlEnrollmentStore {
                     WithdrawalScope::Request,
                 )
                 .await?;
+            drop(_guard);
+            drop(_access_gate);
             let delivery_pending = self
                 .deliver_terminal(&request, &decision_doc_id, None, None)
                 .await;
@@ -345,9 +352,9 @@ impl GraphqlEnrollmentStore {
                     )
                 })?,
         };
-        drop(_guard);
         /* Lean `Identity.EnrollmentGrant.applyDecision .deny`: a grant whose
-        approval never committed is withdrawn with the denial */
+        approval never committed is withdrawn with the denial while still
+        holding the client-access and decision gates. */
         let administration_removal_pending = match kind {
             WireDecisionKind::Denied => {
                 self.finish_grant_withdrawal(
@@ -359,6 +366,8 @@ impl GraphqlEnrollmentStore {
             }
             WireDecisionKind::Approved => false,
         };
+        drop(_guard);
+        drop(_access_gate);
         let delivery_pending = match &revision_doc_id {
             Some(revision_doc_id) => {
                 self.deliver_terminal(
@@ -389,6 +398,7 @@ impl GraphqlEnrollmentStore {
     }
 
     pub async fn revoke_request(&self, request_id: &str) -> Result<EnrollmentDecisionOutcome> {
+        let _access_gate = gents_store::identity::lock_client_access_gate(&self.node).await;
         let guard = self.decision_lock.lock().await;
         let projection = self.load_projection().await?;
         anyhow::ensure!(
@@ -410,6 +420,7 @@ impl GraphqlEnrollmentStore {
                 )
                 .await?;
             drop(guard);
+            drop(_access_gate);
             let delivery_pending = self
                 .deliver_terminal(
                     &revoked.request,
@@ -514,6 +525,7 @@ impl GraphqlEnrollmentStore {
             }
         };
         drop(guard);
+        drop(_access_gate);
         let delivery_pending = self
             .deliver_terminal(
                 &active.request,
@@ -537,8 +549,9 @@ impl GraphqlEnrollmentStore {
     /// `oweRevokeMember` for a revoked membership, whose every generation's
     /// receipt is withdrawn: plan the withdrawal and revoke its node
     /// permissions now, as the NAC owner, before the revision commits; the
-    /// receipts retire in the revision's transaction, owing the Node
-    /// `administrator` relation's withdrawal to the owner's client.
+    /// receipts retire in the revision's transaction, owing removal of the
+    /// recorded Node administrator or Agent session_writer relations to a
+    /// client that manages the corresponding document.
     async fn prepare_grant_withdrawal(
         &self,
         request_id: &str,
@@ -606,6 +619,7 @@ impl GraphqlEnrollmentStore {
         &self,
         wall_clock: impl FnOnce() -> i64,
     ) -> Result<()> {
+        let _access_gate = gents_store::identity::lock_client_access_gate(&self.node).await;
         let _guard = self.decision_lock.lock().await;
         let projection = self.load_projection().await?;
         let provider = gents_store::local::document_acp::node_provider_time(&self.node);

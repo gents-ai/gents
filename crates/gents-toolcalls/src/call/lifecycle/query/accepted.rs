@@ -6,6 +6,7 @@ use gents_protocol::tool_call::ToolCallState;
 
 use gents_protocol::output::rows::{decode_transcript_message_row, AGENT_MESSAGE_FIELDS};
 use gents_session::request::streaming::AcceptedToolCall;
+use gents_session::session::plugin_effect_rows::PluginCompositionAncestry;
 #[cfg(any(test, feature = "test-fixtures"))]
 use gents_store::config_client::ConfigAccess;
 use gents_store::config_client::ConfigApplyTxn;
@@ -13,8 +14,7 @@ use gents_store::config_client::ConfigApplyTxn;
 use super::ToolCallLifecycle;
 
 pub(in crate::call::lifecycle) struct CompositionAncestry {
-    pub(in crate::call::lifecycle) plugin_effect_depth: u32,
-    pub(in crate::call::lifecycle) spawned_by_plugin_child: bool,
+    pub(in crate::call::lifecycle) composition: PluginCompositionAncestry,
     pub(in crate::call::lifecycle) has_running_background_ancestor: bool,
 }
 
@@ -119,8 +119,7 @@ impl ToolCallLifecycle {
         )
         .await?;
         let mut ancestry = CompositionAncestry {
-            plugin_effect_depth: 0,
-            spawned_by_plugin_child: false,
+            composition: PluginCompositionAncestry::root(),
             has_running_background_ancestor,
         };
         for row in chain.into_iter().rev() {
@@ -149,17 +148,21 @@ impl ToolCallLifecycle {
                         && mode == gents_protocol::tool_call::AwaitMode::Background,
                     "spawned invocation lacks its process spawn owner"
                 );
-                if ancestry.plugin_effect_depth > 0 {
-                    ancestry.spawned_by_plugin_child = true;
-                }
-                ancestry.plugin_effect_depth = 0;
+                ancestry.composition = ancestry.composition.into_spawned_background();
             } else {
-                ancestry.plugin_effect_depth = ancestry.plugin_effect_depth.saturating_add(1);
+                ancestry.composition = ancestry
+                    .composition
+                    .into_plugin_effect()
+                    .context("plugin effect lacks exact accepted provenance")?;
                 let source = gents_protocol::output::OutputSource::ToolEffectArguments {
                     tool_call_doc_id: doc.to_owned(),
                 };
                 let query = gents_protocol::output::rows::source_output_segments_query(
-                    &accepted.request_doc_id,
+                    gents_protocol::output::rows::RequestOutputScope {
+                        node_did,
+                        session_id,
+                        request_doc_id: &accepted.request_doc_id,
+                    },
                     &source,
                 )?;
                 let response = txn.execute(&query).await?;

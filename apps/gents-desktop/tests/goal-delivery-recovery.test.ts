@@ -71,7 +71,6 @@ function fixture(
         node: { nodeDid: "node", defaultAgentDid: "agent" },
         agents: [],
         sessions: [],
-        mailboxItems: [],
       },
     ],
     selection: { nodeDid: "node", sessionId },
@@ -152,16 +151,17 @@ function applied(request: GoalControlRequest): GoalSubmissionRecovery {
 it("retains a fixed client, command, destination and authored input before the first effect", async () => {
   const f = fixture();
   f.control.mockImplementationOnce(async (request) => {
+    // Soft, because the caller catches whatever this throws.
     const retained = loadGoalDrafts().goalDrafts;
-    expect(retained).toHaveLength(1);
-    expect(JSON.parse(retained[0].commandJson)).toEqual(request);
-    expect(request).toMatchObject({
+    expect.soft(retained).toHaveLength(1);
+    expect.soft(JSON.parse(retained[0].commandJson)).toEqual(request);
+    expect.soft(request).toMatchObject({
       clientDid: "client",
       action: { objective: "Original goal" },
       cwd: "/first",
     });
-    expect(request.commandId).toEqual(expect.any(String));
-    expect(request.sessionId).toEqual(expect.any(String));
+    expect.soft(request.commandId).toEqual(expect.any(String));
+    expect.soft(request.sessionId).toEqual(expect.any(String));
     throw new Error("Outer reply was lost");
   });
   const actions = f.actions();
@@ -401,7 +401,7 @@ it("persists confirmation before acknowledgement and recovers a lost acknowledge
   const request = f.control.mock.calls[0][0];
   f.read.mockResolvedValue(applied(request));
   f.ack.mockImplementationOnce(async () => {
-    expect(loadGoalDrafts().goalDrafts[0].result).toEqual(result(request));
+    expect.soft(loadGoalDrafts().goalDrafts[0]?.result).toEqual(result(request));
     throw new Error("Acknowledgement reply was lost");
   });
   await f.actions().recoverGoalChange(request.commandId!);

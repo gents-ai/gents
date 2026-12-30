@@ -382,7 +382,7 @@ export const deployment: DeploymentView = {
     },
   ],
   sessions: [],
-  mailboxItems: [],
+  questions: [],
 };
 
 export const bootstrap: BootstrapSummary = {

@@ -2,6 +2,7 @@ use serde_json::Value;
 
 use super::{OutputSegment, OutputSegmentShape, OutputSource, TranscriptMessage};
 use crate::graphql::{escape_graphql_string, graphql_input_literal, GraphqlError};
+use crate::session::filed_under_filter;
 
 pub const AGENT_OUTPUT_SEGMENT_FIELDS: &str = "node_did requester_did session_id \
 request_doc_id source ordinal writer runs stream_bytes_after payload close created_at _docID";
@@ -105,23 +106,44 @@ pub fn decode_transcript_message_row(
     Ok(TranscriptMessageRow { doc_id, message })
 }
 
-pub fn request_output_segments_filter(request_doc_id: &str) -> String {
+/// The physical request whose output is read, and the session it is filed
+/// under. A record's own request and session text is its writer's, so a reader
+/// takes only records the policy admitted into that session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RequestOutputScope<'a> {
+    pub node_did: &'a str,
+    pub session_id: &'a str,
+    pub request_doc_id: &'a str,
+}
+
+impl<'a> RequestOutputScope<'a> {
+    pub fn of_segment(segment: &'a OutputSegment) -> Self {
+        Self {
+            node_did: &segment.node_did,
+            session_id: &segment.session_id,
+            request_doc_id: &segment.request_doc_id,
+        }
+    }
+}
+
+pub fn request_output_segments_filter(scope: RequestOutputScope<'_>) -> String {
     format!(
-        "request_doc_id: {{ _eq: \"{}\" }}",
-        escape_graphql_string(request_doc_id)
+        "request_doc_id: {{ _eq: \"{}\" }}, {}",
+        escape_graphql_string(scope.request_doc_id),
+        filed_under_filter(scope.node_did, scope.session_id)
     )
 }
 
-pub fn request_output_segments_query(request_doc_id: &str) -> String {
-    let filter = request_output_segments_filter(request_doc_id);
+pub fn filed_request_output_segments_query(scope: RequestOutputScope<'_>) -> String {
+    let filter = request_output_segments_filter(scope);
     format!("{{ AgentOutputSegment(filter: {{ {filter} }}) {{ {AGENT_OUTPUT_SEGMENT_FIELDS} }} }}")
 }
 
 pub fn source_output_segments_filter(
-    request_doc_id: &str,
+    scope: RequestOutputScope<'_>,
     source: &OutputSource,
 ) -> Result<String, CanonicalRowError> {
-    let request = request_output_segments_filter(request_doc_id);
+    let request = request_output_segments_filter(scope);
     let discriminator = graphql_input_literal(&output_source_discriminator(source))?;
     Ok(format!("{request}, source: {discriminator}"))
 }
@@ -130,29 +152,30 @@ pub fn source_output_segments_filter(
 /// typed source equality after this discriminator lookup, without a row limit
 /// that could hide conflicting observations of the same source.
 pub fn source_output_segments_query(
-    request_doc_id: &str,
+    scope: RequestOutputScope<'_>,
     source: &OutputSource,
 ) -> Result<String, CanonicalRowError> {
-    let filter = source_output_segments_filter(request_doc_id, source)?;
+    let filter = source_output_segments_filter(scope, source)?;
     Ok(format!(
         "{{ AgentOutputSegment(filter: {{ {filter} }}) {{ {AGENT_OUTPUT_SEGMENT_FIELDS} }} }}"
     ))
 }
 
 pub fn source_output_segment_shapes_query(
-    request_doc_id: &str,
+    scope: RequestOutputScope<'_>,
     source: &OutputSource,
 ) -> Result<String, CanonicalRowError> {
-    let filter = source_output_segments_filter(request_doc_id, source)?;
+    let filter = source_output_segments_filter(scope, source)?;
     Ok(format!(
         "{{ AgentOutputSegment(filter: {{ {filter} }}) {{ {AGENT_OUTPUT_SEGMENT_SHAPE_FIELDS} }} }}"
     ))
 }
 
-pub fn output_segment_document_query(doc_id: &str) -> String {
+pub fn output_segment_document_query(node_did: &str, session_id: &str, doc_id: &str) -> String {
     format!(
-        "{{ AgentOutputSegment(filter: {{ _docID: {{ _eq: \"{}\" }} }}) {{ {AGENT_OUTPUT_SEGMENT_FIELDS} }} }}",
-        escape_graphql_string(doc_id)
+        "{{ AgentOutputSegment(filter: {{ _docID: {{ _eq: \"{}\" }}, {} }}) {{ {AGENT_OUTPUT_SEGMENT_FIELDS} }} }}",
+        escape_graphql_string(doc_id),
+        filed_under_filter(node_did, session_id)
     )
 }
 
@@ -171,12 +194,12 @@ pub fn output_source_discriminator(source: &OutputSource) -> Value {
     }
 }
 
-pub fn request_output_facts_query(request_doc_id: &str) -> String {
-    let request_doc_id = escape_graphql_string(request_doc_id);
+pub fn request_output_facts_query(scope: RequestOutputScope<'_>) -> String {
+    let filter = request_output_segments_filter(scope);
     format!(
         r#"{{
-            AgentOutputSegment(filter: {{ request_doc_id: {{ _eq: "{request_doc_id}" }} }}) {{ {AGENT_OUTPUT_SEGMENT_FIELDS} }}
-            AgentMessage(filter: {{ request_doc_id: {{ _eq: "{request_doc_id}" }} }}) {{ {AGENT_MESSAGE_FIELDS} }}
+            AgentOutputSegment(filter: {{ {filter} }}) {{ {AGENT_OUTPUT_SEGMENT_FIELDS} }}
+            AgentMessage(filter: {{ {filter} }}) {{ {AGENT_MESSAGE_FIELDS} }}
         }}"#
     )
 }
@@ -385,13 +408,19 @@ mod tests {
 
     #[test]
     fn request_facts_use_request_indexes_and_drop_foreign_rows_before_decode() {
-        let query = request_output_facts_query("request");
-        assert!(
-            query.contains("AgentOutputSegment(filter: { request_doc_id: { _eq: \"request\" } }")
-        );
-        assert!(query.contains("AgentMessage(filter: { request_doc_id: { _eq: \"request\" } }"));
-        assert!(!query.contains("node_did:"));
-        assert!(!query.contains("session_id:"));
+        let query = request_output_facts_query(RequestOutputScope {
+            node_did: "agent",
+            session_id: "session",
+            request_doc_id: "request",
+        });
+        for collection in ["AgentOutputSegment", "AgentMessage"] {
+            assert!(
+                query.contains(&format!(
+                    r#"{collection}(filter: {{ request_doc_id: {{ _eq: "request" }}, filed_under: {{ node_did: {{ _eq: "agent" }}, session_id: {{ _eq: "session" }} }} }})"#
+                )),
+                "{query}"
+            );
+        }
 
         let accepted_message = serde_json::json!({
             "_docID": "message-1",

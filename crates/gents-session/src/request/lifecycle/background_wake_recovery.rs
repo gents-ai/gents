@@ -28,6 +28,7 @@ enum RedriveOutcome {
     Created { request_id: String },
     AlreadyCreated,
     Coalesced,
+    Deferred,
     Ineligible,
 }
 
@@ -71,7 +72,7 @@ pub async fn load_background_wake_retry(
     failed: &AgentRequestRow,
 ) -> Result<Option<String>, BackgroundWakeRetryReadError> {
     use gents_protocol::document_query::{
-        fields::agent_request as fields, Filter, Query, Selection,
+        fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
     };
     let (Some(doc), Some(node), Some(session), Some(requester), Some(agent)) = (
         failed.doc_id.as_deref(),
@@ -91,6 +92,7 @@ pub async fn load_background_wake_retry(
     ))
     .filter(Filter::eq(fields::NODE_DID, node))
     .filter(Filter::eq(fields::SESSION_ID, session))
+    .filter(filed_under_session(node, session))
     .filter(Filter::eq(fields::REQUESTER_DID, requester))
     .filter(Filter::eq(fields::AGENT_DID, agent))
     .limit(2)
@@ -128,7 +130,9 @@ impl RequestLifecycle {
         };
         let successor_parents = successors
             .into_iter()
-            .filter_map(|row: AgentRequestRow| clean(row.retry_parent_request_doc_id))
+            .filter_map(|row: AgentRequestRow| {
+                clean(row.retry_parent_request_doc_id).zip(row.session_id)
+            })
             .collect::<BTreeSet<_>>();
         let pending_keys = pending
             .into_iter()
@@ -144,7 +148,10 @@ impl RequestLifecycle {
                 report.ineligible += 1;
                 continue;
             };
-            if successor_parents.contains(required_str(candidate.doc_id.as_deref(), "_docID")?) {
+            if successor_parents.contains(&(
+                required_str(candidate.doc_id.as_deref(), "_docID")?.to_owned(),
+                required_str(candidate.session_id.as_deref(), "session_id")?.to_owned(),
+            )) {
                 report.already_redriven += 1;
                 continue;
             }
@@ -167,8 +174,8 @@ impl RequestLifecycle {
             with_budget.push((candidate, queue_key, pin));
         }
 
-        let eligibility = load_candidate_eligibility(&accesses, &with_budget).await?;
         let now = chrono::Utc::now();
+        let eligibility = load_candidate_eligibility(&accesses, &with_budget, now).await?;
         let mut evaluated = Vec::with_capacity(with_budget.len());
         for (candidate, queue_key, pin) in with_budget {
             let doc_id = required_str(candidate.doc_id.as_deref(), "_docID")?;
@@ -191,6 +198,7 @@ impl RequestLifecycle {
                 el.explicitly_resumed,
                 pending_sibling,
                 backoff_due,
+                el.usage_limit_standing,
             );
             match decision {
                 super::wake_eligibility::RedriveDecision::Ineligible => {
@@ -251,6 +259,7 @@ impl RequestLifecycle {
                 }
                 Ok(RedriveOutcome::AlreadyCreated) => report.already_redriven += 1,
                 Ok(RedriveOutcome::Coalesced) => report.coalesced += 1,
+                Ok(RedriveOutcome::Deferred) => report.deferred += 1,
                 Ok(RedriveOutcome::Ineligible) => report.ineligible += 1,
                 Err(error) => {
                     report.failed += 1;
@@ -277,6 +286,7 @@ fn failed_candidates_query(node_did: &str, agent_did: &str) -> String {
                 execution_origin: {{ _eq: "scheduled" }}
             }}, order: [{{ terminalized_at: ASC }}, {{ request_id: ASC }}]) {{
                 _docID request_id node_did requester_did agent_did session_id
+                filed_under_ref: _filed_underID
                 retry_root_request input
                 request_hop retry_count
                 created_at terminalized_at
@@ -310,13 +320,13 @@ fn actor_wake_context_query(
                 node_did: {{ _eq: "{node_did}" }},
                 agent_did: {{ _eq: "{agent_did}" }},
                 retry_parent_request_doc_id: {{ _in: [{doc_ids}] }}
-            }}) {{ _docID request_id retry_parent_request_doc_id }}
+            }}) {{ _docID request_id node_did session_id filed_under_ref: _filed_underID retry_parent_request_doc_id }}
             pending: AgentRequest(filter: {{
                 node_did: {{ _eq: "{node_did}" }},
                 agent_did: {{ _eq: "{agent_did}" }},
                 lifecycle_state: {{ _eq: "{pending}" }},
                 session_id: {{ _in: [{sessions}] }}
-            }}) {{ _docID request_id session_id requester_did input }}
+            }}) {{ _docID request_id node_did session_id filed_under_ref: _filed_underID requester_did input }}
         }}"#,
         pending = RequestLifecycleState::Pending.as_str(),
     )
@@ -462,7 +472,7 @@ fn append_unique_rows(
     seen: &mut BTreeSet<String>,
     rows: Vec<AgentRequestRow>,
 ) -> Result<()> {
-    for row in rows {
+    for row in rows.into_iter().filter(|row| !row.names_another_session()) {
         let doc_id = row
             .doc_id
             .as_ref()
@@ -586,12 +596,14 @@ struct CandidateEligibility {
     has_unacknowledged_notifications: bool,
     parent_failed: bool,
     explicitly_resumed: bool,
+    usage_limit_standing: bool,
 }
 
 #[cfg(feature = "embedded-node")]
 async fn load_candidate_eligibility(
     accesses: &std::collections::BTreeMap<String, gents_store::config_client::ConfigAccess>,
     candidates: &[(AgentRequestRow, String, Option<i64>)],
+    now: chrono::DateTime<chrono::Utc>,
 ) -> Result<rapidhash::RapidHashMap<String, CandidateEligibility>> {
     if candidates.is_empty() {
         return Ok(rapidhash::RapidHashMap::default());
@@ -617,10 +629,12 @@ async fn load_candidate_eligibility(
                 let requester_did = candidate.requester_did.clone();
                 let request_id = candidate.request_id.clone();
                 let created_at = candidate.created_at.clone();
+                let agent_did_owned = (*agent_did).to_owned();
                 match access
                     .transact_readonly("lifecycle.background_wake_eligibility", |txn| {
                         let doc_id = doc_id.clone();
                         let node_did = node_did.clone();
+                        let agent_did = agent_did_owned.clone();
                         let session_id = session_id.clone();
                         let requester_did = requester_did.clone();
                         let request_id = request_id.clone();
@@ -628,12 +642,16 @@ async fn load_candidate_eligibility(
                         Box::pin(async move {
                             evaluate_candidate_eligibility_in_txn(
                                 txn,
-                                &doc_id,
-                                &request_id,
-                                &node_did,
-                                &session_id,
-                                requester_did.as_deref(),
-                                created_at.as_deref(),
+                                &EligibilityTarget {
+                                    doc_id: &doc_id,
+                                    request_id: &request_id,
+                                    node_did: &node_did,
+                                    agent_did: &agent_did,
+                                    session_id: &session_id,
+                                    requester_did: requester_did.as_deref(),
+                                    created_at: created_at.as_deref(),
+                                    now,
+                                },
                             )
                             .await
                         })
@@ -675,22 +693,30 @@ async fn load_candidate_eligibility(
 }
 
 #[cfg(feature = "embedded-node")]
+struct EligibilityTarget<'a> {
+    doc_id: &'a str,
+    request_id: &'a str,
+    node_did: &'a str,
+    agent_did: &'a str,
+    session_id: &'a str,
+    requester_did: Option<&'a str>,
+    created_at: Option<&'a str>,
+    now: chrono::DateTime<chrono::Utc>,
+}
+
+#[cfg(feature = "embedded-node")]
 async fn evaluate_candidate_eligibility_in_txn(
     txn: &ConfigApplyTxn<'_>,
-    doc_id: &str,
-    request_id: &str,
-    node_did: &str,
-    session_id: &str,
-    requester_did: Option<&str>,
-    created_at: Option<&str>,
+    target: &EligibilityTarget<'_>,
 ) -> Result<CandidateEligibility> {
     let originating_parent =
-        super::wake_eligibility::resolve_originating_parent_doc_id_in_txn(txn, doc_id).await?;
+        super::wake_eligibility::resolve_originating_parent_doc_id_in_txn(txn, target.doc_id)
+            .await?;
     let parent_ctx = super::wake_eligibility::load_parent_wake_context_in_txn(
         txn,
-        node_did,
-        session_id,
-        requester_did,
+        target.node_did,
+        target.session_id,
+        target.requester_did,
         originating_parent.as_deref(),
     )
     .await?;
@@ -702,20 +728,37 @@ async fn evaluate_candidate_eligibility_in_txn(
             has_unacknowledged_notifications: false,
             parent_failed: parent_ctx.parent_blocks_wake(),
             explicitly_resumed: parent_ctx.parent_has_later_active_or_completed_turn,
+            usage_limit_standing: false,
         });
     }
-    let head = crate::session::load_latest_request_in_txn(txn, node_did, session_id, None).await?;
+    let head =
+        crate::session::load_latest_request_in_txn(txn, target.node_did, target.session_id, None)
+            .await?;
     let is_session_head = head.is_some_and(|head| {
-        head.observed.request_doc_id == doc_id && head.observed.request_id == request_id
+        head.observed.request_doc_id == target.doc_id
+            && head.observed.request_id == target.request_id
     });
     let has_unacknowledged_notifications = if is_session_head {
         super::wake_eligibility::session_has_unacknowledged_notifications_in_txn(
             txn,
-            node_did,
-            session_id,
-            requester_did,
-            Some(doc_id),
-            created_at,
+            target.node_did,
+            target.session_id,
+            target.requester_did,
+            Some(target.doc_id),
+            target.created_at,
+        )
+        .await?
+    } else {
+        false
+    };
+    let usage_limit_standing = if is_session_head && has_unacknowledged_notifications {
+        gents_inference::usage_refusal::request_usage_limit_standing_in_txn(
+            txn,
+            target.node_did,
+            target.session_id,
+            target.agent_did,
+            target.doc_id,
+            target.now,
         )
         .await?
     } else {
@@ -728,6 +771,7 @@ async fn evaluate_candidate_eligibility_in_txn(
         has_unacknowledged_notifications,
         parent_failed: parent_ctx.parent_blocks_wake(),
         explicitly_resumed: parent_ctx.parent_has_later_active_or_completed_turn,
+        usage_limit_standing,
     })
 }
 
@@ -864,17 +908,22 @@ async fn redrive_in_transaction(
     }
 
     let source_doc_id = required_str(candidate.doc_id.as_deref(), "_docID")?;
+    let agent_did = required_str(candidate.agent_did.as_deref(), "agent_did")?;
     let eligibility = evaluate_candidate_eligibility_in_txn(
         txn,
-        source_doc_id,
-        &candidate.request_id,
-        node_did,
-        session_id,
-        candidate.requester_did.as_deref(),
-        candidate.created_at.as_deref(),
+        &EligibilityTarget {
+            doc_id: source_doc_id,
+            request_id: &candidate.request_id,
+            node_did,
+            agent_did,
+            session_id,
+            requester_did: candidate.requester_did.as_deref(),
+            created_at: candidate.created_at.as_deref(),
+            now: chrono::Utc::now(),
+        },
     )
     .await?;
-    if super::wake_eligibility::redrive_candidate_decision(
+    match super::wake_eligibility::redrive_candidate_decision(
         true,
         eligibility.session_exists,
         eligibility.session_open,
@@ -884,9 +933,16 @@ async fn redrive_in_transaction(
         eligibility.explicitly_resumed,
         false,
         true,
-    ) != super::wake_eligibility::RedriveDecision::Redriven
-    {
-        return Ok(RedriveOutcome::Ineligible);
+        eligibility.usage_limit_standing,
+    ) {
+        super::wake_eligibility::RedriveDecision::Redriven => {}
+        super::wake_eligibility::RedriveDecision::Deferred => return Ok(RedriveOutcome::Deferred),
+        super::wake_eligibility::RedriveDecision::Coalesced => {
+            return Ok(RedriveOutcome::Coalesced)
+        }
+        super::wake_eligibility::RedriveDecision::Ineligible => {
+            return Ok(RedriveOutcome::Ineligible)
+        }
     }
     // Lean `CausalHop.continuation_preserves_hop`: the retried wake copies
     // the session's current hop.
@@ -955,10 +1011,10 @@ fn precondition_query(candidate: &AgentRequestRow, retry_key: &str) -> Result<St
                 execution_origin: {{ _eq: "scheduled" }}
             }}, limit: 2) {{ {request_fields} retry_count retry_root_request }}
             successor: AgentRequest(
-                filter: {{ retry_key: {{ _eq: "{retry_key}" }} }}, limit: 1
+                filter: {{ filed_under: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{session_id}" }} }}, retry_key: {{ _eq: "{retry_key}" }} }}, limit: 1
             ) {{ request_id _docID }}
             pending: AgentRequest(filter: {{
-                session_id: {{ _eq: "{session_id}" }}, node_did: {{ _eq: "{node_did}" }},
+                filed_under: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{session_id}" }} }}, session_id: {{ _eq: "{session_id}" }}, node_did: {{ _eq: "{node_did}" }},
                 lifecycle_state: {{ _eq: "{pending}" }}
             }}) {{ request_id input }}
         }}"#,

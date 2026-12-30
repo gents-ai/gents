@@ -1,4 +1,6 @@
-use gents_protocol::document_query::{fields::agent_tool_call as fields, Filter, Query, Selection};
+use gents_protocol::document_query::{
+    fields::agent_tool_call as fields, filed_under_session_id, Filter, Query, Selection,
+};
 use gents_protocol::views::View;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
@@ -82,6 +84,7 @@ impl View for Jobs {
                 tool_call_id,
             } => query
                 .filter(Filter::eq(fields::SESSION_ID, session_id))
+                .filter(filed_under_session_id(session_id))
                 .filter(Filter::eq(fields::TOOL_CALL_ID, tool_call_id))
                 .limit(2),
         };

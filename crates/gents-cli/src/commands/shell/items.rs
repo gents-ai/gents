@@ -20,6 +20,7 @@ use gents_protocol::output::{
 };
 use gents_protocol::rendering::{command_streams, completion_metadata, CompletionMetadata};
 use gents_protocol::row::{AgentRequestRow, AgentToolCallRow, CompactionEntryRow};
+use gents_protocol::session::AgentSession;
 use gents_protocol::tool_call::ToolCallState;
 use gents_protocol::tool_names::{
     is_agent_new_call, is_process_spawn_call, is_session_message_call,
@@ -28,9 +29,7 @@ use gents_protocol::transcript::present_message;
 use gents_shell::app::transcript::{clip, elapsed, ChatLine, Tool, ToolState};
 use gents_shell::app::UNAVAILABLE_REASON_COLUMNS;
 use gents_shell::sample::{Opens, RunState, Running, Tone};
-use gents_shell::source::{
-    Agent, Change, ChangeKind, Day, ItemSession, Readiness, Session, SessionState,
-};
+use gents_shell::source::{Agent, Change, ChangeKind, Day, Readiness, Session, SessionState};
 use rapidhash::{HashMapExt, RapidHashMap};
 use serde_json::Value;
 
@@ -47,9 +46,8 @@ pub(super) fn sessions(store: &ClientStore, node: &str, today: NaiveDate) -> Vec
     roots
         .map(|entry| {
             let session = entry.session;
+            let name = session_name(session).unwrap_or_else(untitled);
             let observation = session.observation.as_ref();
-            let preview = observation.and_then(|seen| seen.preview.as_deref());
-            let name = session_title(session.title.as_ref().map(|title| &title.text), preview);
             let active = observation.map(|seen| seen.last_activity_at.as_str());
             Session {
                 id: session.session_id.clone(),
@@ -69,15 +67,25 @@ pub(super) fn sessions(store: &ClientStore, node: &str, today: NaiveDate) -> Vec
         .collect()
 }
 
-/// The session's title, or the first line of `preview`.
-fn session_title(title: Option<&String>, preview: Option<&str>) -> String {
+/// The session's title, or the first line of its preview.
+pub(super) fn session_name(session: &AgentSession) -> Option<String> {
+    let title = session.title.as_ref().map(|title| title.text.as_str());
+    let observation = session.observation.as_ref();
+    named(title, observation.and_then(|seen| seen.preview.as_deref()))
+}
+
+/// `title`, or the first line of `preview`.
+fn named(title: Option<&str>, preview: Option<&str>) -> Option<String> {
     let previewed = preview.and_then(|text| text.lines().next());
-    [title.map(String::as_str), previewed]
+    [title, previewed]
         .into_iter()
         .flatten()
         .map(clean)
         .find(|name| !name.trim().is_empty())
-        .unwrap_or_else(|| "untitled".to_string())
+}
+
+fn untitled() -> String {
+    "untitled".to_string()
 }
 
 pub(super) fn day(at: &str, today: NaiveDate) -> Day {
@@ -87,26 +95,6 @@ pub(super) fn day(at: &str, today: NaiveDate) -> Day {
         Ok(date) if Some(date) == today.pred_opt() => Day::Yesterday,
         _ => Day::Older,
     }
-}
-
-/// Where `session` opens: the root session it was started from, on the root's agent, with
-/// `session` as the child when it is not the root. None when a session on the way is not in
-/// `store`, or the walk does not end.
-pub(super) fn placed(store: &ClientStore, session: &str) -> Option<ItemSession> {
-    let find = |id: &str| store.sessions.iter().find(|listed| listed.session_id == id);
-    let mut at = find(session)?;
-    for _ in 0..store.sessions.len() {
-        let parent = at.provenance.as_ref().and_then(|by| by.started_by.as_ref());
-        let Some(parent) = parent else {
-            return Some(ItemSession {
-                root: at.session_id.clone(),
-                agent: at.agent_did.clone(),
-                child: Some(session.to_string()).filter(|child| *child != at.session_id),
-            });
-        };
-        at = find(&parent.session_id)?;
-    }
-    None
 }
 
 /// The enabled agents, the default first and marked so, each with what its readiness `entries`
@@ -210,7 +198,7 @@ pub(super) fn subagent(child: &CausedSession, agents: &[AgentView], listed: &[Ag
     };
     Running {
         name,
-        job: session_title(None, child.first.content.as_deref()),
+        job: named(None, child.first.content.as_deref()).unwrap_or_else(untitled),
         status,
         state,
         opens: Opens::Agent(child.scope.session_id.clone()),

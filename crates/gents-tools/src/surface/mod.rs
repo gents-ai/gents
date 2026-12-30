@@ -25,8 +25,8 @@ pub use build::measured_available_mcp_service_ids;
 pub use build::measured_mcp_services_for_access;
 pub use explain::{ToolSurfaceExplanation, ToolSurfaceWarning};
 use gents_protocol::tool_names::{
-    CONTEXT_BUDGET_TOOL_NAME, DB_TOOL_NAME, EXTERNAL_IMPORT_TOOL_NAME, MEMORY_TOOL_NAME,
-    SESSION_HISTORY_TOOL_NAME,
+    ASK_TOOL_NAME, CONTEXT_BUDGET_TOOL_NAME, DB_TOOL_NAME, EXTERNAL_IMPORT_TOOL_NAME,
+    MEMORY_TOOL_NAME, SESSION_HISTORY_TOOL_NAME,
 };
 pub(crate) use gents_session::surface_root::configured_tool_selection;
 use gents_session::surface_root::tenant_ceiling::{
@@ -34,7 +34,7 @@ use gents_session::surface_root::tenant_ceiling::{
 };
 pub use modes::ToolCeiling;
 pub use output_budget::configured_output_budget;
-pub use policy::configured_self_config_category_set;
+pub use policy::{configured_defra_query_scope, configured_self_config_category_set};
 pub use policy::{
     EndpointScope, RuntimeToolAvailability, ToolPolicyBash, ToolPolicySurface, ToolPolicyVersion,
     TOOL_POLICY_V1,
@@ -222,8 +222,7 @@ impl ToolSurface {
     }
 
     pub fn source_fill_fields(&self) -> std::collections::BTreeSet<String> {
-        let mut fields = self
-            .write_tools
+        self.write_tools
             .iter()
             .flat_map(|decl| decl.fields.iter())
             .chain(self.update_tools.iter().flat_map(|decl| decl.fields.iter()))
@@ -243,17 +242,7 @@ impl ToolSurface {
                 }
                 _ => None,
             })
-            .collect::<std::collections::BTreeSet<_>>();
-        if self
-            .write_tools
-            .iter()
-            .any(|decl| decl.collection == gents_protocol::row::MAILBOX_COLLECTION)
-        {
-            // Mailbox-capable event-trigger stages require explicit human-owner
-            // lineage from the source document.
-            fields.insert("requester_did".to_string());
-        }
-        fields
+            .collect()
     }
 
     pub fn output_obligations(&self) -> Vec<(String, gents_documents::WriteToolOutputObligation)> {
@@ -398,6 +387,7 @@ impl ToolSurface {
         if self.enable_session_history_tool {
             names.push(SESSION_HISTORY_TOOL_NAME.to_string());
         }
+        names.push(ASK_TOOL_NAME.to_string());
         if self.enable_memory_tool {
             names.push(MEMORY_TOOL_NAME.to_string());
         }
@@ -581,6 +571,20 @@ impl ToolSurface {
                         .did(),
                 )?,
             ));
+        }
+        if let Some(agent) = runtime
+            .agent_identity
+            .as_ref()
+            .filter(|agent| agent.did() != runtime.node_did)
+        {
+            tools.push(Box::new(gents_session::session::question::AskTool::new(
+                runtime.node.clone(),
+                gents_store::config_client::ConfigAccess::local_managed_agent(
+                    runtime.node.clone(),
+                    identity::Did::new(agent.did())?,
+                    agent.as_ref(),
+                )?,
+            )) as Box<dyn ToolDyn>);
         }
         if self.enable_memory_tool {
             if let Some(agent) = runtime
@@ -791,7 +795,6 @@ impl ToolSurface {
         let mut registered_names: RapidHashSet<String> =
             tools.iter().map(|tool| tool.name()).collect();
         for decl in &self.write_tools {
-            gents_documents::mailbox_write_decl::validate_mailbox_write_decl(decl)?;
             if !decl.is_well_formed() || !decl.output_obligation_is_well_formed() {
                 anyhow::bail!(
                     "write tool `{}` reached registration with an invalid declaration",
@@ -804,64 +807,32 @@ impl ToolSurface {
                     decl.tool_name
                 );
             }
-            if decl.collection == gents_protocol::row::MAILBOX_COLLECTION {
-                let access = gents_store::config_client::ConfigAccess::local_managed_agent(
+            let tool = BoundedWriteTool::new(
+                gents_store::config_client::ConfigAccess::local_managed_agent(
                     runtime.node.clone(),
                     datastore_actor.clone().expect("write actor was validated"),
                     runtime
                         .agent_identity
                         .as_ref()
-                        .context("mailbox Agent identity missing")?
+                        .context("write tool Agent identity missing")?
                         .as_ref(),
-                )?;
-                tools.push(Box::new(
-                    gents_session::session::mailbox::MailboxTool::new(
-                        runtime.node.clone(),
-                        decl.notification
-                            .clone()
-                            .context("missing notification policy")?,
-                    )
-                    .with_access(access)
-                    .with_surface_source(
-                        gents_documents::DatastoreToolSource {
-                            owner: runtime.node_did.clone(),
-                            surface_id: self
-                                .surface_of_tool
-                                .get(&decl.tool_name)
-                                .context("mailbox datastore source missing")?
-                                .clone(),
-                            declaration: gents_documents::SurfaceToolDecl::Create(decl.clone()),
-                        },
-                    ),
-                ) as Box<dyn ToolDyn>);
-            } else {
-                let tool = BoundedWriteTool::new(
-                    gents_store::config_client::ConfigAccess::local_managed_agent(
-                        runtime.node.clone(),
-                        datastore_actor.clone().expect("write actor was validated"),
-                        runtime
-                            .agent_identity
-                            .as_ref()
-                            .context("write tool Agent identity missing")?
-                            .as_ref(),
-                    )?,
-                    decl.clone(),
+                )?,
+                decl.clone(),
+            )
+            .declared_by(Some(
+                self.surface_of_tool
+                    .get(&decl.tool_name)
+                    .context("datastore write source missing")?
+                    .clone(),
+            ))
+            .with_surface_owner(runtime.node_did.clone());
+            tool.ensure_well_formed().map_err(|error| {
+                anyhow::anyhow!(
+                    "write tool `{}` on collection `{}`: {error:#}. Declared by datastore surface `{}`; inspect with config datastore get, then use datastore update to correct its fields or schema collection update to correct the existing collection",
+                    decl.tool_name, decl.collection, self.surface_of_tool.get(&decl.tool_name).map(String::as_str).unwrap_or("unresolved")
                 )
-                .declared_by(Some(
-                    self.surface_of_tool
-                        .get(&decl.tool_name)
-                        .context("datastore write source missing")?
-                        .clone(),
-                ))
-                .with_surface_owner(runtime.node_did.clone());
-                tool.ensure_well_formed().map_err(|error| {
-                    anyhow::anyhow!(
-                        "write tool `{}` on collection `{}`: {error:#}. Declared by datastore surface `{}`; inspect with config datastore get, then use datastore update to correct its fields or schema collection update to correct the existing collection",
-                        decl.tool_name, decl.collection, self.surface_of_tool.get(&decl.tool_name).map(String::as_str).unwrap_or("unresolved")
-                    )
-                })?;
-                tools.push(Box::new(tool) as Box<dyn ToolDyn>);
-            }
+            })?;
+            tools.push(Box::new(tool) as Box<dyn ToolDyn>);
         }
         for decl in &self.update_tools {
             if !decl.is_well_formed() || !decl.output_obligation_is_well_formed() {

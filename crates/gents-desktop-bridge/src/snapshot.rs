@@ -168,7 +168,7 @@ pub(crate) use runtime_tasks::{session_summaries, session_summary_order_key};
 #[path = "snapshot/runtime.rs"]
 mod runtime;
 pub use runtime::build_runtime_snapshot;
-pub(crate) use runtime::node_reads;
+pub(crate) use runtime::{node_reads, UnreadableQuestions};
 
 #[path = "snapshot/operations_snapshot.rs"]
 pub mod operations_snapshot;
@@ -184,6 +184,8 @@ pub use session::build_session_snapshot_from_store;
 pub use session::build_session_snapshot_from_store_for_node;
 pub(crate) use session::inference_activity::read_activity as read_session_inference_activity;
 pub use session::load_session_context_details;
+#[cfg(test)]
+pub(crate) use session::question_reply_view;
 #[cfg(test)]
 pub(crate) use session::render_transcript_rows;
 pub(crate) use session::{attach_page_context_markers, render_transcript_rows_with_provenance};

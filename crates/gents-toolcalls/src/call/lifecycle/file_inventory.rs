@@ -20,7 +20,7 @@ pub(super) enum Metadata<'a> {
 /// The caller owns the winning terminal and, for image captures, the observation
 /// in this same transaction. Metadata keeps its own identity, returned here; the
 /// caller grants its readers, and it is never included in ordinary replication
-/// catalogs.
+/// catalogs. Only this actor's own projections count as already retained.
 pub(super) async fn retain_inventory(
     txn: &ConfigApplyTxn<'_>,
     capture: Metadata<'_>,
@@ -52,7 +52,7 @@ pub(super) async fn retain_inventory(
         "session_id": scope.session_id, "requester_did": scope.requester_did,
         "changes": changes, "verified_unchanged": verified_unchanged,
     });
-    let existing = {
+    let mut existing = {
         use gents_protocol::document_query::{
             fields::tool_file_inventory as fields, Filter, Query, Selection,
         };
@@ -69,10 +69,11 @@ pub(super) async fn retain_inventory(
         )
         .filter(Filter::eq(fields::TOOL_CALL_DOC_ID, tool_call_doc_id))
         .filter(Filter::eq(fields::SESSION_ID, &scope.session_id))
-        .limit(2)
         .render();
         txn.run(&query).await?
     };
+    txn.retain_rows_owned_by_actor(&mut existing, "ToolFileInventory")
+        .await?;
     let rows = existing["data"]["ToolFileInventory"]
         .as_array()
         .context("file inventory lookup omitted projections")?;
@@ -90,25 +91,6 @@ pub(super) async fn retain_inventory(
         ensure!(
             observed == input,
             "file inventory conflicts with an existing projection"
-        );
-        let session = gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
-            txn,
-            &scope.node_did,
-            &scope.session_id,
-        )
-        .await?
-        .context("file inventory source session is unavailable")?;
-        let owners = txn
-            .document_owners("ToolFileInventory", std::slice::from_ref(&id))
-            .await?;
-        ensure!(
-            owners.len() == 1
-                && owners[0].doc_id == id
-                && owners[0]
-                    .owner
-                    .as_ref()
-                    .is_some_and(|owner| owner.as_str() == session.session.agent_did),
-            "file inventory projection is not owned by its selected agent"
         );
         return Ok(id);
     }

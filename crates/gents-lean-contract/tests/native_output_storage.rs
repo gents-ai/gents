@@ -28,6 +28,29 @@ fn node_identity() -> String {
     did
 }
 
+/// Creates one row and returns its physical identity.
+async fn create(node: &EmbeddedNode, collection: &str, input: serde_json::Value) -> String {
+    let response = node
+        .execute_request(
+            QueryRequest::new(format!(
+                "mutation($input: {collection}MutationInputArg!) {{ create_{collection}(input: $input) {{ _docID }} }}"
+            ))
+            .with_variables(serde_json::json!({ "input": input })),
+        )
+        .await;
+    assert!(
+        !response.has_errors(),
+        "fixture create errors: {:?}",
+        response.errors
+    );
+    let data = response.data.expect("create data");
+    let rows = data[format!("create_{collection}")]
+        .as_array()
+        .unwrap_or_else(|| panic!("create response shape: {data}"));
+    assert_eq!(rows.len(), 1);
+    rows[0]["_docID"].as_str().unwrap().to_owned()
+}
+
 #[nuclei::test]
 async fn canonical_segment_create_returns_physical_identity_and_exact_json() {
     // DefraDB can leave background tasks alive after shutdown, so the store outlives the node.
@@ -47,11 +70,30 @@ async fn canonical_segment_create_returns_physical_identity_and_exact_json() {
         policy,
         gents_schemas::HomePolicyIds::node_store().id(gents_schemas::BuiltInPolicy::Household)
     );
-    node.add_collection(
-        &gents_schemas::HomePolicyIds::node_store().render(gents_schemas::AGENT_OUTPUT_SEGMENT),
+    for schema in [
+        gents_schemas::AGENT,
+        gents_schemas::AGENT_SESSION,
+        gents_schemas::AGENT_OUTPUT_SEGMENT,
+    ] {
+        node.add_collection(&gents_schemas::HomePolicyIds::node_store().render(schema))
+            .await
+            .unwrap();
+    }
+    let agent = create(
+        &node,
+        "Agent",
+        serde_json::json!({"node_did": "did:test:storage", "agent_did": "did:test:agent"}),
     )
-    .await
-    .unwrap();
+    .await;
+    let session = create(
+        &node,
+        "AgentSession",
+        serde_json::json!({
+            "node_did": "did:test:storage", "agent_did": "did:test:agent",
+            "session_id": "session", "_agentID": agent,
+        }),
+    )
+    .await;
     let segment = OutputSegment {
         node_did: "did:test:storage".into(),
         requester_did: None,
@@ -78,21 +120,9 @@ async fn canonical_segment_create_returns_physical_identity_and_exact_json() {
         close: None,
         created_at: "2026-09-21T00:00:00Z".into(),
     };
-    let response = node.execute_request(
-        QueryRequest::new("mutation($input: AgentOutputSegmentMutationInputArg!) { create_AgentOutputSegment(input: $input) { _docID } }")
-            .with_variables(serde_json::json!({"input": segment})),
-    ).await;
-    assert!(
-        !response.has_errors(),
-        "fixture create errors: {:?}",
-        response.errors
-    );
-    let data = response.data.expect("create data");
-    let rows = data["create_AgentOutputSegment"]
-        .as_array()
-        .unwrap_or_else(|| panic!("create response shape: {data}"));
-    assert_eq!(rows.len(), 1);
-    assert!(!rows[0]["_docID"].as_str().unwrap().is_empty());
+    let mut input = serde_json::to_value(&segment).unwrap();
+    input["_filed_underID"] = session.into();
+    assert!(!create(&node, "AgentOutputSegment", input).await.is_empty());
     let response = node.execute("{ AgentOutputSegment { node_did requester_did session_id request_doc_id source writer ordinal runs payload close created_at } }").await;
     assert!(
         !response.has_errors(),

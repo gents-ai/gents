@@ -114,13 +114,13 @@ fn grouped_commands_parse() {
     const PATHS: &[&[&str]] = &[
         &["acp"],
         &["status"],
+        &["migrate"],
         &["sessions", "list"],
         &["sessions", "show"],
         &["sessions", "fork"],
         &["automation", "goal"],
         &["automation", "task"],
         &["automation", "job"],
-        &["automation", "mailbox"],
         &["accounts", "login", "codex"],
         &["accounts", "login", "grok"],
         &["accounts", "login", "claude"],
@@ -272,7 +272,6 @@ fn old_names_stop_working() {
         &["goal", "show"],
         &["task", "list"],
         &["job", "list"],
-        &["mailbox", "list"],
         &["tools", "explain"],
         &["mcp", "probe"],
         &["pack", "install"],
@@ -319,7 +318,7 @@ fn root_help_lists_every_visible_command_exactly_once() {
             (name, about.trim_start())
         })
         .collect();
-    assert_eq!(rows.len(), 10, "{rows:?}");
+    assert_eq!(rows.len(), 11, "{rows:?}");
     assert!(
         rows.windows(2).all(|pair| pair[0].0 < pair[1].0),
         "root help lists commands alphabetically: {rows:?}"
@@ -674,4 +673,265 @@ fn root_max_turns_requires_print_and_rejects_zero() {
         .expect("print with positive --max-turns parses");
     assert_eq!(cli.print.as_deref(), Some("hello"));
     assert_eq!(cli.max_turns, Some(5));
+}
+
+#[test]
+fn p2p_network_register_uses_network_id_flag_and_rejects_blank() {
+    let register_network_id = |extra: &[&str]| {
+        let mut argv = vec!["gents", "runtime", "p2p", "network", "register"];
+        argv.extend_from_slice(extra);
+        let cli = Cli::try_parse_from(argv).expect("p2p network register should parse");
+        match cli.command {
+            Some(Command::Runtime {
+                command:
+                    RuntimeCommand::P2p {
+                        command:
+                            P2pCommand::Network {
+                                command: P2pNetworkCommand::Register(args),
+                            },
+                    },
+            }) => args.network_id,
+            _ => panic!("expected `runtime p2p network register`"),
+        }
+    };
+
+    assert_eq!(register_network_id(&[]), None);
+    assert_eq!(
+        register_network_id(&["--network-id", " lab "]).as_deref(),
+        Some("lab")
+    );
+
+    let legacy = Cli::try_parse_from([
+        "gents",
+        "runtime",
+        "p2p",
+        "network",
+        "register",
+        "--network",
+        "lab",
+    ])
+    .err()
+    .expect("legacy --network flag must be rejected");
+    assert_eq!(legacy.kind(), ErrorKind::UnknownArgument);
+
+    for blank in ["", "   "] {
+        let err = Cli::try_parse_from([
+            "gents",
+            "runtime",
+            "p2p",
+            "network",
+            "register",
+            "--network-id",
+            blank,
+        ])
+        .err()
+        .expect("blank network id must be rejected");
+        assert_eq!(err.kind(), ErrorKind::ValueValidation, "{blank:?}");
+        assert!(
+            err.to_string().contains("network id cannot be blank"),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn root_version_flags_display_package_version() {
+    for flag in ["--version", "-V"] {
+        let error = Cli::try_parse_from(["gents", flag])
+            .err()
+            .unwrap_or_else(|| panic!("{flag} should stop with DisplayVersion"));
+        assert_eq!(error.kind(), ErrorKind::DisplayVersion, "{flag}");
+        assert!(
+            error.to_string().contains(env!("CARGO_PKG_VERSION")),
+            "{flag}: {error}"
+        );
+    }
+}
+
+#[test]
+fn config_skill_subcommands_accept_home_without_graphql_or_node_did() {
+    for argv in [
+        &["gents", "config", "skill", "list", "--home", "/tmp/h"][..],
+        &[
+            "gents",
+            "config",
+            "skill",
+            "show",
+            "--home",
+            "/tmp/h",
+            "--skill-id",
+            "research",
+        ][..],
+        &[
+            "gents",
+            "config",
+            "skill",
+            "add",
+            "--home",
+            "/tmp/h",
+            "--skill-id",
+            "research",
+            "--instructions",
+            "cite sources",
+        ][..],
+        &[
+            "gents",
+            "config",
+            "skill",
+            "rm",
+            "--home",
+            "/tmp/h",
+            "--skill-id",
+            "research",
+        ][..],
+        &[
+            "gents",
+            "config",
+            "skill",
+            "enable",
+            "--home",
+            "/tmp/h",
+            "--skill-id",
+            "research",
+        ][..],
+        &[
+            "gents",
+            "config",
+            "skill",
+            "disable",
+            "--home",
+            "/tmp/h",
+            "--skill-id",
+            "research",
+        ][..],
+        &[
+            "gents",
+            "config",
+            "skill",
+            "import",
+            "--home",
+            "/tmp/h",
+            "/tmp/skills",
+        ][..],
+        &[
+            "gents", "config", "skill", "export", "--home", "/tmp/h", "/tmp/out",
+        ][..],
+    ] {
+        Cli::try_parse_from(argv).unwrap_or_else(|err| panic!("failed to parse {argv:?}: {err}"));
+    }
+}
+
+#[test]
+fn workspace_root_rm_accepts_path_id_and_positional() {
+    let by_path = Cli::try_parse_from([
+        "gents",
+        "config",
+        "workspace-root",
+        "rm",
+        "--path",
+        "/tmp/repo",
+    ])
+    .expect("--path parses");
+    assert!(matches!(
+        by_path.command,
+        Some(Command::Config {
+            command: ConfigCommand::WorkspaceRoot {
+                command: WorkspaceRootCommand::Rm(args)
+            }
+        }) if args.path == Some(PathBuf::from("/tmp/repo"))
+    ));
+    Cli::try_parse_from(["gents", "config", "workspace-root", "rm", "--id", "bae-123"])
+        .expect("--id parses");
+    Cli::try_parse_from(["gents", "config", "workspace-root", "rm", "/tmp/repo"])
+        .expect("positional parses");
+    assert!(
+        Cli::try_parse_from([
+            "gents",
+            "config",
+            "workspace-root",
+            "rm",
+            "--path",
+            "/tmp/repo",
+            "--id",
+            "bae-123",
+        ])
+        .is_err(),
+        "--path and --id must conflict"
+    );
+}
+
+#[test]
+fn runtime_client_access_commands_parse() {
+    for argv in [
+        &[
+            "gents",
+            "runtime",
+            "client-access",
+            "list",
+            "--home",
+            "/tmp/h",
+            "--output",
+            "json",
+        ][..],
+        &[
+            "gents",
+            "runtime",
+            "client-access",
+            "approve",
+            "req-1",
+            "--home",
+            "/tmp/h",
+            "--output",
+            "json",
+        ][..],
+        &[
+            "gents",
+            "runtime",
+            "client-access",
+            "deny",
+            "req-1",
+            "--home",
+            "/tmp/h",
+        ][..],
+        &[
+            "gents",
+            "runtime",
+            "client-access",
+            "revoke",
+            "did:key:z6MkDevice",
+            "--home",
+            "/tmp/h",
+        ][..],
+    ] {
+        Cli::try_parse_from(argv).unwrap_or_else(|err| panic!("failed to parse {argv:?}: {err}"));
+    }
+}
+
+#[test]
+fn a_run_folder_is_absolute_exists_and_needs_a_printed_message() {
+    let root = tempfile::tempdir().expect("temporary folder");
+    let folder = root.path().join("work");
+    std::fs::create_dir(&folder).expect("create the run folder");
+    let file = root.path().join("file");
+    std::fs::write(&file, "").expect("create a file");
+    let parse = |args: &[&std::ffi::OsStr]| Cli::try_parse_from(args).map(|cli| cli.cwd);
+    let print = |cwd: &std::path::Path| {
+        parse(&[
+            "gents".as_ref(),
+            "-p".as_ref(),
+            "hi".as_ref(),
+            "--cwd".as_ref(),
+            cwd.as_ref(),
+        ])
+    };
+
+    let expected = std::fs::canonicalize(&folder).expect("canonical run folder");
+    assert_eq!(
+        print(&folder.join("../work")).expect("--cwd parses"),
+        expected.to_str().map(str::to_owned)
+    );
+    assert!(print(&root.path().join("missing")).is_err());
+    assert!(print(&file).is_err());
+    assert!(parse(&["gents".as_ref(), "--cwd".as_ref(), folder.as_ref()]).is_err());
+    assert_eq!(parse(&["gents".as_ref()]).expect("no options parse"), None);
 }

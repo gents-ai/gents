@@ -41,6 +41,7 @@ struct Options {
     /// run the call's `script` as its step.
     imports: bool,
     caller_targets: bool,
+    node_owned_config: bool,
 }
 
 /// The job block of `team/plugin` in the caller's Tools: it may start `worker`.
@@ -71,6 +72,7 @@ impl Default for Options {
             kicks: true,
             imports: false,
             caller_targets: true,
+            node_owned_config: false,
         }
     }
 }
@@ -227,7 +229,71 @@ async fn step0(output: Value, options: Options) -> Step0 {
         gents_session::test_support::no_lifecycle_plugins(),
     )
     .await;
-    let caller_binding = gents_inference::test_support::default_agent(&signed_home).await;
+    let node_doc_id = if options.node_owned_config {
+        let node_did_str = signed_home.node_did().to_owned();
+        let node_did: identity::Did = node_did_str.parse().unwrap();
+        let user_did: identity::Did = signed_home.user.did().parse().unwrap();
+        signed_home
+            .node_access()
+            .grant_node_permission(
+                &user_did,
+                gents_store::config_client::NodePermission::DacRelationDelete,
+            )
+            .await
+            .unwrap();
+        let node_rows = signed_home
+            .user_access
+            .execute("{ Node { _docID } }")
+            .await
+            .unwrap();
+        let doc_id = node_rows["data"]["Node"][0]["_docID"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        signed_home
+            .user_access
+            .add_actor_relationship("Node", &doc_id, "administrator", &node_did)
+            .await
+            .unwrap();
+        Some(doc_id)
+    } else {
+        None
+    };
+    let config_access = if options.node_owned_config {
+        signed_home.node_access()
+    } else {
+        signed_home.user_access.clone()
+    };
+    let caller_binding = if options.node_owned_config {
+        let binding = signed_home.provision_agent().await;
+        gents_inference::test_support::install_test_agent_binding_with_access(
+            signed_home.node_did(),
+            "Default fixture agent",
+            &binding,
+            &config_access,
+        )
+        .await;
+        let caller_did_escaped = gents_store::graphql::escape_graphql_string(&binding.agent_did);
+        let agents = config_access
+            .execute(&format!(
+                r#"{{ Agent(filter: {{ agent_did: {{ _eq: "{caller_did_escaped}" }} }}) {{ _docID }} }}"#,
+            ))
+            .await
+            .unwrap();
+        let agent_doc = agents["data"]["Agent"][0]["_docID"].as_str().unwrap();
+        config_access
+            .add_actor_relationship(
+                "Agent",
+                agent_doc,
+                "administrator",
+                &signed_home.user.did().parse().unwrap(),
+            )
+            .await
+            .unwrap();
+        binding
+    } else {
+        gents_inference::test_support::default_agent(&signed_home).await
+    };
     let (lifecycle, _) = job_chain(&signed_home, &caller_binding, options.hop).await;
     let (db, user, owner) = signed_home.into_parts();
     let node = db.node.clone();
@@ -248,13 +314,13 @@ async fn step0(output: Value, options: Options) -> Step0 {
         identity.did(),
         "worker",
         &worker_binding,
-        &owner,
+        &config_access,
     )
     .await;
     let worker =
         gents_store::identity::resolve_agent_identity(identity.as_ref(), &worker_binding).unwrap();
     let worker_did = gents_store::graphql::escape_graphql_string(worker.did());
-    let workers = owner
+    let workers = config_access
         .execute(&format!(
             r#"{{ Agent(filter: {{ agent_did: {{ _eq: "{worker_did}" }} }}) {{ _docID }} }}"#,
         ))
@@ -263,7 +329,7 @@ async fn step0(output: Value, options: Options) -> Step0 {
     let [worker_row] = workers["data"]["Agent"].as_array().unwrap().as_slice() else {
         panic!("held User must see the configured worker: {workers}");
     };
-    owner
+    config_access
         .add_actor_relationship(
             "Agent",
             worker_row["_docID"].as_str().unwrap(),
@@ -282,7 +348,7 @@ async fn step0(output: Value, options: Options) -> Step0 {
         },
     ])
     .unwrap();
-    owner
+    config_access
         .transact_write("test.plugin_job_target", |txn| {
             let plan = &plan;
             Box::pin(async move {
@@ -334,14 +400,25 @@ async fn step0(output: Value, options: Options) -> Step0 {
         "integrations": {"plugins": [{"plugin": "team/plugin", "job": hook.tool_bindings().job_tools.get(TOOL).unwrap().settings}]},
     })).unwrap();
     let tools_doc = gents_documents::write_tools_document(
-        &owner,
+        &config_access,
         &tools,
         &gents_inference::resolved::ProviderProfilePolicy,
     )
     .await
     .unwrap();
-    if !options.caller_targets {
+    if let Some(doc_id) = node_doc_id.as_deref() {
         owner
+            .delete_actor_relationship(
+                "Node",
+                doc_id,
+                "administrator",
+                &identity.did().parse().unwrap(),
+            )
+            .await
+            .unwrap();
+    }
+    if !options.caller_targets {
+        config_access
             .transact_write("test.plugin_job_stored_unconfigured_caller", |txn| {
                 let tools_doc = &tools_doc;
                 Box::pin(async move {
@@ -1881,6 +1958,7 @@ async fn later_steps_read_the_runtime_hop_cap_as_the_lean_model_says() {
                     Later::Idle
                 },
                 kicks: false,
+                node_owned_config: !input.node_usable,
                 ..Default::default()
             },
         )

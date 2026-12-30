@@ -377,7 +377,7 @@ pub async fn terminalize_pending_request_rejection(
                     crate::request::workspace_binding::release_terminal_writer_binding(txn, row).await?;
                     if let Some(request_id) = row["request_id"].as_str() {
                         crate::request::hooks::points::request_terminal(
-                            txn, owner, request_id, transition.to(), reason, now,
+                            txn, owner, doc_id, request_id, transition.to(), reason, now,
                         )
                         .await?;
                     }
@@ -617,6 +617,27 @@ impl ClientClaimAdmission {
                 named("update"),
             )
             .await?;
+        let reply_permission = match request.requester_did.as_deref() {
+            Some(requester) if requester != retained.signer_did => {
+                let requester_did = identity::Did::new(requester)?;
+                txn.actor_holds_document_permission(
+                    &subject,
+                    "AgentSession",
+                    &[session_doc.to_owned()],
+                    named("reply"),
+                )
+                .await?
+                    && txn
+                        .actor_holds_document_permission(
+                            &requester_did,
+                            "Agent",
+                            &[agent_doc.to_owned()],
+                            named("invoke"),
+                        )
+                        .await?
+            }
+            _ => false,
+        };
         let agent_permission = txn
             .actor_holds_document_permission(
                 &subject,
@@ -629,8 +650,7 @@ impl ClientClaimAdmission {
             || !owner_matches
             || !session_matches
             || !agent_matches
-            || !session_permission
-            || !agent_permission
+            || !((session_permission && agent_permission) || reply_permission)
         {
             return Ok(Denied);
         }
@@ -1360,10 +1380,11 @@ async fn verify_runtime_source_binding(
                 "automated-trigger runtime source branch is mixed or incoherent",
             )?;
             verify_automated_trigger_source(
-                node.as_ref(),
+                &node,
                 row.caused_by_trigger_kind.as_deref().unwrap_or_default(),
                 source,
                 row.caused_by_trigger_doc_id.as_deref(),
+                Some(row.request_id.as_str()),
                 target_agent_did,
                 required_row_string(row.node_did.as_deref(), "node_did")?,
             )
@@ -1481,12 +1502,50 @@ pub async fn load_request_context_in_txn(
     Ok((Some(context), tools, targets))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OnceTriggerStatus {
+    Fired,
+    Duplicate,
+    Other,
+}
+
+impl OnceTriggerStatus {
+    fn from_wire(value: Option<&str>) -> Self {
+        match value {
+            Some("fired") => Self::Fired,
+            Some("duplicate") => Self::Duplicate,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// Lean `Triggers.ScheduleOccurrence.onceTriggerAvailability`.
+fn once_trigger_availability(
+    trigger_enabled: bool,
+    is_schedule_kind: bool,
+    next_run_at_absent: bool,
+    status: OnceTriggerStatus,
+    schedule_is_once: bool,
+    disarmed_request_matches: bool,
+) -> bool {
+    trigger_enabled
+        || (is_schedule_kind
+            && next_run_at_absent
+            && matches!(
+                status,
+                OnceTriggerStatus::Fired | OnceTriggerStatus::Duplicate
+            )
+            && schedule_is_once
+            && disarmed_request_matches)
+}
+
 #[cfg(feature = "embedded-node")]
 async fn verify_automated_trigger_source(
-    node: &EmbeddedNode,
+    node: &Arc<EmbeddedNode>,
     kind: &str,
     trigger_id: &str,
     trigger_doc_id: Option<&str>,
+    request_id: Option<&str>,
     target_agent_did: &str,
     node_did: &str,
 ) -> AdmissionResult<()> {
@@ -1499,6 +1558,16 @@ async fn verify_automated_trigger_source(
         task_id: String,
         source: gents_documents::TriggerSource,
         enabled: bool,
+        #[serde(default)]
+        next_run_at: Option<String>,
+        #[serde(default)]
+        last_status: Option<String>,
+        #[serde(default)]
+        last_fired_source_doc_id: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct ScheduleRow {
+        cadence: serde_json::Value,
     }
     #[derive(Deserialize)]
     struct TaskRow {
@@ -1506,35 +1575,115 @@ async fn verify_automated_trigger_source(
         enabled: bool,
     }
     use gents_protocol::document_query::{
-        fields::{task as task_fields, trigger as trigger_fields},
+        fields::{schedule as schedule_fields, task as task_fields, trigger as trigger_fields},
         Filter, Query, Selection,
     };
     let doc = required_row_string(trigger_doc_id, "trigger document ID")?;
+    let access = gents_store::config_client::ConfigAccess::local_as_served_node(node)
+        .map_err(AgentRequestAdmissionError::unavailable)?;
     let trigger_query = Query::select(
-        Selection::new()
+        Selection::doc_id()
             .field(trigger_fields::TRIGGER_ID)
             .field(trigger_fields::TENANT_ID)
             .field(trigger_fields::NODE_DID)
             .field(trigger_fields::TASK_ID)
             .field(trigger_fields::SOURCE)
-            .field(trigger_fields::ENABLED),
+            .field(trigger_fields::ENABLED)
+            .field(trigger_fields::NEXT_RUN_AT)
+            .field(trigger_fields::LAST_STATUS)
+            .field(trigger_fields::LAST_FIRED_SOURCE_DOC_ID),
     )
     .filter(Filter::eq(trigger_fields::DOC_ID, doc))
     .limit(1)
     .render();
-    let response =
-        gents_store::graphql::read_rendered(node, &trigger_query, "reload runtime trigger")
-            .await
-            .map_err(AgentRequestAdmissionError::unavailable)?;
-    let triggers: Vec<TriggerRow> = gents_store::graphql::rows(&response, "Trigger")
-        .map_err(AgentRequestAdmissionError::denied)?;
+    let triggers: Vec<TriggerRow> = access
+        .run_configuration(node_did, &trigger_query, &["Trigger"])
+        .await
+        .map_err(AgentRequestAdmissionError::unavailable)
+        .and_then(|response| {
+            serde_json::from_value(response["data"]["Trigger"].clone())
+                .map_err(AgentRequestAdmissionError::denied)
+        })?;
     deny_if(
         triggers.len() == 1,
         "runtime trigger no longer exists; it was removed before this fire ran",
     )?;
     let trigger = &triggers[0];
+    let tenant_id = trigger.tenant_id.as_deref().unwrap_or("");
+    let status = OnceTriggerStatus::from_wire(trigger.last_status.as_deref());
+    let disarmed_request_matches = trigger
+        .last_fired_source_doc_id
+        .as_deref()
+        .is_some_and(|stamped| !stamped.is_empty() && request_id == Some(stamped));
+    let schedule_is_once = if !trigger.enabled
+        && kind == "schedule"
+        && trigger.next_run_at.is_none()
+        && matches!(
+            status,
+            OnceTriggerStatus::Fired | OnceTriggerStatus::Duplicate
+        )
+        && disarmed_request_matches
+    {
+        // A one-shot (`ScheduleCadence::Once`) trigger disarms itself
+        // (`enabled = false`, `next_run_at = null`, `last_fired_source_doc_id = request_id`)
+        // immediately after publishing its single request so a crash cannot
+        // re-fire it. Confirm the referenced Schedule is actually `once`.
+        // Once self-disarm has persisted, disabling the referenced `Task`
+        // (checked below) remains the revocation control for an already-queued fire.
+        match &trigger.source {
+            gents_documents::TriggerSource::Schedule { schedule_id } => {
+                let schedule_tenant_filter = if tenant_id.is_empty() {
+                    Filter::any([
+                        Filter::eq(schedule_fields::TENANT_ID, ""),
+                        Filter::is_null(schedule_fields::TENANT_ID),
+                    ])
+                } else {
+                    Filter::eq(schedule_fields::TENANT_ID, tenant_id)
+                };
+                let schedule_query = Query::select(
+                    Selection::doc_id()
+                        .field(schedule_fields::TENANT_ID)
+                        .field(schedule_fields::CADENCE),
+                )
+                .filter(Filter::eq(schedule_fields::SCHEDULE_ID, schedule_id))
+                .filter(Filter::eq(schedule_fields::NODE_DID, node_did))
+                .filter(schedule_tenant_filter)
+                .limit(2)
+                .render();
+                let schedules: Vec<ScheduleRow> = access
+                    .run_configuration(node_did, &schedule_query, &["Schedule"])
+                    .await
+                    .map_err(AgentRequestAdmissionError::unavailable)
+                    .and_then(|response| {
+                        serde_json::from_value(response["data"]["Schedule"].clone())
+                            .map_err(AgentRequestAdmissionError::denied)
+                    })?;
+                matches!(
+                    schedules.as_slice(),
+                    [schedule]
+                        if matches!(
+                            serde_json::from_value::<gents_documents::ScheduleCadence>(
+                                schedule.cadence.clone()
+                            ),
+                            Ok(gents_documents::ScheduleCadence::Once { .. })
+                        )
+                )
+            }
+            _ => false,
+        }
+    } else {
+        false
+    };
+    let trigger_available = once_trigger_availability(
+        trigger.enabled,
+        kind == "schedule",
+        trigger.next_run_at.is_none(),
+        status,
+        schedule_is_once,
+        disarmed_request_matches,
+    );
     deny_if(
-        trigger.enabled
+        trigger_available
             && trigger.trigger_id == trigger_id
             && trigger.node_did == node_did
             && matches!(
@@ -1544,7 +1693,6 @@ async fn verify_automated_trigger_source(
             ),
         "runtime trigger physical source, node, kind, or availability changed",
     )?;
-    let tenant_id = trigger.tenant_id.as_deref().unwrap_or("");
     let task_tenant_filter = if tenant_id.is_empty() {
         Filter::any([
             Filter::eq(task_fields::TENANT_ID, ""),
@@ -1554,21 +1702,25 @@ async fn verify_automated_trigger_source(
         Filter::eq(task_fields::TENANT_ID, tenant_id)
     };
     let task_query = Query::select(
-        Selection::new()
+        Selection::doc_id()
+            .field(task_fields::TENANT_ID)
+            .field(task_fields::COMMAND)
+            .field(task_fields::HOOKS)
             .field(task_fields::AGENT_DID)
             .field(task_fields::ENABLED),
     )
     .filter(Filter::eq(task_fields::TASK_ID, &trigger.task_id))
     .filter(Filter::eq(task_fields::NODE_DID, node_did))
     .filter(task_tenant_filter)
-    .limit(2)
     .render();
-    let response =
-        gents_store::graphql::read_rendered(node, &task_query, "reload runtime trigger task")
-            .await
-            .map_err(AgentRequestAdmissionError::unavailable)?;
-    let tasks: Vec<TaskRow> = gents_store::graphql::rows(&response, "Task")
-        .map_err(AgentRequestAdmissionError::denied)?;
+    let tasks: Vec<TaskRow> = access
+        .run_configuration(node_did, &task_query, &["Task"])
+        .await
+        .map_err(AgentRequestAdmissionError::unavailable)
+        .and_then(|response| {
+            serde_json::from_value(response["data"]["Task"].clone())
+                .map_err(AgentRequestAdmissionError::denied)
+        })?;
     deny_if(
         tasks.len() == 1 && tasks[0].enabled && tasks[0].agent_did == target_agent_did,
         "runtime trigger task is missing, disabled, ambiguous, or targets another agent",
@@ -1685,8 +1837,12 @@ pub async fn verify_resumed_claim_version(
         return Ok(false);
     };
     let doc_gql = escape_graphql_string(doc);
+    let filed = gents_protocol::session::filed_under_filter(
+        current.node_did.as_deref().unwrap_or_default(),
+        current.session_id.as_deref().unwrap_or_default(),
+    );
     let wait = access
-        .execute(&format!(r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _eq: "{doc_gql}" }} }}, limit: 1) {{ node_did claim_cid wait_kind }} }}"#))
+        .execute(&format!(r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _eq: "{doc_gql}" }}, {filed} }}, limit: 1) {{ node_did claim_cid wait_kind }} }}"#))
         .await
         .map_err(AgentRequestAdmissionError::unavailable)?;
     let Some(wait) = wait.pointer("/data/AgentRequestBackendWait/0") else {
@@ -2256,7 +2412,12 @@ mod tests {
         crate::request::admission::sign_agent_request_create(agent.as_ref(), &mut create)
             .await
             .unwrap();
-        let response = node.execute(&create.graphql_mutation().unwrap()).await;
+        let response = node
+            .execute(
+                &gents_store::test_support::filed_rows(&node, &create.graphql_mutation().unwrap())
+                    .await,
+            )
+            .await;
         assert!(!response.has_errors(), "{:?}", response.errors);
         let query = format!("{{ AgentRequest {{ {} }} }}", super::SIGNED_REQUEST_FIELDS);
         let response = node.execute(&query).await;
@@ -2369,6 +2530,7 @@ mod tests {
             "event",
             "trigger-1",
             Some(&trigger_doc_id),
+            None,
             "agent-1",
             "did:key:target",
         )
@@ -2395,6 +2557,7 @@ mod tests {
             "event",
             "trigger-1",
             Some(&trigger_doc_id),
+            None,
             "agent-1",
             "did:key:target"
         )
@@ -2425,11 +2588,337 @@ mod tests {
             "event",
             "trigger-1",
             Some(&trigger_doc_id),
+            None,
             "agent-1",
             "did:key:target"
         )
         .await
         .is_err());
+    }
+
+    #[test]
+    fn once_trigger_availability_matches_lean() {
+        use gents_lean_vocab::families::triggers_schedule_occurrence_once_trigger_availability as family;
+        family::replay::<String>(|input| {
+            let status = match input.status.as_str() {
+                "fired" => super::OnceTriggerStatus::Fired,
+                "duplicate" => super::OnceTriggerStatus::Duplicate,
+                "other" => super::OnceTriggerStatus::Other,
+                other => panic!("unknown status {other}"),
+            };
+            super::once_trigger_availability(
+                input.trigger_enabled,
+                input.is_schedule_kind,
+                input.next_run_at_absent,
+                status,
+                input.schedule_is_once,
+                input.disarmed_request_matches,
+            )
+        });
+    }
+
+    #[nuclei::test]
+    async fn self_disarmed_once_schedule_trigger_admits_its_matching_request_only() {
+        let node_db = gents_store::test_support::TestStore::start(
+            "self-disarmed-once-schedule-admission",
+            crate::test_support::no_lifecycle_plugins(),
+        )
+        .await;
+        let node = node_db.node.clone();
+        let at = "2026-12-29T19:36:17Z";
+        let response = node
+            .execute(
+                r#"mutation {
+                    create_Task(input: {
+                        task_id: "once-task", node_did: "did:key:target", agent_did: "agent-1",
+                        prompt_template: "run once", enabled: true
+                    }) { _docID }
+                    create_Schedule(input: {
+                        schedule_id: "once-sched", node_did: "did:key:target",
+                        cadence: {kind: "once", at: "2026-12-29T19:36:17Z"}
+                    }) { _docID }
+                    trigger: create_Trigger(input: {
+                        trigger_id: "once-trigger", node_did: "did:key:target", task_id: "once-task",
+                        source: {kind: "schedule", schedule_id: "once-sched"},
+                        enabled: true, next_run_at: "2026-12-29T19:36:17Z", concurrency: "serial"
+                    }) { _docID }
+                }"#,
+            )
+            .await;
+        assert!(!response.has_errors(), "{:?}", response.errors);
+        let trigger_doc_id = response.data.as_ref().unwrap()["trigger"][0]["_docID"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let req_id = "trigger-request:once-fire-1";
+
+        // 1. Disarm via the real one-shot disarm helper while enabled -> admits exact request_id.
+        gents_documents::disarm_one_shot_trigger_runtime_fields(
+            &node,
+            "did:key:target",
+            "once-trigger",
+            at,
+            gents_documents::TriggerRuntimeUpdate {
+                last_fired_source_doc_id: Some(req_id.into()),
+                last_status: Some("fired".into()),
+                fire_count_delta: Some(1),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        super::verify_automated_trigger_source(
+            &node,
+            "schedule",
+            "once-trigger",
+            Some(&trigger_doc_id),
+            Some(req_id),
+            "agent-1",
+            "did:key:target",
+        )
+        .await
+        .unwrap();
+
+        // 2. Mismatched / stale request_id is denied.
+        assert!(super::verify_automated_trigger_source(
+            &node,
+            "schedule",
+            "once-trigger",
+            Some(&trigger_doc_id),
+            Some("trigger-request:other"),
+            "agent-1",
+            "did:key:target",
+        )
+        .await
+        .is_err());
+
+        // 3. Crash-recovery duplicate with fire_count == 0 (and goal-backed request ID) is admitted.
+        let goal_req_id = "task-goal-request:once-goal-1";
+        let response = node
+            .execute(
+                r#"mutation {
+                    update_Trigger(
+                        filter: { trigger_id: { _eq: "once-trigger" } },
+                        input: { enabled: true, next_run_at: "2026-12-29T19:36:17Z", fire_count: 0, last_fired_source_doc_id: null, last_status: null }
+                    ) { _docID }
+                }"#,
+            )
+            .await;
+        assert!(!response.has_errors(), "{:?}", response.errors);
+        gents_documents::disarm_one_shot_trigger_runtime_fields(
+            &node,
+            "did:key:target",
+            "once-trigger",
+            at,
+            gents_documents::TriggerRuntimeUpdate {
+                last_fired_source_doc_id: Some(goal_req_id.into()),
+                last_status: Some("duplicate".into()),
+                fire_count_delta: None,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        super::verify_automated_trigger_source(
+            &node,
+            "schedule",
+            "once-trigger",
+            Some(&trigger_doc_id),
+            Some(goal_req_id),
+            "agent-1",
+            "did:key:target",
+        )
+        .await
+        .unwrap();
+
+        // 4. Operator disable BEFORE disarm callback lands blocks stamping -> denied.
+        let op_req_id = "trigger-request:operator-disabled";
+        let response = node
+            .execute(
+                r#"mutation {
+                    update_Trigger(
+                        filter: { trigger_id: { _eq: "once-trigger" } },
+                        input: { enabled: false, next_run_at: "2026-12-29T19:36:17Z", last_fired_source_doc_id: null, last_status: null }
+                    ) { _docID }
+                }"#,
+            )
+            .await;
+        assert!(!response.has_errors(), "{:?}", response.errors);
+        gents_documents::disarm_one_shot_trigger_runtime_fields(
+            &node,
+            "did:key:target",
+            "once-trigger",
+            at,
+            gents_documents::TriggerRuntimeUpdate {
+                last_fired_source_doc_id: Some(op_req_id.into()),
+                last_status: Some("fired".into()),
+                fire_count_delta: Some(1),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(super::verify_automated_trigger_source(
+            &node,
+            "schedule",
+            "once-trigger",
+            Some(&trigger_doc_id),
+            Some(op_req_id),
+            "agent-1",
+            "did:key:target",
+        )
+        .await
+        .is_err());
+
+        // 5. Budget-stopped trigger is denied even with matching stamped request ID.
+        let response = node
+            .execute(
+                r#"mutation {
+                    update_Trigger(
+                        filter: { trigger_id: { _eq: "once-trigger" } },
+                        input: { enabled: false, next_run_at: null, last_status: "budget_exhausted", last_fired_source_doc_id: "trigger-request:once-fire-1" }
+                    ) { _docID }
+                }"#,
+            )
+            .await;
+        assert!(!response.has_errors(), "{:?}", response.errors);
+        assert!(super::verify_automated_trigger_source(
+            &node,
+            "schedule",
+            "once-trigger",
+            Some(&trigger_doc_id),
+            Some(req_id),
+            "agent-1",
+            "did:key:target",
+        )
+        .await
+        .is_err());
+
+        // 6. Disabled cron trigger is denied even with last_status: "fired" and matching ID.
+        let response = node
+            .execute(
+                r#"mutation {
+                    update_Trigger(
+                        filter: { trigger_id: { _eq: "once-trigger" } },
+                        input: { last_status: "fired" }
+                    ) { _docID }
+                    update_Schedule(
+                        filter: { schedule_id: { _eq: "once-sched" } },
+                        input: { cadence: {kind: "cron", expression: "0 9 * * *", timezone: "UTC"} }
+                    ) { _docID }
+                }"#,
+            )
+            .await;
+        assert!(!response.has_errors(), "{:?}", response.errors);
+        assert!(super::verify_automated_trigger_source(
+            &node,
+            "schedule",
+            "once-trigger",
+            Some(&trigger_doc_id),
+            Some(req_id),
+            "agent-1",
+            "did:key:target",
+        )
+        .await
+        .is_err());
+    }
+
+    #[nuclei::test]
+    async fn a_task_of_an_actor_without_standing_does_not_stop_a_trigger() {
+        use gents_store::identity::{GrantSet, KeyIdentity};
+        async fn create(
+            access: &gents_store::config_client::ConfigAccess,
+            collection: &str,
+            sdl: &str,
+            input: serde_json::Value,
+            node: &identity::Did,
+        ) -> String {
+            let created = access
+                .transact_write("test.trigger_source", |txn| {
+                    let input = serde_json::json!({ "input": input });
+                    Box::pin(async move {
+                        let created = txn.execute_client_signed_create(
+                            &format!("mutation($input: {collection}MutationInputArg!) {{ create_{collection}(input: $input) {{ _docID }} }}"),
+                            &input,
+                            sdl,
+                        )
+                        .await?;
+                        let document = gents_store::graphql::created_doc_id(&created, collection)?;
+                        // The Node reads the row, so only its owner decides whether it counts.
+                        txn.add_actor_relationship(collection, &document, "reader", node).await?;
+                        Ok::<_, anyhow::Error>(document)
+                    })
+                })
+                .await
+                .unwrap();
+            created
+        }
+        let home = crate::test_support::AgentHome::start("trigger-source-unrelated").await;
+        let node_did = home.node_identity.did().to_owned();
+        let node: identity::Did = node_did.parse().unwrap();
+        let task = |tenant: serde_json::Value| {
+            serde_json::json!({
+                "task_id": "task-1", "node_did": node_did, "tenant_id": tenant,
+                "agent_did": home.agent_did(), "prompt_template": "run", "enabled": true,
+            })
+        };
+        create(
+            &home.user_access,
+            "Task",
+            gents_protocol::schemas::TASK,
+            task("".into()),
+            &node,
+        )
+        .await;
+        let trigger = create(
+            &home.user_access,
+            "Trigger",
+            gents_protocol::schemas::TRIGGER,
+            serde_json::json!({
+                "trigger_id": "trigger-1", "node_did": node_did, "tenant_id": "",
+                "task_id": "task-1", "enabled": true, "concurrency": "serial",
+                "source": {"kind": "event", "event_source_id": "events"},
+            }),
+            &node,
+        )
+        .await;
+        let key =
+            std::env::temp_dir().join(format!("trigger-unrelated-{}.key", uuid::Uuid::new_v4()));
+        let unrelated =
+            nuclei::task::spawn_blocking(|| KeyIdentity::load_or_create(key, None).unwrap()).await;
+        GrantSet::AgentBaseline
+            .grant(&home.node_access(), &unrelated.did().parse().unwrap())
+            .await
+            .unwrap();
+        for prompt in ["first", "second", "third"] {
+            let mut elsewhere = task(serde_json::Value::Null);
+            elsewhere["prompt_template"] = prompt.into();
+            create(
+                &home.client_access(&unrelated),
+                "Task",
+                gents_protocol::schemas::TASK,
+                elsewhere,
+                &node,
+            )
+            .await;
+        }
+        let visible = home
+            .node_access()
+            .execute("{ Task { _docID } }")
+            .await
+            .unwrap();
+        assert_eq!(visible["data"]["Task"].as_array().map(Vec::len), Some(4));
+        super::verify_automated_trigger_source(
+            &home.node,
+            "event",
+            "trigger-1",
+            Some(&trigger),
+            None,
+            home.agent_did(),
+            &node_did,
+        )
+        .await
+        .unwrap();
     }
 
     /// Signed admission fixture backed by [`crate::test_support::AgentHome`]
@@ -2555,7 +3044,7 @@ mod tests {
         async fn insert_signed_request(&self, create: &AgentRequestCreate) -> String {
             let doc_id = self
                 .write_as(
-                    &self.admin,
+                    &self.home.agent_access,
                     create.graphql_mutation().unwrap(),
                     "AgentRequest",
                 )
@@ -2609,7 +3098,8 @@ mod tests {
         }
 
         async fn grant_working_agent(&self, doc_id: &str, agent_did: &str) {
-            self.admin
+            self.home
+                .agent_access
                 .add_actor_relationship(
                     "AgentRequest",
                     doc_id,
@@ -2658,7 +3148,11 @@ mod tests {
                 .transact_write("test.admission_fixture_write", |txn| {
                     let mutation = &mutation;
                     Box::pin(async move {
-                        let response = txn.execute(mutation).await?;
+                        let response = txn
+                            .execute(
+                                &gents_store::test_support::filed_rows_in_txn(txn, mutation).await,
+                            )
+                            .await?;
                         let doc_id = gents_store::graphql::created_doc_id(&response, collection)?;
                         Ok::<_, anyhow::Error>(doc_id)
                     })
@@ -2694,14 +3188,15 @@ mod tests {
 
         async fn request_state(&self, doc_id: &str) -> serde_json::Value {
             let selected = self
-                .node()
+                .home
+                .agent_access
                 .execute(&format!(
                     r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ lifecycle_state }} }}"#,
                     gents_store::graphql::escape_graphql_string(doc_id),
                 ))
-                .await;
-            assert!(!selected.has_errors(), "{:?}", selected.errors);
-            selected.data.as_ref().unwrap()["AgentRequest"][0]["lifecycle_state"].clone()
+                .await
+                .unwrap();
+            selected["data"]["AgentRequest"][0]["lifecycle_state"].clone()
         }
     }
 
@@ -2805,9 +3300,10 @@ mod tests {
                 Some(input),
             );
             let doc_id = fixture.create_agent_signed_request(create).await;
-            let request = super::load_request_for_admission_test(fixture.node(), &doc_id)
-                .await
-                .unwrap();
+            let request =
+                super::load_request_for_admission_test_as(fixture.node(), &doc_id, &agent_did)
+                    .await
+                    .unwrap();
             let admitted = super::verify_fresh_local_self_request(
                 fixture.node(),
                 fixture.runtime().as_ref(),
@@ -2830,9 +3326,10 @@ mod tests {
             let doc_id =
                 refused_pending_request_under_session(&fixture, request_id, session_id, &agent_did)
                     .await;
-            let request = super::load_request_for_admission_test(fixture.node(), &doc_id)
-                .await
-                .unwrap();
+            let request =
+                super::load_request_for_admission_test_as(fixture.node(), &doc_id, &agent_did)
+                    .await
+                    .unwrap();
             assert!(
                 super::verify_fresh_local_self_request(
                     fixture.node(),
@@ -2965,7 +3462,7 @@ mod tests {
             .await;
             let sibling = fixture
                 .write_as(
-                    &fixture.admin,
+                    &fixture.home.agent_access,
                     format!(
                         r#"mutation {{ create_AgentRequest(input: {{
                         request_id: "{}", purpose: "normal", node_did: "{node_did}",
@@ -3015,7 +3512,7 @@ mod tests {
         let create =
             fixture.agent_self_create(&request_id, &session_id, "durable signed content", None);
         let doc_id = fixture.create_agent_signed_request(create).await;
-        let row = super::load_signed_request(fixture.node().as_ref(), &doc_id)
+        let row = super::load_signed_request_as(fixture.node(), &doc_id, &agent_did)
             .await
             .unwrap();
         gents_store::identity::request_receipt::verify_request_receipt_signature(&row)
@@ -3023,7 +3520,8 @@ mod tests {
         let mut queued = super::row_into_agent_request(row, &doc_id).unwrap();
         queued.content = "stale queued content".to_string();
         fixture
-            .admin
+            .home
+            .agent_access
             .write(
                 "test.final_verifier.runtime_state",
                 &format!(
@@ -3049,7 +3547,8 @@ mod tests {
         assert_eq!(verified.max_total_tokens, Some(0));
 
         fixture
-            .admin
+            .home
+            .agent_access
             .write(
                 "test.final_verifier.preclaim_deadline",
                 &format!(
@@ -3083,14 +3582,14 @@ mod tests {
         let unassigned = gents_protocol::row::BEHAVIOR_NOT_ASSIGNED_MESSAGE;
         let invalid_origin = "request admission denied: invalid execution origin";
         let cases = [
-            (passed, "interactive", true, "dead", "Stale", 0),
-            (passed, "interactive", false, "dead", "Stale", 0),
-            (live, "interactive", true, "failed", unassigned, 1),
-            (live, "interactive", false, "failed", invalid_origin, 1),
-            (live, "scheduled", true, "failed", unassigned, 0),
-            (live, "scheduled", false, "failed", invalid_origin, 0),
+            (passed, "interactive", true, "dead", "Stale", false),
+            (passed, "interactive", false, "dead", "Stale", false),
+            (live, "interactive", true, "failed", unassigned, true),
+            (live, "interactive", false, "failed", invalid_origin, true),
+            (live, "scheduled", true, "failed", unassigned, true),
+            (live, "scheduled", false, "failed", invalid_origin, true),
         ];
-        for (index, (valid_until, origin, via_lifecycle, state, failure_reason, sessions)) in
+        for (index, (valid_until, origin, via_lifecycle, state, failure_reason, projected)) in
             cases.into_iter().enumerate()
         {
             let request_id = format!("route-refusal-{index}");
@@ -3140,7 +3639,7 @@ mod tests {
             let observed = fixture
                 .read_as_agent(&format!(
                     r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ lifecycle_state failure_reason }}
-                        AgentSession(filter: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{}" }} }}) {{ session_id }} }}"#,
+                        AgentSession(filter: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{}" }} }}) {{ observation }} }}"#,
                     gents_store::graphql::escape_graphql_string(&doc_id),
                     gents_store::graphql::escape_graphql_string(&session_id),
                 ))
@@ -3151,9 +3650,9 @@ mod tests {
             assert_eq!(row["lifecycle_state"], state, "{request_id}: {row}");
             assert_eq!(row["failure_reason"], failure_reason, "{request_id}: {row}");
             assert_eq!(
-                data["AgentSession"].as_array().map(Vec::len),
-                Some(sessions),
-                "{request_id}: only a person's refused request opens a session: {data}"
+                !data["AgentSession"][0]["observation"].is_null(),
+                projected,
+                "{request_id}: only a person's live refusal is projected onto its session: {data}"
             );
         }
         fixture
@@ -3171,7 +3670,7 @@ mod tests {
         let node_did = gents_store::graphql::escape_graphql_string(fixture.runtime().did());
         let doc_id = fixture
             .write_as(
-                &fixture.admin,
+                &fixture.home.agent_access,
                 format!(
                     r#"mutation {{ create_AgentRequest(input: {{
                     purpose: "normal", node_did: "{node_did}", requester_did: "{node_did}",
@@ -3239,7 +3738,7 @@ mod tests {
                 let node_did = gents_store::graphql::escape_graphql_string(fixture.runtime().did());
                 let doc_id = fixture
                     .write_as(
-                        &fixture.admin,
+                        &fixture.home.agent_access,
                         format!(
                             r#"mutation {{ create_AgentRequest(input: {{
                             request_id: "version-skewed", purpose: "normal", node_did: "{node_did}",
@@ -3268,18 +3767,18 @@ mod tests {
                 .unwrap();
 
                 let selected = fixture
-                    .node()
-                    .execute(&format!(
-                        r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ lifecycle_state }} AgentSession(filter: {{ session_id: {{ _eq: "skew-session" }} }}) {{ _docID }} }}"#,
+                    .read_as_agent(&format!(
+                        r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ lifecycle_state }} AgentSession(filter: {{ session_id: {{ _eq: "skew-session" }} }}) {{ observation }} }}"#,
                         gents_store::graphql::escape_graphql_string(&doc_id),
                     ))
                     .await;
                 assert!(!selected.has_errors(), "{:?}", selected.errors);
                 let data = selected.data.as_ref().unwrap();
                 assert_eq!(data["AgentRequest"][0]["lifecycle_state"], "failed");
-                assert!(
-                    data["AgentSession"].as_array().unwrap().is_empty(),
-                    "an undecodable row mints no session"
+                assert_eq!(
+                    data["AgentSession"],
+                    serde_json::json!([{ "observation": null }]),
+                    "an undecodable row is not projected onto its session"
                 );
                 fixture.node().shutdown().await.expect("shut down test node");
             });

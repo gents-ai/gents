@@ -14,10 +14,13 @@ export type { DesktopClientSnapshot } from "../generated/DesktopClientSnapshot.j
 export type { DesktopRuntimeSnapshot as RuntimeSnapshot } from "../generated/DesktopRuntimeSnapshot.js";
 export type { TriggerView } from "../generated/TriggerView.js";
 export type { InferenceBackendView } from "../generated/InferenceBackendView.js";
-export type { MailboxItemView } from "../generated/MailboxItemView.js";
-export type { MailboxQuestion } from "../generated/MailboxQuestion.js";
-export type { MailboxQuestionAnswer } from "../generated/MailboxQuestionAnswer.js";
-export type { MailboxQuestionOption } from "../generated/MailboxQuestionOption.js";
+export type { QuestionView } from "../generated/QuestionView.js";
+export type { QuestionObservation } from "../generated/QuestionObservation.js";
+export type { QuestionObservationRequest } from "../generated/QuestionObservationRequest.js";
+export type { QuestionReplyView } from "../generated/QuestionReplyView.js";
+export type { Question } from "../generated/Question.js";
+export type { QuestionOption } from "../generated/QuestionOption.js";
+export type { QuestionResponse } from "../generated/QuestionResponse.js";
 export type { RuntimeView } from "../generated/RuntimeView.js";
 export type { SyncHealthView } from "../generated/SyncHealthView.js";
 export type { Schedule } from "../generated/Schedule.js";

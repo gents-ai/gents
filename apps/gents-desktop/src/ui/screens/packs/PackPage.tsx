@@ -330,20 +330,15 @@ export function PackPage({
   const listedPack = named ?? (request ? requestedPack(request) : null);
   const installedPacks = node ? packs : null;
   const installedListed = installedPacks?.find((p) => p.pack === listedPack);
-  /* a registry pack, named as the registry names packs, is previewed once
-     the node's own packs are known not to hold it */
-  const previewing: PackReviewRequest | null = useMemo(
-    () =>
-      request ??
-      (listedPack &&
-      listedPack.split("/").length === 2 &&
-      listedPack.split("/").every(isPackName) &&
-      (!node || (installedPacks !== null && (local || unread === null))) &&
-      !installedListed
-        ? { package: listedPack, source: "registry" }
-        : null),
-    [request, listedPack, node, installedPacks, installedListed, local, unread],
-  );
+  const previewing: PackReviewRequest | null = useMemo(() => {
+    if (!local) return null;
+    if (request) return request;
+    if (!installedPacks || !listedPack || installedListed) return null;
+    const parts = listedPack.split("/");
+    return parts.length === 2 && parts.every(isPackName)
+      ? { package: listedPack, source: "registry" }
+      : null;
+  }, [request, listedPack, installedPacks, installedListed, local]);
   const preview = usePackPreview(previewing);
   useEffect(() => {
     if (previewing) void readPackPreview(actions, previewing);
@@ -458,6 +453,9 @@ export function PackPage({
             </span>
           </p>
           {readError && <ErrorDetail error={readError} />}
+          {!local && !shown && (
+            <p className="text-xs text-muted-foreground">{blocked}</p>
+          )}
           {shown && installed.archive_missing && (
             <p role="alert" className="max-w-prose text-xs text-warning">
               This node&apos;s pack store no longer holds the archive of the installed

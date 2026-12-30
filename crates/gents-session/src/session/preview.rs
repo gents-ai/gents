@@ -181,11 +181,11 @@ mod tests {
         )
         .await;
         let node = node_db.node.clone();
-        let response = ConfigAccess::write_local(&node, "test.session.preview.parent", r#"mutation {
+        let response = ConfigAccess::write_local(&node, "test.session.preview.parent", &gents_store::test_support::filed_rows(&node, r#"mutation {
             create_AgentRequest(input: { request_id: "parent", purpose: "normal", node_did: "did:test:sender",
                 agent_did: "did:test:sender:engineer", session_id: "source", content: "Parent request",
                 created_at: "2030-01-01T00:00:00Z", lifecycle_state: "completed" }) { _docID }
-        }"#).await.unwrap();
+        }"#).await).await.unwrap();
         let parent = gents_store::graphql::mutation_documents(&response, "create_AgentRequest")
             .unwrap()
             .unwrap()[0]["_docID"]

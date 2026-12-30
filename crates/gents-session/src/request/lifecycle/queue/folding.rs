@@ -13,7 +13,7 @@ pub(crate) struct PendingInputChanged;
 
 impl PendingInputChanged {
     pub(crate) fn occurs_in(error: &anyhow::Error) -> bool {
-        error.is::<Self>()
+        gents_protocol::error_chain::find_source::<Self>(error.as_ref()).is_some()
     }
 }
 
@@ -41,6 +41,11 @@ impl FoldedInput {
 
 fn blank(value: Option<&str>) -> bool {
     value.is_none_or(|value| value.trim().is_empty())
+}
+
+/// Lean `QueuedSteering.steerFolderFits`.
+pub(super) fn folder_fits(head: &AgentRequest, input: &RequestInput) -> bool {
+    input.cwd.is_none() || input.cwd == head.input.cwd
 }
 
 pub(super) fn same_goal_assignment(head: &AgentRequest, row: &AgentRequestRow) -> bool {
@@ -161,9 +166,11 @@ fn folds_into(
         && row.session_id.as_deref() == Some(head.session_id.as_str())
         && row.requester_did == head.requester_did
         && row.agent_did.as_deref() == Some(head.agent_did.as_str())
-        && input.cwd == head.input.cwd
+        && folder_fits(head, input)
         && input.selected_skill_ids == head.input.selected_skill_ids
         && input.unrestricted_run == head.input.unrestricted_run
+        && input.withhold_ask == head.input.withhold_ask
+        && input.question_reply.is_none()
         && input.initial_title.is_none()
         && input.goal_continuation.is_none()
         && same_goal_assignment(head, row)
@@ -407,6 +414,7 @@ pub(crate) async fn consume_folded_in_txn(
     crate::request::hooks::points::request_terminal(
         txn,
         &consumption.node_did,
+        &consumption.folded_request_doc_id,
         &request_id,
         RequestLifecycleState::Superseded,
         FOLDED_REASON,
@@ -462,7 +470,7 @@ pub async fn load_consumed_folded_inputs(
         return Ok(Vec::new());
     }
     use gents_protocol::document_query::{
-        fields::agent_request as fields, Filter, Query, Selection,
+        fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
     };
     let query = Query::select(
         Selection::doc_id()
@@ -472,6 +480,7 @@ pub async fn load_consumed_folded_inputs(
     )
     .filter(Filter::eq(fields::NODE_DID, head.node_did.as_str()))
     .filter(Filter::eq(fields::SESSION_ID, head.session_id.as_str()))
+    .filter(filed_under_session(&head.node_did, &head.session_id))
     .filter(Filter::eq(
         fields::SUPERSEDED_BY_REQUEST_DOC_ID,
         head.doc_id.as_str(),

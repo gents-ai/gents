@@ -84,89 +84,61 @@ async fn each_accounts_backend_keeps_its_own_models() {
 
 #[nuclei::test]
 async fn an_unrelated_invalid_profile_does_not_block_an_account_backend() {
-    let (db, _user, access) = access().await;
-    let did = db.node_identity.did();
-    store(&access, Product::Claude.sign_in(did, "a", "refresh-a")).await;
-    access.transact_write("test.seed_invalid_profile", |txn| {
-        Box::pin(async move {
-            let input = json!({"node_did": did, "profile_id": "profile-x", "backend_id": "missing-backend", "model_name": "model-x"});
-            let response = txn.execute_client_signed_create(
-                "mutation($input: InferenceProfileMutationInputArg!) { create_InferenceProfile(input: $input) { _docID } }",
-                &json!({"input": input}),
-                gents_protocol::schemas::INFERENCE_PROFILE,
-            ).await?;
-            let doc = gents_protocol::graphql::extract_mutation_doc_id(&response, "InferenceProfile")?;
-            gents_documents::publish_node_child_in_txn(txn, "InferenceProfile", &doc, did).await?;
-            Ok::<(), anyhow::Error>(())
-        })
-    }).await.unwrap();
-
-    let profiles = || async {
-        access
-            .transact_readonly("test.invalid_profile", |txn| {
-                Box::pin(
-                    async move { gents_documents::list_inference_profiles_in_txn(txn, did).await },
-                )
-            })
-            .await
-            .unwrap()
-    };
-    let before = profiles().await;
-    let profile = &before[0];
-    let signed = store_sign_in(
-        &access,
-        Product::Claude.sign_in(did, "b", "refresh-b"),
-        None,
+    let cases = nuclei::task::spawn_blocking(
+        gents_lean_vocab::families::household_account_backend_affected::cases,
     )
     .await;
-    let stored = backends(&access, did).await;
-    let backend = stored
-        .first()
-        .expect("account backend to compare with the model");
-    let model_input = json!({
-        "documents": [
-            {"key": format!("Node:{did}"), "required": [], "localValid": true},
-            {"key": format!("InferenceProfile:{}", profile.profile_id),
-             "required": [format!("InferenceBackend:{}", profile.backend_id)], "localValid": true},
-            {"key": format!("InferenceBackend:{}", backend.backend_id), "required": [], "localValid": true},
-        ],
-        "changed": [format!("InferenceBackend:{}", backend.backend_id)],
-    });
-    let expected = nuclei::task::spawn_blocking(move || {
-        use std::io::Write;
-        use std::process::{Command, Stdio};
-        let proofs = gents_lean_contract::proofs_dir().unwrap();
-        gents_lean_contract::run_lake_build(&proofs).unwrap();
-        let mut lean = Command::new("lake")
-            .args([
-                "env",
-                "lean",
-                "--run",
-                "Proofs/Conformance/ConfigurationAffected.lean",
-            ])
-            .current_dir(proofs)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        writeln!(lean.stdin.take().unwrap(), "{model_input}").unwrap();
-        let output = lean.wait_with_output().unwrap();
-        assert!(output.status.success(), "Lean affected validation failed");
-        serde_json::from_slice::<bool>(&output.stdout).unwrap()
-    })
-    .join()
-    .await
-    .unwrap();
-    assert_eq!(
-        signed
+    assert!(!cases.is_empty());
+    for case in cases {
+        let (db, _user, access) = access().await;
+        let did = db.node_identity.did();
+        let profile_backend = case.input.profile_backend.as_str();
+        store(&access, Product::Claude.sign_in(did, "a", "refresh-a")).await;
+        access.transact_write("test.seed_invalid_profile", |txn| {
+            Box::pin(async move {
+                let input = json!({"node_did": did, "profile_id": "profile-x", "backend_id": profile_backend, "model_name": "model-x"});
+                let response = txn.execute_client_signed_create(
+                    "mutation($input: InferenceProfileMutationInputArg!) { create_InferenceProfile(input: $input) { _docID } }",
+                    &json!({"input": input}),
+                    gents_protocol::schemas::INFERENCE_PROFILE,
+                ).await?;
+                let doc = gents_protocol::graphql::extract_mutation_doc_id(&response, "InferenceProfile")?;
+                gents_documents::publish_node_child_in_txn(txn, "InferenceProfile", &doc, did).await?;
+                Ok::<(), anyhow::Error>(())
+            })
+        }).await.unwrap();
+
+        let profiles = || async {
+            access
+                .transact_readonly("test.invalid_profile", |txn| {
+                    Box::pin(async move {
+                        gents_documents::list_inference_profiles_in_txn(txn, did).await
+                    })
+                })
+                .await
+                .unwrap()
+        };
+        let before = profiles().await;
+        assert_eq!(before[0].backend_id, profile_backend);
+        let signed = store_sign_in(
+            &access,
+            Product::Claude.sign_in(did, "b", "refresh-b"),
+            None,
+        )
+        .await;
+        let stored = backends(&access, did).await;
+        assert!(stored
+            .iter()
+            .all(|backend| backend.backend_id != profile_backend));
+        let added = signed
             .as_ref()
-            .is_ok_and(|value| value.result == SignInResult::Added),
-        expected
-    );
-    assert_eq!(stored.len(), usize::from(expected));
-    assert_eq!(rows(&access, did, CLAUDE_OAUTH_PROVIDER).await.len(), 2);
-    assert_eq!(
-        serde_json::to_value(profiles().await).unwrap(),
-        serde_json::to_value(before).unwrap()
-    );
+            .is_ok_and(|value| value.result == SignInResult::Added);
+        assert_eq!(stored.len(), usize::from(added));
+        assert_eq!(rows(&access, did, CLAUDE_OAUTH_PROVIDER).await.len(), 2);
+        assert_eq!(
+            serde_json::to_value(profiles().await).unwrap(),
+            serde_json::to_value(before).unwrap()
+        );
+        case.check(added);
+    }
 }

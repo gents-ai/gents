@@ -230,9 +230,6 @@ impl<'de> serde::Deserialize<'de> for WriteToolField {
 #[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct WriteToolDecl {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
-    pub notification: Option<crate::mailbox_write_decl::MailboxNotificationPolicy>,
     pub tool_name: String,
     pub collection: String,
     #[cfg_attr(feature = "typescript", ts(as = "Option<String>", optional))]
@@ -355,8 +352,6 @@ impl<'de> serde::Deserialize<'de> for WriteToolDecl {
         #[derive(serde::Deserialize)]
         struct Raw {
             tool_name: String,
-            #[serde(default)]
-            notification: Option<crate::mailbox_write_decl::MailboxNotificationPolicy>,
             collection: String,
             #[serde(default)]
             description: String,
@@ -369,7 +364,6 @@ impl<'de> serde::Deserialize<'de> for WriteToolDecl {
         }
         let raw = Raw::deserialize(deserializer)?;
         Ok(WriteToolDecl {
-            notification: raw.notification,
             tool_name: raw.tool_name.trim().to_string(),
             collection: raw.collection.trim().to_string(),
             description: raw.description,
@@ -530,12 +524,6 @@ pub(crate) fn validate_write_tool_declarations(
                 decl.tool_name
             )
         })?;
-        crate::mailbox_write_decl::validate_mailbox_write_decl(decl).map_err(|error| {
-            anyhow::anyhow!(
-                "write_tools[{i}] (tool {:?}) violates mailbox registration policy: {error}",
-                decl.tool_name
-            )
-        })?;
         if !decl.output_obligation_is_well_formed() {
             return Err(anyhow::anyhow!(
                 "write_tools[{i}] (tool {:?}) output_obligation.minimum_writes must be greater than zero and output_obligation.expected_count_field, when present, must name a required model-provided field",
@@ -594,6 +582,7 @@ pub fn is_reserved_builtin_tool_name(name: &str) -> bool {
         CONTEXT_BUDGET_TOOL_NAME,
         SESSION_HISTORY_TOOL_NAME,
         MEMORY_TOOL_NAME,
+        gents_protocol::tool_names::ASK_TOOL_NAME,
         EXTERNAL_IMPORT_TOOL_NAME,
         gents_protocol::goal_names::GOAL_TOOL_NAME,
     ];
@@ -650,18 +639,21 @@ pub fn reject_protected_collection_name(collection: &str) -> Result<()> {
 }
 
 /// `Documents.DatastoreProtection.writeDeclarationRefused`.
-pub fn write_declaration_refused(protected: bool, managed: bool, mailbox: bool) -> bool {
-    protected || (managed && !mailbox)
+pub fn write_declaration_refused(protected: bool, managed: bool) -> bool {
+    protected || managed
+}
+
+pub fn is_protected_or_managed_collection(collection: &str) -> bool {
+    let managed = gents_store::schema::catalog::is_runtime_collection(collection)
+        || gents_protocol::schemas::is_replicated_protocol_collection(collection);
+    write_declaration_refused(
+        PROTECTED_DATASTORE_COLLECTIONS.contains(&collection),
+        managed,
+    )
 }
 
 pub(crate) fn reject_managed_collection_name(collection: &str) -> Result<()> {
-    let managed = gents_store::schema::catalog::is_runtime_collection(collection)
-        || gents_protocol::schemas::is_replicated_protocol_collection(collection);
-    if write_declaration_refused(
-        PROTECTED_DATASTORE_COLLECTIONS.contains(&collection),
-        managed,
-        collection == gents_protocol::row::MAILBOX_COLLECTION,
-    ) {
+    if is_protected_or_managed_collection(collection) {
         anyhow::bail!(
             "collection {collection:?} is managed by Gents; a write tool declares application collections only"
         );
@@ -784,22 +776,20 @@ mod tests {
     #[test]
     fn write_declaration_refusal_follows_the_model() {
         gents_lean_vocab::families::documents_datastore_protection_write_declaration_refused::replay(
-            |case| super::write_declaration_refused(case.protected, case.managed, case.mailbox),
+            |case| super::write_declaration_refused(case.protected, case.managed),
         );
     }
 
     #[test]
-    fn a_write_tool_declares_no_collection_gents_manages_but_the_mailbox() {
+    fn a_write_tool_declares_no_collection_gents_manages() {
         let managed = gents_store::schema::catalog::runtime_collection_names().chain(
             gents_protocol::schemas::REPLICATED_PROTOCOL_COLLECTION_NAMES
                 .iter()
                 .copied(),
         );
         for collection in managed {
-            let refused = super::reject_managed_collection_name(collection);
-            assert_eq!(
-                refused.is_err(),
-                collection != gents_protocol::row::MAILBOX_COLLECTION,
+            assert!(
+                super::reject_managed_collection_name(collection).is_err(),
                 "{collection}"
             );
         }

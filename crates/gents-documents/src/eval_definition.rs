@@ -797,7 +797,7 @@ mod tests {
                     "stage_id": "check",
                     "prompt": "Run the monitor.",
                     "checks": [
-                        {"check": "mailbox_findings", "params": {"expect": ["disk"]}, "tier": "acceptance"},
+                        {"check": "tool_called", "params": {"tool": "defra_query"}, "tier": "acceptance"},
                         {"check": "llm_judge", "params": {"rubric": "clear"}, "tier": "development"}
                     ]
                 }]

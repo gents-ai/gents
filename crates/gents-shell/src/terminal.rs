@@ -1,20 +1,24 @@
-use std::io::{self, stdout, Write};
+use std::collections::VecDeque;
+use std::io::{self, stdout, Stdout, Write};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use ratatui::backend::Backend;
 use ratatui::crossterm::event::{Event, KeyboardEnhancementFlags};
 use ratatui::crossterm::{cursor, event, execute, terminal};
-use ratatui::DefaultTerminal;
+use ratatui::Terminal;
 
 use crate::alert::Alerts;
 use crate::app::App;
+use crate::backend::Screen;
 use crate::caret::{self, Caret};
 use crate::draw;
 use crate::herdr;
 use crate::host;
 use crate::keys::KeySet;
 use crate::resume::{Reporter, Resume};
+use crate::session_file::{self, SessionFile, SessionFileInfo};
 use crate::source::{Input, Intent, Prefs};
 
 /// The kitty keyboard protocol's least, as Codex asks for it: shift-enter, and cmd with the
@@ -24,11 +28,18 @@ const KEYBOARD: KeyboardEnhancementFlags = KeyboardEnhancementFlags::DISAMBIGUAT
     .union(KeyboardEnhancementFlags::REPORT_ALTERNATE_KEYS);
 
 pub struct TerminalGuard {
-    terminal: Option<DefaultTerminal>,
+    terminal: Option<Terminal<Screen<Stdout>>>,
 }
 
 pub fn enter() -> io::Result<TerminalGuard> {
-    let terminal = ratatui::try_init().inspect_err(|_| ratatui::restore())?;
+    enter_cleanup(None)
+}
+
+fn enter_cleanup(session_file: Option<std::path::PathBuf>) -> io::Result<TerminalGuard> {
+    // `try_init` takes the screen; its own terminal is dropped for one over `Screen`.
+    let terminal = ratatui::try_init()
+        .and_then(|_| Terminal::new(Screen::new(stdout())))
+        .inspect_err(|_| ratatui::restore())?;
     execute!(
         stdout(),
         event::EnableMouseCapture,
@@ -43,6 +54,9 @@ pub fn enter() -> io::Result<TerminalGuard> {
     // Runs before the hook `try_init` installed, which leaves the alternate screen.
     let restore_and_report = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        if let Some(path) = &session_file {
+            let _ = std::fs::remove_file(path);
+        }
         let _ = write_title(&mut stdout(), "");
         let _ = stdout().write_all(caret::RESTORE.as_bytes());
         let _ = execute!(
@@ -60,7 +74,7 @@ pub fn enter() -> io::Result<TerminalGuard> {
 }
 
 impl TerminalGuard {
-    pub fn terminal(&mut self) -> &mut DefaultTerminal {
+    pub fn terminal(&mut self) -> &mut Terminal<impl Backend<Error = io::Error>> {
         self.terminal.as_mut().expect("present until dropped")
     }
 }
@@ -95,7 +109,7 @@ pub fn run(set: KeySet) -> io::Result<()> {
     let (sender, receiver) = mpsc::channel();
     let mut app = App::new(set, width, height);
     app.folder = folder();
-    run_app(app, sender, receiver, None).map(|_| ())
+    run_app(app, sender, receiver, None, None).map(|_| ())
 }
 
 /// `sender` and `receiver` are one channel; the source keeps its own clone of `sender`.
@@ -106,6 +120,7 @@ pub fn run_connected(
     sender: Sender<Input>,
     receiver: Receiver<Input>,
     resume: Option<Resume>,
+    session_file: Option<SessionFileInfo>,
 ) -> io::Result<Option<String>> {
     let (width, height) = terminal::size()?;
     let mut app = App::connected(prefs.keys, width, height, intents);
@@ -113,7 +128,7 @@ pub fn run_connected(
     app.motion = prefs.motion;
     app.side = prefs.side;
     app.folder = folder();
-    run_app(app, sender, receiver, resume)
+    run_app(app, sender, receiver, resume, session_file)
 }
 
 fn folder() -> Option<String> {
@@ -129,12 +144,20 @@ fn folder() -> Option<String> {
 }
 
 fn run_app(
-    app: App,
+    mut app: App,
     sender: Sender<Input>,
     receiver: Receiver<Input>,
     resume: Option<Resume>,
+    session_file: Option<SessionFileInfo>,
 ) -> io::Result<Option<String>> {
-    let mut guard = enter()?;
+    if let Some(info) = &session_file {
+        app.graphql = Some(info.graphql.clone());
+        app.initial_agent_did = info.agent_did.clone();
+    }
+    let mut session_file =
+        session_file.map(|info| SessionFile::new(&info.home, std::process::id()));
+    let cleanup = session_file.as_ref().map(|file| file.path().to_path_buf());
+    let mut guard = enter_cleanup(cleanup)?;
     // A plain thread, not the runtime's blocking pool: it stays parked in `read` after quit,
     // and the process must not wait for it.
     thread::Builder::new()
@@ -150,7 +173,13 @@ fn run_app(
         .map(|(resume, token)| Reporter::new(resume, token, std::process::id()));
     let shown = run_loop(app, &receiver, |app| {
         sync_title(app, &mut shown_title, &mut stdout())?;
-        guard.terminal().draw(|frame| draw::draw(app, frame))?;
+        if let Some(file) = &mut session_file {
+            let _ = file.sync(session_file::shown(app), session_file::timestamp);
+        }
+        let mut drawn = Vec::new();
+        guard
+            .terminal()
+            .draw(|frame| drawn = draw::draw_frame(app, frame))?;
         let mut changes = caret.changes(app);
         changes.push_str(&herdr.changes(&herdr::report(app)));
         changes.push_str(&alerts.changes(app, tmux));
@@ -162,7 +191,7 @@ fn run_app(
             out.write_all(changes.as_bytes())?;
             out.flush()?;
         }
-        Ok(())
+        Ok(drawn)
     })?;
     // Only a deliberate quit ends the loop without an error, and a quit shell is not brought back.
     if let Some(reporter) = &reporter {
@@ -170,6 +199,7 @@ fn run_app(
         out.write_all(reporter.clear(now()).as_bytes())?;
         out.flush()?;
     }
+    drop(session_file);
     Ok(shown)
 }
 
@@ -220,6 +250,37 @@ where
     }
 }
 
+/// Updates `app`'s rendered-prompt guard after a frame draws `drawn`, matching
+/// `tla/ApprovalKeyGuard.tla`: if non-inert terminal input arrived before or
+/// during the render, narrow the guard to `last_drawn ∩ drawn` and schedule a
+/// follow-up redraw while still advancing `last_drawn` to `drawn`.
+fn finish_render(
+    app: &mut App,
+    drawn: Vec<String>,
+    last_drawn: &mut Vec<String>,
+    pending: &mut VecDeque<Input>,
+    receiver: &Receiver<Input>,
+    needs_mark: &mut bool,
+) {
+    pending.extend(receiver.try_iter());
+    if pending
+        .iter()
+        .any(|input| matches!(input, Input::Terminal(_)) && !inert(input))
+    {
+        let kept = last_drawn
+            .iter()
+            .filter(|id| drawn.contains(id))
+            .cloned()
+            .collect();
+        app.set_rendered_prompts(kept);
+        *needs_mark = true;
+    } else {
+        app.set_rendered_prompts(drawn.clone());
+        *needs_mark = false;
+    }
+    *last_drawn = drawn;
+}
+
 /// Takes every queued input, then renders once if any could change the screen: a render costs
 /// a pass over the transcript, and the terminal reports each mouse move. While the screen
 /// changes with time alone, a tick with no input renders too. Ends on quit with the session the
@@ -230,18 +291,39 @@ fn run_loop<F>(
     mut render: F,
 ) -> io::Result<Option<String>>
 where
-    F: FnMut(&App) -> io::Result<()>,
+    F: FnMut(&App) -> io::Result<Vec<String>>,
 {
+    let mut pending = VecDeque::new();
+    let mut last_drawn = Vec::new();
+    let mut needs_mark = false;
     app.tick(Instant::now());
-    render(&app)?;
+    let drawn = render(&app)?;
+    finish_render(
+        &mut app,
+        drawn,
+        &mut last_drawn,
+        &mut pending,
+        receiver,
+        &mut needs_mark,
+    );
     loop {
-        let tick = app.tick_every();
-        let tick = tick.or(app.waiting().then_some(Duration::from_secs(1)));
-        let Ok(first) = next_input(receiver, tick) else {
-            return Err(io::Error::other("the terminal stopped sending input"));
+        let first = match pending.pop_front() {
+            Some(input) => Some(input),
+            None => {
+                let tick = app.tick_every();
+                let tick = tick.or(app.waiting().then_some(Duration::from_secs(1)));
+                let Ok(first) = next_input(receiver, tick) else {
+                    return Err(io::Error::other("the terminal stopped sending input"));
+                };
+                first
+            }
         };
-        let mut changed = first.is_none();
-        for input in first.into_iter().chain(receiver.try_iter()) {
+        let mut changed = first.is_none() || needs_mark;
+        for input in first
+            .into_iter()
+            .chain(pending.drain(..))
+            .chain(receiver.try_iter())
+        {
             changed |= !inert(&input);
             match input {
                 Input::Terminal(event) => {
@@ -251,7 +333,9 @@ where
                     }
                 }
                 Input::Runtime(update) => app.apply(update),
-                Input::SwitchNode(node, intents) => app.switch_source(node, intents),
+                Input::SwitchNode(node, graphql, intents) => {
+                    app.switch_source(node, graphql, intents)
+                }
                 Input::TerminalError(error) => return Err(error),
             }
             if app.should_quit() {
@@ -260,7 +344,15 @@ where
         }
         if changed {
             app.tick(Instant::now());
-            render(&app)?;
+            let drawn = render(&app)?;
+            finish_render(
+                &mut app,
+                drawn,
+                &mut last_drawn,
+                &mut pending,
+                receiver,
+                &mut needs_mark,
+            );
         }
     }
 }
@@ -341,7 +433,8 @@ mod tests {
             let (sender, receiver) = mpsc::channel();
             sender.send(ctrl_c()).unwrap();
             sender.send(ctrl_c()).unwrap();
-            run_loop(app, &receiver, |_| Ok(())).expect("ctrl-c twice quits")
+            run_loop(app, &receiver, |app| Ok(draw::rendered_prompts(app)))
+                .expect("ctrl-c twice quits")
         };
         let mut shown = App::new(Vim, 80, 24);
         shown.apply(Update::Continue {
@@ -364,6 +457,25 @@ mod tests {
         for (text, encoded) in vectors {
             assert_eq!(base64(text.as_bytes()), encoded, "{text:?}");
         }
+    }
+
+    #[test]
+    fn a_continued_sessions_name_titles_the_terminal_before_its_transcript_arrives() {
+        let mut app = App::new(Vim, 80, 24);
+        app.apply(Update::Continue {
+            session: "s1".to_string(),
+            agent: None,
+        });
+        app.apply(Update::Named {
+            session: "s1".to_string(),
+            name: "📖 READ: Investigate note create batch write stall".to_string(),
+        });
+        let mut out = Vec::new();
+        sync_title(&app, &mut None, &mut out).unwrap();
+        assert_eq!(
+            out,
+            "\x1b]2;📖 READ: Investigate note create batch write stall\x07".as_bytes()
+        );
     }
 
     #[test]
@@ -421,7 +533,7 @@ mod tests {
                 sender.send(ctrl_c()).unwrap();
                 sender.send(ctrl_c()).unwrap();
             }
-            Ok(())
+            Ok(draw::rendered_prompts(app))
         })
         .expect("ctrl-c twice quits");
         assert_eq!(renders, 2, "two draws for initial render and focus event");
@@ -476,9 +588,9 @@ mod tests {
         sender.send(Input::Terminal(Event::FocusGained)).unwrap();
         sender.send(Input::TerminalError(failure())).unwrap();
         let mut renders = 0;
-        let ended = run_loop(App::new(Vim, 80, 24), &receiver, |_| {
+        let ended = run_loop(App::new(Vim, 80, 24), &receiver, |app| {
             renders += 1;
-            Ok(())
+            Ok(draw::rendered_prompts(app))
         });
         let error = ended.expect_err("the loop ends on the failure");
         assert_eq!(error.to_string(), "the tty went away");
@@ -529,7 +641,7 @@ mod tests {
             }))
         };
         let mut renders = 0;
-        let ended = run_loop(App::new(Vim, 80, 24), &receiver, |_| {
+        let ended = run_loop(App::new(Vim, 80, 24), &receiver, |app| {
             renders += 1;
             if renders == 1 {
                 let sender = sender.as_ref().expect("held until the motion");
@@ -541,13 +653,168 @@ mod tests {
                     sender.send(moved()).unwrap();
                 }
             }
-            Ok(())
+            Ok(draw::rendered_prompts(app))
         });
         let error = ended.expect_err("the loop ends when its input stops");
         assert_eq!(error.to_string(), "the terminal stopped sending input");
         assert_eq!(
             renders, 2,
             "one draw for the 20 queued, none for the motion"
+        );
+    }
+
+    #[test]
+    fn mid_render_keypress_does_not_authorize_preempting_prompt() {
+        use crate::source::{Answer, ApprovalChoice, Prompt, Update};
+
+        let (intent_tx, intent_rx) = mpsc::channel();
+        let (sender, receiver) = mpsc::channel();
+        let mut app = App::connected(KeySet::Regular, 120, 40, intent_tx);
+        app.tabs[0].session = Some("s1".to_string());
+        let make = |id: &str| Prompt {
+            item: id.to_string(),
+            kind: "approval".to_string(),
+            title: format!("Approve {id}?"),
+            summary: None,
+            answer: Answer::Approve {
+                tool: None,
+                always: None,
+                diff: false,
+            },
+        };
+        let key_1 =
+            || Input::Terminal(Event::Key(event::KeyEvent::from(event::KeyCode::Char('1'))));
+        let mut renders = 0;
+        run_loop(app, &receiver, |app| {
+            renders += 1;
+            match renders {
+                1 => {
+                    // Prompt A arrives first and is drawn on render 2.
+                    sender
+                        .send(Input::Runtime(Update::GlobalPrompts(vec![make("a")])))
+                        .unwrap();
+                }
+                2 => {
+                    // Prompt B preempts A; draw for B happens on render 3.
+                    sender
+                        .send(Input::Runtime(Update::Prompts {
+                            session: "s1".to_string(),
+                            prompts: vec![make("b")],
+                        }))
+                        .unwrap();
+                }
+                3 => {
+                    // A keypress arrives DURING render 3 (before B finished drawing):
+                    // must NOT authorize B!
+                    sender.send(key_1()).unwrap();
+                }
+                4 => {
+                    // Render 4 completes with no queued terminal input, so B is now
+                    // marked rendered. A runtime update wakes the next turn cleanly.
+                    sender
+                        .send(Input::Runtime(Update::Prompts {
+                            session: "s1".to_string(),
+                            prompts: vec![make("b")],
+                        }))
+                        .unwrap();
+                }
+                5 => {
+                    // B is already marked rendered; now key '1' authorizes B.
+                    sender.send(key_1()).unwrap();
+                }
+                _ => {
+                    sender.send(ctrl_c()).unwrap();
+                    sender.send(ctrl_c()).unwrap();
+                }
+            }
+            Ok(draw::rendered_prompts(app))
+        })
+        .expect("ctrl-c twice quits");
+        let approvals: Vec<_> = intent_rx
+            .try_iter()
+            .filter(|intent| matches!(intent, Intent::Approve { .. }))
+            .collect();
+        assert_eq!(
+            approvals,
+            vec![Intent::Approve {
+                item: "b".to_string(),
+                choice: ApprovalChoice::Allow,
+            }],
+            "mid-render keypress must be dropped; only the post-render keypress authorizes b"
+        );
+    }
+
+    #[test]
+    fn consecutive_deferred_frames_do_not_reauthorize_stale_prompt() {
+        use crate::source::{Answer, Prompt, Update};
+
+        let (intent_tx, intent_rx) = mpsc::channel();
+        let (sender, receiver) = mpsc::channel();
+        let mut app = App::connected(KeySet::Regular, 120, 40, intent_tx);
+        app.tabs[0].session = Some("s1".to_string());
+        let make = |id: &str| Prompt {
+            item: id.to_string(),
+            kind: "approval".to_string(),
+            title: format!("Approve {id}?"),
+            summary: None,
+            answer: Answer::Approve {
+                tool: None,
+                always: None,
+                diff: false,
+            },
+        };
+        let key_1 =
+            || Input::Terminal(Event::Key(event::KeyEvent::from(event::KeyCode::Char('1'))));
+        let mut renders = 0;
+        run_loop(app, &receiver, |app| {
+            renders += 1;
+            match renders {
+                1 => {
+                    // Global prompt A is drawn on render 2.
+                    sender
+                        .send(Input::Runtime(Update::GlobalPrompts(vec![make("a")])))
+                        .unwrap();
+                }
+                2 => {
+                    // Session prompt B preempts A; B draws on render 3.
+                    sender
+                        .send(Input::Runtime(Update::Prompts {
+                            session: "s1".to_string(),
+                            prompts: vec![make("b")],
+                        }))
+                        .unwrap();
+                }
+                3 => {
+                    // Non-inert terminal event arrives during render 3 (deferring mark),
+                    // and B clears revealing A before render 4.
+                    sender.send(Input::Terminal(Event::FocusGained)).unwrap();
+                    sender
+                        .send(Input::Runtime(Update::Prompts {
+                            session: "s1".to_string(),
+                            prompts: Vec::new(),
+                        }))
+                        .unwrap();
+                }
+                4 => {
+                    // Render 4 draws A while key '1' (pressed seeing B from render 3)
+                    // arrives mid-render: must NOT authorize A via stale render-2 guard!
+                    sender.send(key_1()).unwrap();
+                }
+                _ => {
+                    sender.send(ctrl_c()).unwrap();
+                    sender.send(ctrl_c()).unwrap();
+                }
+            }
+            Ok(draw::rendered_prompts(app))
+        })
+        .expect("ctrl-c twice quits");
+        let approvals: Vec<_> = intent_rx
+            .try_iter()
+            .filter(|intent| matches!(intent, Intent::Approve { .. }))
+            .collect();
+        assert!(
+            approvals.is_empty(),
+            "key pressed while seeing B must not authorize A across consecutive deferred frames: {approvals:?}"
         );
     }
 }

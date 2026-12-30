@@ -1,4 +1,4 @@
-use super::support::{cfg_test, named_exceptions, parse_production, production_sources, repo_root};
+use super::support::{cfg_test, named_exceptions, with_inventory};
 use std::collections::{BTreeMap, BTreeSet};
 use syn::visit::{self, Visit};
 use syn::{
@@ -41,7 +41,7 @@ fn load_graphql_schemas() -> BTreeMap<String, BTreeSet<String>> {
     schemas
 }
 
-fn derives_deserialize(attrs: &[syn::Attribute]) -> bool {
+pub(crate) fn derives_deserialize(attrs: &[syn::Attribute]) -> bool {
     attrs
         .iter()
         .filter(|attr| attr.path().is_ident("derive"))
@@ -67,7 +67,7 @@ fn derives_deserialize(attrs: &[syn::Attribute]) -> bool {
         })
 }
 
-fn serde_wire_field(field: &syn::Field) -> Option<String> {
+pub(crate) fn serde_wire_field(field: &syn::Field) -> Option<String> {
     let ident = field.ident.as_ref()?.to_string();
     let mut wire = ident;
     for attr in &field.attrs {
@@ -267,6 +267,8 @@ impl<'ast> Visit<'ast> for SelectionVisitor {
                     let ident = last.ident.to_string();
                     let wire = if ident == "DOC_ID" {
                         "_docID".to_owned()
+                    } else if ident == "FILED_UNDER_ID" {
+                        gents_protocol::session::FILED_UNDER_ID.to_owned()
                     } else {
                         ident.to_ascii_lowercase()
                     };
@@ -343,7 +345,7 @@ impl<'ast> Visit<'ast> for ViewCollector {
 }
 
 fn collect_view_selection_gaps(
-    parsed: &[(String, syn::File)],
+    parsed: &[(&str, &syn::File)],
     schemas: &BTreeMap<String, BTreeSet<String>>,
 ) -> BTreeMap<String, Vec<String>> {
     let mut inventories: BTreeMap<String, FileInventory> = BTreeMap::new();
@@ -362,17 +364,17 @@ fn collect_view_selection_gaps(
                 global_structs
                     .entry(name.clone())
                     .or_default()
-                    .push((relative.clone(), fields.clone()));
+                    .push(((*relative).to_owned(), fields.clone()));
             }
         }
-        inventories.insert(relative.clone(), inv);
+        inventories.insert((*relative).to_owned(), inv);
     }
 
     let mut gaps = BTreeMap::new();
     for (relative, syntax) in parsed {
         let mut collector = ViewCollector::default();
         collector.visit_file(syntax);
-        let inv = &inventories[relative];
+        let inv = &inventories[*relative];
 
         for view in collector.views {
             if !view.uses_explicit_selection || view.uses_all_or_count {
@@ -427,14 +429,14 @@ fn collect_view_selection_gaps(
 
 #[test]
 fn graphql_view_selections_cover_row_fields() {
-    let root = repo_root();
     let schemas = load_graphql_schemas();
     assert!(
         !schemas.is_empty(),
         "expected GraphQL schema definitions from gents_protocol::document_query::fields::ALL_COLLECTION_FIELDS"
     );
-    let parsed = parse_production(&root, production_sources(&root));
-    let gaps = collect_view_selection_gaps(&parsed, &schemas);
+    let gaps = with_inventory(move |inventory| {
+        collect_view_selection_gaps(&inventory.production(), &schemas)
+    });
     let counts = gaps
         .iter()
         .map(|(key, missing)| (key.clone(), missing.len()))
@@ -518,7 +520,7 @@ fn view_selection_guard_catches_missing_row_field() {
         "agent_request".to_owned(),
         BTreeSet::from(["_docID".to_owned(), "max_turns".to_owned()]),
     )]);
-    let gaps = collect_view_selection_gaps(&[("synthetic.rs".to_owned(), source)], &schemas);
+    let gaps = collect_view_selection_gaps(&[("synthetic.rs", &source)], &schemas);
     assert_eq!(
         gaps,
         BTreeMap::from([(

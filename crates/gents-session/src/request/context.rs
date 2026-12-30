@@ -13,6 +13,7 @@ pub enum RequestContextSection {
     WorkflowReturn,
     DelegatedAssignment,
     SkillReminders,
+    SessionId,
     CurrentTime,
 }
 
@@ -34,9 +35,10 @@ pub fn request_context_sections(
     creation: Option<SessionCreationCause>,
     opening: bool,
     skill_reminders: bool,
+    session_id: bool,
     current_time: bool,
 ) -> Vec<RequestContextSection> {
-    let mut sections = Vec::with_capacity(5);
+    let mut sections = Vec::with_capacity(6);
     if instructions {
         sections.push(RequestContextSection::Instructions);
     }
@@ -48,6 +50,9 @@ pub fn request_context_sections(
     }
     if skill_reminders {
         sections.push(RequestContextSection::SkillReminders);
+    }
+    if session_id {
+        sections.push(RequestContextSection::SessionId);
     }
     if current_time {
         sections.push(RequestContextSection::CurrentTime);
@@ -85,15 +90,18 @@ pub fn request_context_body(
     creation: Option<SessionCreationCause>,
     opening: bool,
     skill_reminders: Option<String>,
+    session_id: Option<&str>,
     current_time: Option<&str>,
 ) -> Option<String> {
     let mut instructions = instructions;
     let mut skill_reminders = skill_reminders.filter(|text| !text.trim().is_empty());
+    let session_id = session_id.map(str::trim).filter(|id| !id.is_empty());
     let parts = request_context_sections(
         instructions.is_some(),
         creation,
         opening,
         skill_reminders.is_some(),
+        session_id.is_some(),
         current_time.is_some(),
     )
     .into_iter()
@@ -102,6 +110,7 @@ pub fn request_context_body(
         RequestContextSection::WorkflowReturn => Some(WORKFLOW_RETURN.to_owned()),
         RequestContextSection::DelegatedAssignment => Some(DELEGATED_ASSIGNMENT.to_owned()),
         RequestContextSection::SkillReminders => skill_reminders.take(),
+        RequestContextSection::SessionId => session_id.map(|id| format!("Session ID: {id}")),
         RequestContextSection::CurrentTime => {
             current_time.map(|time| format!("Current time: {time}."))
         }
@@ -129,6 +138,7 @@ mod tests {
                 creation,
                 i.opening,
                 i.skill_reminders,
+                i.session_id,
                 i.current_time,
             )
         });
@@ -141,20 +151,28 @@ mod tests {
             Some(SessionCreationCause::PluginJob),
             false,
             Some("<system-reminder>skill</system-reminder>".to_owned()),
+            Some("sess-42"),
             Some("2026-12-08T21:30:00Z"),
         );
         assert_eq!(
             child.as_deref(),
             Some(
                 format!(
-                    "# Live workspace instructions\n\n{WORKFLOW_RETURN}\n\n<system-reminder>skill</system-reminder>\n\nCurrent time: 2026-12-08T21:30:00Z."
+                    "# Live workspace instructions\n\n{WORKFLOW_RETURN}\n\n<system-reminder>skill</system-reminder>\n\nSession ID: sess-42\n\nCurrent time: 2026-12-08T21:30:00Z."
                 )
                 .as_str()
             )
         );
         assert_eq!(
-            request_context_body(None, Some(SessionCreationCause::AgentNew), true, None, None)
-                .as_deref(),
+            request_context_body(
+                None,
+                Some(SessionCreationCause::AgentNew),
+                true,
+                None,
+                None,
+                None
+            )
+            .as_deref(),
             Some(DELEGATED_ASSIGNMENT)
         );
         assert_eq!(
@@ -163,13 +181,26 @@ mod tests {
                 Some(SessionCreationCause::AgentNew),
                 false,
                 None,
+                None,
                 None
             ),
             None
         );
         assert_eq!(
-            request_context_body(None, None, false, None, Some("2026-12-08T21:30:00Z")).as_deref(),
+            request_context_body(
+                None,
+                None,
+                false,
+                None,
+                Some("  "),
+                Some("2026-12-08T21:30:00Z")
+            )
+            .as_deref(),
             Some("Current time: 2026-12-08T21:30:00Z.")
+        );
+        assert_eq!(
+            request_context_body(None, None, false, None, Some("sess-99"), None).as_deref(),
+            Some("Session ID: sess-99")
         );
     }
 }

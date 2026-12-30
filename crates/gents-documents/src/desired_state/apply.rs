@@ -103,7 +103,9 @@ pub async fn provision_admin_engineer(
 ) -> Result<()> {
     grant_selected_self_configuration(txn, node_did, agent_did).await?;
     grant_node_administration(txn, node_did, agent_did).await?;
-    if let Some(default_tenant_doc) = find_tenant_doc_id_in_txn(txn, node_did, "default").await? {
+    if let Some(default_tenant_doc) =
+        find_node_tenant_doc_id_in_txn(txn, node_did, "default").await?
+    {
         let target = identity::Did::new(agent_did)?;
         txn.add_actor_relationship("Tenant", &default_tenant_doc, "administrator", &target)
             .await?;
@@ -120,6 +122,8 @@ pub async fn provision_default_admin_engineer(
     node_did: &str,
     agent_did: &str,
 ) -> Result<()> {
+    let _enrollment_gate =
+        gents_store::identity::lock_client_access_gate_for_access(dac_access).await;
     dac_access
         .transact_signed_conflict_rebuild("documents.provision_default_engineer", |txn| {
             Box::pin(async move { provision_admin_engineer(txn, node_did, agent_did).await })
@@ -146,7 +150,7 @@ pub async fn provision_tenant_engineer(
         !tenant_id.trim().is_empty(),
         "provision_tenant_engineer requires a non-empty tenant_id"
     );
-    let tenant_doc = find_tenant_doc_id_in_txn(txn, node_did, tenant_id)
+    let tenant_doc = find_node_tenant_doc_id_in_txn(txn, node_did, tenant_id)
         .await?
         .with_context(|| {
             format!("Tenant {tenant_id:?} on node {node_did:?} is unavailable to provision_tenant_engineer")
@@ -158,24 +162,72 @@ pub async fn provision_tenant_engineer(
     Ok(())
 }
 
-async fn find_tenant_doc_id_in_txn(
+async fn find_filed_tenant_doc_id_in_txn(
     txn: &ConfigApplyTxn<'_>,
+    node_doc: &str,
     node_did: &str,
     tenant_id: &str,
 ) -> Result<Option<String>> {
     let query = format!(
-        r#"{{ Tenant(filter: {{ node_did: {{ _eq: "{}" }}, tenant_id: {{ _eq: "{}" }} }}, limit: 1) {{ _docID }} }}"#,
+        r#"{{ Tenant(filter: {{ _nodeID: {{ _eq: "{}" }}, node_did: {{ _eq: "{}" }}, tenant_id: {{ _eq: "{}" }} }}, limit: 2) {{ _docID }} }}"#,
+        escape_graphql_string(node_doc),
         escape_graphql_string(node_did),
         escape_graphql_string(tenant_id),
     );
     let response = txn.execute(&query).await?;
-    Ok(
-        gents_protocol::graphql::graphql_rows_from_response(&response, "Tenant")
-            .first()
-            .and_then(|row| row.get("_docID"))
+    let rows = gents_protocol::graphql::graphql_rows_from_response(&response, "Tenant");
+    Ok(match rows.as_slice() {
+        [row] => row
+            .get("_docID")
             .and_then(serde_json::Value::as_str)
+            .filter(|id| !id.is_empty())
             .map(str::to_owned),
-    )
+        _ => None,
+    })
+}
+
+async fn find_node_tenant_doc_id_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+    tenant_id: &str,
+) -> Result<Option<String>> {
+    let node_doc = node_doc_id(txn, node_did).await?;
+    find_filed_tenant_doc_id_in_txn(txn, &node_doc, node_did, tenant_id).await
+}
+
+async fn find_tenant_doc_id_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+    tenant_id: &str,
+    binding: Option<&ConfigurationNodeBinding>,
+) -> Result<Option<String>> {
+    let node_doc = if let Some(binding) = binding {
+        Some(configuration_node_doc(txn, node_did, Some(binding)).await?)
+    } else if let Some(node_doc) = find_node_doc_id(txn, node_did).await? {
+        Some(node_doc)
+    } else {
+        txn.registered_runtime_node_doc_id(node_did).await?
+    };
+    if let Some(node_doc) = node_doc {
+        return find_filed_tenant_doc_id_in_txn(txn, &node_doc, node_did, tenant_id).await;
+    }
+    let query = format!(
+        r#"{{ Tenant(filter: {{ node_did: {{ _eq: "{}" }}, tenant_id: {{ _eq: "{}" }} }}, limit: 2) {{ _docID }} }}"#,
+        escape_graphql_string(node_did),
+        escape_graphql_string(tenant_id),
+    );
+    let response = txn.execute(&query).await?;
+    let rows = gents_protocol::graphql::graphql_rows_from_response(&response, "Tenant");
+    anyhow::ensure!(
+        rows.len() <= 1,
+        "ambiguous Tenant {tenant_id:?} on node {node_did:?}"
+    );
+    Ok(rows
+        .first()
+        .and_then(|row| row.get("_docID"))
+        .and_then(serde_json::Value::as_str)
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned))
 }
 
 pub(crate) async fn resolve_parent_resource_in_txn(
@@ -185,7 +237,7 @@ pub(crate) async fn resolve_parent_resource_in_txn(
     binding: Option<&ConfigurationNodeBinding>,
 ) -> Result<(&'static str, &'static str, String)> {
     if let Some(tid) = tenant_id.filter(|s| !s.is_empty()) {
-        let tenant_doc = find_tenant_doc_id_in_txn(txn, node_did, tid)
+        let tenant_doc = find_tenant_doc_id_in_txn(txn, node_did, tid, binding)
             .await?
             .with_context(|| format!("Tenant {tid:?} on node {node_did:?} is unavailable"))?;
         Ok(("tenant_parent", "tenants", tenant_doc))
@@ -210,6 +262,14 @@ pub async fn grant_node_administration(
 ) -> Result<()> {
     let target = identity::Did::new(agent_did)?;
     let node_doc = node_doc_id(txn, node_did).await?;
+    gents_store::identity::ensure_participant_agents_stay_unprivileged(
+        txn,
+        node_did,
+        &node_doc,
+        &[agent_did],
+        &[],
+    )
+    .await?;
     txn.add_actor_relationship("Node", &node_doc, "administrator", &target)
         .await?;
     Ok(())
@@ -236,9 +296,9 @@ async fn node_doc_id(txn: &ConfigApplyTxn<'_>, node_did: &str) -> Result<String>
 }
 
 /// What a Node's owner grants the Node's own key when it publishes the Node:
-/// reading the Node's documents, and attesting for it (Lean
-/// `Identity.SourceWorkspaceAccess`, `an_attestor_grants_only_attest`).
-const NODE_KEY_RELATIONS: [&str; 2] = ["runtime_reader", "attestor"];
+/// reading the Node's documents, attesting for it and filing its Tenants (Lean
+/// `Identity.ConfigurationCreateGates.nodeKeyRelations`).
+pub(crate) const NODE_KEY_RELATIONS: [&str; 3] = ["runtime_reader", "attestor", "tenant_creator"];
 
 pub(crate) async fn find_node_doc_id(
     txn: &ConfigApplyTxn<'_>,
@@ -248,17 +308,19 @@ pub(crate) async fn find_node_doc_id(
         use gents_protocol::document_query::{fields::node as fields, Filter, Query, Selection};
         Query::select(Selection::doc_id())
             .filter(Filter::eq(fields::NODE_DID, node_did))
-            .limit(1)
+            .limit(2)
             .render()
     };
     let response = txn.run(&rendered).await?;
-    Ok(
-        gents_protocol::graphql::graphql_rows_from_response(&response, "Node")
-            .first()
-            .and_then(|row| row.get("_docID"))
+    let rows = gents_protocol::graphql::graphql_rows_from_response(&response, "Node");
+    Ok(match rows.as_slice() {
+        [row] => row
+            .get("_docID")
             .and_then(serde_json::Value::as_str)
+            .filter(|id| !id.is_empty())
             .map(str::to_owned),
-    )
+        _ => None,
+    })
 }
 
 /// The runtime obtains this physical Node binding through its own native read
@@ -736,7 +798,7 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
             &agent_did,
         )
         .await?
-        .context("created Agent disappeared during configuration publication")?;
+        .context("only an administrator of the Node adds an Agent to it")?;
         if let Some(context_id) = agent["context_id"].as_str() {
             let (context_doc, context) = read::read_record_scoped(
                 txn,

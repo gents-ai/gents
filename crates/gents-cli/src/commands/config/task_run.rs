@@ -285,11 +285,11 @@ mod tests {
         let source = fixture(true, true, None, None).await?;
         source.admit(authored_input()).await?;
         let access = ConfigAccess::Graphql(source.graphql.clone());
-        let mut row = serde_json::to_value(
-            lookup_request_by_retry_key(&access, &source.node_did, "manual-fire")
-                .await?
-                .context("admitted Task request")?,
-        )?;
+        let admitted = lookup_request_by_retry_key(&access, &source.node_did, "manual-fire")
+            .await?
+            .context("admitted Task request")?;
+        let mut row = serde_json::to_value(&admitted)?;
+        row["_docID"] = json!(admitted.doc_id);
         // The durable row is genuine; a reader that alters its signed input in
         // transit must not be believed.
         row["input"]["cwd"] = json!("/forged-workspace");

@@ -340,17 +340,25 @@ impl PluginTool {
     }
 
     /// One call through the rounds a tool call drives, inside the tool call
-    /// that asked for it: the plugin's `writes` commit with that call's row.
-    /// An output that is only a request the host did not serve is an error
-    /// naming the service and the call that serves it, never the plugin's
-    /// result; a result that carries a request-shaped field is returned with
-    /// a note saying that field was not served.
+    /// that asked for it: both the plugin's execution receipt and any deferred
+    /// `writes` commit on that call's row, so one physical tool call holds at
+    /// most one plugin run. An output that is only a request the host did not
+    /// serve is an error naming the service and the call that serves it, never
+    /// the plugin's result; a result that carries a request-shaped field is
+    /// returned with a note saying that field was not served.
     pub(crate) async fn run_once(
         &self,
         input: serde_json::Value,
         context: &ToolCallEnvelope,
     ) -> Result<(serde_json::Value, Option<String>, Option<String>)> {
         let invoked = self.invoke(input, context).await;
+        let live_output = context.runtime().and_then(|runtime| runtime.live_output);
+        if let Some(writer) = &live_output {
+            writer
+                .record_plugin_receipt(invoked.receipt)
+                .await
+                .map_err(|error| anyhow::anyhow!("plugin execution receipt rejected: {error}"))?;
+        }
         let (output, binding_note) = invoked.result.map_err(|error| match error {
             ToolError::ToolCallError(error) => anyhow::anyhow!("{error}"),
             other => anyhow::anyhow!("{other}"),
@@ -366,9 +374,7 @@ impl PluginTool {
             None => None,
         };
         if let Some(writes) = invoked.deferred_writes {
-            context
-                .runtime()
-                .and_then(|runtime| runtime.live_output)
+            live_output
                 .context("plugin writes commit with a persisted tool call")?
                 .record_deferred_writes(writes)
                 .await

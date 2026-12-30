@@ -63,11 +63,13 @@ def configurationValid (hidesOthers scriptSelected hidesGateway : Bool) : Bool :
 /-- The tools hidden by default once `script` can reach them.
 
 Decision (owner): hide platform, datastore, search, messaging, and pack tools
-by default once `script` is wired, leaving only the 9 core direct Turn-0 tools
-(`list_files`, `read`, `write`, `edit`, `bash`, `agent`, `process`, `script`,
-`load_skill`) on the provider's direct tool list. `list_files` stays direct
-alongside `read`/`write`/`edit` so agents still have workspace directory
-discovery on Turn 0 when shell execution (`bash`/`process`) is disabled. Hidden
+by default once `script` is wired, leaving only the 10 core direct Turn-0 tools
+(`list_files`, `read`, `write`, `edit`, `bash`, `agent`, `process`, `ask`,
+`script`, `load_skill`) on the provider's direct tool list. `list_files` stays
+direct alongside `read`/`write`/`edit` so agents still have workspace directory
+discovery on Turn 0 when shell execution (`bash`/`process`) is disabled. `ask`
+stays direct because every managed Agent has it whatever packs are wired, so
+it never changes the Turn-0 list between agents or wirings. Hidden
 tools remain on the granted surface and are discovered and composed through
 `script`; an operator can hoist any of them directly by removing it from
 `hidden_tool_names` (`wiring_keeps_the_operator_choice`), and without `script`
@@ -75,7 +77,7 @@ every granted tool is shown directly (`nothing_hidden_without_script`). -/
 def defaultHidden (name : String) : Bool :=
   [ "config", "grep", "glob",
     "db",
-    "sessions", "goal", "mailbox", "memory", "external_import",
+    "sessions", "goal", "memory", "external_import",
     "web_search", "web_fetch", "web_crawl", "browser_exec",
     "charts", "data_tables" ].contains name
 
@@ -106,11 +108,13 @@ def listedAfterWiring
 theorem defaults_are_not_gateways :
     ([ "config", "grep", "glob",
        "db",
-       "sessions", "goal", "mailbox", "memory",
+       "sessions", "goal", "memory",
        "web_search", "web_fetch", "web_crawl", "browser_exec",
        "charts", "data_tables" ].all fun name =>
         defaultHidden name && !isGateway name)
       = true := by decide
+
+theorem ask_is_shown_directly : defaultHidden "ask" = false := by decide
 
 theorem default_hidden_plugin_never_gateway (name : String) (h : isGateway name = true) :
     defaultHiddenPlugin name = false := by

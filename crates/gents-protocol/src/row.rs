@@ -14,7 +14,7 @@ use crate::request_lifecycle::RequestLifecycleState;
 mod agent_request;
 pub use agent_request::{
     normalize_optional_string, validate_agent_request, AgentRequest, AgentRequestRowError,
-    ExecutedInferenceBinding, ExecutedInferenceSettings, AGENT_REQUEST_FIELDS,
+    ExecutedInferenceBinding, ExecutedInferenceSettings, FiledSession, AGENT_REQUEST_FIELDS,
 };
 
 pub use crate::node_readiness::{
@@ -123,6 +123,8 @@ pub struct AgentRequestRow {
     pub session_id: Option<String>,
     #[serde(default)]
     pub session_doc_id: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub filed_under: Option<FiledSession>,
     #[serde(default)]
     pub agent_doc_id: Option<String>,
     #[serde(default)]
@@ -151,6 +153,8 @@ pub struct AgentRequestRow {
     pub input: Option<crate::request_input::RequestInput>,
     #[serde(default)]
     pub lifecycle_state: Option<RequestLifecycleState>,
+    #[serde(default, skip_serializing)]
+    pub relationships_pending: Option<bool>,
     #[serde(default)]
     pub backend_id: Option<String>,
     #[serde(default)]
@@ -273,48 +277,41 @@ impl AgentRequestRow {
     }
 }
 
-pub const MAILBOX_COLLECTION: &str = "MailboxItem";
-
-/// Replicated envelope for human attention. Clients render this row without
-/// hydrating the referenced transcript or domain document.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct MailboxItemRow {
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionRow {
     #[serde(rename = "_docID")]
     pub doc_id: String,
-    pub item_key: String,
-    pub requester_did: String,
+    pub question_key: String,
     pub node_did: String,
+    pub asker_did: String,
+    pub addressee_did: String,
     pub status: String,
-    pub kind: String,
-    pub action: String,
     pub title: String,
-    #[serde(default)]
-    pub summary: Option<String>,
-    #[serde(default)]
-    pub payload: Option<String>,
-    pub source_kind: String,
-    pub source_id: String,
+    pub question: String,
     #[serde(default)]
     pub session_id: Option<String>,
     #[serde(default)]
     pub request_id: Option<String>,
     #[serde(default)]
-    pub cause_doc_id: Option<String>,
-    pub target_node_did: String,
-    pub target_agent_did: String,
-    #[serde(default)]
-    pub expected_collection: Option<String>,
-    #[serde(default)]
-    pub parent_item_id: Option<String>,
-    #[serde(default)]
-    pub deadline_at: Option<String>,
+    pub reply_agent_did: Option<String>,
     pub created_at: String,
     #[serde(default)]
     pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionAnswerRow {
+    #[serde(rename = "_docID")]
+    pub doc_id: String,
+    #[serde(rename = "_questionID", default)]
+    pub question_id: Option<String>,
+    pub question_doc_id: String,
+    pub answerer_did: String,
+    pub answer: String,
+    pub question_hash: String,
     #[serde(default)]
-    pub resolved_at: Option<String>,
-    #[serde(default)]
-    pub resolved_doc_id: Option<String>,
+    pub reply_request_doc_id: Option<String>,
+    pub created_at: String,
 }
 
 // AgentMessage has no row type: `output::TranscriptMessage` is the single

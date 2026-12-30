@@ -22,6 +22,7 @@ import {
   scopeText,
   shortDid,
 } from "./parts";
+import { useTimeFormat } from "@/ui/lib/times";
 
 /* access that ends within this long is worth a look */
 const SOON_MS = 7 * DAY_SECONDS * 1000;
@@ -123,6 +124,7 @@ export function MemberRow({
 
 /* until when access lasts, in warning colour once it ends within a week */
 function Lease({ ends }: { ends: string | null }) {
+  useTimeFormat();
   const now = useMinute();
   if (ends === null) return <span>Doesn't lapse</span>;
   const left = Date.parse(ends) - now;

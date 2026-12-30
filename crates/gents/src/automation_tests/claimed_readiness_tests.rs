@@ -217,7 +217,11 @@ async fn install_claim_with_terminal(
     access
         .write(
             "goal.claimed_readiness_test_parent",
-            &request.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                &request.graphql_mutation().unwrap(),
+            )
+            .await,
         )
         .await
         .unwrap();
@@ -347,80 +351,6 @@ async fn publish_readiness(
     )
     .await
     .unwrap();
-}
-
-#[nuclei::test]
-async fn required_question_holds_the_claim_until_its_native_item_is_acted() {
-    let mut before = active_claim();
-    before["infrastructure_retries"] = json!(0);
-    before["last_failure"] = Value::Null;
-    let db = trial_store("required-question-continuation").await;
-    let goal = install_claim_with_terminal(&db, &before, "completed").await;
-    let parent = goal.last_continued_from_request_id.as_deref().unwrap();
-    let (controller, status, _status_owner) = source(&db).await;
-    publish_readiness(&db, "ready", &status, true, true).await;
-    let payload = json!({"version":2,"prompt":"Choose the next step","options":[
-        {"id":"small","label":"Small change"},{"id":"broad","label":"Broader change"}
-    ]})
-    .to_string();
-    let did = escape_graphql_string(db.node_identity.did());
-    let session = escape_graphql_string(SESSION);
-    let behavior = escape_graphql_string(&selected_agent(&db).await);
-    // The Agent asks its own session's requester, which is the Agent here.
-    let agent = agent_access(&db).await;
-    let response = agent
-        .write(
-            "test.goal.required_question",
-            &format!(
-                r#"mutation {{ create_MailboxItem(input: {{
-            item_key: "required-question", requester_did: "{behavior}", node_did: "{did}",
-            status: "open", kind: "ask", action: "start_request", title: "Next step",
-            payload: "{}", source_kind: "agent", source_id: "required-question-source",
-            session_id: "{session}", request_id: "{}", target_node_did: "{did}",
-            target_agent_did: "{behavior}", created_at: "2020-01-02T00:00:00Z"
-        }}) {{ _docID }} }}"#,
-                escape_graphql_string(&payload),
-                escape_graphql_string(parent),
-            ),
-        )
-        .await
-        .unwrap();
-    let item_id = gents_store::graphql::created_doc_id(&response, "MailboxItem").unwrap();
-    for _ in 0..2 {
-        assert!(controller
-            .build_intent(
-                &identity::Did::new(selected_agent(&db).await).unwrap(),
-                load_goal(&db).await
-            )
-            .await
-            .unwrap()
-            .is_none());
-        assert_eq!(child_count(&db, &goal, parent).await, 0);
-        assert_eq!(recovery_projection(&load_goal(&db).await), before);
-    }
-    agent.write("test.goal.acted_question", &format!(
-        r#"mutation {{ update_MailboxItem(filter: {{_docID: {{_eq: "{}"}}}},
-            input: {{status: "acted", resolved_doc_id: "accepted-answer", resolved_at: "2030-01-01T00:00:00Z"}}) {{_docID}} }}"#,
-        escape_graphql_string(&item_id),
-    )).await.unwrap();
-    assert!(controller
-        .build_intent(
-            &identity::Did::new(selected_agent(&db).await).unwrap(),
-            load_goal(&db).await
-        )
-        .await
-        .unwrap()
-        .is_some());
-    assert_eq!(child_count(&db, &goal, parent).await, 1);
-    assert!(controller
-        .build_intent(
-            &identity::Did::new(selected_agent(&db).await).unwrap(),
-            load_goal(&db).await
-        )
-        .await
-        .unwrap()
-        .is_none());
-    assert_eq!(child_count(&db, &goal, parent).await, 1);
 }
 
 #[nuclei::test]
@@ -699,7 +629,7 @@ async fn unclaimed_goal_follows_live_reconcile_status_and_modeled_readiness() {
                 "attempt":1, "call_state":"completed", "backend_id":"readiness-backend"});
             let response = txn.execute_with_variables(
                 "mutation($input: InferenceCallMutationInputArg!) {create_InferenceCall(input: $input) {_docID}}",
-                &json!({"input":input}),
+                &gents_store::test_support::filed_under(&input, session_doc),
             ).await?;
             let doc = gents_store::graphql::created_doc_id(&response, "InferenceCall")?;
             txn.add_resource_relationship("InferenceCall", &doc, "parent", "sessions", session_doc).await?;

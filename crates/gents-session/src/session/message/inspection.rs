@@ -6,6 +6,7 @@ use defra_node::Node as EmbeddedNode;
 use gents_protocol::message::{AssistantContent, Message, UserContent};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
+use gents_protocol::session::FILED_UNDER_SELECTION;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -22,6 +23,16 @@ use gents_store::graphql::escape_graphql_string;
 const TEXT_CHARS: usize = 8_000;
 pub const TOOL_PREVIEW_CHARS: usize = 240;
 const STATUS_LIMIT: usize = 20;
+const RUNNING_NEXT_HINT: &str =
+    "end your turn — the reply is delivered automatically as a message when finished; do not sleep-poll";
+
+fn request_is_in_flight(request: Option<&Value>) -> bool {
+    request
+        .and_then(|req| req.get("lifecycle_state"))
+        .and_then(Value::as_str)
+        .and_then(|state| RequestLifecycleState::parse(state).ok())
+        .is_some_and(|parsed| !parsed.is_terminal())
+}
 
 /// The one answer for a request id that cannot be read without a session:
 /// unknown, owned by another requester, belonging to the calling session, or
@@ -236,7 +247,7 @@ async fn request_row(
     scope: &str,
     doc_id: &str,
 ) -> Result<Option<AgentRequestRow>> {
-    let response = txn.execute(&format!("{{AgentRequest(filter: {{{scope}, _docID: {{_eq: {}}}}}, limit: 1) {{_docID request_id lifecycle_state failure_reason created_at claimed_at terminalized_at request_hop}}}}", quoted(doc_id))).await?;
+    let response = txn.execute(&format!("{{AgentRequest(filter: {{{scope}, _docID: {{_eq: {}}}}}, limit: 1) {{_docID request_id lifecycle_state failure_reason created_at claimed_at terminalized_at request_hop caused_by_parent_tool_call_doc_id}}}}", quoted(doc_id))).await?;
     rows(&response, "AgentRequest")?
         .into_iter()
         .next()
@@ -247,16 +258,58 @@ async fn request_row(
 
 async fn request_row_by_request_id(
     txn: &ConfigApplyTxn<'_>,
-    scope: &str,
+    filed_scope: &str,
     request_id: &str,
 ) -> Result<Option<AgentRequestRow>> {
-    let response = txn.execute(&format!("{{AgentRequest(filter: {{{scope}, request_id: {{_eq: {}}}}}, limit: 1) {{_docID request_id lifecycle_state failure_reason created_at claimed_at terminalized_at request_hop}}}}", quoted(request_id))).await?;
+    let response = txn.execute(&format!("{{AgentRequest(filter: {{{filed_scope}, request_id: {{_eq: {}}}}}, limit: 1) {{_docID request_id lifecycle_state failure_reason created_at claimed_at terminalized_at request_hop caused_by_parent_tool_call_doc_id}}}}", quoted(request_id))).await?;
     rows(&response, "AgentRequest")?
         .into_iter()
         .next()
         .map(serde_json::from_value)
         .transpose()
         .context("decoding inspected request")
+}
+
+/// Whether `caller`'s session currently has an outstanding direct
+/// session-message (`agent`) background `AgentToolCall` awaiting `request` —
+/// i.e. completion of `request` will actually wake `caller`'s session
+/// automatically (excluding workflow plugin jobs, which wake the job driver).
+async fn caller_has_outstanding_background_call(
+    txn: &ConfigApplyTxn<'_>,
+    caller: &gents_protocol::row::AgentRequest,
+    request: Option<&AgentRequestRow>,
+) -> Result<bool> {
+    let Some(tool_call_doc_id) = request
+        .and_then(|row| row.caused_by_parent_tool_call_doc_id.as_deref())
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+    else {
+        return Ok(false);
+    };
+    use gents_protocol::document_query::{
+        fields::agent_tool_call as fields, session_scope, Filter, Query, Selection,
+    };
+    let rendered = Query::select(Selection::<fields::Doc>::owned("_docID"))
+        .filter(session_scope(
+            &caller.node_did,
+            &caller.session_id,
+            caller.requester_did.as_deref(),
+        ))
+        .filter(Filter::eq(fields::DOC_ID, tool_call_doc_id))
+        .filter(Filter::eq(
+            fields::TOOL_NAME,
+            gents_protocol::tool_names::AGENT_TOOL_NAME,
+        ))
+        .filter(Filter::eq(fields::AWAIT_MODE, "background"))
+        .filter(Filter::is_null(fields::SPAWNED_BY_TOOL_CALL_DOC_ID))
+        .filter(Filter::any_of(
+            fields::LIFECYCLE_STATE,
+            ["pending", "running"],
+        ))
+        .limit(1)
+        .render();
+    let response = txn.run(&rendered).await?;
+    Ok(!rows(&response, "AgentToolCall")?.is_empty())
 }
 
 fn request_summary(row: &AgentRequestRow) -> Value {
@@ -322,7 +375,7 @@ async fn messages(
     args: &AgentSessionReadArgs,
     request_doc_id: Option<&str>,
 ) -> Result<Value> {
-    let scope = gents_protocol::session::session_scope_filter(
+    let scope = gents_protocol::session::filed_session_scope_filter(
         &target.node_did,
         &target.session_id,
         target.requester_did.as_deref(),
@@ -664,13 +717,14 @@ pub async fn read_session(
     let access = ConfigAccess::local_as(node.clone(), identity);
     let response = access
         .execute(&format!(
-            "{{AgentRequest(filter: {{node_did: {{_eq: {}}}, request_id: {{_eq: {}}}, requester_did: {{_eq: {}}}}}, limit: 2) {{session_id}}}}",
+            "{{AgentRequest(filter: {{node_did: {{_eq: {}}}, request_id: {{_eq: {}}}, requester_did: {{_eq: {}}}}}) {{{FILED_UNDER_SELECTION}}}}}",
             quoted(&caller.node_did),
             quoted(request_id),
             quoted(&caller.agent_did),
         ))
         .await?;
-    let owners = rows(&response, "AgentRequest")?;
+    let mut owners = rows(&response, "AgentRequest")?;
+    owners.retain(gents_protocol::session::filed_under_named_session);
     let (owner_match, session_id) = match owners.as_slice() {
         [] => (OwnerMatch::Zero, String::new()),
         [row] => (
@@ -756,7 +810,7 @@ pub async fn agent_session_read(
         let args = args.clone();
         let observation_started_at = observation_started_at.clone();
         Box::pin(async move {
-            let scope = gents_protocol::session::session_scope_filter(&target.node_did, &target.session_id, target.requester_did.as_deref());
+            let scope = gents_protocol::session::filed_session_scope_filter(&target.node_did, &target.session_id, target.requester_did.as_deref());
             let response = {
                 use gents_protocol::document_query::{
                     fields::agent_session::Doc as AgentSession, session_scope, Query, Selection,
@@ -784,14 +838,14 @@ pub async fn agent_session_read(
                 .as_deref()
                 .map(str::trim)
                 .filter(|id| !id.is_empty());
-            let (request, message_request_doc_id, request_missing) = if let Some(req_id) = requested_id {
+            let (request, inspected_row, message_request_doc_id, request_missing) = if let Some(req_id) = requested_id {
                 match request_row_by_request_id(txn, &scope, req_id).await? {
-                    Some(row) => (
-                        Some(request_summary(&row)),
-                        row.doc_id.clone(),
-                        false,
-                    ),
-                    None => (None, None, true),
+                    Some(row) => {
+                        let summary = request_summary(&row);
+                        let doc_id = row.doc_id.clone();
+                        (Some(summary), Some(row), doc_id, false)
+                    }
+                    None => (None, None, None, true),
                 }
             } else {
                 let unobserved = if active.is_none() {
@@ -802,15 +856,32 @@ pub async fn agent_session_read(
                 } else { None };
                 let latest = crate::session::load_latest_request_in_txn(txn, &target.node_did, &target.session_id, Some(target.requester_did.as_deref())).await?;
                 let doc_id = active.as_ref().and_then(|row| row.doc_id.as_deref()).or_else(|| latest.as_ref().map(|head| head.observed.request_doc_id.as_str()));
-                let request = match unobserved {
-                    Some(observed) => Some(json!({"request_id": observed.request_id, "lifecycle_state": observed.lifecycle_state, "available": false})),
-                    None => match doc_id { Some(id) => request_row(txn, &scope, id).await?.map(|row| request_summary(&row)), None => None },
+                let (request, inspected_row) = match unobserved {
+                    Some(observed) => (
+                        Some(json!({"request_id": observed.request_id, "lifecycle_state": observed.lifecycle_state, "available": false})),
+                        None,
+                    ),
+                    None => match doc_id {
+                        Some(id) => match request_row(txn, &scope, id).await? {
+                            Some(row) => (Some(request_summary(&row)), Some(row)),
+                            None => (None, None),
+                        },
+                        None => (None, None),
+                    },
                 };
-                (request, None, false)
+                (request, inspected_row, None, false)
             };
             let mut result = json!({"ok": true, "session_id": target.session_id, "stopped_at": session.stopped_at, "view": args.view, "request": request});
+            let mut in_flight = request_is_in_flight(result.get("request"));
             if args.view == ReadView::Status {
-                result["tools_in_flight"] = tools_in_flight(txn, &scope).await?;
+                let tools_running = tools_in_flight(txn, &scope).await?;
+                if tools_running["items"]
+                    .as_array()
+                    .is_some_and(|items| !items.is_empty())
+                {
+                    in_flight = true;
+                }
+                result["tools_in_flight"] = tools_running;
                 result["queued_steering"] = queued_steering(txn, &scope).await?;
                 result["goal"] = match goals.session_goal_in_txn(txn, &target.node_did, &target.session_id).await? {
                     Some(goal) => { let (objective, truncated) = bounded(&goal.objective, TOOL_PREVIEW_CHARS); json!({"goal_id": goal.goal_id, "status": goal.status, "objective": objective, "objective_truncated": truncated, "tokens_used": goal.tokens_used, "token_budget": goal.token_budget, "active_time_seconds": goal.active_time_seconds}) },
@@ -821,6 +892,11 @@ pub async fn agent_session_read(
                 result["messages"] = json!({"items": [], "next_cursor": null});
             } else {
                 result["messages"] = messages(txn, &target, &args, message_request_doc_id.as_deref()).await?;
+            }
+            if in_flight
+                && caller_has_outstanding_background_call(txn, caller, inspected_row.as_ref()).await?
+            {
+                result["next"] = json!(RUNNING_NEXT_HINT);
             }
             Ok(result)
         })
@@ -1003,5 +1079,37 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("cursor belongs to another session"));
+    }
+
+    #[test]
+    fn request_in_flight_classification_matches_lifecycle_states() {
+        for state in [
+            "workspaceBindingPending",
+            "pending",
+            "claimed",
+            "processing",
+            "waitingForBackend",
+            "resumingBackend",
+        ] {
+            assert!(
+                request_is_in_flight(Some(&json!({"lifecycle_state": state}))),
+                "expected in-flight for {state}"
+            );
+        }
+        for state in [
+            "completed",
+            "failed",
+            "superseded",
+            "dead",
+            "interrupted",
+            "running",
+        ] {
+            assert!(
+                !request_is_in_flight(Some(&json!({"lifecycle_state": state}))),
+                "expected non-in-flight for {state}"
+            );
+        }
+        assert!(!request_is_in_flight(None));
+        assert!(!request_is_in_flight(Some(&Value::Null)));
     }
 }

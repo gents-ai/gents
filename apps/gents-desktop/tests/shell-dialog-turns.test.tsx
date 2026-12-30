@@ -108,14 +108,6 @@ vi.mock("@/ui/screens/Markdown", () => ({
   Markdown: ({ children }: { children: string }) => <div>{children}</div>,
 }));
 vi.mock("@/ui/screens/BehaviorPicker", () => ({ AgentPicker: () => null }));
-vi.stubGlobal(
-  "IntersectionObserver",
-  class {
-    observe() {}
-    disconnect() {}
-  },
-);
-
 import { AppShell } from "@/ui/app/AppShell";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
 import { SessionScreen } from "@/ui/screens/SessionScreen";

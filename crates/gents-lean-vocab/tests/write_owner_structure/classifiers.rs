@@ -1,7 +1,7 @@
 use super::owner_errors::OWNER_MODULES;
 use super::support::{
-    cfg_test, derives_error, item_cfg_test, macro_expressions, owned_by, parse_production,
-    path_name, production_sources, repo_root, toml_file,
+    cfg_test, derives_error, item_cfg_test, macro_expressions, owned_by, path_name, repo_root,
+    toml_file, with_inventory,
 };
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -41,6 +41,7 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-loop/src/loop_stream/aggregate_budget.rs", &["aggregate_token_budget_exhaustion_message"]),
     ("crates/gents-loop/src/loop_stream/contract.rs", &["ProviderConfigurationGuardError::in_chain", "ReplayEvidenceViolation::in_chain"]),
     ("crates/gents-loop/src/rendered_request/transport.rs", &["TransportError::capture_failure_kind_in"]),
+    ("crates/gents-observe/src/observe/trace_export.rs", &["selected_tool_lookup_error"]),
     ("crates/gents-p2p/src/p2p_reconcile/enrollment_store/projection.rs", &["EnrollmentDecisionRefusal::in_chain"]),
     ("crates/gents-p2p/src/p2p_reconcile/trait_def.rs", &["RemoteP2pAdminError::in_error"]),
     ("crates/gents-pack/src/pack/inference.rs", &["SlotBindingError::incompatible_plugin_slot"]),
@@ -76,6 +77,7 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-session/src/session/prune_entries.rs", &["InvalidPruneCursor::occurs_in", "InvalidPruneSourceVersions::occurs_in", "PruneBelowReclaimFloor::occurs_in", "PruneIntegrityConflict::occurs_in", "StalePruneGeneration::occurs_in"]),
     ("crates/gents-store/src/config_client/error.rs", &["RerunRequest::note_in"]),
     ("crates/gents-store/src/config_client/retry.rs", &["access_owner"]),
+    ("crates/gents-store/src/config_client/runtime_route.rs", &["is_runtime_route_error"]),
     ("crates/gents-store/src/config_client/schema_gate.rs", &["SchemaChangeError::refused_in"]),
     ("crates/gents-store/src/config_client/schema_install.rs", &["install_error_in", "schema_install_mismatch"]),
     ("crates/gents-store/src/config_client/txn/runtime_actor_authority.rs", &["is_runtime_actor_authority_error"]),
@@ -132,7 +134,7 @@ const ADAPTER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-observe/src/observe/trace_export.rs", &["looks_like_deadline_or_inference_failure"]),
     ("crates/gents-pack/src/plugin/http_calls.rs", &["InternalAddress::in_chain"]),
     ("crates/gents-pack/src/plugin/store.rs", &["is_not_found"]),
-    ("crates/gents-protocol/src/database_error.rs", &["is_create_refusal_message", "is_node_access_refusal_message", "is_source_projection_refusal_message"]),
+    ("crates/gents-protocol/src/database_error.rs", &["is_authorization_expired_message", "is_create_refusal_message", "is_node_access_refusal_message", "is_source_projection_refusal_message"]),
     ("crates/gents-protocol/src/graphql/response.rs", &["is_collection_missing_error_message"]),
     ("crates/gents-protocol/src/graphql/transport.rs", &["graphql_transport_source"]),
     ("crates/gents-protocol/src/node_readiness.rs", &["is_behavior_unavailable_rejection", "unavailable_rejection_reason"]),
@@ -547,7 +549,7 @@ fn in_owner_module(path: &str) -> bool {
 }
 
 impl DeclaredErrors {
-    fn of(sources: &[(String, syn::File)], external: &BTreeSet<String>) -> Self {
+    fn of(sources: &[(&str, &syn::File)], external: &BTreeSet<String>) -> Self {
         let mut declared = Self {
             external: external.clone(),
             ..Self::default()
@@ -566,7 +568,7 @@ impl DeclaredErrors {
                 if exported {
                     declared
                         .exported
-                        .entry(path.clone())
+                        .entry((*path).to_owned())
                         .or_default()
                         .insert(name);
                 }
@@ -1050,7 +1052,7 @@ impl ClassifierFindings {
 }
 
 fn classifier_findings(
-    sources: &[(String, syn::File)],
+    sources: &[(&str, &syn::File)],
     external: &BTreeSet<String>,
 ) -> (ClassifierFindings, ClassifierFindings) {
     let declared = DeclaredErrors::of(sources, external);
@@ -1065,11 +1067,8 @@ fn classifier_findings(
 }
 
 fn production_classifier_findings() -> (ClassifierFindings, ClassifierFindings) {
-    let root = repo_root();
-    classifier_findings(
-        &parse_production(&root, production_sources(&root)),
-        &external_crates(&root),
-    )
+    let external = external_crates(&repo_root());
+    with_inventory(move |inventory| classifier_findings(&inventory.production(), &external))
 }
 
 /// A production site that classifies an error by its concrete type (a
@@ -1123,8 +1122,12 @@ fn snippet_findings(files: &[(&str, &str)]) -> (ClassifierFindings, ClassifierFi
         .map(|(path, source)| {
             let syntax = syn::parse_file(source)
                 .unwrap_or_else(|error| panic!("parse snippet {source}: {error}"));
-            (path.to_string(), syntax)
+            (*path, syntax)
         })
+        .collect::<Vec<_>>();
+    let sources = sources
+        .iter()
+        .map(|(path, syntax)| (*path, syntax))
         .collect::<Vec<_>>();
     let external: BTreeSet<String> = ["std", "serde_json"].map(str::to_string).into();
     classifier_findings(&sources, &external)

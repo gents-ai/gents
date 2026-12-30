@@ -39,7 +39,7 @@ pub async fn load_session_context_details(
     let calls = access
         .read_view(&AccountingCalls(
             InferenceCalls::new(node_did)
-                .context_call(request_id)
+                .context_call(session_id, request_id)
                 .call_id(call_id),
         ))
         .await?;
@@ -117,7 +117,9 @@ pub(super) async fn load_session_request_context_history(
         });
     let mut messages = gents_session::views::transcript::MessageRows::new(scope);
     messages.request_doc_ids = Some(request_doc_ids.to_vec());
-    let calls = AccountingCalls(InferenceCalls::new(node_did).contexts(request_doc_ids.to_vec()));
+    let calls = AccountingCalls(
+        InferenceCalls::new(node_did).contexts(session_id, request_doc_ids.to_vec()),
+    );
     let (messages, calls) = gents_store::views::read_views(
         access,
         &(
@@ -853,15 +855,24 @@ mod tests {
         operation: &'static str,
         rows: Vec<(&'static str, serde_json::Value)>,
     ) {
+        let mut filed = Vec::with_capacity(rows.len());
+        for (collection, input) in rows {
+            let mutation = format!(
+                "mutation($input: {collection}MutationInputArg!) {{ create_{collection}(input: $input) {{ _docID }} }}"
+            );
+            let variables = gents_store::test_support::filed_create_variables(
+                node,
+                &mutation,
+                serde_json::json!({"input": input}),
+            )
+            .await;
+            filed.push((mutation, variables));
+        }
         ConfigAccess::transact_local_write(node, None, operation, |txn| {
-            let rows = rows.clone();
+            let filed = filed.clone();
             Box::pin(async move {
-                for (collection, input) in rows {
-                    let mutation = format!(
-                        "mutation($input: {collection}MutationInputArg!) {{ create_{collection}(input: $input) {{ _docID }} }}"
-                    );
-                    txn.execute_with_variables(&mutation, &serde_json::json!({"input": input}))
-                        .await?;
+                for (mutation, variables) in filed {
+                    txn.execute_with_variables(&mutation, &variables).await?;
                 }
                 Ok::<_, anyhow::Error>(())
             })
@@ -961,7 +972,7 @@ mod tests {
             rows.push(scope.agent_message(request, start + 1, queued_at));
             for seq in 1..=32 {
                 rows.push(("InferenceCall", serde_json::json!({
-                    "node_did": reader, "call_kind": "inference", "call_state": "failed",
+                    "node_did": reader, "session_id": "session", "call_kind": "inference", "call_state": "failed",
                     "call_id": format!("{request}-{seq}"), "call_seq": seq, "queued_at": queued_at,
                     "request_id": request, "request_doc_id": request, "failure_reason": reason,
                     "context_accounting_json": request_context_tests::accounting_json(seq),
@@ -1009,7 +1020,7 @@ mod tests {
             rows.push((
                 "InferenceCall",
                 serde_json::json!({
-                    "node_did": reader, "call_kind": "inference", "call_state": "running",
+                    "node_did": reader, "session_id": "session", "call_kind": "inference", "call_state": "running",
                     "call_id": doc, "call_seq": 1, "request_id": doc, "request_doc_id": doc,
                     "usage_completeness": usage, "context_accounting_json": accounting,
                 }),
@@ -1433,13 +1444,12 @@ mod tests {
 
         let session_resp = access
             .write(
-                "test.session_rows_pagination.session",
-                &format!(
+                "test.session_rows_pagination.session", &gents_store::test_support::filed_rows_as(&access, &format!(
                     r#"mutation {{ create_AgentSession(input: {{ node_did: "{}", session_id: "sess-page", requester_did: "{}", agent_did: "{}", created_at: "2026-10-30T10:00:00Z" }}) {{ _docID }} }}"#,
                     gents_store::graphql::escape_graphql_string(&node_did),
                     gents_store::graphql::escape_graphql_string(&requester),
                     gents_store::graphql::escape_graphql_string(&desktop.agent.agent_did),
-                ),
+                )).await,
             )
             .await
             .unwrap();
@@ -1453,13 +1463,12 @@ mod tests {
         ] {
             let resp = access
                 .write(
-                    "test.session_rows_pagination.request",
-                    &format!(
+                    "test.session_rows_pagination.request", &gents_store::test_support::filed_rows_as(&access, &format!(
                         r#"mutation {{ create_AgentRequest(input: {{ request_id: "{req_id}", purpose: "normal", node_did: "{}", requester_did: "{}", agent_did: "{}", session_id: "sess-page", content: "{req_id}", lifecycle_state: "completed", created_at: "{created_at}" }}) {{ _docID }} }}"#,
                         gents_store::graphql::escape_graphql_string(&node_did),
                         gents_store::graphql::escape_graphql_string(&requester),
                         gents_store::graphql::escape_graphql_string(&desktop.agent.agent_did),
-                    ),
+                    )).await,
                 )
                 .await
                 .unwrap();
@@ -1524,7 +1533,13 @@ mod tests {
             access
                 .write(
                     "test.session_rows_pagination.seed",
-                    &format!("mutation {{ create_{collection}(input: {literal}) {{ _docID }} }}"),
+                    &gents_store::test_support::filed_rows_as(
+                        &access,
+                        &format!(
+                            "mutation {{ create_{collection}(input: {literal}) {{ _docID }} }}"
+                        ),
+                    )
+                    .await,
                 )
                 .await
                 .unwrap();

@@ -696,7 +696,6 @@ async fn write_tools_register_under_declared_names() {
     let surface = config_for_selected_surface(
         &runtime.node_did,
         vec![gents_documents::SurfaceToolDecl::Create(WriteToolDecl {
-            notification: None,
             tool_name: "request_action".to_string(),
             collection: "ActionRequest".to_string(),
             description: "Request an action".to_string(),
@@ -742,7 +741,6 @@ async fn write_tool_whose_count_field_resolves_no_schema_is_refused_at_registrat
     let surface = config_for_selected_surface(
         &runtime.node_did,
         vec![gents_documents::SurfaceToolDecl::Create(WriteToolDecl {
-            notification: None,
             tool_name: "record_tally".to_string(),
             collection: "Tally".to_string(),
             description: "Record one tally".to_string(),
@@ -819,29 +817,10 @@ fn plugin_only_bindings_are_captured_for_trigger_execution() {
 }
 
 #[nuclei::test]
-async fn mailbox_surface_registers_stamped_tool_and_captures_owner_lineage() {
-    let (db, runtime) = selected_surface_runtime().await;
-    let node = db.node.clone();
-
-    let granted = config_for_selected_surface(
-        &runtime.node_did,
-        vec![gents_documents::SurfaceToolDecl::Create(
-            gents_documents::mailbox_write_decl::canonical_mailbox_write_decl(),
-        )],
-    )
-    .resolve(&node, &runtime.node_did, &crate::plugin_host::NoPluginHost)
-    .await
-    .unwrap();
-    assert!(granted
-        .tool_names()
-        .contains(&gents_documents::mailbox_write_decl::MAILBOX_TOOL_NAME.to_string()));
-    assert!(granted.source_fill_fields().contains("requester_did"));
-    let built = granted.build_tools(&runtime).await.unwrap();
-    assert!(built
-        .iter()
-        .any(|tool| tool.name() == gents_documents::mailbox_write_decl::MAILBOX_TOOL_NAME));
-
-    let without_grant = AgentToolSurfaceConfig::meta_only()
+async fn ask_is_registered_without_a_datastore_surface() {
+    use gents_protocol::tool_names::ASK_TOOL_NAME;
+    let (_db, runtime) = selected_surface_runtime().await;
+    let surface = AgentToolSurfaceConfig::meta_only()
         .resolve(
             &runtime.node,
             &runtime.node_did,
@@ -849,10 +828,12 @@ async fn mailbox_surface_registers_stamped_tool_and_captures_owner_lineage() {
         )
         .await
         .unwrap();
-    assert!(!without_grant
-        .tool_names()
-        .contains(&gents_documents::mailbox_write_decl::MAILBOX_TOOL_NAME.to_string()));
-    assert!(!without_grant.source_fill_fields().contains("requester_did"));
+    assert!(surface.tool_names().contains(&ASK_TOOL_NAME.to_string()));
+    assert!(surface
+        .advertised_tool_names()
+        .contains(&ASK_TOOL_NAME.to_string()));
+    let built = surface.build_tools(&runtime).await.unwrap();
+    assert!(built.iter().any(|tool| tool.name() == ASK_TOOL_NAME));
 }
 
 #[nuclei::test]
@@ -970,6 +951,7 @@ fn document_tool_config_expands_linked_datastore_surfaces() {
         explanation.tool_names,
         vec![
             gents_protocol::tool_names::SESSION_HISTORY_TOOL_NAME,
+            gents_protocol::tool_names::ASK_TOOL_NAME,
             gents_protocol::tool_names::MEMORY_TOOL_NAME,
             "read_research_source"
         ]
@@ -984,7 +966,6 @@ fn malformed_write_tool_is_rejected_during_configuration() {
         "ops",
         ResolvedToolSelection {
             write_tools: vec![WriteToolDecl {
-                notification: None,
                 tool_name: "broken_tool".to_string(),
                 collection: "  ".to_string(),
                 description: String::new(),
@@ -1010,7 +991,6 @@ fn write_tool_colliding_with_builtin_is_rejected_during_configuration() {
         ResolvedToolSelection {
             enable_defra_query: false,
             write_tools: vec![WriteToolDecl {
-                notification: None,
                 tool_name: "context_budget".to_string(),
                 collection: "ActionRequest".to_string(),
                 description: String::new(),
@@ -2092,6 +2072,7 @@ fn flat_presentation_explanation_matches_selected_names_and_ceiling() {
         vec![
             name.clone(),
             gents_protocol::tool_names::SESSION_HISTORY_TOOL_NAME.to_string(),
+            gents_protocol::tool_names::ASK_TOOL_NAME.to_string(),
             gents_protocol::tool_names::MEMORY_TOOL_NAME.to_string(),
         ]
     );
@@ -2158,11 +2139,10 @@ async fn configured_command_output_caps_bound_bash_and_cli_results() {
     assert_eq!(truncation["total_bytes"], 100, "{bash}");
     assert_eq!(truncation["truncated"], true, "{bash}");
     assert_eq!(truncation["returned_bytes"], 10, "{bash}");
+    let bash_stdout = bash["stdout"].as_str().unwrap();
     assert!(
-        bash["stdout"]
-            .as_str()
-            .unwrap()
-            .starts_with(&format!("{:10}\n", "")),
+        bash_stdout.starts_with(&format!("{:5}\n\n[Output omitted: ", ""))
+            && bash_stdout.ends_with("    x"),
         "{bash}"
     );
 
@@ -2180,8 +2160,14 @@ async fn configured_command_output_caps_bound_bash_and_cli_results() {
         .split_once("\nstderr:")
         .unwrap()
         .0;
-    assert!(stdout.starts_with(&format!("{:12}\n", "")), "{cli}");
-    assert!(stdout.contains("first 12 of 100 bytes"), "{cli}");
+    assert!(
+        stdout.starts_with(&format!("{:6}\n\n[Output omitted: ", "")) && stdout.ends_with("     x"),
+        "{cli}"
+    );
+    assert!(
+        stdout.contains("88 of 100 bytes omitted (showing first 6 and last 6 bytes)"),
+        "{cli}"
+    );
 }
 
 #[test]

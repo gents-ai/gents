@@ -84,6 +84,7 @@ mod title;
 pub mod tla;
 
 /// Family types generated from `families.schema.json`, which Lean emits.
+#[cfg(not(test))]
 pub mod families {
     include!(concat!(env!("OUT_DIR"), "/families.rs"));
 }

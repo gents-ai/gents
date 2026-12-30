@@ -1120,8 +1120,10 @@ async fn claimed_publication_replay_keeps_its_hop_across_a_same_second_write() {
         .unwrap();
     execute(
         &fixture.agent_access(),
-        &format!(
-            r#"mutation {{ create_AgentRequest(input: {{
+        &gents_store::test_support::filed_rows_as(
+            &fixture.agent_access(),
+            &format!(
+                r#"mutation {{ create_AgentRequest(input: {{
             request_id: "background-completion-same-second", purpose: "normal",
             node_did: "{}", requester_did: "{}", agent_did: "{}",
             session_id: "{SESSION}", content: "later work", execution_origin: "scheduled",
@@ -1129,12 +1131,14 @@ async fn claimed_publication_replay_keeps_its_hop_across_a_same_second_write() {
             retry_count: 0, retry_root_request: "background-completion-same-second",
             request_hop: {}
         }}) {{ _docID }} }}"#,
-            escape_graphql_string(fixture.identity.did()),
-            escape_graphql_string(fixture.user.did()),
-            escape_graphql_string(fixture.agent.did()),
-            escape_graphql_string(child.created_at.as_deref().unwrap()),
-            child.request_hop.unwrap_or(0) + 5,
-        ),
+                escape_graphql_string(fixture.identity.did()),
+                escape_graphql_string(fixture.user.did()),
+                escape_graphql_string(fixture.agent.did()),
+                escape_graphql_string(child.created_at.as_deref().unwrap()),
+                child.request_hop.unwrap_or(0) + 5,
+            ),
+        )
+        .await,
     )
     .await;
     let replay = publish_claimed_continuation_with_identity(
@@ -1150,5 +1154,190 @@ async fn claimed_publication_replay_keeps_its_hop_across_a_same_second_write() {
     .expect("replay recovers the published continuation");
     assert!(!replay.created);
     assert_eq!(replay.request_id, first.request_id);
+    fixture.node.shutdown().await.expect("node shutdown");
+}
+
+async fn file_core_question(fixture: &Fixture, status: &str) -> String {
+    let access = gents_store::config_client::ConfigAccess::local_with_optional_agent_signer(
+        fixture.node.clone(),
+        identity::Did::new(fixture.agent.did()).unwrap(),
+        fixture.agent.managed_agent_signer(),
+    )
+    .unwrap();
+    let now = chrono::Utc::now().to_rfc3339();
+    let mutation = {
+        use gents_protocol::document_query::{
+            fields::question as fields, Create, Input, Selection,
+        };
+        Create::new(
+            Input::new()
+                .set(fields::QUESTION_KEY, "goal-question")
+                .set(fields::NODE_DID, &fixture.parent.node_did)
+                .set(fields::ASKER_DID, fixture.agent.did())
+                .set(fields::ADDRESSEE_DID, fixture.user.did())
+                .set(fields::STATUS, status)
+                .set(fields::TITLE, "Plan")
+                .set(
+                    fields::QUESTION,
+                    json!({"prompt": "Which plan?", "options": [
+                        {"id": "small", "label": "Small"},
+                        {"id": "large", "label": "Large"}
+                    ]})
+                    .to_string(),
+                )
+                .set(fields::SESSION_ID, &fixture.parent.session_id)
+                .set(fields::REQUEST_ID, &fixture.parent.request_id)
+                .set(fields::REPLY_AGENT_DID, &fixture.parent.agent_did)
+                .set(fields::CREATED_AT, &now)
+                .set(fields::UPDATED_AT, &now),
+        )
+        .returning(Selection::doc_id())
+        .render()
+    };
+    access
+        .transact_write("test.goal.question", |txn| {
+            let mutation = &mutation;
+            Box::pin(async move {
+                let value = txn.run(mutation).await?;
+                gents_store::graphql::created_doc_id(&value, gents_protocol::schemas::QUESTION_NAME)
+            })
+        })
+        .await
+        .unwrap()
+}
+
+#[nuclei::test]
+async fn goal_defers_publication_on_an_open_core_question() {
+    let before = claimed_goal_state();
+    for (status, publishes) in [("open", false), ("answered", true)] {
+        let fixture = Fixture::new(&before).await;
+        file_core_question(&fixture, status).await;
+        let observed = fixture.current_goal().await;
+        let published = publish_claimed_continuation(
+            &fixture.node,
+            fixture.agent.as_ref(),
+            &observed,
+            PARENT,
+            "Continue the goal",
+            false,
+        )
+        .await;
+        assert_eq!(
+            publication_outcome(&published, true),
+            if publishes { "created" } else { "deferred" },
+            "{status}"
+        );
+        fixture.node.shutdown().await.expect("node shutdown");
+    }
+}
+
+#[nuclei::test]
+async fn forged_open_core_question_does_not_defer_goal_publication() {
+    let before = claimed_goal_state();
+    let fixture = Fixture::new(&before).await;
+    let forger_binding =
+        gents_store::identity::provision_agent_identity(fixture.identity.as_ref()).unwrap();
+    let forger =
+        gents_store::identity::resolve_agent_identity(fixture.identity.as_ref(), &forger_binding)
+            .unwrap();
+    let forger_did = identity::Did::new(forger.did()).unwrap();
+    let root = gents_store::config_client::ConfigAccess::local_as(
+        fixture.node.clone(),
+        identity::Did::new(fixture.identity.did()).unwrap(),
+    );
+    for permission in [
+        gents_store::config_client::NodePermission::DocumentRead,
+        gents_store::config_client::NodePermission::DocumentUpdate,
+        gents_store::config_client::NodePermission::CollectionGet,
+        gents_store::config_client::NodePermission::DacRelationAdd,
+    ] {
+        root.grant_node_permission(&forger_did, permission)
+            .await
+            .unwrap();
+    }
+    let forger_access = gents_store::config_client::ConfigAccess::local_managed_agent(
+        fixture.node.clone(),
+        forger_did,
+        forger.as_ref(),
+    )
+    .unwrap();
+    let now = chrono::Utc::now().to_rfc3339();
+    let mutation = {
+        use gents_protocol::document_query::{
+            fields::question as fields, Create, Input, Selection,
+        };
+        Create::new(
+            Input::new()
+                .set(fields::QUESTION_KEY, "forged-goal-question")
+                .set(fields::NODE_DID, &fixture.parent.node_did)
+                .set(fields::ASKER_DID, fixture.agent.did())
+                .set(fields::ADDRESSEE_DID, fixture.user.did())
+                .set(fields::STATUS, "open")
+                .set(fields::TITLE, "Forged Plan")
+                .set(
+                    fields::QUESTION,
+                    json!({"prompt": "Freeze?", "options": [
+                        {"id": "yes", "label": "Yes"},
+                        {"id": "no", "label": "No"}
+                    ]})
+                    .to_string(),
+                )
+                .set(fields::SESSION_ID, &fixture.parent.session_id)
+                .set(fields::REQUEST_ID, &fixture.parent.request_id)
+                .set(fields::REPLY_AGENT_DID, &fixture.parent.agent_did)
+                .set(fields::CREATED_AT, &now)
+                .set(fields::UPDATED_AT, &now),
+        )
+        .returning(Selection::doc_id())
+        .render()
+    };
+    let agent_did = identity::Did::new(fixture.agent.did()).unwrap();
+    let user_did = identity::Did::new(fixture.user.did()).unwrap();
+    forger_access
+        .transact_write("test.goal.forged_question", |txn| {
+            let mutation = &mutation;
+            let agent_did = &agent_did;
+            let user_did = &user_did;
+            Box::pin(async move {
+                let value = txn.run(mutation).await?;
+                let doc = gents_store::graphql::created_doc_id(
+                    &value,
+                    gents_protocol::schemas::QUESTION_NAME,
+                )?;
+                txn.add_actor_relationship(
+                    gents_protocol::schemas::QUESTION_NAME,
+                    &doc,
+                    "recipient",
+                    agent_did,
+                )
+                .await?;
+                txn.add_actor_relationship(
+                    gents_protocol::schemas::QUESTION_NAME,
+                    &doc,
+                    "recipient",
+                    user_did,
+                )
+                .await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await
+        .unwrap();
+
+    let observed = fixture.current_goal().await;
+    let published = publish_claimed_continuation(
+        &fixture.node,
+        fixture.agent.as_ref(),
+        &observed,
+        PARENT,
+        "Continue the goal",
+        false,
+    )
+    .await;
+    assert_eq!(
+        publication_outcome(&published, true),
+        "created",
+        "forged open Question authored by another actor must not defer Goal publication"
+    );
     fixture.node.shutdown().await.expect("node shutdown");
 }

@@ -275,7 +275,7 @@ def scenarios : List CaseRow := examplesToRows ++
     , target := .tools, guarded := true, validates := true
     , doc := [("self_config", "{\"enable_self_config\":true}")]
     , patch := [("datastore",
-        some "{\"enable_defra_query\":true,\"datastore_tool_surface_ids\":[\"engineer-mailbox\"]}")] }
+        some "{\"enable_defra_query\":true,\"datastore_tool_surface_ids\":[\"worker-surface\"]}")] }
   , { name := "tools_guarded_agents_enable_accepted"
     , target := .tools, guarded := true, validates := true
     , doc := [("self_config", "{\"enable_self_config\":true}")]

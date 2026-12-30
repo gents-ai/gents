@@ -24,6 +24,10 @@ pub(super) const NO_PROGRESS_LIMIT: usize = 3;
 pub(super) const STOP_LIMIT: usize = 2 * NO_PROGRESS_LIMIT;
 /// Lean `Runtime.TurnProgress.seenLimit`.
 const SEEN_LIMIT: usize = 512;
+/// Lean `Runtime.TurnProgress.rereadLimit`.
+const REREAD_LIMIT: usize = 4;
+/// Lean `Runtime.TurnProgress.reducedLimit`.
+const REDUCED_LIMIT: usize = REREAD_LIMIT * SEEN_LIMIT;
 /// Lean `Runtime.TurnProgress.waitingMillis`.
 const WAITING_MILLIS: u64 = 60_000;
 /// Lean `Runtime.TurnProgress.waitingCapMillis`.
@@ -59,6 +63,7 @@ fn key(print: &Print) -> u64 {
 #[derive(Default)]
 pub(super) struct TurnProgress {
     seen: VecDeque<u64>,
+    reduced: VecDeque<u64>,
     without: usize,
     waited: u64,
     calls: usize,
@@ -69,6 +74,20 @@ pub(super) struct TurnProgress {
 impl TurnProgress {
     pub(super) fn new() -> Self {
         Self::default()
+    }
+
+    /// Lean `Runtime.TurnProgress.Streak.reduce`.
+    pub(super) fn reduce(&mut self) {
+        self.reduced.append(&mut self.seen);
+        while self.reduced.len() > REDUCED_LIMIT {
+            self.reduced.pop_front();
+        }
+    }
+
+    /// Lean `Runtime.TurnProgress.repeats`.
+    fn repeats(&self, key: &u64) -> bool {
+        self.seen.contains(key)
+            || REREAD_LIMIT <= self.reduced.iter().filter(|taken| *taken == key).count()
     }
 
     /// Lean `Runtime.TurnProgress.Streak.record`.
@@ -84,7 +103,7 @@ impl TurnProgress {
             return;
         }
         let keys: Vec<u64> = calls.iter().map(key).collect();
-        let repeating = keys.iter().all(|key| self.seen.contains(key));
+        let repeating = keys.iter().all(|key| self.repeats(key));
         let millis = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
         let waiting = repeating
             && WAITING_MILLIS <= millis
@@ -162,6 +181,9 @@ mod tests {
             turns
                 .iter()
                 .map(|turn| {
+                    if turn.reduced {
+                        progress.reduce();
+                    }
                     let calls = turn
                         .calls
                         .iter()

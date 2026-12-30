@@ -3,7 +3,10 @@ mod auto_commit;
 mod body_verification;
 #[cfg(any(test, feature = "test-fixtures"))]
 mod change_fault;
+pub mod configuration_admission;
 mod configuration_reader;
+#[cfg(feature = "embedded-node")]
+pub mod configuration_rows;
 mod cursor;
 mod delete_confirmation;
 mod execute;
@@ -13,7 +16,10 @@ mod finalize;
 #[cfg(feature = "embedded-node")]
 mod gate;
 mod home_provider;
+#[cfg(feature = "embedded-node")]
+mod managed_relations;
 mod native;
+mod owned_rows;
 mod owner_staged;
 mod pack_interpreter;
 mod rollback;
@@ -48,7 +54,7 @@ pub use change_fault::{RelationshipChange, RelationshipChangeKind, RelationshipM
 pub use cursor::ConfigCursor;
 #[cfg(feature = "embedded-node")]
 pub use execute::reconcile_tool_permissions_as_node;
-pub use execute::ResourceRelationship;
+pub use execute::{ActorRelationship, ResourceRelationship};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub(super) use fault_injection::record_statement;
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -66,6 +72,7 @@ pub(super) fn abandoned_operation_for_test(
 ) -> ConfigClientError {
     native::native_operation_abandoned(phase)
 }
+pub use owned_rows::{OwnedRows, OwnedRowsQuery};
 pub(super) use owner_staged::OwnerStagedRevocations;
 pub(super) use owner_staged::StagedRelation;
 pub use owner_staged::{CallbackAgentSelection, EventCursorSeedOutcome};

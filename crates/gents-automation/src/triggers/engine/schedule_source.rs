@@ -15,7 +15,8 @@ use crate::triggers::engine::{FireIntent, FireResult, TriggerSource};
 use crate::triggers::runtime_snapshot::ActiveRuntimeSnapshot;
 use gents_documents::task_delivery::TriggerKind;
 use gents_documents::{
-    load_trigger_next_run_at_batch, update_trigger_runtime_fields, TriggerRuntimeUpdate,
+    disarm_one_shot_trigger_runtime_fields, load_trigger_cursors_batch,
+    update_trigger_runtime_fields, ScheduleCadence, TriggerCursor, TriggerRuntimeUpdate,
     TRIGGER_CURSOR_BATCH_SIZE,
 };
 use gents_store::config_client::{ConfigAccess, ConfigClientError};
@@ -79,7 +80,7 @@ struct FailureBackoff {
 #[derive(Debug, Clone)]
 struct PendingAdvance {
     occurrence_next_run_at: String,
-    advanced_next_run_at: DateTime<Utc>,
+    advanced_next_run_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Default)]
@@ -87,6 +88,7 @@ struct ScheduleRetryState {
     backoffs: RapidHashMap<(String, String), FailureBackoff>,
     pending_advances: RapidHashMap<String, PendingAdvance>,
     cached_next_run_at: RapidHashMap<String, String>,
+    disarmed_once: RapidHashSet<String>,
 }
 
 impl ScheduleRetryState {
@@ -123,8 +125,8 @@ impl ScheduleRetryState {
         trigger_id: &str,
         trigger_doc_id: &str,
         occurrence_next_run_at: String,
-        advanced_next_run_at: DateTime<Utc>,
-        advanced_next_run_at_str: String,
+        advanced_next_run_at: Option<DateTime<Utc>>,
+        advanced_next_run_at_str: Option<String>,
     ) {
         self.pending_advances.insert(
             trigger_id.to_owned(),
@@ -133,8 +135,15 @@ impl ScheduleRetryState {
                 advanced_next_run_at,
             },
         );
-        self.cached_next_run_at
-            .insert(trigger_doc_id.to_owned(), advanced_next_run_at_str);
+        match advanced_next_run_at_str {
+            Some(next) => {
+                self.cached_next_run_at
+                    .insert(trigger_doc_id.to_owned(), next);
+            }
+            None => {
+                self.cached_next_run_at.remove(trigger_doc_id);
+            }
+        }
     }
 }
 
@@ -570,13 +579,16 @@ impl TriggerSource for ScheduleSource {
                             .lock()
                             .unwrap_or_else(|poisoned| poisoned.into_inner());
                         for &(trigger_id, resolved, node_did) in &schedule_chunk {
+                            if state.disarmed_once.contains(trigger_id) {
+                                continue;
+                            }
                             let pending = state.pending_advances.get(trigger_id);
                             match cursor_poll_action(pending.is_some()) {
                                 CursorPollAction::DeferUntilAdvance => {
-                                    if let Some(pending) = pending {
-                                        if let Ok(wait) =
-                                            (pending.advanced_next_run_at - now).to_std()
-                                        {
+                                    if let Some(next_at) =
+                                        pending.and_then(|entry| entry.advanced_next_run_at)
+                                    {
+                                        if let Ok(wait) = (next_at - now).to_std() {
                                             if !wait.is_zero() {
                                                 earliest_wake = min_duration(earliest_wake, wait);
                                             }
@@ -598,21 +610,85 @@ impl TriggerSource for ScheduleSource {
                             (node_did.to_owned(), trigger_id.to_string())
                         })
                         .collect::<Vec<_>>();
-                    let cursors = load_trigger_next_run_at_batch(&self.node, &cursor_scopes).await;
+                    let cursors = load_trigger_cursors_batch(&self.node, &cursor_scopes).await;
 
-                    for ((trigger_id, resolved, node_did), next_run_at_result) in
+                    for ((trigger_id, resolved, node_did), cursor_result) in
                         poll_chunk.iter().copied().zip(cursors)
                     {
-                        let next_run_at = match next_run_at_result {
-                            Ok(Some(s)) => {
+                        let next_run_at = match cursor_result {
+                            Ok(TriggerCursor::Disabled) => {
                                 self.retry_state
                                     .lock()
                                     .unwrap_or_else(|poisoned| poisoned.into_inner())
                                     .cached_next_run_at
-                                    .insert(resolved.trigger_doc_id.clone(), s.clone());
-                                s
+                                    .remove(&resolved.trigger_doc_id);
+                                continue;
                             }
-                            Ok(None) => {
+                            Ok(TriggerCursor::Active(Some(s))) => {
+                                let desired_once = match &resolved.cadence {
+                                    ScheduleCadence::Once { at } => {
+                                        gents_documents::parse_once_at(at).ok()
+                                    }
+                                    _ => None,
+                                };
+                                let existing_dt = DateTime::parse_from_rfc3339(&s)
+                                    .ok()
+                                    .map(|dt| dt.with_timezone(&Utc));
+                                if let Some(desired_dt) = desired_once {
+                                    if existing_dt != Some(desired_dt) {
+                                        let desired_str =
+                                            desired_dt.to_rfc3339_opts(SecondsFormat::Secs, true);
+                                        if let Err(e) = update_trigger_runtime_fields(
+                                            &self.node,
+                                            node_did,
+                                            trigger_id,
+                                            TriggerRuntimeUpdate {
+                                                last_fired_source_doc_id: None,
+                                                next_run_at: Some(desired_str.clone()),
+                                                last_attempt_at: None,
+                                                last_status: None,
+                                                last_error: None,
+                                                fire_count_delta: None,
+                                            },
+                                        )
+                                        .await
+                                        {
+                                            earliest_wake =
+                                                min_duration(earliest_wake, self.tick_every);
+                                            tracing::warn!(
+                                                trigger_id = %trigger_id,
+                                                error = %e,
+                                                "failed to update edited one-shot Trigger.next_run_at; will retry next tick"
+                                            );
+                                            continue;
+                                        }
+                                        self.retry_state
+                                            .lock()
+                                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                            .cached_next_run_at
+                                            .insert(
+                                                resolved.trigger_doc_id.clone(),
+                                                desired_str.clone(),
+                                            );
+                                        desired_str
+                                    } else {
+                                        self.retry_state
+                                            .lock()
+                                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                            .cached_next_run_at
+                                            .insert(resolved.trigger_doc_id.clone(), s.clone());
+                                        s
+                                    }
+                                } else {
+                                    self.retry_state
+                                        .lock()
+                                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                        .cached_next_run_at
+                                        .insert(resolved.trigger_doc_id.clone(), s.clone());
+                                    s
+                                }
+                            }
+                            Ok(TriggerCursor::Active(None)) => {
                                 let seeded_dt =
                                     match gents_documents::automation::seed_schedule_next_run_at(
                                         &resolved.cadence,
@@ -738,8 +814,9 @@ impl TriggerSource for ScheduleSource {
                                     continue;
                                 }
                             };
-                        let advanced_next_run_at_str =
-                            advanced_next_run_at.to_rfc3339_opts(SecondsFormat::Secs, true);
+                        let advanced_next_run_at_str = advanced_next_run_at
+                            .map(|next| next.to_rfc3339_opts(SecondsFormat::Secs, true));
+                        let disarm_once = advanced_next_run_at.is_none();
                         let last_attempt_at = now.to_rfc3339_opts(SecondsFormat::Nanos, true);
 
                         let node_for_callback = self.node.clone();
@@ -773,143 +850,139 @@ impl TriggerSource for ScheduleSource {
                             manual_command_run: None,
                             on_result: Box::new(move |result| {
                                 let mut pending_guard = None;
-                                let updates = match &result {
-                                    FireResult::Fired { request_id: id }
-                                    | FireResult::CommandStarted { run_id: id } => {
+                                let mut should_disarm = false;
+                                let advance_outcome = match &result {
+                                    FireResult::Fired { request_id: id } => {
                                         tracing::debug!(
                                             trigger_id = %trigger_id_for_callback,
                                             fired = %id,
                                             "schedule fire materialized"
                                         );
-                                        retry_state
-                                            .lock()
-                                            .unwrap_or_else(|poisoned| poisoned.into_inner())
-                                            .record_pending_advance(
-                                                &trigger_id_for_callback,
-                                                &trigger_doc_id_for_callback,
-                                                occurrence_next_run_at.clone(),
-                                                advanced_next_run_at,
-                                                advanced_next_run_at_str.clone(),
-                                            );
-                                        pending_guard = Some(PendingAdvanceGuard::new(
-                                            retry_state.clone(),
-                                            advance_wake.clone(),
-                                            trigger_id_for_callback.clone(),
-                                            trigger_doc_id_for_callback.clone(),
-                                        ));
-                                        TriggerRuntimeUpdate {
-                                            last_fired_source_doc_id: None,
-                                            next_run_at: Some(advanced_next_run_at_str.clone()),
-                                            last_attempt_at: Some(last_attempt_at.clone()),
-                                            last_status: Some("fired".to_string()),
-                                            last_error: None,
-                                            fire_count_delta: Some(1),
-                                        }
+                                        Some((
+                                            "fired",
+                                            Some(1),
+                                            disarm_once,
+                                            disarm_once.then(|| id.clone()),
+                                        ))
                                     }
-                                    FireResult::Duplicate { .. } => {
-                                        retry_state
-                                            .lock()
-                                            .unwrap_or_else(|poisoned| poisoned.into_inner())
-                                            .record_pending_advance(
-                                                &trigger_id_for_callback,
-                                                &trigger_doc_id_for_callback,
-                                                occurrence_next_run_at.clone(),
-                                                advanced_next_run_at,
-                                                advanced_next_run_at_str.clone(),
-                                            );
-                                        pending_guard = Some(PendingAdvanceGuard::new(
-                                            retry_state.clone(),
-                                            advance_wake.clone(),
-                                            trigger_id_for_callback.clone(),
-                                            trigger_doc_id_for_callback.clone(),
-                                        ));
-                                        TriggerRuntimeUpdate {
-                                            last_fired_source_doc_id: None,
-                                            next_run_at: Some(advanced_next_run_at_str.clone()),
-                                            last_attempt_at: Some(last_attempt_at.clone()),
-                                            last_status: Some("duplicate".to_string()),
-                                            last_error: None,
-                                            fire_count_delta: None,
-                                        }
+                                    FireResult::CommandStarted { run_id: id } => {
+                                        tracing::debug!(
+                                            trigger_id = %trigger_id_for_callback,
+                                            fired = %id,
+                                            "schedule fire materialized"
+                                        );
+                                        Some(("fired", Some(1), disarm_once, None))
                                     }
-                                    FireResult::Skipped { .. } => {
-                                        retry_state
-                                            .lock()
-                                            .unwrap_or_else(|poisoned| poisoned.into_inner())
-                                            .record_pending_advance(
-                                                &trigger_id_for_callback,
-                                                &trigger_doc_id_for_callback,
-                                                occurrence_next_run_at.clone(),
-                                                advanced_next_run_at,
-                                                advanced_next_run_at_str.clone(),
-                                            );
-                                        pending_guard = Some(PendingAdvanceGuard::new(
-                                            retry_state.clone(),
-                                            advance_wake.clone(),
-                                            trigger_id_for_callback.clone(),
-                                            trigger_doc_id_for_callback.clone(),
-                                        ));
-                                        TriggerRuntimeUpdate {
+                                    FireResult::Duplicate { request_id: id } => Some((
+                                        "duplicate",
+                                        None,
+                                        disarm_once,
+                                        disarm_once.then(|| id.clone()),
+                                    )),
+                                    FireResult::Skipped { .. } if !disarm_once => {
+                                        Some(("skipped", None, false, None))
+                                    }
+                                    FireResult::Skipped { .. }
+                                    | FireResult::Errored { .. }
+                                    | FireResult::Rejected { .. }
+                                    | FireResult::BudgetExhausted { .. } => None,
+                                };
+                                let updates = if let Some((
+                                    status,
+                                    fire_count_delta,
+                                    disarm,
+                                    disarmed_request_id,
+                                )) = advance_outcome
+                                {
+                                    should_disarm = disarm;
+                                    retry_state
+                                        .lock()
+                                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                        .record_pending_advance(
+                                            &trigger_id_for_callback,
+                                            &trigger_doc_id_for_callback,
+                                            occurrence_next_run_at.clone(),
+                                            advanced_next_run_at,
+                                            advanced_next_run_at_str.clone(),
+                                        );
+                                    pending_guard = Some(PendingAdvanceGuard::new(
+                                        retry_state.clone(),
+                                        advance_wake.clone(),
+                                        trigger_id_for_callback.clone(),
+                                        trigger_doc_id_for_callback.clone(),
+                                    ));
+                                    TriggerRuntimeUpdate {
+                                        last_fired_source_doc_id: disarmed_request_id,
+                                        next_run_at: advanced_next_run_at_str.clone(),
+                                        last_attempt_at: Some(last_attempt_at.clone()),
+                                        last_status: Some(status.to_string()),
+                                        last_error: None,
+                                        fire_count_delta,
+                                    }
+                                } else {
+                                    retry_state
+                                        .lock()
+                                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                        .record_failure_backoff(
+                                            &trigger_id_for_callback,
+                                            &occurrence_next_run_at,
+                                            backoff_base,
+                                            backoff_max,
+                                        );
+                                    match &result {
+                                        FireResult::Skipped { .. } => TriggerRuntimeUpdate {
                                             last_fired_source_doc_id: None,
-                                            next_run_at: Some(advanced_next_run_at_str.clone()),
+                                            next_run_at: None,
                                             last_attempt_at: Some(last_attempt_at.clone()),
                                             last_status: Some("skipped".to_string()),
                                             last_error: None,
                                             fire_count_delta: None,
-                                        }
-                                    }
-                                    FireResult::Errored { error }
-                                    | FireResult::Rejected { error } => {
-                                        retry_state
-                                            .lock()
-                                            .unwrap_or_else(|poisoned| poisoned.into_inner())
-                                            .record_failure_backoff(
-                                                &trigger_id_for_callback,
-                                                &occurrence_next_run_at,
-                                                backoff_base,
-                                                backoff_max,
-                                            );
-                                        TriggerRuntimeUpdate {
+                                        },
+                                        FireResult::Errored { error }
+                                        | FireResult::Rejected { error } => TriggerRuntimeUpdate {
                                             last_fired_source_doc_id: None,
                                             next_run_at: None,
                                             last_attempt_at: Some(last_attempt_at.clone()),
                                             last_status: Some("error".to_string()),
                                             last_error: Some(error.clone()),
                                             fire_count_delta: None,
+                                        },
+                                        FireResult::BudgetExhausted { reason } => {
+                                            TriggerRuntimeUpdate {
+                                                last_fired_source_doc_id: None,
+                                                next_run_at: None,
+                                                last_attempt_at: Some(last_attempt_at.clone()),
+                                                last_status: Some(
+                                                    gents_documents::BUDGET_EXHAUSTED_STATUS
+                                                        .to_string(),
+                                                ),
+                                                last_error: Some(reason.clone()),
+                                                fire_count_delta: None,
+                                            }
                                         }
-                                    }
-                                    FireResult::BudgetExhausted { reason } => {
-                                        retry_state
-                                            .lock()
-                                            .unwrap_or_else(|poisoned| poisoned.into_inner())
-                                            .record_failure_backoff(
-                                                &trigger_id_for_callback,
-                                                &occurrence_next_run_at,
-                                                backoff_base,
-                                                backoff_max,
-                                            );
-                                        TriggerRuntimeUpdate {
-                                            last_fired_source_doc_id: None,
-                                            next_run_at: None,
-                                            last_attempt_at: Some(last_attempt_at.clone()),
-                                            last_status: Some(
-                                                gents_documents::BUDGET_EXHAUSTED_STATUS
-                                                    .to_string(),
-                                            ),
-                                            last_error: Some(reason.clone()),
-                                            fire_count_delta: None,
-                                        }
+                                        _ => unreachable!(),
                                     }
                                 };
                                 nuclei::spawn(async move {
-                                    match update_trigger_runtime_fields(
-                                        &node_for_callback,
-                                        &owner_for_callback,
-                                        &trigger_id_for_callback,
-                                        updates,
-                                    )
-                                    .await
-                                    {
+                                    let write_result = if should_disarm {
+                                        disarm_one_shot_trigger_runtime_fields(
+                                            &node_for_callback,
+                                            &owner_for_callback,
+                                            &trigger_id_for_callback,
+                                            &occurrence_next_run_at,
+                                            updates,
+                                        )
+                                        .await
+                                    } else {
+                                        update_trigger_runtime_fields(
+                                            &node_for_callback,
+                                            &owner_for_callback,
+                                            &trigger_id_for_callback,
+                                            updates,
+                                        )
+                                        .await
+                                    };
+                                    match write_result {
                                         Ok(()) => {
                                             if let Some(mut guard) = pending_guard {
                                                 let cache_diverged = {
@@ -924,14 +997,22 @@ impl TriggerSource for ScheduleSource {
                                                     state.clear_trigger_backoffs(
                                                         &trigger_id_for_callback,
                                                     );
-                                                    state
-                                                        .cached_next_run_at
-                                                        .get(&trigger_doc_id_for_callback)
-                                                        .map(String::as_str)
-                                                        != Some(advanced_next_run_at_str.as_str())
+                                                    if should_disarm {
+                                                        state.disarmed_once.insert(
+                                                            trigger_id_for_callback.clone(),
+                                                        );
+                                                        false
+                                                    } else {
+                                                        state
+                                                            .cached_next_run_at
+                                                            .get(&trigger_doc_id_for_callback)
+                                                            .map(String::as_str)
+                                                            != advanced_next_run_at_str.as_deref()
+                                                    }
                                                 };
                                                 if cache_diverged
-                                                    || advanced_next_run_at <= Utc::now()
+                                                    || advanced_next_run_at
+                                                        .is_some_and(|next| next <= Utc::now())
                                                 {
                                                     advance_wake.notify_one();
                                                 }
@@ -983,11 +1064,15 @@ impl TriggerSource for ScheduleSource {
                                 self.snapshot_open = false;
                             }
                             self.visible_schedules.clear();
-                            self.retry_state
+                            let latest = self.snapshot_rx.borrow().clone();
+                            let mut state = self
+                                .retry_state
                                 .lock()
-                                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                                .cached_next_run_at
-                                .clear();
+                                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                            state.cached_next_run_at.clear();
+                            state
+                                .disarmed_once
+                                .retain(|trigger_id| latest.active_schedules().contains_key(trigger_id));
                             break false;
                         }
                         batch = async {

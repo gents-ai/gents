@@ -33,6 +33,8 @@ use crate::session::CanonicalRequestOutput;
 
 #[cfg(test)]
 mod conformance;
+#[cfg(test)]
+mod filed_request_tests;
 mod follow;
 mod read;
 mod reissue;
@@ -281,7 +283,6 @@ where
         input: request_input,
         delivery,
         valid_until,
-        mailbox_item_id,
     } = body?;
     if !request_input.has_authored_input(&content) {
         return Err(RequestOperationError::ContentRequired);
@@ -313,27 +314,48 @@ where
     );
     let request_input = request_input.map_err(target::user_message_error)?;
     let agent_did = agent_did?;
-    let mailbox_item_id = target::nonblank(mailbox_item_id);
-    if let Some(item_id) = mailbox_item_id.as_deref() {
-        target::validate_mailbox_cause(
+    let question_id = request_input
+        .question_reply
+        .as_ref()
+        .map(|reply| reply.source_doc_id.clone());
+    if let Some(question_id) = question_id.as_deref() {
+        use crate::session::question::reply::{
+            check_submit, ReplyRoute, SubmitCheck, NO_QUESTION_TO_ANSWER,
+        };
+        let check = check_submit(
             access,
-            item_id,
-            &requester,
-            &node_did,
-            &agent_did,
-            &session_id,
+            question_id,
+            ReplyRoute {
+                node_did: &node_did,
+                agent_did: &agent_did,
+                session_id: &session_id,
+            },
+            &request_input,
+            &content,
         )
-        .await?;
+        .await
+        .map_err(RequestOperationError::passthrough)?;
+        let refused = match check {
+            SubmitCheck::Admitted => None,
+            SubmitCheck::Refused(reason) => Some(reason),
+            SubmitCheck::NotAQuestion => Some(NO_QUESTION_TO_ANSWER.to_owned()),
+        };
+        if let Some(reason) = refused {
+            return Err(RequestOperationError::QuestionCause {
+                question_id: question_id.to_owned(),
+                reason,
+            });
+        }
     }
     let create = build_signed_client_request(
         access,
         RequestSpec {
-            trigger_lineage: TriggerLineage {
-                source_doc_id: mailbox_item_id,
-                ..TriggerLineage::default()
-            },
             input: request_input,
             valid_until: valid_until.map(rfc3339),
+            trigger_lineage: TriggerLineage {
+                source_doc_id: question_id,
+                ..TriggerLineage::default()
+            },
             retry_key: Some(client_request_key(signer.did(), &request_id)),
             retry: Some(RetryLink {
                 parent_request_id: None,

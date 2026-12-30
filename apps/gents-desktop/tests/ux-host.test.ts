@@ -6,6 +6,7 @@ import { createDesktopApiAdapter } from "@source-inc/gents-desktop-client";
 import { createMemoryTransport } from "@source-inc/gents-desktop-client/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { Ask } from "@/ui/components/useQuestion";
 import { buildUxHost } from "@/ui/hooks/useUxHost";
 import { node, publishSnapshot, testApp } from "./app-fixture";
 
@@ -34,7 +35,8 @@ const route = () => ({ name: "sessions" as const });
 const caller = { id: "board", name: "Task Board" };
 
 describe("buildUxHost: ctx.send", () => {
-  beforeEach(() => vi.spyOn(window, "confirm").mockReturnValue(true));
+  const ask = vi.fn<Ask>();
+  beforeEach(() => ask.mockReset().mockResolvedValue(true));
   const gesture = (active: boolean) => {
     Object.defineProperty(navigator, "userActivation", {
       configurable: true,
@@ -50,7 +52,7 @@ describe("buildUxHost: ctx.send", () => {
     gesture(true);
     const app = testApp({ selection: { sessionId: null } });
     const sendMessage = vi.spyOn(app.actions, "sendMessage");
-    const host = buildUxHost(app, route);
+    const host = buildUxHost(app, route, undefined, ask);
     await expect(host.shell.send("hi", caller)).rejects.toThrow(
       "no session is selected",
     );
@@ -61,7 +63,7 @@ describe("buildUxHost: ctx.send", () => {
     gesture(false);
     const app = testApp({ selection: { sessionId: "s1", nodeDid: "did:a" } });
     const sendMessage = vi.spyOn(app.actions, "sendMessage");
-    const host = buildUxHost(app, route);
+    const host = buildUxHost(app, route, undefined, ask);
     await expect(host.shell.send("hi", caller)).rejects.toThrow("user gesture");
     expect(sendMessage).not.toHaveBeenCalled();
   });
@@ -72,21 +74,24 @@ describe("buildUxHost: ctx.send", () => {
       selection: { sessionId: "s1", nodeDid: "did:a", agentDid: "b1" },
     });
     const sendMessage = vi.spyOn(app.actions, "sendMessage").mockResolvedValue(null);
-    const host = buildUxHost(app, route);
+    const host = buildUxHost(app, route, undefined, ask);
     await host.shell.send("hi", caller);
-    expect(window.confirm).toHaveBeenCalledWith(
-      "Task Board wants to send this message to the selected chat:\n\nhi",
+    expect(ask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: "Task Board wants to send this to the selected chat, as you:",
+        pageText: "hi",
+      }),
     );
     expect(sendMessage).toHaveBeenCalledWith("hi", "b1");
   });
 
   it("does not send when the proposed text is declined", async () => {
     gesture(true);
-    vi.mocked(window.confirm).mockReturnValue(false);
+    ask.mockResolvedValue(false);
     const app = testApp({ selection: { sessionId: "s1", nodeDid: "did:a" } });
     const send = vi.spyOn(app.actions, "sendMessage");
     await expect(
-      buildUxHost(app, route).shell.send("proposed text", caller),
+      buildUxHost(app, route, undefined, ask).shell.send("proposed text", caller),
     ).rejects.toThrow("not confirmed");
     expect(send).not.toHaveBeenCalled();
   });
@@ -98,29 +103,34 @@ describe("buildUxHost: ctx.send", () => {
       const app = testApp({
         selection: { sessionId: "s1", nodeDid: "did:a", agentDid: "a1" },
       });
-      vi.mocked(window.confirm).mockImplementation(() => {
+      ask.mockImplementation(async () => {
         app.stores.selection.setState({ [field]: "different" });
         return true;
       });
       const send = vi.spyOn(app.actions, "sendMessage");
-      await expect(buildUxHost(app, route).shell.send("text", caller)).rejects.toThrow(
-        "selected chat changed",
-      );
+      await expect(
+        buildUxHost(app, route, undefined, ask).shell.send("text", caller),
+      ).rejects.toThrow("selected chat changed");
       expect(send).not.toHaveBeenCalled();
     },
   );
 
   it("allows only one confirmation at a time and recovers after cancellation", async () => {
     gesture(true);
-    vi.mocked(window.confirm).mockReturnValue(false);
-    const host = buildUxHost(testApp({ selection: { sessionId: "s1" } }), route);
+    ask.mockResolvedValue(false);
+    const host = buildUxHost(
+      testApp({ selection: { sessionId: "s1" } }),
+      route,
+      undefined,
+      ask,
+    );
     const first = host.shell.send("first", caller);
     await expect(host.shell.send("second", caller)).rejects.toThrow(
       "already awaiting confirmation",
     );
     await expect(first).rejects.toThrow("not confirmed");
     await expect(host.shell.send("third", caller)).rejects.toThrow("not confirmed");
-    expect(window.confirm).toHaveBeenCalledTimes(2);
+    expect(ask).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -549,6 +549,7 @@ async fn serve_foreground(
     store_lifetime: &mut Option<gents_store::config_client::ConfigAccess>,
     client: Arc<dyn ServeClient>,
 ) -> Result<()> {
+    let serve_startup_started = Instant::now();
     let metrics_auth_token = args
         .metrics_auth_token_env
         .as_deref()
@@ -571,14 +572,8 @@ async fn serve_foreground(
         .data_dir
         .clone()
         .unwrap_or_else(|| default_data_dir(&home_dir));
-    anyhow::ensure!(
-        nuclei::fs::metadata(&data_dir)
-            .await
-            .is_ok_and(|metadata| metadata.is_dir()),
-        "the initialized data directory {} is unavailable",
-        data_dir.display()
-    );
-    gents_store::local::backend_protection::refuse_other_lineage(&data_dir)?;
+    let needs_staged_migration =
+        gents_store::local::store_migration::admit_startup_store(&data_dir)?;
     let prune_home = home_dir.clone();
     match nuclei::task::spawn_blocking(move || {
         gents_service::service_update::prune_stale_updates_on_startup(&prune_home)
@@ -611,9 +606,10 @@ async fn serve_foreground(
     } else {
         None
     };
+    let store_open_started = Instant::now();
     // A previous runtime of this home that is still shutting down is awaited
     // for as long as its own shutdown may take.
-    let store_lock = gents_store::local::home::acquire_store(
+    let store_lock = gents_store::local::home::acquire_store_at(
         &home_dir,
         &data_dir,
         gents::runtime::shutdown::agent_drain_budget()
@@ -655,7 +651,45 @@ async fn serve_foreground(
         }
     };
     let backend_store_key =
-        gents_store::local::store_key::open_home_store_key(&home_dir, &data_dir).await?;
+        Arc::new(gents_store::local::store_key::open_home_store_key(&home_dir, &data_dir).await?);
+    let node_name = args
+        .node_name
+        .clone()
+        .or_else(|| init_config.as_ref().map(|config| config.node_name.clone()))
+        .unwrap_or_else(|| DEFAULT_NODE_NAME.to_string());
+    let preloaded_identity = if needs_staged_migration {
+        let server_identity =
+            resolve_server_identity(&args, init_config.as_ref(), &home_dir, &node_name)?;
+        let migration_ctx = gents_store::local::store_migration::MigrationExecutionContext {
+            store_key: Arc::clone(&backend_store_key),
+            node_identity: Arc::clone(&server_identity.identity),
+            user_custody_held: true,
+            unreachable_owner_policy:
+                gents_store::local::store_migration::UnreachableOwnerPolicy::FailClosed,
+        };
+        if let Some(report) = gents_store::local::store_migration::execute_staged_migration(
+            &data_dir,
+            &store_lock,
+            gents_store::local::store_migration::InvocationMode::AutomaticOnStart,
+            &migration_ctx,
+        )
+        .await?
+        {
+            tracing::info!(
+                home = %home_dir.display(),
+                from_lineage = report.from_lineage,
+                to_lineage = report.to_lineage,
+                durable_docs = report.durable_docs_migrated,
+                extracted_attachments = report.extracted_attachments,
+                phase2_patches = report.phase2_patches_applied,
+                verify = ?report.verify_outcome,
+                "completed automatic staged store migration on startup"
+            );
+        }
+        Some(server_identity)
+    } else {
+        None
+    };
     let protected_backend = gents_store::local::backend_protection::ProtectedBackendStore::open(
         &data_dir,
         &backend_store_key,
@@ -663,6 +697,11 @@ async fn serve_foreground(
     )
     .await?
     .with_shared_home(gents_shared_home::lifecycle());
+    tracing::info!(
+        stage = "store_open",
+        elapsed_ms = u64::try_from(store_open_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "startup stage completed"
+    );
     let network_settings = gents_service::network_settings::NetworkSettings::read(&home_dir)?;
     let p2p_transport = args.resolve_p2p_transport(&network_settings, None);
     args.p2p_transport = Some(p2p_transport);
@@ -710,14 +749,14 @@ async fn serve_foreground(
     let local_hostname = gents_protocol::host::hostname()
         .map(|host| host.to_string_lossy().to_string())
         .unwrap_or_else(|_| "unknown".to_string());
-    let node_name = args
-        .node_name
-        .clone()
-        .or_else(|| init_config.as_ref().map(|config| config.node_name.clone()))
-        .unwrap_or_else(|| DEFAULT_NODE_NAME.to_string());
-    let server_identity =
-        resolve_server_identity(&args, init_config.as_ref(), &home_dir, &node_name)?;
+    let server_identity = match preloaded_identity {
+        Some(identity) => identity,
+        None => resolve_server_identity(&args, init_config.as_ref(), &home_dir, &node_name)?,
+    };
     let identity = server_identity.identity;
+    let protected_backend = protected_backend
+        .check_compatibility(&backend_store_key, args.transport_account.as_ref())
+        .await?;
     {
         let reach_data_dir = data_dir.clone();
         let own_node = identity.did().to_owned();
@@ -732,6 +771,7 @@ async fn serve_foreground(
     }
     let _post_open_keychain_prompt_guard =
         gents_service::process_resources::prevent_keychain_prompts(args.keychain_startup_approval)?;
+    let preflight_started = Instant::now();
     let protected_backend = protected_backend
         .preflight_with_account(
             &backend_store_key,
@@ -744,6 +784,11 @@ async fn serve_foreground(
         )
         .await?
         .with_store_memory(store_memory(&args)?);
+    tracing::info!(
+        stage = "store_preflight_acp",
+        elapsed_ms = u64::try_from(preflight_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "startup stage completed"
+    );
     let effective_tool_ceiling = args
         .tool_ceiling
         .or_else(|| init_config.as_ref().map(|config| config.tool_ceiling))
@@ -938,6 +983,7 @@ async fn serve_foreground(
         server_identity.node_identity_did.as_deref() == Some(identity.did()),
         "runtime identity does not match the protected store identity"
     );
+    let node_start_started = Instant::now();
     let (node, backend_admission) = gents::runtime::node_start::start_node(
         protected_backend.with_edge(executor.clone()),
         &backend_store_key,
@@ -949,6 +995,11 @@ async fn serve_foreground(
     )
     .await
     .context("building protected embedded DefraDB node")?;
+    tracing::info!(
+        stage = "node_start",
+        elapsed_ms = u64::try_from(node_start_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "startup stage completed"
+    );
     let _ = observation_node.set(node.clone());
     {
         /* subscription events reach only subscribers that still hold node
@@ -997,7 +1048,14 @@ async fn serve_foreground(
     });
     let mut database_timing = None;
     let serving = async {
+        let http_bind_started = Instant::now();
         wait_for_embedded_http_bind(http_addr, &bind_probe_path, &bind_probe_token).await?;
+        tracing::info!(
+            stage = "http_bind_wait",
+            elapsed_ms = u64::try_from(http_bind_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            "startup stage completed"
+        );
+        let schema_enrollment_started = Instant::now();
         // A backup that owes requests from before a switch cannot read what
         // they change, so its schema is checked once it is active again,
         // before it runs the agent.
@@ -1058,6 +1116,7 @@ async fn serve_foreground(
                 Err(error) => return Err(error),
             }
         }
+        wait_for_p2p_transport_bind(node.as_ref(), p2p_transport).await;
         client_access_ready.store(true, std::sync::atomic::Ordering::Release);
         #[cfg(feature = "test-fixtures")]
         stall_after_client_access(args.stall_after_client_access.as_deref()).await?;
@@ -1092,6 +1151,12 @@ async fn serve_foreground(
         owner_staged.serve(&node, identity.clone());
         *enrollment_decisions.write().await = Some(
             crate::http::enrollment::EnrollmentDecisionService::new(identity.clone(), node.clone()),
+        );
+        tracing::info!(
+            stage = "schema_and_enrollment",
+            elapsed_ms =
+                u64::try_from(schema_enrollment_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            "startup stage completed"
         );
         let signal_tx = runtime.shutdown_tx.clone();
         nuclei::spawn(async move {
@@ -1150,6 +1215,7 @@ async fn serve_foreground(
         let (configuration_tx, mut configuration_rx) =
             watch::channel::<Option<RuntimeConfigurationObservation>>(None);
 
+        let runtime_ready_started = Instant::now();
         let agent = Gents::from_default_agent_documents(
             node.clone(),
             identity.clone(),
@@ -1370,6 +1436,14 @@ async fn serve_foreground(
                 Ok(readiness) => readiness,
                 Err(error) => return Err(error),
             };
+            tracing::info!(
+                stage = "runtime_ready",
+                elapsed_ms =
+                    u64::try_from(runtime_ready_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                total_elapsed_ms =
+                    u64::try_from(serve_startup_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                "startup stage completed"
+            );
             let default_agent_did = readiness.snapshot.default_agent_did.clone();
             let runnable_agents = readiness
                 .snapshot
@@ -2444,7 +2518,10 @@ async fn load_local_server_p2p_status(
                 .local_peer_id()
                 .await
                 .context("loading local P2P peer id from the embedded node")?;
-            let listen_addresses = wait_for_p2p_listen_addresses(p2p.as_ref()).await?;
+            let listen_addresses = p2p
+                .listen_addresses()
+                .await
+                .context("loading local P2P listen addresses from the embedded node")?;
             let connected_peers = p2p
                 .connected_peers()
                 .await
@@ -2461,22 +2538,75 @@ async fn load_local_server_p2p_status(
     }
 }
 
-async fn wait_for_p2p_listen_addresses(
-    p2p: &dyn defra_p2p_adapter::P2POperations,
-) -> Result<Vec<String>> {
-    let deadline = nuclei::time::Instant::now() + Duration::from_secs(10);
+const P2P_BIND_WAIT_TIMEOUT: Duration = Duration::from_secs(10);
+const P2P_BIND_POLL_INTERVAL: Duration = Duration::from_millis(50);
+
+/// Waits for the embedded PINC transport to publish listen addresses before
+/// external HTTP routes open, so callers that poll `/status` until HTTP 200
+/// and immediately query `p2p status` do not observe a transient unbound state.
+async fn wait_for_p2p_transport_bind(node: &EmbeddedNode, transport: P2pTransportArg) {
+    if transport != P2pTransportArg::Pinc {
+        return;
+    }
+    let Some(p2p) = gents_store::node_access::operations(node) else {
+        tracing::warn!(
+            "PINC P2P transport was requested but operations are unavailable on the embedded node"
+        );
+        return;
+    };
+    let _ = wait_for_p2p_listen_addresses_within(
+        || async {
+            p2p.listen_addresses()
+                .await
+                .context("loading local P2P listen addresses from the embedded node")
+        },
+        P2P_BIND_WAIT_TIMEOUT,
+        P2P_BIND_POLL_INTERVAL,
+    )
+    .await;
+}
+
+async fn wait_for_p2p_listen_addresses_within<F, Fut>(
+    mut fetch_listen_addresses: F,
+    timeout: Duration,
+    poll_interval: Duration,
+) -> Vec<String>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<Vec<String>>>,
+{
+    let deadline = nuclei::time::Instant::now() + timeout;
+    let mut last_error: Option<String> = None;
     loop {
-        let listen_addresses = p2p
-            .listen_addresses()
-            .await
-            .context("loading local P2P listen addresses from the embedded node")?;
-        if !listen_addresses.is_empty() {
-            return Ok(listen_addresses);
+        match nuclei::time::timeout_at(deadline, fetch_listen_addresses()).await {
+            Ok(Ok(listen_addresses)) if !listen_addresses.is_empty() => {
+                return listen_addresses;
+            }
+            Ok(Ok(_)) => {
+                last_error = None;
+            }
+            Ok(Err(error)) => {
+                last_error = Some(format!("{error:#}"));
+            }
+            Err(_) => {
+                tracing::warn!(
+                    timeout_ms = timeout.as_millis() as u64,
+                    last_error = last_error.as_deref(),
+                    "PINC P2P transport did not publish listen addresses before deadline"
+                );
+                return Vec::new();
+            }
         }
-        if nuclei::time::Instant::now() >= deadline {
-            return Ok(listen_addresses);
+        let now = nuclei::time::Instant::now();
+        if now >= deadline {
+            tracing::warn!(
+                timeout_ms = timeout.as_millis() as u64,
+                last_error = last_error.as_deref(),
+                "PINC P2P transport did not publish listen addresses before deadline"
+            );
+            return Vec::new();
         }
-        nuclei::time::sleep(Duration::from_millis(100)).await;
+        nuclei::time::sleep(poll_interval.min(deadline.saturating_duration_since(now))).await;
     }
 }
 
@@ -3045,6 +3175,61 @@ mod shim_host_tests {
             clamp_tool_ceiling_bash(readwrite, crate::args::BashModeArg::WorkspaceWrite).bash(),
             gents_documents::BashMode::Unrestricted
         );
+    }
+
+    #[nuclei::test]
+    async fn wait_for_p2p_listen_addresses_retries_empty_and_transient_errors() {
+        let polls = std::sync::atomic::AtomicUsize::new(0);
+        let addresses = wait_for_p2p_listen_addresses_within(
+            || {
+                let attempt = polls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async move {
+                    match attempt {
+                        0 => Ok(Vec::new()),
+                        1 => Err(anyhow::anyhow!("transient probe error")),
+                        _ => Ok(vec!["127.0.0.1:9171".to_string()]),
+                    }
+                }
+            },
+            Duration::from_secs(2),
+            Duration::from_millis(5),
+        )
+        .await;
+
+        assert_eq!(addresses, vec!["127.0.0.1:9171".to_string()]);
+        assert_eq!(polls.load(std::sync::atomic::Ordering::SeqCst), 3);
+    }
+
+    #[nuclei::test]
+    async fn wait_for_p2p_listen_addresses_returns_on_deadline_when_empty() {
+        let polls = std::sync::atomic::AtomicUsize::new(0);
+        let addresses = wait_for_p2p_listen_addresses_within(
+            || {
+                polls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async { Ok(Vec::new()) }
+            },
+            Duration::from_millis(100),
+            Duration::from_millis(1),
+        )
+        .await;
+
+        assert!(addresses.is_empty());
+        assert!(
+            polls.load(std::sync::atomic::Ordering::SeqCst) >= 2,
+            "expected multiple polls before deadline expiration"
+        );
+    }
+
+    #[nuclei::test]
+    async fn wait_for_p2p_listen_addresses_bounds_stalled_probe_at_deadline() {
+        let addresses = wait_for_p2p_listen_addresses_within(
+            std::future::pending::<Result<Vec<String>>>,
+            Duration::from_millis(30),
+            Duration::from_millis(5),
+        )
+        .await;
+
+        assert!(addresses.is_empty());
     }
 
     #[nuclei::test]

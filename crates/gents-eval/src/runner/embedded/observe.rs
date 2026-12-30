@@ -755,7 +755,10 @@ mod tests {
         let mutation = format!(
             r#"mutation {{ create_AgentRequest(input: {{ request_id: "{request_id}", node_did: "{node_did}", requester_did: "{node_did}", agent_did: "observe", session_id: "s-1", content: "x", execution_origin: "interactive", lifecycle_state: "{lifecycle_state}", created_at: "2026-01-01T00:00:00Z" }}) {{ _docID }} }}"#
         );
-        let response = home.node.execute(&mutation).await;
+        let response = home
+            .node
+            .execute(&gents_store::test_support::filed_rows(&home.node, &mutation).await)
+            .await;
         assert!(response.errors.is_empty(), "{:?}", response.errors);
     }
 
@@ -817,14 +820,6 @@ mod tests {
             request.claim_with_identity().await.unwrap(),
             gents_session::request::lifecycle::ClaimOutcome::Claimed
         );
-        let sessions = client
-            .execute("{ AgentSession(filter: {session_id: {_eq: \"s-evidence\"}}) { _docID } }")
-            .await
-            .unwrap();
-        let session_doc = sessions["data"]["AgentSession"][0]["_docID"]
-            .as_str()
-            .unwrap()
-            .to_owned();
         let mut tool = publish_accepted_on_claimed_request(
             db.node.clone(),
             &mut request,
@@ -871,18 +866,9 @@ mod tests {
         agent_access
             .transact_write("test.observe.inference", |txn| {
                 let mutation = &mutation;
-                let session_doc = &session_doc;
                 Box::pin(async move {
-                    let response = txn.execute(mutation).await?;
-                    let doc = gents_store::graphql::created_doc_id(&response, "InferenceCall")?;
-                    txn.add_resource_relationship(
-                        "InferenceCall",
-                        &doc,
-                        "parent",
-                        "sessions",
-                        session_doc,
-                    )
-                    .await?;
+                    let filed = gents_store::test_support::filed_rows_in_txn(txn, mutation).await;
+                    txn.execute(&filed).await?;
                     Ok::<_, anyhow::Error>(())
                 })
             })

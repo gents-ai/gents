@@ -320,37 +320,6 @@ fn versioned_background_wake_never_projects_as_a_user_turn() {
 }
 
 #[test]
-fn question_reply_metadata_survives_the_published_user_turn() {
-    let mut rows = active_store().to_rows();
-    rows.requests[0].caused_by_source_doc_id = Some("question-doc".into());
-    rows.requests[0].input = Some(
-        serde_json::from_value(serde_json::json!({
-            "question_reply": {
-                "source_doc_id": "question-doc", "question_hash": "sha256:question",
-                "answer": { "option_ids": ["blue"] }
-            }
-        }))
-        .unwrap(),
-    );
-    push_canonical_text_message(
-        &mut rows,
-        "authored:req-1:prompt",
-        "sess-1",
-        Some("req-1"),
-        1,
-        MessageRole::User,
-        "Decision on colour: Blue",
-    );
-    let snapshot =
-        build_session_snapshot_from_store(&ClientStore::from_rows(rows), "sess-1", Some("req-1"))
-            .expect("snapshot");
-    assert!(snapshot.timeline_items.iter().any(|item| matches!(item,
-        RenderedTimelineItem::UserMessage { question_reply: Some(reply), .. }
-        if reply.source_doc_id == "question-doc" && reply.answer.as_ref().unwrap().option_ids == ["blue"]
-    )));
-}
-
-#[test]
 fn steering_projects_the_authored_input_once() {
     let mut rows = active_store().to_rows();
     rows.requests[0].input = Some(
@@ -1122,7 +1091,7 @@ fn a_rows_read_draws_the_rows_the_session_snapshot_draws() {
     let mut page = timeline_page(3, true, false);
     page.store = ClientStore::from_rows(transcript);
     page.requests = vec![request];
-    let rows = crate::snapshot::render_transcript_rows(&ClientStore::default(), &page, "sess-1");
+    let rows = crate::snapshot::render_transcript_rows(&page, "sess-1");
 
     assert_eq!(
         serde_json::to_value(&rows).expect("rows"),

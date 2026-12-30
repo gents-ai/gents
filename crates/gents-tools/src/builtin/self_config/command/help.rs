@@ -5,12 +5,6 @@ use super::*;
 use gents_protocol::operations::agent::{AgentCreateOperation, AGENT_CLONE, AGENT_CREATE};
 use gents_session::session::output_render::Ordered;
 
-macro_rules! mailbox_identity_choice {
-    () => {
-        "condition identity: one open item per stable finding, updated across requests; event identity: one item per distinct notice in a request (exact retries reuse the same item)."
-    };
-}
-
 type Step = (Value, Option<&'static str>);
 
 pub(super) struct Page {
@@ -37,9 +31,19 @@ impl ConfigCommandTool {
                 enabled.join(", ")
             );
         }
+        if requested == "script" {
+            return Err(CommandGuidance {
+                message: format!(
+                    "\"script\" is a standalone tool (via script), not a config resource; call script directly with {{\"discover\":\"list\"}} or {{\"script\":\"...\"}}. Select the script plugin in Tools.integrations.plugins. Granted config resources: {}.",
+                    enabled.join(", ")
+                ),
+                next_call: json!({"tool": "script", "args": {"discover": "list"}}),
+            }
+            .into());
+        }
         if matches!(
             requested,
-            "db" | "write" | "mutate" | "query" | "schema" | "p2p" | "script"
+            "db" | "write" | "mutate" | "query" | "schema" | "p2p"
         ) {
             let (tool, help_argv, grant_note) = match requested {
                 "db" => (
@@ -67,11 +71,6 @@ impl ConfigCommandTool {
                     json!(["help", "p2p"]),
                     "Enable via Tools.built_ins.enable_p2p_tool.",
                 ),
-                "script" => (
-                    "script",
-                    json!(["help"]),
-                    "Select the script plugin in Tools.integrations.plugins.",
-                ),
                 _ => unreachable!(),
             };
             return Err(CommandGuidance {
@@ -85,6 +84,7 @@ impl ConfigCommandTool {
         }
         let resource = help_resource(requested);
         let granted = resource == "get"
+            || (resource == "node" && has_catalog && !self.tenant_bounded)
             || enabled
                 .iter()
                 .any(|name| name.split(' ').next() == Some(resource));
@@ -328,7 +328,7 @@ impl ConfigCommandTool {
         Ok(format!(
             "agent: inspect agents or update your own agent role and Context.\n\
              Verbs: list | get | update ID{preview_part}. Use context get|update for its selected Context.\n\
-             Fields of Agent: [\"display_name\",\"description\",\"context_id\",\"inference_profile_id\",\"enabled\",\"tags\"]. Append --help to update for shapes.\n\
+             Fields of Agent: display_name:str?, description:str?, context_id:str?, inference_profile_id:str, enabled:bool, tags:str[]. --help for shapes.\n\
              Changing another agent or creating/cloning/disabling roles needs category node.\n\
              Next: inspect your role with [\"agent\",\"get\"]."
         ))
@@ -647,23 +647,30 @@ struct CrudHelpContext {
 
 pub(super) fn help_resource(word: &str) -> &str {
     match word {
-        "tool" => "tools",
+        "tool" | "workspace-root" | "workspace_root" | "workspace-roots" | "workspace_roots" => {
+            "tools"
+        }
+        "nodes" => "node",
         "agents" => "agent",
         "contexts" => "context",
         "profiles" => "profile",
         "backends" => "backend",
         "executions" => "execution",
-        "datastores" => "datastore",
+        "datastores"
+        | "datastore-tool-surface"
+        | "datastore_tool_surface"
+        | "datastore-tool-surfaces"
+        | "datastore_tool_surfaces" => "datastore",
         "agent-targets" | "agent_target" | "agent_targets" => "agent-target",
         "tasks" => "task",
         "triggers" => "trigger",
-        "schedules" => "schedule",
+        "schedules" | "reminder" | "reminders" => "schedule",
         "event_source" | "event-sources" | "event_sources" => "event-source",
         "skills" => "skill",
         "pages" | "ux" => "page",
         "plugins" => "plugin",
         "packs" => "pack",
-        "policies" => "policy",
+        "policies" | "actor" | "actors" => "policy",
         "mcp_service" | "mcp-services" | "mcp_services" => "mcp-service",
         other => other,
     }
@@ -727,9 +734,6 @@ fn command_help(resource: &str, page: &Page, command: &[&str]) -> Option<String>
     }
     if writes && resource == "datastore" {
         let _ = writeln!(out, "Omit output_obligation for inbox writers: it requires handler writes too, which retrigger inputs.");
-        let _ = writeln!(out, "options.mailbox replaces entries with mailbox for existing MailboxItem. Put other tools on another surface. Never replace MailboxItem.");
-        let _ = writeln!(out, "options.mailbox policy values: {}", mailbox_values());
-        let _ = writeln!(out, "{}", mailbox_identity_choice!());
     }
     let _ = write!(out, "{}: [\"help\",\"{resource}\"]", page_label(resource));
     Some(out)
@@ -812,17 +816,27 @@ pub(super) fn page(resource: &str) -> Option<Page> {
             what: match resource { "task" => "work performed by an agent.", "trigger" => "routes an event source or schedule to a task.", "schedule" => "a timer that starts work.", _ => "watches collection changes." },
             commands: match resource { "task" => &["task run TASK_ID  options: args (JSON object bound as args.*), session-id, continue-session; fires it once now and returns the queued request. A manual run has no doc.*: to exercise a task whose template reads doc.*, write a document its trigger's source watches"], "trigger" => &["trigger explain ID  options.source-doc (default: last attempted document); read-only trace from source document to request"], _ => &[] }, notes: match resource {
                 "task" => "Check agent list first and pass options.agent explicitly on create (omitting it defaults to you; agent_did is protected and immutable). Updates keep the saved owner; create a separate Task and Trigger for another agent. A before hook's skip_exit_codes (1–255) skips execution, runs cleanup, and completes if cleanup succeeds. A reply can finish a task; writing another input refires it. Stored outputs/outcomes: help automation.",
-                "trigger" => "Create the source and Task first. The Task determines who handles the event. Updating a Trigger cannot change its Task’s agent; create a separate Trigger for another owner. concurrency controls overlap; session_id_template controls the destination independently. An existing destination session must use the Task’s agent. To continue a known session, set its ID as session_id_template. Omit it for a new session per fire. For one session per key, render the key in session_id_template and set create_session: the first fire creates it. A Trigger disables itself after max_fires_per_hour admitted fires (default 1000) and records why in last_status and last_error. Disable first if looping; trigger explain traces missed fires. See help automation for the full workflow.",
-                "event-source" => "Link via Trigger+Task (help automation). Group: group.correlation_value|count|docs|complete. Filter: _eq, _neq, _gt, _geq, _lt, _leq, _in, _nin, _like, _nlike, _ilike, _nilike; compose with _and, _or, _not.",
-                _ => "A source alone starts no work: create a Task, then a Trigger linking them. Workflow: help automation. Retries deduplicate by due occurrence.",
+                "trigger" => "Create the source and Task first. The Task sets the agent; updating cannot change it (create a separate Trigger for another owner). concurrency controls overlap; session_id_template sets the destination independently (must use the Task’s agent; omit for a new session per fire; set create_session to create per rendered key). To deliver into the session you are in, pass options.session = \"current\" on create or update instead of copying its ID. Disables itself after max_fires_per_hour admitted fires (default 1000), recording last_status/last_error. Disable first if looping; trigger explain traces missed fires. See help automation.",
+                "schedule" => "A source alone starts no work: create a Task, then a Trigger linking them. Workflow: help automation. Retries deduplicate by due occurrence. cadence is interval, cron or once. For a reminder or wake-up, use {kind: \"once\", at: \"<RFC 3339 UTC>\"}: it fires once after at is reached and then disarms itself, so no sleeping script or polling loop is needed. Create the Trigger with options.session = \"current\" to be woken in the session you are in.",
+                _ => "Link via Trigger+Task (help automation). Group: group.correlation_value|count|docs|complete. Filter: _eq, _neq, _gt, _geq, _lt, _leq, _in, _nin, _like, _nlike, _ilike, _nilike; compose with _and, _or, _not.",
             }, next: "get the saved document and verify its references.",
         },
-        "batch" => Page { what: "run ordered config calls in one tool call.", commands: &["batch  options.operations: [{argv, target_id?, set?, clear?, options?}, ...]"], notes: "1–64 calls, at most 128 KiB; no nested batches. Each call uses its usual grants and validation and commits separately. Stops at the first failure, returns each attempted result, and leaves earlier changes committed. Fix the failed call and resume there; do not repeat successful creates. Use cleanup for atomic multi-document deletion.", next: "inspect each result; references must exist when its call runs." },
+        "batch" => Page { what: "run ordered config calls in one tool call.", commands: &["batch  options.operations: [{argv, target_id?, set?, clear?, options?}, ...]"], notes: "1–64 calls, at most 128 KiB; no nested batches or plugin run. Each call uses its usual grants and validation and commits separately. Stops at the first failure, returns each attempted result, and leaves earlier changes committed. Fix the failed call and resume there; do not repeat successful creates. Use cleanup for atomic multi-document deletion.", next: "inspect each result; references must exist when its call runs." },
         "get" => Page {
             what: "effective configuration read alias. Prefer agent get [ID]; without an ID it inspects you.",
             commands: &["get  options.agent (default: the invoking agent)"],
             notes: "Shows agent, context, Tools, the profile chain, automation, runtime_effective and self_config grants. Reads never change anything.",
             next: "change one part with its resource, e.g. [\"help\",\"tools\"].",
+        },
+        "node" => Page {
+            what: "the node-tier self-configuration category: unlocks the agent catalog, saved-config validation, and cross-agent edits.",
+            commands: &[
+                "agent create|clone|disable|default  manage agent roles on this node ([\"help\",\"agent\"])",
+                "context list|get|create|update|delete  manage shared or foreign AgentContext documents ([\"help\",\"context\"])",
+                "validate  audit saved node configuration and datastore tool surfaces ([\"help\",\"validate\"])",
+            ],
+            notes: "node is a self_config_categories grant, not a CRUD document resource itself. It grants the agent catalog and foreign-agent scope (combined with the target resource's category, e.g. tools or profile, to edit another agent's documents). WorkspaceRoot grants and Node administration live on the host CLI or policy ([\"help\",\"policy\"]).",
+            next: "call [\"agent\",\"list\"], [\"validate\"], or [\"help\",\"agent\"].",
         },
         "validate" => Page {
             what: "audit saved configuration for your authenticated node; read-only (agent catalog grant).",
@@ -849,19 +863,15 @@ pub(super) fn page(resource: &str) -> Option<Page> {
             what: "collection tool surface; select in Tools to grant (tools grant). target_id: SURFACE_ID.",
             commands: &[
                 "datastore get",
-                "datastore [preview] create|edit  set: surface fields, or options.mailbox",
+                "datastore [preview] create|edit  set: surface fields",
             ],
-            notes: concat!(
-                "Named surface entries are create, upsert, update or query. Raw ops: {\"argv\":[\"tools\",\"update\",\"--help\",\"datastore\"]}.\nCreate fields: {name}; omitted or empty means none. Upsert updates signer-owned docs; update modifies one doc by _docID or key_fields under ACP. Query: fields (columns), filter_fields (exact-match).\nfill: correlation uses the request/trigger correlation ID; {source_field: F} copies trigger field F; {literal: V} fixes scalar V. Omit fill for caller-supplied values. Only create/upsert/update source_field fills may be required.\nCaller value: {\"name\":\"correlation\"}. Runtime ID: {\"name\":\"request_correlation\",\"fill\":\"correlation\"}. Literal: {\"name\":\"status\",\"fill\":{\"literal\":\"published\"}}.\nInstall schemas first; grant requested ops only.\n",
-                mailbox_identity_choice!(),
-                " A monitor uses condition identity: {\"argv\":[\"datastore\",\"create\"],\"target_id\":\"monitor-mailbox\",\"options\":{\"mailbox\":{\"identity\":{\"mode\":\"condition\",\"key\":\"host-health\"},\"kind\":\"flag\",\"action\":\"ack\"}}}"
-            ),
+            notes: "Named surface entries are create, upsert, update or query. Raw ops: {\"argv\":[\"tools\",\"update\",\"--help\",\"datastore\"]}.\nCreate fields: {name}; omitted or empty means none. Upsert updates signer-owned docs; update modifies one doc by _docID or key_fields under ACP. Query: fields (columns), filter_fields (exact-match).\nfill: correlation uses the request/trigger correlation ID; {source_field: F} copies trigger field F; {literal: V} fixes scalar V. Omit fill for caller-supplied values. Only create/upsert/update source_field fills may be required.\nCaller value: {\"name\":\"correlation\"}. Runtime ID: {\"name\":\"request_correlation\",\"fill\":\"correlation\"}. Literal: {\"name\":\"status\",\"fill\":{\"literal\":\"published\"}}.\nInstall schemas first; grant requested ops only.",
             next: "active on your next top-level tool call (exit script first; other agents on next request).",
         },
         "agent-target" => Page {
             what: "a named route to an agent for `agent new` (tools grant). TARGET_ID goes in target_id or argv.",
             commands: &["agent-target list", "agent-target get TARGET_ID", "agent-target [preview] create|edit TARGET_ID  set: target fields"],
-            notes: "Choose an existing agent or create a helper. A new session does not require cloning the role: to delegate to your own role, set agent_did to your own Agent DID (agent get), or use the built-in engineer target. name is passed to `agent new`; agent_did selects the helper. Use the exact Agent DID from its creation receipt or agent list. Omit target_node_did on create for a local helper; set it explicitly for a remote node. Updates preserve the destination when omitted. Dispatch acceptance does not prove the helper started or replied.",
+            notes: "Choose an existing agent or create a helper. A new session does not require cloning the role: to delegate to your own role, set agent_did to your own Agent DID (agent get), or use the built-in engineer target. name is passed to `agent new`; agent_did selects the helper. Use the exact Agent DID from its creation receipt or agent list. Omit target_node_did on create for a local helper. Cross-runtime remote agent delivery is not supported; remote targets are refused at dispatch. Updates preserve the destination when omitted. Dispatch acceptance does not prove the helper started or replied.",
             next: "read tools get, then tools update: preserve set.agents, set enabled true and add this ID to target_ids. Selecting targets alone leaves delegation disabled. Use options.agent to grant another caller (from its next request).",
         },
         "execution" => Page {
@@ -879,7 +889,7 @@ pub(super) fn page(resource: &str) -> Option<Page> {
         "tools" => Page {
             what: "an agent's Tools: what it may use, in groups (tools grant).",
             commands: &["tools get|update|preview update  options.agent (default: the invoking agent); set/clear: groups"],
-            notes: "A group in set replaces that whole group: read it with tools get and send back what you keep. Under WorkspaceRoot policy, enabling host tools (host.files, host.bash, host.cli, or integrations.lsp) requires setting set.host.root to an admitted absolute workspace path (a sibling of host.files and host.bash, never inside host.files; inspect your own tools get for an admitted root). Selecting host tools and a root does not grant the selected Agent access to a published WorkspaceRoot covering that path. Only a User (the Node owner or an administrator) grants it, from their own client: gents config workspace-root grant-reader --path PUBLISHED_ROOT --agent-did AGENT_DID, where PUBLISHED_ROOT is the published root's path, not a descendant. No config or policy call grants it; agent create returns host_root_access with the exact command to give the User. A set that would drop existing settings is refused and names them; options.allow-drop with the group names drops them on purpose. Tools that more than one agent reaches are refused by default; options.shared = \"acknowledge\" edits them for every agent that selects them, and the receipt lists those agents and the new sha256. The acknowledgement waives only the sharing refusal: a shared edit still needs the agent catalog grant (category node). host.bash.mode selects bash (Off by default); execution_mode, argv prefixes and background_enabled only constrain it. For one approved write command use mode Unrestricted with allowed_argv_prefixes holding only that prefix; the process ceiling still applies. integrations.plugins[].job lets a plugin that declares job: true run job steps within its ceiling; absent means non-job verbs only, and a job-capable plugin is called by its plugin name — the name in its namespace/name coordinate — as a model tool. Its bounds, defaults and policy: [\"tools\",\"update\",\"--help\",\"integrations\"]; native document authorization governs updates.",
+            notes: "A group in set replaces that whole group: read it with tools get and send back what you keep. Under WorkspaceRoot policy, enabling host tools (host.files, host.bash, host.cli, or integrations.lsp) requires setting set.host.root to an admitted absolute workspace path (a sibling of host.files and host.bash, never inside host.files; inspect your own tools get for an admitted root). Selecting host tools and a root does not grant the selected Agent access to a published WorkspaceRoot covering that path. Only a User (the Node owner or an administrator) grants it, from their own client: gents config workspace-root grant-reader --path PUBLISHED_ROOT --agent-did AGENT_DID, where PUBLISHED_ROOT is the published root's path, not a descendant. No config or policy call grants it; agent create returns host_root_access with the exact command to give the User. A set that would drop existing settings is refused and names them; options.allow_drop with the group names drops them on purpose. Tools that more than one agent reaches are refused by default; options.shared = \"acknowledge\" edits them for every agent that selects them, and the receipt lists those agents and the new sha256. The acknowledgement waives only the sharing refusal: a shared edit still needs the agent catalog grant (category node). host.bash.mode selects bash (Off by default); execution_mode, argv prefixes and background_enabled only constrain it. For one approved write command use mode Unrestricted with allowed_argv_prefixes holding only that prefix; the process ceiling still applies. integrations.plugins[].job lets a plugin that declares job: true run job steps within its ceiling; absent means non-job verbs only, and a job-capable plugin is called by its plugin name — the name in its namespace/name coordinate — as a model tool. Its bounds, defaults and policy: [\"tools\",\"update\",\"--help\",\"integrations\"]; native document authorization governs updates.",
             next: "verify saved Tools restrictions and runtime_effective with agent get, then test in a fresh session of that agent.",
         },
         "profile" => Page {
@@ -929,16 +939,16 @@ pub(super) fn page(resource: &str) -> Option<Page> {
             next: "read back to confirm the targets are gone.",
         },
         "policy" => Page {
-            what: "node permissions, document relationships and permissions, and document access policies, acting as this agent (policy has no list verb; use policy get, or db schema collection get NAME for collection @policy bindings).",
+            what: "node permissions, document relationships and permissions, and document access policies, acting as this agent. policy check answers document permissions for this agent only; to inspect another subject's direct relationships on a document (direct tuples only — not inherited, owner, or admin effective permissions), use policy get --collection C --doc D (or policy check with --relation). policy has no list or preview verb; use policy get, or db schema collection get NAME for collection @policy bindings.",
             commands: &[
-                "policy get  options: subject (self or an agent DID), collection and doc to list a document's relationships",
-                "policy check  options: subject, and permission NAME (a node permission, or a relation or permission of this Node's document such as manage_agents), or collection, doc and relation or permission",
+                "policy get  options: subject (self or an agent DID), collection and doc to list a document's direct relationships only (does not evaluate owner, implied-relation, or admin effective permissions)",
+                "policy check  options: subject, and permission NAME — e.g. node permissions (read-document, add-dac-policy, add-dac-relation), Node document permissions/relations (manage_agents, nodes#administrator), or application document permissions (read, update, delete) with --collection C --doc D (this agent only; for another subject's direct relationships use policy get --collection C --doc D or --relation)",
                 "policy explain  same options as check; when denied, names the grant that would allow it",
-                "policy grant | revoke  same options as check; acts as this agent",
+                "policy grant | revoke  same options as check; acts as this agent (no preview verb — applies directly)",
                 "policy create  options.definition: {name, resources: [{name, relations: [{name, types, manages?}], permissions: [{name, relations, parents?: [{relation, permission}]}]}]}",
             ],
             notes: "Tools decide which collections an agent may reach; a document @policy and policy grant enforce which documents each identity reads or changes across every tool. Before promising sharing limits, check `db` help `schema collections policy` and `p2p scope`, and verify every restriction with both an allowed and a denied identity.\nDelegation is held-bounded: you can grant or revoke only what you hold, never admin-class permissions (bypass-dac, NAC relation changes, enable/disable/purge) and never a wildcard subject. Reading another identity's node permissions needs NacStatus or admin. Subjects are DIDs; display names are not resolved. You can revoke what you can grant, except a relation of an AgentSession. Receipts give the answer, the access after the change, the call that undoes it, and assumptions.\ncreate: each resource declares read, update and delete; types are actor, a resource, or RESOURCE->RELATION; manages? (optional) lists co-relations of the same resource that can grant/revoke it, never permissions; owner (document creator) is implicit, never declare it or put \"owner\" in permissions[].relations.",
-            next: "policy get to see what you hold; policy check --permission NAME to test one permission.",
+            next: "policy get to see what you hold (or policy get --collection C --doc D for direct document relationships); policy check --permission NAME (e.g. read-document, add-dac-policy, manage_agents) to test one permission.",
         },
         "page" => Page {
             what: "a desktop page held on this node: one ES module, optional CSS and datastore grants. Use compiled ESM for page create/update. Source pages, ux lint/preview and pack build compile TypeScript/JSX with oxc.",
@@ -986,15 +996,6 @@ pub(super) fn page(resource: &str) -> Option<Page> {
             next: "Inspect plugin selection with plugin get, or call an installed workflow plugin by its tool name in your next turn (operators inspect runs on the host CLI `gents automation job list`).",
         },
         _ => return None,
-    })
-}
-
-fn mailbox_values() -> Value {
-    json!({
-        "kind": gents_documents::mailbox_write_decl::MailboxKind::ALL.map(gents_documents::mailbox_write_decl::MailboxKind::as_str),
-        "action": gents_documents::mailbox_write_decl::MailboxAction::ALL.map(gents_documents::mailbox_write_decl::MailboxAction::as_str),
-        "identity": [{"mode":"event"}, {"mode":"condition","key":"monitor-summary"}],
-        "document_response": {"action":"write_document","expected_collection":"COLLECTION","required_schema_field":"mailbox_item_key: String @immutable @index(unique: true)"},
     })
 }
 
@@ -1127,6 +1128,23 @@ pub fn recipes(resource: &str) -> Vec<(&'static str, Vec<Step>)> {
                 ),
             ],
         )],
+        "schedule" => vec![(
+            "remind this session once",
+            vec![
+                (
+                    json!({"argv":["schedule","create"],"target_id":"standup-at-nine","set":{"cadence":{"kind":"once","at":"2030-01-01T09:00:00Z"}}}),
+                    None,
+                ),
+                (
+                    json!({"argv":["task","create"],"target_id":"standup-reminder","set":{"prompt_template":"Reminder: post the standup notes."}}),
+                    None,
+                ),
+                (
+                    json!({"argv":["trigger","create"],"target_id":"standup-reminder-once","set":{"task_id":"standup-reminder","source":{"kind":"schedule","schedule_id":"standup-at-nine"}},"options":{"session":"current"}}),
+                    None,
+                ),
+            ],
+        )],
         _ => Vec::new(),
     }
 }
@@ -1201,10 +1219,6 @@ fn crud_help(
         {
             field_shapes(&mut out, resource, verb, target, &contract, command)?;
         }
-        if resource == "datastore" {
-            writeln!(out, "options.mailbox policy values: {}", mailbox_values())?;
-            writeln!(out, "{}", mailbox_identity_choice!())?;
-        }
         if resource == "backend" {
             writeln!(out, "Create requires set.endpoint; optional set.name/openai_wire_api. Only enabled unauthenticated OpenAI-compatible endpoints can be created.")?;
         }
@@ -1266,9 +1280,9 @@ fn crud_page(
     {
         writeln!(
             out,
-            "Fields of {}: {}. Append --help to create/update for shapes.",
+            "Fields of {}: {}. --help for shapes.",
             target.collection_name(),
-            contract["writable_fields"]
+            compact_fields_summary(&contract)
         )?;
     }
     if resource == "page" {
@@ -1344,6 +1358,73 @@ fn crud_page(
 /// one field asks for that field's shape.
 const WHOLE_SHAPES_LIMIT: usize = 2_500;
 
+fn compact_field_type(shape: &Value) -> String {
+    match shape {
+        Value::Object(_) => "obj".to_owned(),
+        Value::Array(_) => "list".to_owned(),
+        Value::String(raw) => {
+            let head = raw.split(';').next().unwrap_or(raw).trim();
+            let head = head.split(" (").next().unwrap_or(head).trim();
+            let nullable = head.ends_with("|null");
+            let base = head.strip_suffix("|null").unwrap_or(head).trim();
+            let compact = match base {
+                "string" | "literal string" => "str".to_owned(),
+                "boolean" => "bool".to_owned(),
+                "array<string>" => "str[]".to_owned(),
+                "integer" | "positive integer" | "non-negative integer" => "int".to_owned(),
+                s if s.starts_with("integer ") => "int".to_owned(),
+                s if s.starts_with("positive integer ") => "int".to_owned(),
+                s if s.starts_with("number") => "num".to_owned(),
+                s if s.starts_with("array<") => {
+                    let inner = s
+                        .strip_prefix("array<")
+                        .and_then(|rest| rest.strip_suffix('>'))
+                        .unwrap_or("");
+                    if !inner.is_empty()
+                        && inner.len() <= 16
+                        && !inner.contains('{')
+                        && !inner.contains('<')
+                    {
+                        format!("{inner}[]")
+                    } else {
+                        "list".to_owned()
+                    }
+                }
+                s if s.starts_with('{') => "obj".to_owned(),
+                s if s.contains('|') && !s.contains(' ') && s.len() <= 56 => s.to_owned(),
+                s if s.contains('|') && !s.contains(' ') => "enum".to_owned(),
+                _ => "str".to_owned(),
+            };
+            if nullable {
+                format!("{compact}?")
+            } else {
+                compact
+            }
+        }
+        _ => "any".to_owned(),
+    }
+}
+
+fn compact_fields_summary(contract: &Value) -> String {
+    let shapes = &contract["field_shapes"];
+    let fields = contract["writable_fields"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str);
+    let entries: Vec<String> = fields
+        .map(|name| match shapes.get(name) {
+            Some(shape) => format!("{name}:{}", compact_field_type(shape)),
+            None => name.to_owned(),
+        })
+        .collect();
+    if entries.is_empty() {
+        contract["writable_fields"].to_string()
+    } else {
+        entries.join(", ")
+    }
+}
+
 fn field_shapes(
     out: &mut String,
     resource: &str,
@@ -1394,8 +1475,9 @@ fn verb_rule(resource: &str) -> &'static str {
     match resource {
         "tools" => "A group in set replaces that whole group: read tools get first. Own Tools apply on your next top-level tool call (not mid-script).",
         "task" => "options.agent chooses the owner on create (default: you); it cannot change later.",
-        "trigger" => "Create the source and the Task first; the Task decides who handles the event.",
-        "event-source" | "schedule" => "A source alone starts no work: add a Task and a Trigger linking them.",
+        "trigger" => "Create the source and Task first. The Task sets the agent. options.session = \"current\" targets this session.",
+        "schedule" => "A source alone starts no work: add a Task and a Trigger linking them. {kind: \"once\", at: \"<RFC 3339 UTC>\"} fires once after at, then disarms itself.",
+        "event-source" => "A source alone starts no work: add a Task and a Trigger linking them.",
         "agent" => "set.system_prompt replaces the selected Context's prompt; set.enabled false disables the agent. The default agent stays enabled and an agent cannot disable itself.",
         "datastore" => "Named surface entries are create, upsert, update or query (key_fields: strings). Raw access: {\"argv\":[\"tools\",\"update\",\"--help\",\"datastore\"]}. Surface tools activate on your next top-level tool call (exit script).",
         _ => "",
@@ -1476,10 +1558,34 @@ mod pack_page_tests {
             "`script`",
             "do not shell out to the `gents` CLI",
             "`~/.gents/` internals",
+            "DatastoreToolSurface",
+            "`workflow` (via `script`, when `gents/dynamic_workflows` is enabled)",
+            "probe or smoke-test rows",
         ] {
             assert!(
                 prompt.contains(phrase),
                 "engineer.md missing {phrase:?}: {prompt}"
+            );
+        }
+    }
+
+    #[test]
+    fn policy_help_leads_with_self_only_check_and_example_permissions() {
+        let policy = super::page("policy").expect("policy help page");
+        assert!(
+            policy
+                .what
+                .contains("policy check answers document permissions for this agent only")
+                && policy.what.contains("direct relationships")
+                && policy.what.contains("policy get --collection C --doc D"),
+            "{}",
+            policy.what
+        );
+        let commands_text = policy.commands.join("\n");
+        for example in ["read-document", "add-dac-policy", "manage_agents"] {
+            assert!(
+                commands_text.contains(example),
+                "policy help commands missing example {example:?}: {commands_text}"
             );
         }
     }
@@ -1565,5 +1671,46 @@ mod accepted_command_tests {
                 "missing FireOutcome.terminal_state guidance: {text}"
             );
         }
+    }
+
+    #[test]
+    fn help_aliases_node_topic_remote_agent_target_note_and_compact_field_types() {
+        assert_eq!(super::help_resource("datastore-tool-surface"), "datastore");
+        assert_eq!(super::help_resource("datastore_tool_surface"), "datastore");
+        assert_eq!(super::help_resource("workspace-root"), "tools");
+        assert_eq!(super::help_resource("reminder"), "schedule");
+        assert_eq!(super::help_resource("actor"), "policy");
+        assert_eq!(super::help_resource("nodes"), "node");
+
+        let node_page = page("node").expect("node help topic exists");
+        assert!(node_page.notes.contains("self_config_categories"));
+
+        let target_page = page("agent-target").expect("agent-target page exists");
+        assert!(
+            target_page
+                .notes
+                .contains("Cross-runtime remote agent delivery is not supported")
+                && target_page
+                    .notes
+                    .contains("remote targets are refused at dispatch"),
+            "{}",
+            target_page.notes
+        );
+
+        assert_eq!(
+            super::compact_field_type(&serde_json::json!("array<array<string>>|null")),
+            "list?"
+        );
+        assert_eq!(
+            super::compact_field_type(&serde_json::json!("array<positive integer>|null")),
+            "positive integer[]?"
+        );
+
+        let trigger_contracts = super::contracts("trigger", None);
+        let summary = super::compact_fields_summary(&trigger_contracts[0]);
+        assert!(
+            summary.contains("concurrency:parallel|queued_serial|serial|latest_only?"),
+            "{summary}"
+        );
     }
 }

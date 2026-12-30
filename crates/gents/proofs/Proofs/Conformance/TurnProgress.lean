@@ -5,13 +5,14 @@ namespace Conformance.TurnProgress
 
 open Lean
 
-/-- A run of provider turns: the calls each turn made and whether it committed
-to the request's state. -/
+/-- A run of provider turns: whether the context was reduced before the turn, the
+calls it made and whether it committed to the request's state. -/
 structure Turn where
   calls : List Runtime.TurnProgress.Print := []
   committed : Bool := false
   millis : Nat := 0
   limit : Option Nat := none
+  reduced : Bool := false
   deriving ToJson
 
 /-- What the loop acts on after a turn: the streak, whether a reminder or a
@@ -39,6 +40,10 @@ private def write : Turn :=
 private def waiting (millis : Nat) : Turn :=
   { calls := [call "bash" "sleep" "done"], millis := millis }
 
+private def rereads (rounds : Nat) (names : List String) : List Turn :=
+  (List.range rounds).flatMap fun round =>
+    (reads names).mapIdx fun index turn => { turn with reduced := round > 0 && index == 0 }
+
 private def silent (count : Nat) : List Turn := List.replicate count { calls := [] }
 
 private def many (count : Nat) : Turn :=
@@ -52,7 +57,8 @@ private def limitedWrite (limit : Option Nat) : Turn :=
 
 /-- Runs of turns whose decisions the family pins: an identical call repeated,
 an alternation, a call whose result changed, a write and a commit in the middle
-of a run, a layout-only difference, long waits under and past the cap, turns
+of a run, re-reads after context reductions with and without a write-within
+limit, a layout-only difference, long waits under and past the cap, turns
 that called nothing, and enough calls without a write to be nudged. -/
 private def runs : List (List Turn) :=
   [reads ["a", "a", "a", "a", "a", "a", "a"],
@@ -71,7 +77,13 @@ private def runs : List (List Turn) :=
    limitedReads none ["a", "b", "c", "d", "e", "f", "g"],
    limitedReads (some 3) ["a", "b", "c", "d", "e", "f", "g"],
    limitedReads (some 3) ["a", "b"] ++ [limitedWrite (some 3)] ++
-     limitedReads (some 3) ["c", "d", "e", "f"]]
+     limitedReads (some 3) ["c", "d", "e", "f"],
+   rereads 2 ["a", "b", "c", "d", "e", "f", "g"],
+   rereads 8 ["a", "b"],
+   rereads 5 ["a"] ++ [write] ++ rereads 2 ["a"],
+   reads ["a", "a", "a", "a", "a", "a"] ++ [{ calls := read "a", reduced := true }] ++
+     reads ["a", "a", "a", "a", "a", "a"],
+   (rereads 4 ["a", "b"]).map fun turn => { turn with limit := some 3 }]
 
 /-- The streak's decisions after every turn of those runs: what the loop does
 with a turn that repeats, waits, writes or runs on without a write. -/
@@ -80,7 +92,8 @@ def streak : Conformance.Family (List Turn) (List Step) where
   inputs := runs
   model := fun turns =>
     (turns.foldl (fun (acc : Runtime.TurnProgress.Streak × List Step) turn =>
-      let next := acc.1.record turn.limit turn.calls turn.committed turn.millis
+      let before := if turn.reduced then acc.1.reduce else acc.1
+      let next := before.record turn.limit turn.calls turn.committed turn.millis
       (next, acc.2 ++ [⟨next.without, next.reminded, next.nudged, next.stopped,
         next.outOfReads turn.limit⟩]))
       (Runtime.TurnProgress.Streak.start, [])).2

@@ -10,7 +10,7 @@ use gents_protocol::output::PayloadPresentation;
 mod presentation;
 mod writer;
 
-pub use presentation::{CapturedChannel, CommandPresentationLayout};
+pub use presentation::{CapturedChannel, CapturedShown, CommandPresentationLayout};
 pub use writer::LiveToolOutputWriter;
 
 pub const COMMAND_OUTPUT_META_PREFIX: &str = "gents_exec: ";

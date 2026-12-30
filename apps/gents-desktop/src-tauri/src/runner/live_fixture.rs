@@ -632,8 +632,6 @@ mod tests {
                 captured_context: None,
                 attachments: None,
                 delivery: None,
-                caused_by_source_doc_id: None,
-                answer: None,
                 cwd: None,
             },
         )
@@ -676,8 +674,6 @@ mod tests {
                 captured_context: None,
                 attachments: None,
                 delivery: None,
-                caused_by_source_doc_id: None,
-                answer: None,
                 cwd: None,
             },
         )

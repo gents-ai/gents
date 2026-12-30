@@ -1,4 +1,12 @@
-import { render } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { expect } from "vitest";
 import { MemoryNavProvider, useNav, type Nav } from "@gents/shell";
 import { useEffect, type ReactElement, type ReactNode } from "react";
 
@@ -23,7 +31,7 @@ import type { SendAttachmentStore } from "@/hooks/sendAttachments";
 import { memorySendAttachments } from "./send-attachments-fixture";
 
 export function node(overrides: Record<string, unknown> = {}) {
-  return { ...deployment, sessions: [], mailboxItems: [], ...overrides };
+  return { ...deployment, sessions: [], ...overrides };
 }
 
 export function publish(app: DesktopApp, deployments: unknown[]) {
@@ -125,5 +133,28 @@ export function renderRouted(
       <Routed />
     </MemoryNavProvider>,
   );
-  return { ...view, nav: () => nav! };
+  return {
+    ...view,
+    nav: () =>
+      nav! as Omit<Nav, "route" | "navigate"> & {
+        readonly route: Route;
+        navigate: (route: Route) => void;
+      },
+  };
+}
+
+/** Answers the question titled `title` with one of its buttons, and says what
+    it asked. */
+export async function answer(title: string, button: string) {
+  const dialog = await screen.findByRole("alertdialog", { name: title });
+  const asked = within(dialog).getByText(
+    (_, element) => element?.getAttribute("data-slot") === "alert-dialog-description",
+  ).textContent;
+  const pressed = within(dialog).getByRole("button", { name: button });
+  /* its yes is held for a moment */
+  await waitFor(() => expect(pressed).toBeEnabled());
+  await act(async () => {
+    fireEvent.click(pressed);
+  });
+  return asked;
 }

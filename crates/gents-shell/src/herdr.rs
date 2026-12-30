@@ -1,5 +1,5 @@
 use crate::app::App;
-use crate::source::{Answer, Connection, Prompt};
+use crate::source::{Connection, Prompt};
 use crate::terminal::base64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,8 +24,7 @@ pub(crate) fn questions(app: &App) -> impl Iterator<Item = &Prompt> + '_ {
         .iter()
         .chain(&app.subagent)
         .flat_map(|tab| &tab.prompts)
-        .chain(app.mailbox.iter().map(|entry| &entry.prompt))
-        .filter(|prompt| prompt.answer != Answer::Ack)
+        .chain(&app.global_prompts)
 }
 
 /// herdr-core (hc 0.1.23) drops a whole title sequence past about 2 KB and a whole status past
@@ -69,8 +68,7 @@ mod tests {
     use super::*;
     use crate::app::transcript::Tab;
     use crate::keys::KeySet::Vim;
-    use crate::source::MailboxEntry;
-    use crate::testing::{asking, entry};
+    use crate::testing::asking;
 
     fn tab(turn: &str) -> Tab {
         let mut tab = Tab::new_session();
@@ -137,9 +135,6 @@ mod tests {
         let mut app = App::new(Vim, 80, 24);
         assert_eq!(report(&app), idle);
 
-        app.mailbox = vec![entry("n1", "finished"), entry("n2", "failed")];
-        assert_eq!(report(&app), idle, "a notice asks nothing");
-
         app.tabs[0].starting = true;
         assert_eq!(report(&app).state, "working");
         app.tabs[0].starting = false;
@@ -153,20 +148,11 @@ mod tests {
         app.subagent = Some(tab("t2"));
         assert_eq!(report(&app).state, "working", "the subagent works");
 
-        app.mailbox.push(MailboxEntry {
-            prompt: asking("q1"),
-            ..entry("q1", "gate")
-        });
+        app.tabs[0].prompts.push(asking("q0"));
         let blocked = report(&app);
         assert_eq!(
             (blocked.state, blocked.message.as_deref()),
-            ("blocked", Some("q1 title"))
-        );
-        app.tabs[0].prompts.push(asking("q0"));
-        assert_eq!(
-            report(&app).message.as_deref(),
-            Some("q0 title"),
-            "tabs before the mailbox"
+            ("blocked", Some("q0 title"))
         );
 
         app.connection = Connection::Lost("gone".to_string());

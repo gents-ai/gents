@@ -36,6 +36,7 @@ import Proofs.Conformance.MemoryExperience
 import Proofs.Conformance.SessionRecall
 import Proofs.Conformance.ExternalImport
 import Proofs.Conformance.DatasetExport
+import Proofs.Conformance.TraceExport
 import Proofs.Conformance.NodePort
 import Proofs.Conformance.NodeReach
 import Proofs.Conformance.ClientShellPackReview
@@ -66,7 +67,6 @@ import Proofs.Conformance.SourceWorkspace.View
 import Proofs.Conformance.PruneCursor
 import Proofs.Conformance.MultiTenant.TenantAccess
 import Proofs.Conformance.MultiTenant.TenantEnrollment
-import Proofs.Conformance.MultiTenant.TenantMailbox
 import Proofs.Conformance.MultiTenant.TenantToolsCeiling
 import Proofs.Conformance.MultiTenant.TenantProbe
 import Proofs.Conformance.VoiceDictionary
@@ -74,6 +74,7 @@ import Proofs.Conformance.VoiceProfile
 import Proofs.Conformance.Recovery.CrashAwareness
 import Proofs.Conformance.P2pTransportConfig
 import Proofs.Conformance.P2pBroadcastGating
+import Proofs.Conformance.SessionRetention
 
 namespace Conformance.Contracts
 

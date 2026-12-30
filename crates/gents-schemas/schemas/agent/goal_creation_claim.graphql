@@ -1,4 +1,5 @@
-type GoalCreationClaim @policy(id: "$household", resource: "children") @index(fields: ["session_doc_id", "creation_key"], unique: true) {
+type GoalCreationClaim @governed(root: "gents") @policy(id: "$household", resource: "children") @index(fields: ["creation_key", "_filed_underID"], unique: true) {
+    filed_under: AgentSession @immutable @policy(relation: "parent")
     creation_key: String @index @immutable
     goal_id: String @index @immutable
     session_id: String @index @immutable

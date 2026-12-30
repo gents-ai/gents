@@ -1,5 +1,5 @@
 use super::fences::FENCES;
-use super::support::{cfg_test, named_exceptions, parse_production, production_sources, repo_root};
+use super::support::{cfg_test, named_exceptions, repo_root, with_inventory};
 use regex::Regex;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
@@ -290,6 +290,9 @@ fn range_reads(keys: &UniqueKeys, file: &str, base: usize, unit: &str) -> Vec<St
     if unit.contains("_count(") {
         reasons.push("count".to_owned());
     }
+    if unit.contains(".first_owned_rows(") {
+        reasons.push("order".to_owned());
+    }
     reasons
 }
 
@@ -504,40 +507,38 @@ impl<'ast> Visit<'ast> for Readers<'_> {
 
 fn units_reading_a_range_and_writing() -> BTreeMap<String, usize> {
     let keys = UniqueKeys::load();
-    let root = repo_root();
-    let production = parse_production(&root, production_sources(&root))
-        .into_iter()
-        .map(|(relative, syntax)| {
-            let source = std::fs::read_to_string(root.join(&relative)).expect("read Rust source");
-            (relative, syntax, source)
-        })
-        .collect::<Vec<_>>();
-    let mut readers = BTreeSet::new();
-    for (_, syntax, source) in &production {
-        let mut found = Readers {
-            keys: &keys,
-            source,
-            found: BTreeSet::new(),
-        };
-        found.visit_file(syntax);
-        readers.extend(found.found);
-    }
-    let mut sites = BTreeMap::new();
-    for (relative, syntax, source) in &production {
-        let source = source.as_str();
-        let mut units = Units {
-            keys: &keys,
-            readers: &readers,
-            source,
-            function: Vec::new(),
-            found: Vec::new(),
-        };
-        units.visit_file(syntax);
-        for name in units.found {
-            *sites.entry(format!("{relative}::{name}")).or_insert(0) += 1;
+    with_inventory(move |inventory| {
+        let production = inventory
+            .production_files()
+            .iter()
+            .map(|(relative, file)| (relative, file.syntax(), file.text()))
+            .collect::<Vec<_>>();
+        let mut readers = BTreeSet::new();
+        for (_, syntax, source) in &production {
+            let mut found = Readers {
+                keys: &keys,
+                source,
+                found: BTreeSet::new(),
+            };
+            found.visit_file(syntax);
+            readers.extend(found.found);
         }
-    }
-    sites
+        let mut sites = BTreeMap::new();
+        for (relative, syntax, source) in &production {
+            let mut units = Units {
+                keys: &keys,
+                readers: &readers,
+                source,
+                function: Vec::new(),
+                found: Vec::new(),
+            };
+            units.visit_file(syntax);
+            for name in units.found {
+                *sites.entry(format!("{relative}::{name}")).or_insert(0) += 1;
+            }
+        }
+        sites
+    })
 }
 
 fn malformed_fence(fence: &str) -> bool {

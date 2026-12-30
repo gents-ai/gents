@@ -45,6 +45,7 @@ async fn non_required_signed_history_with_wrong_provider_scope_stays_permissive(
             after_sequence: None,
             exclude_request_doc_id: Some(&fixture.request_doc_id),
             replay_profile: Some(ProviderInputProfile::ClaudeMessages),
+            output_reads: gents_session::session::output::sequenced::OutputReads::default(),
         },
     )
     .await

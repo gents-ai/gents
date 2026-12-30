@@ -32,8 +32,12 @@ def sample(record_path, timestamp):
         if not isinstance(entry["step"], str):
             raise ValueError("invalid step name")
         steps.append({"step": entry["step"], "seconds": duration(entry["seconds"])})
+    total = duration(latency["total_seconds"])
+    # gate.py rounds each step and the total independently to tenths of a second.
+    if abs(math.fsum(step["seconds"] for step in steps) - total) > (len(steps) + 1) * 0.05:
+        raise ValueError("step durations disagree with total")
     return {"timestamp": timestamp, "run_id": run_id, "job": unit, "steps": steps,
-            "total_seconds": duration(latency["total_seconds"])}
+            "total_seconds": total}
 
 
 def append(root, data):
@@ -63,7 +67,7 @@ def append(root, data):
                 if record.relative_to(root).parts[0] != entry["run_id"]:
                     raise ValueError("artifact belongs to another run")
                 entry["timestamp"] = dates[entry["run_id"]]
-        except (OSError, KeyError, TypeError, ValueError) as error:
+        except (OSError, KeyError, TypeError, ValueError, OverflowError) as error:
             print(f"ci-latency: skipping {record.parent.relative_to(root)} ({type(error).__name__})",
                   file=sys.stderr)
             continue

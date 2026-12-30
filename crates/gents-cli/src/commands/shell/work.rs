@@ -1,24 +1,21 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
-use chrono::{DateTime, Local, NaiveDate};
-use gents_documents::mailbox_write_decl::{MailboxAction, MailboxKind};
-use gents_observe::client_projection::store::ClientStore;
+use chrono::{DateTime, Local};
 use gents_observe::job_view::view::{list_jobs, JobFilter, StateFilter};
 use gents_protocol::job::{
     JobChildState, JobPauseReason, JobPhaseState, JobReadError, JobState, JobView,
 };
-use gents_protocol::mailbox_question::{MailboxQuestion, MailboxQuestionAnswer};
-use gents_protocol::operations::mailbox::MailboxReply;
+use gents_protocol::operations::question::QuestionView;
+use gents_protocol::question::QuestionResponse;
 use gents_protocol::tool_call::ToolCallState;
 use gents_session::plugin_approval::Request;
-use gents_session::session::mailbox::MailboxItem;
-use gents_shell::source::{Answer, BackgroundCall, Day, Job, JobEnd, MailboxEntry, Prompt};
+use gents_shell::source::{Answer, BackgroundCall, Job, JobEnd, Prompt};
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 
 use crate::commands::background::{load_background_tool_calls, BackgroundToolCallRow};
 
-/// This home's GraphQL, read as the home's node, which signs its mailbox replies.
+/// This home's GraphQL, read as the home's node.
 #[derive(Clone)]
 pub(super) struct Work {
     pub(super) endpoint: GraphqlEndpoint,
@@ -31,8 +28,8 @@ impl Work {
     }
 }
 
-/// Signs as this CLI's User, as `gents automation mailbox` does. Never
-/// `resolve_config_access`: with no runtime answering, it opens and claims the embedded store.
+/// Signs as this CLI's User. Never `resolve_config_access`: with no runtime
+/// answering, it opens and claims the embedded store.
 pub(super) async fn work_for(home: &Path) -> Result<Work, String> {
     let endpoint = gents_service::home_state::resolve_graphql_endpoint(None, Some(home))
         .await
@@ -212,89 +209,37 @@ pub(super) fn clock(time: DateTime<Local>) -> String {
     time.format("%H:%M").to_string()
 }
 
-/// When an item was asked, local time: its clock time today, `yest` yesterday, else its date.
-fn when(at: &str, today: NaiveDate) -> String {
-    let Ok(time) = DateTime::parse_from_rfc3339(at) else {
-        return String::new();
+/// Formats originating provenance for an approval shown outside its own session tab.
+fn origin_summary(request: &Request, origin: &super::approvals::PromptOrigin) -> String {
+    let folder = request
+        .binding()
+        .map(|binding| binding.scope.workspace.path.display().to_string());
+    let head = match (origin.session.as_deref(), origin.agent.as_deref()) {
+        (Some(session), Some(agent)) => format!("From session {session} ({agent})"),
+        (Some(session), None) => format!("From session {session}"),
+        (None, Some(agent)) => format!("From {agent} (no session)"),
+        (None, None) => "Background approval (no session)".to_owned(),
     };
-    let time = time.with_timezone(&Local);
-    match super::items::day(at, today) {
-        Day::Today => clock(time),
-        Day::Yesterday => "yest".to_string(),
-        Day::Older => time.format("%b %-d").to_string(),
+    match folder {
+        Some(folder) => format!("{head} — {folder}"),
+        None => head,
     }
 }
 
-/// The question an ask that starts a request carries, read as the desktop reads one.
-fn question(item: &MailboxItem) -> Option<MailboxQuestion> {
-    let asks = item.kind == MailboxKind::Ask.as_str()
-        && item.parsed_action() == Some(MailboxAction::StartRequest);
-    let payload = item.payload.as_deref().filter(|_| asks)?;
-    MailboxQuestion::from_payload(payload).ok()
-}
-
-/// Only an optional version 2 or later question takes an explicit skip.
-fn skippable(question: &MailboxQuestion) -> bool {
-    question.version >= 2 && question.optional == Some(true)
-}
-
-/// An item of any kind as the prompt that answers it; none for an action it cannot read.
-pub(super) fn prompt(item: &MailboxItem) -> Option<Prompt> {
-    let asked = question(item);
-    let summary = match (&asked, &item.summary) {
-        (Some(question), Some(summary)) => Some(format!("{}\n{summary}", question.prompt)),
-        (Some(question), None) => Some(question.prompt.clone()),
-        (None, summary) => summary.clone(),
-    };
-    let answer = match item.parsed_action()? {
-        MailboxAction::Ack => Answer::Ack,
-        MailboxAction::WriteDocument => Answer::Document {
-            collection: item.expected_collection.clone().unwrap_or_default(),
-            key: item.item_key.clone(),
-        },
-        MailboxAction::StartRequest => match asked {
-            Some(question) => Answer::Choose {
-                options: question
-                    .options
-                    .iter()
-                    .map(|option| option.label.clone())
-                    .collect(),
-                multi_select: question.multi_select,
-                free_text: question.allow_free_text,
-                skip: skippable(&question),
-            },
-            None => Answer::Reply,
-        },
-    };
-    Some(Prompt {
-        item: item.doc_id.clone(),
-        kind: item.kind.clone(),
-        title: item.title.clone(),
-        summary,
-        answer,
-        dismissable: !gents_session::operations::mailbox::needs_answer(
-            &item.kind,
-            &item.action,
-            item.payload.as_deref(),
-        ),
-    })
-}
-
 /// A tool approval as the prompt that answers it. It has no dismissal: denying it is one.
-fn approval(request: &Request) -> Prompt {
+fn approval(request: &Request, origin: Option<&super::approvals::PromptOrigin>) -> Prompt {
     let action = request.binding().map(|binding| &binding.action);
     let changes = action.is_some_and(gents_tools::native::previews_file_mutation);
     Prompt {
         item: request.id.clone(),
         kind: "approval".to_string(),
         title: request.prompt(),
-        summary: None,
+        summary: origin.map(|origin| origin_summary(request, origin)),
         answer: Answer::Approve {
             tool: request.tool_call_doc_id.clone(),
-            always: super::approvals::always(request).map(|(_, covers)| covers),
+            always: super::approvals::always_for(request, origin).map(|(_, covers)| covers),
             diff: changes && request.tool_call_doc_id.is_some(),
         },
-        dismissable: false,
     }
 }
 
@@ -339,98 +284,160 @@ pub(super) async fn approval_diff(
     .await
 }
 
-/// `session`'s asks and gates asked of `principal`, from items listed newest first, and its
-/// tool `approvals`, oldest first.
-pub(super) fn prompts(
-    items: &[MailboxItem],
+/// Formats originating provenance for a question shown outside its own session tab.
+fn question_origin_summary(
+    asked: &QuestionView,
+    origin: Option<&super::approvals::PromptOrigin>,
+) -> String {
+    let Some(origin) = origin else {
+        return asked.question.prompt.clone();
+    };
+    let head = match (origin.session.as_deref(), origin.agent.as_deref()) {
+        (Some(session), Some(agent)) => format!("From session {session} ({agent})"),
+        (Some(session), None) => format!("From session {session}"),
+        (None, Some(agent)) => format!("From {agent}"),
+        (None, None) => "Question".to_owned(),
+    };
+    format!("{head}\n{}", asked.question.prompt)
+}
+
+/// A core question as the prompt that answers it: chosen from its options or in words where it
+/// takes them, and skipped only when it is optional.
+pub(super) fn question_prompt(
+    asked: &QuestionView,
+    origin: Option<&super::approvals::PromptOrigin>,
+) -> Prompt {
+    let question = &asked.question;
+    Prompt {
+        item: asked.doc_id.clone(),
+        kind: "ask".to_string(),
+        title: asked.title.clone(),
+        summary: Some(question_origin_summary(asked, origin)),
+        answer: Answer::Choose {
+            options: question
+                .options
+                .iter()
+                .map(|option| option.label.clone())
+                .collect(),
+            multi_select: question.multi_select,
+            free_text: question.allow_free_text,
+            skip: question.optional,
+        },
+    }
+}
+
+/// Whether `question` belongs to neither an open session nor a tracked subagent
+/// of an open session, so it must surface via `Update::GlobalPrompts`.
+pub(super) fn question_is_unclaimed(
+    question: &QuestionView,
+    open: &rapidhash::RapidHashSet<String>,
+    parents: &rapidhash::RapidHashMap<String, String>,
+) -> bool {
+    question.session_id.as_deref().is_none_or(|session| {
+        !open.contains(session)
+            && !parents
+                .get(session)
+                .is_some_and(|parent| open.contains(parent))
+    })
+}
+
+/// Tool `approvals` and core `questions` matching `include_approval` / `include_question`,
+/// oldest first, with optional originating provenance for prompts shown outside their own tab.
+pub(super) fn prompts_where<PA, OA, PQ, OQ>(
     approvals: &[Request],
-    principal: &str,
+    questions: &[QuestionView],
+    reader: &str,
+    mut include_approval: PA,
+    mut approval_origin: OA,
+    mut include_question: PQ,
+    mut question_origin: OQ,
+) -> Vec<Prompt>
+where
+    PA: FnMut(&Request) -> bool,
+    OA: FnMut(&Request) -> Option<super::approvals::PromptOrigin>,
+    PQ: FnMut(&QuestionView) -> bool,
+    OQ: FnMut(&QuestionView) -> Option<super::approvals::PromptOrigin>,
+{
+    let approvals = approvals
+        .iter()
+        .filter(|request| include_approval(request))
+        .map(|request| {
+            let origin = approval_origin(request);
+            (asked_at(request), approval(request, origin.as_ref()))
+        });
+    let questions = questions
+        .iter()
+        .filter(|asked| asked.addressee_did == reader && include_question(asked))
+        .map(|asked| {
+            let origin = question_origin(asked);
+            (
+                asked.created_at.clone(),
+                question_prompt(asked, origin.as_ref()),
+            )
+        });
+    oldest_first(approvals.chain(questions).collect())
+}
+
+/// Whether `request` belongs to neither an open session nor a tracked subagent
+/// of an open session, so it must surface via `Update::GlobalPrompts`.
+pub(super) fn is_unclaimed(
+    request: &Request,
+    open: &rapidhash::RapidHashSet<String>,
+    parents: &rapidhash::RapidHashMap<String, String>,
+) -> bool {
+    request.session_id.as_deref().is_none_or(|session| {
+        !open.contains(session)
+            && !parents
+                .get(session)
+                .is_some_and(|parent| open.contains(parent))
+    })
+}
+
+/// `session`'s tool `approvals` and core `questions` put to `reader`, oldest first.
+pub(super) fn prompts(
+    approvals: &[Request],
+    questions: &[QuestionView],
+    reader: &str,
     session: &str,
 ) -> Vec<Prompt> {
-    let asked = |item: &&MailboxItem| {
-        item.session_id.as_deref() == Some(session)
-            && item.target_node_did == principal
-            && [MailboxKind::Ask.as_str(), MailboxKind::Gate.as_str()].contains(&item.kind.as_str())
-    };
-    let items = items.iter().rev().filter(asked);
-    let items = items.filter_map(|item| Some((item.created_at.clone(), prompt(item)?)));
-    let approvals = approvals.iter();
-    let approvals = approvals.filter(|request| request.session_id.as_deref() == Some(session));
-    let approvals = approvals.map(|request| (asked_at(request), approval(request)));
-    oldest_first(items.chain(approvals).collect())
+    prompts_where(
+        approvals,
+        questions,
+        reader,
+        |request| request.session_id.as_deref() == Some(session),
+        |_| None,
+        |asked| asked.session_id.as_deref() == Some(session),
+        |_| None,
+    )
 }
 
-/// Every item asked of `principal`, from items listed newest first, and every tool approval,
-/// oldest first, each placed at its session in `store`.
-pub(super) fn mailbox(
-    items: &[MailboxItem],
-    approvals: &[Request],
-    principal: &str,
-    store: &ClientStore,
-    today: NaiveDate,
-) -> Vec<MailboxEntry> {
-    let asked = items.iter().rev();
-    let asked = asked.filter(|item| item.target_node_did == principal);
-    let entry = |prompt, agent, at: &str, session: Option<&str>| MailboxEntry {
-        prompt,
-        agent,
-        day: super::items::day(at, today),
-        when: when(at, today),
-        opens: session.and_then(|session| super::items::placed(store, session)),
-    };
-    let asked = asked.filter_map(|item| {
-        let (at, agent) = (item.created_at.clone(), item.target_agent_did.clone());
-        let shown = entry(prompt(item)?, agent, &at, item.session_id.as_deref());
-        Some((at, shown))
-    });
-    let approvals = approvals.iter().map(|request| {
-        let (at, session) = (asked_at(request), request.session_id.as_deref());
-        let sessions = store.sessions.iter();
-        let agent = sessions
-            .filter(|row| Some(row.session_id.as_str()) == session)
-            .map(|row| row.agent_did.clone())
-            .next()
-            .unwrap_or_default();
-        let shown = entry(approval(request), agent, &at, session);
-        (at, shown)
-    });
-    oldest_first(asked.chain(approvals).collect())
-}
-
-/// The options ticked at `picks`, with the trimmed text as their note, or without ticks the
-/// text alone as [`reply_from_text`] takes it.
-pub(super) fn reply_from(
+/// What the user typed or ticked, as the core question takes it: ticked options with the trimmed
+/// text as their note; without ticks, options by number, `skip` where it may be skipped, or the
+/// user's own words where it allows them.
+pub(super) fn response_from(
     text: &str,
     picks: &[usize],
-    item: &MailboxItem,
-) -> Result<MailboxReply, String> {
-    let Some(question) = question(item).filter(|_| !picks.is_empty()) else {
-        return reply_from_text(text, item);
-    };
-    let option_ids = picks
-        .iter()
-        .map(|at| question.options.get(*at).map(|option| option.id.clone()))
-        .collect::<Option<Vec<_>>>()
-        .ok_or("the options changed; pick again")?;
-    let note = text.trim();
-    Ok(MailboxReply::Answer(MailboxQuestionAnswer {
-        option_ids,
-        free_text: (!note.is_empty()).then(|| note.to_string()),
-        ..Default::default()
-    }))
-}
-
-/// What the user typed, as the item takes it: a question by option numbers, by `skip` where it
-/// may be skipped, or in the user's own words where it allows them.
-pub(super) fn reply_from_text(text: &str, item: &MailboxItem) -> Result<MailboxReply, String> {
-    let Some(question) = question(item) else {
-        return Ok(MailboxReply::Text(text.to_string()));
-    };
-    if skippable(&question) && text.trim().eq_ignore_ascii_case("skip") {
-        return Ok(MailboxReply::Answer(MailboxQuestionAnswer {
-            skip: Some(true),
+    asked: &QuestionView,
+) -> Result<QuestionResponse, String> {
+    let question = &asked.question;
+    if !picks.is_empty() {
+        let option_ids = picks
+            .iter()
+            .map(|at| question.options.get(*at).map(|option| option.id.clone()))
+            .collect::<Option<Vec<_>>>()
+            .ok_or("the options changed; pick again")?;
+        let note = text.trim();
+        return Ok(QuestionResponse {
+            option_ids,
+            free_text: (!note.is_empty()).then(|| note.to_string()),
+            skip: false,
+        });
+    }
+    if question.optional && text.trim().eq_ignore_ascii_case("skip") {
+        return Ok(QuestionResponse {
+            skip: true,
             ..Default::default()
-        }));
+        });
     }
     let count = question.options.len();
     let picked: Option<Vec<String>> = text
@@ -444,25 +451,22 @@ pub(super) fn reply_from_text(text: &str, item: &MailboxItem) -> Result<MailboxR
             Some(question.options[at - 1].id.clone())
         })
         .collect();
-    let answer = match picked {
-        Some(option_ids) if !option_ids.is_empty() => MailboxQuestionAnswer {
+    match picked {
+        Some(option_ids) if !option_ids.is_empty() => Ok(QuestionResponse {
             option_ids,
             ..Default::default()
-        },
-        _ if question.allow_free_text => MailboxQuestionAnswer {
+        }),
+        _ if question.allow_free_text => Ok(QuestionResponse {
             free_text: Some(text.to_string()),
             ..Default::default()
-        },
-        _ => return Err(format!("type 1-{count}")),
-    };
-    Ok(MailboxReply::Answer(answer))
+        }),
+        _ => Err(format!("type 1-{count}")),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use chrono::TimeZone;
-    use gents_protocol::mailbox_question::MailboxQuestionAnswer;
-    use gents_shell::source::Answer;
     use serde_json::{json, Value};
 
     use super::*;
@@ -752,254 +756,181 @@ mod tests {
         );
     }
 
-    /// An open item of `kind` and `action` on session `s1`, asked of this node.
-    fn item(id: &str, kind: &str, action: &str, payload: Option<Value>) -> MailboxItem {
+    #[test]
+    fn approval_key_guard_matches_lean() {
+        use gents_shell::app::prompt::{decide_approval_key, KeyDecision, PromptRenderMatch};
+
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum LeanMatch {
+            NoActivePrompt,
+            Unrendered,
+            SamePrompt,
+            DifferentPrompt,
+        }
+
+        #[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum LeanDecision {
+            Authorize,
+            DropUntilRedraw,
+        }
+
+        gents_lean_vocab::families::client_shell_approval_key_guard_decide_approval_key::replay::<
+            LeanDecision,
+            LeanMatch,
+        >(|input| {
+            let matched = match input.prompt_render_match {
+                LeanMatch::NoActivePrompt => PromptRenderMatch::NoActivePrompt,
+                LeanMatch::Unrendered => PromptRenderMatch::Unrendered,
+                LeanMatch::SamePrompt => PromptRenderMatch::SamePrompt,
+                LeanMatch::DifferentPrompt => PromptRenderMatch::DifferentPrompt,
+            };
+            match decide_approval_key(matched) {
+                KeyDecision::Authorize => LeanDecision::Authorize,
+                KeyDecision::DropUntilRedraw => LeanDecision::DropUntilRedraw,
+            }
+        });
+    }
+
+    #[test]
+    fn prompts_where_surfaces_unclaimed_with_origin_and_excludes_open_and_subagents() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("notes.txt");
+        std::fs::write(&target, "notes").unwrap();
+        let resolved = gents_documents::plugin_allowed::Resolved {
+            target: target.canonicalize().unwrap(),
+            is_dir: false,
+        };
+        let make = |id: &str, session: Option<&str>, created_at_ms: u64| {
+            let mut req = Request::new(
+                "team/notes",
+                &resolved,
+                gents_protocol::operations::pack::BindAccess::ReadWrite,
+                session.map(str::to_owned),
+            );
+            req.id = id.to_owned();
+            req.created_at_ms = created_at_ms;
+            req
+        };
+        let approvals = vec![
+            make("open-req", Some("s-open"), 1_000),
+            make("sub-req", Some("s-sub"), 1_500),
+            make("closed-req", Some("s-closed"), 3_000),
+            make("unscoped-req", None, 2_000),
+        ];
+        let mut open = rapidhash::RapidHashSet::default();
+        open.insert("s-open".to_owned());
+        let mut parents = rapidhash::RapidHashMap::default();
+        parents.insert("s-sub".to_owned(), "s-open".to_owned());
+
+        let open_prompts: Vec<_> = prompts(&approvals, &[], "u", "s-open")
+            .into_iter()
+            .map(|p| p.item)
+            .collect();
+        assert_eq!(open_prompts, vec!["open-req"]);
+
+        let unclaimed = prompts_where(
+            &approvals,
+            &[],
+            "u",
+            |request| is_unclaimed(request, &open, &parents),
+            |request| {
+                Some(super::super::approvals::PromptOrigin {
+                    agent: Some("Reviewer".to_owned()),
+                    session: request.session_id.clone(),
+                })
+            },
+            |_| false,
+            |_| None,
+        );
+        let ids: Vec<_> = unclaimed.iter().map(|p| p.item.as_str()).collect();
+        assert_eq!(ids, vec!["unscoped-req", "closed-req"]);
+        assert_eq!(
+            unclaimed[0].summary.as_deref(),
+            Some("From Reviewer (no session)")
+        );
+        assert_eq!(
+            unclaimed[1].summary.as_deref(),
+            Some("From session s-closed (Reviewer)")
+        );
+    }
+
+    fn core_question(
+        id: &str,
+        addressee: &str,
+        session: &str,
+        optional: bool,
+        free_text: bool,
+    ) -> QuestionView {
         serde_json::from_value(json!({
             "_docID": id,
-            "item_key": format!("key:{id}"),
-            "requester_did": "did:key:z",
             "node_did": "did:key:z",
+            "asker_did": "a",
+            "addressee_did": addressee,
             "status": "open",
-            "kind": kind,
-            "action": action,
             "title": format!("{id} title"),
-            "summary": null,
-            "payload": payload.map(|payload| payload.to_string()),
-            "source_kind": "runtime",
-            "source_id": "request-doc",
-            "session_id": "s1",
+            "question": {
+                "prompt": "Which channel ships?",
+                "options": [{ "id": "stable", "label": "Stable" }, { "id": "beta", "label": "Beta" }],
+                "allow_free_text": free_text,
+                "optional": optional,
+            },
+            "question_hash": "hash",
+            "session_id": session,
             "request_id": "r1",
-            "target_node_did": "did:key:z",
-            "target_agent_did": "a",
-            "expected_collection": "Review",
+            "reply_agent_did": "a",
             "created_at": "2026-11-05T12:00:00Z",
+            "updated_at": null,
+            "answer": null,
         }))
-        .expect("a mailbox item")
+        .expect("a question view")
     }
 
-    fn question(version: u32, optional: bool, free_text: bool) -> Value {
-        json!({
-            "version": version,
-            "prompt": "Which channel ships?",
-            "options": [{ "id": "stable", "label": "Stable" }, { "id": "beta", "label": "Beta" }],
-            "allow_free_text": free_text,
-            "optional": optional,
-        })
-    }
-
-    fn choose(free_text: bool, skip: bool) -> Answer {
-        Answer::Choose {
-            options: vec!["Stable".to_string(), "Beta".to_string()],
-            multi_select: false,
-            free_text,
-            skip,
-        }
-    }
-
-    fn answer(option_ids: &[&str], free_text: Option<&str>, skip: Option<bool>) -> MailboxReply {
-        MailboxReply::Answer(MailboxQuestionAnswer {
+    #[test]
+    fn text_or_ticks_answer_a_core_question() {
+        let response = |option_ids: &[&str], free_text: Option<&str>, skip| QuestionResponse {
             option_ids: option_ids.iter().map(|id| id.to_string()).collect(),
             free_text: free_text.map(str::to_string),
             skip,
-            question_hash: None,
-        })
-    }
-
-    #[test]
-    fn mailbox_times_read_as_clock_or_day() {
-        let today = NaiveDate::from_ymd_opt(2026, 12, 8).unwrap();
-        let at = |day: u32| {
-            let mut asked = item("i1", "gate", "ack", None);
-            let created = Local.with_ymd_and_hms(2026, 12, day, 10, 42, 0).unwrap();
-            asked.created_at = created.to_rfc3339();
-            asked
         };
-        let items = [at(8), at(7), at(3)];
+        let single = core_question("q1", "u", "s1", false, false);
+        assert_eq!(
+            response_from("2", &[], &single),
+            Ok(response(&["beta"], None, false))
+        );
+        assert_eq!(
+            response_from("skip", &[], &single),
+            Err("type 1-2".to_string()),
+            "a required question is not skipped"
+        );
+        assert_eq!(
+            response_from("SKIP", &[], &core_question("q2", "u", "s1", true, false)),
+            Ok(response(&[], None, true))
+        );
+        assert_eq!(
+            response_from(
+                "ship beta",
+                &[],
+                &core_question("q3", "u", "s1", false, true)
+            ),
+            Ok(response(&[], Some("ship beta"), false))
+        );
+        assert_eq!(
+            response_from(" after a day ", &[1], &single),
+            Ok(response(&["beta"], Some("after a day"), false))
+        );
+        assert_eq!(
+            response_from("", &[2], &single),
+            Err("the options changed; pick again".to_string())
+        );
 
-        let listed = mailbox(&items, &[], "did:key:z", &ClientStore::default(), today);
-
-        let when: Vec<_> = listed.iter().map(|entry| entry.when.as_str()).collect();
-        assert_eq!(when, ["Dec 3", "yest", "10:42"], "oldest first");
-    }
-
-    #[test]
-    fn mailbox_items_become_prompts_by_action() {
-        let approval = Prompt {
-            item: "i1".to_string(),
-            kind: "gate".to_string(),
-            title: "i1 title".to_string(),
-            summary: None,
-            answer: Answer::Ack,
-            dismissable: true,
-        };
-        assert_eq!(prompt(&item("i1", "gate", "ack", None)), Some(approval));
-        let shown = |item: &MailboxItem| prompt(item).map(|prompt| (prompt.kind, prompt.answer));
-        let document = Answer::Document {
-            collection: "Review".to_string(),
-            key: "key:i2".to_string(),
-        };
-        assert_eq!(
-            shown(&item("i2", "ask", "write_document", None)),
-            Some(("ask".to_string(), document))
-        );
-        assert_eq!(
-            shown(&item("i3", "ask", "start_request", None)),
-            Some(("ask".to_string(), Answer::Reply))
-        );
-        let optional = item("i4", "ask", "start_request", Some(question(3, true, true)));
-        assert_eq!(
-            shown(&optional),
-            Some(("ask".to_string(), choose(true, true)))
-        );
-        let summary = |item: &MailboxItem| prompt(item).and_then(|prompt| prompt.summary);
-        assert_eq!(
-            summary(&optional).as_deref(),
-            Some("Which channel ships?"),
-            "the question is the summary when the item has none"
-        );
-        let summarized = MailboxItem {
-            summary: Some("which one ships".to_string()),
-            ..optional.clone()
-        };
-        assert_eq!(
-            summary(&summarized).as_deref(),
-            Some("Which channel ships?\nwhich one ships"),
-            "the question comes before the item's summary"
-        );
-        let old = item(
-            "i5",
-            "ask",
-            "start_request",
-            Some(question(1, false, false)),
-        );
-        assert_eq!(shown(&old), Some(("ask".to_string(), choose(false, false))));
-        let gated = item(
-            "i6",
-            "gate",
-            "start_request",
-            Some(question(3, false, false)),
-        );
-        assert_eq!(
-            shown(&gated),
-            Some(("gate".to_string(), Answer::Reply)),
-            "only an ask holds a question"
-        );
-        for kind in ["finished", "failed", "flag"] {
-            let notice = prompt(&item("i7", kind, "ack", None)).expect(kind);
-            assert_eq!(
-                (notice.kind.as_str(), notice.answer, notice.dismissable),
-                (kind, Answer::Ack, true)
-            );
-        }
-    }
-
-    #[test]
-    fn a_modern_question_is_not_dismissable_and_an_old_one_is() {
-        for (version, dismissable) in [(1, true), (2, false), (3, false)] {
-            let asked = item(
-                "q1",
-                "ask",
-                "start_request",
-                Some(question(version, false, false)),
-            );
-            let shown = prompt(&asked).expect("a question");
-            assert_eq!(shown.dismissable, dismissable, "version {version}");
-        }
-    }
-
-    #[test]
-    fn text_answers_a_question_by_number_words_or_skip() {
-        let asked = |optional, free_text| {
-            item(
-                "q1",
-                "ask",
-                "start_request",
-                Some(question(3, optional, free_text)),
-            )
-        };
-        let single = asked(false, false);
-        assert_eq!(
-            reply_from_text("2", &single),
-            Ok(answer(&["beta"], None, None))
-        );
-        assert_eq!(
-            reply_from_text("SKIP", &asked(true, false)),
-            Ok(answer(&[], None, Some(true)))
-        );
-        let words = asked(false, true);
-        assert_eq!(
-            reply_from_text("skip", &words),
-            Ok(answer(&[], Some("skip"), None)),
-            "skip is words where it is not allowed"
-        );
-        assert_eq!(
-            reply_from_text("ship beta", &words),
-            Ok(answer(&[], Some("ship beta"), None))
-        );
-        assert_eq!(
-            reply_from_text("3", &words),
-            Ok(answer(&[], Some("3"), None))
-        );
-        for text in ["3", "ship beta", "skip"] {
-            assert_eq!(
-                reply_from_text(text, &single),
-                Err("type 1-2".to_string()),
-                "{text}"
-            );
-        }
-
-        let two = reply_from_text(" 1, 2 ", &single).expect("two numbers");
-        assert_eq!(two, answer(&["stable", "beta"], None, None));
-        let MailboxReply::Answer(two) = two else {
-            unreachable!()
-        };
-        let two = gents_session::operations::mailbox::answer_observing((&single).into(), two)
-            .expect("the question as read");
-        let refused = gents_session::operations::mailbox::prepare_reply(
-            (&single).into(),
-            MailboxReply::Answer(two),
-            &Default::default(),
-        )
-        .expect_err("a single choice");
+        let two = response_from("1 2", &[], &single).expect("two numbers");
+        let refused = gents_session::operations::question::prepare_reply(&single, two)
+            .expect_err("a single choice");
         assert_eq!(
             refused.to_string(),
             "answer selects more than one option of a single-select question"
-        );
-
-        let plain = item("r1", "ask", "start_request", None);
-        assert_eq!(
-            reply_from_text("looks good", &plain),
-            Ok(MailboxReply::Text("looks good".to_string()))
-        );
-    }
-
-    #[test]
-    fn ticked_options_answer_with_the_text_as_a_note() {
-        let mut several = question(2, false, true);
-        several["multi_select"] = json!(true);
-        let several = item("q", "ask", "start_request", Some(several));
-        assert!(matches!(
-            prompt(&several).map(|prompt| prompt.answer),
-            Some(Answer::Choose {
-                multi_select: true,
-                ..
-            })
-        ));
-        assert_eq!(
-            reply_from("after a day", &[0, 1], &several),
-            Ok(answer(&["stable", "beta"], Some("after a day"), None))
-        );
-        assert_eq!(
-            reply_from("  ", &[1], &several),
-            Ok(answer(&["beta"], None, None))
-        );
-        assert_eq!(
-            reply_from("2", &[], &several),
-            reply_from_text("2", &several)
-        );
-        assert_eq!(
-            reply_from("", &[2], &several),
-            Err("the options changed; pick again".to_string())
         );
     }
 }
