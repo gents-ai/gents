@@ -799,6 +799,7 @@ async fn a_schedule_fire_stage_fires_a_future_once_schedule_immediately() {
         scope: &scope,
         fixture: None,
         bindings: None,
+        settle_quiet: SETTLE_QUIET,
     };
 
     let mut stage = harness_stage("due", FIRE_SCHEDULE, json!({}));
