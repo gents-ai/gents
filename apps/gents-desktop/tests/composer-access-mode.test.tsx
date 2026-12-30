@@ -171,6 +171,8 @@ describe("the composer's access chip", () => {
     show(await chatWith("ask"), { sessionId: CHAT });
     const opened = await openPopover();
     expect(opened).toHaveAccessibleDescription(LINE.ask);
+    for (const id of opened.getAttribute("aria-describedby")!.split(" "))
+      expect(document.getElementById(id)).not.toBeNull();
     expect(
       within(opened).getByRole("group", { name: "Permission mode" }),
     ).toBeVisible();

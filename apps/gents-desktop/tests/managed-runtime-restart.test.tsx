@@ -1,4 +1,4 @@
-import { act, screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { renderIn, testApp } from "./app-fixture";
@@ -7,6 +7,7 @@ import type {
   ManagedServerStatus,
 } from "@source-inc/gents-desktop-client";
 import { LocalServer } from "@/ui/screens/agent/LocalServer";
+import { SectionedScreen } from "@/ui/screens/SectionedScreen";
 import { deployment } from "./config-panel-wiring/fixtures";
 
 // Match the existing switch-control harness: jsdom has no PointerEvent.
@@ -146,6 +147,38 @@ describe("managed runtime restart settings", () => {
       act(() => vi.advanceTimersByTime(2_000));
       expect(row).not.toHaveClass("bg-accent");
       expect(screen.queryByLabelText("Tool root")).toBeNull();
+    });
+
+    it("scrolls to the row after the page has gone to its top", async () => {
+      const moves: string[] = [];
+      const stub = (name: "scrollTo" | "scrollIntoView") =>
+        Object.defineProperty(HTMLElement.prototype, name, {
+          configurable: true,
+          value: () => void moves.push(name),
+        });
+      stub("scrollTo");
+      stub("scrollIntoView");
+      const status = running("readwrite", "/Users/test", true);
+      const app = testApp({ api: { managedServerStatus: async () => status } });
+      /* read before, so the row is ready as the page opens */
+      await app.actions.refreshLocalServer();
+      renderIn(
+        app,
+        <SectionedScreen
+          entries={[]}
+          current="agent"
+          hrefFor={() => ""}
+          onSelect={() => {}}
+          scrollKey="agent"
+          testId="page"
+        >
+          <LocalServer pointedAt="host-access" />
+        </SectionedScreen>,
+      );
+      await waitFor(() => expect(moves).toContain("scrollIntoView"));
+      expect(moves).toEqual(["scrollTo", "scrollIntoView"]);
+      Reflect.deleteProperty(HTMLElement.prototype, "scrollTo");
+      Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
     });
 
     it.each([

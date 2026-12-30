@@ -92,16 +92,20 @@ export function usePointedAt(asked: boolean, ready: boolean) {
   useEffect(() => {
     const el = row.current;
     if (!asked || !ready || !el) return;
-    el.scrollIntoView?.({
-      block: "center",
-      behavior: reducedMotion() ? "auto" : "smooth",
-    });
+    /* the page goes to its own top as it opens, after this runs */
+    const frame = requestAnimationFrame(() =>
+      el.scrollIntoView?.({
+        block: "center",
+        behavior: reducedMotion() ? "auto" : "smooth",
+      }),
+    );
     /* someone may have started typing while the row was read */
     if (!document.activeElement?.matches("input, textarea, [contenteditable]"))
       (el.querySelector("button") ?? el).focus({ preventScroll: true });
     setMarked(true);
     const done = setTimeout(() => setMarked(false), 2_000);
     return () => {
+      cancelAnimationFrame(frame);
       clearTimeout(done);
       setMarked(false);
     };

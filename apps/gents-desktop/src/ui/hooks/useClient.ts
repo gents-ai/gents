@@ -196,8 +196,18 @@ export function useFolderLimit(folder: string | null): string | null {
   const { stores, actions } = useApp();
   const stored = useToolAuthority();
   /* the running node's own answer, which can differ from what it was set up
-     with: it may have been started elsewhere */
+     with: it may have been started elsewhere. Read again whenever the node
+     goes or comes back, as it may have a new one then. */
   const status = stores.localServer.use.status();
+  const homeDid = useHomeDid();
+  const connection = useFleet(
+    (fleet) =>
+      fleetNodes(fleet).find((node) => isLocalNode(node, homeDid))?.runtimeConnection,
+  );
+  const named = folder !== null;
+  useEffect(() => {
+    if (named) void actions.refreshLocalServer();
+  }, [actions, named, connection]);
   const { root, ceiling } =
     status?.effectiveToolCeiling &&
     (status.state === "running" || status.state === "external")

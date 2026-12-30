@@ -193,6 +193,9 @@ function AccessPopover({
   const confirming = picked && sameEntry(picked, read) ? picked : null;
   const describedBy = useId();
   const waits = useId();
+  const describedByAll = awaitsFirstMessage(read)
+    ? `${describedBy} ${waits}`
+    : describedBy;
   /* the segment under the pointer or holding focus, described without
      being chosen */
   const [previewed, setPreviewed] = useState<AccessMode | null>(null);
@@ -253,7 +256,7 @@ function AccessPopover({
         ref={popover.popupRef}
         role={popover.open ? "dialog" : "presentation"}
         aria-label={popover.open ? "Permissions" : undefined}
-        aria-describedby={popover.open ? `${describedBy} ${waits}` : undefined}
+        aria-describedby={popover.open ? describedByAll : undefined}
         aria-hidden={popover.open ? undefined : true}
         initialFocus={() =>
           group.current?.querySelector<HTMLElement>(

@@ -13,7 +13,7 @@ vi.mock("@/lib/nativeShell", () => ({
 import { ChatFolderPicker, SelectedChatFolder } from "@/ui/screens/ChatFolderPicker";
 import { failureText } from "@/lib/reasonText";
 import { isWithin } from "@/ui/lib/paths";
-import { node, renderIn, renderRouted, testApp } from "./app-fixture";
+import { node, publish, renderIn, renderRouted, testApp } from "./app-fixture";
 
 const open = async (name: RegExp) => {
   fireEvent.click(screen.getByRole("button", { name }));
@@ -76,17 +76,20 @@ describe("the chat folder picker", () => {
       folder = "/Users/main/site",
       links = {},
       running,
+      managedServerStatus,
     }: {
       ceiling?: string;
-      folder?: string;
+      folder?: string | null;
       /** where a path really leads */
       links?: Record<string, string>;
       /** the folder the running node says it works in */
       running?: string;
+      managedServerStatus?: () => Promise<unknown>;
     } = {},
   ) => {
     const app = testApp({
       api: {
+        managedServerStatus,
         validateManagedServerRoot: async (path: string) => {
           if (path.includes("gone")) throw new Error("Cannot access it");
           return links[path] ?? path;
@@ -106,12 +109,13 @@ describe("the chat folder picker", () => {
         } as ManagedServerStatus,
       });
     app.actions.setChatFolder(folder);
-    return renderRouted(app, { name: "session", sessionId: null }, (route) => (
+    const shown = renderRouted(app, { name: "session", sessionId: null }, (route) => (
       <>
         <output>{JSON.stringify(route)}</output>
         <SelectedChatFolder />
       </>
     ));
+    return { ...shown, app };
   };
   const refused = async () => {
     await act(async () => {});
@@ -167,6 +171,35 @@ describe("the chat folder picker", () => {
     wider.unmount();
     pick("/Users/main", { running: "/work" });
     expect(await refused()).toBe(true);
+  });
+
+  it("reads what the running node says, again when it comes back", async () => {
+    /* started outside the app, in a folder other than the one set up */
+    let root = "/work";
+    const managedServerStatus = vi.fn(async () => ({
+      state: "external",
+      effectiveToolCeiling: "readwrite",
+      effectiveToolRoot: root,
+    }));
+    const { app } = pick("/Users/main", { managedServerStatus });
+    expect(await refused()).toBe(true);
+    root = "/Users/main";
+    const connection = (runtimeConnection: "refused" | "connected") =>
+      act(async () => publish(app, [node({ runtimeConnection })]));
+    await connection("refused");
+    await connection("connected");
+    expect(await refused()).toBe(false);
+    /* other news of the node asks nothing */
+    const asked = managedServerStatus.mock.calls.length;
+    await connection("connected");
+    expect(managedServerStatus).toHaveBeenCalledTimes(asked);
+  });
+
+  it("asks nothing of the node before a folder is chosen", async () => {
+    const managedServerStatus = vi.fn(async () => null);
+    pick("/work", { folder: null, managedServerStatus });
+    expect(await refused()).toBe(false);
+    expect(managedServerStatus).not.toHaveBeenCalled();
   });
 
   it("is offered for this computer's node only", () => {
