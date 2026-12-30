@@ -1,10 +1,13 @@
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
+use gents_protocol::error_chain::ErrorChain;
 use gents_protocol::message::Message;
 
-use super::history::{
-    self, extract_file_activity, split_messages_for_summary_with_counter_bounded,
+use super::history::{self, extract_file_activity, split_messages_for_summary_with_counter};
+use super::ladder::{
+    choose_reduction, detail_ladder, restated_task, running_request_sections, Digest, LadderChoice,
+    LATEST_RESULT_CAPS,
 };
 use super::reduction::ReductionResultState;
 use super::rolling::{
@@ -38,6 +41,14 @@ pub trait ReductionEngine: Send + Sync {
         options: &ReductionOptions,
         context_window: usize,
     ) -> Result<usize>;
+    /// `admission` counted `measured`; this is the admission of the same
+    /// request with `view` in its place, as `reduce` will get it.
+    fn admission_for_view(
+        &self,
+        admission: ReductionAdmission,
+        measured: &[Message],
+        view: &[Message],
+    ) -> Result<ReductionAdmission>;
     fn reduce<'a>(
         &'a self,
         messages: Vec<Message>,
@@ -95,6 +106,13 @@ impl ProviderReductionEngine {
         self
     }
 
+    /// The counter of the model whose history is reduced.
+    fn source_counter(&self) -> &crate::provider_input::ProviderInputCounter {
+        self.source_input_counter
+            .as_deref()
+            .unwrap_or(&self.config.provider_input_counter)
+    }
+
     /// The context window summary requests are sized against: this engine's
     /// own when it summarizes with another model, else the source's.
     fn summary_context_window(&self, source_context_window: usize) -> usize {
@@ -133,9 +151,7 @@ impl ProviderReductionEngine {
         context_window: usize,
     ) -> Result<usize, CompactionError> {
         let compactable_input_tokens = self
-            .source_input_counter
-            .as_ref()
-            .unwrap_or(&self.config.provider_input_counter)
+            .source_counter()
             .estimate_message_request(compactable_messages)
             .map_err(CompactionError::ProjectCompactable)?;
         let fixed_input = fixed_input_tokens(admission.input_tokens(), compactable_input_tokens);
@@ -176,6 +192,20 @@ impl ReductionEngine for ProviderReductionEngine {
         )
     }
 
+    fn admission_for_view(
+        &self,
+        admission: ReductionAdmission,
+        measured: &[Message],
+        view: &[Message],
+    ) -> Result<ReductionAdmission> {
+        let estimate = |messages| {
+            self.source_counter()
+                .estimate_message_request(messages)
+                .map_err(CompactionError::ProjectCompactable)
+        };
+        Ok(admission.without_input(estimate(measured)?.saturating_sub(estimate(view)?)))
+    }
+
     fn reduce<'a>(
         &'a self,
         messages: Vec<Message>,
@@ -183,11 +213,22 @@ impl ReductionEngine for ProviderReductionEngine {
         options: &'a ReductionOptions,
         admission: ReductionAdmission,
     ) -> BoxFuture<'a, Result<ReductionResult>> {
+        Box::pin(self.reduce_to_fit(messages, source_context_window, options, admission))
+    }
+}
+
+impl ProviderReductionEngine {
+    /// The reduction built on the model's summary alone, which `reduce` falls
+    /// back from. It fails when the summary call fails.
+    pub fn reduce_by_summary<'a>(
+        &'a self,
+        messages: Vec<Message>,
+        source_context_window: usize,
+        options: &'a ReductionOptions,
+        admission: ReductionAdmission,
+    ) -> BoxFuture<'a, Result<ReductionResult>> {
         Box::pin(async move {
-            let counter = self
-                .source_input_counter
-                .as_deref()
-                .unwrap_or(self.config.provider_input_counter.as_ref());
+            let counter = self.source_counter();
             let context_window = self.summary_context_window(source_context_window);
             let original_token_estimate = counter
                 .estimate_message_request(&messages)
@@ -211,17 +252,24 @@ impl ReductionEngine for ProviderReductionEngine {
                     files_read,
                     files_modified,
                     commands_run,
+                    digest: false,
                 });
             }
 
             let prepared_messages = sanitize_history_for_provider(counter.profile(), messages);
 
-            let (old_messages, recent_messages) = split_messages_for_summary_with_counter_bounded(
-                prepared_messages.clone(),
-                options.keep_recent_tokens,
-                counter,
-                options.max_compacted_prefix_messages,
-            )?;
+            let (old_messages, recent_messages) = if options.close_loop {
+                let split = history::closed_loop_split(&prepared_messages)
+                    .ok_or(ReductionError::CannotFit)?;
+                let (old, recent) = prepared_messages.split_at(split);
+                (old.to_vec(), recent.to_vec())
+            } else {
+                split_messages_for_summary_with_counter(
+                    prepared_messages.clone(),
+                    options.keep_recent_tokens,
+                    counter,
+                )?
+            };
             if old_messages.is_empty() {
                 let (stripped_messages, stripped_activity, _) =
                     provider_view(counter.profile(), prepared_messages);
@@ -252,6 +300,7 @@ impl ReductionEngine for ProviderReductionEngine {
                     files_read,
                     files_modified,
                     commands_run,
+                    digest: false,
                 });
             }
 
@@ -474,7 +523,7 @@ impl ReductionEngine for ProviderReductionEngine {
                 )));
             }
 
-            let summary = rolling_summary
+            let mut summary = rolling_summary
                 .expect("non-empty old prefix produces a checkpoint")
                 .trim()
                 .to_string();
@@ -494,14 +543,18 @@ impl ReductionEngine for ProviderReductionEngine {
                     ReductionError::InvalidRollingPlan,
                 ));
             }
-            let mut compacted_projection =
-                crate::prompt::compaction_summary_message(std::slice::from_ref(&summary))
-                    .into_iter()
-                    .collect::<Vec<_>>();
-            compacted_projection.extend(recent_messages.iter().cloned());
-            let compacted_token_estimate = counter
-                .estimate_message_request(&compacted_projection)
-                .map_err(CompactionError::ProjectFinal)?;
+            if options.close_loop {
+                summary = with_running_request(
+                    counter,
+                    summary,
+                    &old_messages,
+                    &recent_messages,
+                    options,
+                    Room::of(counter, options, admission, original_token_estimate)?,
+                )?;
+            }
+            let compacted_token_estimate =
+                checkpoint_estimate(counter, &summary, &recent_messages)?;
             let prefix_len = old_messages.len();
             u32::try_from(prefix_len).map_err(|_| {
                 CompactionError::Reduction(ReductionError::ExactCountOverflow {
@@ -525,7 +578,206 @@ impl ReductionEngine for ProviderReductionEngine {
                 files_read,
                 files_modified,
                 commands_run,
+                digest: false,
             })
         })
+    }
+
+    /// The reduction that brings `messages` under `admission`: the model's
+    /// summary when there is one and it fits, else the ladder's digest of
+    /// everything but the trailing authored messages.
+    async fn reduce_to_fit(
+        &self,
+        messages: Vec<Message>,
+        source_context_window: usize,
+        options: &ReductionOptions,
+        admission: ReductionAdmission,
+    ) -> Result<ReductionResult> {
+        let counter = self.source_counter();
+        let original_token_estimate = counter
+            .estimate_message_request(&messages)
+            .map_err(CompactionError::ProjectOriginal)?;
+        let room = Room::of(counter, options, admission, original_token_estimate)?;
+        // Stripping rewrites results a thinking turn was generated after.
+        let strips_open_loop = options.close_loop
+            && matches!(pre_split_action(options.mode), PreSplitAction::StripAll);
+        let summarized = if strips_open_loop {
+            None
+        } else {
+            match self
+                .reduce_by_summary(messages.clone(), source_context_window, options, admission)
+                .await
+            {
+                Ok(result) if result.cannot_fit() => None,
+                Ok(result) => Some(result),
+                Err(error) if error.reducible_without_summary() => {
+                    tracing::warn!(
+                        error = %ErrorChain(&error),
+                        "no summary of the history; reducing it without one"
+                    );
+                    None
+                }
+                Err(error) => return Err(error),
+            }
+        };
+        let summarized = match summarized {
+            Some(result)
+                if options.keep_oversized_summary
+                    || result.compacted_token_estimate <= room.hard =>
+            {
+                return Ok(result)
+            }
+            oversized => oversized,
+        };
+        let summary_size = summarized
+            .as_ref()
+            .map(|result| result.compacted_token_estimate);
+
+        let mut prepared = sanitize_history_for_provider(counter.profile(), messages);
+        let mut chosen = None;
+        for split in history::closed_loop_splits(&prepared).into_iter().flatten() {
+            let (compacted, retained) = prepared.split_at(split);
+            let digest = Digest::of(compacted, options.prior_checkpoint.as_deref());
+            let task = restated_task(options.original_task.as_ref(), retained);
+            let rungs = detail_ladder(digest.step_count()).map(|detail| {
+                let text = digest.render(detail, task.as_deref());
+                checkpoint_estimate(counter, &text, retained).map(|size| (size, text))
+            });
+            let Some(LadderChoice::Rung { size, value, .. }) =
+                choose_reduction(summary_size, room.target, room.hard, rungs)?
+            else {
+                return Err(ReductionError::CannotFit.into());
+            };
+            chosen = Some((split, size, value));
+            if size <= room.hard {
+                break;
+            }
+        }
+        let Some((split, size, value)) = chosen else {
+            // No call is answered and nothing precedes the prompt.
+            return Ok(summarized.unwrap_or_else(|| ReductionResult {
+                state: ReductionResultState::decided(apply_reduction_decision(
+                    prepared,
+                    admission.decision(false, 0, String::new()),
+                )),
+                original_token_estimate,
+                compacted_token_estimate: original_token_estimate,
+                files_read: options.prior_file_activity.files_read.clone(),
+                files_modified: options.prior_file_activity.files_modified.clone(),
+                commands_run: options.prior_file_activity.commands_run.clone(),
+                digest: true,
+            }));
+        };
+        let retained = prepared.split_off(split);
+        tracing::warn!(
+            summary_tokens = summary_size,
+            digest_tokens = size,
+            room = room.hard,
+            "reduced the history to a digest without a model summary"
+        );
+        let FileActivity {
+            files_read,
+            files_modified,
+            commands_run,
+        } = FileActivity::merge(
+            options.prior_file_activity.clone(),
+            extract_file_activity(&prepared),
+        );
+        prepared.extend(retained);
+        Ok(ReductionResult {
+            state: ReductionResultState::decided(apply_reduction_decision(
+                prepared,
+                admission.decision(true, split, value),
+            )),
+            original_token_estimate,
+            compacted_token_estimate: size,
+            files_read,
+            files_modified,
+            commands_run,
+            digest: true,
+        })
+    }
+}
+
+/// The estimate of a request is not exactly the sum of its parts' estimates.
+const ESTIMATE_ROUNDING_TOKENS: usize = 8;
+
+/// What the reduced history may measure: the budget, and the digest's target of
+/// half of it, each less the fixed layers.
+#[derive(Clone, Copy)]
+struct Room {
+    target: usize,
+    hard: usize,
+}
+
+impl Room {
+    /// `history_tokens` measures the messages being reduced. The checkpoint
+    /// they follow is replaced along with them, so it is not a fixed layer.
+    fn of(
+        counter: &crate::provider_input::ProviderInputCounter,
+        options: &ReductionOptions,
+        admission: ReductionAdmission,
+        history_tokens: usize,
+    ) -> Result<Self> {
+        let replaced = match options.prior_checkpoint.as_deref() {
+            Some(checkpoint) => checkpoint_estimate(counter, checkpoint, &[])?,
+            None => 0,
+        };
+        let fixed = fixed_input_tokens(
+            admission.input_tokens(),
+            history_tokens.saturating_add(replaced),
+        )
+        .saturating_add(ESTIMATE_ROUNDING_TOKENS);
+        let budget = admission.effective_input_budget();
+        Ok(Self {
+            target: (budget / 2).saturating_sub(fixed),
+            hard: budget.saturating_sub(fixed),
+        })
+    }
+}
+
+fn checkpoint_estimate(
+    counter: &crate::provider_input::ProviderInputCounter,
+    checkpoint: &str,
+    retained: &[Message],
+) -> Result<usize> {
+    let mut messages = crate::prompt::compaction_summary_message(&[checkpoint.to_owned()])
+        .into_iter()
+        .collect::<Vec<_>>();
+    messages.extend_from_slice(retained);
+    counter
+        .estimate_message_request(&messages)
+        .map_err(CompactionError::ProjectFinal)
+}
+
+/// The summary of a closed tool loop, followed by the calls that just ran,
+/// where the model stands, and the request.
+fn with_running_request(
+    counter: &crate::provider_input::ProviderInputCounter,
+    summary: String,
+    compacted: &[Message],
+    retained: &[Message],
+    options: &ReductionOptions,
+    room: Room,
+) -> Result<String> {
+    let digest = Digest::of(compacted, None);
+    let task = restated_task(options.original_task.as_ref(), retained);
+    let with = |cap| {
+        let text = format!(
+            "{summary}\n\n{}",
+            running_request_sections(digest.latest_round(cap), task.as_deref())
+        );
+        checkpoint_estimate(counter, &text, retained).map(|size| (size, text))
+    };
+    let summary_tokens = checkpoint_estimate(counter, &summary, retained)?;
+    let choice = choose_reduction(
+        None,
+        room.hard.min(summary_tokens.saturating_add(room.hard / 4)),
+        room.hard,
+        LATEST_RESULT_CAPS.into_iter().map(with),
+    )?;
+    match choice {
+        Some(LadderChoice::Rung { value, .. }) => Ok(value),
+        _ => Err(ReductionError::CannotFit.into()),
     }
 }

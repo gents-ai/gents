@@ -121,12 +121,28 @@ fn compact_turn(
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone();
         let pre_split = gents_inference::compaction::pre_split_action(options.mode);
+        let mut admission = compaction_request.admission;
         let provider_view = match pre_split {
             gents_inference::compaction::PreSplitAction::StripAll => {
-                crate::runtime::agent::loop_stream::provider_view_tagged(
+                let measured = crate::runtime::agent::loop_stream::provider_messages_with_time(
+                    provider_profile,
+                    message_time_mode,
+                    &compaction_request.messages,
+                );
+                let view = crate::runtime::agent::loop_stream::provider_view_tagged(
                     compaction_request.messages,
                 )
-                .map_err(compactor_failure)?
+                .map_err(compactor_failure)?;
+                admission = compactor.admission_for_view(
+                    admission,
+                    &measured,
+                    &crate::runtime::agent::loop_stream::provider_messages_with_time(
+                        provider_profile,
+                        message_time_mode,
+                        &view,
+                    ),
+                )?;
+                view
             }
             gents_inference::compaction::PreSplitAction::KeepToolResults => {
                 crate::runtime::agent::loop_stream::sanitize_tagged_history(
@@ -135,12 +151,11 @@ fn compact_turn(
                 .map_err(compactor_failure)?
             }
         };
-        options.max_compacted_prefix_messages =
-            crate::runtime::agent::loop_stream::replay_compaction_prefix_bound(
-                &provider_view,
-                &compaction_request.required,
-            )
-            .map_err(gents_inference::compaction::CompactionError::from)?;
+        options.close_loop = crate::runtime::agent::loop_stream::replay_closes_loop(
+            &provider_view,
+            &compaction_request.required,
+        )
+        .map_err(gents_inference::compaction::CompactionError::from)?;
         let native_messages = crate::runtime::agent::loop_stream::provider_messages_with_time(
             provider_profile,
             message_time_mode,
@@ -149,7 +164,7 @@ fn compact_turn(
         options.keep_recent_tokens = compactor.retention_target(
             options.keep_recent_tokens,
             &native_messages,
-            compaction_request.admission,
+            admission,
             &options,
             turn_context_window,
         )?;
@@ -185,18 +200,13 @@ fn compact_turn(
         let result = {
             let _compacting = observation.upgrade().map(|owner| owner.begin_compaction());
             compactor
-                .reduce(
-                    native_messages,
-                    turn_context_window,
-                    &options,
-                    compaction_request.admission,
-                )
+                .reduce(native_messages, turn_context_window, &options, admission)
                 .await
         };
         let producer_join = call_admission.current_join();
         let result = result?;
         let producer_call = producer_join
-            .filter(|join| matches!(join.call_kind, CallKind::Compaction))
+            .filter(|join| !result.digest && matches!(join.call_kind, CallKind::Compaction))
             .map(
                 |join| gents_session::session::provider_context_reduction::ProducerCallRef {
                     call_id: join.call_id,
@@ -261,9 +271,14 @@ fn compact_turn(
             exact,
         )?;
         let exact = native.exact();
+        let mut required = compaction_request.required;
+        crate::runtime::agent::loop_stream::retain_required(
+            &mut required,
+            provider_view[split..].iter(),
+        );
         let associations =
             gents_session::session::provider_context_reduction::ReplayAssociations::from_tagged_split(
-                compaction_request.required,
+                required,
                 &provider_view[..split],
                 &provider_view[split..],
             );
@@ -392,6 +407,17 @@ impl AgentDaemon {
                 .transpose()?,
         );
         turn_compaction_options.configuration_guard = in_flight_selection.configuration_guard();
+        let mut task = request.input.authored_message(&request.content)?;
+        if let gents_inference::llm::message::Message::User { content } = &mut task {
+            for folded in folded_prompts.iter() {
+                if let gents_inference::llm::message::Message::User { content: more } =
+                    &folded.message
+                {
+                    content.extend(more.iter().cloned());
+                }
+            }
+        }
+        turn_compaction_options.original_task = Some(task);
         let turn_node = self.node.clone();
         let turn_agent_did = self.agent_config.agent_did.clone();
         let turn_agent_signer = self
