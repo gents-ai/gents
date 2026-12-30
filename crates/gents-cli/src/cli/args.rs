@@ -7,8 +7,8 @@ use clap::{Args, Parser, Subcommand};
 
 use crate::{
     CONFIG_AFTER_HELP, DIAGNOSE_AFTER_HELP, INIT_AFTER_HELP, P2P_AFTER_HELP, PROVISION_AFTER_HELP,
-    RESET_AFTER_HELP, ROOT_HELP_TEMPLATE, RUNTIME_MCP_AFTER_HELP, SERVER_AFTER_HELP,
-    SESSION_AFTER_HELP, STATUS_AFTER_HELP, TASK_AFTER_HELP,
+    RECOVERY_AFTER_HELP, RESET_AFTER_HELP, ROOT_HELP_TEMPLATE, RUNTIME_MCP_AFTER_HELP,
+    SERVER_AFTER_HELP, SESSION_AFTER_HELP, STATUS_AFTER_HELP, TASK_AFTER_HELP,
 };
 
 mod accounts;
@@ -27,6 +27,7 @@ mod p2p;
 mod pack;
 mod pack_registry;
 mod plugin;
+mod recovery;
 mod request;
 mod runtime;
 mod serve;
@@ -51,6 +52,7 @@ pub(crate) use p2p::*;
 pub(crate) use pack::*;
 pub(crate) use pack_registry::*;
 pub(crate) use plugin::*;
+pub(crate) use recovery::*;
 pub(crate) use request::*;
 pub(crate) use runtime::*;
 pub(crate) use serve::*;
@@ -340,6 +342,14 @@ pub(crate) enum RuntimeCommand {
     Reset(ResetArgs),
     #[command(about = "Run local configuration and runtime diagnostics", after_help = DIAGNOSE_AFTER_HELP)]
     Diagnose(DiagnoseArgs),
+    #[command(
+        about = "Inspect crash recovery posture, quarantine entries, and evidence bundles",
+        after_help = RECOVERY_AFTER_HELP
+    )]
+    Recovery {
+        #[command(subcommand)]
+        command: RecoveryCommand,
+    },
     #[command(about = "Inspect and control live P2P runtime connectivity", after_help = P2P_AFTER_HELP)]
     P2p {
         #[command(subcommand)]

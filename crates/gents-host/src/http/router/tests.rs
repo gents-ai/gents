@@ -67,6 +67,7 @@ pub(crate) fn state() -> RuntimeHttpState {
         node_identity: None,
         pack_watch_slots: std::sync::Arc::new(nuclei::sync::Semaphore::new(16)),
         eval_supervisor: std::sync::Arc::new(crate::eval_supervisor::EvalRunSupervisor::new(None)),
+        recovery_status: Default::default(),
     })
 }
 
@@ -2810,4 +2811,96 @@ fn activation_acknowledgement_refuses_a_failed_router() {
     );
     assert!(!super::activated_generation_is_ready(Some(&ready), 2));
     assert!(!super::activated_generation_is_ready(None, 1));
+}
+
+#[nuclei::test]
+async fn status_reports_recovery_posture_and_latest_bundle_metadata() {
+    use gents_service::boot_sentinel::{BootPosture, RecoveryBundleMetadata, RecoveryCause};
+
+    let mut state = state();
+    state.inner_mut().graphql = GraphqlEndpoint::anonymous("http://127.0.0.1:9/api/v0/graphql");
+    state.inner_mut().p2p_graphql = state.graphql.clone();
+
+    // When no recovery status is set, `/status` omits the `recovery` field.
+    let (initial_status, initial_body) =
+        health_body(status_handler(State(state.clone()), &state.p2p_graphql, None).await).await;
+    assert_eq!(initial_status, StatusCode::OK);
+    assert!(
+        initial_body.get(RECOVERY_STATUS_FIELD).is_none(),
+        "recovery field must be omitted before recovery status is populated: {initial_body}"
+    );
+
+    let posture = BootPosture::Recovery {
+        cause: RecoveryCause::Manual,
+    };
+    state.set_recovery_status(RecoveryRuntimeStatus {
+        posture,
+        in_recovery_mode: true,
+        fenced_subsystems: vec![
+            "request_claiming".to_string(),
+            "automation".to_string(),
+            "packs_plugins_mcp".to_string(),
+            "p2p_sync".to_string(),
+            "search_indexer_and_embed".to_string(),
+            "voice_and_media".to_string(),
+        ],
+        allow_p2p_in_recovery: false,
+        unclean_streak: 2,
+        latest_bundle: None,
+    });
+
+    let (status_code, body) =
+        health_body(status_handler(State(state.clone()), &state.p2p_graphql, None).await).await;
+    assert_eq!(status_code, StatusCode::OK);
+    let recovery = body
+        .get(RECOVERY_STATUS_FIELD)
+        .expect("recovery status field must be present");
+    assert_eq!(
+        recovery["posture"],
+        json!({ "mode": "recovery", "cause": "manual" })
+    );
+    assert_eq!(recovery["in_recovery_mode"], json!(true));
+    assert_eq!(recovery["allow_p2p_in_recovery"], json!(false));
+    assert_eq!(recovery["unclean_streak"], json!(2));
+    assert_eq!(
+        recovery["fenced_subsystems"],
+        json!([
+            "request_claiming",
+            "automation",
+            "packs_plugins_mcp",
+            "p2p_sync",
+            "search_indexer_and_embed",
+            "voice_and_media",
+        ])
+    );
+    assert!(
+        recovery.get("latest_bundle").is_none(),
+        "latest_bundle must be omitted when None: {recovery}"
+    );
+
+    state.update_recovery_latest_bundle(Some(RecoveryBundleMetadata {
+        bundle_id: "bundle-20261229T160000.000Z-abcd1234".to_string(),
+        file_name: "bundle-20261229T160000.000Z-abcd1234.json".to_string(),
+        created_at: "2026-12-29T16:00:00Z".to_string(),
+        posture,
+        unclean_streak: 2,
+        has_startup_recovery: true,
+        startup_recovery_errors: 0,
+        startup_recovery_recovered_total: 3,
+    }));
+
+    let (updated_status, updated_body) =
+        health_body(status_handler(State(state.clone()), &state.p2p_graphql, None).await).await;
+    assert_eq!(updated_status, StatusCode::OK);
+    let updated_recovery = updated_body
+        .get(RECOVERY_STATUS_FIELD)
+        .expect("updated recovery status field must be present");
+    assert_eq!(
+        updated_recovery["latest_bundle"]["bundle_id"],
+        json!("bundle-20261229T160000.000Z-abcd1234")
+    );
+    assert_eq!(
+        updated_recovery["latest_bundle"]["startup_recovery_recovered_total"],
+        json!(3)
+    );
 }

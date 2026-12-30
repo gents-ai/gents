@@ -273,6 +273,15 @@ Examples:
   gents runtime diagnose
   gents runtime diagnose --home /path/to/home
   gents runtime diagnose --graphql http://127.0.0.1:9191/api/v0/graphql";
+const RECOVERY_AFTER_HELP: &str = "\
+Examples:
+  gents runtime recovery status
+  gents runtime recovery inspect
+  gents runtime recovery inspect --bundle bundle-20261229T160000.000Z-abcd1234 --output json
+  gents runtime recovery promote
+  gents runtime recovery quarantine plugin acme/broken --reason \"crash loop\"
+  gents runtime recovery unquarantine plugin acme/broken
+  gents runtime recovery export-bundle --out /tmp/gents-recovery-bundle.json";
 const RUNTIME_MCP_AFTER_HELP: &str = "\
 Examples:
   gents runtime mcp connect
@@ -547,6 +556,7 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
             RuntimeCommand::Provision(args) => commands::provision::provision(args).await,
             RuntimeCommand::Reset(args) => commands::reset::reset(args).await,
             RuntimeCommand::Diagnose(args) => commands::diagnose::diagnose(args).await,
+            RuntimeCommand::Recovery { command } => commands::recovery::dispatch(command).await,
             RuntimeCommand::P2p { command } => commands::p2p::dispatch(command, &runtime).await,
             RuntimeCommand::ClientAccess { command } => {
                 commands::client_access::dispatch(command).await
