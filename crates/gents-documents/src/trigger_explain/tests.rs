@@ -844,6 +844,37 @@ async fn explain_reports_command_task_fire_without_blaming_acp() -> Result<()> {
         .context("schedule trigger doc id")?;
     home.node_access()
         .write(
+            "test.trigger_explain.cmd_sched_empty_status",
+            &format!(
+                "mutation {{ update_Trigger(docID: \"{}\", input: {{ last_status: \"\", fire_count: 0 }}) {{ _docID }} }}",
+                escape_graphql_string(sched_trigger_doc),
+            ),
+        )
+        .await?;
+    let never_fired_explanation = home
+        .user_access
+        .transact_readonly("test.trigger_explain.cmd_sched_never_fired", |txn| {
+            let owner = node_did.as_str();
+            Box::pin(
+                async move { explain_trigger_in_txn(txn, owner, "cmd-sched-trig", None).await },
+            )
+        })
+        .await?;
+    assert_eq!(
+        step(&never_fired_explanation, "materialization")["status"],
+        json!("not_checked"),
+        "{}",
+        never_fired_explanation.metadata
+    );
+    assert!(
+        never_fired_explanation
+            .answer
+            .contains("is healthy (command task); last status none"),
+        "{}",
+        never_fired_explanation.answer
+    );
+    home.node_access()
+        .write(
             "test.trigger_explain.cmd_sched_observation",
             &format!(
                 "mutation {{ update_Trigger(docID: \"{}\", input: {{ last_status: \"fired\", fire_count: 1 }}) {{ _docID }} }}",

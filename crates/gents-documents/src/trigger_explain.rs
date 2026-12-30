@@ -342,14 +342,23 @@ pub async fn explain_trigger_in_txn(
                         trigger.task_id
                     ),
                 ),
-                Err(error) => trace.failed(
-                    "task",
-                    format!(
-                        "Task {} is a command Task with invalid trigger delivery: {error}",
-                        trigger.task_id
-                    ),
-                    "Command Tasks run only from a schedule or manual fire without session_id_template; switch the Trigger to a schedule source or target an agent Task.",
-                ),
+                Err(error) => {
+                    let how = if trigger_kind == crate::task_delivery::TriggerKind::Event {
+                        "Command Tasks run only from a schedule or manual fire; switch the Trigger to a schedule source or target an agent Task."
+                    } else if trigger.create_session == Some(true) {
+                        "Command Tasks have no session; clear session_id_template and set create_session: false on this Trigger."
+                    } else {
+                        "Command Tasks have no session; clear session_id_template on this Trigger."
+                    };
+                    trace.failed(
+                        "task",
+                        format!(
+                            "Task {} is a command Task with invalid trigger delivery: {error}",
+                            trigger.task_id
+                        ),
+                        how,
+                    );
+                }
             }
         }
         Some(task) => {
@@ -716,21 +725,22 @@ pub async fn explain_trigger_in_txn(
                     "per-group triggers record their receipt per group",
                 );
             } else {
-                let status_is_success = matches!(
-                    observation.last_status.as_deref(),
-                    Some("fired" | "duplicate" | "skipped")
-                );
+                let last_status = observation
+                    .last_status
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|status| !status.is_empty());
+                let status_is_success =
+                    matches!(last_status, Some("fired" | "duplicate" | "skipped"));
                 let active_error = (!status_is_success)
                     .then_some(observation.last_error.as_deref())
                     .flatten()
                     .map(str::trim)
                     .filter(|error| !error.is_empty());
-                let status_failed = observation
-                    .last_status
-                    .as_deref()
+                let status_failed = last_status
                     .is_some_and(|status| !matches!(status, "fired" | "duplicate" | "skipped"));
                 if is_command_task && (status_failed || active_error.is_some()) {
-                    let status = observation.last_status.as_deref().unwrap_or("error");
+                    let status = last_status.unwrap_or("error");
                     let detail = match active_error {
                         Some(error) => {
                             format!("command task fire failed (last_status {status}): {error}")
@@ -743,7 +753,7 @@ pub async fn explain_trigger_in_txn(
                         "Resolve the reported error on the command Task or host permissions before inspecting execution output.",
                     );
                 } else {
-                    let detail = match (&observation.last_status, &observation.last_error) {
+                    let detail = match (last_status, active_error) {
                         (Some(status), Some(error)) => format!("last status {status}: {error}"),
                         (Some(status), None) => format!("last status {status}"),
                         _ => "no fire attempted yet".to_owned(),
@@ -759,9 +769,14 @@ pub async fn explain_trigger_in_txn(
     }
 
     let mut delivered = if is_command_task && fire_scope.is_none() {
+        let status = observation
+            .last_status
+            .as_deref()
+            .map(str::trim)
+            .filter(|status| !status.is_empty())
+            .unwrap_or("none");
         format!(
-            "Trigger {trigger_id} is healthy (command task); last status {} (fire_count {}).",
-            observation.last_status.as_deref().unwrap_or("none"),
+            "Trigger {trigger_id} is healthy (command task); last status {status} (fire_count {}).",
             observation.fire_count
         )
     } else {
