@@ -11,10 +11,10 @@ pub mod test_support;
 
 pub use documents::{
     already_completed, already_invalidated, append_verdict, complete_trial, create_run,
-    create_trial, feedback_off_train, invalidate_run, load_run, load_trials, load_verdicts, Anchor,
-    CellSpec, DefinitionRef, Invalidation, RunOrigin, RunRecord, StageCompletion, SubjectRef,
-    TrialCompletion, TrialIdentity, TrialRecord, TrialUsage, VerdictDraft, VerdictRecord,
-    DENOMINATOR_POLICY_V1,
+    create_trial, feedback_off_train, invalidate_run, list_runs, load_run, load_trials,
+    load_verdicts, Anchor, CellSpec, DefinitionRef, Invalidation, RunOrigin, RunRecord,
+    StageCompletion, SubjectRef, TrialCompletion, TrialIdentity, TrialRecord, TrialUsage,
+    VerdictDraft, VerdictRecord, DENOMINATOR_POLICY_V1,
 };
 
 pub use outcome::{
