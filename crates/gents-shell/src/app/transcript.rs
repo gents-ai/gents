@@ -13,6 +13,7 @@ use super::history::Walk;
 use super::input::Lines;
 use super::markdown::{self, Look, Marks};
 use super::sent::NOT_SENT_ROW;
+use super::strip::Unsent;
 use super::table::table_rows;
 use crate::sample::{changes, Running, Tone, CHAT};
 use crate::source::{Agent, Answer, Change, Context, Prompt, Queued};
@@ -213,9 +214,8 @@ pub struct Tab {
     pub running_sel: Option<usize>,
     /// The person's messages the runtime holds in this session, in the order they run.
     pub queued: Vec<Queued>,
-    /// The messages that were not sent, as their requests and texts, oldest first
-    /// (`App::settle`).
-    pub unsent: Vec<(String, String)>,
+    /// The messages that were not sent, oldest first (`App::settle`).
+    pub unsent: Vec<Unsent>,
     /// The queued message the box edits, by its request's document, and the draft set aside
     /// until the edit is saved or dropped.
     pub editing: Option<(String, Lines)>,
@@ -527,7 +527,7 @@ impl Tab {
     fn stripped(&self, line: &ChatLine) -> bool {
         let request = line.item.as_deref().and_then(|item| item.strip_prefix(OWN));
         request.is_some_and(|request| {
-            self.lists(request) || self.unsent.iter().any(|(unsent, _)| unsent == request)
+            self.lists(request) || self.unsent.iter().any(|unsent| unsent.request == request)
         })
     }
 

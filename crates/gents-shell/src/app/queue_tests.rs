@@ -118,18 +118,27 @@ fn shown_words(app: &App, text: &str) -> bool {
     crate::testing::shows_words(&screen(app), text)
 }
 
-/// A send that failed leaves the transcript for a strip row that says it was not sent.
+/// Each message keeps its own reason after later notices replace the failure notice.
 #[test]
 fn a_failed_send_waits_in_the_strip() {
     let (mut app, intents) = on_turn((120, 40));
-    let request = send(&mut app, &intents, "and the changelog");
-    app.apply(refused(&app, &request));
-    assert_eq!(shown(&app, "and the changelog"), 1, "{:#?}", screen(&app));
-    let row = &screen(&app)[usize::from(row_of(&app, "and the changelog"))];
+    let first = send(&mut app, &intents, "and the changelog");
+    let second = send(&mut app, &intents, "check the docs");
+    app.apply(refused(&app, &second));
+    app.apply(Update::StartFailed {
+        tab: app.tabs[0].id,
+        request: Some(first),
+        message: "Session closed\nOpen another session".to_string(),
+    });
+    app.apply(Update::Notice("new notice".to_string()));
+    let screen = screen(&app);
+    let first = &screen[usize::from(row_of(&app, "✗ and the changelog"))];
+    let second = &screen[usize::from(row_of(&app, "✗ check the docs"))];
     assert!(
-        row.contains("✗ and the changelog") && row.contains("not sent"),
-        "{row}"
+        first.contains("not sent  Session closed Open another session"),
+        "{first}"
     );
+    assert!(second.contains("not sent  refused"), "{second}");
     assert!(!shown_words(&app, "/retry"));
 }
 
@@ -164,11 +173,15 @@ fn message_rows_draw_under_running_rows_at_every_size() {
         let lint = queued("q1", "fix the lint too, then rerun the gate");
         app.apply(queue(vec![lint, review]));
 
+        let preview = match size.0 {
+            40 => "✗ and the cha…",
+            _ => "✗ and the changelog",
+        };
         let rows = [
             row_of(&app, "scout"),
             row_of(&app, "· fix the lint too"),
             row_of(&app, "· /review check"),
-            row_of(&app, "✗ and the changelog"),
+            row_of(&app, preview),
         ];
         assert!(
             rows.windows(2).all(|pair| pair[1] == pair[0] + 1),
@@ -178,7 +191,11 @@ fn message_rows_draw_under_running_rows_at_every_size() {
         let at = |row: u16| &screen[usize::from(row)];
         assert!(at(rows[1]).contains("next"), "{size:?} {}", at(rows[1]));
         assert!(at(rows[2]).contains("queued"), "{size:?} {}", at(rows[2]));
-        assert!(at(rows[3]).contains("not sent"), "{size:?} {}", at(rows[3]));
+        assert!(
+            at(rows[3]).contains("not sent  refused"),
+            "{size:?} {}",
+            at(rows[3])
+        );
         if size.0 == 40 {
             assert!(at(rows[1]).contains('…'), "{}", at(rows[1]));
         }

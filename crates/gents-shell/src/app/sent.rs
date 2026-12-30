@@ -1,5 +1,6 @@
 use std::time::{Duration, Instant};
 
+use super::strip::Unsent;
 use super::transcript::{blank, own_item, ChatLine};
 use super::App;
 use crate::sample::Tone;
@@ -116,6 +117,7 @@ pub(crate) struct Sent {
     /// Sent into the running turn, as Retry sends it again.
     pub(crate) steer: bool,
     pub(crate) status: Status,
+    reason: String,
     /// When a pending send with no reply fails.
     until: Instant,
 }
@@ -139,6 +141,7 @@ impl Sent {
             images,
             steer,
             status: Status::Pending,
+            reason: String::new(),
             until: now + SEND_DEADLINE,
         }
     }
@@ -149,12 +152,15 @@ impl Sent {
     }
 
     /// Lean `receive`.
-    pub(crate) fn reply(&mut self, ok: bool) {
-        self.status = match (ok, self.status) {
-            (true, Status::Discarded) => Status::Discarded,
-            (true, _) => Status::Confirmed,
-            (false, Status::Pending) => Status::Failed,
-            (false, status) => status,
+    pub(crate) fn reply(&mut self, failure: Option<&str>) {
+        self.status = match (failure, self.status) {
+            (None, Status::Discarded) => Status::Discarded,
+            (None, _) => Status::Confirmed,
+            (Some(reason), Status::Pending | Status::Failed) => {
+                self.reason = reason.split_whitespace().collect::<Vec<_>>().join(" ");
+                Status::Failed
+            }
+            (Some(_), status) => status,
         };
     }
 
@@ -162,6 +168,7 @@ impl Sent {
     pub(crate) fn tick(&mut self, now: Instant) {
         if self.status == Status::Pending && now >= self.until {
             self.status = Status::Failed;
+            self.reason = format!("No reply within {}s", SEND_DEADLINE.as_secs());
         }
     }
 
@@ -169,6 +176,7 @@ impl Sent {
     pub(crate) fn retry(&mut self, now: Instant) {
         if self.status == Status::Failed {
             self.status = Status::Pending;
+            self.reason.clear();
             self.until = now + SEND_DEADLINE;
         }
     }
@@ -374,12 +382,12 @@ impl App {
     }
 
     /// Lean `receive`, and whether the reply answers a send of this shell.
-    pub(super) fn replied(&mut self, request: &str, ok: bool) -> bool {
+    pub(super) fn replied(&mut self, request: &str, failure: Option<&str>) -> bool {
         let answered = self.unanswered.iter().position(|sent| sent == request);
         let answered = answered.map(|at| self.unanswered.swap_remove(at)).is_some();
         let sent = self.sent.iter_mut().find(|sent| sent.request == request);
         if let Some(sent) = sent {
-            sent.reply(ok);
+            sent.reply(failure);
             self.settle();
         }
         answered
@@ -434,7 +442,11 @@ impl App {
                 sent.tab == tab.id && sent.status == Status::Failed && !tab.lists(&sent.request)
             });
             tab.unsent = failed
-                .map(|sent| (sent.request.clone(), sent.text.clone()))
+                .map(|sent| Unsent {
+                    request: sent.request.clone(),
+                    text: sent.text.clone(),
+                    reason: sent.reason.clone(),
+                })
                 .collect();
             tab.reselect(key);
         }
@@ -583,7 +595,7 @@ mod conformance {
                 "receive" => {
                     let reply = take();
                     if let Some(sent) = sent.as_mut() {
-                        sent.reply(reply);
+                        sent.reply((!reply).then_some("refused"));
                     }
                 }
                 "timeout" => {
