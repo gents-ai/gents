@@ -75,11 +75,6 @@ impl ChunkCut {
     pub fn recorded(self) -> String {
         format!("{}/{}", self.chars, self.overlap)
     }
-
-    /// The chunk size a row's [`recorded`](Self::recorded) cut names.
-    pub fn recorded_chars(recorded: &str) -> Option<usize> {
-        recorded.split_once('/')?.0.parse().ok()
-    }
 }
 
 /// A Node's `memory_chunking`, resolved.

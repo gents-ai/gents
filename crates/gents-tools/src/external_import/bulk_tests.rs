@@ -498,3 +498,47 @@ async fn an_append_after_a_recut_indexes_each_turn_once() -> anyhow::Result<()> 
     assert_eq!(wrong, Vec::new(), "(case, marker, chunks holding it)");
     Ok(())
 }
+
+#[nuclei::test]
+async fn an_append_after_an_interrupted_recut_indexes_each_turn_once() -> anyhow::Result<()> {
+    let reference = AgentHome::start("bulk-import-killed-recut-reference").await;
+    let interrupted = AgentHome::start("bulk-import-killed-recut").await;
+    let session = Session::new(6)?;
+    session.append(6..7, |_| {
+        let words: Vec<String> = (0..150).map(|word| format!("w{word}")).collect();
+        Some(format!("longmarker {}", words.join(" ")))
+    })?;
+    for home in [&reference, &interrupted] {
+        set_chunk_chars(home, 200).await;
+        assert!(session.import(home).await?.errors.is_empty());
+        set_chunk_chars(home, 4000).await;
+    }
+
+    // The recut dies once its chunks are written, before it retires any.
+    let (report, mutations) = ConfigApplyTxn::with_successful_mutation_failure_and_trace(
+        None,
+        session.import_forced(&reference),
+    )
+    .await;
+    assert!(report?.errors.is_empty());
+    let retirement = 1 + mutations
+        .iter()
+        .position(|operation| *operation == Some("external_import.supersede_chunks"))
+        .expect("the recut retires chunks");
+    let (report, _) = ConfigApplyTxn::with_signing_connection_reset_from(
+        retirement,
+        session.import_forced(&interrupted),
+    )
+    .await;
+    assert_eq!(report?.errors.len(), 1);
+
+    session.append(7..8, |_| None)?;
+    let report = session.import(&interrupted).await?;
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    let chunks = active_turn_chunks(&interrupted).await?;
+    for marker in ["Question 0 about", "longmarker", "Answer 7 about"] {
+        let holding = chunks.iter().filter(|(_, text)| text.contains(marker));
+        assert_eq!(holding.count(), 1, "chunks holding {marker:?}");
+    }
+    Ok(())
+}

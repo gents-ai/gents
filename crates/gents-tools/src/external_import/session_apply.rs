@@ -244,7 +244,7 @@ pub(crate) async fn apply_one_session(
     {
         let chunks = load_active_chunk_state(ctx.access, ctx.node_did, prev_sid)
             .await?
-            .active_doc_ids;
+            .doc_ids();
         let calls = load_active_inference_call_doc_ids(ctx.access, ctx.node_did, prev_sid).await?;
         (chunks, calls)
     } else {
@@ -323,43 +323,16 @@ pub(crate) async fn apply_one_session(
     let prepared_chunks: Vec<PreparedChunk> = if header.created {
         build_session_chunks(session, &target_session_id, 0, &session.turns, true, cut)
     } else {
-        let chunk_state =
-            load_active_chunk_state(ctx.access, ctx.node_did, &target_session_id).await?;
-        let mut next_chunk_index = chunk_state.max_chunk_index.map_or(0, |max| max + 1);
-        match action {
-            SyncAction::AppendIncremental => {
-                let plan = chunk_state.plan_append(&session.turns, cut);
-                // Retired before the turn is written again: a loss between
-                // the two leaves the turn unindexed, which a rerun reads.
-                supersede_chunk_docs(ctx.access, &plan.superseded, &now).await?;
-                let built = build_session_chunks(
-                    session,
-                    &target_session_id,
-                    next_chunk_index,
-                    &plan.turns,
-                    !chunk_state.has_overview,
-                    cut,
-                );
-                plan.without_stored_pieces(built, next_chunk_index)
-            }
-            _ => {
-                let expected =
-                    build_session_chunks(session, &target_session_id, 0, &session.turns, true, cut);
-                let source_end = session
-                    .turns
-                    .iter()
-                    .map(|turn| i64::from(turn.sequence))
-                    .max();
-                let recut = crate::session_index::policy::recut_import(
-                    chunk_state.check_cut(cut),
-                    chunk_state.max_turn_end <= source_end,
-                );
-                if recut {
-                    previous_chunk_doc_ids.extend(chunk_state.replaced_doc_ids(&expected, cut));
-                }
-                chunk_state.chunks_to_write(expected, recut, cut, &mut next_chunk_index)
-            }
-        }
+        let plan = load_active_chunk_state(ctx.access, ctx.node_did, &target_session_id)
+            .await?
+            .plan_import(
+                session,
+                &target_session_id,
+                action == SyncAction::AppendIncremental,
+                cut,
+            );
+        previous_chunk_doc_ids.extend(plan.retire);
+        plan.write
     };
     let embeddings = embed_chunks(&prepared_chunks).await?;
 
@@ -1785,7 +1758,6 @@ fn decode_sequences(response: &Value) -> RapidHashSet<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::external_import::chunking::{ActiveChunkState, CutChunk};
     use gents_protocol::output::reconstruction::{reconstruct_message, ObservedSegment};
     use gents_protocol::output::MessageRole;
 
@@ -1977,93 +1949,5 @@ mod tests {
                 unit.chunks.len()
             );
         }
-    }
-
-    #[test]
-    fn an_append_reads_the_highest_turn_again_only_when_its_chunks_are_pieces_of_it() {
-        let cut = gents_documents::memory_chunking::MemoryCuts::resolve(None)
-            .expect("default cuts")
-            .session;
-        let mut turns: Vec<DiscoveredTurn> = (0..8).map(|seq| turn(seq, 100)).collect();
-        turns[5] = turn(5, cut.chars() * 3);
-        let plan = |highest: i64, chunk_cut: &str| {
-            let state = ActiveChunkState {
-                max_turn_end: Some(highest),
-                cut_chunks: vec![CutChunk {
-                    doc_id: "doc".to_owned(),
-                    cut: chunk_cut.to_owned(),
-                    hash: "piece".to_owned(),
-                    turn_end: highest,
-                }],
-                ..Default::default()
-            };
-            let plan = state.plan_append(&turns, cut);
-            let sequences: Vec<u32> = plan.turns.iter().map(|turn| turn.sequence).collect();
-            (sequences, plan.superseded)
-        };
-        assert_eq!(plan(5, &cut.recorded()), (vec![5, 6, 7], vec![]));
-        assert_eq!(plan(5, "1000/100"), (vec![5, 6, 7], vec!["doc".to_owned()]));
-        assert_eq!(
-            plan(5, "16000/300"),
-            (vec![6, 7], vec![]),
-            "the turn is stored whole at a larger cut"
-        );
-        assert_eq!(plan(4, &cut.recorded()), (vec![5, 6, 7], vec![]));
-        assert_eq!(
-            plan(6, "200/100"),
-            (vec![7], vec![]),
-            "a turn within its cut"
-        );
-    }
-
-    #[test]
-    fn a_retried_recut_keeps_what_an_earlier_attempt_wrote_at_the_new_cut() {
-        let cut = gents_documents::memory_chunking::MemoryCuts::resolve(None)
-            .expect("default cuts")
-            .session;
-        let chunk = |hash: &str| PreparedChunk {
-            chunk_index: 0,
-            turn_start: 1,
-            turn_end: 1,
-            text: hash.to_owned(),
-            content_hash: hash.to_owned(),
-            chunk_cut: Some(cut.recorded()),
-        };
-        let stored = |doc_id: &str, cut: String, hash: &str| CutChunk {
-            doc_id: doc_id.to_owned(),
-            cut,
-            hash: hash.to_owned(),
-            turn_end: 1,
-        };
-        let state = ActiveChunkState {
-            existing_hashes: ["old", "kept", "appended"]
-                .map(str::to_owned)
-                .into_iter()
-                .collect(),
-            cut_chunks: vec![
-                stored("old-doc", "1000/100".to_owned(), "old"),
-                stored("kept-doc", cut.recorded(), "kept"),
-                stored("appended-doc", cut.recorded(), "appended"),
-            ],
-            cuts: ["1000/100".to_owned(), cut.recorded()]
-                .into_iter()
-                .collect(),
-            ..Default::default()
-        };
-        let expected = vec![chunk("old"), chunk("kept"), chunk("new")];
-        assert_eq!(
-            state.replaced_doc_ids(&expected, cut),
-            vec!["appended-doc".to_owned(), "old-doc".to_owned()]
-        );
-        let mut next = 10;
-        let written = state.chunks_to_write(expected, true, cut, &mut next);
-        assert_eq!(
-            written
-                .iter()
-                .map(|chunk| (chunk.content_hash.as_str(), chunk.chunk_index))
-                .collect::<Vec<_>>(),
-            vec![("old", 10), ("new", 11)]
-        );
-        assert_eq!(next, 12);
     }
 }

@@ -223,9 +223,9 @@ theorem fenced_append_contiguous (w cur t : Nat) (cut : CutCheck)
 theorem stale_coverage_retries : decideCommit .alreadyCovered .stale = .retryFromFreshWatermark := by
   rfl
 
-/-- Decision: a forced import can replace the whole active cut only when
-    the external source covers every indexed turn. A continuation beyond
-    that source requires a full session reindex. -/
+/-- Decision: an import, an append included, replaces the whole active cut
+    only when the external source covers every indexed turn. A continuation
+    beyond that source requires a full session reindex. -/
 def recutImport (cut : CutCheck) (coversIndexed : Bool) : Bool :=
   cut == .stale && coversIndexed
 
