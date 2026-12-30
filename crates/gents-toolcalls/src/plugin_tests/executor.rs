@@ -323,6 +323,207 @@ mod tool_writes {
         assert_eq!(stamped.tool_row["lifecycle_state"], "failed");
         stamped.finish().await;
     }
+
+    async fn run_via_config_plugin_run(
+        name: &str,
+        home: &tempfile::TempDir,
+        record: &store::InstalledPlugin,
+        input: Value,
+    ) -> Finished {
+        let admission = published_admission(PublishedAdmissionOptions {
+            name: name.to_owned(),
+            ..Default::default()
+        })
+        .await
+        .expect("publish canonical native tool admission");
+        let (node, path, mut call) = (admission.node, admission.path, admission.tool);
+        node.add_collection("type Plain { body: String }")
+            .await
+            .unwrap();
+        let executor = Arc::new(PluginExecutor::new(Some(home.path().to_owned())));
+        let node_did = node.node_identity_did().unwrap();
+        let agent_did = call.actor().as_str().to_owned();
+        let config = gents_tools::surface::SelfConfigToolConfig {
+            enabled: true,
+            agent_did,
+            categories: std::collections::BTreeSet::from(["tools".to_owned()]),
+            ..Default::default()
+        };
+        let tool = gents_tools::builtin::self_config::build_self_config_tools_with_runtime(
+            gents_tools::builtin::self_config::SelfConfigRuntime {
+                usage_cache: Arc::default(),
+                node: node.clone(),
+                node_did: node_did.to_owned(),
+                identity: None,
+                runtime_identity: None,
+                plugins: executor,
+                tasks: Arc::new(gents_session::task_run::NoTaskRunService),
+                skill_pointers: Arc::default(),
+            },
+            &config,
+            None,
+        )
+        .into_iter()
+        .find(|tool| tool.name() == gents_protocol::tool_names::CONFIG_TOOL_NAME)
+        .unwrap();
+        let doc_id = call.doc_id().unwrap().to_owned();
+        let registry = gents_loop::live_output::LiveToolOutputRegistry::default();
+        let writer = registry.writer_for(doc_id.clone()).await;
+        writer
+            .record_deferred_writes(gents_loop::live_output::DeferredToolWrites::new(
+                "independent host observation",
+            ))
+            .await
+            .unwrap();
+        let scope_call = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry {
+            identity: Some(
+                gents_loop::tool_call_lifecycle::runtime::ToolRequestIdentity::new(
+                    None,
+                    Some(NODE.into()),
+                    None,
+                    None,
+                ),
+            ),
+            live_output: Some(writer),
+            session_id: Some(format!("session-{name}")),
+            ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
+                None,
+                nuclei::sync::CancellationToken::new(),
+            )
+        }
+        .call();
+        let coordinate = format!("{}/{}", record.namespace, record.name);
+        let outcome = gents_loop::tool_call_lifecycle::runtime::call_tool_managed(
+            tool.as_ref(),
+            json!({"argv": ["plugin", "run", coordinate], "options": {"input": input}}).to_string(),
+            &scope_call,
+        )
+        .await;
+        let pending = registry.deferred_writes(&doc_id).await.unwrap();
+        assert_eq!(
+            pending.downcast_ref::<&'static str>(),
+            Some(&"independent host observation"),
+        );
+        call.stage_plugin_receipt(registry.plugin_receipt(&doc_id).await);
+        call.stage_deferred_writes(Some(pending));
+        let result = match outcome {
+            gents_loop::tool_call_lifecycle::ToolOutcome::Completed(text) => {
+                call.complete(&text).await.unwrap();
+                Ok(text)
+            }
+            gents_loop::tool_call_lifecycle::ToolOutcome::Failed { text, class, .. } => {
+                call.fail(&text, class).await.unwrap();
+                Err(text)
+            }
+            other => panic!("unexpected tool outcome: {other:?}"),
+        };
+        let tool_row = call
+            .access()
+            .unwrap()
+            .execute(&format!(
+                r#"{{ AgentToolCall(docID: "{doc_id}") {{ lifecycle_state plugin_execution_receipt }} }}"#
+            ))
+            .await
+            .unwrap()["data"]["AgentToolCall"][0]
+            .clone();
+        Finished {
+            node,
+            path,
+            tool_row,
+            result,
+        }
+    }
+
+    #[nuclei::test]
+    async fn config_plugin_run_persists_receipt_and_deferred_writes() {
+        let (home, mut record) = installed_echo();
+        let (declaration, fields) = grant(&["Plain"], &[], &[("Plain", &["body"])]);
+        record.declaration.data = Some(declaration);
+        record.data_collection_fields = fields;
+        store::write_record(home.path(), &record).unwrap();
+
+        let done = run_via_config_plugin_run(
+            "config-plugin-run-receipt-success",
+            &home,
+            &record,
+            json!({"response": "ok", "writes": [insert("Plain", "via-config-run")]}),
+        )
+        .await;
+        assert_eq!(done.tool_row["lifecycle_state"], "completed");
+        assert_eq!(done.bodies("Plain").await, ["via-config-run"]);
+        let text = done.result.as_ref().unwrap();
+        let payload: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(payload["output"]["response"], json!("ok"));
+        assert!(payload["output"].get("writes").is_none());
+        let receipt: gents_protocol::plugin::PluginExecutionReceipt =
+            serde_json::from_value(done.tool_row["plugin_execution_receipt"].clone()).unwrap();
+        assert_eq!(
+            receipt.coordinate,
+            format!("{}/{}", record.namespace, record.name)
+        );
+        assert_eq!(receipt.artifact_digest, record.digest);
+        assert_eq!(
+            receipt.verdict,
+            gents_protocol::plugin::PluginExecutionVerdict::Success
+        );
+        assert!(receipt.input_digest.starts_with("sha256:"));
+        assert!(receipt.output_digest.is_some());
+        done.finish().await;
+    }
+
+    #[nuclei::test]
+    async fn config_plugin_run_persists_receipt_on_plugin_failure_and_unserved_request() {
+        let (trap_home, trap_record) = installed_plugin(
+            r#"(module (memory (export "memory") 1) (func (export "_start") unreachable))"#,
+            None,
+        );
+        let trapped = run_via_config_plugin_run(
+            "config-plugin-run-receipt-trap",
+            &trap_home,
+            &trap_record,
+            json!({}),
+        )
+        .await;
+        assert_eq!(trapped.tool_row["lifecycle_state"], "failed");
+        assert!(trapped.result.is_err());
+        let trap_receipt: gents_protocol::plugin::PluginExecutionReceipt =
+            serde_json::from_value(trapped.tool_row["plugin_execution_receipt"].clone()).unwrap();
+        assert_eq!(
+            trap_receipt.coordinate,
+            format!("{}/{}", trap_record.namespace, trap_record.name)
+        );
+        assert_eq!(trap_receipt.artifact_digest, trap_record.digest);
+        assert_eq!(
+            trap_receipt.verdict,
+            gents_protocol::plugin::PluginExecutionVerdict::Failed
+        );
+        assert_eq!(trap_receipt.output_digest, None);
+        trapped.finish().await;
+
+        let (echo_home, echo_record) = installed_echo();
+        let unserved = run_via_config_plugin_run(
+            "config-plugin-run-receipt-unserved",
+            &echo_home,
+            &echo_record,
+            json!({"job_calls": {"requests": [{"id": "a", "child_output": {"slots": ["s"], "offset": 0, "limit": 1}}]}}),
+        )
+        .await;
+        assert_eq!(unserved.tool_row["lifecycle_state"], "failed");
+        assert!(unserved.result.is_err());
+        let unserved_receipt: gents_protocol::plugin::PluginExecutionReceipt =
+            serde_json::from_value(unserved.tool_row["plugin_execution_receipt"].clone()).unwrap();
+        assert_eq!(
+            unserved_receipt.coordinate,
+            format!("{}/{}", echo_record.namespace, echo_record.name)
+        );
+        assert_eq!(unserved_receipt.artifact_digest, echo_record.digest);
+        assert_eq!(
+            unserved_receipt.verdict,
+            gents_protocol::plugin::PluginExecutionVerdict::ExecutionError
+        );
+        assert_eq!(unserved_receipt.output_digest, None);
+        unserved.finish().await;
+    }
 }
 
 mod job_calls {

@@ -351,6 +351,13 @@ impl PluginTool {
         context: &ToolCallEnvelope,
     ) -> Result<(serde_json::Value, Option<String>, Option<String>)> {
         let invoked = self.invoke(input, context).await;
+        let live_output = context.runtime().and_then(|runtime| runtime.live_output);
+        if let Some(writer) = &live_output {
+            writer
+                .record_plugin_receipt(invoked.receipt)
+                .await
+                .map_err(|error| anyhow::anyhow!("plugin execution receipt rejected: {error}"))?;
+        }
         let (output, binding_note) = invoked.result.map_err(|error| match error {
             ToolError::ToolCallError(error) => anyhow::anyhow!("{error}"),
             other => anyhow::anyhow!("{other}"),
@@ -366,9 +373,7 @@ impl PluginTool {
             None => None,
         };
         if let Some(writes) = invoked.deferred_writes {
-            context
-                .runtime()
-                .and_then(|runtime| runtime.live_output)
+            live_output
                 .context("plugin writes commit with a persisted tool call")?
                 .record_deferred_writes(writes)
                 .await
