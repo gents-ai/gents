@@ -116,6 +116,11 @@ function faults(lang: string, own: Record<string, string>) {
       if (part.kind === "arg") {
         if (english.some((a) => a.kind === "select" && a.name === part.name))
           return `shows ${part.name}, which only chooses`;
+        /* one wording for every count fits a language with one form */
+        const counts = (all: Argument[]) =>
+          all.some((a) => a.kind === "plural" && a.name === part.name);
+        if (forms.length > 1 && counts(english) && !counts(given))
+          return `no plural on ${part.name}`;
         continue;
       }
       const like = english.find((a) => a.kind === part.kind && a.name === part.name);
@@ -176,6 +181,14 @@ describe("translations", () => {
   it.each(folders)("in %s fit the English", (lang) => {
     expect(areasOf("en")).toEqual(expect.arrayContaining(areasOf(lang)));
     expect(faults(lang, catalog(lang))).toEqual([]);
+  });
+
+  it("may drop a count's forms only where the language has one", () => {
+    const own = { "settings.general.startupNode.searchCount": "{count}" };
+    expect(faults("ja", own)).toEqual([]);
+    expect(faults("pl", own)).toEqual([
+      "settings.general.startupNode.searchCount: no plural on count",
+    ]);
   });
 
   it("are told apart from English by a check that sees each fault", () => {
