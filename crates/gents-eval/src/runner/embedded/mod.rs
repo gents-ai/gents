@@ -26,7 +26,7 @@ pub use observe::{
     TerminalObservation, ToolCallEvidence,
 };
 pub use transcript::{
-    export_retained_transcript, AssistantOutput, ChildRequest, ContextReductions, ProviderCall,
-    Reduction, StageTranscript, TokenUsage, ToolCallCounts, TranscriptCalls, TranscriptOptions,
-    TrialTranscript,
+    export_retained_transcript, export_retained_transcripts, AssistantOutput, ChildRequest,
+    ContextReductions, ProviderCall, Reduction, StageTranscript, TokenUsage, ToolCallCounts,
+    TranscriptCalls, TranscriptExport, TranscriptOptions, TrialTranscript,
 };

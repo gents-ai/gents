@@ -20,6 +20,7 @@ use crate::runner::embedded::executor::stage::run_stage;
 use crate::runner::embedded::executor::tests::{
     bind_test_evaluator, configured_trial, frozen_binding, materialized_digest, write_slot_pack,
 };
+use crate::runner::embedded::executor::SETTLE_QUIET;
 use crate::runner::embedded::home::{boot_runtime, EmbeddedHome};
 use crate::runner::executor::Isolation;
 use crate::runner::executor::{Capture, CaptureResult, FixtureDocument, TrialLocator};
@@ -182,6 +183,7 @@ async fn a_schedule_fire_stage_fires_its_schedule_once_through_the_runtime_tick(
         scope: &scope,
         fixture: Some(&fixture),
         bindings: None,
+        settle_quiet: SETTLE_QUIET,
     };
 
     let unnamed = run_stage(
@@ -378,6 +380,7 @@ async fn a_failed_or_denied_callback_invocation_fails_delivery_observation() {
         scope: &scope,
         stage: &stage,
         since: "2026-06-01T00:00:00.000000000Z",
+        quiet_for: SETTLE_QUIET,
     };
 
     let node_did = escape_graphql_string(&node_did_str);
@@ -583,6 +586,7 @@ async fn callback_delivery_classifies_unauthored_incompatible_constraint_and_ope
         scope: &scope,
         fixture: None,
         bindings: None,
+        settle_quiet: SETTLE_QUIET,
     };
     let node = cluster.primary();
 
