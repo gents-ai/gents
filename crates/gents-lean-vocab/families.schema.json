@@ -883,6 +883,7 @@
   "hooks_contracts_verdict_combination": {"input":{"fields":[["name","string"],["verdicts",{"list":{"fields":[["kind","string"],["reason",{"option":"string"}],["successor",{"option":{"fields":[["request_id","string"],["request_doc_id","string"]],"struct":"SuccessorWire"}}]],"struct":"VerdictWire"}}]],"struct":"CombinationInput"},"output":{"fields":[["combined",{"fields":[["kind","string"],["reason",{"option":"string"}],["successor",{"option":{"fields":[["request_id","string"],["request_doc_id","string"]],"struct":"SuccessorWire"}}]],"struct":"VerdictWire"}]],"struct":"CombinationOutput"}},
   "household_a_exclusive_tool_context": {"input":"nat","output":"bool"},
   "household_a_owner_tool_missing": {"input":{"fields":[["permission","string"],["held",{"list":"string"}],["before","bool"],["after","bool"]],"struct":"OwnerToolInput"},"output":"bool"},
+  "household_account_backend_affected": {"input":{"fields":[["name","string"],["profile_backend","string"]],"struct":"AccountBackendInput"},"output":"bool"},
   "household_agent_manager_invoke_live": {"input":{"fields":[["phase","string"]],"struct":"InvokePhaseInput"},"output":"bool"},
   "household_agent_manager_invoke_native": {"input":{"fields":[["phase","string"]],"struct":"InvokePhaseInput"},"output":"bool"},
   "household_agent_manager_link_revocation": {"input":{"fields":[["actor","string"]],"struct":"ManagerActorInput"},"output":"bool"},

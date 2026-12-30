@@ -44,6 +44,20 @@ def configurationAffected : Family AffectedInput Bool where
       { name, documents := (affectedDocuments name).map fun document => document.key, changed }
   model := fun i => _root_.Configuration.Affected.accepted (affectedDocuments i.name) i.changed
 
+structure AccountBackendInput where
+  name : String
+  profileBackend : String
+  deriving ToJson
+
+/-- A sign-in adds an account backend beside the visible Node and one profile
+naming `profileBackend`; the added backend is the only changed document. -/
+@[conformance_family]
+def accountBackendAffected : Family AccountBackendInput Bool where
+  inputs := [⟨"unrelated-invalid-profile", "missing-backend"⟩]
+  model := fun i => _root_.Configuration.Affected.accepted
+    [⟨"node", [], true⟩, ⟨"profile", [i.profileBackend], true⟩, ⟨"account-backend", [], true⟩]
+    ["account-backend"]
+
 structure UxDatastoreInput where
   name : String
   visible : Bool
