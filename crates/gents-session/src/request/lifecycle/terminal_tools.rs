@@ -11,8 +11,6 @@ use gents_store::graphql::{escape_graphql_string, response_has_documents};
 use rapidhash::{HashMapExt, RapidHashMap, RapidHashSet};
 use serde::Deserialize;
 
-use crate::session::plugin_effect_rows::PluginCompositionAncestry;
-
 #[derive(Debug, thiserror::Error)]
 pub enum ToolAccountingRejection {
     #[error("foreground tool still running at normal request completion")]
@@ -139,15 +137,7 @@ impl<'a> AccountingIndex<'a> {
 
 struct DerivedValidationCache {
     root_messages: RapidHashMap<String, gents_protocol::message::Message>,
-    validated_args: RapidHashMap<String, (String, Option<PluginCompositionAncestry>)>,
-}
-
-#[derive(Clone, Copy)]
-struct ChainValidationScope<'a> {
-    request_id: &'a str,
-    session: &'a str,
-    generation: &'a str,
-    enforce_composition_bounds: bool,
+    validated_args: RapidHashMap<String, String>,
 }
 
 impl DerivedValidationCache {
@@ -165,7 +155,7 @@ async fn validated_root_arguments(
     root: &ToolDocument,
     binding: AcceptedCallBinding<'_>,
 ) -> Result<String> {
-    if let Some((args, _)) = cache.validated_args.get(root.doc_id.as_str()) {
+    if let Some(args) = cache.validated_args.get(root.doc_id.as_str()) {
         return Ok(args.clone());
     }
     let header_doc_id = &binding.header.doc_id;
@@ -205,10 +195,9 @@ async fn validated_root_arguments(
     );
     let serialized =
         serde_json::to_string(matching[0]).context("serializing accepted native tool arguments")?;
-    cache.validated_args.insert(
-        root.doc_id.clone(),
-        (serialized.clone(), Some(PluginCompositionAncestry::root())),
-    );
+    cache
+        .validated_args
+        .insert(root.doc_id.clone(), serialized.clone());
     Ok(serialized)
 }
 
@@ -217,16 +206,16 @@ async fn validate_derived_chain_arguments(
     cache: &mut DerivedValidationCache,
     chain_from_root: &[&ToolDocument],
     binding: AcceptedCallBinding<'_>,
-    scope: ChainValidationScope<'_>,
+    request_id: &str,
+    session: &str,
+    generation: &str,
 ) -> Result<()> {
     let mut parent_args =
         validated_root_arguments(reader, cache, chain_from_root[0], binding).await?;
-    let mut parent_composition = Some(PluginCompositionAncestry::root());
     for pair in chain_from_root.windows(2) {
         let (parent, child) = (pair[0], pair[1]);
-        if let Some((existing, composition)) = cache.validated_args.get(child.doc_id.as_str()) {
+        if let Some(existing) = cache.validated_args.get(child.doc_id.as_str()) {
             parent_args = existing.clone();
-            parent_composition = *composition;
             continue;
         }
         let child_call_id = child
@@ -240,38 +229,29 @@ async fn validate_derived_chain_arguments(
             .tool_name
             .as_deref()
             .context("derived tool is missing tool_name")?;
-        let (args, composition) = if child.row.plugin_parent_tool_call_doc_id.is_some() {
+        let args = if child.row.plugin_parent_tool_call_doc_id.is_some() {
             anyhow::ensure!(
                 child.row.tool_call_key == child_call_id
                     && binding.header.message.outcome == OutputOutcome::Complete,
                 "plugin effect lacks exact accepted provenance"
             );
-            let composition =
-                parent_composition.and_then(PluginCompositionAncestry::into_plugin_effect);
-            if scope.enforce_composition_bounds {
-                anyhow::ensure!(
-                    composition.is_some(),
-                    "plugin effect lacks exact accepted provenance"
-                );
-            }
             let source = OutputSource::ToolEffectArguments {
                 tool_call_doc_id: child.doc_id.clone(),
             };
             let segments = reader
-                .load_cached_request_source_rows(scope.request_id, scope.session, &source)
+                .load_cached_request_source_rows(request_id, session, &source)
                 .await?;
-            let args = crate::session::plugin_effect_rows::arguments_from_decoded_rows(
+            crate::session::plugin_effect_rows::arguments_from_decoded_rows(
                 &segments,
-                scope.request_id,
+                request_id,
                 crate::session::plugin_effect_rows::PluginEffectCall {
                     tool_call_doc_id: &child.doc_id,
                     tool_call_id: child_call_id,
                     tool_name: child_name,
-                    execution_generation: scope.generation,
+                    execution_generation: generation,
                 },
             )?
-            .1;
-            (args, composition)
+            .1
         } else {
             anyhow::ensure!(
                 parent.row.tool_name.as_deref()
@@ -284,16 +264,12 @@ async fn validate_derived_chain_arguments(
                 input.tool_name == child_name,
                 "spawned tool differs from admitted target"
             );
-            (
-                serde_json::to_string(&input.args)?,
-                parent_composition.map(PluginCompositionAncestry::into_spawned_background),
-            )
+            serde_json::to_string(&input.args)?
         };
         cache
             .validated_args
-            .insert(child.doc_id.clone(), (args.clone(), composition));
+            .insert(child.doc_id.clone(), args.clone());
         parent_args = args;
-        parent_composition = composition;
     }
     Ok(())
 }
@@ -547,12 +523,9 @@ pub async fn account_tools_in_txn(
                     &mut derived_cache,
                     &chain,
                     binding,
-                    ChainValidationScope {
-                        request_id,
-                        session,
-                        generation,
-                        enforce_composition_bounds: completed,
-                    },
+                    request_id,
+                    session,
+                    generation,
                 )
                 .await?;
                 if completed {

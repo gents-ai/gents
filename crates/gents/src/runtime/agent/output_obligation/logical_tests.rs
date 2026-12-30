@@ -1250,7 +1250,7 @@ async fn nested_plugin_effect_bounds_and_orphan_ordinal_enforce_output_obligatio
         .unwrap();
     plugin_spawn.start_running().await.unwrap();
     let spawned_deadline = plugin_spawn.deadline_at;
-    let spawned = plugin_spawn
+    let mut spawned = plugin_spawn
         .admit_spawned_background(
             gents_toolcalls::call::lifecycle::SpawnedBackgroundToolAdmission {
                 tool_name: "script".to_string(),
@@ -1261,6 +1261,7 @@ async fn nested_plugin_effect_bounds_and_orphan_ordinal_enforce_output_obligatio
         )
         .await
         .unwrap();
+    spawned.start_running().await.unwrap();
     let spawned_doc = spawned.doc_id().unwrap().to_owned();
     let spawned_effect_id =
         gents_session::session::plugin_effect_rows::PluginEffectBinding::internal_id(

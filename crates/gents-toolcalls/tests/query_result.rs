@@ -578,6 +578,59 @@ async fn background_plugin_child_remains_readable_after_completion_notification(
     let _ = std::fs::remove_dir_all(path);
 }
 
+struct ForgedEffectRow<'a> {
+    parent_doc: &'a str,
+    request_doc: &'a str,
+    session_id: &'a str,
+    node_did: &'a str,
+    requester: Option<&'a str>,
+    sequence: u32,
+    deadline: chrono::DateTime<chrono::Utc>,
+}
+
+async fn create_forged_plugin_effect(
+    access: &ConfigAccess,
+    label: &'static str,
+    row: ForgedEffectRow<'_>,
+) -> String {
+    let effect_id = gents_session::session::plugin_effect_rows::PluginEffectBinding::internal_id(
+        row.parent_doc,
+        1,
+    );
+    let requester_field = row
+        .requester
+        .map(|did| format!(r#"requester_did: "{}", "#, escape_graphql_string(did)))
+        .unwrap_or_default();
+    let created = access
+        .write(
+            label,
+            &gents_store::test_support::filed_rows_as(
+                access,
+                &format!(
+                    r#"mutation {{ create_AgentToolCall(input: {{
+                        tool_call_key: "{}", tool_call_id: "{}", tool_name: "nested_tool",
+                        request_doc_id: "{}", session_id: "{}", node_did: "{}", {requester_field}
+                        message_sequence: {}, lifecycle_state: "completed",
+                        plugin_parent_tool_call_doc_id: "{}", plugin_effect_ordinal: 1,
+                        await_mode: "foreground", deadline_at: "{}"
+                    }}) {{ _docID }} }}"#,
+                    escape_graphql_string(&effect_id),
+                    escape_graphql_string(&effect_id),
+                    escape_graphql_string(row.request_doc),
+                    escape_graphql_string(row.session_id),
+                    escape_graphql_string(row.node_did),
+                    row.sequence,
+                    escape_graphql_string(row.parent_doc),
+                    escape_graphql_string(&row.deadline.to_rfc3339()),
+                ),
+            )
+            .await,
+        )
+        .await
+        .unwrap();
+    gents_store::graphql::created_doc_id(&created, "AgentToolCall").unwrap()
+}
+
 #[nuclei::test]
 async fn nested_plugin_effect_result_enforces_depth_cap_and_spawned_child_boundary() {
     let (fixture, request_owner) =
@@ -654,41 +707,20 @@ async fn nested_plugin_effect_result_enforces_depth_cap_and_spawned_child_bounda
         );
     }
 
-    let requester_field = requester
-        .as_deref()
-        .map(|did| format!(r#"requester_did: "{}", "#, escape_graphql_string(did)))
-        .unwrap_or_default();
-    let over_cap_id =
-        gents_session::session::plugin_effect_rows::PluginEffectBinding::internal_id(&cap_doc, 1);
-    let forged_over_cap = access
-        .write(
-            "test.forged_over_cap_query_result",
-            &gents_store::test_support::filed_rows_as(
-                &access,
-                &format!(
-                    r#"mutation {{ create_AgentToolCall(input: {{
-                        tool_call_key: "{}", tool_call_id: "{}", tool_name: "nested_tool",
-                        request_doc_id: "{}", session_id: "{}", node_did: "{}", {requester_field}
-                        message_sequence: {}, lifecycle_state: "completed",
-                        plugin_parent_tool_call_doc_id: "{}", plugin_effect_ordinal: 1,
-                        await_mode: "foreground", deadline_at: "{}"
-                    }}) {{ _docID }} }}"#,
-                    escape_graphql_string(&over_cap_id),
-                    escape_graphql_string(&over_cap_id),
-                    escape_graphql_string(&cap_request_doc),
-                    escape_graphql_string(&session_id),
-                    escape_graphql_string(&node_did),
-                    cap_sequence,
-                    escape_graphql_string(&cap_doc),
-                    escape_graphql_string(&cap_deadline.to_rfc3339()),
-                ),
-            )
-            .await,
-        )
-        .await
-        .unwrap();
-    let over_cap_doc =
-        gents_store::graphql::created_doc_id(&forged_over_cap, "AgentToolCall").unwrap();
+    let over_cap_doc = create_forged_plugin_effect(
+        &access,
+        "test.forged_over_cap_query_result",
+        ForgedEffectRow {
+            parent_doc: &cap_doc,
+            request_doc: &cap_request_doc,
+            session_id: &session_id,
+            node_did: &node_did,
+            requester: requester.as_deref(),
+            sequence: cap_sequence,
+            deadline: cap_deadline,
+        },
+    )
+    .await;
     let over_cap_err = load_tool_call_result(
         &access,
         &over_cap_doc,
@@ -701,6 +733,57 @@ async fn nested_plugin_effect_result_enforces_depth_cap_and_spawned_child_bounda
     assert!(
         format!("{over_cap_err:#}").contains("plugin effect lacks exact accepted provenance"),
         "{over_cap_err:#}"
+    );
+
+    let mut pending_parent = chain[0]
+        .admit_plugin_effect(3, "nested_tool", r#"{"pending":true}"#)
+        .await
+        .unwrap();
+    let pending_parent_doc = pending_parent.doc_id().unwrap().to_owned();
+    let under_pending_doc = create_forged_plugin_effect(
+        &access,
+        "test.forged_effect_under_pending_parent",
+        ForgedEffectRow {
+            parent_doc: &pending_parent_doc,
+            request_doc: &cap_request_doc,
+            session_id: &session_id,
+            node_did: &node_did,
+            requester: requester.as_deref(),
+            sequence: cap_sequence,
+            deadline: cap_deadline,
+        },
+    )
+    .await;
+    let pending_err = load_tool_call_result(
+        &access,
+        &under_pending_doc,
+        &node_did,
+        &session_id,
+        requester.as_deref(),
+    )
+    .await
+    .expect_err("plugin effect under a pending parent must fail closed");
+    assert!(
+        format!("{pending_err:#}").contains("plugin effect lacks exact accepted provenance"),
+        "{pending_err:#}"
+    );
+
+    pending_parent
+        .cancel_before_dispatch(gents_protocol::tool_call::CancelCause::Interrupted)
+        .await
+        .unwrap();
+    let cancelled_err = load_tool_call_result(
+        &access,
+        &under_pending_doc,
+        &node_did,
+        &session_id,
+        requester.as_deref(),
+    )
+    .await
+    .expect_err("plugin effect under a cancelled-before-dispatch parent must fail closed");
+    assert!(
+        format!("{cancelled_err:#}").contains("plugin effect lacks exact accepted provenance"),
+        "{cancelled_err:#}"
     );
 
     let spawn_args = serde_json::json!({
@@ -717,7 +800,7 @@ async fn nested_plugin_effect_result_enforces_depth_cap_and_spawned_child_bounda
         .await
         .unwrap();
     plugin_spawn.start_running().await.unwrap();
-    let spawned = plugin_spawn
+    let mut spawned = plugin_spawn
         .admit_spawned_background(
             gents_toolcalls::call::lifecycle::SpawnedBackgroundToolAdmission {
                 tool_name: "script".to_string(),
@@ -728,41 +811,22 @@ async fn nested_plugin_effect_result_enforces_depth_cap_and_spawned_child_bounda
         )
         .await
         .unwrap();
+    spawned.start_running().await.unwrap();
     let spawned_doc = spawned.doc_id().unwrap().to_owned();
-    let spawned_effect_id =
-        gents_session::session::plugin_effect_rows::PluginEffectBinding::internal_id(
-            &spawned_doc,
-            1,
-        );
-    let forged_spawned_effect = access
-        .write(
-            "test.forged_effect_under_plugin_spawned_query_result",
-            &gents_store::test_support::filed_rows_as(
-                &access,
-                &format!(
-                    r#"mutation {{ create_AgentToolCall(input: {{
-                        tool_call_key: "{}", tool_call_id: "{}", tool_name: "nested_tool",
-                        request_doc_id: "{}", session_id: "{}", node_did: "{}", {requester_field}
-                        message_sequence: {}, lifecycle_state: "completed",
-                        plugin_parent_tool_call_doc_id: "{}", plugin_effect_ordinal: 1,
-                        await_mode: "foreground", deadline_at: "{}"
-                    }}) {{ _docID }} }}"#,
-                    escape_graphql_string(&spawned_effect_id),
-                    escape_graphql_string(&spawned_effect_id),
-                    escape_graphql_string(&cap_request_doc),
-                    escape_graphql_string(&session_id),
-                    escape_graphql_string(&node_did),
-                    cap_sequence,
-                    escape_graphql_string(&spawned_doc),
-                    escape_graphql_string(&cap_deadline.to_rfc3339()),
-                ),
-            )
-            .await,
-        )
-        .await
-        .unwrap();
-    let forged_spawned_doc =
-        gents_store::graphql::created_doc_id(&forged_spawned_effect, "AgentToolCall").unwrap();
+    let forged_spawned_doc = create_forged_plugin_effect(
+        &access,
+        "test.forged_effect_under_plugin_spawned_query_result",
+        ForgedEffectRow {
+            parent_doc: &spawned_doc,
+            request_doc: &cap_request_doc,
+            session_id: &session_id,
+            node_did: &node_did,
+            requester: requester.as_deref(),
+            sequence: cap_sequence,
+            deadline: cap_deadline,
+        },
+    )
+    .await;
     let spawned_err = load_tool_call_result(
         &access,
         &forged_spawned_doc,
