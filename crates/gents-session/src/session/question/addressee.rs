@@ -108,20 +108,24 @@ pub(crate) async fn addressee(
         );
         return Ok(filing_recipient(Some(&admitted.signer_did), &[], None));
     }
-    let (lineage, _) = lineage_with_claim(access, &request.request_doc_id).await?;
-    let owner = match lineage_root(&lineage) {
+    let lineage = lineage_with_claim(access, &request.request_doc_id).await?;
+    if lineage.ask_withheld {
+        return Ok(None);
+    }
+    let owner = match lineage_root(&lineage.hops) {
         LineageRoot::AutomatedTrigger => {
             automated_trigger_owner(node, &request.node_did, &request.agent_did).await?
         }
         LineageRoot::Signed(_) | LineageRoot::Other => None,
     };
-    Ok(filing_recipient(None, &lineage, owner.as_deref()))
+    Ok(filing_recipient(None, &lineage.hops, owner.as_deref()))
 }
 
 /// Who a question asked on behalf of the stored request `request_doc_id` is
 /// for, outside a live tool request (a backgrounded MCP task asking for
-/// input): the request's admitted signer once its claim has committed, or else
-/// as [`filing_recipient`] decides from its lineage.
+/// input): `None` when the request withholds asking, else the request's
+/// admitted signer once its claim has committed, or else as
+/// [`filing_recipient`] decides from its lineage.
 pub async fn addressee_for_request_doc(
     node: &Arc<EmbeddedNode>,
     access: &ConfigAccess,
@@ -129,21 +133,28 @@ pub async fn addressee_for_request_doc(
     node_did: &str,
     agent_did: &str,
 ) -> Result<Option<String>> {
-    let (lineage, head_claimed) = lineage_with_claim(access, request_doc_id).await?;
-    let claimed_signer = match lineage.first() {
+    let lineage = lineage_with_claim(access, request_doc_id).await?;
+    if lineage.ask_withheld {
+        return Ok(None);
+    }
+    let claimed_signer = match lineage.hops.first() {
         Some(Hop {
             admission: Admission::Client,
             signer,
-        }) if head_claimed && !signer.is_empty() => Some(signer.as_str()),
+        }) if lineage.head_claimed && !signer.is_empty() => Some(signer.as_str()),
         _ => None,
     };
-    let owner = match (claimed_signer, lineage_root(&lineage)) {
+    let owner = match (claimed_signer, lineage_root(&lineage.hops)) {
         (None, LineageRoot::AutomatedTrigger) => {
             automated_trigger_owner(node, node_did, agent_did).await?
         }
         _ => None,
     };
-    Ok(filing_recipient(claimed_signer, &lineage, owner.as_deref()))
+    Ok(filing_recipient(
+        claimed_signer,
+        &lineage.hops,
+        owner.as_deref(),
+    ))
 }
 
 /// The owner a trigger's run asks. A Node-tier Agent's run asks the Node's
@@ -162,20 +173,28 @@ pub(crate) async fn automated_trigger_owner(
     }
 }
 
+pub(crate) struct RequestLineage {
+    pub(crate) hops: Vec<Hop>,
+    pub(crate) head_claimed: bool,
+    pub(crate) ask_withheld: bool,
+}
+
 /// The filing request's admission, then each parent's while the request
 /// before it is a continuation: through its stored parent link, and only when
 /// its signed source request is that parent; a parent it does not name reads
-/// as `Other`. Also reports whether the head request has been claimed.
+/// as `Other`. Also reports whether the head request has been claimed and
+/// whether any hop in the continuation lineage withholds asking.
 pub(crate) async fn lineage_with_claim(
     access: &ConfigAccess,
     request_doc_id: &str,
-) -> Result<(Vec<Hop>, bool)> {
+) -> Result<RequestLineage> {
     use gents_protocol::document_query::{
         fields::agent_request as fields, Filter, Query, Selection,
     };
     use gents_protocol::request_lifecycle::RequestLifecycleState;
-    let mut lineage = Vec::new();
+    let mut hops = Vec::new();
     let mut head_claimed = false;
+    let mut ask_withheld = false;
     let mut seen = rapidhash::RapidHashSet::default();
     let mut next = Some((request_doc_id.to_owned(), None::<Option<String>>));
     while let Some((doc_id, named_source)) = next.take() {
@@ -185,6 +204,7 @@ pub(crate) async fn lineage_with_claim(
         let query = Query::select(
             Selection::doc_id()
                 .field(fields::REQUEST_ID)
+                .field(fields::INPUT)
                 .field(fields::LIFECYCLE_STATE)
                 .field(fields::EXECUTION_GENERATION)
                 .field(fields::ADMISSION_KIND)
@@ -202,18 +222,21 @@ pub(crate) async fn lineage_with_claim(
         };
         let row: AgentRequestRow =
             serde_json::from_value(row.clone()).context("decode filing request lineage")?;
-        if lineage.is_empty() {
+        if hops.is_empty() {
             head_claimed = row.execution_generation.is_some()
                 && row
                     .lifecycle_state
                     .is_some_and(|state| state != RequestLifecycleState::Pending);
+        }
+        if row.input.as_ref().is_some_and(|input| input.withhold_ask) {
+            ask_withheld = true;
         }
         let named = named_source.is_none_or(|source| source.as_deref() == Some(&row.request_id));
         let admission = match named {
             true => Admission::of(&row),
             false => Admission::Other,
         };
-        lineage.push(Hop {
+        hops.push(Hop {
             admission,
             signer: row.admission_signer_did.clone().unwrap_or_default(),
         });
@@ -223,7 +246,11 @@ pub(crate) async fn lineage_with_claim(
                 .map(|parent| (parent, Some(row.runtime_source_request_id.clone())));
         }
     }
-    Ok((lineage, head_claimed))
+    Ok(RequestLineage {
+        hops,
+        head_claimed,
+        ask_withheld,
+    })
 }
 
 /// The Node document's native owner, as the runtime reading its own Node

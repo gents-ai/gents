@@ -102,13 +102,15 @@ pub const fn mcp_task_status_to_tool_call_state(status: TaskStatus) -> ToolCallS
 #[serde(rename_all = "snake_case")]
 pub enum McpTaskCreationAction {
     RunInBackground,
+    RunInBackgroundWithAttention,
     SettleInlineCompleted,
     SettleInlineFailed,
 }
 
 pub const fn decide_mcp_task_creation(status: TaskStatus) -> McpTaskCreationAction {
     match status {
-        TaskStatus::Working | TaskStatus::InputRequired => McpTaskCreationAction::RunInBackground,
+        TaskStatus::Working => McpTaskCreationAction::RunInBackground,
+        TaskStatus::InputRequired => McpTaskCreationAction::RunInBackgroundWithAttention,
         TaskStatus::Completed => McpTaskCreationAction::SettleInlineCompleted,
         TaskStatus::Failed | TaskStatus::Cancelled => McpTaskCreationAction::SettleInlineFailed,
     }
@@ -142,6 +144,8 @@ impl McpTaskPollObservation {
 #[serde(rename_all = "snake_case")]
 pub enum McpTaskPollAction {
     ContinuePolling,
+    OpenOrUpdateAttentionAndPoll,
+    CloseAttentionAndPoll,
     SettleCompleted,
     SettleFailed,
     SettleCancelled,
@@ -154,6 +158,7 @@ pub const fn decide_mcp_task_poll_step(
     local_cancelled: bool,
     deadline_exceeded: bool,
     observation: McpTaskPollObservation,
+    attention_open: bool,
     failure_budget_exhausted: bool,
 ) -> McpTaskPollAction {
     if local_cancelled {
@@ -175,8 +180,15 @@ pub const fn decide_mcp_task_poll_step(
                     McpTaskPollAction::ContinuePolling
                 }
             }
-            McpTaskPollObservation::InputRequired | McpTaskPollObservation::Working => {
-                McpTaskPollAction::ContinuePolling
+            McpTaskPollObservation::InputRequired => {
+                McpTaskPollAction::OpenOrUpdateAttentionAndPoll
+            }
+            McpTaskPollObservation::Working => {
+                if attention_open {
+                    McpTaskPollAction::CloseAttentionAndPoll
+                } else {
+                    McpTaskPollAction::ContinuePolling
+                }
             }
         }
     }
@@ -284,6 +296,7 @@ mod tests {
                 input.local_cancelled,
                 input.deadline_exceeded,
                 input.observation,
+                input.attention_open,
                 input.failure_budget_exhausted,
             )
         });
