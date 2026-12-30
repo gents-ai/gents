@@ -2326,8 +2326,9 @@ async fn tools_get_resolves_semantic_tools_id_for_agent_did_and_warns_on_empty_r
     assert!(
         drop_json["error"]
             .as_str()
-            .is_some_and(|s| s.contains(r#"["tools","get","clerk-tools"]"#)),
-        "foreign DropsSettings error should qualify tools_id: {drop_err}"
+            .is_some_and(|s| s.contains(r#"["tools","get","clerk-tools"]"#)
+                && s.contains("Current stored group(s) to merge into set:")),
+        "foreign DropsSettings error should qualify tools_id and echo stored groups: {drop_err}"
     );
 
     let warned = tool

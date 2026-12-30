@@ -1969,3 +1969,67 @@ async fn find_emits_next_offset_and_limit_note_on_cap_clamps_with_note_and_refus
 
     node.shutdown().await.expect("shut down test node");
 }
+
+#[nuclei::test]
+async fn query_fields_surfaces_index_uniqueness_and_field_count_from_live_schema() {
+    let node = Arc::new(
+        gents_store::test_support::node_builder()
+            .build()
+            .await
+            .unwrap(),
+    );
+    node.add_collection(
+        "type IndexedItem @index(fields: [\"tenant\", \"code\"], unique: true) { \
+            slug: String @index(unique: true) \
+            tenant: String \
+            code: String @index \
+            notes: String @fulltext \
+        }",
+    )
+    .await
+    .unwrap();
+    let tool = query_tool(node.clone(), CollectionScope::all());
+    let discovered = run_query(
+        &tool,
+        json!({"argv": ["fields"], "collection": "IndexedItem"}),
+    )
+    .await
+    .expect("query fields must succeed");
+    assert_eq!(discovered["collection"], "IndexedItem");
+    assert_eq!(discovered["discovery"], true);
+    assert!(discovered.get("count").is_none(), "{discovered}");
+    let fields = discovered["fields"].as_array().expect("fields array");
+    assert_eq!(discovered["field_count"], fields.len());
+    let field = |name: &str| {
+        fields
+            .iter()
+            .find(|entry| entry["name"] == name)
+            .unwrap_or_else(|| panic!("missing {name} in {discovered}"))
+    };
+    assert_eq!(field("slug")["unique"], true, "{discovered}");
+    assert_eq!(field("slug")["indexed"], true, "{discovered}");
+    assert_eq!(field("code")["indexed"], true, "{discovered}");
+    assert!(field("code").get("unique").is_none(), "{discovered}");
+    assert_eq!(field("notes")["fulltext"], true, "{discovered}");
+    let indexes = discovered["indexes"].as_array().expect("indexes array");
+    assert!(
+        indexes
+            .iter()
+            .any(|idx| idx["fields"] == json!(["slug"]) && idx["unique"] == true),
+        "{discovered}"
+    );
+    assert!(
+        indexes
+            .iter()
+            .any(|idx| idx["fields"] == json!(["tenant", "code"]) && idx["unique"] == true),
+        "{discovered}"
+    );
+    assert!(
+        indexes
+            .iter()
+            .any(|idx| idx["fields"] == json!(["notes"]) && idx["kind"] == "fulltext"),
+        "{discovered}"
+    );
+
+    node.shutdown().await.expect("shut down test node");
+}
