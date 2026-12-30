@@ -5,7 +5,46 @@ use gents_protocol::output::{
     OutputOutcome, OutputSource, OutputWriter, PayloadRef, SourceClose, StreamDeclaration,
     StreamPayload,
 };
-use gents_protocol::plugin_tool_call_limits::{MAX_EFFECTS, MAX_PAYLOAD_BYTES};
+use gents_protocol::plugin_tool_call_limits::{
+    MAX_COMPOSITION_DEPTH, MAX_EFFECTS, MAX_PAYLOAD_BYTES,
+};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PluginCompositionAncestry {
+    pub plugin_effect_depth: u32,
+    pub spawned_by_plugin_child: bool,
+}
+
+impl PluginCompositionAncestry {
+    pub const fn root() -> Self {
+        Self {
+            plugin_effect_depth: 0,
+            spawned_by_plugin_child: false,
+        }
+    }
+
+    pub const fn can_admit_plugin_effect(self) -> bool {
+        !self.spawned_by_plugin_child && self.plugin_effect_depth < MAX_COMPOSITION_DEPTH
+    }
+
+    pub const fn into_spawned_background(self) -> Self {
+        Self {
+            plugin_effect_depth: 0,
+            spawned_by_plugin_child: self.spawned_by_plugin_child || self.plugin_effect_depth > 0,
+        }
+    }
+
+    pub const fn into_plugin_effect(self) -> Option<Self> {
+        if self.can_admit_plugin_effect() {
+            Some(Self {
+                plugin_effect_depth: self.plugin_effect_depth + 1,
+                spawned_by_plugin_child: false,
+            })
+        } else {
+            None
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginEffectBinding {

@@ -17,9 +17,7 @@ use gents_store::config_client::{ConfigApplyTxn, IdempotentTransactionRetry};
 use gents_store::graphql::{created_doc_id, escape_graphql_string};
 
 use super::ToolCallLifecycle;
-use gents_protocol::plugin_tool_call_limits::{
-    MAX_COMPOSITION_DEPTH, MAX_EFFECTS, MAX_PAYLOAD_BYTES,
-};
+use gents_protocol::plugin_tool_call_limits::{MAX_EFFECTS, MAX_PAYLOAD_BYTES};
 use gents_protocol::tool_call::ToolCallState;
 use gents_session::session::plugin_effect_rows::{
     arguments_from_rows, receipt_from_rows, receipt_source, PluginEffectBinding, PluginEffectCall,
@@ -456,8 +454,7 @@ pub(super) async fn validate_parent(
         "plugin effect deadline exceeds parent or has expired"
     );
     anyhow::ensure!(
-        !ancestry.spawned_by_plugin_child
-            && ancestry.plugin_effect_depth < MAX_COMPOSITION_DEPTH
+        ancestry.composition.can_admit_plugin_effect()
             && parent["message_sequence"].as_u64() == Some(u64::from(sequence))
             && (!require_live || parent["lifecycle_state"].as_str() == Some("running"))
             && accepted.session_id == binding.session_id

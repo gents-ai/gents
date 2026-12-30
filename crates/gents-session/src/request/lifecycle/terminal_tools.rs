@@ -137,7 +137,13 @@ impl<'a> AccountingIndex<'a> {
 
 struct DerivedValidationCache {
     root_messages: RapidHashMap<String, gents_protocol::message::Message>,
-    validated_args: RapidHashMap<String, String>,
+    validated_args: RapidHashMap<
+        String,
+        (
+            String,
+            crate::session::plugin_effect_rows::PluginCompositionAncestry,
+        ),
+    >,
 }
 
 impl DerivedValidationCache {
@@ -155,7 +161,7 @@ async fn validated_root_arguments(
     root: &ToolDocument,
     binding: AcceptedCallBinding<'_>,
 ) -> Result<String> {
-    if let Some(args) = cache.validated_args.get(root.doc_id.as_str()) {
+    if let Some((args, _)) = cache.validated_args.get(root.doc_id.as_str()) {
         return Ok(args.clone());
     }
     let header_doc_id = &binding.header.doc_id;
@@ -195,9 +201,13 @@ async fn validated_root_arguments(
     );
     let serialized =
         serde_json::to_string(matching[0]).context("serializing accepted native tool arguments")?;
-    cache
-        .validated_args
-        .insert(root.doc_id.clone(), serialized.clone());
+    cache.validated_args.insert(
+        root.doc_id.clone(),
+        (
+            serialized.clone(),
+            crate::session::plugin_effect_rows::PluginCompositionAncestry::root(),
+        ),
+    );
     Ok(serialized)
 }
 
@@ -212,10 +222,13 @@ async fn validate_derived_chain_arguments(
 ) -> Result<()> {
     let mut parent_args =
         validated_root_arguments(reader, cache, chain_from_root[0], binding).await?;
+    let mut parent_composition =
+        crate::session::plugin_effect_rows::PluginCompositionAncestry::root();
     for pair in chain_from_root.windows(2) {
         let (parent, child) = (pair[0], pair[1]);
-        if let Some(existing) = cache.validated_args.get(child.doc_id.as_str()) {
+        if let Some((existing, composition)) = cache.validated_args.get(child.doc_id.as_str()) {
             parent_args = existing.clone();
+            parent_composition = *composition;
             continue;
         }
         let child_call_id = child
@@ -229,19 +242,22 @@ async fn validate_derived_chain_arguments(
             .tool_name
             .as_deref()
             .context("derived tool is missing tool_name")?;
-        let args = if child.row.plugin_parent_tool_call_doc_id.is_some() {
-            anyhow::ensure!(
-                child.row.tool_call_key == child_call_id
-                    && binding.header.message.outcome == OutputOutcome::Complete,
-                "plugin effect lacks exact accepted provenance"
-            );
+        let (args, composition) = if child.row.plugin_parent_tool_call_doc_id.is_some() {
+            let composition = if child.row.tool_call_key == child_call_id
+                && binding.header.message.outcome == OutputOutcome::Complete
+            {
+                parent_composition.into_plugin_effect()
+            } else {
+                None
+            }
+            .ok_or_else(|| anyhow::anyhow!("plugin effect lacks exact accepted provenance"))?;
             let source = OutputSource::ToolEffectArguments {
                 tool_call_doc_id: child.doc_id.clone(),
             };
             let segments = reader
                 .load_cached_request_source_rows(request_id, session, &source)
                 .await?;
-            crate::session::plugin_effect_rows::arguments_from_decoded_rows(
+            let args = crate::session::plugin_effect_rows::arguments_from_decoded_rows(
                 &segments,
                 request_id,
                 crate::session::plugin_effect_rows::PluginEffectCall {
@@ -251,7 +267,8 @@ async fn validate_derived_chain_arguments(
                     execution_generation: generation,
                 },
             )?
-            .1
+            .1;
+            (args, composition)
         } else {
             anyhow::ensure!(
                 parent.row.tool_name.as_deref()
@@ -264,12 +281,16 @@ async fn validate_derived_chain_arguments(
                 input.tool_name == child_name,
                 "spawned tool differs from admitted target"
             );
-            serde_json::to_string(&input.args)?
+            (
+                serde_json::to_string(&input.args)?,
+                parent_composition.into_spawned_background(),
+            )
         };
         cache
             .validated_args
-            .insert(child.doc_id.clone(), args.clone());
+            .insert(child.doc_id.clone(), (args.clone(), composition));
         parent_args = args;
+        parent_composition = composition;
     }
     Ok(())
 }

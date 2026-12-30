@@ -577,3 +577,207 @@ async fn background_plugin_child_remains_readable_after_completion_notification(
     node.shutdown().await.expect("shut down test node");
     let _ = std::fs::remove_dir_all(path);
 }
+
+#[nuclei::test]
+async fn nested_plugin_effect_result_enforces_depth_cap_and_spawned_child_boundary() {
+    let (fixture, request_owner) =
+        gents_toolcalls::call::lifecycle::admission_fixture::published_admission_with_owner(
+            gents_toolcalls::call::lifecycle::admission_fixture::PublishedAdmissionOptions {
+                name: "nested-plugin-result-bounds".to_owned(),
+                composition: gents_session::test_support::no_lifecycle_plugins(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let gents_toolcalls::call::lifecycle::admission_fixture::PublishedAdmission {
+        node,
+        path,
+        tool: root,
+        ..
+    } = fixture;
+    let node_did = root.node_did().to_owned();
+    let session_id = root.session_id().to_owned();
+    let requester = root.requester_did().map(str::to_owned);
+    let access = root.access().unwrap();
+
+    let mut chain = vec![root];
+    for depth in 1..=gents_protocol::plugin_tool_call_limits::MAX_COMPOSITION_DEPTH {
+        let args = format!(r#"{{"depth":{depth}}}"#);
+        let mut child = chain
+            .last()
+            .unwrap()
+            .admit_plugin_effect(1, "nested_tool", &args)
+            .await
+            .unwrap();
+        child.start_running().await.unwrap();
+        chain.push(child);
+    }
+
+    let cap_doc = chain.last().unwrap().doc_id().unwrap().to_owned();
+    let cap_request_doc = chain.last().unwrap().request_doc_id().unwrap().to_owned();
+    let cap_sequence = chain.last().unwrap().message_sequence;
+    let cap_deadline = chain.last().unwrap().deadline_at;
+
+    for depth in (1..=gents_protocol::plugin_tool_call_limits::MAX_COMPOSITION_DEPTH as usize).rev()
+    {
+        chain[depth]
+            .complete(&format!("result-depth-{depth}"))
+            .await
+            .unwrap();
+    }
+
+    for (depth, call) in chain.iter().enumerate().skip(1) {
+        let doc_id = call.doc_id().unwrap();
+        let args = load_tool_call_arguments(
+            &access,
+            doc_id,
+            &node_did,
+            &session_id,
+            requester.as_deref(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(args, format!(r#"{{"depth":{depth}}}"#));
+        let result = load_tool_call_result(
+            &access,
+            doc_id,
+            &node_did,
+            &session_id,
+            requester.as_deref(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            render_tool_result(&result).unwrap(),
+            format!("result-depth-{depth}")
+        );
+    }
+
+    let requester_field = requester
+        .as_deref()
+        .map(|did| format!(r#"requester_did: "{}", "#, escape_graphql_string(did)))
+        .unwrap_or_default();
+    let over_cap_id =
+        gents_session::session::plugin_effect_rows::PluginEffectBinding::internal_id(&cap_doc, 1);
+    let forged_over_cap = access
+        .write(
+            "test.forged_over_cap_query_result",
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                &format!(
+                    r#"mutation {{ create_AgentToolCall(input: {{
+                        tool_call_key: "{}", tool_call_id: "{}", tool_name: "nested_tool",
+                        request_doc_id: "{}", session_id: "{}", node_did: "{}", {requester_field}
+                        message_sequence: {}, lifecycle_state: "completed",
+                        plugin_parent_tool_call_doc_id: "{}", plugin_effect_ordinal: 1,
+                        await_mode: "foreground", deadline_at: "{}"
+                    }}) {{ _docID }} }}"#,
+                    escape_graphql_string(&over_cap_id),
+                    escape_graphql_string(&over_cap_id),
+                    escape_graphql_string(&cap_request_doc),
+                    escape_graphql_string(&session_id),
+                    escape_graphql_string(&node_did),
+                    cap_sequence,
+                    escape_graphql_string(&cap_doc),
+                    escape_graphql_string(&cap_deadline.to_rfc3339()),
+                ),
+            )
+            .await,
+        )
+        .await
+        .unwrap();
+    let over_cap_doc =
+        gents_store::graphql::created_doc_id(&forged_over_cap, "AgentToolCall").unwrap();
+    let over_cap_err = load_tool_call_result(
+        &access,
+        &over_cap_doc,
+        &node_did,
+        &session_id,
+        requester.as_deref(),
+    )
+    .await
+    .expect_err("depth exceeding MAX_COMPOSITION_DEPTH must fail closed");
+    assert!(
+        format!("{over_cap_err:#}").contains("plugin effect lacks exact accepted provenance"),
+        "{over_cap_err:#}"
+    );
+
+    let spawn_args = serde_json::json!({
+        "argv": ["spawn", "script"],
+        "options": {"arguments": {"script": "child"}}
+    })
+    .to_string();
+    let mut plugin_spawn = chain[0]
+        .admit_plugin_effect(
+            2,
+            gents_protocol::tool_names::PROCESS_TOOL_NAME,
+            &spawn_args,
+        )
+        .await
+        .unwrap();
+    plugin_spawn.start_running().await.unwrap();
+    let spawned = plugin_spawn
+        .admit_spawned_background(
+            gents_toolcalls::call::lifecycle::SpawnedBackgroundToolAdmission {
+                tool_name: "script".to_string(),
+                deadline_at: cap_deadline,
+                selected_tool_identity: None,
+            },
+            "spawned background receipt",
+        )
+        .await
+        .unwrap();
+    let spawned_doc = spawned.doc_id().unwrap().to_owned();
+    let spawned_effect_id =
+        gents_session::session::plugin_effect_rows::PluginEffectBinding::internal_id(
+            &spawned_doc,
+            1,
+        );
+    let forged_spawned_effect = access
+        .write(
+            "test.forged_effect_under_plugin_spawned_query_result",
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                &format!(
+                    r#"mutation {{ create_AgentToolCall(input: {{
+                        tool_call_key: "{}", tool_call_id: "{}", tool_name: "nested_tool",
+                        request_doc_id: "{}", session_id: "{}", node_did: "{}", {requester_field}
+                        message_sequence: {}, lifecycle_state: "completed",
+                        plugin_parent_tool_call_doc_id: "{}", plugin_effect_ordinal: 1,
+                        await_mode: "foreground", deadline_at: "{}"
+                    }}) {{ _docID }} }}"#,
+                    escape_graphql_string(&spawned_effect_id),
+                    escape_graphql_string(&spawned_effect_id),
+                    escape_graphql_string(&cap_request_doc),
+                    escape_graphql_string(&session_id),
+                    escape_graphql_string(&node_did),
+                    cap_sequence,
+                    escape_graphql_string(&spawned_doc),
+                    escape_graphql_string(&cap_deadline.to_rfc3339()),
+                ),
+            )
+            .await,
+        )
+        .await
+        .unwrap();
+    let forged_spawned_doc =
+        gents_store::graphql::created_doc_id(&forged_spawned_effect, "AgentToolCall").unwrap();
+    let spawned_err = load_tool_call_result(
+        &access,
+        &forged_spawned_doc,
+        &node_did,
+        &session_id,
+        requester.as_deref(),
+    )
+    .await
+    .expect_err("plugin effect under a plugin-spawned background call must fail closed");
+    assert!(
+        format!("{spawned_err:#}").contains("plugin effect lacks exact accepted provenance"),
+        "{spawned_err:#}"
+    );
+
+    drop(request_owner);
+    node.shutdown().await.expect("shut down test node");
+    let _ = std::fs::remove_dir_all(path);
+}
