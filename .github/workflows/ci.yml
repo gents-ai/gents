@@ -600,16 +600,43 @@ jobs:
         if: runner.os == 'macOS' && runner.environment == 'self-hosted'
         run: .github/scripts/host-runtime-service.sh record
 
+      # The LAN S3 cache is shared by every branch and runner that has its
+      # settings; actions/cache is scoped to the branch and serves the rest.
+      - name: Restore the Lean contract snapshot from the S3 cache
+        id: lean-contract-s3-cache
+        if: needs.plan.outputs.lean_sources_hash != ''
+        run: >-
+          python3 scripts/ci/archive_s3.py cache-restore
+          --dir .gate/lean-contract
+          --key "lean-contract-v1-${{ needs.plan.outputs.lean_sources_hash }}"
+          --timeout 10
+          --fallback-on-error
+
+      # The gate loads a restored snapshot that matches the Lean sources' hash
+      # without the toolchains. An S3 entry that does not match is removed, so
+      # actions/cache is still asked and a trusted run's save replaces the entry.
+      - &verify-lean-contract-from-s3
+        name: Verify the Lean contract snapshot from the S3 cache
+        id: lean-contract-s3-verified
+        if: steps.lean-contract-s3-cache.outputs.cache-hit == 'true'
+        run: |
+          if python3 scripts/ci/gate.py contract-fresh --prebuilt; then
+            echo "verified=true" >> "${GITHUB_OUTPUT}"
+          else
+            rm -rf .gate/lean-contract
+            echo "verified=false" >> "${GITHUB_OUTPUT}"
+          fi
+
       - name: Restore cached Lean contract snapshot
         id: lean-contract-cache
-        if: needs.plan.outputs.lean_sources_hash != ''
+        if: >-
+          needs.plan.outputs.lean_sources_hash != '' &&
+          steps.lean-contract-s3-verified.outputs.verified != 'true'
         uses: actions/cache/restore@v5.0.5
         with:
           path: .gate/lean-contract
           key: lean-contract-v1-${{ needs.plan.outputs.lean_sources_hash }}
 
-      # The gate loads a restored snapshot that matches the Lean sources' hash
-      # without the toolchains.
       - name: Verify the cached Lean contract snapshot
         id: lean-contract-prebuilt
         if: steps.lean-contract-cache.outputs.cache-hit == 'true'
@@ -619,7 +646,9 @@ jobs:
           fi
 
       - uses: ./.github/actions/rust-runner
-        if: steps.lean-contract-prebuilt.outputs.verified != 'true'
+        if: >-
+          steps.lean-contract-s3-verified.outputs.verified != 'true' &&
+          steps.lean-contract-prebuilt.outputs.verified != 'true'
         with:
           lean: "true"
           lean-contract: deferred
@@ -638,9 +667,28 @@ jobs:
           overwrite: true
           retention-days: 7
 
+      # Every branch reads this entry, so only runs of a commit the merge
+      # queue, the schedule or a dispatch chose write it: never a pull request.
+      # Such a run also replaces an entry that did not verify.
+      - name: Save the Lean contract snapshot to the S3 cache
+        if: >-
+          success() && needs.plan.outputs.lean_sources_hash != '' &&
+          (github.event_name == 'merge_group' || github.event_name == 'schedule' ||
+          github.event_name == 'workflow_dispatch') &&
+          steps.lean-contract-s3-verified.outputs.verified != 'true' &&
+          hashFiles('.gate/lean-contract/contracts.snapshot') != '' &&
+          hashFiles('.gate/lean-contract/sources_hash.txt') != ''
+        run: >-
+          python3 scripts/ci/archive_s3.py cache-save
+          --dir .gate/lean-contract
+          --key "lean-contract-v1-${{ needs.plan.outputs.lean_sources_hash }}"
+          --timeout 10
+          --fallback-on-error
+
       - name: Save cached Lean contract snapshot
         if: >-
           success() && needs.plan.outputs.lean_sources_hash != '' &&
+          steps.lean-contract-s3-verified.outputs.verified != 'true' &&
           steps.lean-contract-cache.outputs.cache-hit != 'true' &&
           hashFiles('.gate/lean-contract/contracts.snapshot') != '' &&
           hashFiles('.gate/lean-contract/sources_hash.txt') != ''
@@ -689,9 +737,35 @@ jobs:
 
       # Saved only after this job passed whole: the lean-contract job's
       # snapshot is built without the Proofs roots or the export check.
+      - name: Restore from the S3 cache the Lean snapshot this job validated
+        id: lean-proofs-s3-cache
+        if: needs.plan.outputs.lean_sources_hash != ''
+        run: >-
+          python3 scripts/ci/archive_s3.py cache-restore
+          --dir .gate/lean-proofs
+          --key "lean-proofs-v1-${{ needs.plan.outputs.lean_sources_hash }}"
+          --timeout 10
+          --fallback-on-error
+
+      # An S3 entry that is not a validated snapshot of these Lean sources is
+      # removed, so actions/cache is still asked and a trusted run's save
+      # replaces the entry.
+      - name: Check the Lean snapshot from the S3 cache
+        id: lean-proofs-s3-valid
+        if: steps.lean-proofs-s3-cache.outputs.cache-hit == 'true'
+        run: |
+          if python3 scripts/ci/gate.py contract-fresh --validated; then
+            echo "valid=true" >> "${GITHUB_OUTPUT}"
+          else
+            rm -rf .gate/lean-proofs
+            echo "valid=false" >> "${GITHUB_OUTPUT}"
+          fi
+
       - name: Restore the Lean snapshot this job validated
         id: lean-proofs-cache
-        if: needs.plan.outputs.lean_sources_hash != ''
+        if: >-
+          needs.plan.outputs.lean_sources_hash != '' &&
+          steps.lean-proofs-s3-valid.outputs.valid != 'true'
         uses: actions/cache/restore@v5.0.5
         with:
           path: .gate/lean-proofs
@@ -716,9 +790,26 @@ jobs:
       - name: Check proofs, generated files and structure
         run: make gate-run JOB=contract
 
+      # Every branch reads this entry, so only runs of a commit the merge
+      # queue, the schedule or a dispatch chose write it: never a pull request.
+      - name: Save to the S3 cache the Lean snapshot this job validated
+        if: >-
+          success() && needs.plan.outputs.lean_sources_hash != '' &&
+          (github.event_name == 'merge_group' || github.event_name == 'schedule' ||
+          github.event_name == 'workflow_dispatch') &&
+          steps.lean-proofs-s3-valid.outputs.valid != 'true' &&
+          hashFiles('.gate/lean-proofs/validated.json') != ''
+        run: >-
+          python3 scripts/ci/archive_s3.py cache-save
+          --dir .gate/lean-proofs
+          --key "lean-proofs-v1-${{ needs.plan.outputs.lean_sources_hash }}"
+          --timeout 10
+          --fallback-on-error
+
       - name: Save the Lean snapshot this job validated
         if: >-
           success() && needs.plan.outputs.lean_sources_hash != '' &&
+          steps.lean-proofs-s3-valid.outputs.valid != 'true' &&
           steps.lean-proofs-cache.outputs.cache-hit != 'true' &&
           hashFiles('.gate/lean-proofs/validated.json') != ''
         continue-on-error: true
@@ -794,6 +885,8 @@ jobs:
             echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"
           fi
 
+      # A run that built the Lean contract reads its own artifact; the others
+      # ask the S3 cache, then actions/cache.
       - name: Download the Lean contract snapshot
         id: download-lean-contract
         if: needs.lean-contract.result == 'success'
@@ -803,9 +896,25 @@ jobs:
           name: lean-contract-snapshot
           path: .gate/lean-contract
 
+      - &restore-lean-contract-from-s3
+        name: Restore the Lean contract snapshot from the S3 cache
+        id: lean-contract-s3-cache
+        if: steps.download-lean-contract.outcome != 'success' && needs.plan.outputs.lean_sources_hash != ''
+        run: >-
+          python3 scripts/ci/archive_s3.py cache-restore
+          --dir .gate/lean-contract
+          --key "lean-contract-v1-${{ needs.plan.outputs.lean_sources_hash }}"
+          --timeout 10
+          --fallback-on-error
+
+      - *verify-lean-contract-from-s3
+
       - name: Restore cached Lean contract snapshot
         id: lean-contract-cache
-        if: steps.download-lean-contract.outcome != 'success' && needs.plan.outputs.lean_sources_hash != ''
+        if: >-
+          steps.download-lean-contract.outcome != 'success' &&
+          steps.lean-contract-s3-verified.outputs.verified != 'true' &&
+          needs.plan.outputs.lean_sources_hash != ''
         uses: actions/cache/restore@v5.0.5
         with:
           path: .gate/lean-contract
@@ -829,6 +938,7 @@ jobs:
       - name: Save cached Lean contract snapshot
         if: >-
           success() && matrix.group == 'native' &&
+          steps.lean-contract-s3-verified.outputs.verified != 'true' &&
           steps.download-lean-contract.outcome != 'success' &&
           needs.plan.outputs.lean_sources_hash != '' &&
           steps.lean-contract-cache.outputs.cache-hit != 'true' &&
@@ -901,11 +1011,27 @@ jobs:
           name: lean-contract-snapshot
           path: .gate/lean-contract
 
+      - name: Restore the Lean contract snapshot from the S3 cache
+        id: lean-contract-s3-cache
+        if: >-
+          (matrix.run || matrix.vera) &&
+          steps.download-lean-contract.outcome != 'success' &&
+          needs.plan.outputs.lean_sources_hash != ''
+        run: >-
+          python3 scripts/ci/archive_s3.py cache-restore
+          --dir .gate/lean-contract
+          --key "lean-contract-v1-${{ needs.plan.outputs.lean_sources_hash }}"
+          --timeout 10
+          --fallback-on-error
+
+      - *verify-lean-contract-from-s3
+
       - name: Restore cached Lean contract snapshot
         id: lean-contract-cache
         if: >-
           (matrix.run || matrix.vera) &&
           steps.download-lean-contract.outcome != 'success' &&
+          steps.lean-contract-s3-verified.outputs.verified != 'true' &&
           needs.plan.outputs.lean_sources_hash != ''
         uses: actions/cache/restore@v5.0.5
         with:
@@ -934,6 +1060,7 @@ jobs:
       - name: Save cached Lean contract snapshot
         if: >-
           success() && (matrix.run || matrix.vera) &&
+          steps.lean-contract-s3-verified.outputs.verified != 'true' &&
           steps.download-lean-contract.outcome != 'success' &&
           needs.plan.outputs.lean_sources_hash != '' &&
           steps.lean-contract-cache.outputs.cache-hit != 'true' &&
@@ -944,6 +1071,27 @@ jobs:
         with:
           path: .gate/lean-contract
           key: lean-contract-v1-${{ needs.plan.outputs.lean_sources_hash }}
+
+      # The S3 cache drops an entry it has held for a day, and the lean-contract
+      # job that writes it runs only when the Lean sources change: a trusted run
+      # that asked S3 and missed, or removed an entry that did not verify, writes
+      # back the snapshot its build verified.
+      - name: Save the Lean contract snapshot to the S3 cache
+        if: >-
+          success() && (matrix.run || matrix.vera) &&
+          needs.plan.outputs.lean_sources_hash != '' &&
+          (github.event_name == 'merge_group' || github.event_name == 'schedule' ||
+          github.event_name == 'workflow_dispatch') &&
+          steps.download-lean-contract.outcome != 'success' &&
+          steps.lean-contract-s3-verified.outputs.verified != 'true' &&
+          hashFiles('.gate/lean-contract/contracts.snapshot') != '' &&
+          hashFiles('.gate/lean-contract/sources_hash.txt') != ''
+        run: >-
+          python3 scripts/ci/archive_s3.py cache-save
+          --dir .gate/lean-contract
+          --key "lean-contract-v1-${{ needs.plan.outputs.lean_sources_hash }}"
+          --timeout 10
+          --fallback-on-error
 
       - name: Upload the ${{ matrix.archive }} test archive to the S3 cache
         id: s3-archive-upload
@@ -1012,6 +1160,8 @@ jobs:
         if: runner.os == 'macOS' && runner.environment == 'self-hosted'
         run: .github/scripts/host-runtime-service.sh record
 
+      # A run that built the Lean contract reads its own artifact; the others
+      # ask the S3 cache, then actions/cache.
       - name: Download the Lean contract snapshot
         id: download-lean-contract
         if: needs.lean-contract.result == 'success'
@@ -1021,8 +1171,15 @@ jobs:
           name: lean-contract-snapshot
           path: .gate/lean-contract
 
+      - *restore-lean-contract-from-s3
+
+      - *verify-lean-contract-from-s3
+
       - name: Restore cached Lean contract snapshot
-        if: steps.download-lean-contract.outcome != 'success' && needs.plan.outputs.lean_sources_hash != ''
+        if: >-
+          steps.download-lean-contract.outcome != 'success' &&
+          steps.lean-contract-s3-verified.outputs.verified != 'true' &&
+          needs.plan.outputs.lean_sources_hash != ''
         uses: actions/cache/restore@v5.0.5
         with:
           path: .gate/lean-contract

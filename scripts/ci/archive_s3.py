@@ -1,8 +1,16 @@
 #!/usr/bin/env python3
-"""Move a build's nextest archive between CI jobs through the LAN S3 cache.
+"""Move directories between CI jobs and runs through the LAN S3 cache.
 
-`upload` writes `_manifest.json` last and reports its SHA-256; `download` takes
-exactly the run attempt and manifest digest the build job reported.
+A run archive (`upload`, `download`) carries a build's nextest archive to the
+jobs of the same run: `upload` writes `_manifest.json` last and reports its
+SHA-256; `download` takes exactly the run attempt and manifest digest the build
+job reported.
+
+A cache directory (`cache-save`, `cache-restore`) is kept under a
+content-addressed key that any run may read. Each save writes its files under
+a generation prefix of its own and its manifest last, so the manifest a
+restore reads names the files of exactly one save. A key the cache does not
+hold is a miss; a bucket it does not hold is a failure.
 """
 
 from __future__ import annotations
@@ -18,6 +26,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import sys
 import tempfile
@@ -33,8 +42,14 @@ SETTINGS = (*REQUIRED, "BUCKET", "REGION")
 ON_THE_WIRE = ("ENDPOINT", "ACCESS_KEY", "BUCKET", "REGION")
 
 MANIFEST = "_manifest.json"
+CACHE_PREFIX = "lean-cache"
+CACHE_COMMANDS = ("cache-save", "cache-restore")
 SCHEMA = 1
 SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+ENTRY_MEMBERS = ("path", "size", "sha256")
+GENERATION_BYTES = 8
+GENERATION = re.compile(rf"[0-9a-f]{{{2 * GENERATION_BYTES}}}")
+NO_SUCH_BUCKET = "<Code>NoSuchBucket</Code>"
 CHUNK = 4 * 1024 * 1024
 MIB = 1024 * 1024
 SOCKET_TIMEOUT_SECONDS = 60
@@ -46,6 +61,14 @@ UNSIGNED_PAYLOAD = "UNSIGNED-PAYLOAD"
 
 class ArchiveError(Exception):
     """The transfer failed and a retry would not help."""
+
+
+class NotFound(ArchiveError):
+    """The bucket holds no object under `key`."""
+
+    def __init__(self, message: str, key: str):
+        super().__init__(message)
+        self.key = key
 
 
 class Transient(Exception):
@@ -196,10 +219,13 @@ class Bucket:
             else:
                 response = connection.getresponse()
             if response.status >= 300:
-                detail = " ".join(response.read(2048).decode("utf-8", "replace").split())[:300]
+                body = response.read(2048).decode("utf-8", "replace")
+                detail = " ".join(body.split())[:300]
                 message = f"{method} {key}: HTTP {response.status} {detail}".rstrip()
                 if response.status >= 500 or response.status in RETRIED_STATUSES:
                     raise Transient(message)
+                if response.status == 404 and NO_SUCH_BUCKET not in body:
+                    raise NotFound(message, key)
                 raise ArchiveError(message)
             expected = content_length(response)
             received = 0
@@ -300,6 +326,29 @@ def prefix(run_id, run_attempt, archive) -> str:
     return f"{_component(run_id)}/{_component(run_attempt)}/{_component(archive)}/"
 
 
+@dataclass(frozen=True)
+class Place:
+    """The key prefix a directory is stored under and the identity its manifest must repeat.
+
+    With `generations`, every upload stores its files under a prefix of its own
+    below `base` and its manifest names them there; without, they sit at `base`.
+    """
+    base: str
+    identity: dict
+    generations: bool = False
+
+
+def archive_place(archive: str, run_id: str, run_attempt: int) -> Place:
+    return Place(prefix(run_id, run_attempt, archive),
+                 {"archive": archive, "run_id": str(run_id), "run_attempt": run_attempt})
+
+
+def cache_place(key: str) -> Place:
+    """The manifest repeats the key exactly, so a key that sanitizes to another's
+    prefix is refused the other's files instead of served them."""
+    return Place(f"{CACHE_PREFIX}/{_component(key)}/", {"key": key}, generations=True)
+
+
 def safe_relative_path(value) -> str:
     """The manifest path, or an error when it could resolve outside the directory."""
     if not isinstance(value, str) or not value or "\0" in value or "\\" in value:
@@ -337,19 +386,22 @@ def _summary(verb: str, count: int, size: int, started: float, where: str) -> No
     log(f"{verb} {count} file(s), {size / MIB:.1f} MiB in {seconds:.1f} s ({rate:.1f} MiB/s) {where}")
 
 
-def upload(bucket: Bucket, directory: Path, archive: str, run_id: str, run_attempt: int) -> str:
+def upload(bucket: Bucket, directory: Path, place: Place) -> str:
     """Returns the SHA-256 of the manifest, which names every file's own."""
     started = time.monotonic()
     paths = archive_files(directory)
     if MANIFEST in paths:
         raise ArchiveError(f"{directory} holds a file named {MANIFEST}")
-    base = prefix(run_id, run_attempt, archive)
+    base = place.base
+    generation = f"{secrets.token_hex(GENERATION_BYTES)}/" if place.generations else ""
     files = []
     for relative in paths:
-        size, sha256 = bucket.put_file(base + relative, directory / relative)
-        files.append({"path": relative, "size": size, "sha256": sha256})
-    manifest = {"schema": SCHEMA, "archive": archive, "run_id": str(run_id),
-                "run_attempt": run_attempt, "files": files}
+        size, sha256 = bucket.put_file(base + generation + relative, directory / relative)
+        entry = {"path": relative, "size": size, "sha256": sha256}
+        if place.generations:
+            entry["object"] = generation + relative
+        files.append(entry)
+    manifest = {"schema": SCHEMA, **place.identity, "files": files}
     manifest_bytes = json.dumps(manifest, indent=2).encode()
     bucket.put_bytes(base + MANIFEST, manifest_bytes)
     _summary("uploaded", len(files), sum(entry["size"] for entry in files), started,
@@ -357,27 +409,43 @@ def upload(bucket: Bucket, directory: Path, archive: str, run_id: str, run_attem
     return hashlib.sha256(manifest_bytes).hexdigest()
 
 
-def manifest_files(data: bytes, name: str, archive: str, run_id: str, run_attempt: int) -> list[dict]:
+def manifest_files(data: bytes, name: str, place: Place) -> list[dict]:
+    """The manifest's entries, each with the `object` below the place's base that holds its bytes."""
+    expected = {"schema": SCHEMA, **place.identity}
+    members = {*ENTRY_MEMBERS, "object"} if place.generations else set(ENTRY_MEMBERS)
     try:
         manifest = json.loads(data)
-        identity = (manifest["schema"], manifest["archive"], manifest["run_id"], manifest["run_attempt"])
-        entries = [(entry["path"], entry["size"], entry["sha256"]) for entry in manifest["files"]]
-    except (ValueError, KeyError, TypeError) as error:
+    except ValueError as error:
         raise ArchiveError(f"{name} is malformed: {error!r}") from error
-    expected = (SCHEMA, archive, str(run_id), run_attempt)
-    if [type(value) for value in identity] != [int, str, str, int] or identity != expected:
-        raise ArchiveError(f"{name} is for (schema, archive, run, attempt) {identity!r}, not {expected!r}")
-    if not entries:
+    if not isinstance(manifest, dict) or set(manifest) != {*expected, "files"}:
+        raise ArchiveError(f"{name} does not have exactly the members {sorted({*expected, 'files'})}")
+    found = {member: manifest[member] for member in expected}
+    if [type(value) for value in found.values()] != [type(value) for value in expected.values()] or found != expected:
+        raise ArchiveError(f"{name} is for {found!r}, not {expected!r}")
+    entries = manifest["files"]
+    if not isinstance(entries, list) or not entries:
         raise ArchiveError(f"{name} lists no files")
     files = {}
-    for path, size, sha256 in entries:
+    generations = set()
+    for entry in entries:
+        if not isinstance(entry, dict) or set(entry) != members:
+            raise ArchiveError(f"{name} holds an entry without exactly the members {sorted(members)}: {entry!r}")
+        path, size, sha256 = (entry[member] for member in ENTRY_MEMBERS)
         if safe_relative_path(path) in files:
             raise ArchiveError(f"{name} lists {path!r} twice")
         if type(size) is not int or size < 0:
             raise ArchiveError(f"{name} gives {path!r} the size {size!r}")
         if not isinstance(sha256, str) or not SHA256_HEX.fullmatch(sha256):
             raise ArchiveError(f"{name} gives {path!r} the SHA-256 {sha256!r}")
-        files[path] = {"path": path, "size": size, "sha256": sha256}
+        stored = entry.get("object", path)
+        if place.generations:
+            generation, _, rest = stored.partition("/") if isinstance(stored, str) else ("", "", None)
+            if rest != path or not GENERATION.fullmatch(generation):
+                raise ArchiveError(f"{name} stores {path!r} under {stored!r}, not under a generation of its own")
+            generations.add(generation)
+            if len(generations) > 1:
+                raise ArchiveError(f"{name} stores its files under the generations {sorted(generations)}, not under one")
+        files[path] = {"path": path, "size": size, "sha256": sha256, "object": stored}
     return list(files.values())
 
 
@@ -390,13 +458,15 @@ def _real_directory(path: Path) -> None:
 def fetch(bucket: Bucket, base: str, files: list[dict], directory: Path) -> None:
     """Nothing enters `directory` until every file has matched its manifest entry."""
     with local_io("write under", directory.parent):
+        if directory.parent.is_symlink():
+            raise ArchiveError(f"{directory.parent} is a symlink; the archive is not staged through it")
         directory.parent.mkdir(parents=True, exist_ok=True)
         staging = Path(tempfile.mkdtemp(prefix=".archive-s3-", dir=directory.parent))
         try:
             for entry in files:
                 staged = staging / entry["path"]
                 staged.parent.mkdir(parents=True, exist_ok=True)
-                size, sha256 = bucket.get_file(base + entry["path"], staged)
+                size, sha256 = bucket.get_file(base + entry["object"], staged)
                 if size != entry["size"] or sha256 != entry["sha256"]:
                     raise ArchiveError(f"{entry['path']} does not match its manifest entry: "
                                        f"{size} bytes sha256 {sha256}, expected {entry['size']} bytes "
@@ -413,20 +483,32 @@ def fetch(bucket: Bucket, base: str, files: list[dict], directory: Path) -> None
             shutil.rmtree(staging, ignore_errors=True)
 
 
-def download(bucket: Bucket, directory: Path, archive: str, run_id: str, run_attempt: int,
+def download(bucket: Bucket, directory: Path, place: Place,
              expected_manifest_sha256: str | None = None) -> None:
     started = time.monotonic()
-    base = prefix(run_id, run_attempt, archive)
+    base = place.base
     name = f"s3://{bucket.config.bucket}/{base}{MANIFEST}"
     data = bucket.get_bytes(base + MANIFEST)
     if expected_manifest_sha256 is not None:
         actual = hashlib.sha256(data).hexdigest()
         if actual != expected_manifest_sha256:
             raise ArchiveError(f"{name} has SHA-256 {actual}, the build reported {expected_manifest_sha256}")
-    files = manifest_files(data, name, archive, run_id, run_attempt)
+    files = manifest_files(data, name, place)
     fetch(bucket, base, files, directory)
     _summary("downloaded", len(files), sum(entry["size"] for entry in files), started,
              f"from s3://{bucket.config.bucket}/{base}")
+
+
+def restore(bucket: Bucket, directory: Path, place: Place) -> bool:
+    """False when the bucket holds no manifest for the place; a manifest without its files is an error."""
+    try:
+        download(bucket, directory, place)
+    except NotFound as error:
+        if error.key != place.base + MANIFEST:
+            raise
+        log(f"cache miss: s3://{bucket.config.bucket}/{place.base} holds no manifest")
+        return False
+    return True
 
 
 def write_output(name: str, value: str) -> None:
@@ -443,41 +525,52 @@ def positive(value: str) -> int:
     return number
 
 
+def seconds(value: str) -> float:
+    number = float(value)
+    if not 0 < number < float("inf"):
+        raise argparse.ArgumentTypeError("must be a positive number of seconds")
+    return number
+
+
 def sha256_hex(value: str) -> str:
     if not SHA256_HEX.fullmatch(value):
         raise argparse.ArgumentTypeError("must be 64 lowercase hex digits")
     return value
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    commands = parser.add_subparsers(dest="command", required=True)
-    subparsers = {command: commands.add_parser(command) for command in ("upload", "download")}
-    for sub in subparsers.values():
-        sub.add_argument("--dir", required=True, type=Path)
-        sub.add_argument("--archive", required=True)
-        sub.add_argument("--run-id", required=True)
-        sub.add_argument("--run-attempt", required=True, type=positive)
-    subparsers["upload"].add_argument(
-        "--fallback-on-error", action="store_true",
-        help="exit 0 and report uploaded=false when the transfer fails")
-    subparsers["download"].add_argument(
-        "--expected-manifest-sha256", type=sha256_hex,
-        help="the manifest_sha256 the upload reported")
-    args = parser.parse_args(argv)
-    place = (args.archive, args.run_id, args.run_attempt)
+def place_of(args) -> Place:
+    if args.command in CACHE_COMMANDS:
+        return cache_place(args.key)
+    return archive_place(args.archive, args.run_id, args.run_attempt)
 
-    if args.command == "download":
-        try:
-            config = load_config()
-            if config is None:
-                raise ArchiveError("the build uploaded to S3, which this runner has no settings for")
-            download(Bucket(config), args.dir, *place, args.expected_manifest_sha256)
-        except ArchiveError as error:
-            log(f"download failed: {error}")
+
+def run_download(args) -> int:
+    try:
+        config = load_config()
+        if config is None:
+            raise ArchiveError("the build uploaded to S3, which this runner has no settings for")
+        download(Bucket(config, timeout=args.timeout), args.dir, place_of(args), args.expected_manifest_sha256)
+    except ArchiveError as error:
+        log(f"download failed: {error}")
+        return 1
+    return 0
+
+
+def run_cache_restore(args) -> int:
+    hit = False
+    try:
+        config = load_config()
+        if config is not None:
+            hit = restore(Bucket(config, timeout=args.timeout), args.dir, place_of(args))
+    except ArchiveError as error:
+        log(f"cache-restore failed: {error}")
+        if not args.fallback_on_error:
             return 1
-        return 0
+    write_output("cache-hit", "true" if hit else "false")
+    return 0
 
+
+def run_store(args, flag: str, elsewhere: str) -> int:
     if not (args.dir.is_dir() and any(path.is_file() for path in args.dir.rglob("*"))):
         log(f"{args.dir} holds no files to upload")
         return 1
@@ -485,18 +578,50 @@ def main(argv: list[str] | None = None) -> int:
     try:
         config = load_config()
         if config is not None:
-            manifest_sha256 = upload(Bucket(config), args.dir, *place)
+            manifest_sha256 = upload(Bucket(config, timeout=args.timeout), args.dir, place_of(args))
     except ArchiveError as error:
-        log(f"upload failed: {error}")
+        log(f"{args.command} failed: {error}")
         if not args.fallback_on_error:
             return 1
     if manifest_sha256 is None:
-        log("GitHub artifacts carry the archive")
-        write_output("uploaded", "false")
+        log(elsewhere)
+        write_output(flag, "false")
     else:
-        write_output("uploaded", "true")
+        write_output(flag, "true")
         write_output("manifest_sha256", manifest_sha256)
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    subparsers = {command: commands.add_parser(command) for command in ("upload", "download", *CACHE_COMMANDS)}
+    for command, sub in subparsers.items():
+        sub.add_argument("--dir", required=True, type=Path)
+        sub.add_argument("--timeout", type=seconds, default=SOCKET_TIMEOUT_SECONDS, metavar="SECONDS",
+                         help="how long one connect, send or read may wait (default: %(default)s)")
+        if command in CACHE_COMMANDS:
+            sub.add_argument("--key", required=True, help="the content hash the directory is stored under")
+        else:
+            sub.add_argument("--archive", required=True)
+            sub.add_argument("--run-id", required=True)
+            sub.add_argument("--run-attempt", required=True, type=positive)
+        if command != "download":
+            sub.add_argument(
+                "--fallback-on-error", action="store_true",
+                help="exit 0 and report that nothing was transferred when the transfer fails")
+    subparsers["download"].add_argument(
+        "--expected-manifest-sha256", type=sha256_hex,
+        help="the manifest_sha256 the upload reported")
+    args = parser.parse_args(argv)
+
+    if args.command == "download":
+        return run_download(args)
+    if args.command == "cache-restore":
+        return run_cache_restore(args)
+    if args.command == "cache-save":
+        return run_store(args, "saved", "the S3 cache was not written")
+    return run_store(args, "uploaded", "GitHub artifacts carry the archive")
 
 
 if __name__ == "__main__":
