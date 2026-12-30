@@ -31,6 +31,7 @@ import { createShellActions } from "./shellActions";
 import type { SharingAdapter } from "./sharing";
 import { sharingFor } from "./joinRequestSharing";
 import { createDraftStore } from "./draftStore";
+import { followNextMessages } from "./nextMessages";
 import type { ShellStores } from "./shellProjection";
 import { createShellView, type ShellViewStore } from "./shellView";
 import { observeLandedChatSends } from "./chatDelivery";
@@ -133,6 +134,7 @@ export function createDesktopApp({
   observeLandedChatSends(stores);
   const drafts = createDraftStore();
   reconcileSelection(stores, actions.selectNode, drafts);
+  followNextMessages(stores, view, drafts);
   noticeUnkeptChanges(stores.fleet);
   const sessionShown = createSessionShownStore();
   keepSeen(stores, sessionShown);
