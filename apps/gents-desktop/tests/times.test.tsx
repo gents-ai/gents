@@ -24,6 +24,12 @@ it("writes times as chosen, everywhere they are written", () => {
   preferences.setTimeFormat("12");
   expect(timeOfDay(AT)).toMatch(/^3:05\sp\.?m\.?$/i);
   expect(dateAndTime(AT)).toMatch(/3:05:00\sp\.?m\.?$/i);
+  expect(messageTime(AT.toISOString())).toMatch(/0?3:05\sp\.?m\.?$/i);
+});
+
+it("writes nothing for a message time that can't be read", () => {
+  expect(messageTime("yesterday-ish")).toBeNull();
+  expect(messageTime("")).toBeNull();
 });
 
 it("follows the system's own clock where it can be read", () => {
@@ -51,7 +57,7 @@ it("is followed by every view that shows a time", () => {
     import: "default",
     eager: true,
   });
-  const shows = /\b(timeOfDay|dateAndTime|fullTime|shortTime|runAt)\(/;
+  const shows = /\b(timeOfDay|dateAndTime|messageTime|fullTime|shortTime|runAt)\(/;
   const still = Object.entries(sources)
     .filter(([, text]) => shows.test(text) && !text.includes("useTimeFormat();"))
     .map(([file]) => file);

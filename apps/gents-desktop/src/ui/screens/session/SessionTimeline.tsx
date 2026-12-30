@@ -98,6 +98,9 @@ export const SessionTimeline = memo(function SessionTimeline({
   const pointedDash = shown === null ? null : dashOf(index);
   const currentDash = dashOf(current);
   const reply = replies.get(message.sequence);
+  /* only for the card, as moving along the strip draws often */
+  const sentAt =
+    pointedDash !== null && message.sentAt ? messageTime(message.sentAt) : null;
 
   const sequenceAt = (to: number) =>
     messages[Math.max(0, Math.min(count - 1, to))]!.sequence;
@@ -239,9 +242,7 @@ export const SessionTimeline = memo(function SessionTimeline({
                   <MarkdownWords>{reply}</MarkdownWords>
                 </p>
               )}
-              {message.sentAt && (
-                <p className="mt-1.5 text-xs">{messageTime(message.sentAt)}</p>
-              )}
+              {sentAt && <p className="mt-1.5 text-xs">{sentAt}</p>}
             </div>
           </div>
         )}
