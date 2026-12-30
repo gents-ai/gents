@@ -17,6 +17,7 @@ CACHE_SIGNATURE = "Signature: 8a477f597d28d172789f06886806bc55\n"
 DEFAULT_TARGET_MAX_GIB = 60
 DEFAULT_TARGET_FLOOR_GIB = 150
 USE_JOB_TREE = 10
+SIDE_TREES = ("live-e2e", "vera", "wasm32-wasip1")
 
 
 def initialize_cache_tag(target):
@@ -89,9 +90,18 @@ def check_target(target):
 
 
 def reclaim(target, fits):
-    """Empty the target, workspace artifacts first, until fits() holds."""
+    """Empty the target until fits() holds: the lint variants' side trees,
+    then workspace artifacts, then everything."""
     if fits():
         return True
+    side_trees = [target / name for name in SIDE_TREES
+                  if not (target / name).is_symlink() and (target / name).is_dir()]
+    if side_trees:
+        print(f"Reclaiming side trees {', '.join(tree.name for tree in side_trees)} from {target}", flush=True)
+        for tree in side_trees:
+            shutil.rmtree(tree)
+        if fits():
+            return True
     for scope in (["--workspace"], []):
         print(f"Reclaiming {'workspace artifacts' if scope else 'artifacts'} "
               f"from {target}", flush=True)
@@ -105,22 +115,29 @@ def reclaim(target, fits):
 
 def keep_target(target, maximum_gib, floor_gib):
     """Whether this runner's kept tree may be used: the host must keep floor_gib
-    free even after the tree grows to its cap. The tree is emptied, workspace
-    artifacts first, before the job falls back to a job-scoped tree."""
+    free even after the tree grows to its cap. Emptying a tree under its cap
+    moves its bytes to the free space and leaves that sum unchanged, so only a
+    tree over its cap is emptied, side trees and workspace artifacts first,
+    before the job falls back to a job-scoped tree."""
     if maximum_gib <= 0 or floor_gib <= 0:
         raise ValueError("Kept Cargo target cap and host floor must be positive")
     check_target(target)
+    cap = maximum_gib * 1024**3
+    kept = False
 
-    def has_headroom():
+    def settled():
+        nonlocal kept
         free = shutil.disk_usage(target).free
         used = tree_size(target)
-        headroom = free - max(0, maximum_gib * 1024**3 - used)
+        headroom = free - max(0, cap - used)
         print(f"Kept Cargo target: {used / 1024**3:.1f} of {maximum_gib} GiB; host keeps "
               f"{headroom / 1024**3:.1f} GiB free at that cap; {floor_gib} GiB floor",
               flush=True)
-        return headroom >= floor_gib * 1024**3
+        kept = headroom >= floor_gib * 1024**3
+        return kept or used <= cap
 
-    return reclaim(target, has_headroom)
+    reclaim(target, settled)
+    return kept
 
 
 def ensure_build_space(target, minimum_gib, maximum_gib=None):

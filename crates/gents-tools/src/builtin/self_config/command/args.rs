@@ -49,27 +49,60 @@ pub(super) fn extract_agent_target(argv: &[String]) -> Result<(Option<String>, V
 /// edit to a Context or Tools that more than one agent selects. Anything else
 /// is refused here rather than silently treated as an acknowledgement.
 pub(super) fn extract_shared(argv: &[String]) -> Result<(bool, Vec<String>)> {
-    let mut acknowledged = false;
+    extract_keyword(
+        argv,
+        "shared",
+        "acknowledge",
+        "; it is the acknowledgement that a shared Context or Tools is edited for every agent that selects it",
+    )
+}
+
+pub(super) fn extract_current_session(argv: &[String]) -> Result<(bool, Vec<String>)> {
+    extract_keyword(
+        argv,
+        "session",
+        "current",
+        ", the session this call runs in; to target any other session set session_id_template to its ID",
+    )
+}
+
+fn extract_keyword(
+    argv: &[String],
+    flag: &str,
+    keyword: &str,
+    meaning: &str,
+) -> Result<(bool, Vec<String>)> {
+    let spaced = format!("--{flag}");
+    let inline = format!("--{flag}=");
+    let mut given = false;
     let mut rest = Vec::with_capacity(argv.len());
     let mut index = 0;
     while index < argv.len() {
-        if argv[index] == "--shared" {
+        let arg = &argv[index];
+        let value = if *arg == spaced {
             index += 1;
-            let value = argv
-                .get(index)
-                .filter(|value| !value.starts_with("--"))
-                .context("--shared requires the value \"acknowledge\"")?;
-            anyhow::ensure!(
-                value == "acknowledge",
-                "--shared accepts only \"acknowledge\"; it is the acknowledgement that a shared Context or Tools is edited for every agent that selects it"
-            );
-            acknowledged = true;
+            Some(
+                argv.get(index)
+                    .filter(|value| !value.starts_with("--"))
+                    .with_context(|| format!("{spaced} requires the value \"{keyword}\""))?
+                    .as_str(),
+            )
         } else {
-            rest.push(argv[index].clone());
+            arg.strip_prefix(&inline)
+        };
+        if let Some(value) = value {
+            anyhow::ensure!(
+                value == keyword,
+                "{spaced} accepts only \"{keyword}\"{meaning}"
+            );
+            anyhow::ensure!(!given, "{spaced} may be supplied once");
+            given = true;
+        } else {
+            rest.push(arg.clone());
         }
         index += 1;
     }
-    Ok((acknowledged, rest))
+    Ok((given, rest))
 }
 
 pub(super) fn extract_allow_drop(argv: &[String]) -> Result<(BTreeSet<String>, Vec<String>)> {
@@ -82,9 +115,9 @@ pub(super) fn extract_allow_drop(argv: &[String]) -> Result<(BTreeSet<String>, V
             let value = argv
                 .get(index)
                 .filter(|value| !value.starts_with("--"))
-                .context("--allow-drop requires a Tools group name")?;
+                .context("allow_drop requires a Tools group name")?;
             let names: Vec<String> = if value.starts_with('[') {
-                serde_json::from_str(value).context("allow-drop must name Tools groups")?
+                serde_json::from_str(value).context("allow_drop must name Tools groups")?
             } else {
                 value
                     .split(',')
@@ -96,7 +129,7 @@ pub(super) fn extract_allow_drop(argv: &[String]) -> Result<(BTreeSet<String>, V
                     SelfConfigTarget::Tools
                         .writable_fields()
                         .contains(&name.as_str()),
-                    "allow-drop names unknown Tools group {name:?}; see [\"help\",\"tools\"]"
+                    "allow_drop names unknown Tools group {name:?}; see [\"help\",\"tools\"]"
                 );
                 groups.insert(name);
             }

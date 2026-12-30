@@ -32,11 +32,13 @@ pub mod output_render;
 mod preview;
 pub mod provider_context_reduction;
 mod prune_entries;
+pub mod question;
 pub(crate) use preview::{request_preview_in_txn, visible_reply_preview};
 #[cfg(test)]
 mod output_replay_tests;
 pub mod query;
 mod request_output;
+pub mod retention;
 mod rows;
 mod sessions;
 pub use sessions::{close_session_with_access, recover_agent_session_relationships_with_access};
@@ -110,8 +112,8 @@ pub use observations::{
     SessionRequestRefresh, REFUSAL_PROJECTION_EVENT_TARGET,
 };
 pub use observations::{
-    load_latest_request, load_latest_request_in_txn, load_latest_requests_per_session,
-    SessionRequestFact,
+    load_latest_request, load_latest_request_in_state, load_latest_request_in_txn,
+    load_latest_requests_per_session, SessionRequestFact,
 };
 #[cfg(test)]
 pub(crate) use output::count_capture_row_queries;

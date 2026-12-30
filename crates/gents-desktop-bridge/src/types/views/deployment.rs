@@ -1,5 +1,6 @@
 pub use gents_observe::client_inference::{AgentView, InferenceBackendView, NodeView};
 
+use gents_protocol::row::{QuestionAnswerRow, QuestionRow};
 use serde::Serialize;
 
 use super::bootstrap::DesktopBootstrapSummary;
@@ -308,6 +309,85 @@ impl From<gents_protocol::runtime_connection::ConnectionRefusalCause> for ChatRe
     }
 }
 
+/// A question an Agent put to this reader, as its node serves it.
+/// `answered`: its answer document is present; one answered while this
+/// client watches may still say `open` until the next snapshot.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionView {
+    pub question_id: String,
+    pub node_did: String,
+    pub asker_did: String,
+    pub addressee_did: String,
+    pub session_id: Option<String>,
+    pub request_id: Option<String>,
+    pub reply_agent_did: Option<String>,
+    pub title: String,
+    pub question: gents_protocol::question::Question,
+    pub question_hash: String,
+    pub status: String,
+    pub answered: bool,
+    pub created_at: String,
+}
+
+/// An exact read of one question at its node. `terminal`: answered or
+/// withdrawn (Lean `ClientOptimisticSend.questionSettled`).
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionObservation {
+    pub question: QuestionView,
+    pub terminal: bool,
+}
+
+impl QuestionView {
+    /// The stored question with whether its answer is among `answers`.
+    pub fn from_row(
+        row: &QuestionRow,
+        answers: &[QuestionAnswerRow],
+    ) -> Result<Self, gents_protocol::question::QuestionError> {
+        Ok(Self {
+            question_id: row.doc_id.clone(),
+            node_did: row.node_did.clone(),
+            asker_did: row.asker_did.clone(),
+            addressee_did: row.addressee_did.clone(),
+            session_id: row.session_id.clone(),
+            request_id: row.request_id.clone(),
+            reply_agent_did: row.reply_agent_did.clone(),
+            title: row.title.clone(),
+            question: gents_protocol::question::Question::from_payload(&row.question)?,
+            question_hash: gents_session::session::question::question_hash(&row.question),
+            status: row.status.clone(),
+            answered: answers.iter().any(|answer| {
+                answer.question_id.as_deref() == Some(row.doc_id.as_str())
+                    && answer.question_doc_id == row.doc_id
+            }),
+            created_at: row.created_at.clone(),
+        })
+    }
+}
+
+impl From<&gents_protocol::operations::question::QuestionView> for QuestionView {
+    fn from(view: &gents_protocol::operations::question::QuestionView) -> Self {
+        Self {
+            question_id: view.doc_id.clone(),
+            node_did: view.node_did.clone(),
+            asker_did: view.asker_did.clone(),
+            addressee_did: view.addressee_did.clone(),
+            session_id: view.session_id.clone(),
+            request_id: view.request_id.clone(),
+            reply_agent_did: view.reply_agent_did.clone(),
+            title: view.title.clone(),
+            question: view.question.clone(),
+            question_hash: view.question_hash.clone(),
+            status: view.status.clone(),
+            answered: view.answer.is_some(),
+            created_at: view.created_at.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -343,6 +423,7 @@ pub struct DeploymentView {
     pub event_sources: Vec<EventSource>,
     pub triggers: Vec<TriggerView>,
     pub sessions: Vec<SessionSummary>,
+    pub questions: Vec<QuestionView>,
 }
 
 #[derive(Debug, Clone, Serialize)]

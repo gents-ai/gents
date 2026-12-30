@@ -384,6 +384,8 @@ fn has_existing_store(data_path: &Path) -> bool {
         || data_path
             .join(crate::client_journal::store::CLIENT_JOURNAL_FILE_NAME)
             .exists()
+        || super::store_migration::journal_path(data_path).exists()
+        || super::store_migration::retired_path(data_path).exists()
 }
 
 pub fn reject_unrecorded_store(data_path: &Path) -> Result<()> {
@@ -441,7 +443,7 @@ pub async fn open_home_store_key_with_custody(
         let key = record.initialize(&key_file, data_path)?;
         return Ok(key);
     }
-    if pending.is_none() && !data_path.join("MANIFEST").exists() {
+    if pending.is_none() && !has_existing_store(data_path) {
         let record = StoreEncryption::prepare(choice, &key_file, data_path)?;
         config.store_encryption = Some(record.clone());
         crate::local::home::write_init_config(home_dir, &config)?;

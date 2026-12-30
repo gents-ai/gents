@@ -14,6 +14,7 @@ pub mod next_call;
 pub mod pack;
 pub mod packs;
 pub mod plugin_bind;
+pub mod question;
 pub mod report;
 pub mod runtime_cli;
 pub mod server_host;

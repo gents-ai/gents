@@ -337,6 +337,7 @@ pub(crate) async fn goal_request(
     session: &str,
     agent: &str,
     objective: &str,
+    cwd: Option<String>,
 ) -> anyhow::Result<gents_protocol::request_admission::AgentRequestCreate> {
     use gents_session::request::lifecycle::{
         build_signed_reserved_client_request, ExecutionOrigin, RequestIdentity, RequestSigner,
@@ -351,6 +352,7 @@ pub(crate) async fn goal_request(
         node,
         session,
         gents_protocol::request_input::RequestInput {
+            cwd,
             goal_assignment: Some(gents_protocol::request_input::GoalAssignmentInput {
                 goal_id: gents_protocol::goal::deterministic_goal_id(node, session),
                 root_request_doc_id: None,

@@ -348,6 +348,16 @@ pub fn runtime_contract_router(
             post(crate::http::runtime_control::runtime_control_handler),
         )
         .route(
+            gents_protocol::operations::p2p::PEER_REGISTRY_REGISTER_PATH,
+            post(crate::http::p2p_registry::register)
+                .layer(axum::extract::DefaultBodyLimit::max(64 * 1024)),
+        )
+        .route(
+            gents_protocol::operations::p2p::PEER_REGISTRY_DEREGISTER_PATH,
+            post(crate::http::p2p_registry::deregister)
+                .layer(axum::extract::DefaultBodyLimit::max(64 * 1024)),
+        )
+        .route(
             gents_inference::inference_observation::INFERENCE_ACTIVITY_PATH,
             post(crate::http::inference_activity::read),
         )

@@ -4,3 +4,5 @@ mod canonical_output;
 mod operation_recovery;
 #[path = "provider_usage.rs"]
 mod provider_usage;
+#[path = "question.rs"]
+mod question;

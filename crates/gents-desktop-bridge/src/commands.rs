@@ -24,6 +24,8 @@ mod config;
 pub mod mcp_health;
 #[path = "commands/peer.rs"]
 mod peer;
+#[path = "commands/question.rs"]
+mod question;
 #[path = "commands/session.rs"]
 pub(crate) mod session;
 #[path = "commands/session_history.rs"]
@@ -50,6 +52,7 @@ pub use config::{
     set_default_agent,
 };
 pub use peer::{create_runtime_invite, forget_runtime, rename_runtime, request_runtime_access};
+pub use question::observe_question;
 pub use task::{
     delete_event_source_config, run_schedule_config, run_task_config, save_event_source_config,
     save_schedule_config, save_task_config, save_trigger_config,

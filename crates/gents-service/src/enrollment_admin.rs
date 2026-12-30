@@ -4,6 +4,7 @@ use gents_protocol::enrollment::{
     EnrollmentCandidateRequestCommand, EnrollmentOperatorAction, EnrollmentOperatorDecisionCommand,
     EnrollmentOperatorQuery, EnrollmentOperatorQueryCommand, ENROLLMENT_PROTOCOL_VERSION,
 };
+use gents_protocol::operations::p2p::EnrollmentLevel;
 use uuid::Uuid;
 
 use crate::home_state::{load_initialized_home_identity, read_init_config, resolve_home_dir};
@@ -258,6 +259,8 @@ impl PendingApproval {
 
     fn approval<'a>(
         &'a self,
+        level: &'a EnrollmentLevel,
+        lease_seconds: Option<u64>,
         expected: Option<(&'a str, &'a str)>,
     ) -> gents_store::identity::EnrollmentApproval<'a> {
         gents_store::identity::EnrollmentApproval {
@@ -266,6 +269,8 @@ impl PendingApproval {
             nac_owner: &self.approver,
             node: self.runtime.as_ref(),
             request: &self.request,
+            level,
+            lease_seconds,
             expected,
         }
     }
@@ -275,54 +280,69 @@ fn granted_json(
     request_id: &str,
     candidate: &str,
     node_did: &str,
+    level: &EnrollmentLevel,
     outcome: &gents_store::identity::EnrollmentGrantOutcome,
 ) -> serde_json::Value {
     let recorded: Vec<_> = outcome.recorded.iter().map(|tuple| tuple.name()).collect();
-    serde_json::json!({"request_id": request_id, "candidate_did": candidate, "node_did": node_did, "node_administrator_granted": true, "recorded": recorded, "reissued": outcome.reissued})
+    serde_json::json!({"request_id": request_id, "candidate_did": candidate, "node_did": node_did, "level": level.name(), "recorded": recorded, "reissued": outcome.reissued})
 }
 
-/// Grant a pending client enrollment's Node administration without approving
+/// Grant a pending client enrollment its level without approving
 /// it, to finish a grant whose approval did not commit. `expected` binds
 /// managed pairing to the target runtime and held desktop User.
 pub async fn grant_verified_client(
     home: &std::path::Path,
     endpoint: gents_store::config_client::GraphqlEndpoint,
     request_id: &str,
+    level: &EnrollmentLevel,
     expected: Option<(&str, &str)>,
 ) -> Result<Option<serde_json::Value>> {
     let request_id = request_id.trim();
     anyhow::ensure!(!request_id.is_empty(), "request_id must not be empty");
+    anyhow::ensure!(
+        !matches!(level, EnrollmentLevel::Participant { .. }),
+        "participant enrollment requires an embedded runtime to verify Agent shareability in one snapshot; use the runtime's `p2p` tool (HTTP CLI supports `--level operator`)"
+    );
     let Some(pending) = PendingApproval::load(home, endpoint, request_id).await? else {
         return Ok(None);
     };
-    let outcome = gents_store::identity::grant_as_approver(&pending.approval(expected)).await?;
+    let outcome =
+        gents_store::identity::grant_as_approver(&pending.approval(level, None, expected)).await?;
     Ok(Some(granted_json(
         request_id,
         &pending.request.candidate_did,
         pending.runtime.did(),
+        level,
         &outcome,
     )))
 }
 
 /// Approve a pending client enrollment as the home's User through the one
-/// approval handler every surface runs (`approve_enrollment`): its Node
-/// administration is granted under the User's identity, then the runtime
+/// approval handler every surface runs (`approve_enrollment`): its level is
+/// granted under the User's identity, then the runtime
 /// approves the signed operator command. `None` when it is not pending.
 pub async fn approve_verified_client(
     home: &std::path::Path,
     endpoint: gents_store::config_client::GraphqlEndpoint,
     request_id: &str,
     lease_seconds: u64,
+    level: &EnrollmentLevel,
     expected: Option<(&str, &str)>,
 ) -> Result<Option<serde_json::Value>> {
     let request_id = request_id.trim();
     anyhow::ensure!(!request_id.is_empty(), "request_id must not be empty");
+    gents_protocol::enrollment::validate_approval_lease_seconds(lease_seconds)?;
+    anyhow::ensure!(
+        !matches!(level, EnrollmentLevel::Participant { .. }),
+        "participant enrollment requires an embedded runtime to verify Agent shareability in one snapshot; use the runtime's `p2p` tool (HTTP CLI supports `--level operator`)"
+    );
     let graphql = endpoint.url().to_owned();
     let Some(pending) = PendingApproval::load(home, endpoint, request_id).await? else {
         return Ok(None);
     };
-    let (outcome, mut decided) =
-        gents_store::identity::approve_enrollment(pending.approval(expected), || async {
+    let (outcome, mut decided) = gents_store::identity::approve_enrollment(
+        pending.approval(level, Some(lease_seconds), expected),
+        || async {
             submit_enrollment_decision(
                 home,
                 &graphql,
@@ -332,12 +352,14 @@ pub async fn approve_verified_client(
             )
             .await
             .map_err(anyhow::Error::reallocate_into_boxed_dyn_error_without_backtrace)
-        })
-        .await?;
+        },
+    )
+    .await?;
     decided["granted"] = granted_json(
         request_id,
         &pending.request.candidate_did,
         pending.runtime.did(),
+        level,
         &outcome,
     );
     if let Some(sequence) = decided["authorization_sequence"].as_u64() {

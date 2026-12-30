@@ -171,6 +171,7 @@ where
             tauri_commands::chat::desktop_session_fork_before_message,
             tauri_commands::chat::desktop_session_rename,
             tauri_commands::chat::desktop_session_archive,
+            tauri_commands::questions::desktop_question_observe,
             tauri_commands::chat::desktop_request_retry,
             tauri_commands::config::desktop_node_config_save,
             tauri_commands::config::desktop_default_agent_set,

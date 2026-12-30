@@ -1709,7 +1709,7 @@ async fn config_options_accept_snake_case_and_reject_invalid_misplaced_and_dupli
     .await
     .unwrap_err()
     .to_string();
-    assert!(refused.contains("allow-drop"), "{refused}");
+    assert!(refused.contains("allow_drop"), "{refused}");
 
     call(json!({
         "argv": ["tools", "update"],
@@ -4893,4 +4893,239 @@ async fn pack_grants_guard_blocks_in_graph_takeover_id_shadowing_races_and_keep_
         kept_agent_disclosed.is_empty(),
         "kept edited live Agent must not falsely disclose discarded write grants: {kept_agent_disclosed:?}"
     );
+}
+
+fn session_call(agent_did: &str, session_id: &str) -> gents_loop::tool::ToolCallEnvelope {
+    let mut entry = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
+        None,
+        nuclei::sync::CancellationToken::new(),
+    );
+    entry.identity = Some(crate::runtime_context::ToolRequestIdentity::new(
+        None,
+        None,
+        Some(agent_did.to_owned()),
+        Some("request-1".to_owned()),
+    ));
+    entry.session_id = Some(session_id.to_owned());
+    entry.call()
+}
+
+#[nuclei::test]
+async fn trigger_session_current_writes_the_calling_session_and_refuses_any_other_reading() {
+    let (agent_home, tools) = runtime_self_config_home(
+        "self-config-trigger-current-session",
+        &["node", "agent", "automation"],
+        false,
+        false,
+    )
+    .await;
+    agent_home
+        .home
+        .user_access
+        .transact_write("test.grant_node_administration", |txn| {
+            let (node_did, agent_did) = (agent_home.node_did(), agent_home.agent_did());
+            Box::pin(async move {
+                gents_documents::grant_node_administration(txn, node_did, agent_did).await
+            })
+        })
+        .await
+        .expect("grant node administration");
+    let tool = tools[0].as_ref();
+    let in_session = session_call(agent_home.agent_did(), "chat-42");
+    let call = |payload: Value, envelope: gents_loop::tool::ToolCallEnvelope| async move {
+        tool.call(payload.to_string(), &envelope)
+            .await
+            .map(|raw| serde_json::from_str::<Value>(&raw).expect("receipt is JSON"))
+            .map_err(|error| error.to_string())
+    };
+
+    for (step, _) in command::help::recipes("schedule").remove(0).1 {
+        call(step.clone(), in_session.clone())
+            .await
+            .unwrap_or_else(|error| panic!("recipe step {step} failed: {error}"));
+    }
+    let template = |id: &'static str| {
+        let envelope = in_session.clone();
+        async move {
+            call(json!({"argv":["trigger","get"],"target_id":id}), envelope)
+                .await
+                .expect("trigger get")["document"]["session_id_template"]
+                .clone()
+        }
+    };
+    assert_eq!(template("standup-reminder-once").await, json!("chat-42"));
+
+    let base = json!({"task_id":"standup-reminder","source":{"kind":"schedule","schedule_id":"standup-at-nine"}});
+    call(
+        json!({"argv":["trigger","create"],"target_id":"fresh-session","set":base}),
+        in_session.clone(),
+    )
+    .await
+    .expect("create without a destination");
+    assert_eq!(template("fresh-session").await, Value::Null);
+    call(
+        json!({"argv":["trigger","update"],"target_id":"fresh-session","options":{"session":"current"}}),
+        session_call(agent_home.agent_did(), "chat-43"),
+    )
+    .await
+    .expect("update to the calling session");
+    assert_eq!(template("fresh-session").await, json!("chat-43"));
+
+    let tenant_trigger =
+        gents_protocol::trigger_delivery::scoped_automation_key("tenant-a", "remind");
+    let tenant_occurrence = gents_protocol::trigger_delivery::schedule_occurrence_key(
+        &tenant_trigger,
+        "2030-01-01T09:00:00Z",
+    );
+    let tenant_fire = gents_protocol::trigger_delivery::FireIdentity::schedule(
+        agent_home.node_did(),
+        &tenant_trigger,
+        &tenant_occurrence,
+    )
+    .session_id();
+    let tenant_goal_fire = gents_protocol::trigger_delivery::task_goal_session_id(
+        agent_home.node_did(),
+        "standup-reminder",
+        &tenant_occurrence,
+    );
+    let update_current = json!({"argv":["trigger","update"],"target_id":"fresh-session","options":{"session":"current"}});
+    for (payload, envelope, expected) in [
+        (
+            update_current.clone(),
+            gents_loop::tool::ToolCallEnvelope::default(),
+            "runs outside a session",
+        ),
+        (
+            update_current.clone(),
+            session_call(agent_home.agent_did(), "  "),
+            "runs outside a session",
+        ),
+        (
+            json!({"argv":["trigger","update"],"target_id":"fresh-session","options":{"session":"current"},"set":{"session_id_template":"chat-9"}}),
+            in_session.clone(),
+            "writes session_id_template itself",
+        ),
+        (
+            json!({"argv":["trigger","update"],"target_id":"fresh-session","options":{"session":"current"},"clear":["session_id_template"]}),
+            in_session.clone(),
+            "writes session_id_template itself",
+        ),
+        (
+            update_current.clone(),
+            session_call(agent_home.agent_did(), &tenant_fire),
+            "internal to the Trigger fire",
+        ),
+        (
+            update_current.clone(),
+            session_call(agent_home.agent_did(), &tenant_goal_fire),
+            "internal to the Trigger fire",
+        ),
+        (
+            update_current.clone(),
+            session_call(agent_home.agent_did(), "chat-{{ doc.id }}"),
+            "would not render to itself",
+        ),
+        (
+            update_current.clone(),
+            session_call(agent_home.agent_did(), " chat-42"),
+            "would not render to itself",
+        ),
+        (
+            json!({"argv":["trigger","update"],"target_id":"fresh-session","options":{"session":"chat-42"}}),
+            in_session.clone(),
+            "--session accepts only",
+        ),
+        (
+            json!({"argv":["trigger","update","fresh-session","--session=current","--session","current"]}),
+            in_session.clone(),
+            "--session may be supplied once",
+        ),
+        (
+            json!({"argv":["schedule","update"],"target_id":"standup-at-nine","options":{"session":"current"}}),
+            in_session.clone(),
+            "session applies only to a trigger",
+        ),
+    ] {
+        let error = call(payload.clone(), envelope)
+            .await
+            .expect_err(&format!("{payload} must be refused"));
+        assert!(error.contains(expected), "{payload}: {error}");
+        assert!(!error.contains("tenant-a::"), "{error}");
+    }
+    assert_eq!(template("fresh-session").await, json!("chat-43"));
+
+    call(
+        json!({"argv":["trigger","update","fresh-session","--session=current"]}),
+        session_call(agent_home.agent_did(), "chat-44"),
+    )
+    .await
+    .expect("inline flag targets the calling session");
+    assert_eq!(template("fresh-session").await, json!("chat-44"));
+
+    call(
+        json!({"argv":["task","create"],"target_id":"second-reminder","set":{"prompt_template":"Reminder: file the report."}}),
+        in_session.clone(),
+    )
+    .await
+    .expect("create a second task of the calling agent");
+    call(
+        json!({"argv":["trigger","update"],"target_id":"fresh-session","options":{"session":"current"},"set":{"task_id":"second-reminder"}}),
+        in_session.clone(),
+    )
+    .await
+    .expect("retarget to another task of the calling agent");
+    assert_eq!(template("fresh-session").await, json!("chat-42"));
+
+    call(
+        json!({"argv":["event-source","create"],"target_id":"outcomes","set":{"source_collection":"FireOutcome"}}),
+        in_session.clone(),
+    )
+    .await
+    .expect("create an event source");
+    call(
+        json!({"argv":["trigger","create"],"target_id":"on-outcome","options":{"session":"current"},"set":{"task_id":"standup-reminder","source":{"kind":"event","event_source_id":"outcomes"}}}),
+        in_session.clone(),
+    )
+    .await
+    .expect("an event Trigger targets the calling session");
+    assert_eq!(template("on-outcome").await, json!("chat-42"));
+
+    let sibling = agent_home
+        .create_agent("Sibling", &gents_inference::resolved::ProviderProfilePolicy)
+        .await;
+    for payload in [
+        json!({"argv":["task","create"],"target_id":"sibling-reminder","options":{"agent":sibling.agent_did},"set":{"prompt_template":"sibling work"}}),
+        json!({"argv":["trigger","create"],"target_id":"sibling-fresh","options":{"agent":sibling.agent_did},"set":{"task_id":"sibling-reminder","source":{"kind":"schedule","schedule_id":"standup-at-nine"}}}),
+    ] {
+        call(payload.clone(), in_session.clone())
+            .await
+            .unwrap_or_else(|error| panic!("{payload} failed: {error}"));
+    }
+    let sibling_source = json!({"kind":"schedule","schedule_id":"standup-at-nine"});
+    for payload in [
+        json!({"argv":["trigger","create"],"target_id":"sibling-remind","options":{"agent":sibling.agent_did,"session":"current"},"set":{"task_id":"sibling-reminder","source":sibling_source}}),
+        json!({"argv":["trigger","create"],"target_id":"sibling-remind","options":{"session":"current"},"set":{"task_id":"sibling-reminder","source":sibling_source}}),
+        json!({"argv":["trigger","update"],"target_id":"sibling-fresh","options":{"session":"current"}}),
+    ] {
+        let error = call(payload.clone(), in_session.clone())
+            .await
+            .expect_err(&format!("{payload} must be refused"));
+        assert!(
+            error.contains("runs as another agent"),
+            "{payload}: {error}"
+        );
+    }
+    assert_eq!(template("sibling-fresh").await, Value::Null);
+
+    let error = call(
+        json!({"argv":["trigger","update"],"target_id":"fresh-session","options":{"session":"current"},"set":{"task_id":"sibling-reminder"}}),
+        session_call(agent_home.agent_did(), "chat-45"),
+    )
+    .await
+    .expect_err("a Trigger cannot move to another agent's task and keep the caller's session");
+    assert!(
+        error.contains("An existing Trigger cannot switch task owners"),
+        "{error}"
+    );
+    assert_eq!(template("fresh-session").await, json!("chat-42"));
 }

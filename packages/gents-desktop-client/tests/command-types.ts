@@ -46,15 +46,27 @@ invoke("desktop_join_request_decide", {
   request: {
     nodeDid: "did:key:z6MkNode",
     requestId: "request",
-    decision: { kind: "approve", leaseSeconds: 30 * 24 * 60 * 60 },
+    decision: {
+      kind: "approve",
+      leaseSeconds: 30 * 24 * 60 * 60,
+      level: "operator",
+    },
   },
 });
 invoke("desktop_join_request_decide", {
   request: {
     nodeDid: "did:key:z6MkNode",
     requestId: "request",
-    // @ts-expect-error An approval carries its lease.
+    // @ts-expect-error An approval carries its lease and explicit level.
     decision: { kind: "approve" },
+  },
+});
+invoke("desktop_join_request_decide", {
+  request: {
+    nodeDid: "did:key:z6MkNode",
+    requestId: "request",
+    // @ts-expect-error An approval carries an explicit level.
+    decision: { kind: "approve", leaseSeconds: 30 * 24 * 60 * 60 },
   },
 });
 
@@ -97,3 +109,9 @@ invoke("desktop_session_archive", {
     expectedRevision: 1,
   },
 });
+
+invoke("desktop_question_observe", {
+  request: { clientDid: "reader", nodeDid: "runtime", questionId: "question" },
+});
+// @ts-expect-error The exact reader identity is required for a question observation.
+invoke("desktop_question_observe", { request: { questionId: "question" } });

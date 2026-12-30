@@ -166,7 +166,7 @@ impl ConfigCommandTool {
         let (allow_drop, rest) = extract_allow_drop(&rest)?;
         anyhow::ensure!(
             allow_drop.is_empty() || target == SelfConfigTarget::Tools,
-            "allow-drop applies only to tools"
+            "allow_drop applies only to tools"
         );
         let (shared_ack, rest) = extract_shared(&rest)?;
         anyhow::ensure!(
@@ -177,7 +177,12 @@ impl ConfigCommandTool {
                 ),
             "shared applies only to a Context or Tools"
         );
-        let mut patch = if create && rest.is_empty() {
+        let (current_session, rest) = extract_current_session(&rest)?;
+        anyhow::ensure!(
+            !current_session || target == SelfConfigTarget::Trigger,
+            "session applies only to a trigger"
+        );
+        let mut patch = if (create || current_session) && rest.is_empty() {
             Vec::new()
         } else if target == SelfConfigTarget::DatastoreToolSurface {
             datastore::surface_patch(&rest)?
@@ -219,6 +224,7 @@ impl ConfigCommandTool {
             anyhow::ensure!(agent.is_none(), "{resource} with an exact ID does not accept options.agent; the ID identifies the document");
             self.core.clone()
         };
+        self.write_trigger_destination(current_session, &core, &mut patch)?;
         let contextual = matches!(
             target,
             SelfConfigTarget::AgentContext | SelfConfigTarget::Tools
@@ -382,7 +388,7 @@ impl ConfigCommandTool {
                             let mut options = serde_json::Map::new();
                             if !allow_drop_for_guidance.is_empty() {
                                 options.insert(
-                                    "allow-drop".into(),
+                                    "allow_drop".into(),
                                     json!(allow_drop_for_guidance.into_iter().collect::<Vec<_>>()),
                                 );
                             }

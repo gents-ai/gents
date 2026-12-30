@@ -8,7 +8,13 @@ import {
   type ReactNode,
 } from "react";
 import { toast } from "sonner";
-import { ChevronRight, CornerDownRight, Lock, Waypoints } from "lucide-react";
+import {
+  ChevronRight,
+  CornerDownRight,
+  HelpCircle,
+  Lock,
+  Waypoints,
+} from "lucide-react";
 import { cn } from "@gents/ui/lib/utils";
 import { MorphProvider, stillMorph, useMorph } from "@/ui/lib/morph";
 import { PortalContainerProvider } from "@gents/ui/lib/portal-container";
@@ -24,7 +30,7 @@ import { NavSessionMenu, NavSessionActions } from "./NavSessionMenu";
 import { SessionHoverCard, SessionHoverCards } from "@/ui/screens/HoverCards";
 import { Hint } from "@/ui/screens/Hint";
 import { parentOf, useFleet } from "@/ui/hooks/useFleet";
-import { sessionKeyOf } from "@/hooks/fleetStore";
+import { openQuestionsForSession, sessionKeyOf } from "@/hooks/fleetStore";
 import { SyncHealth } from "./SyncHealth";
 import { NodeSwitcher } from "./NodeSwitcher";
 import { RecentFilter } from "./RecentFilter";
@@ -575,6 +581,9 @@ function SessionLink({
 }) {
   const { actions } = useApp();
   const starter = useFleet((s) => (c.startedBy ? parentOf(s, c) : null));
+  const hasOpenQuestion = useFleet(
+    (s) => openQuestionsForSession(s, c.nodeDid, c.sessionId).length > 0,
+  );
   const [renaming, setRenaming] = useState(false);
   /* the row's two menus; its card gives way to either */
   const [menu, setMenu] = useState(false);
@@ -642,6 +651,16 @@ function SessionLink({
         )}
         <span className="min-w-0 truncate">{title}</span>
       </span>
+      {hasOpenQuestion && (
+        <HelpCircle
+          data-testid="session-open-question-indicator"
+          className="size-3.5 shrink-0 text-amber-500"
+          role="img"
+          aria-label="Waiting for your answer"
+        >
+          <title>Waiting for your answer</title>
+        </HelpCircle>
+      )}
       {c.unreadableReason && (
         <Lock className="size-3 shrink-0" role="img" aria-label={c.unreadableReason}>
           <title>{c.unreadableReason}</title>

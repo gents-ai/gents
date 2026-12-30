@@ -147,6 +147,7 @@ async fn goal_start(args: GoalStartArgs) -> Result<()> {
         session_id,
         &agent,
         &args.objective,
+        None,
     )
     .await?;
     let input = GoalStartInput {

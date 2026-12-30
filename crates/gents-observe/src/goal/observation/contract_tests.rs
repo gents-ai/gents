@@ -791,6 +791,13 @@ async fn event_for_one_agent_does_not_sweep_other_agents_or_open_write_txns_when
         }),
         "non-owning agent must not run a session sweep for another agent's Goal change"
     );
+    assert!(
+        scoped_counts
+            .statements()
+            .filter(|(op, _)| *op == Some("goal.observation_sources"))
+            .all(|(_, doc)| doc.contains("docID: [") && !doc.contains("_docID: {")),
+        "a changed document is looked up by its id, not by a filter over the collection"
+    );
 
     // An AgentSession change on other_agent whose observation is already current opens zero writes.
     let session_changed = vec![("AgentSession", other_session_doc)];

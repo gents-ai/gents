@@ -295,7 +295,8 @@ impl ConfigApplyTxn<'_> {
     }
 
     /// [`Self::execute_configuration`] of a rendered query, which must select
-    /// `_docID` and, where the collection has one, `tenant_id`.
+    /// `_docID`, `tenant_id` where the collection has one, and `cursor_key`,
+    /// `owner_did`, `consumer`, and `source_collection` for `EventSourceCursor`.
     pub async fn run_configuration(
         &self,
         node_did: &str,
@@ -309,7 +310,7 @@ impl ConfigApplyTxn<'_> {
     }
 
     /// [`Self::admitted_configuration`] of a rendered query.
-    pub(crate) async fn admitted_rendered(
+    pub async fn admitted_rendered(
         &self,
         node_did: &str,
         rendered: &gents_protocol::document_query::Rendered,

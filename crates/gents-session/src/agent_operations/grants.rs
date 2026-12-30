@@ -176,12 +176,21 @@ pub fn guard_tools_keep_grants(
         .transpose()?
         .unwrap_or_default();
     let unheld = candidate.unheld_by(&stored, held);
-    anyhow::ensure!(
-        unheld.is_empty(),
-        "operator-managed {} cannot be self-granted; this agent does not hold {}. Select Tools without it or ask the operator to grant it",
-        unheld.join(", "),
-        if unheld.len() == 1 { "it" } else { "them" }
-    );
+    if !unheld.is_empty() {
+        let datastore_hint = if unheld.contains(&"datastore.write_collections") {
+            format!(
+                " Or {}.",
+                gents_protocol::operations::tools::datastore_tool_surface_write_hint(true)
+            )
+        } else {
+            String::new()
+        };
+        anyhow::bail!(
+            "operator-managed {} cannot be self-granted; this agent does not hold {}. Select Tools without it or ask the operator to grant it.{datastore_hint}",
+            unheld.join(", "),
+            if unheld.len() == 1 { "it" } else { "them" }
+        );
+    }
     Ok(())
 }
 
@@ -410,7 +419,12 @@ mod lean_bound_tests {
         )
         .unwrap_err()
         .to_string();
-        assert!(refused.contains("datastore.write_collections"), "{refused}");
+        assert!(
+            refused.contains("datastore.write_collections")
+                && refused.contains("DatastoreToolSurface")
+                && refused.contains("datastore_tool_surface_ids"),
+            "{refused}"
+        );
 
         guard_tools_keep_grants(
             &OperatorGrants::default(),

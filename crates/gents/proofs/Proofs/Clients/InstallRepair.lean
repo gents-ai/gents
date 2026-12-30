@@ -1,12 +1,14 @@
 import Lean
 import Proofs.Runtime.RuntimeReconcile.UpdateHandoff
+import Proofs.Store.StoreMigration.UpgradeContract
 
 namespace InstallRepair
 
-/-- `olderStore` is a store an earlier, incompatible Gents made (its policies, schema, lineage
-marker or encryption differ), decided read-only before anything opens it for writing. This release
-is fresh-init only by the maintainer's decision (migrations begin after 1.0), so such a home is
-reported and left exactly as it was. `insecureKey` is a key file other users can read; the user fixes its mode.
+/-- `olderStore` is an older store that automatic startup cannot open or migrate in place
+(unmigratable older lineages, Solo Vera homes awaiting explicit `gents migrate`, and Shared Vera
+homes), decided read-only before anything opens it for writing and left exactly as it was.
+Migratable Local homes are admitted directly into automatic staged migration on start.
+`insecureKey` is a key file other users can read; the user fixes its mode.
 `unfinishedSetup` is a home whose setup stopped before it installed every core pack. -/
 inductive HomeState where
   | absent | healthy | interrupted | unreadableSettings | missingSettings
@@ -951,5 +953,62 @@ def startAction : RecordedNode → StartAction
 
 theorem a_starting_node_never_reaches_the_service :
     startAction .starting ≠ .reachService := by decide
+
+/-- Alignment between `InstallRepair` and `StoreMigration.startupAdmission`: a home whose
+automatic-start decision opens directly, finishes a promoted migration, resumes staged migration,
+or runs automatic staged migration proceeds to `gents-host` rather than being blocked as an
+unmigratable `olderStore`. -/
+def admitsAutomaticStart : StoreMigration.StartupDecision → Bool
+  | .openDirectly
+  | .openAndFinishMigration
+  | .runAutomaticStagedMigration
+  | .resumeStagedMigration => true
+  | _ => false
+
+/-- Adjusts an observed raw store verdict using `admitsAutomaticStart` so
+migratable Local homes proceed to automatic staged migration while key,
+corruption, and newer-version verdicts are never masked. -/
+def storeVerdictForStartup
+    (decision : StoreMigration.StartupDecision) (raw : StoreVerdict) : StoreVerdict :=
+  if raw == .older && admitsAutomaticStart decision then .fine else raw
+
+theorem local_migratable_home_proceeds_on_automatic_start :
+    admitsAutomaticStart
+      (StoreMigration.startupAdmission .migrate .absent .local .automaticOnStart true) = true := by
+  decide
+
+theorem solo_vera_migratable_home_is_blocked_on_automatic_start :
+    admitsAutomaticStart
+      (StoreMigration.startupAdmission .migrate .absent .soloVera .automaticOnStart true) = false := by
+  decide
+
+theorem shared_vera_migratable_home_is_blocked_on_automatic_start :
+    admitsAutomaticStart
+      (StoreMigration.startupAdmission .migrate .absent .sharedVera .automaticOnStart true) = false := by
+  decide
+
+theorem local_migratable_home_classifies_healthy_when_older :
+    let decision := StoreMigration.startupAdmission .migrate .absent .local .automaticOnStart true
+    classifyHome ⟨true, true, false, false, true, true, true, true, false, false,
+      storeVerdictForStartup decision .older⟩ = .healthy := by
+  decide
+
+theorem solo_vera_migratable_home_classifies_older_store :
+    let decision := StoreMigration.startupAdmission .migrate .absent .soloVera .automaticOnStart true
+    classifyHome ⟨true, true, false, false, true, true, true, true, false, false,
+      storeVerdictForStartup decision .older⟩ = .olderStore := by
+  decide
+
+theorem shared_vera_migratable_home_classifies_older_store :
+    let decision := StoreMigration.startupAdmission .migrate .absent .sharedVera .automaticOnStart true
+    classifyHome ⟨true, true, false, false, true, true, true, true, false, false,
+      storeVerdictForStartup decision .older⟩ = .olderStore := by
+  decide
+
+theorem non_older_store_verdicts_are_never_masked
+    (decision : StoreMigration.StartupDecision) (raw : StoreVerdict)
+    (h : raw ≠ .older) :
+    storeVerdictForStartup decision raw = raw := by
+  cases raw <;> simp_all [storeVerdictForStartup]
 
 end InstallRepair

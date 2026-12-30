@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{bail, ensure, Context, Result};
+use gents_inference::test_support::scripted_backend::StreamResponse;
 use gents_shell::app::App;
 use gents_shell::keys::KeySet;
 use gents_shell::layout::{conversation_area, layout, Screen};
@@ -342,4 +343,83 @@ async fn the_shell_opens_on_setup_without_a_model_and_wakes_when_one_is_added() 
         Ok(())
     })
     .await
+}
+
+/// The stand-in model's turn: a turn asked to ask calls `ask`, once the call's result is in it
+/// says so, and the answer's turn acknowledges it. Turns that offer no tools, such as titles,
+/// get the default reply.
+fn asking_model(body: &serde_json::Value) -> Option<StreamResponse> {
+    let offers_ask = body["tools"].as_array().is_some_and(|tools| {
+        tools
+            .iter()
+            .any(|tool| tool["name"] == "ask" || tool["function"]["name"] == "ask")
+    });
+    let last = body["messages"]
+        .as_array()
+        .or_else(|| body["input"].as_array())
+        .and_then(|turn| turn.last())?;
+    if last["role"] == "tool" || last["type"] == "function_call_output" {
+        return Some(StreamResponse::text("Asked; waiting for the answer."));
+    }
+    if last.to_string().contains("Decision on") {
+        return Some(StreamResponse::text("Answer received."));
+    }
+    let ask = serde_json::json!({
+        "title": "Probe",
+        "question": {
+            "prompt": "Which size should the probe use?",
+            "options": [{"id": "small", "label": "Small"}, {"id": "large", "label": "Large"}],
+        },
+    });
+    offers_ask.then(|| StreamResponse::tool_call("ask-1", "ask", ask.to_string()))
+}
+
+/// An Agent's `ask` reaches the shell as a prompt through the question feed; the shell answers
+/// it, the Agent's session carries on with the answer, and the prompt leaves once the question
+/// is answered. The model is a local stand-in.
+#[nuclei::test(threads = 2)]
+#[ignore = "drives a PTY and a foreground runtime; needs no live model"]
+async fn the_shell_answers_a_core_question() -> Result<()> {
+    use gents_inference::test_support::scripted_backend::ScriptedBackend;
+    let model = nuclei::task::spawn_blocking(|| {
+        ScriptedBackend::builder("stand-in")
+            .respond(asking_model)
+            .start()
+    })
+    .await?;
+    let live = start_on(model.endpoint().to_owned(), "stand-in".to_owned()).await?;
+    let shell = start_shell(&live, "Ask me which size to use.".to_owned()).await?;
+    let home = live.home.clone();
+    let listed = nuclei::task::spawn_blocking(move || -> Result<serde_json::Value> {
+        wait_for(&shell, "Probe", REPLY)?;
+        wait_for(&shell, "Which size should the probe use?", KEYS)?;
+        wait_for(&shell, "1-2 choose", KEYS)?;
+        shell.execute(Operation::Write { data: "1".into() })?;
+        wait_for(&shell, "Answer received.", REPLY)?;
+        wait_gone(&shell, "Which size should the probe use?", KEYS)?;
+        let home_arg = home.to_str().context("home is not UTF-8")?;
+        let listed = run_cli_json(
+            &home,
+            &[
+                "automation",
+                "question",
+                "list",
+                "--all",
+                "--home",
+                home_arg,
+            ],
+        )?;
+        quit_cleanly(&shell)?;
+        Ok(listed)
+    })
+    .await?;
+    let questions = listed.as_array().context("question list is not an array")?;
+    ensure!(questions.len() == 1, "one question: {listed}");
+    ensure!(questions[0]["status"] == "answered", "{listed}");
+    ensure!(
+        questions[0]["answer"]["response"]["option_ids"] == serde_json::json!(["small"]),
+        "{listed}"
+    );
+    drop(model);
+    Ok(())
 }

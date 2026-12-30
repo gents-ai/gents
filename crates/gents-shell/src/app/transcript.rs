@@ -200,6 +200,8 @@ pub struct Tab {
     pub name: String,
     pub agent: String,
     pub agent_id: String,
+    /// Whether `agent_id` names a real agent rather than the new-session placeholder.
+    pub agent_known: bool,
     pub lines: Vec<ChatLine>,
     pub scroll: usize,
     pub input: Lines,
@@ -309,6 +311,7 @@ impl Tab {
             name: "new session".to_string(),
             agent: "Engineer".to_string(),
             agent_id: "Engineer".to_string(),
+            agent_known: false,
             lines: Vec::new(),
             scroll: 0,
             input: Lines::default(),
@@ -346,6 +349,7 @@ impl Tab {
             .iter()
             .filter_map(|prompt| match &prompt.answer {
                 Answer::Approve { tool, .. } => tool.as_deref(),
+                Answer::Choose { .. } => None,
             });
         let asked: Vec<&str> = asked.collect();
         let waits = |item: &str| {
@@ -722,6 +726,7 @@ impl Tab {
     pub(super) fn set_agent(&mut self, agent: &Agent) {
         self.agent = agent.name.clone();
         self.agent_id = agent.id.clone();
+        self.agent_known = true;
     }
 
     pub(super) fn item_line(&self, item: &str) -> Option<usize> {

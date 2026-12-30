@@ -405,6 +405,60 @@ impl ChatNode {
             .is_some_and(|recorded| recorded < current)
     }
 
+    /// Publishes `session`'s Goal state as its Agent's runtime does, without which a client
+    /// refuses a send into an existing session.
+    async fn publish_goal(&self, session: &str) {
+        use gents_store::identity::NodeIdentity;
+        let runtime = gents_session::test_support::lineage_fixtures::fixture_signer();
+        let binding = gents_host::test_support::fixture_agent_named("a");
+        let agent = gents_store::identity::resolve_agent_identity(&runtime, &binding).unwrap();
+        let runtime: Arc<dyn NodeIdentity> = Arc::new(runtime);
+        // The grant the runtime projects from each live Agent document.
+        let owner = ::identity::Did::new(OWNER).unwrap();
+        let as_runtime = ConfigAccess::local_as(self._node.clone(), owner);
+        let did = ::identity::Did::new(agent.did()).unwrap();
+        let baseline = gents_store::identity::GrantSet::AgentBaseline;
+        baseline.grant(&as_runtime, &did).await.unwrap();
+        let held = format!(
+            r#"{{ Agent(filter: {{ agent_did: {{ _eq: "{}" }} }}) {{ _docID }} AgentSession(filter: {{ session_id: {{ _eq: "{session}" }} }}) {{ _docID }} }}"#,
+            agent.did()
+        );
+        let held = self.run(&held).await;
+        let agent_doc = held["Agent"][0]["_docID"].as_str().unwrap();
+        let session_doc = held["AgentSession"][0]["_docID"].as_str().unwrap();
+        self.access()
+            .transact_write("test.chat_node.session_access", |txn| {
+                let did = &did;
+                Box::pin(async move {
+                    txn.add_resource_relationship(
+                        "AgentSession",
+                        session_doc,
+                        "parent",
+                        "agents",
+                        agent_doc,
+                    )
+                    .await?;
+                    txn.add_actor_relationship("AgentSession", session_doc, "working_agent", did)
+                        .await
+                })
+            })
+            .await
+            .unwrap();
+        self.run(&format!(
+            r#"mutation {{ update_AgentSession(docID: "{session_doc}", input: {{ relationships_pending: false }}) {{ _docID }} }}"#
+        ))
+        .await;
+        gents_observe::goal::project_session_goal(
+            &self._node,
+            &runtime,
+            &agent,
+            session,
+            Some(OWNER),
+        )
+        .await
+        .unwrap();
+    }
+
     /// The runtime's request `id` in `session`, in `state`, on agent `a`.
     pub(super) async fn request(&self, session: &str, id: &str, state: &str) -> AgentRequestRow {
         self.request_with(session, id, state, r#"content: "work""#)
@@ -969,11 +1023,15 @@ struct Shell {
 struct Launch<'a> {
     /// The node the run is on, when not the fixture runtime's.
     node: Option<&'a str>,
+    /// The run is on another computer's node.
+    remote: bool,
     agent: Option<&'a str>,
     prompt: Option<&'a str>,
     session: Option<&'a str>,
     unrestricted_agent: Option<&'a str>,
     tree: Option<std::path::PathBuf>,
+    /// The start folder messages name.
+    folder: Option<&'a str>,
     home: Option<std::path::PathBuf>,
 }
 
@@ -993,7 +1051,7 @@ fn open_shell_with(work: Result<Work, String>, launch: Launch) -> Shell {
     let fixture = gents_shell::source::NodeRef {
         did: launch.node.unwrap_or(OWNER).to_string(),
         name: "fixture".to_string(),
-        local: true,
+        local: !launch.remote,
     };
     let opening = Opening {
         node: fixture.clone(),
@@ -1005,6 +1063,7 @@ fn open_shell_with(work: Result<Work, String>, launch: Launch) -> Shell {
         work,
         home,
         tree: launch.tree,
+        launch: launch.folder.map(str::to_string),
         groups: Default::default(),
     };
     let source = nuclei::spawn(async move {
@@ -1253,6 +1312,184 @@ async fn sent_in(node: &ChatNode, session: &str) -> AgentRequestRow {
     let mut rows = node.requests(&filter).await;
     assert_eq!(rows.len(), 1, "{rows:?}");
     rows.remove(0)
+}
+
+/// The folder the stored request `id` names.
+async fn folder_of(node: &ChatNode, id: &str) -> Option<String> {
+    node.request_row(id).await.input.and_then(|input| input.cwd)
+}
+
+/// The folder the request of `send` names, once the shell has sent it.
+async fn sent_folder(shell: &Shell, node: &ChatNode, send: Intent) -> Option<String> {
+    let id = request_of(&send);
+    shell.intend(send);
+    let told = shell
+        .until(|update| {
+            matches!(update, Update::Turn { turn, .. } if *turn == id)
+                || matches!(update, Update::Accepted { request, .. } if *request == id)
+                || matches!(update, Update::StartFailed { .. })
+        })
+        .await;
+    assert!(
+        !matches!(told.last(), Some(Update::StartFailed { .. })),
+        "{told:?}"
+    );
+    folder_of(node, &id).await
+}
+
+/// A session of agent `a` whose latest request has ended, and named `folder`.
+async fn worked_in(node: &ChatNode, session: &str, folder: Option<&str>) {
+    node.session(session, "a").await;
+    ran(node, session, "old", "completed", folder).await;
+    node.publish_goal(session).await;
+}
+
+/// Writes the request `{session}-{id}` in `state`, naming `folder`.
+async fn ran(node: &ChatNode, session: &str, id: &str, state: &str, folder: Option<&str>) {
+    let input = folder
+        .map(|folder| format!(r#", input: {{ cwd: "{folder}" }}"#))
+        .unwrap_or_default();
+    let fields = format!(r#"content: "work"{input}"#);
+    node.request_with(session, &format!("{session}-{id}"), state, &fields)
+        .await;
+}
+
+#[nuclei::test]
+async fn a_session_started_here_names_the_start_folder() {
+    let node = ChatNode::new().await;
+    let agent = did("a");
+    let launch = Launch {
+        folder: Some("/tool/project"),
+        ..Default::default()
+    };
+    let shell = open_shell_with(Ok(node.work()), launch);
+
+    let first = send(0, None, &agent, "hello");
+    let named = sent_folder(&shell, &node, first).await;
+    assert_eq!(named.as_deref(), Some("/tool/project"));
+
+    shell.intend(Intent::SetGoal {
+        tab: 1,
+        session: None,
+        agent: agent.clone(),
+        objective: "ship it".to_string(),
+    });
+    let told = shell
+        .until(|update| matches!(update, Update::Opened { .. }))
+        .await;
+    let Some(Update::Opened { session, .. }) = told.last() else {
+        panic!("{told:?}");
+    };
+    let goal = sent_in(&node, session).await;
+    let named = goal.input.and_then(|input| input.cwd);
+    assert_eq!(named.as_deref(), Some("/tool/project"));
+    shell.close().await;
+}
+
+#[nuclei::test]
+async fn a_continued_session_names_its_latest_folder_else_the_start_folder() {
+    let node = ChatNode::new().await;
+    worked_in(&node, "own", Some("/tool/own")).await;
+    worked_in(&node, "bare", None).await;
+    let agent = did("a");
+    for (session, folder) in [("own", "/tool/own"), ("bare", "/tool/project")] {
+        let launch = Launch {
+            agent: Some(&agent),
+            session: Some(session),
+            folder: Some("/tool/project"),
+            ..Default::default()
+        };
+        let shell = open_shell_with(Ok(node.work()), launch);
+        let next = send(0, Some(session), &agent, "more");
+        let named = sent_folder(&shell, &node, next).await;
+        assert_eq!(named.as_deref(), Some(folder), "{session}");
+        shell.close().await;
+    }
+}
+
+#[nuclei::test]
+async fn a_session_opened_from_the_list_is_not_moved_to_the_start_folder() {
+    let node = ChatNode::new().await;
+    worked_in(&node, "own", Some("/tool/own")).await;
+    worked_in(&node, "bare", None).await;
+    worked_in(&node, "folded", Some("/tool/own")).await;
+    // A steer folded into a turn is newer than it and may name no folder.
+    ran(&node, "folded", "steer", "superseded", None).await;
+    let agent = did("a");
+    let launch = Launch {
+        folder: Some("/tool/project"),
+        ..Default::default()
+    };
+    let shell = open_shell_with(Ok(node.work()), launch);
+
+    for (session, folder) in [
+        ("own", Some("/tool/own")),
+        ("bare", None),
+        ("folded", Some("/tool/own")),
+    ] {
+        let next = send(0, Some(session), &agent, "more");
+        let named = sent_folder(&shell, &node, next).await;
+        assert_eq!(named.as_deref(), folder, "{session}");
+    }
+    shell.close().await;
+}
+
+#[nuclei::test]
+async fn a_shell_on_another_computers_node_names_no_folder() {
+    let node = ChatNode::new().await;
+    worked_in(&node, "own", Some("/tool/own")).await;
+    let agent = did("a");
+    let launch = Launch {
+        remote: true,
+        folder: Some("/tool/project"),
+        ..Default::default()
+    };
+    let shell = open_shell_with(Ok(node.work()), launch);
+
+    for session in [None, Some("own")] {
+        let next = send(0, session, &agent, "more");
+        let named = sent_folder(&shell, &node, next).await;
+        assert_eq!(named, None, "{session:?}");
+    }
+    shell.close().await;
+}
+
+#[nuclei::test]
+async fn a_steer_names_the_running_turns_folder_or_none() {
+    let node = ChatNode::new().await;
+    let agent = did("a");
+    for (session, folder) in [("named", Some("/tool/turn")), ("bare", None)] {
+        node.session(session, "a").await;
+        ran(&node, session, "running", "processing", folder).await;
+        // A message queued behind the turn, naming another folder, is not what a steer joins.
+        if folder.is_some() {
+            let queued = format!(
+                r#"content: "later", input: {{ cwd: "/tool/later", queue: {{ source: "user", policy: "append", queued_after_request_id: "{session}-running" }} }}"#
+            );
+            node.request_with(session, &format!("{session}-queued"), "pending", &queued)
+                .await;
+        }
+        node.publish_goal(session).await;
+        let launch = Launch {
+            agent: Some(&agent),
+            session: Some(session),
+            folder: Some("/tool/project"),
+            ..Default::default()
+        };
+        let shell = open_shell_with(Ok(node.work()), launch);
+        open(&shell, session);
+        let told = shell.until(|update| is_opened(update, session)).await;
+        let running = turn(session, &format!("{session}-running"));
+        assert!(told.contains(&running), "{told:?}");
+
+        let mut steer = send(0, Some(session), &agent, "and the docs");
+        if let Intent::Send { steer, .. } = &mut steer {
+            *steer = true;
+        }
+        let named = sent_folder(&shell, &node, steer).await;
+        assert_eq!(named.as_deref(), folder, "{session}");
+        shell.close().await;
+    }
 }
 
 #[nuclei::test]
@@ -1577,6 +1814,119 @@ async fn begin_follows_agents_before_the_first_session_sweep() {
         ),
         "{applied:?}"
     );
+}
+
+const IMPORTED_TITLE: &str = "📖 READ: Investigate note create batch write stall";
+
+/// An archived session with a stored title and no request, as an import leaves it.
+async fn import_archived(node: &ChatNode, archive_revision: i64) {
+    node.session("imported", "a").await;
+    let input = json!({
+        "title": { "text": IMPORTED_TITLE, "source": "generated" },
+        "archived_at": "2026-11-05T12:00:00Z",
+        "archive_revision": archive_revision,
+    });
+    let input = gents_protocol::graphql::graphql_input_literal(&input).unwrap();
+    node.run(&format!(
+        r#"mutation {{ update_AgentSession(filter: {{ session_id: {{ _eq: "imported" }} }}, input: {input}) {{ _docID }} }}"#
+    ))
+    .await;
+}
+
+/// The imported session opened as `gents --continue` opens it, once the lists are told: the
+/// shell, the app it fed, and the app's opening of the session, not yet sent.
+async fn continue_imported(work: Work) -> (Shell, App, Intent) {
+    let agent = did("a");
+    let launch = Launch {
+        agent: Some(&agent),
+        session: Some("imported"),
+        ..Default::default()
+    };
+    let shell = open_shell_with(Ok(work), launch);
+    let (mut app, intended) = connected_app();
+    let listed = shell
+        .apply_through(&mut app, |update| matches!(update, Update::Sessions(_)))
+        .await;
+    assert_eq!(
+        listed.last(),
+        Some(&Update::Sessions(Vec::new())),
+        "no list holds an archived session"
+    );
+    let open = intended.try_recv().expect("continuing opens the session");
+    (shell, app, open)
+}
+
+async fn archived_at(node: &ChatNode) -> Value {
+    let read = node
+        .run(r#"{ AgentSession(filter: { session_id: { _eq: "imported" } }) { archived_at } }"#)
+        .await;
+    read["AgentSession"][0]["archived_at"].clone()
+}
+
+#[nuclei::test]
+async fn a_continued_archived_session_keeps_its_title_and_rejoins_the_list() {
+    let node = ChatNode::new().await;
+    import_archived(&node, 0).await;
+    let (shell, mut app, open) = continue_imported(node.work()).await;
+    shell.intend(open);
+    shell
+        .apply_through(&mut app, |update| is_opened(update, "imported"))
+        .await;
+
+    assert_eq!(app.tabs[0].name, IMPORTED_TITLE);
+    assert_eq!(app.notice, None);
+    assert_eq!(archived_at(&node).await, Value::Null);
+    shell
+        .apply_through(&mut app, |update| lists(update, "imported"))
+        .await;
+    assert_eq!(app.tabs[0].name, IMPORTED_TITLE);
+    shell.close().await;
+}
+
+/// A large transcript takes long to read, and the tab is named all the while.
+#[nuclei::test]
+async fn a_continued_session_is_named_before_its_transcript_is_read() {
+    let node = ChatNode::new().await;
+    import_archived(&node, 0).await;
+    let fake = FakeGraphql::start(node, |_| None).await;
+    let (shell, mut app, open) = continue_imported(fake.work()).await;
+
+    let mut transcript = fake.hold_answer("AgentMessage");
+    shell.intend(open);
+    while app.tabs[0].name != IMPORTED_TITLE {
+        app.apply(shell.next().await);
+    }
+    transcript.answered().await;
+
+    drop(transcript);
+    shell
+        .apply_through(&mut app, |update| is_opened(update, "imported"))
+        .await;
+    shell.close().await;
+}
+
+/// An archive revision at its limit is one the session owner refuses to move.
+#[nuclei::test]
+async fn a_refused_unarchive_still_opens_the_continued_session() {
+    let node = ChatNode::new().await;
+    import_archived(&node, i64::MAX).await;
+    let (shell, mut app, open) = continue_imported(node.work()).await;
+    shell.intend(open);
+    shell
+        .apply_through(&mut app, |update| is_opened(update, "imported"))
+        .await;
+
+    assert_eq!(app.tabs[0].name, IMPORTED_TITLE);
+    assert_eq!(app.tabs[0].session.as_deref(), Some("imported"));
+    assert!(
+        app.notice
+            .as_deref()
+            .is_some_and(|notice| notice.starts_with("Could not unarchive this session:")),
+        "{:?}",
+        app.notice
+    );
+    assert_ne!(archived_at(&node).await, Value::Null);
+    shell.close().await;
 }
 
 /// As `gents --continue s1` opens it: `Continue` takes `Begin`'s place, before `Ready`, so no
@@ -3575,7 +3925,8 @@ async fn a_refused_goal_shows_the_owners_reason() {
     };
     let agent = did("a");
     let access = on.work.access();
-    let create = crate::request_helpers::goal_request(&access, OWNER, "s1", &agent, "ship more");
+    let create =
+        crate::request_helpers::goal_request(&access, OWNER, "s1", &agent, "ship more", None);
     let create = create.await.unwrap();
     let input = gents_protocol::operations::goal::GoalStartInput {
         session_id: "s1".to_owned(),
@@ -4704,6 +5055,11 @@ async fn working_tree_reads_land_in_order() {
     for _ in 0..3 {
         shell.intend(read_tree());
     }
+    shell.intend(Intent::Refresh);
+    let update = shell.next().await;
+    assert!(matches!(update, Update::Jobs { .. }), "{update:?}");
+    let update = shell.next().await;
+    assert!(matches!(update, Update::Background { .. }), "{update:?}");
     held.release().await;
 
     let first = shell.until(is_tree).await;
@@ -6641,5 +6997,31 @@ async fn d_shows_the_diff_of_the_waiting_edit() {
             item: id,
             diff: Ok(diff.to_string()),
         })
+    );
+}
+
+/// `/voice off` with no conversation running says so rather than starting one.
+#[nuclei::test]
+async fn voice_off_with_voice_off_says_it_is_already_off() {
+    let node = ChatNode::with_agents(&["a"], &["a"]).await;
+    let shell = open_shell(node.work());
+    shell.intend(Intent::Voice {
+        tab: 0,
+        session: None,
+        agent: did("a"),
+        on: false,
+    });
+    let read = shell
+        .until(|update| matches!(update, Update::Notice(notice) if notice.contains("voice")))
+        .await;
+    assert!(
+        matches!(read.last(), Some(Update::Notice(notice)) if notice == "voice is already off"),
+        "{read:?}"
+    );
+    assert!(
+        !read
+            .iter()
+            .any(|update| matches!(update, Update::Voice(Some(_)))),
+        "{read:?}"
     );
 }

@@ -106,12 +106,16 @@ async fn decide_join_request(
     };
     crate::runtime_setup::run_bridge_on_edge(async move {
         let decided = match request.decision.into() {
-            gents_service::server_host::ManagedEnrollmentDecision::Approve { lease_seconds } => {
+            gents_service::server_host::ManagedEnrollmentDecision::Approve {
+                lease_seconds,
+                level,
+            } => {
                 gents_service::server_host::admit_managed_enrollment(
                     &home,
                     &target.graphql,
                     &request.request_id,
                     lease_seconds,
+                    &level,
                 )
                 .await
             }
@@ -217,14 +221,63 @@ mod tests {
             "decision": {
                 "kind": "approve",
                 "leaseSeconds": MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS,
+                "level": "operator",
             },
         }))
         .expect("approve request");
         assert_eq!(
             ManagedEnrollmentDecision::from(approve.decision),
             ManagedEnrollmentDecision::Approve {
-                lease_seconds: MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS
+                lease_seconds: MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS,
+                level: gents_protocol::operations::p2p::EnrollmentLevel::Operator,
             }
+        );
+        // Omitting `level`, naming an unsupported narrower level, or passing
+        // unknown fields must be refused rather than silently promoted.
+        assert!(
+            serde_json::from_value::<JoinRequestDecideRequest>(serde_json::json!({
+                "nodeDid": "did:key:z6MkNode",
+                "requestId": "request",
+                "decision": {
+                    "kind": "approve",
+                    "leaseSeconds": MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS,
+                },
+            }))
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<JoinRequestDecideRequest>(serde_json::json!({
+                "nodeDid": "did:key:z6MkNode",
+                "requestId": "request",
+                "decision": {
+                    "kind": "approve",
+                    "leaseSeconds": MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS,
+                    "level": "participant",
+                },
+            }))
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<JoinRequestDecideRequest>(serde_json::json!({
+                "nodeDid": "did:key:z6MkNode",
+                "requestId": "request",
+                "decision": {
+                    "kind": "approve",
+                    "leaseSeconds": MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS,
+                    "level": "operator",
+                    "agents": ["agent-a"],
+                },
+            }))
+            .is_err()
+        );
+        assert!(
+            serde_json::from_value::<JoinRequestDecideRequest>(serde_json::json!({
+                "nodeDid": "did:key:z6MkNode",
+                "requestId": "request",
+                "decision": { "kind": "deny" },
+                "unexpected": true,
+            }))
+            .is_err()
         );
         let deny: JoinRequestDecision =
             serde_json::from_value(serde_json::json!({ "kind": "deny" })).expect("deny");

@@ -3,6 +3,18 @@ import { actions, extract } from "@antithesishq/bombadil/browser";
 import { defaultActions as browserActions } from "@antithesishq/bombadil/browser/defaults";
 export * from "@antithesishq/bombadil/browser/defaults";
 
+/* Bombadil puts a line that uses `window` at the top of every script, for
+   its coverage. A worker has no window, so the one that colors code stops on
+   that line, and the app shows the code uncolored. Any other console error
+   still fails the run. */
+const BOMBADILS_OWN_LINE = /^Error: window is not defined\n\s+at \S+:1:1$/;
+const consoleErrors = extract((state) =>
+  state.console.filter(
+    ({ level, args }) => level === "error" && !BOMBADILS_OWN_LINE.test(String(args[0])),
+  ),
+);
+export const noConsoleErrors = always(() => consoleErrors.current.length === 0);
+
 const shellState = extract((state) => {
   const document = state.document;
   const errorBanner = document.querySelector('[data-testid="error-banner"]');

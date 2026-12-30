@@ -351,10 +351,12 @@ impl AgentDaemon {
         let model = Arc::clone(&self.model);
         let mut loop_config = crate::turn::completion_factory::loop_config_for_request(
             &self.agent_config,
-            self.preamble.clone(),
+            self.prompt_builder
+                .preamble_for_request(request.input.withhold_ask)
+                .to_owned(),
             request,
             aggregate_token_budget.clone(),
-            self.loop_tools.len(),
+            gents_loop::tool::effective_tool_count(&self.loop_tools, request.input.withhold_ask),
             self.account_hops,
         )?;
         let claude_context = crate::claude_request_context::for_request(

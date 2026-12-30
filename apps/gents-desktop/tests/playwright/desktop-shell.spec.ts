@@ -524,6 +524,30 @@ test.describe("kit shell", () => {
     });
   });
 
+  test("navigation sheet hands its dialog to Switch node on narrow viewports @own-viewport", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 641, height: 768 });
+    await gotoHarness(page);
+    await page.addStyleTag({
+      content: '[data-slot="sheet-content"] { animation-duration: 600ms !important; }',
+    });
+    await startDialogObservation(page);
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    const sidebar = page.getByRole("dialog", { name: "Sidebar", exact: true });
+    await expect(sidebar).toBeVisible();
+    await sidebar.getByRole("button", { name: "Switch node", exact: true }).click();
+    await expect(
+      page.getByRole("dialog", { name: "Switch node", exact: true }),
+    ).toBeVisible();
+    await expect(sidebar).toHaveCount(0);
+    expect(await finishDialogObservation(page)).toEqual({
+      current: 1,
+      max: 1,
+      overlapping: [],
+    });
+  });
+
   test("keeps dialogs inside short windows @own-viewport", async ({ page }) => {
     await page.setViewportSize({ width: 800, height: 300 });
     await gotoHarness(page);

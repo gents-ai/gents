@@ -1,20 +1,28 @@
 #[cfg(unix)]
+use std::os::fd::{AsRawFd, OwnedFd};
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
-use std::process::Stdio;
+use std::pin::Pin;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Arc;
+use std::task::{ready, Context, Poll};
 use std::time::Duration;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Context as _, Result};
 use gents_desktop_bridge::client_runtime::{ClientRuntime, ClientRuntimeOptions};
 use gents_desktop_bridge::host::{local, ClientHost};
 use gents_store::client_journal::paths::DesktopPaths;
-use nuclei::io::AsyncWriteExt;
-use nuclei::process::{Child, Command};
+use nuclei::io::unix::AsyncFd;
+use nuclei::io::{AsyncRead, AsyncWrite, AsyncWriteExt, Interest};
 use nuclei::sync::CancellationToken;
 
 /// A private bootstrap has no attachment owner until the core reports ready.
 /// Dropping its parent must also dismiss an outstanding system authentication
 /// request; after readiness the installation owns its ordinary idle lifetime.
+/// Holds `std::process::Child` rather than `nuclei::process::Child` because
+/// `nuclei` 0.5.10's macOS kqueue exit watcher recurses unboundedly between
+/// `Shard::watch` and `Shard::exit_came` if `EVFILT_PROC` returns `ESRCH`
+/// while a `SIGKILL`-ed child is still in `proc_exit()` (`waitpid` returns 0).
 struct StartupChild {
     process: Child,
     ready: bool,
@@ -23,8 +31,84 @@ struct StartupChild {
 impl Drop for StartupChild {
     fn drop(&mut self) {
         if !self.ready {
-            let _ = self.process.start_kill();
+            let _ = self.process.kill();
+            let _ = self.process.wait();
         }
+    }
+}
+
+struct AsyncPipe(AsyncFd<std::fs::File>);
+
+impl AsyncPipe {
+    fn readable(pipe: ChildStdout) -> std::io::Result<Self> {
+        Self::new(OwnedFd::from(pipe), Interest::READABLE)
+    }
+
+    fn writable(pipe: ChildStdin) -> std::io::Result<Self> {
+        Self::new(OwnedFd::from(pipe), Interest::WRITABLE)
+    }
+
+    fn new(fd: OwnedFd, interest: Interest) -> std::io::Result<Self> {
+        let raw = fd.as_raw_fd();
+        // SAFETY: `raw` is a live pipe descriptor owned by `fd`; `F_GETFL` and
+        // `F_SETFL` touch only this open file description's status flags.
+        unsafe {
+            let flags = libc::fcntl(raw, libc::F_GETFL);
+            if flags < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            if libc::fcntl(raw, libc::F_SETFL, flags | libc::O_NONBLOCK) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
+        Ok(Self(AsyncFd::with_interest(
+            std::fs::File::from(fd),
+            interest,
+        )?))
+    }
+}
+
+impl AsyncRead for AsyncPipe {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut [u8],
+    ) -> Poll<std::io::Result<usize>> {
+        use std::io::Read as _;
+        loop {
+            let mut guard = ready!(self.0.poll_read_ready(cx))?;
+            match guard.try_io(|inner| inner.get_ref().read(buf)) {
+                Ok(Err(error)) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Ok(result) => return Poll::Ready(result),
+                Err(_) => continue,
+            }
+        }
+    }
+}
+
+impl AsyncWrite for AsyncPipe {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        use std::io::Write as _;
+        loop {
+            let mut guard = ready!(self.0.poll_write_ready(cx))?;
+            match guard.try_io(|inner| inner.get_ref().write(buf)) {
+                Ok(Err(error)) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Ok(result) => return Poll::Ready(result),
+                Err(_) => continue,
+            }
+        }
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_close(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Poll::Ready(Ok(()))
     }
 }
 
@@ -198,14 +282,18 @@ async fn attach_inner(paths: DesktopPaths, editor_store: bool, interactive: bool
             command.arg("--editor-store").stdin(Stdio::piped()).stdout(Stdio::piped());
             if interactive { command.arg("--allow-keychain-prompts"); }
         }
-        command.as_std_mut().process_group(0);
+        command.process_group(0);
         let mut child = StartupChild {
             process: command.spawn().context("starting the native client installation")?,
             ready: !editor_store,
         };
         if let Some(bootstrap) = &mut bootstrap {
-            let input = child.process.stdin.take().context("missing private store input")?;
-            let output = child.process.stdout.take().context("missing private store output")?;
+            let input = AsyncPipe::writable(
+                child.process.stdin.take().context("missing private store input")?,
+            )?;
+            let output = AsyncPipe::readable(
+                child.process.stdout.take().context("missing private store output")?,
+            )?;
             let mut private = crate::editor_store::frames(
                 gents_desktop_bridge::host::framing::JoinStream::new(output, input),
             );
@@ -476,6 +564,39 @@ mod tests {
                 "an unidentified host must not be selected for retirement"
             );
         }
+    }
+
+    #[nuclei::test]
+    async fn unready_startup_child_pipes_exchange_data_and_drop_reaps_the_child() {
+        use nuclei::io::{AsyncReadExt, AsyncWriteExt};
+
+        let mut command = Command::new("/bin/sh");
+        command
+            .args(["-c", "read line; printf '%s\\n' \"$line\"; exec sleep 60"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let mut child = StartupChild {
+            process: command.spawn().unwrap(),
+            ready: false,
+        };
+        let pid = child.process.id() as libc::pid_t;
+        let mut input = AsyncPipe::writable(child.process.stdin.take().unwrap()).unwrap();
+        let mut output = AsyncPipe::readable(child.process.stdout.take().unwrap()).unwrap();
+        input.write_all(b"ping\n").await.unwrap();
+        input.flush().await.unwrap();
+        let mut reply = [0u8; 5];
+        output.read_exact(&mut reply).await.unwrap();
+        assert_eq!(&reply, b"ping\n");
+        drop(input);
+        drop(output);
+        drop(child);
+        // SAFETY: signal 0 only checks whether `pid` still exists (including as a zombie).
+        assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
+        assert_eq!(
+            std::io::Error::last_os_error().raw_os_error(),
+            Some(libc::ESRCH)
+        );
     }
 
     #[test]

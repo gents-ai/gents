@@ -382,6 +382,7 @@ export const deployment: DeploymentView = {
     },
   ],
   sessions: [],
+  questions: [],
 };
 
 export const bootstrap: BootstrapSummary = {

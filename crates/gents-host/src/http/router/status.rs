@@ -323,6 +323,10 @@ async fn append_status_contracts(state: &RuntimeHttpState, body: &mut Value) {
             json!(gents_protocol::session_input_edit::AUTHORED_QUEUE_EDIT_VERSION),
         );
         map.insert(
+            gents_protocol::question::STATUS_QUESTION_CONTRACT_FIELD.to_owned(),
+            json!(gents_protocol::question::QUESTION_CONTRACT_VERSION),
+        );
+        map.insert(
             gents_protocol::goal_control::STATUS_GOAL_STOP_CONTRACT_FIELD.to_owned(),
             json!(gents_protocol::goal_control::GOAL_STOP_CONTRACT_VERSION),
         );

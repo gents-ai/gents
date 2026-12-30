@@ -141,7 +141,8 @@ def summarize(states):
     suites_commit = json.loads(env.get("CASE_SUITES_COMMITS", "{}")).get(slots[0]["case_id"] if slots else None, env.get("SUITES_REVISION", "def"))
     (run_dir / "summary.json").write_text(json.dumps({"command_execution": mode, "results": "unauthenticated",
                                                       "target_sampling": "--target-sampling" in (run_dir / "flags").read_text() and not env.get("IGNORE_SAMPLING"),
-                                                      "image_commit": "abc", "suites_commit": suites_commit,
+                                                      "image_commit": env.get("IMAGE_COMMIT", "abc"),
+                                                      "suites_commit": suites_commit, "divergences": [],
                                                       "totals": totals, "slots": slots}))
     (run_dir / "orchestrator.pid").unlink(missing_ok=True)
 
@@ -230,7 +231,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.root = pathlib.Path(temporary.name)
         scripts = self.root / "repo/scripts/evals"
         scripts.mkdir(parents=True)
-        for name in ("live_engineer_eval.py", "suites.py"):
+        for name in ("live_engineer_eval.py", "suites.py", "release_evidence.py"):
             shutil.copy(SOURCE / "scripts/evals" / name, scripts)
         self.suites = self.root.resolve() / "suites"
         self.write_suites(self.suites, SUITES)
@@ -355,6 +356,62 @@ class LiveEngineerEvalTests(unittest.TestCase):
             ["./cases/core_data_tables_totals.json"],
         ])
         self.assertTrue(all(case["verdict"] == "pass" for case in report["cases"].values()))
+
+    def test_smoke_qualification_needs_a_week_and_a_separate_failed_agent_case(self):
+        agent_failure = json.dumps({"cursor-no-host-tools": "fail,pass,fail"})
+        result = self.contained("smoke", "--job-started", "1767225600", CLASSES="pass,pass,pass",
+                                GITHUB_EVENT_NAME="schedule", GITHUB_REF="refs/heads/main",
+                                GITHUB_RUN_ID="1", GITHUB_RUN_ATTEMPT="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        week = []
+        for day in range(1, 8):
+            report = self.result()
+            source = report["smoke_source"]
+            self.assertEqual(source["started_utc"], "2026-01-01")
+            source.update(run_id=str(day), started_utc=f"2026-01-0{day}")
+            path = self.root / f"{day}.json"
+            path.write_text(json.dumps(report))
+            week.append(str(path))
+        shutil.rmtree(self.out)
+        result = self.contained("smoke", CLASSES="pass,pass,pass", CASE_CLASSES=agent_failure,
+                                GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_RUN_ID="8", GITHUB_RUN_ATTEMPT="1")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        control = self.out / "result.json"
+
+        def qualify(*args):
+            return self.drive("qualify-smoke", *week, "--denied-control", str(control), *args)
+
+        self.assertIn("separate Gents revision", qualify().stderr)
+        shutil.rmtree(self.out)
+        result = self.contained("smoke", CLASSES="pass,pass,pass", CASE_CLASSES=agent_failure,
+                                GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_RUN_ID="9", GITHUB_RUN_ATTEMPT="1",
+                                GITHUB_SHA="def", IMAGE_COMMIT="def")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        result = qualify()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["false_failure_rate"], 0)
+        failure = self.result()
+        failure["smoke_source"] = json.loads(path.read_text())["smoke_source"]
+        failure["gents_revision"] = "abc"
+        for run in failure["smoke_runs"]:
+            run["gents_revision"] = "abc"
+        path.write_text(json.dumps(failure))
+        self.assertIn("classify each failed run", qualify().stderr)
+        result = qualify("--false-failure", "7")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["false_failure_rate"], 1 / 7)
+        self.assertIn("classify each failed run", qualify("--false-failure", "7", "--regression", "7").stderr)
+        failure["smoke_source"]["started_utc"] = "2026-01-08"
+        path.write_text(json.dumps(failure))
+        self.assertIn("seven consecutive", qualify("--regression", "7").stderr)
+        failure["smoke_source"]["started_utc"] = "2026-01-07"
+        failure["trials_detail"][0]["trial_index"] = 1
+        path.write_text(json.dumps(failure))
+        self.assertIn("duplicate trial index", qualify("--regression", "7").stderr)
+        failure["trials_detail"][0]["trial_index"] = 0
+        path.write_text(json.dumps(failure))
+        control.write_text(pathlib.Path(week[0]).read_text())
+        self.assertIn("denied control", qualify("--regression", "7").stderr)
 
     def test_smoke_requires_retained_grades_for_the_requested_revision(self):
         for override, evidence in [("MISSING_REPORT", "incomplete"), ("MISMATCH_GRADE", "incomplete"),

@@ -7,9 +7,23 @@ use gents_observe::client_projection::canonical_output::{
 #[path = "request_handoff_tests.rs"]
 mod request_handoff_tests;
 
+fn executed_inference(request: &AgentRequestRow) -> Option<crate::types::ExecutedInferenceView> {
+    request.doc_id.as_deref().filter(|id| !id.is_empty())?;
+    let model = request
+        .executed_model_name
+        .as_ref()
+        .filter(|name| !name.trim().is_empty())?;
+    Some(crate::types::ExecutedInferenceView {
+        model_name: model.clone(),
+        reasoning_effort: request.executed_reasoning_effort.clone(),
+        service_tier: request.executed_service_tier.clone(),
+    })
+}
+
 fn request_turn(request: &AgentRequestRow) -> Option<crate::types::RequestTurnView> {
     Some(crate::types::RequestTurnView {
         request_doc_id: request.doc_id.clone()?,
+        executed_inference: executed_inference(request),
         request_id: request.request_id.clone(),
         settled: request
             .lifecycle_state
@@ -750,6 +764,7 @@ pub(super) fn build_session_snapshot_from_store_for_node_with_transcript(
         turn_state: turn_state_label,
         inference_activity: None,
         inference_refused_model: None,
+        latest_executed_inference: latest_request.and_then(executed_inference),
         latest_request_doc_id: latest_request
             .and_then(|row| row.doc_id.clone())
             .or_else(|| {
@@ -1259,6 +1274,113 @@ mod tests {
     use crate::types::RenderedTimelineItem;
     use gents_observe::client_projection::store::ClientStoreRows;
     use gents_protocol::output::MessageRole;
+
+    #[test]
+    fn turn_targets_follow_their_turns_messages() {
+        let mut request = AgentRequestRow {
+            doc_id: Some("request-doc".into()),
+            request_id: "request-1".into(),
+            session_id: Some("session".into()),
+            node_did: Some("did:test:amy".into()),
+            ..Default::default()
+        };
+        let mut rows = ClientStoreRows::default();
+        push_canonical_text_message(
+            &mut rows,
+            "asked",
+            "session",
+            Some("request-doc"),
+            1,
+            MessageRole::User,
+            "question",
+        );
+        rows.transcript_messages[0].message.message_key =
+            authored_prompt_message_key("request-doc");
+        push_canonical_text_message(
+            &mut rows,
+            "reply",
+            "session",
+            Some("request-doc"),
+            2,
+            MessageRole::Assistant,
+            "answer",
+        );
+        let project = |rows, request: &AgentRequestRow| {
+            let store = ClientStore::from_rows(rows);
+            let mut by_doc = RapidHashMap::default();
+            by_doc.insert("request-doc", request);
+            project_transcript_rows(&store.transcript("session"), None, &[request], &by_doc, &[]).0
+        };
+        let pending = project(rows.clone(), &request);
+        assert!(pending[0].anchors_turn_target);
+        assert!(!pending[1].anchors_turn_target);
+        request.terminal_output = Some(gents_protocol::output::TerminalOutput::Message {
+            message_doc_id: "reply".into(),
+        });
+        let targets = [gents_protocol::served_target::ServedTurn {
+            request_id: "request-1".into(),
+            backend_id: "opencode-go".into(),
+            model_name: "kimi-k3.1-pro".into(),
+            switched_from: Some(gents_protocol::served_target::ServedTarget {
+                backend_id: "zai-glm".into(),
+                model_name: "glm-5.3".into(),
+            }),
+            switch_reason: Some(gents_protocol::served_target::SwitchReason {
+                kind: gents_protocol::served_target::SwitchReasonKind::UsageLimit,
+                backend_id: "zai-glm".into(),
+                resets_at: Some("2026-12-18T18:00:00Z".into()),
+            }),
+            notice: Some(
+                "Switched to opencode-go / kimi-k3.1-pro: zai-glm usage limit, resets 18:00."
+                    .into(),
+            ),
+        }];
+        let mut split = Vec::new();
+        for row in &rows.transcript_messages {
+            let page = project(
+                ClientStoreRows {
+                    transcript_messages: vec![row.clone()],
+                    output_segments: rows.output_segments.clone(),
+                    ..Default::default()
+                },
+                &request,
+            );
+            let mut items = build_rendered_timeline(&page, &[], &[]);
+            insert_turn_targets(&mut items, &page, &targets);
+            split.extend(items);
+        }
+        let messages = project(rows, &request);
+        assert_eq!(split.len(), 3);
+        assert!(matches!(
+            &split[2],
+            RenderedTimelineItem::TurnTarget { sequence: 2, .. }
+        ));
+        let mut timeline = build_rendered_timeline(&messages, &[], &[]);
+        insert_turn_targets(&mut timeline, &messages, &targets);
+        assert_eq!(timeline.len(), 3);
+        assert!(matches!(
+            &timeline[2],
+            RenderedTimelineItem::TurnTarget {
+                request_id,
+                sequence,
+                backend_id,
+                model_name,
+                notice: Some(notice),
+                ..
+            } if request_id == "request-1"
+                && *sequence == 2
+                && backend_id == "opencode-go"
+                && model_name == "kimi-k3.1-pro"
+                && notice.contains("zai-glm usage limit")
+        ));
+        assert_eq!(
+            timeline
+                .iter()
+                .filter(|item| matches!(item, RenderedTimelineItem::TurnTarget { .. }))
+                .count(),
+            1
+        );
+    }
 
     #[test]
     fn fresh_folded_projection_does_not_need_a_replica_copy_to_show_content() {
@@ -1956,6 +2078,25 @@ pub(super) fn project_transcript_rows(
                                 && request.requester_did == origin.message.requester_did
                         })
                 });
+            let authored_source = input_request.or_else(|| {
+                let origin = resolved_origin?;
+                let doc_id = origin.message.request_doc_id.as_deref()?;
+                let request = canonical_dependencies?
+                    .origin_requests
+                    .iter()
+                    .find(|request| {
+                        request.doc_id.as_deref() == Some(doc_id)
+                            && request.node_did.as_deref() == Some(origin.message.node_did.as_str())
+                            && request.session_id.as_deref()
+                                == Some(origin.message.session_id.as_str())
+                            && request.requester_did == origin.message.requester_did
+                    })?;
+                let (owner_doc, owner_key) =
+                    gents_session::request::lifecycle::input_message_owner(request)?;
+                (origin.message.request_doc_id.as_deref() == Some(owner_doc.as_str())
+                    && origin.message.message_key == owner_key)
+                    .then_some(request)
+            });
             let projection = project_message_with_dependencies(
                 row,
                 &observed_messages,
@@ -2035,25 +2176,33 @@ pub(super) fn project_transcript_rows(
                 _ => None,
             };
 
+            let request = row
+                .message
+                .request_doc_id
+                .as_deref()
+                .and_then(|id| requests_by_doc_id.get(id).copied());
+            let owns_turn = row.message.role == gents_protocol::output::MessageRole::User
+                && row.message.request_doc_id.as_deref().is_some_and(|doc_id| {
+                    row.message.message_key == authored_prompt_message_key(doc_id)
+                });
+            // A turn can span several pages. Only one physical message owns its model label.
+            let anchors_turn_target =
+                match request.and_then(|request| request.terminal_output.as_ref()) {
+                    Some(gents_protocol::output::TerminalOutput::Message { message_doc_id }) => {
+                        message_doc_id == &row.doc_id
+                    }
+                    _ => owns_turn,
+                };
             MessageView {
+                question_reply: (origin_message.role == gents_protocol::output::MessageRole::User)
+                    .then(|| authored_source.and_then(super::question_reply_view))
+                    .flatten(),
+                anchors_turn_target,
                 started_goal_id: None,
-                request_turn: row
-                    .message
-                    .request_doc_id
-                    .as_deref()
-                    .and_then(|id| requests_by_doc_id.get(id))
-                    .and_then(|request| request_turn(request)),
+                request_turn: request.and_then(request_turn),
                 message_key: row.message.message_key.clone(),
-                request_id: row
-                    .message
-                    .request_doc_id
-                    .as_deref()
-                    .and_then(|doc_id| requests_by_doc_id.get(doc_id))
-                    .map(|request| request.request_id.clone()),
-                owns_turn: row.message.role == gents_protocol::output::MessageRole::User
-                    && row.message.request_doc_id.as_deref().is_some_and(|doc_id| {
-                        row.message.message_key == authored_prompt_message_key(doc_id)
-                    }),
+                request_id: request.map(|request| request.request_id.clone()),
+                owns_turn,
                 sequence: Some(i64::from(row.message.sequence)),
                 role: Some(
                     match row.message.role {

@@ -448,6 +448,7 @@ pub fn request_operation_failure(
         | E::ContentRequired
         | E::QueueEntryOwned
         | E::SessionAgentMismatch { .. }
+        | E::QuestionCause { .. }
         | E::Ambiguous { .. }
         | E::ReissueParentState { .. }
         | E::ReissueNotInteractive { .. }
@@ -540,6 +541,35 @@ impl std::error::Error for OperationCause {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(self.0.as_ref())
     }
+}
+
+/// A question operation the shared handler refused or failed, as the message
+/// the UI shows: what happened, then the next step in desktop terms.
+pub fn question_operation_failure(
+    error: gents_protocol::operations::question::QuestionOperationError,
+) -> anyhow::Error {
+    use gents_protocol::operations::NextCall;
+    if let gents_protocol::operations::question::QuestionOperationError::Passthrough(cause) = error
+    {
+        return anyhow::Error::new(OperationCause(Box::new(cause)));
+    }
+    let next = match error.recovery() {
+        NextCall::List { .. } => {
+            "Open the session again; this question may already be answered or withdrawn."
+        }
+        NextCall::Inspect { .. } => "Open the session again and answer what it now asks.",
+        NextCall::VerbHelp { .. } | NextCall::Preview { .. } | NextCall::Verb { .. } => {
+            "Answer the question, or skip it when it is optional."
+        }
+        NextCall::ResourceHelp { .. } => "Check the runtime connection and try again.",
+    };
+    let message = format!(
+        "{}. {next}",
+        gents_protocol::error_chain::ErrorChain(&error)
+            .to_string()
+            .trim_end_matches('.')
+    );
+    anyhow::Error::new(error).context(BridgeError::untyped(message))
 }
 
 fn refusal_message(message: &str, next_call: gents_protocol::operations::NextCall) -> String {

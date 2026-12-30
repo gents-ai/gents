@@ -295,6 +295,7 @@ inductive StoreWrapper where
   | enrollmentGrantErrorIssueNotAbandoned
   | enrollmentGrantErrorRevoke
   | enrollmentGrantErrorRetire
+  | enrollmentLevelErrorRead
   | grantSetErrorGrant
   | grantSetErrorRollback
   | grantSetErrorRevoke
@@ -776,6 +777,7 @@ inductive PassthroughWrapper where
   | applicationPairingErrorPassthrough
   | packOperationErrorPassthrough
   | agentPermissionErrorPassthrough
+  | questionOperationErrorPassthrough
   | requestOperationErrorPassthrough
   | sessionOperationErrorPassthrough
   | taskOperationErrorPassthrough

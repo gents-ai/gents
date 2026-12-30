@@ -12,7 +12,7 @@ use crate::config_client::{
 use crate::graphql::GraphqlResponseError;
 use crate::identity::{
     AgentAdmissionObservationError, AgentProvisionError, EnrollmentApprovalError,
-    EnrollmentGrantError, GrantSetError, RemoteAgentProvisionError,
+    EnrollmentGrantError, EnrollmentLevelError, GrantSetError, RemoteAgentProvisionError,
 };
 use crate::schema::catalog::RuntimeSchemaError;
 use crate::schema::LegacyBackendPreflightError;
@@ -118,27 +118,30 @@ fn wrapped(wrapper: &str, failure: AccessFailure, erasure: Erasure) -> AccessCla
         "enrollment_grant_error_issue" => classify_owner(
             erasure,
             EnrollmentGrantError::Issue {
-                tuple: "node admin",
+                tuple: "node admin".into(),
                 source: access,
             },
         ),
         "enrollment_grant_error_issue_not_abandoned" => classify_owner(
             erasure,
             EnrollmentGrantError::IssueNotAbandoned {
-                tuple: "node admin",
-                removing: "node admin",
+                tuple: "node admin".into(),
+                removing: "node admin".into(),
                 source: access,
             },
         ),
         "enrollment_grant_error_revoke" => classify_owner(
             erasure,
             EnrollmentGrantError::Revoke {
-                tuple: "node admin",
+                tuple: "node admin".into(),
                 source: access,
             },
         ),
         "enrollment_grant_error_retire" => {
             classify_owner(erasure, EnrollmentGrantError::Retire(access))
+        }
+        "enrollment_level_error_read" => {
+            classify_erased(erasure, EnrollmentLevelError::Read(access))
         }
         "grant_set_error_grant" => classify_erased(
             erasure,
@@ -512,7 +515,7 @@ async fn a_conflict_on_a_typed_view_read_reruns_an_application_callback() {
 fn every_operation_passthrough_keeps_the_access_classification() {
     use gents_protocol::error_chain::PassedThrough;
     use gents_protocol::operations::{
-        agent, document, goal, inference, p2p, pack, permission, request, session, task,
+        agent, document, goal, inference, p2p, pack, permission, question, request, session, task,
         workspace_root,
     };
     gents_lean_vocab::families::access_classification_passthrough_wrapped::replay::<
@@ -554,6 +557,10 @@ fn every_operation_passthrough_keeps_the_access_classification() {
             "agent_permission_error_passthrough" => classify_erased(
                 erasure,
                 permission::AgentPermissionError::Passthrough(passed()),
+            ),
+            "question_operation_error_passthrough" => classify_erased(
+                erasure,
+                question::QuestionOperationError::Passthrough(passed()),
             ),
             "request_operation_error_passthrough" => classify_erased(
                 erasure,

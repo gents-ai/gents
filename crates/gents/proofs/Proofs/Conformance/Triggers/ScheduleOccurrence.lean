@@ -54,8 +54,8 @@ end Conformance.ScheduleOccurrence
 
 namespace Triggers.ScheduleOccurrence
 
-deriving instance Lean.ToJson for CursorPollAction, BatchWakeAction
+deriving instance Lean.ToJson for CursorPollAction, BatchWakeAction, OnceTriggerStatus
 
-attribute [conformance_function] cursorPollAction batchWakeAction
+attribute [conformance_function] cursorPollAction batchWakeAction onceTriggerAvailability
 
 end Triggers.ScheduleOccurrence

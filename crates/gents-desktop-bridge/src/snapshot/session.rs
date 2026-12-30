@@ -19,13 +19,34 @@ use super::super::cause_derivation::{derive_tool_call_cause, RequestEvidence, To
 use super::super::types::{
     is_live_turn_state, normalize_optional, turn_state_label, CommandDenialView,
     DerivedCancelCauseView, DesktopSessionSnapshot, MessageReconstructionView, MessageView,
-    PendingTurnView, ReconstructionState, RenderedTimelineItem, RequestOriginView,
-    RequestOutcomeView, RetryEligibilityView, SessionCompactionView, SessionContextView,
-    SessionLiveDeltaView, SessionLiveTextPatchView, SessionProjectionRevisionView,
-    SessionTimelinePageView, ToolCallView,
+    PendingTurnView, QuestionReplyView, ReconstructionState, RenderedTimelineItem,
+    RequestOriginView, RequestOutcomeView, RetryEligibilityView, SessionCompactionView,
+    SessionContextView, SessionLiveDeltaView, SessionLiveTextPatchView,
+    SessionProjectionRevisionView, SessionTimelinePageView, ToolCallView,
 };
 use super::request_matches_node;
 use super::timeline::{build_rendered_timeline, insert_turn_targets};
+
+/// The question a person's request answers, named by its signed evidence
+/// (Lean `ClientShell.QuestionReply.source`), with the answer it gave.
+pub(crate) fn question_reply_view(request: &AgentRequestRow) -> Option<QuestionReplyView> {
+    let evidence = request
+        .input
+        .as_ref()
+        .and_then(|input| input.question_reply.as_ref())?;
+    let source = gents_protocol::question_reply_source::question_reply_source(
+        matches!(
+            gents_session::request::lifecycle::request_origin(request),
+            gents_session::request::lifecycle::RequestOrigin::Person
+        ),
+        request.caused_by_source_doc_id.as_deref(),
+        Some(evidence.source_doc_id.as_str()),
+    )?;
+    Some(QuestionReplyView {
+        source_doc_id: source.to_owned(),
+        answer: Some(evidence.answer.clone()),
+    })
+}
 
 #[path = "session/command_denial.rs"]
 mod command_denial;

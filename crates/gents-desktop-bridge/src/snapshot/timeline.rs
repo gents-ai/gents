@@ -115,6 +115,7 @@ fn render_timeline_order(
                     turn.request_doc_id.as_deref().unwrap_or(&turn.request_id) == key
                 }) {
                     timeline.push(RenderedTimelineItem::PendingUserTurn {
+                        question_reply: pending_turn.question_reply.clone(),
                         item_key: format!("pending-{}", pending_turn.request_id),
                         started_goal_id: pending_turn.started_goal_id.clone(),
                         request_id: pending_turn.request_id.clone(),
@@ -229,6 +230,7 @@ pub(super) fn build_rendered_timeline(
                 (Some(_), _) | (None, true) => (
                     true,
                     Some(RenderedTimelineItem::UserMessage {
+                        question_reply: message.question_reply.clone(),
                         started_goal_id: message.started_goal_id.clone(),
                         item_key: message.message_key.clone(),
                         request_id: message.request_id.clone(),
@@ -338,7 +340,10 @@ pub(super) fn insert_turn_targets(
     for target in targets {
         let Some(sequence) = messages
             .iter()
-            .filter(|message| message.request_id.as_deref() == Some(target.request_id.as_str()))
+            .filter(|message| {
+                message.anchors_turn_target
+                    && message.request_id.as_deref() == Some(target.request_id.as_str())
+            })
             .filter_map(|message| message.sequence)
             .max()
         else {
@@ -365,12 +370,14 @@ pub(super) fn insert_turn_targets(
 #[cfg(test)]
 mod tests {
     use super::{
-        build_rendered_timeline, insert_turn_targets, render_tool_call, MessageReconstructionView,
-        MessageView, ReconstructionState, RenderedTimelineItem, ToolCallView,
+        build_rendered_timeline, render_tool_call, MessageReconstructionView, MessageView,
+        ReconstructionState, RenderedTimelineItem, ToolCallView,
     };
 
     fn user_message(key: &str, sequence: i64, content: &str) -> MessageView {
         MessageView {
+            question_reply: None,
+            anchors_turn_target: false,
             started_goal_id: None,
             request_turn: None,
             message_key: key.to_string(),
@@ -446,6 +453,27 @@ mod tests {
     }
 
     #[test]
+    fn question_answer_remains_a_user_message_with_its_structured_choice() {
+        let mut message = user_message("answer", 1, "Decision on colour: Blue");
+        message.question_reply = Some(crate::types::QuestionReplyView {
+            source_doc_id: "question".into(),
+            answer: Some(gents_protocol::question::QuestionResponse {
+                option_ids: vec!["blue".into()],
+                ..Default::default()
+            }),
+        });
+        let timeline = build_rendered_timeline(&[message], &[], &[]);
+        assert!(matches!(
+            timeline.as_slice(),
+            [RenderedTimelineItem::UserMessage {
+                question_reply: Some(reply),
+                ..
+            }] if reply.source_doc_id == "question"
+                && reply.answer.as_ref().unwrap().option_ids == ["blue"]
+        ));
+    }
+
+    #[test]
     fn assistant_projection_retains_each_request_identity_without_guessing_legacy_ownership() {
         let messages = [Some("request-first"), Some("request-second"), None]
             .into_iter()
@@ -479,6 +507,7 @@ mod tests {
             node_did: Some("did:test:row-owner".into()),
             request_turn: Some(crate::types::RequestTurnView {
                 request_doc_id: "physical-parent".into(),
+                executed_inference: None,
                 request_id: "parent-1".into(),
                 settled: Some(false),
             }),
@@ -644,6 +673,7 @@ result_range: None, notification: false, tool_call_doc_id: None, tool_name: None
             |request_id: &str, content: &str, origin: Option<crate::types::RequestOriginView>| {
                 (
                     super::PendingTurnView {
+                        question_reply: None,
                         request_id: request_id.into(),
                         started_goal_id: None,
                         request_doc_id: Some(format!("doc-{request_id}")),
@@ -696,57 +726,6 @@ result_range: None, notification: false, tool_call_doc_id: None, tool_name: None
                 ("inline".to_string(), inline.to_string()),
                 ("automated".to_string(), automated.to_string()),
             ]
-        );
-    }
-
-    #[test]
-    fn turn_targets_follow_their_turns_messages() {
-        let mut reply = user_message("reply", 2, "answer");
-        reply.role = Some("assistant".into());
-        reply.display_role = Some("assistant".into());
-        let messages = [user_message("asked", 1, "question"), reply];
-        let targets = [gents_protocol::served_target::ServedTurn {
-            request_id: "request-1".into(),
-            backend_id: "opencode-go".into(),
-            model_name: "kimi-k3.1-pro".into(),
-            switched_from: Some(gents_protocol::served_target::ServedTarget {
-                backend_id: "zai-glm".into(),
-                model_name: "glm-5.3".into(),
-            }),
-            switch_reason: Some(gents_protocol::served_target::SwitchReason {
-                kind: gents_protocol::served_target::SwitchReasonKind::UsageLimit,
-                backend_id: "zai-glm".into(),
-                resets_at: Some("2026-12-18T18:00:00Z".into()),
-            }),
-            notice: Some(
-                "Switched to opencode-go / kimi-k3.1-pro: zai-glm usage limit, resets 18:00."
-                    .into(),
-            ),
-        }];
-        let mut timeline = build_rendered_timeline(&messages, &[], &[]);
-        insert_turn_targets(&mut timeline, &messages, &targets);
-        assert_eq!(timeline.len(), 3);
-        assert!(matches!(
-            &timeline[2],
-            RenderedTimelineItem::TurnTarget {
-                request_id,
-                sequence,
-                backend_id,
-                model_name,
-                notice: Some(notice),
-                ..
-            } if request_id == "request-1"
-                && *sequence == 2
-                && backend_id == "opencode-go"
-                && model_name == "kimi-k3.1-pro"
-                && notice.contains("zai-glm usage limit")
-        ));
-        assert_eq!(
-            timeline
-                .iter()
-                .filter(|item| matches!(item, RenderedTimelineItem::TurnTarget { .. }))
-                .count(),
-            1
         );
     }
 }

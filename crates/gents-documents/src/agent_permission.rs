@@ -44,6 +44,12 @@ pub async fn change_agent_permission(
         }
         AgentPermission::NodeAdministration => {
             let change = input.change;
+            let _enrollment_gate = match change {
+                PermissionChange::Grant => {
+                    gents_store::identity::lock_client_access_gate_for_access(access).await
+                }
+                PermissionChange::Revoke => None,
+            };
             let known: anyhow::Result<bool> = access
                 .transact_write("config.agent.node_administration", |txn| {
                     Box::pin(async move {
